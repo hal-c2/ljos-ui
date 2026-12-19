@@ -9,7 +9,9 @@
 //! place it is written: a bake cannot know it. A desktop build draws any
 //! style, so the pass tells the author nothing of it; the baker does.
 
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
+use std::hash::{Hash, Hasher};
 
 use ljos_ir::Literal;
 use oxc_allocator::Allocator;
@@ -25,14 +27,105 @@ use serde::{Deserialize, Serialize};
 pub struct TextStyle {
     /// The family named, none for the program's default.
     pub family: Option<String>,
-    /// The pixel size (`font.size`, `font.pixelSize`) in 64ths of a pixel.
-    pub pixel_size_64: Option<u32>,
-    /// The point size (`font.pointSize`) in 64ths of a point, which a
-    /// pixel size set beside it overrides, as in the runtime.
-    pub point_size_64: Option<u32>,
+    /// The pixel size (`font.size`, `font.pixelSize`) in whole pixels:
+    /// the runtime keeps it as an int, so `19.999` draws at 19.
+    pub pixel_size: Option<u32>,
+    /// The point size (`font.pointSize`) as written, which a pixel size
+    /// set beside it overrides, as in the runtime. It is turned into
+    /// pixels, and rounded, only where the screen's dots an inch are
+    /// known: rounding it before would round twice.
+    pub point_size: Option<PointSize>,
     /// On the 1 to 1000 scale (400 normal, 700 bold).
     pub weight: u16,
     pub italic: bool,
+}
+
+/// A point size as written: a number above zero, ordered and hashed by
+/// its value, so a style holding one is a key.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PointSize(f64);
+
+impl PointSize {
+    /// None for a size the runtime takes as unset (zero or less) and for
+    /// one that is no number.
+    #[must_use]
+    pub fn new(points: f64) -> Option<Self> {
+        (points.is_finite() && points > 0.0).then_some(Self(points))
+    }
+
+    #[must_use]
+    pub fn get(self) -> f64 {
+        self.0
+    }
+}
+
+impl PartialEq for PointSize {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for PointSize {}
+
+impl PartialOrd for PointSize {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for PointSize {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
+impl Hash for PointSize {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.to_bits().hash(state);
+    }
+}
+
+/// The largest size, in pixels or points, a style is recorded at: a
+/// glyph bake draws masks at most 65535 pixels a side.
+const LARGEST_SIZE: f64 = 65535.0;
+
+/// A size written out that does not draw at what is written: the pass
+/// tells the author of it where it is written, since it is no value
+/// computed while the program runs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum OddSize {
+    /// Under one pixel, or not above zero points: the runtime takes it as
+    /// unset, and draws at the point size or the default size.
+    Unset { member: Member, written: f64 },
+    /// Larger than a style is recorded at.
+    TooLarge { member: Member, written: f64 },
+}
+
+impl OddSize {
+    pub(super) fn message(self) -> String {
+        match self {
+            Self::Unset {
+                member: Member::Points,
+                written,
+            } => format!(
+                "a font size of {written} pt is not above zero, so the runtime takes it as \
+                 unset and draws in the default size: write the size meant, or leave it out"
+            ),
+            Self::Unset { written, .. } => format!(
+                "a font size of {written} px is under one pixel, so the runtime takes it as \
+                 unset and draws at the point size, or in the default size: write the size \
+                 meant, or leave it out"
+            ),
+            Self::TooLarge { member, written } => {
+                let unit = if member == Member::Points { "pt" } else { "px" };
+                format!(
+                    "a font size of {written} {unit} is larger than a glyph bake draws \
+                     ({LARGEST_SIZE} at most), so a build that bakes glyphs leaves it out"
+                )
+            }
+        }
+    }
 }
 
 /// A member of a `font` group that changes which glyphs are drawn: the
@@ -78,35 +171,51 @@ pub(super) enum Value {
 pub(super) struct Written {
     family: BTreeSet<Option<String>>,
     pixels: BTreeSet<Option<u32>>,
-    points: BTreeSet<Option<u32>>,
+    points: BTreeSet<Option<PointSize>>,
     weight: BTreeSet<u16>,
     italic: BTreeSet<bool>,
 }
 
 impl Written {
     /// Adds what `values` say `member` may be; false where one of them is
-    /// not a value the member takes, which the bake cannot know either.
-    pub(super) fn add(&mut self, member: Member, values: &[Value]) -> bool {
-        values.iter().all(|value| self.add_one(member, value))
+    /// not a value the member takes, which the bake cannot know either. A
+    /// size that does not draw at what is written goes to `odd`.
+    pub(super) fn add(&mut self, member: Member, values: &[Value], odd: &mut Vec<OddSize>) -> bool {
+        values.iter().all(|value| self.add_one(member, value, odd))
     }
 
-    fn add_one(&mut self, member: Member, value: &Value) -> bool {
+    fn add_one(&mut self, member: Member, value: &Value, odd: &mut Vec<OddSize>) -> bool {
         match (member, value) {
             (Member::Family, Value::Text(family)) => {
                 self.family
                     .insert((!family.is_empty()).then(|| family.clone()));
             }
-            (Member::Pixels, Value::Number(n)) => match sixty_fourths(*n) {
-                Some(size) => {
-                    self.pixels.insert(Some(size));
+            // As the runtime stores `font.pixelSize`: an int, which only
+            // above zero is a size.
+            (Member::Pixels, &Value::Number(written)) => match to_int32(written) {
+                whole if whole <= 0 => {
+                    self.pixels.insert(None);
+                    odd.push(OddSize::Unset { member, written });
                 }
-                None => return false,
+                whole if f64::from(whole) > LARGEST_SIZE => {
+                    odd.push(OddSize::TooLarge { member, written });
+                }
+                whole => {
+                    self.pixels.insert(Some(whole.unsigned_abs()));
+                }
             },
-            (Member::Points, Value::Number(n)) => match sixty_fourths(*n) {
-                Some(size) => {
-                    self.points.insert(Some(size));
+            (Member::Points, &Value::Number(written)) => match PointSize::new(written) {
+                None if written.is_finite() => {
+                    self.points.insert(None);
+                    odd.push(OddSize::Unset { member, written });
                 }
                 None => return false,
+                Some(_) if written > LARGEST_SIZE => {
+                    odd.push(OddSize::TooLarge { member, written });
+                }
+                size => {
+                    self.points.insert(size);
+                }
             },
             (Member::Weight, Value::Number(n)) if n.is_finite() => {
                 self.weight.insert(n.clamp(1.0, 1000.0) as u16);
@@ -128,6 +237,22 @@ impl Written {
         true
     }
 
+    /// Forgets what `member` may be, for a state that sets it. A point
+    /// size set makes the runtime forget the pixel size too, which would
+    /// otherwise win.
+    pub(super) fn clear(&mut self, member: Member) {
+        match member {
+            Member::Family => self.family.clear(),
+            Member::Pixels => self.pixels.clear(),
+            Member::Points => {
+                self.points.clear();
+                self.pixels.clear();
+            }
+            Member::Weight | Member::Bold => self.weight.clear(),
+            Member::Italic => self.italic.clear(),
+        }
+    }
+
     /// Every style the values make, one of each member's at a time.
     pub(super) fn styles(&self, into: &mut BTreeSet<TextStyle>) {
         fn or<T: Clone + Ord>(set: &BTreeSet<T>, default: T) -> BTreeSet<T> {
@@ -143,20 +268,20 @@ impl Written {
         let weight = or(&self.weight, 400);
         let italic = or(&self.italic, false);
         for family in &family {
-            for &pixel_size_64 in &pixels {
+            for &pixel_size in &pixels {
                 // A pixel size wins: the point size beside it draws nothing.
-                let points = if pixel_size_64.is_some() {
+                let points = if pixel_size.is_some() {
                     BTreeSet::from([None])
                 } else {
                     points.clone()
                 };
-                for &point_size_64 in &points {
+                for &point_size in &points {
                     for &weight in &weight {
                         for &italic in &italic {
                             into.insert(TextStyle {
                                 family: family.clone(),
-                                pixel_size_64,
-                                point_size_64,
+                                pixel_size,
+                                point_size,
                                 weight,
                                 italic,
                             });
@@ -168,9 +293,19 @@ impl Written {
     }
 }
 
-/// A positive size in 64ths, the steps a bake measures in.
-fn sixty_fourths(n: f64) -> Option<u32> {
-    (n.is_finite() && n > 0.0 && n < 65536.0).then(|| (n * 64.0).round() as u32)
+/// A number as the runtime stores it in an int (ECMAScript's ToInt32):
+/// cut towards zero and wrapped to 32 bits, none for no number.
+fn to_int32(n: f64) -> i32 {
+    if !n.is_finite() {
+        return 0;
+    }
+    let wrapped = n.trunc().rem_euclid(4_294_967_296.0);
+    let wrapped = if wrapped >= 2_147_483_648.0 {
+        wrapped - 4_294_967_296.0
+    } else {
+        wrapped
+    };
+    wrapped as i32
 }
 
 /// The weight a `Font` key names. The number the compiler read is taken
@@ -293,12 +428,18 @@ mod tests {
     #[test]
     fn each_member_s_values_make_a_style_with_every_other_s() {
         let mut written = Written::default();
-        assert!(written.add(Member::Pixels, &[Value::Number(15.0), Value::Number(20.5)]));
-        assert!(written.add(Member::Weight, &[Value::Key("DemiBold".into(), None)]));
-        assert!(!written.add(Member::Weight, &[Value::Key("Heavyish".into(), None)]));
+        let odd = &mut Vec::new();
+        assert!(written.add(
+            Member::Pixels,
+            &[Value::Number(15.0), Value::Number(20.5)],
+            odd
+        ));
+        assert!(written.add(Member::Weight, &[Value::Key("DemiBold".into(), None)], odd));
+        assert!(!written.add(Member::Weight, &[Value::Key("Heavyish".into(), None)], odd));
+        assert!(odd.is_empty());
         let mut styles = BTreeSet::new();
         written.styles(&mut styles);
-        let sizes: Vec<_> = styles.iter().map(|s| (s.pixel_size_64, s.weight)).collect();
-        assert_eq!(sizes, [(Some(960), 600), (Some(1312), 600)]);
+        let sizes: Vec<_> = styles.iter().map(|s| (s.pixel_size, s.weight)).collect();
+        assert_eq!(sizes, [(Some(15), 600), (Some(20), 600)]);
     }
 }

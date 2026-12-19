@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Code, Diagnostic, Severity};
 
 mod styles;
-pub use styles::TextStyle;
+pub use styles::{PointSize, TextStyle};
 
 /// The version of [`Reach`] as `reach.json` holds it: a reader that finds
 /// another knows the file is not one it can trust.
@@ -1102,18 +1102,14 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                     w,
                 );
                 if let Some(&(object, member)) = watched.fonts.get(&index) {
-                    let values = here
-                        .file
-                        .source
-                        .and_then(|source| {
-                            source.get(binding.span.start as usize..binding.span.end as usize)
-                        })
-                        .and_then(styles::binding);
-                    let known =
-                        values.is_some_and(|values| watched.styles[object].add(member, &values));
+                    let mut odd = Vec::new();
+                    let known = bound_values(&here, index).is_some_and(|values| {
+                        watched.styles[object].add(member, &values, &mut odd)
+                    });
                     if !known {
                         text_style_computed(&here, binding.span, w);
                     }
+                    odd_sizes(&here, odd, binding.span, w);
                 }
             }
         }
@@ -1123,52 +1119,161 @@ impl<'r, O: TypeOracle> Project<'r, O> {
     }
 
     /// What an object writes of its `font`, for the styles it draws in.
-    fn font(&self, here: &Here<'r>, object: &'r ObjectDef, watched: &mut Watched, w: &mut Walk) {
+    /// A PropertyChanges's is its target's, changed.
+    fn font(
+        &self,
+        here: &Here<'r>,
+        at: CompIdx,
+        object: &'r ObjectDef,
+        watched: &mut Watched,
+        w: &mut Walk,
+    ) {
+        if self.is_native(&object.ty, "PropertyChanges") {
+            self.changed_font(here, at, object, watched, w);
+            return;
+        }
+        if !self.holds_font(here.compiled(), object, 0) {
+            return;
+        }
+        let writes = FontWrites::of(object, &["font"]);
+        if let Some(span) = writes.whole {
+            text_style_computed(here, span, w);
+        }
+        if writes.any {
+            let written = styles::Written::default();
+            self.write_font(here, written, &writes, watched, w);
+        }
+    }
+
+    /// The fonts a PropertyChanges sets: for each target it names
+    /// (`target: label` with `font.size: 40`, or `label.font.size: 40`),
+    /// what the target writes of its own, with each member the state
+    /// writes in place of the target's.
+    fn changed_font(
+        &self,
+        here: &Here<'r>,
+        at: CompIdx,
+        changes: &'r ObjectDef,
+        watched: &mut Watched,
+        w: &mut Walk,
+    ) {
+        let mut targets: Vec<(Option<&'r ObjectDef>, FontWrites<'r>)> = Vec::new();
+        let own = FontWrites::of(changes, &["font"]);
+        if own.any || own.whole.is_some() {
+            targets.push((target(here, changes), own));
+        }
+        let mut ids: Vec<&str> = changes
+            .grouped
+            .iter()
+            .filter_map(|group| match group.path.as_slice() {
+                [id, font] if font == "font" => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        for id in ids {
+            let writes = FontWrites::of(changes, &[id, "font"]);
+            targets.push((by_id(here.compiled(), at, id), writes));
+        }
+        for (target, writes) in targets {
+            if let Some(span) = writes.whole {
+                text_style_computed(here, span, w);
+            }
+            if !writes.any {
+                continue;
+            }
+            let Some(target) = target else {
+                // `target: loader.item`: which font the state changes, and
+                // so what its other members are, the pass cannot know.
+                if let Some(span) = writes.members.first().map(|(_, write)| write.span()) {
+                    text_style_computed(here, span, w);
+                }
+                continue;
+            };
+            if !self.holds_font(here.compiled(), target, 0) {
+                continue;
+            }
+            let mut written = known_font(here, &FontWrites::of(target, &["font"]));
+            for (member, _) in &writes.members {
+                written.clear(*member);
+            }
+            self.write_font(here, written, &writes, watched, w);
+        }
+    }
+
+    /// Adds `writes` to `written`, and keeps it for the unit's styles: a
+    /// binding's values are added once the unit's bindings are read.
+    fn write_font(
+        &self,
+        here: &Here<'r>,
+        mut written: styles::Written,
+        writes: &FontWrites<'r>,
+        watched: &mut Watched,
+        w: &mut Walk,
+    ) {
         let at = watched.styles.len();
-        let mut written = styles::Written::default();
-        let mut any = false;
-        // `font: theme.font`: the whole font computed.
-        if let Some(binding) = object.members.bindings.iter().find(|b| b.name == "font") {
-            text_style_computed(here, binding.name_span, w);
-        }
-        for assignment in &object.members.assignments {
-            // `font: { size: 15 }`: an object literal, each of its values
-            // a member's.
-            if assignment.name == "font"
-                && let Literal::Object(entries) = &assignment.value
-            {
-                any = true;
-                for (name, value) in entries {
-                    let Some(member) = styles::Member::of(name) else {
-                        continue;
-                    };
-                    if !styles::literal(value).is_some_and(|values| written.add(member, &values)) {
-                        text_style_computed(here, assignment.span, w);
+        for &(member, write) in &writes.members {
+            match write {
+                FontWrite::Literal(value, span) => {
+                    let mut odd = Vec::new();
+                    if !styles::literal(value)
+                        .is_some_and(|values| written.add(member, &values, &mut odd))
+                    {
+                        text_style_computed(here, span, w);
                     }
+                    odd_sizes(here, odd, span, w);
+                }
+                FontWrite::Bound(expr, _) => {
+                    watched.fonts.insert(expr, (at, member));
                 }
             }
         }
-        for group in object.grouped.iter().filter(|group| group.path == ["font"]) {
-            any = true;
-            for assignment in &group.members.assignments {
-                let Some(member) = styles::Member::of(&assignment.name) else {
-                    continue;
-                };
-                if !styles::literal(&assignment.value)
-                    .is_some_and(|values| written.add(member, &values))
-                {
-                    text_style_computed(here, assignment.span, w);
-                }
-            }
-            for binding in &group.members.bindings {
-                if let Some(member) = styles::Member::of(&binding.name) {
-                    watched.fonts.insert(binding.expr.index(), (at, member));
-                }
-            }
+        watched.styles.push(written);
+    }
+
+    /// Whether `object`'s `font` is a font, which a style is read from.
+    /// One the object declares is the author's: a font where it is typed
+    /// one or aliases one. A component's is found on its root; a native
+    /// type's is one unless the type table says it holds something else.
+    fn holds_font(&self, file: &CompiledFile, object: &ObjectDef, depth: usize) -> bool {
+        if depth >= DEPTH {
+            return false;
         }
-        if any {
-            watched.styles.push(written);
+        if let Some(declared) = object.properties.iter().find(|p| p.name == "font") {
+            let Some(alias) = &declared.alias else {
+                return declared.ty == "font" && !declared.is_list;
+            };
+            let [aliased] = alias.path.as_slice() else {
+                return false;
+            };
+            let target = alias.object.and_then(|at| {
+                file.components
+                    .get(at.component.index())?
+                    .objects
+                    .get(at.object.index())
+            });
+            // An alias the pass cannot follow may be a font.
+            return target.is_none_or(|target| {
+                aliased == "font" && self.holds_font(file, target, depth + 1)
+            });
         }
+        if let TypeRef::Component {
+            file: other,
+            inline,
+        } = &object.ty
+        {
+            return self.files.get(other.as_str()).is_none_or(|other| {
+                component_root(other.compiled, inline.as_deref())
+                    .is_none_or(|root| self.holds_font(other.compiled, root, depth + 1))
+            });
+        }
+        let Some(ty) = self.native_of(&object.ty, 0) else {
+            return true;
+        };
+        self.oracle
+            .property_type(ty, "font")
+            .is_none_or(|written| written.to_ascii_lowercase().contains("font"))
     }
 
     /// `at`: the component the object is in. `placed`: the object is the
@@ -1231,7 +1336,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             };
             self.members(here, set, Some(path), placed, &group.members, watched, w);
         }
-        self.font(here, object, watched, w);
+        self.font(here, at, object, watched, w);
         // A Worker's thread calls its module's `onMessage`, which no file
         // names: that export is read. Named `Worker` is enough, as the
         // compiler ships the module of any object so named.
@@ -2701,8 +2806,135 @@ fn mentions_glyph(text: &str) -> bool {
     GLYPH_CALLS.iter().any(|name| text.contains(name))
 }
 
-/// A character made from its number in `file`, at `span` (line 0 where
-/// the place is not known), with what to tell the author of it.
+/// What an object (or a PropertyChanges, of its target) writes of a
+/// `font`, in the group at `path`.
+struct FontWrites<'o> {
+    /// It writes any member, or a `font: { … }` object.
+    any: bool,
+    /// `font: theme.font`: the whole font computed, where it is written.
+    whole: Option<SourceSpan>,
+    members: Vec<(styles::Member, FontWrite<'o>)>,
+}
+
+#[derive(Clone, Copy)]
+enum FontWrite<'o> {
+    Literal(&'o Literal, SourceSpan),
+    /// A binding's program, by its index.
+    Bound(usize, SourceSpan),
+}
+
+impl FontWrite<'_> {
+    fn span(self) -> SourceSpan {
+        match self {
+            Self::Literal(_, span) | Self::Bound(_, span) => span,
+        }
+    }
+}
+
+impl<'o> FontWrites<'o> {
+    fn of(object: &'o ObjectDef, path: &[&str]) -> Self {
+        let mut writes = Self {
+            any: false,
+            whole: None,
+            members: Vec::new(),
+        };
+        // `font: …` is written on the object itself, or in the group the
+        // path ends in for a PropertyChanges (`label.font: …`).
+        let (owner, last) = path.split_at(path.len() - 1);
+        let holders = std::iter::once(&object.members)
+            .filter(|_| owner.is_empty())
+            .chain(
+                object
+                    .grouped
+                    .iter()
+                    .filter(|group| group.path == owner)
+                    .map(|group| &group.members),
+            );
+        for members in holders {
+            if let Some(binding) = members.bindings.iter().find(|b| b.name == last[0]) {
+                writes.whole = Some(binding.name_span);
+            }
+            for assignment in &members.assignments {
+                // `font: { size: 15 }`: an object literal, each of its
+                // values a member's.
+                if assignment.name == last[0]
+                    && let Literal::Object(entries) = &assignment.value
+                {
+                    writes.any = true;
+                    for (name, value) in entries {
+                        if let Some(member) = styles::Member::of(name) {
+                            writes
+                                .members
+                                .push((member, FontWrite::Literal(value, assignment.span)));
+                        }
+                    }
+                }
+            }
+        }
+        for group in object.grouped.iter().filter(|group| group.path == path) {
+            writes.any = true;
+            for assignment in &group.members.assignments {
+                if let Some(member) = styles::Member::of(&assignment.name) {
+                    writes.members.push((
+                        member,
+                        FontWrite::Literal(&assignment.value, assignment.span),
+                    ));
+                }
+            }
+            for binding in &group.members.bindings {
+                if let Some(member) = styles::Member::of(&binding.name) {
+                    writes.members.push((
+                        member,
+                        FontWrite::Bound(binding.expr.index(), binding.name_span),
+                    ));
+                }
+            }
+        }
+        writes
+    }
+}
+
+/// What `writes` say of a font where each value is written out; a member
+/// computed is the default's. What is odd in it, and what is computed, is
+/// told where the font is the object's own.
+fn known_font(here: &Here<'_>, writes: &FontWrites<'_>) -> styles::Written {
+    let mut written = styles::Written::default();
+    let odd = &mut Vec::new();
+    for &(member, write) in &writes.members {
+        let values = match write {
+            FontWrite::Literal(value, _) => styles::literal(value),
+            FontWrite::Bound(expr, _) => bound_values(here, expr),
+        };
+        if let Some(values) = values {
+            written.add(member, &values, odd);
+        }
+    }
+    written
+}
+
+/// The values the binding whose program is `expr` may have, where each is
+/// written out.
+fn bound_values(here: &Here<'_>, expr: usize) -> Option<Vec<styles::Value>> {
+    let span = here.compiled().exprs.get(expr)?.span;
+    let text = here
+        .file
+        .source?
+        .get(span.start as usize..span.end as usize)?;
+    styles::binding(text)
+}
+
+/// Tells the author of each size written at `span` that does not draw at
+/// what is written: it is known when it is written, so it is no
+/// [`DynamicKind::TextStyle`].
+fn odd_sizes(here: &Here<'_>, odd: Vec<styles::OddSize>, span: SourceSpan, w: &mut Walk) {
+    for odd in odd {
+        w.findings.push(Finding {
+            file: here.name.clone(),
+            diagnostic: Diagnostic::warning(Code::FontSize, odd.message(), span),
+        });
+    }
+}
+
 /// A font member computed while the program runs: recorded, and told of
 /// by the baker only (see [`DynamicKind::TextStyle`]).
 fn text_style_computed(here: &Here<'_>, span: SourceSpan, w: &mut Walk) {
@@ -2715,6 +2947,8 @@ fn text_style_computed(here: &Here<'_>, span: SourceSpan, w: &mut Walk) {
     });
 }
 
+/// A character made from its number in `file`, at `span` (line 0 where
+/// the place is not known), with what to tell the author of it.
 fn glyph(file: String, span: SourceSpan) -> (Dynamic, Finding) {
     let dynamic = Dynamic {
         file: file.clone(),

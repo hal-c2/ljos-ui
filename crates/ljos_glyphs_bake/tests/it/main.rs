@@ -87,3 +87,39 @@ fn text_style(style: &Style) -> ljos_text::TextStyle {
         ..ljos_text::TextStyle::default()
     }
 }
+
+#[test]
+fn an_advance_larger_than_a_bake_holds_is_an_error() {
+    // An M at 2000 px is about 1600 px wide: past the 1023 px a glyph's
+    // advance holds in 1/64 pixel.
+    let request = Request {
+        characters: BTreeSet::from(['M']),
+        styles: BTreeSet::from([style(2000, 400, false)]),
+        ..Request::default()
+    };
+    let result = bake(&request);
+    assert!(result.is_err(), "baked an advance cut short");
+}
+
+#[test]
+fn a_glyph_the_engine_draws_as_a_picture_is_not_baked() {
+    // A colour bitmap font: its glyph is a picture, with no outline, which
+    // a bake of coverage cannot hold.
+    let request = Request {
+        characters: BTreeSet::from(['\u{f8f1}']),
+        styles: BTreeSet::from([Style {
+            family: "Ljos Color Test".into(),
+            ..style(20, 400, false)
+        }]),
+        fonts: vec![
+            include_bytes!("../../../../features/text/fonts/LjosColorTest-Regular.ttf").to_vec(),
+        ],
+        ..Request::default()
+    };
+    let baked = bake(&request).unwrap();
+    assert!(
+        baked.report.unbaked.contains(&'\u{f8f1}'),
+        "{:?}",
+        baked.report.unbaked
+    );
+}

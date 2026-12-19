@@ -166,22 +166,30 @@ impl fmt::Display for Diagnostic {
     }
 }
 
+/// The largest size, in whole pixels, a bake draws a face at: its masks
+/// are at most 65535 pixels a side.
+pub const LARGEST_SIZE: u32 = u16::MAX as u32;
+
 /// The pixel size, in 1/64 pixel, a written style draws at: the runtime
-/// cuts a pixel size to whole pixels (`font.pixelSize` is an int), rounds
-/// a point size's pixels, and takes the default where neither is set.
-fn size_of(style: &WrittenStyle) -> Option<u32> {
-    if let Some(px) = style.pixel_size_64 {
-        let whole = px / 64;
-        return (whole > 0).then_some(whole * 64);
+/// keeps a pixel size in whole pixels (`font.pixelSize` is an int), turns
+/// a point size into pixels and rounds that, and takes the default where
+/// neither is above zero. A size larger than a bake draws is an error
+/// naming it.
+fn size_of(style: &WrittenStyle) -> Result<u32, String> {
+    if let Some(px) = style.pixel_size.filter(|&px| px > 0) {
+        if px > LARGEST_SIZE {
+            return Err(format!("{px} px"));
+        }
+        return Ok(px * 64);
     }
-    if let Some(pt) = style.point_size_64 {
-        let px = Platform::Other
-            .pixels(f64::from(pt) / 64.0)
-            .round()
-            .max(1.0);
-        return Some(px as u32 * 64);
+    if let Some(pt) = style.point_size {
+        let px = Platform::Other.pixels(pt.get()).round().max(1.0);
+        if px > f64::from(LARGEST_SIZE) {
+            return Err(format!("{} pt", pt.get()));
+        }
+        return Ok(px as u32 * 64);
     }
-    Some(Style::default_style().size_64)
+    Ok(Style::default_style().size_64)
 }
 
 impl Request {
@@ -204,12 +212,15 @@ impl Request {
         };
         let mut diagnostics = Vec::new();
         for written in &reach.text_styles {
-            let Some(size_64) = size_of(written) else {
-                diagnostics.push(Diagnostic::warning(format!(
-                    "a font size under one pixel ({}/64) draws in the default size",
-                    written.pixel_size_64.unwrap_or(0)
-                )));
-                continue;
+            let size_64 = match size_of(written) {
+                Ok(size_64) => size_64,
+                Err(size) => {
+                    diagnostics.push(Diagnostic::warning(format!(
+                        "a font size of {size} is larger than a glyph bake draws \
+                         ({LARGEST_SIZE} px at most): it is not baked"
+                    )));
+                    continue;
+                }
             };
             request.styles.insert(Style {
                 family: written.family.clone().unwrap_or_default(),
@@ -369,7 +380,8 @@ impl Sources {
 }
 
 /// What the engine draws `c` with in `style`; `None` when it is not one
-/// glyph of a font that has it.
+/// glyph of a font that has it, or one the engine draws as a picture (a
+/// colour bitmap or colour layers), which a mask of coverage cannot hold.
 fn probe(
     engine: &mut TextEngine,
     sources: &mut Sources,
@@ -397,7 +409,7 @@ fn probe(
     for line in &layout.lines {
         for run in &line.runs {
             for g in &run.glyphs.glyphs {
-                if found.is_some() || g.id == 0 {
+                if found.is_some() || g.id == 0 || drawn_as_picture(&run.glyphs, g.id) {
                     return None;
                 }
                 let font = sources.add(run.glyphs.font.data.as_ref(), run.glyphs.font.index);
@@ -414,6 +426,17 @@ fn probe(
         }
     }
     found
+}
+
+/// Whether the engine draws `glyph` of `run`'s font in its own colours.
+fn drawn_as_picture(run: &ljos_render::GlyphRun, glyph: u32) -> bool {
+    let mut one = run.clone();
+    one.glyphs.truncate(1);
+    let Some(g) = one.glyphs.first_mut() else {
+        return false;
+    };
+    g.id = glyph;
+    ljos_render::run_has_color_glyphs(&one)
 }
 
 /// The right edge of `glyph`'s ink drawn as `run` draws its glyphs, from
@@ -491,19 +514,29 @@ fn draw(
     outline
         .draw(settings, &mut lines)
         .map_err(|e| e.to_string())?;
-    Ok(lines.fill())
+    lines
+        .fill()
+        .ok_or_else(|| format!("glyph {glyph} is larger than a bake measures"))
 }
 
-fn glyph_in(drawn: raster::Drawn, advance_64: u16, ink_right: i16) -> GlyphIn {
-    GlyphIn {
-        advance_64,
+/// The record of a glyph drawn, refused where its advance or its mask's
+/// place does not fit the bake's fields.
+fn glyph_in(drawn: raster::Drawn, advance_64: f64, ink_right: i16) -> Result<GlyphIn, String> {
+    let large = || "a glyph is larger than a bake measures".to_owned();
+    Ok(GlyphIn {
+        advance_64: (0.0..=f64::from(u16::MAX))
+            .contains(&advance_64)
+            .then_some(advance_64 as u16)
+            .ok_or_else(|| {
+                format!("an advance of {advance_64}/64 px is larger than a bake holds")
+            })?,
         ink_right,
-        left: drawn.left as i16,
-        top: drawn.top as i16,
-        width: drawn.width as u16,
-        height: drawn.height as u16,
+        left: i16::try_from(drawn.left).map_err(|_| large())?,
+        top: i16::try_from(drawn.top).map_err(|_| large())?,
+        width: u16::try_from(drawn.width).map_err(|_| large())?,
+        height: u16::try_from(drawn.height).map_err(|_| large())?,
         coverage: drawn.coverage,
-    }
+    })
 }
 
 /// What the shaper does with every two characters of a face.
@@ -763,12 +796,12 @@ pub fn bake(request: &Request) -> Result<Baked, BakeError> {
                 face.slanted |= p.skew != 0.0;
                 let source = &sources.list[first_probe.font];
                 let advance_64 = if p.zero {
-                    0
+                    0.0
                 } else {
                     let font = source.font().map_err(outline_error)?;
                     let units =
                         advance_units(&font, first_probe.glyph, &location(&first_probe.coords));
-                    nominal_at(f64::from(units), scale(px, f64::from(units_per_em(&font)))) as u16
+                    nominal_at(f64::from(units), scale(px, f64::from(units_per_em(&font))))
                 };
                 let drawn = draw(
                     source,
@@ -778,7 +811,8 @@ pub fn bake(request: &Request) -> Result<Baked, BakeError> {
                     p.skew,
                 )
                 .map_err(outline_error)?;
-                face.glyphs.push(glyph_in(drawn, advance_64, p.ink_right));
+                face.glyphs
+                    .push(glyph_in(drawn, advance_64, p.ink_right).map_err(outline_error)?);
             }
             let notdef_units = advance_units(&primary_font, 0, &[]);
             let replacement =
@@ -787,13 +821,18 @@ pub fn bake(request: &Request) -> Result<Baked, BakeError> {
             let edge = if replacement.width == 0 {
                 NO_INK
             } else {
-                (replacement.left + replacement.width as i32) as i16
+                i64::from(replacement.left)
+                    .saturating_add(i64::from(replacement.width))
+                    .clamp(i64::from(i16::MIN + 1), i64::from(i16::MAX)) as i16
             };
-            face.glyphs.push(glyph_in(
-                replacement,
-                nominal_at(f64::from(notdef_units), scale(px, f64::from(upem))) as u16,
-                edge,
-            ));
+            face.glyphs.push(
+                glyph_in(
+                    replacement,
+                    nominal_at(f64::from(notdef_units), scale(px, f64::from(upem))),
+                    edge,
+                )
+                .map_err(outline_error)?,
+            );
             if emboldened {
                 report.diagnostics.push(Diagnostic::warning(format!(
                     "{size}: the engine thickens a lighter face for this weight, and the bake \
