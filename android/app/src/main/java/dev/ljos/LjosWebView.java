@@ -33,12 +33,16 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import androidx.webkit.ScriptHandler;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -277,6 +281,12 @@ public final class LjosWebView {
         final String secret = secret();
         /** The renderer went away: the next load makes a WebView again. */
         boolean gone;
+        /**
+         * {@link #pageStart} as the WebView runs it before each document's
+         * own scripts; null where the WebView cannot, and the start goes in
+         * as the page starts instead.
+         */
+        ScriptHandler starting;
 
         HandlerThread thread;
         Handler reading;
@@ -320,6 +330,29 @@ public final class LjosWebView {
             return out + scripts;
         }
 
+        /**
+         * Runs {@link #pageStart} in each new document before anything of
+         * its own, where the WebView can. Run as the page starts, it came
+         * after a page's first scripts at times, which found no ljosHost.
+         * The WebView runs it in every frame, so it runs only in the main
+         * one, as it does run as the page starts. Every origin, as a page a
+         * view makes from text has none of its own.
+         */
+        void startEarly() {
+            if (starting != null) {
+                starting.remove();
+                starting = null;
+            }
+            String start = pageStart();
+            if (start.isEmpty()
+                    || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                return;
+            }
+            starting =
+                    WebViewCompat.addDocumentStartJavaScript(
+                            web, "if(globalThis.top===globalThis){" + start + "}", Set.of("*"));
+        }
+
         int device(double logical) {
             return Math.max(1, (int) Math.round(logical * scale));
         }
@@ -353,6 +386,8 @@ public final class LjosWebView {
             if (javascript && !bridge.isEmpty()) {
                 web.addJavascriptInterface(new Bridge(this), bridge);
             }
+            starting = null;
+            startEarly();
             web.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
             holder(activity).layout.addView(web, params());
             read();
@@ -479,6 +514,7 @@ public final class LjosWebView {
                     break;
                 case OP_SCRIPTS:
                     scripts = text;
+                    startEarly();
                     break;
                 case OP_TOUCH:
                     touch((int) a, b, c);
@@ -706,7 +742,7 @@ public final class LjosWebView {
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             page.event(EV_PAGE_STARTED, url, null, 0, 0);
             String start = page.pageStart();
-            if (!start.isEmpty()) {
+            if (page.starting == null && !start.isEmpty()) {
                 view.evaluateJavascript(start, null);
             }
         }
