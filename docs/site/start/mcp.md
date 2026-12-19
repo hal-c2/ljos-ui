@@ -203,15 +203,68 @@ ljos run --mcp=app Main.ljos
 - **Off unless granted.** Without `app` the application's tools are not listed, and calling one or reading one of its resources is refused with `capability_denied`. `--mcp=app` serves the application's tools alone; `--mcp=inspect,app` serves the inspector's tools first, then the application's by name. An application's tool never replaces one of the inspector's.
 - **A tool that asks runs only once its person says yes.** Give a tool that sends, deletes or spends `asks: true`, and give the application one `McpConsent`. Its `ask` is given the request (`id`, `tool`, `arguments`, and `client`, the name the agent gave itself) and gives `true` to allow the call, at once or as a promise, so it can open a dialog and wait. Anything else, a throw among it, refuses the call with `consent_denied`, and nothing runs. A call nobody answers within the consent's `timeout` (milliseconds, 60000 unless you say, at most 600000) is refused too, and the consent hears `withdrawn(id)` so the dialog can close. An application with no `McpConsent`, or with more than one, refuses every tool that asks. `app` is still needed first: the person decides about one call, not who may connect.
 
-```ljos
-McpTool {
-    name: "send"; asks: true
-    description: "Sends the document to its reviewers."
-    call: (args: {}): boolean => mail.send(root.title)
+The dialog waits in a promise whose answer a script module holds until a button gives it:
+
+```ts file=consent.ts group=consent
+// The person's answer to the request on show, once the dialog has one.
+let answer: ((yes: boolean) => void) | undefined
+export function asked(): Promise<boolean> {
+    answered(false)
+    return new Promise<boolean>((resolve) => { answer = resolve })
 }
-McpConsent {
-    ask: (request: { tool: string; client: string }): Promise<boolean> => dialog.confirm(`${request.client} wants to ${request.tool}`)
-    onWithdrawn: () => dialog.close()
+export function answered(yes: boolean): void {
+    if (answer !== undefined) {
+        answer(yes)
+        answer = undefined
+    }
+}
+```
+
+```ljos group=consent
+import Ljos.Mcp
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Controls
+import "consent.ts" as Consent
+
+Item {
+    id: root
+    width: 320
+    height: 200
+    property string title: "Report"
+    property int sent: 0
+
+    Text {
+        color: palette.windowText
+        text: t`Sent ${root.sent} times`
+    }
+
+    McpTool {
+        name: "send"
+        asks: true
+        description: "Sends the document to its reviewers."
+        call: (args: {}): boolean => {
+            root.sent += 1
+            return true
+        }
+    }
+
+    McpConsent {
+        ask: (request: { tool: string; client: string }): Promise<boolean> => {
+            confirm.title = t`${request.client} wants to ${request.tool} ${root.title}`
+            confirm.open()
+            return Consent.asked()
+        }
+        onWithdrawn: confirm.close()
+    }
+
+    Dialog {
+        id: confirm
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onAccepted: Consent.answered(true)
+        onClosed: Consent.answered(false)
+    }
 }
 ```
 
