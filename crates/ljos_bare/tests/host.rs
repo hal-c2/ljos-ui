@@ -13,7 +13,7 @@ use std::time::Duration;
 use ljos_bare::testing::{Bench, Cause, Wake};
 use ljos_bare::{
     Band, ButtonEvent, Full, Host, HostError, Input, LineDamage, Mailbox, Message, Phase, Program,
-    Seams, Source, TouchEvent,
+    Seams, Source, TouchEvent, Wait,
 };
 use ljos_runtime::Time;
 
@@ -41,6 +41,7 @@ struct Toy {
     pending: LineDamage,
     started: bool,
     inputs: Vec<Input>,
+    messages: Vec<u32>,
 }
 
 impl Toy {
@@ -53,6 +54,10 @@ impl Toy {
 }
 
 impl Program for Toy {
+    fn message(&mut self, _now: Time, message: u32) {
+        self.messages.push(message);
+    }
+
     fn input(&mut self, _now: Time, input: Input) {
         self.inputs.push(input);
         match input {
@@ -210,6 +215,65 @@ fn with_nothing_scheduled_an_hour_passes_in_one_sleep() {
     assert_eq!(bench.armings(), [None], "no alarm is armed");
     // The first frame, then nothing.
     assert_eq!(stats.frames, 1);
+}
+
+/// A sleep that ends because something sent the program a message while
+/// the core slept: another core, or an interrupt handler, puts each of
+/// `sends` in the mailbox, one per sleep.
+struct MessageWhileAsleep<'m> {
+    mailbox: &'m Mailbox<8>,
+    sends: VecDeque<u32>,
+}
+
+impl Wait for MessageWhileAsleep<'_> {
+    fn wait(&mut self, ready: &dyn Fn() -> bool) {
+        let value = self
+            .sends
+            .pop_front()
+            .expect("no more sleeps were scripted");
+        self.mailbox.send(Message::App(value)).expect("room");
+        assert!(ready(), "a message in the mailbox ends the sleep");
+    }
+}
+
+#[test]
+fn a_message_sent_while_asleep_wakes_the_core_and_reaches_the_program() {
+    let bench = Bench::new(WIDTH, HEIGHT, ms(10_000));
+    let mut toy = Toy::default();
+    let stats = with_mailbox(|mailbox| {
+        let mut display = bench.display();
+        let mut timer = bench.timer();
+        let mut wait = MessageWhileAsleep {
+            mailbox,
+            sends: VecDeque::from([42, 43]),
+        };
+        let mut buffer = vec![0u16; usize::from(WIDTH) * 8];
+        let mut host = Host::new(
+            Seams {
+                display: &mut display,
+                timer: &mut timer,
+                wait: &mut wait,
+                touch: None,
+                buttons: None,
+            },
+            mailbox,
+            &mut buffer,
+        )
+        .expect("a host");
+        // The first step draws the first frame and sleeps until 42 comes;
+        // the second hands 42 over and sleeps until 43.
+        host.step(&mut toy);
+        host.step(&mut toy);
+        host.stats()
+    });
+    assert_eq!(toy.messages, [42]);
+    assert_eq!(stats.wakes, 2);
+    assert_eq!(stats.message_wakes, 1, "{stats:?}");
+    assert_eq!(
+        (stats.input_wakes, stats.timer_wakes, stats.empty_wakes),
+        (0, 0, 0),
+        "a message's wake is counted as nothing else: {stats:?}",
+    );
 }
 
 #[test]
