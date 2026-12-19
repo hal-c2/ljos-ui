@@ -512,12 +512,18 @@ impl Bus {
             return None;
         }
         let mut report = [0u8; cst826::REPORT_LEN];
-        let point = self
+        if self
             .i2c
             .write_read(cst826::ADDRESS, &[cst826::REPORT], &mut report)
-            .ok()
-            .and_then(|()| cst826::point(&report))
-            .map(|(x, y)| (x.min(WIDTH - 1), y.min(HEIGHT - 1)));
+            .is_err()
+        {
+            // A read that failed says nothing about the finger: lifting it
+            // here would end a drag the user is still making. The touch
+            // stays as it was and the next sample reads again, as a failed
+            // expander read above leaves the buttons.
+            return None;
+        }
+        let point = cst826::point(&report).map(|(x, y)| (x.min(WIDTH - 1), y.min(HEIGHT - 1)));
         self.contact.update(point)
     }
 
