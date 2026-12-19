@@ -1485,6 +1485,22 @@ fn timer_woke_at_most(w: &mut LjosWorld, most: u64) -> StepResult {
     })
 }
 
+// Built without the JavaScript engine, the program started none: every
+// expression it ran was native code.
+#[then("the program carries no JavaScript engine")]
+fn carries_no_js_engine(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| {
+        if b.probes()?.carries_no_js_engine()? {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(
+                "the program has a JavaScript engine: it was not built without one, or started one"
+                    .into(),
+            ))
+        }
+    })
+}
+
 // Nothing would wake the application: 0 % CPU when idle.
 #[then("the application has nothing scheduled")]
 fn nothing_scheduled(w: &mut LjosWorld) -> StepResult {

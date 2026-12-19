@@ -79,6 +79,22 @@ fn the_example(w: &mut LjosWorld, id: String) -> StepResult {
     application_files(w, "examples", &id, &[])
 }
 
+// One file of an application of `examples/`, at its own name, as it
+// ships: a scenario about one part of the example gives what uses it.
+#[given(regex = r#"^the file "([^"/]+)" of the example "([^"/.]+)"$"#)]
+fn a_file_of_the_example(w: &mut LjosWorld, name: String, id: String) -> StepResult {
+    if name.starts_with('.') {
+        return Err(format!("{name:?} is no file of an example"));
+    }
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples")
+        .join(&id)
+        .join(&name);
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    w.stage(&name, &text);
+    Ok(())
+}
+
 // An application of `bench/`, the same way, without the data its
 // generator writes into `data/`: that is the developer's own run's (and
 // ignored by git), so a scenario gives the small data it is about itself.

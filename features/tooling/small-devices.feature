@@ -19,9 +19,40 @@ Feature: A program runs on a small device in the runtime's 256 KB
   library, only an allocator; and the runtime itself keeps within
   256 KB, so the rest of the device's memory is the app's.
 
-  @backlog
   Rule: A program whose scripts all compile ahead of time carries no JavaScript engine
 
+    # The watch's clock alone: every binding and handler of it compiles
+    # ahead of time, so it keeps time with no JavaScript engine. 18 November
+    # 2026 is a Wednesday; 0 is January.
+    Scenario: The smartwatch's clock built without the JavaScript engine keeps time
+      Given the file "WallClock.ljos" of the example "smartwatch"
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        WallClock { objectName: "clock" }
+        """
+      And the system clock reads "2026-11-18T09:41:07Z"
+      And the time zone is UTC+01:00
+      And the files are compiled ahead of time
+      And the program is built without the JavaScript engine
+      When "Main.ljos" is loaded
+      Then the program carries no JavaScript engine
+      And the property "hours" of "clock" is 10
+      And the property "minutes" of "clock" is 41
+      And the property "seconds" of "clock" is 0
+      And the property "weekday" of "clock" is 3
+      And the property "day" of "clock" is 18
+      And the property "month" of "clock" is 10
+      When the property "precise" of "clock" is set to true
+      Then the property "seconds" of "clock" is 7
+      When 60 seconds pass
+      Then the property "minutes" of "clock" is 42
+      And the property "seconds" of "clock" is 7
+      And the program carries no JavaScript engine
+
+    # The rest of the watch still has expressions only the JavaScript
+    # engine runs (`ljos check --stats examples/smartwatch` counts them).
+    @backlog
     Scenario: The smartwatch built without the JavaScript engine runs and keeps time
       Given the files of the example "smartwatch"
       And the system clock reads "2026-11-18T09:41:07Z"
@@ -31,6 +62,7 @@ Feature: A program runs on a small device in the runtime's 256 KB
       Then the program carries no JavaScript engine
       And the property "minutes" of "watch" is 41
 
+    @backlog
     Scenario: A handler only the JavaScript engine can run is refused where it is written
       Given the file "Main.ljos":
         """qml

@@ -16,6 +16,25 @@ fn wall_clock_reads(w: &mut LjosWorld, time: String) -> StepResult {
     w.each(|b| b.environment()?.wall_clock(ms))
 }
 
+// The zone `Ljos.Core`'s clock reads local time in, as a device's
+// settings give it: `UTC+05:30`, `UTC-08:00`.
+#[given(regex = r"^the time zone is UTC([+-])(\d\d):(\d\d)$")]
+fn time_zone_is(w: &mut LjosWorld, sign: String, hours: u32, minutes: u32) -> StepResult {
+    if hours > 14 || minutes > 59 {
+        return Err(format!("UTC{sign}{hours:02}:{minutes:02} is no time zone"));
+    }
+    let east = i32::try_from(hours * 3600 + minutes * 60).unwrap_or(0);
+    let offset = if sign == "-" { -east } else { east };
+    w.each(|b| b.environment()?.time_zone(offset))
+}
+
+// What a build without the `js` feature does, in this runner: what only
+// QuickJS runs is refused where the file loads, and it never starts.
+#[given("the program is built without the JavaScript engine")]
+fn built_without_js(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.environment()?.without_js_engine())
+}
+
 // On in a debug build already, unless `LJOS_TIER1_CHECK` says otherwise:
 // the step makes a scenario that is about the check not depend on either.
 #[given(regex = r"^the tier 1 cross-check is (on|off)$")]

@@ -1066,6 +1066,22 @@ pub trait Environment: Backend {
         Err(BackendError::NotImplemented("a pinned wall clock"))
     }
 
+    /// The local clock is `offset_s` seconds east of UTC: the zone an
+    /// instant's local fields and the clock's hour and day steps are read
+    /// in. Only Ljós has `Ljos.Core`'s clock.
+    fn time_zone(&mut self, _offset_s: i32) -> Result<()> {
+        Err(BackendError::NotImplemented("a pinned time zone"))
+    }
+
+    /// The program is built without the JavaScript engine: a file with an
+    /// expression only that engine runs is refused when it loads, and the
+    /// engine is never started. Given before anything is loaded.
+    fn without_js_engine(&mut self) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "a program built without the JavaScript engine",
+        ))
+    }
+
     /// The files the scenario gives run the code compiled from them
     /// ahead of time, as a shipped application's do. Only Ljós compiles
     /// QML to native code.
@@ -2061,6 +2077,15 @@ pub trait Probes: Backend {
         Err(BackendError::Unsupported {
             backend: self.name(),
             what: "counting the application's wakes",
+        })
+    }
+
+    /// Whether the program has no JavaScript engine: built without one,
+    /// it has started none.
+    fn carries_no_js_engine(&mut self) -> Result<bool> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "building a program without the JavaScript engine",
         })
     }
 
