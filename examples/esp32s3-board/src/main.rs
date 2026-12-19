@@ -67,7 +67,7 @@ use ljos_bare::{
     Band, ButtonEvent, Buttons, Display, Host, Mailbox, Seams, Source, Timer, Touch, TouchEvent,
     Wait,
 };
-use ljos_bare_gate::{Gate, HEIGHT, WIDTH};
+use ljos_bare_gate::{Gate, HEIGHT, WALL_CLOCK_ORIGIN_MS, WIDTH};
 use ljos_engine::Engine;
 use ljos_runtime::{Clock, CountingAlloc, Time};
 
@@ -822,8 +822,17 @@ fn main() -> ! {
     if ljos_runtime::set_host_clock(&CLOCK).is_err() {
         unreachable!("the firmware gives the host clock once");
     }
+    // The heap by owner follows the gate's rule: what the runtime makes to
+    // run the app's objects is the runtime's, even under the app's scope.
+    if ljos_runtime::set_alloc_counter(&ALLOC).is_err() {
+        unreachable!("the firmware gives the allocator once");
+    }
     let engine = Engine::new();
     engine.set_clock(Rc::new(SysTimer));
+    // The watch's clock reads the wall clock, which an engine with no `std`
+    // has only as a host pins it. The gate's origin stands in until the
+    // firmware reads the time from an RTC or the network.
+    engine.set_wall_clock_origin(Some(WALL_CLOCK_ORIGIN_MS));
     let before = ALLOC.stats();
 
     // SMARTWATCH SEAM: the program. Until the smartwatch lands this is the
