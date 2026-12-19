@@ -108,6 +108,47 @@ pub mod expander {
     /// The port value once powered up, which every later write keeps.
     pub const RUNNING: u8 = POWER_UP[2].0;
 
+    /// How often a power-up write is tried before the panel is given up
+    /// on: a write can lose arbitration to noise once, but an expander
+    /// that refuses three in a row is not there.
+    pub const WRITE_TRIES: u32 = 3;
+
+    /// A power-up step's write never took.
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct PowerUpFailed<E> {
+        /// The port value it was writing.
+        pub port: u8,
+        /// The bus's error on its last try.
+        pub error: E,
+    }
+
+    /// Writes [`POWER_UP`]'s steps in order with `write`, waiting each
+    /// one's time with `wait` once its write took. A failed write is tried
+    /// again, up to [`WRITE_TRIES`] in all; one that never takes stops the
+    /// sequence there, since every later step assumes the earlier ones
+    /// (the panel's reset released while its power is still off would
+    /// leave it unstarted, and nothing would say why).
+    ///
+    /// # Errors
+    ///
+    /// [`PowerUpFailed`] with the step's port value and the last error.
+    pub fn power_up<E>(
+        mut write: impl FnMut(u8) -> Result<(), E>,
+        mut wait: impl FnMut(Duration),
+    ) -> Result<(), PowerUpFailed<E>> {
+        for (port, after) in POWER_UP {
+            let mut tries = 1;
+            while let Err(error) = write(port) {
+                if tries == WRITE_TRIES {
+                    return Err(PowerUpFailed { port, error });
+                }
+                tries += 1;
+            }
+            wait(after);
+        }
+        Ok(())
+    }
+
     /// The expander among the addresses that answered a bus scan: the
     /// documented one, else the first a PCF8574 (0x20-0x27) or PCF8574A
     /// (0x38-0x3f) can have, since the schematic's note disagrees with the
@@ -163,6 +204,77 @@ pub mod expander {
         fn touch_is_pending_while_its_line_is_low() {
             assert!(!touch_pending(RUNNING));
             assert!(touch_pending(RUNNING & !TP_INT));
+        }
+
+        extern crate std;
+        use std::vec::Vec;
+
+        #[derive(Debug, PartialEq)]
+        enum Step {
+            Write(u8),
+            Wait(Duration),
+        }
+
+        #[test]
+        fn power_up_writes_each_step_and_waits_after_it() {
+            // Both closures log, so the log is shared.
+            let log = core::cell::RefCell::new(Vec::new());
+            let done = power_up(
+                |port| {
+                    log.borrow_mut().push(Step::Write(port));
+                    Ok::<(), ()>(())
+                },
+                |d| log.borrow_mut().push(Step::Wait(d)),
+            );
+            assert_eq!(done, Ok(()));
+            let expected: Vec<_> = POWER_UP
+                .iter()
+                .flat_map(|&(port, d)| [Step::Write(port), Step::Wait(d)])
+                .collect();
+            assert_eq!(log.into_inner(), expected);
+        }
+
+        #[test]
+        fn a_power_up_write_that_fails_once_is_tried_again() {
+            let mut failures = 1;
+            let mut writes = Vec::new();
+            let done = power_up(
+                |port| {
+                    writes.push(port);
+                    if port == INPUTS && failures > 0 {
+                        failures -= 1;
+                        return Err("nack");
+                    }
+                    Ok(())
+                },
+                |_| {},
+            );
+            assert_eq!(done, Ok(()));
+            assert_eq!(writes, [POWER_UP[0].0, INPUTS, INPUTS, RUNNING]);
+        }
+
+        #[test]
+        fn power_up_stops_at_a_write_that_never_takes() {
+            let mut writes = Vec::new();
+            let mut waits = 0;
+            let done = power_up(
+                |port| {
+                    writes.push(port);
+                    if port == INPUTS { Err("nack") } else { Ok(()) }
+                },
+                |_| waits += 1,
+            );
+            assert_eq!(
+                done,
+                Err(PowerUpFailed {
+                    port: INPUTS,
+                    error: "nack"
+                })
+            );
+            // Tried WRITE_TRIES times, with no wait after it and no reset
+            // released while the panel's power may be off.
+            assert_eq!(writes, [POWER_UP[0].0, INPUTS, INPUTS, INPUTS]);
+            assert_eq!(waits, 1);
         }
 
         #[test]

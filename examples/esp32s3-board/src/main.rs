@@ -708,9 +708,18 @@ fn main() -> ! {
         panic!("esp32s3-board: no PCF8574 among the I2C devices at {found:02x?}");
     };
     println!("esp32s3-board: i2c devices {found:02x?}, expander 0x{expander:02x}");
-    for (port, wait) in expander::POWER_UP {
-        let _ = i2c.write(expander, &[port]);
-        delay.delay_millis(wait.as_millis() as u32);
+    // Every step is checked: a panel whose power or reset write was lost
+    // stays dark with nothing to say why, so stop here and say it.
+    if let Err(failed) = expander::power_up(
+        |port| i2c.write(expander, &[port]),
+        |wait| delay.delay_millis(wait.as_millis() as u32),
+    ) {
+        panic!(
+            "esp32s3-board: the expander at 0x{expander:02x} did not take port 0x{:02x} in {} tries ({:?}), so the panel is not started",
+            failed.port,
+            expander::WRITE_TRIES,
+            failed.error
+        );
     }
 
     let mut spi = PanelSpi {
