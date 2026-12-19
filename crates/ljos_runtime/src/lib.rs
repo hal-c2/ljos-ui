@@ -75,7 +75,10 @@ pub type WakeHook = alloc::sync::Arc<dyn Fn() + Send + Sync>;
 pub use batch::{BatchPolicy, BatchSender, Drain, UiBatch};
 pub use budget::{FrameBudget, SliceBudget};
 #[cfg(target_has_atomic = "ptr")]
-pub use counting_alloc::{AllocStats, AllocTag, AllocUse, CountingAlloc, TagGuard};
+pub use counting_alloc::{
+    AllocStats, AllocTag, AllocUse, CountingAlloc, RuntimeWork, RuntimeWorkCounter, TagGuard,
+    runtime_work, set_alloc_counter,
+};
 pub use fault::{Fault, JsErrorInfo};
 pub use frame_scheduler::{
     CURSOR_BLINK_PERIOD, Due, DueTimer, FrameScheduler, MAX_TIMER_SLACK, TIMER_GRANULARITY,
