@@ -242,7 +242,8 @@ Feature: A person allows or refuses a call of a tool that asks first
           }
         }
         """
-      When the inspector is connected with the capabilities "app"
+      And the inspector is connected with the capabilities "app"
+      When the agent lists the tools again
       Then the tool "send" is listed as giving its person 90000 ms to answer
       And the tool "count" is listed as asking nobody
 
