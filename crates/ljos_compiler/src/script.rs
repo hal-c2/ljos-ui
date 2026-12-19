@@ -22,9 +22,9 @@ pub(crate) use module::is_module;
 
 /// `path` is the import's own, `key` where the file is from the root.
 pub(crate) fn lower(path: &str, key: &str, source: &str) -> Script {
-    // An `.mjs` says by its name that it is an ECMAScript module: what it
-    // exports, not what it declares, is what its name reaches.
-    if is_module(key) || key.ends_with(".mjs") {
+    // An ECMAScript module, by its name or by its `import` and `export`:
+    // what it exports, not what it declares, is what its name reaches.
+    if is_module(key) || module::is_javascript_module(key, source) {
         return lower_module(path, key, source);
     }
     let (text, _) = without_directives(source);
@@ -413,8 +413,8 @@ fn script_path(module: &str) -> Option<&str> {
 
 /// Where and why a script does not parse: 1-based line and column (in
 /// characters), and the parser's message. None when it parses. `key` says
-/// how it is read: an ECMAScript module (`.mjs`), a TypeScript one (`.ts`),
-/// or a script.
+/// how it is read: a TypeScript module (`.ts`), an ECMAScript one (`.mjs`,
+/// or a `.js` file that imports or exports), or a script.
 pub(crate) fn syntax_error(source: &str, key: &str) -> Option<(u32, u32, String)> {
     if module::is_lts(key) {
         let desugared = ljos_syntax::desugar(source);
@@ -422,14 +422,14 @@ pub(crate) fn syntax_error(source: &str, key: &str) -> Option<(u32, u32, String)
         let (line, column) = error.position(source);
         return Some((line as u32, column as u32, error.message.clone()));
     }
-    let (text, _) = without_directives(source);
     let allocator = Allocator::default();
-    let kind = if is_module(key) {
-        module::source_type()
-    } else if key.ends_with(".mjs") {
-        SourceType::mjs()
+    let (text, kind) = if is_module(key) {
+        (without_directives(source).0, module::source_type())
+    } else if module::is_javascript_module(key, source) {
+        // A module has no directives: one is the error it is.
+        (source.to_string(), SourceType::mjs())
     } else {
-        SourceType::script()
+        (without_directives(source).0, SourceType::script())
     };
     let parsed = Parser::new(&allocator, &text, kind).parse();
     let error = parsed.diagnostics.first()?;
@@ -495,6 +495,25 @@ mod tests {
     }
 
     #[test]
+    fn a_js_file_that_imports_or_exports_is_lowered_as_a_module() {
+        let made = lower(
+            "clock.js",
+            "clock.js",
+            "import { feet } from \"./units.js\"\nexport function now() { return feet }\nconst hidden = 2\n",
+        );
+        assert!(made.library, "{}", made.source);
+        assert!(made.source.contains("get now()"), "{}", made.source);
+        assert!(!made.source.contains("get hidden()"), "{}", made.source);
+        // Only naming the words leaves it the classic script it is.
+        let made = lower(
+            "page.js",
+            "page.js",
+            "var export_ = \"import\"\nfunction f() { return export_ }\n",
+        );
+        assert!(!made.library, "{}", made.source);
+    }
+
+    #[test]
     fn a_value_type_read_into_a_variable_is_written_back() {
         let text = "function grow(o) {\n  var f = o.font; f.pixelSize = 31\n}\n";
         for scoped in [false, true] {
@@ -540,6 +559,9 @@ mod tests {
             None
         );
         assert_eq!(syntax_error("export function f() {}\n", "a.mjs"), None);
+        // A `.js` file that exports is a module, so `export` is no error in it.
+        assert_eq!(syntax_error("export function f() {}\n", "a.js"), None);
+        assert!(syntax_error("export function f() {\n", "a.js").is_some());
         assert_eq!(
             syntax_error(
                 "export function f(n: number): number { return n }\n",

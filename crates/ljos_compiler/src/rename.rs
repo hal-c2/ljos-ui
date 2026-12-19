@@ -899,10 +899,13 @@ pub fn imports(file: &str, text: &str, from: &str, to: &str) -> Option<String> {
         qmldir(text, &named)
     } else if file.ends_with(".qml") || file.ends_with(".ljos") {
         qml(text, &named)
+    } else if file.ends_with(".mjs")
+        || module::is_module(file)
+        || module::is_javascript_module(file, text)
+    {
+        es_module(file, text, &named)
     } else if file.ends_with(".js") {
         script(text, &named)
-    } else if file.ends_with(".mjs") || module::is_module(file) {
-        es_module(file, text, &named)
     } else {
         Vec::new()
     };
@@ -1010,7 +1013,7 @@ fn script(text: &str, named: &dyn Fn(&str) -> bool) -> Vec<Span> {
 /// `export * from` of a module that is the module, read with Ljós's syntax where it has some.
 fn es_module(file: &str, text: &str, named: &dyn Fn(&str) -> bool) -> Vec<Span> {
     let allocator = Allocator::default();
-    let source_type = if file.ends_with(".mjs") {
+    let source_type = if file.ends_with(".mjs") || file.ends_with(".js") {
         SourceType::mjs()
     } else {
         module::source_type()
@@ -1123,6 +1126,12 @@ mod tests {
             Some(
                 "// \"./size.ts\" stays in a comment\nimport { half } from \"./size.lts\"\nexport { half } from './size.lts'\n"
             )
+        );
+        // A `.js` file that imports is a module (#1472), so its `import` names the file too.
+        let js = "import { half } from \"./size.ts\"\nexport const whole = half * 2\n";
+        assert_eq!(
+            imports("line.js", js, "size.ts", "size.lts").as_deref(),
+            Some("import { half } from \"./size.lts\"\nexport const whole = half * 2\n")
         );
         assert_eq!(
             imports(

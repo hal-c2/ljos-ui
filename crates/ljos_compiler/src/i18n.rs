@@ -92,15 +92,49 @@ pub fn extract_qml(source: &str, stem: &str) -> Extraction {
 /// The translatable strings of a JavaScript file a QML file imports. `stem`
 /// is its name without `.js`, which is its context.
 pub fn extract_js(source: &str, stem: &str) -> Extraction {
-    let (text, scripts) = without_directives(source);
+    // A file whose top level imports or exports is a module (#1472): read
+    // as one, its declarations are no syntax errors, and what it imports
+    // beside it is what it reaches.
+    let module = crate::script::module::has_module_syntax(source);
+    let (text, mut scripts) = if module {
+        (source.to_owned(), Vec::new())
+    } else {
+        without_directives(source)
+    };
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, &text, SourceType::script()).parse();
+    let source_type = if module {
+        SourceType::mjs()
+    } else {
+        SourceType::script()
+    };
+    let parsed = Parser::new(&allocator, &text, source_type).parse();
+    if module {
+        scripts = module_scripts(&parsed.program.body);
+    }
     let mut finder = Finder::default();
     finder.visit_program(&parsed.program);
     let mut extraction = finder.finish(&text, &parsed.program.comments, stem);
     extraction.scripts = scripts;
     extraction.syntax_errors = parsed.diagnostics.len();
     extraction
+}
+
+/// The JavaScript files beside it a module's `import … from`,
+/// `export … from` and `export * from` name.
+fn module_scripts(body: &[Statement<'_>]) -> Vec<String> {
+    body.iter()
+        .filter_map(|statement| match statement {
+            Statement::ImportDeclaration(import) => Some(import.source.value.as_str()),
+            Statement::ExportFromDeclaration(export) => Some(export.source.value.as_str()),
+            Statement::ExportAllDeclaration(export) => Some(export.source.value.as_str()),
+            _ => None,
+        })
+        .filter(|path| {
+            (path.starts_with("./") || path.starts_with("../"))
+                && (path.ends_with(".js") || path.ends_with(".mjs"))
+        })
+        .map(str::to_owned)
+        .collect()
 }
 
 /// A QML script file with its `.pragma` and `.import` lines blanked, which
@@ -837,6 +871,18 @@ mod tests {
             ),
             ("util", "JS", 5, Some("from a script"))
         );
+    }
+
+    #[test]
+    fn a_js_file_that_imports_is_read_as_the_module_it_is() {
+        let found = extract_js(
+            "import { unit } from \"./units.js\"\nexport * from \"../more.mjs\"\n\
+             import { x } from \"pkg\"\nexport function f() { return qsTr(\"Module\") + unit }\n",
+            "clock",
+        );
+        assert_eq!(found.scripts, ["./units.js", "../more.mjs"]);
+        assert_eq!(found.syntax_errors, 0);
+        assert_eq!(found.messages[0].source, "Module");
     }
 
     #[test]

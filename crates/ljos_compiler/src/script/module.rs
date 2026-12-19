@@ -56,6 +56,36 @@ pub(crate) fn is_javascript(path: &str) -> bool {
     path.ends_with(".js") || path.ends_with(".mjs")
 }
 
+/// Whether the JavaScript file at `path`, whose text is `source`, is an
+/// ECMAScript module: an `.mjs` file is by its name, and a `.js` file is
+/// when its top level imports or exports (#1472). That is how Node tells
+/// them apart, so a `.js` file written for a bundler or for Node runs here
+/// as it does there, and a classic script, which cannot have either, stays
+/// one.
+pub fn is_javascript_module(path: &str, source: &str) -> bool {
+    path.ends_with(".mjs") || (path.ends_with(".js") && has_module_syntax(source))
+}
+
+/// Whether the top level of `source` has an `import` or `export`
+/// declaration. A script's directives are no JavaScript, so they are left
+/// out first; a text that names neither word is not parsed at all.
+pub(crate) fn has_module_syntax(source: &str) -> bool {
+    if !source.contains("import") && !source.contains("export") {
+        return false;
+    }
+    let (text, _) = crate::i18n::without_directives(source);
+    let allocator = Allocator::default();
+    // Read as a script, the parser still takes `import` and `export` as
+    // a module's declarations, and leaves saying they do not belong to a
+    // script to what reads it after.
+    Parser::new(&allocator, &text, SourceType::script())
+        .parse()
+        .program
+        .body
+        .iter()
+        .any(Statement::is_module_declaration)
+}
+
 /// Whether `path` names the declarations of a JavaScript file:
 /// `calc.d.ts`, `calc.d.mts`.
 pub fn is_declarations(path: &str) -> bool {
@@ -97,11 +127,12 @@ pub(crate) fn source_type() -> SourceType {
     SourceType::ts().with_module(true)
 }
 
-/// The parsing the module at `key` is read with: an `.mjs` file is plain
-/// JavaScript, where `a < b > (c)` compares and a type annotation is an
-/// error, so it is not read as TypeScript.
+/// The parsing the module at `key` is read with: a JavaScript module
+/// (`.mjs`, or a `.js` file that imports or exports) is plain JavaScript,
+/// where `a < b > (c)` compares and a type annotation is an error, so it is
+/// not read as TypeScript.
 fn source_type_of(key: &str) -> SourceType {
-    if key.ends_with(".mjs") {
+    if is_javascript(key) {
         SourceType::mjs()
     } else {
         source_type()

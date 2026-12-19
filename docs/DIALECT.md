@@ -4695,7 +4695,7 @@ print. Those the checker builds are marked ✓.
 | ✓ `ts-variance` | Method parameters are contravariant, and mutable arrays are invariant. |
 | ✓ `ts-forbidden` | No `class`, `this` outside QML's scope object, prototypes, `delete`, `for…in`, `with`, `eval`, or `arguments`. |
 | ✓ `ts-boundary` | A compat `.js` module is called only through a `.d.ts` declaration (Q7, §14). |
-| ✓ `js-script` | A warning where a file imports a classic `.js` or `.mjs` script, which the checker does not hold to the subset; the fix is to write it as `.ts`. Each script the file reaches, directly or through another's `.import` or ECMAScript `import`, is still looked at for `XMLHttpRequest`, an error (`ts-forbidden`) at its own line, as in the file (§4.19). |
+| ✓ `js-script` | A warning where a file imports a `.js` or `.mjs` file, which the checker does not hold to the subset; the fix is to write it as `.ts`. Each script the file reaches, directly or through another's `.import` or ECMAScript `import`, is still looked at for `XMLHttpRequest`, an error (`ts-forbidden`) at its own line, as in the file (§4.19). |
 | `ljos-untyped-property` | In a `.ljos` file, every property has a type: no `var`, `variant` or bare `list`; `unknown` says on purpose that a decoder narrows it (§4.24). |
 | `ljos-redundant-pragma` | A warning for `pragma ComponentBehavior: Bound` in a `.ljos` file, where it is the default (§4.24). |
 | `prelude-import` | A warning for an unqualified import of `Ljos.Ui`, `Ljos.Core` or `Ljos.Layout` in a `.ljos` file whose prelude is on, which the prelude already gives; a file with `pragma Prelude: none` needs the import and is not warned (§4.24). |
@@ -4728,6 +4728,16 @@ loader, but for the context's. What has
 no fixed shape is declared `unknown`, for a decoder to narrow (§4.4). A
 file in Qt's QML calling the same JavaScript file is compat code, and is
 not checked.
+
+A `.mjs` file is an ECMAScript module, and so is a `.js` file whose top
+level has an `import` or an `export`, as Node tells them apart (#1472):
+what its name reaches is what it exports, and what it imports is loaded
+with it. Any other `.js` file is a classic script, with its `.pragma`
+and `.import` lines and the importer's names in reach. DECISION: a
+`.js` file is told by what it holds, unlike Qt 6.12.1, which loads
+nothing that imports a `.js` file with an `export`: a file written for
+a bundler or for Node runs as it does there, and no classic script
+changes what it is, since it can have neither.
 
 What a program puts in the root context (`App::context_property`) only
 the running program has, so a project declares it, in `context.d.ts` at
