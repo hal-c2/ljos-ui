@@ -343,6 +343,28 @@ mod parser_parse {
     }
 
     impl<'a, C: ParserConfig> Parser<'a, C> {
+        /// Ljós: the runtime config a known `ParserConfig` parses as.
+        //
+        // Ljós parses with tokens (`qml_compat` reads which words of a file
+        // are code off them) and without (everything else). With upstream's
+        // dispatch each static config is a whole copy of the parser in one
+        // binary: the second was about 16 kB gzip of ljos-web's compiler
+        // wasm (ljos-ui #1500). So every known config runs the one copy built
+        // for `RuntimeParserConfig`, as config.rs advises for an application
+        // that parses both ways; what that costs is a branch on a `bool` for
+        // each token, where a static config folds it away. The `Any::is` /
+        // `downcast_ref` checks const-fold when `C` is concrete.
+        fn runtime_config(&self) -> Option<RuntimeParserConfig> {
+            let config: &dyn Any = &self.config;
+            if config.is::<NoTokensParserConfig>() {
+                Some(RuntimeParserConfig::new(false))
+            } else if config.is::<TokensParserConfig>() {
+                Some(RuntimeParserConfig::new(true))
+            } else {
+                config.downcast_ref::<RuntimeParserConfig>().copied()
+            }
+        }
+
         /// Main entry point
         ///
         /// Returns an empty `Program` on unrecoverable error,
@@ -352,7 +374,7 @@ mod parser_parse {
         //
         // # Implementation note
         //
-        // Dispatches via `Any` to a non-generic helper for each known `ParserConfig`.
+        // Dispatches via `Any` to a non-generic helper for the known `ParserConfig`s.
         // The dispatch keeps the parser body emitted exactly once in `oxc_parser`'s rlib,
         // so consuming crates don't each get a private copy. The `Any::is` / `downcast_ref`
         // calls const-fold when `C` is concrete (the trait object is built from a known
@@ -360,22 +382,7 @@ mod parser_parse {
         // call to `Any::type_id` and folds the comparison), leaving each monomorphization
         // as a single call into the matching helper.
         pub fn parse(self) -> ParserReturn<'a> {
-            let config: &dyn Any = &self.config;
-            if config.is::<NoTokensParserConfig>() {
-                parse_with_no_tokens_config(
-                    self.allocator,
-                    self.source_text,
-                    self.source_type,
-                    self.options,
-                )
-            } else if config.is::<TokensParserConfig>() {
-                parse_with_tokens_config(
-                    self.allocator,
-                    self.source_text,
-                    self.source_type,
-                    self.options,
-                )
-            } else if let Some(&config) = config.downcast_ref::<RuntimeParserConfig>() {
+            if let Some(config) = self.runtime_config() {
                 parse_with_runtime_config(
                     self.allocator,
                     self.source_text,
@@ -404,30 +411,50 @@ mod parser_parse {
         /// TypeScript source type to accept QML's type annotations on functions.
         /// Spans in the result are offsets into `source_text`.
         pub fn parse_qml(self) -> qml::LjosParserReturn<'a> {
-            ParserImpl::<C>::new(
-                self.allocator,
-                self.source_text,
-                self.source_type,
-                self.options,
-                self.config,
-                UniquePromise::new(),
-            )
-            .parse_qml()
+            if let Some(config) = self.runtime_config() {
+                parse_qml_with_runtime_config(
+                    self.allocator,
+                    self.source_text,
+                    self.source_type,
+                    self.options,
+                    config,
+                )
+            } else {
+                ParserImpl::<C>::new(
+                    self.allocator,
+                    self.source_text,
+                    self.source_type,
+                    self.options,
+                    self.config,
+                    UniquePromise::new(),
+                )
+                .parse_qml()
+            }
         }
 
         /// Parse a script taken out of a QML document: JavaScript, except that a
         /// string literal may go on over the end of a line, as it may in the document.
         pub fn parse_qml_script(self) -> ParserReturn<'a> {
-            let mut parser = ParserImpl::<C>::new(
-                self.allocator,
-                self.source_text,
-                self.source_type,
-                self.options,
-                self.config,
-                UniquePromise::new(),
-            );
-            parser.lexer.qml = true;
-            parser.parse()
+            if let Some(config) = self.runtime_config() {
+                parse_qml_script_with_runtime_config(
+                    self.allocator,
+                    self.source_text,
+                    self.source_type,
+                    self.options,
+                    config,
+                )
+            } else {
+                let mut parser = ParserImpl::<C>::new(
+                    self.allocator,
+                    self.source_text,
+                    self.source_type,
+                    self.options,
+                    self.config,
+                    UniquePromise::new(),
+                );
+                parser.lexer.qml = true;
+                parser.parse()
+            }
         }
 
         /// Ljós: parse a script or module in which `match` and `is` are read
@@ -435,16 +462,26 @@ mod parser_parse {
         /// tree has each one as its subject in parentheses; to read what it
         /// means, apply the edits with [`qml::sugar::lower`] and parse that.
         pub fn parse_with_sugar(self) -> (ParserReturn<'a>, Vec<qml::sugar::Edit>) {
-            let mut parser = ParserImpl::<C>::new(
-                self.allocator,
-                self.source_text,
-                self.source_type,
-                self.options,
-                self.config,
-                UniquePromise::new(),
-            );
-            parser.sugar.start(parser.source_text);
-            parser.parse_keeping_sugar()
+            if let Some(config) = self.runtime_config() {
+                parse_with_sugar_with_runtime_config(
+                    self.allocator,
+                    self.source_text,
+                    self.source_type,
+                    self.options,
+                    config,
+                )
+            } else {
+                let mut parser = ParserImpl::<C>::new(
+                    self.allocator,
+                    self.source_text,
+                    self.source_type,
+                    self.options,
+                    self.config,
+                    UniquePromise::new(),
+                );
+                parser.sugar.start(parser.source_text);
+                parser.parse_keeping_sugar()
+            }
         }
 
         /// Parse a single [`Expression`].
@@ -470,22 +507,7 @@ mod parser_parse {
         // # Implementation note
         // Dispatches via `Any`, same as `parse` does.
         pub fn parse_expression(self) -> Result<Expression<'a>, Diagnostics> {
-            let config: &dyn Any = &self.config;
-            if config.is::<NoTokensParserConfig>() {
-                parse_expression_with_no_tokens_config(
-                    self.allocator,
-                    self.source_text,
-                    self.source_type,
-                    self.options,
-                )
-            } else if config.is::<TokensParserConfig>() {
-                parse_expression_with_tokens_config(
-                    self.allocator,
-                    self.source_text,
-                    self.source_type,
-                    self.options,
-                )
-            } else if let Some(&config) = config.downcast_ref::<RuntimeParserConfig>() {
+            if let Some(config) = self.runtime_config() {
                 parse_expression_with_runtime_config(
                     self.allocator,
                     self.source_text,
@@ -508,7 +530,9 @@ mod parser_parse {
     }
 
     // ===========================================================================
-    // Non-generic parse helpers, one per known `ParserConfig`.
+    // Non-generic parse helpers, for the runtime config every known
+    // `ParserConfig` parses as (Ljós: upstream has one per known config, see
+    // `Parser::runtime_config`).
     //
     // The parser is generic over `C: ParserConfig`. By default Rust monomorphizes
     // generic functions per consuming crate (the legacy mangled name encodes the
@@ -518,12 +542,11 @@ mod parser_parse {
     // final cdylib — none of which can be deduped by COMDAT (different names)
     // or fat LTO (slightly different inlining contexts).
     //
-    // To avoid that, `Parser<C>::parse` and `Parser<C>::parse_expression` dispatch
-    // via `Any` to one of the helpers below for the three known configs.
-    // Each helper is non-generic, so it's emitted exactly once in `oxc_parser`'s
-    // rlib and shared by all consumers. The `Any::is` / `downcast_ref` checks fold
-    // at compile time when `C` is concrete, so each monomorphization of the dispatch
-    // shrinks to a single call into the matching helper.
+    // To avoid that, the entry points of `Parser<C>` dispatch via `Any` to the
+    // helpers below. Each helper is non-generic, so it's emitted exactly once in
+    // `oxc_parser`'s rlib and shared by all consumers. The `Any::is` /
+    // `downcast_ref` checks fold at compile time when `C` is concrete, so each
+    // monomorphization of the dispatch shrinks to a single call into the helper.
     //
     // The helpers are `#[inline(never)]` to prevent fat LTO from re-inlining the
     // parser body across the rlib boundary, which would defeat the purpose.
@@ -533,42 +556,6 @@ mod parser_parse {
     // cost the parser had without this pattern; we just keep that cost contained
     // to the rare custom-config case.
     // ===========================================================================
-
-    #[inline(never)]
-    fn parse_with_no_tokens_config<'a>(
-        allocator: &'a Allocator,
-        source_text: &'a str,
-        source_type: SourceType,
-        options: ParseOptions,
-    ) -> ParserReturn<'a> {
-        ParserImpl::<NoTokensParserConfig>::new(
-            allocator,
-            source_text,
-            source_type,
-            options,
-            NoTokensParserConfig,
-            UniquePromise::new(),
-        )
-        .parse()
-    }
-
-    #[inline(never)]
-    fn parse_with_tokens_config<'a>(
-        allocator: &'a Allocator,
-        source_text: &'a str,
-        source_type: SourceType,
-        options: ParseOptions,
-    ) -> ParserReturn<'a> {
-        ParserImpl::<TokensParserConfig>::new(
-            allocator,
-            source_text,
-            source_type,
-            options,
-            TokensParserConfig,
-            UniquePromise::new(),
-        )
-        .parse()
-    }
 
     #[inline(never)]
     fn parse_with_runtime_config<'a>(
@@ -590,39 +577,62 @@ mod parser_parse {
     }
 
     #[inline(never)]
-    fn parse_expression_with_no_tokens_config<'a>(
+    fn parse_qml_with_runtime_config<'a>(
         allocator: &'a Allocator,
         source_text: &'a str,
         source_type: SourceType,
         options: ParseOptions,
-    ) -> Result<Expression<'a>, Diagnostics> {
-        ParserImpl::<NoTokensParserConfig>::new(
+        config: RuntimeParserConfig,
+    ) -> qml::LjosParserReturn<'a> {
+        ParserImpl::<RuntimeParserConfig>::new(
             allocator,
             source_text,
             source_type,
             options,
-            NoTokensParserConfig,
+            config,
             UniquePromise::new(),
         )
-        .parse_expression()
+        .parse_qml()
     }
 
     #[inline(never)]
-    fn parse_expression_with_tokens_config<'a>(
+    fn parse_qml_script_with_runtime_config<'a>(
         allocator: &'a Allocator,
         source_text: &'a str,
         source_type: SourceType,
         options: ParseOptions,
-    ) -> Result<Expression<'a>, Diagnostics> {
-        ParserImpl::<TokensParserConfig>::new(
+        config: RuntimeParserConfig,
+    ) -> ParserReturn<'a> {
+        let mut parser = ParserImpl::<RuntimeParserConfig>::new(
             allocator,
             source_text,
             source_type,
             options,
-            TokensParserConfig,
+            config,
             UniquePromise::new(),
-        )
-        .parse_expression()
+        );
+        parser.lexer.qml = true;
+        parser.parse()
+    }
+
+    #[inline(never)]
+    fn parse_with_sugar_with_runtime_config<'a>(
+        allocator: &'a Allocator,
+        source_text: &'a str,
+        source_type: SourceType,
+        options: ParseOptions,
+        config: RuntimeParserConfig,
+    ) -> (ParserReturn<'a>, Vec<qml::sugar::Edit>) {
+        let mut parser = ParserImpl::<RuntimeParserConfig>::new(
+            allocator,
+            source_text,
+            source_type,
+            options,
+            config,
+            UniquePromise::new(),
+        );
+        parser.sugar.start(parser.source_text);
+        parser.parse_keeping_sugar()
     }
 
     #[inline(never)]
