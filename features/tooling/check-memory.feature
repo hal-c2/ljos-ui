@@ -35,8 +35,9 @@ Feature: A program with no JS engine runs on the bare-metal host within the runt
       high=$(cat "$root/high-water")
       for budget; do :; done
       echo "ljos_bare gate: runtime high-water $high B (budget $budget B)"
-      if [ "$high" -gt "$budget" ]; then
-        echo "ljos_bare gate: $high B is over the runtime's budget of $budget bytes" >&2
+      # The mark must stay under the budget: reaching it fails.
+      if [ "$high" -ge "$budget" ]; then
+        echo "ljos_bare gate: $high B is not under the runtime's budget of $budget bytes" >&2
         exit 1
       fi
       """
@@ -65,10 +66,15 @@ Feature: A program with no JS engine runs on the bare-metal host within the runt
       cargo run --manifest-path crates/ljos_bare/gate/Cargo.toml -- --budget 262144
       """
 
-  Scenario: A runtime over the budget fails the task and says by how much it is over
+  Scenario: A runtime over the budget fails the task and names the mark and the budget
     When the author runs "mise-tasks/check/memory --budget 1024"
     Then the command exits with status 1
-    And the command's output mentions "90000 B is over the runtime's budget of 1024 bytes"
+    And the command's output mentions "90000 B is not under the runtime's budget of 1024 bytes"
+
+  Scenario: A runtime that reaches its budget exactly fails the task, as one over it does
+    When the author runs "mise-tasks/check/memory --budget 90000"
+    Then the command exits with status 1
+    And the command's output mentions "90000 B is not under the runtime's budget of 90000 bytes"
 
   Scenario: A budget that is not a number of bytes is refused before anything is built
     When the author runs "mise-tasks/check/memory --budget 256k"
