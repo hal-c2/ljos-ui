@@ -214,10 +214,13 @@ pub(crate) fn gpu_turn() -> Option<std::sync::MutexGuard<'static, ()>> {
     let turn = gpu_lock();
     match ljos::item::ljos_3d::offscreen::Offscreen::new() {
         Ok(_) => Some(turn),
-        Err(e) => {
+        // No adapter is a machine without one; an adapter that gives no
+        // device is the renderer's asking gone wrong, and fails (#1476).
+        Err(e @ ljos::item::ljos_3d::offscreen::OffscreenError::Adapter(_)) => {
             eprintln!("SKIPPED: {e}");
             None
         }
+        Err(e) => panic!("{e}"),
     }
 }
 

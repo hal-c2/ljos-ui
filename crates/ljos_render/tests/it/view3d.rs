@@ -7,7 +7,7 @@ use std::io::Write;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ljos_render::kurbo::{Rect, Size};
-use ljos_render::ljos_3d::offscreen::Offscreen;
+use ljos_render::ljos_3d::offscreen::{Offscreen, OffscreenError};
 use ljos_render::ljos_3d::{Background, Color, Environment, Scene};
 use ljos_render::scene3d::View3dOp;
 use ljos_render::{DisplayListBuilder, FrameView, NodeId, RenderTree, VelloCpuReference};
@@ -36,10 +36,13 @@ fn gpu_turn() -> Option<MutexGuard<'static, ()>> {
     let _ = writeln!(std::io::stderr(), "view3d: {test} takes the device");
     match Offscreen::new() {
         Ok(_) => Some(turn),
-        Err(e) => {
+        // No adapter is a machine without one; an adapter that gives no
+        // device is the renderer's asking gone wrong, and fails (#1476).
+        Err(e @ OffscreenError::Adapter(_)) => {
             eprintln!("SKIPPED: {e}");
             None
         }
+        Err(e) => panic!("{e}"),
     }
 }
 

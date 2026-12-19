@@ -17,7 +17,7 @@ use std::io::Write;
 use std::ops::{Deref, DerefMut};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use ljos_3d::offscreen::Offscreen;
+use ljos_3d::offscreen::{Offscreen, OffscreenError};
 
 static TURN: Mutex<()> = Mutex::new(());
 
@@ -43,7 +43,9 @@ impl DerefMut for Device {
 }
 
 /// The calling test's turn on a device of its own; `None`, said, when there
-/// is no adapter.
+/// is no adapter. An adapter that gives no device fails the test: that is
+/// the renderer's asking (its features, its limits) gone wrong, not a
+/// machine without one (#1476).
 pub fn offscreen() -> Option<Device> {
     let turn = turn();
     match Offscreen::new() {
@@ -51,10 +53,11 @@ pub fn offscreen() -> Option<Device> {
             offscreen,
             _turn: turn,
         }),
-        Err(e) => {
+        Err(e @ OffscreenError::Adapter(_)) => {
             eprintln!("SKIPPED: {e}");
             None
         }
+        Err(e) => panic!("{e}"),
     }
 }
 

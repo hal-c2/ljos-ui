@@ -123,10 +123,13 @@ fn frame(gpu: &Gpu, target: &mut Target, scene: &Scene) -> (stats::FrameCounters
 fn models_alike_but_for_place_and_colour_are_one_draw() {
     let gpu = match pollster::block_on(Gpu::new()) {
         Ok(g) => g,
-        Err(e) => {
+        // No adapter is a machine without one; an adapter that gives no
+        // device is the renderer's asking gone wrong, and fails (#1476).
+        Err(e @ ljos_3d::SurfaceViewError::Adapter(_)) => {
             eprintln!("SKIPPED: {e}");
             return;
         }
+        Err(e) => panic!("{e}"),
     };
     let models = COLUMNS as u64 * ROWS as u64 + 2;
     let (still, cubes) = scene(front(0.0));
