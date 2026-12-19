@@ -25,15 +25,25 @@ use crate::seams::{ButtonEvent, Phase, TouchEvent};
 ///
 /// Every change of either line is fed in. A change that follows the Gray
 /// code one way or the other is a step; a step back undoes a step forward,
-/// so a contact that chatters adds nothing; a read where both lines
-/// changed (an edge was missed) is not guessed at. A detent is counted
-/// when its last step lands.
+/// so a contact that chatters adds nothing. A detent is counted when its
+/// last step lands.
+///
+/// A read where both lines changed (an edge was missed) is not guessed
+/// at: the knob moved two steps one way or the other, so how far it is
+/// from its last detent is unknown, and what was counted towards the next
+/// is dropped. Counting starts again once the lines read a detent's
+/// levels, so a missed edge can lose a detent but never make one up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Quadrature {
     state: u8,
+    /// Where on the cycle the encoder started, which is a detent.
+    origin: i8,
     steps: i8,
     per_detent: i8,
     sign: i8,
+    /// Whether `steps` is known: false from a missed edge until the lines
+    /// read a detent's levels again.
+    synced: bool,
 }
 
 /// Position of each `(A << 1) | B` state along the clockwise cycle, where
@@ -41,23 +51,30 @@ pub struct Quadrature {
 const POSITION: [i8; 4] = [0, 3, 1, 2];
 
 impl Quadrature {
-    /// An encoder whose lines read `a` and `b` now, with
-    /// `steps_per_detent` edges from one detent to the next (4 when a
+    /// An encoder resting at a detent whose lines read `a` and `b` now,
+    /// with `steps_per_detent` edges from one detent to the next (4 when a
     /// detent is a whole cycle, 2 when it is half of one, as on encoders
-    /// with half as many pulses as detents).
+    /// with half as many pulses as detents, 1 when every edge is one).
+    ///
+    /// The levels read here are taken to be a detent's: the detents are
+    /// counted from them, and found again from them after a missed edge.
+    /// Read them while the knob rests. Since a detent's levels repeat
+    /// every cycle, `steps_per_detent` divides the cycle's 4 edges: 0 is
+    /// taken as 1, and 3 or more as 4.
     pub const fn new(a: bool, b: bool, steps_per_detent: u8) -> Self {
-        let per_detent = if steps_per_detent == 0 {
-            1
-        } else if steps_per_detent > 4 {
-            4
-        } else {
-            steps_per_detent as i8
+        let per_detent = match steps_per_detent {
+            0 | 1 => 1,
+            2 => 2,
+            _ => 4,
         };
+        let state = ((a as u8) << 1) | b as u8;
         Self {
-            state: ((a as u8) << 1) | b as u8,
+            state,
+            origin: POSITION[state as usize],
             steps: 0,
             per_detent,
             sign: 1,
+            synced: true,
         }
     }
 
@@ -75,12 +92,25 @@ impl Quadrature {
         let from = POSITION[usize::from(self.state)];
         let to = POSITION[usize::from(state)];
         self.state = state;
+        let at_detent = (to - self.origin).rem_euclid(self.per_detent) == 0;
         let step = match (to - from).rem_euclid(4) {
+            0 => return 0,
             1 => 1,
             3 => -1,
-            // 0: no change; 2: both lines moved, direction unknown.
-            _ => return 0,
+            // Both lines moved, direction unknown: what was counted
+            // towards a detent is no longer known.
+            _ => {
+                self.steps = 0;
+                self.synced = at_detent;
+                return 0;
+            }
         };
+        if !self.synced {
+            // Whether this edge ends a detent or comes back to one is
+            // unknown; counting starts from here.
+            self.synced = at_detent;
+            return 0;
+        }
         self.steps += step * self.sign;
         if self.steps >= self.per_detent {
             self.steps -= self.per_detent;
@@ -222,12 +252,13 @@ impl Sampler {
 
     /// A sample was taken at `now`; `busy` when it found the input in use
     /// (a finger down, a button held). Returns when to sample next, or
-    /// `None` once sampling has stopped.
+    /// `None` once sampling has stopped. Input in use is always sampled
+    /// again, so its release is seen whatever the linger, zero included.
     pub fn sampled(&mut self, now: Time, busy: bool) -> Option<Time> {
         if busy {
             self.last_active = now;
         }
-        self.sampling = now.saturating_since(self.last_active) < self.linger;
+        self.sampling = busy || now.saturating_since(self.last_active) < self.linger;
         self.sampling.then(|| now + self.period)
     }
 

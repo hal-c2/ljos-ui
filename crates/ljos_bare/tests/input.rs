@@ -55,6 +55,56 @@ fn a_missed_edge_is_not_guessed() {
 }
 
 #[test]
+fn a_missed_edge_drops_what_was_counted_towards_a_detent() {
+    // 00, 10, 00, 01, 00 with the middle 00 missed: the knob went one
+    // edge forward, back and one edge the other way and back, and ends
+    // where it started, so no detent is counted.
+    let mut q = Quadrature::new(false, false, 2);
+    assert_eq!(
+        turn(&mut q, &[(true, false), (false, true), (false, false)]),
+        [0, 0, 0]
+    );
+    // Back at a detent's levels, counting goes on from there.
+    assert_eq!(turn(&mut q, &CLOCKWISE), [0, 1, 0, 1]);
+}
+
+#[test]
+fn after_a_missed_edge_counting_waits_for_a_detent() {
+    // A whole cycle a detent, started at 00: a missed edge lands on 11,
+    // half a cycle away, which is no detent's levels. The edges after it
+    // count nothing until 00 is read again, so the next detent still lands
+    // on 00 and not two edges early.
+    let mut q = Quadrature::new(false, false, 4);
+    assert_eq!(
+        turn(&mut q, &[(true, true), (false, true), (false, false)]),
+        [0, 0, 0]
+    );
+    assert_eq!(turn(&mut q, &CLOCKWISE), [0, 0, 0, 1]);
+}
+
+#[test]
+fn a_duplicate_read_keeps_what_was_counted() {
+    let mut q = Quadrature::new(false, false, 2);
+    assert_eq!(
+        turn(&mut q, &[(true, false), (true, false), (true, true)]),
+        [0, 0, 1]
+    );
+}
+
+#[test]
+fn detents_are_counted_from_the_levels_the_encoder_started_at() {
+    // Started at rest with both lines high: its detents are at 11 and 00.
+    let mut q = Quadrature::new(true, true, 2);
+    assert_eq!(
+        turn(
+            &mut q,
+            &[(false, true), (false, false), (true, false), (true, true)]
+        ),
+        [0, 1, 0, 1]
+    );
+}
+
+#[test]
 fn an_encoder_wired_the_other_way_round_is_reversed() {
     let mut q = Quadrature::new(false, false, 2).reversed();
     assert_eq!(turn(&mut q, &CLOCKWISE), [0, -1, 0, -1]);
@@ -130,6 +180,17 @@ fn input_in_use_keeps_sampling() {
     assert_eq!(s.sampled(ms(9_000), true), Some(ms(9_020)));
     assert_eq!(s.sampled(ms(13_990), false), Some(ms(14_010)));
     assert_eq!(s.sampled(ms(14_000), false), None);
+}
+
+#[test]
+fn with_no_linger_input_in_use_is_sampled_until_it_is_released() {
+    let mut s = Sampler::new(PERIOD, Duration::ZERO);
+    assert_eq!(s.wake(ms(0)), Some(ms(20)));
+    assert_eq!(s.sampled(ms(20), true), Some(ms(40)));
+    assert_eq!(s.sampled(ms(40), true), Some(ms(60)));
+    // Released: sampling stops at once.
+    assert_eq!(s.sampled(ms(60), false), None);
+    assert!(!s.is_sampling());
 }
 
 #[test]
