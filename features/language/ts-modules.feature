@@ -2,6 +2,8 @@
 #   docs/DIALECT.md (§4.4: TypeScript modules)
 #   https://www.typescriptlang.org/docs/handbook/2/modules.html
 #   https://www.typescriptlang.org/tsconfig/#erasableSyntaxOnly
+#   https://tc39.es/ecma262/2024/#sec-properties-of-the-promise-constructor (Promise's statics)
+#   https://github.com/microsoft/TypeScript/tree/main/src/lib (lib.es2015.promise, es2020.promise, es2021.promise, es2024.promise)
 # Qt imports only JavaScript: a `.ts` module is Ljós's own, so there is nothing to compare it with.
 
 @ljos-only @headless
@@ -590,4 +592,105 @@ Feature: TypeScript modules imported by a QML file
       feed.ts:4:26: error: `odd` is `{ status: "pending" } | { status: "done"; titles: readonly string[] }`; this gives it `{ status: "done" }` [ts-assign-type]
       2 files, 1 errors, 0 warnings
       ljos: 1 errors
+      """
+
+  # The global `Promise` and its statics, as ES2024 defines them and TypeScript's lib types them.
+  Scenario: A module awaits what Promise's statics make
+    Given the file "later.ts":
+      """ts
+      export async function total(): Promise<number> {
+        const one = await Promise.resolve(1)
+        const parts: readonly Promise<number>[] = [Promise.resolve(2), Promise.resolve(3)]
+        const both = await Promise.all(parts)
+        const pair = await Promise.all([Promise.resolve(4), Promise.resolve(5)])
+        return one + both.reduce((sum, n) => sum + n, 0) + pair.length
+      }
+      """
+    And the QML:
+      """ljos
+      import Ljos.Ui
+      import "later.ts" as Later
+      Item {
+        objectName: "root"
+        property real shown: 0
+        function load() { Later.total().then((n) => { shown = n }) }
+      }
+      """
+    When the method "load" of "root" is called
+    And 10 milliseconds pass
+    Then the property "shown" of "root" is 8
+
+  Scenario: The checker types each of Promise's statics
+    Given the file "later.ts":
+      """ts
+      const parts: readonly Promise<number>[] = [Promise.resolve(2), Promise.resolve(3)]
+      export async function settle(): Promise<string> {
+        const one: number = await Promise.resolve(1)
+        await Promise.resolve()
+        const all: number[] = await Promise.all(parts)
+        const [a, b] = await Promise.all([Promise.resolve(1), Promise.resolve("b")])
+        const results: PromiseSettledResult<number>[] = await Promise.allSettled(parts)
+        const kept: number = results.filter((r) => r.status === "fulfilled").length
+        const fastest: number = await Promise.race(parts)
+        const first: number = await Promise.any(parts)
+        const failed: Promise<number> = Promise.reject(new Error("no"))
+        const { promise, resolve, reject } = Promise.withResolvers<string>()
+        resolve(`${one + all.length + kept + fastest + first}`)
+        reject(new Error("late"))
+        await failed.catch(() => 0)
+        const done: PromiseWithResolvers<void> = Promise.withResolvers()
+        done.resolve()
+        const state: Promise<"idle" | "busy"> = Promise.resolve("idle")
+        return `${await promise} ${a} ${b} ${await state}`
+      }
+      """
+    And the file "Later.ljos":
+      """ljos
+      import Ljos.Ui
+      import "later.ts" as Later
+      Item {
+        function load(): void { Later.settle() }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      2 files, 0 errors, 0 warnings
+      """
+
+  Scenario: What Promise's statics take and give is checked
+    Given the file "later.ts":
+      """ts
+      const parts: readonly Promise<number>[] = [Promise.resolve(2), Promise.resolve(3)]
+      export async function wrong(): Promise<void> {
+        const text: string = await Promise.resolve(1)
+        const all: string[] = await Promise.all(parts)
+        const first: string = await Promise.race(parts)
+        const { resolve } = Promise.withResolvers<number>()
+        resolve("one")
+        await Promise.all(parts, parts)
+        await Promise.all(3)
+        await Promise.resolve<number>()
+      }
+      """
+    And the file "Later.ljos":
+      """ljos
+      import Ljos.Ui
+      import "later.ts" as Later
+      Item {
+        function load(): void { Later.wrong() }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      later.ts:3:30: error: `text` is a string; this gives it a number [ts-assign-type]
+      later.ts:4:31: error: `all` is a string[]; this gives it a number[] [ts-assign-type]
+      later.ts:5:31: error: `first` is a string; this gives it a number [ts-assign-type]
+      later.ts:7:17: error: `value` is a number or a Promise<number>; this gives it a string [ts-assign-type]
+      later.ts:8:15: error: this call takes 1 arguments, and is given 2 [ts-assign-type]
+      later.ts:9:27: error: `Promise.all` takes an array of promises or values; this gives it a number [ts-assign-type]
+      later.ts:10:15: error: this call needs 1 arguments, and is given 0 [ts-assign-type]
+      2 files, 7 errors, 0 warnings
+      ljos: 7 errors
       """
