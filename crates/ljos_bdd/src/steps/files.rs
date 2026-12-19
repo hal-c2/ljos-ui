@@ -572,6 +572,12 @@ fn the_model_file(w: &mut LjosWorld, name: String) -> StepResult {
     w.resource(&name, &bytes)
 }
 
+// A glTF file of a node chain that long; see `fixture::gltf_chain`.
+#[given(regex = r#"^a glTF file "([^"]+)" of a chain of (\d+) nodes( that loops)?$"#)]
+fn a_gltf_chain(w: &mut LjosWorld, name: String, nodes: usize, looped: String) -> StepResult {
+    w.resource(&name, &fixture::gltf_chain(nodes, !looped.is_empty()))
+}
+
 // A file with a font's name and something else inside.
 #[given(regex = r#"^a file "([^"]+)" that is not a font$"#)]
 fn not_a_font(w: &mut LjosWorld, name: String) -> StepResult {

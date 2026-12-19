@@ -217,6 +217,7 @@ Objects are named by `objectName`; `a/b` finds `b` below `a`. Properties may be 
 | `Given a W by H Radiance image file "X.hdr" filled with R, G, B` | make a Radiance HDR picture of one linear radiance, each number at least 0 and as large as wanted (a light probe) |
 | `Given a W by H Radiance image file "X.hdr" with an upper half of R, G, B and a lower half of R, G, B` | the same, one radiance above the middle row and another from it down |
 | `Given a file "X.png" that is not an image` | make a file with that name and no image inside available |
+| `Given a glTF file "X.gltf" of a chain of N nodes` / `… of N nodes that loops` | make a glTF file of N nodes and nothing else, each holding the one before it, so the last is the root of a chain N deep; one that loops has its top two nodes holding each other, so no node has a root |
 | `Given the web server serves a W by H image file "X.png" filled with "#rrggbb"` | the scenario's own web server (loopback) answers `$SERVER/X.png` with such an image; the QML writes `$SERVER` for its `http://127.0.0.1:<port>`, a port no scenario before it in the run had (a page's origin keeps its answers while the process runs), and a name nobody served is 404 Not Found |
 | `Given a W by H animated image file "X.gif" of frames "#rrggbb, #rrggbb" each shown for N milliseconds` | make an animated GIF, one colour a frame, repeating for ever (one colour: a still GIF) |
 | `Given the web server serves a W by H animated image file "X.gif" of frames "#rrggbb, #rrggbb" each shown for N milliseconds` | the same on the scenario's web server |
@@ -371,6 +372,7 @@ setter tries to write `depth` and logs the error it gets.
 | `Then the property "p" of "o" is at least N` / `is at most N` | numeric bound |
 | `Then the property "p" of "o" becomes V within N milliseconds` | equals, looked at every 20 ms of application time until it does or N milliseconds have passed: for what another thread (a worker) answers. On Qt, where each look runs the scenario again from the start, the pause doubles after each look, so a late answer costs a few runs and not one every 20 ms |
 | `Then the property "p" of "o" is within T of N` | numeric, give or take `T` (values an easing curve computes) |
+| `Then the scenario has taken less than N seconds of real time` | the machine's time since the scenario began (its backends' start and every step so far), not the application's, which stands still while a step works: for work whose cost must stay in proportion to its size, with `N` far above what it takes, so a slow machine passes and only work that grows out of hand fails |
 | `Then setting the property "p" of "o" to V is rejected` | the application refuses the assignment |
 | `Then loading "X.qml" is rejected` | the file does not load (syntax error, unknown type) |
 | `Then the object "o" exists` / `does not exist` | lookup by `objectName` |
