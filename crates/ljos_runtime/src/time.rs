@@ -338,6 +338,42 @@ pub fn parse_rfc3339_ms(text: &str) -> Option<f64> {
     Some(secs as f64 * 1000.0 + frac_ms)
 }
 
+/// The calendar's clock: what time it is on the wall, and the offset of the
+/// zone the device is in. A different clock from [`Clock`], which only ever
+/// moves forward: a wall clock is set, synced and moved across zones, and
+/// what a program shows as the time of day follows it.
+///
+/// A host without `std` gives one to [`set_host_wall_clock`] (its RTC and the
+/// zone its user picked); a `std` host needs none, the system's clock and
+/// zone are read instead.
+pub trait WallClock: Send + Sync {
+    /// Milliseconds since the UNIX epoch, UTC.
+    fn unix_ms(&self) -> f64;
+    /// Seconds east of UTC of the zone at `unix_ms`, daylight saving
+    /// included: the offset can change through the year, so it is asked of
+    /// the instant being shown, not once.
+    fn utc_offset(&self, unix_ms: f64) -> i32;
+}
+
+static HOST_WALL_CLOCK: crate::sync::OnceLock<&'static dyn WallClock> =
+    crate::sync::OnceLock::new();
+
+/// Gives the runtime the host's [`WallClock`]. Only the first call counts,
+/// like [`Clock`]'s: the clock itself is free to move, it is the source that
+/// stays.
+///
+/// # Errors
+///
+/// When a wall clock was already given; the one given stays.
+pub fn set_host_wall_clock(clock: &'static dyn WallClock) -> Result<(), &'static dyn WallClock> {
+    HOST_WALL_CLOCK.set(clock).map_err(|_| clock)
+}
+
+/// The wall clock the host gave [`set_host_wall_clock`], if it gave one.
+pub fn host_wall_clock() -> Option<&'static dyn WallClock> {
+    HOST_WALL_CLOCK.get().copied()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

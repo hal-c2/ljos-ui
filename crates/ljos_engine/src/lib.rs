@@ -194,7 +194,7 @@ pub use atom::Atom;
 pub use boundary::{APPLICATION_PROC, Boundary, BoundaryConfig, SubtreeSnapshot, SupervisorInfo};
 pub use builtins::QtObject;
 pub use chooser::{DelegateChoice, DelegateChooser};
-pub use clock_global::{ClockType, InstantType};
+pub use clock_global::{ClockType, InstantType, LocalTime};
 pub use components::{ComponentKind, LoadedComponent};
 pub use context::Context;
 pub use cx::Cx;
