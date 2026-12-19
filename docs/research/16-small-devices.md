@@ -26,7 +26,7 @@ board's log is step E9, and its scenarios in `features/tooling/small-devices.fea
 
 - **On the host (E8).** A counting allocator tags each allocation with whose it is (runtime or
   app) and keeps each side's high-water mark while a typed program loads, takes a touch and a press
-  and runs ten seconds of its timer. The plan was to add the program's statics and a reserved loop
+  and runs ten seconds of the smartwatch's clock. The plan was to add the program's statics and a reserved loop
   stack to the heap; the gate holds the heap alone, because a host binary's statics and stack are
   the host's (std's, the test harness's) and not the device's. The device's own statics are in
   QEMU's table below, and its stacks are the board's (E9).
@@ -226,8 +226,13 @@ hands the message back rather than grows. `examples/esp32s3-qemu` runs on it (ab
 `mise run check:memory` builds and runs `crates/ljos_bare/gate`, a workspace of its own so that the
 engine, the runtime and the host are built without `std` (the gate's binary has std for printing and
 the system allocator, as a test has). Its program, `Main.ljos`, is typed throughout and the gate
-links no JS engine: a 480×480 face, a timer that ticks once a second, a mark where the panel is
-touched and a bar that a button press lengthens. The gate scripts ten and a half seconds of fake
+links no JS engine: a 480×480 face around the smartwatch's own clock
+(`examples/smartwatch/WallClock.ljos`), whose second hand moves each second the clock reads, a mark
+where the panel is touched and a bar that a button press lengthens. The gate's build compiles both
+files into the pack and their bindings and handlers into Rust, as an app's build does. The rest of
+the watch joins when it runs without JS: it still has expressions only the JS engine runs (`ljos
+check --stats examples/smartwatch` counts them), the `@backlog` scenarios in
+`features/tooling/small-devices.feature`. The gate scripts ten and a half seconds of fake
 time, a tap with a slide and a press, runs `ljos_bare`'s loop over the fakes, and fails when the
 program did not do what was scripted (ten ticks, one press, fifteen frames, no wake without a
 cause), when the runtime's heap high-water mark is over 256 KB, or when it moved more than 1 KiB
@@ -239,11 +244,16 @@ One run on 2026-12-19 (x86_64-unknown-linux-gnu, rustc 1.98.1, debug profile):
 
 | What | Bytes |
 |---|---|
-| Runtime heap high-water mark (pinned) | 103,805 (40 % of 262,144) |
-| App heap high-water mark | 24,490 |
-| Live at idle: runtime / app | 103,805 / 24,170, in 1,382 to 1,384 allocations |
+| Runtime heap high-water mark (pinned) | 116,997 (45 % of 262,144) |
+| App heap high-water mark | 34,453 |
+| Live at idle: runtime / app | 116,997 / 34,133, in 1,705 allocations |
 
-In those 10.5 s the host woke 16 times: 10 for the timer, 5 for touch and button events and once
+The face with a timer of its own in place of the smartwatch's clock held 103,805 bytes of runtime
+and 24,490 of app: the clock's file loaded from the pack, the tables of its compiled code and the
+three `Ljos.Core` types it names (`Object`, `Clock`, `Instant`) add 13,192 to the runtime's side,
+and the clock object with its bindings 9,963 to the app's.
+
+In those 10.5 s the host woke 16 times: 10 for the clock's timer, 5 for touch and button events and once
 at the stretch's end, when the stand-in wait stops the run before a turn; none had nothing to do.
 It drew 15 frames in 55 bands, and sent the display 779 lines of the 7,200 that 15 whole frames
 would be. The numbers are the host's, with 64-bit pointers: an upper bound for the
@@ -264,9 +274,10 @@ ljos_bare` finds no path).
 - **The tile renderer (#1480, landed).** The gate's `Program::draw` fills flat rectangles; with
   `ljos_render`'s `TileRenderer` it draws the scene into an `Rgb565Target` over the band's pixels,
   and the gate then measures a renderer's tables too.
-- **The engine's clock without JS (#1483, landed).** With `Engine::set_without_js` the gate runs
-  `examples/smartwatch` instead of its own `Main.ljos`, as the first plan said.
-- **Baked glyphs (#1484).** `ljos_glyphs` becomes the renderer's `GlyphMasks`, so text costs its
+- **The engine's clock without JS (#1483, landed).** The gate's face runs the smartwatch's own
+  `WallClock.ljos`, compiled ahead of time; the whole of `examples/smartwatch` replaces the face
+  when the expressions only JS runs are compiled.
+- **Baked glyphs (#1484, landed).** `ljos_glyphs` becomes the renderer's `GlyphMasks`, so text costs its
   subset's bitmaps and no font engine.
 - **The board (E9).** Its panel over the RGB interface, touch on I2C and the button implement the
   same seams; its `Timer` arms SysTimer's alarm and its `Wait` masks interrupts before it checks and
