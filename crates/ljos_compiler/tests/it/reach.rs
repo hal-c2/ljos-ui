@@ -1354,8 +1354,8 @@ fn the_text_styles_written_are_reached_and_a_computed_one_is_placed() {
         .iter()
         .map(|style| {
             (
-                style.pixel_size_64,
-                style.point_size_64,
+                style.pixel_size,
+                style.point_size.map(reach::PointSize::get),
                 style.weight,
                 style.italic,
             )
@@ -1366,9 +1366,9 @@ fn the_text_styles_written_are_reached_and_a_computed_one_is_placed() {
         [
             // The computed size leaves the default's, and is placed.
             (None, None, 400, false),
-            (None, Some(9 * 64), 400, true),
-            (Some(15 * 64), None, 400, false),
-            (Some(15 * 64), None, 600, false),
+            (None, Some(9.0), 400, true),
+            (Some(15), None, 400, false),
+            (Some(15), None, 600, false),
         ],
         "{:?}",
         reach.text_styles
@@ -1388,5 +1388,135 @@ fn the_text_styles_written_are_reached_and_a_computed_one_is_placed() {
             .all(|finding| finding.diagnostic.code != Code::DynamicReach),
         "{:?}",
         analysis.findings
+    );
+}
+
+/// Each style reached as (pixels, points, weight, italic).
+fn sizes(reach: &reach::Reach) -> Vec<(Option<f64>, Option<f64>, u16, bool)> {
+    reach
+        .text_styles
+        .iter()
+        .map(|style| {
+            (
+                style.pixel_size.map(f64::from),
+                style.point_size.map(reach::PointSize::get),
+                style.weight,
+                style.italic,
+            )
+        })
+        .collect()
+}
+
+fn computed_styles(reach: &reach::Reach) -> Vec<(&str, u32)> {
+    reach
+        .dynamic
+        .iter()
+        .filter(|dynamic| dynamic.kind == DynamicKind::TextStyle)
+        .map(|dynamic| (dynamic.file.as_str(), dynamic.line))
+        .collect()
+}
+
+#[test]
+fn a_size_that_draws_nothing_or_too_much_is_said_where_it_is_written() {
+    let (analysis, _) = analyse(&[(
+        "Main.ljos",
+        "Column {\n    Text {\n        text: \"a\"\n        font.size: 0\n        font.weight: \
+         Font.Bold\n    }\n    Text {\n        text: \"b\"\n        font.pointSize: -5\n    }\n    \
+         Text {\n        text: \"c\"\n        font.pixelSize: 100000\n    }\n}\n",
+    )]);
+    let reach = &analysis.reach;
+    // Each is known when it is written, so nothing is computed at runtime:
+    // the runtime draws the first two at the default size.
+    assert_eq!(computed_styles(reach), [], "{:?}", reach.dynamic);
+    assert_eq!(
+        sizes(reach),
+        [(None, None, 400, false), (None, None, 700, false)],
+        "{:?}",
+        reach.text_styles
+    );
+    let said: Vec<_> = analysis
+        .findings
+        .iter()
+        .filter(|finding| finding.diagnostic.code == Code::FontSize)
+        .map(|finding| {
+            assert_eq!(finding.diagnostic.severity, Severity::Warning);
+            (
+                finding.diagnostic.span.line,
+                finding.diagnostic.message.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(said.len(), 3, "{:?}", analysis.findings);
+    for (line, value) in [(4, "0 px"), (9, "-5 pt"), (13, "100000 px")] {
+        assert!(
+            said.iter()
+                .any(|(at, message)| *at == line && message.contains(value)),
+            "line {line} names {value}: {said:?}"
+        );
+    }
+}
+
+#[test]
+fn a_pixel_size_is_cut_to_whole_pixels_and_a_point_size_kept_as_written() {
+    let (analysis, _) = analyse(&[(
+        "Main.ljos",
+        // A fraction written straight to `pixelSize` is refused (an int
+        // is expected), so it comes from a binding.
+        "Column {\n    Text {\n        text: \"a\"\n        font.pixelSize: visible ? 19.999 : 12\n    }\n    \
+         Text {\n        text: \"b\"\n        font.pointSize: 9.374\n    }\n}\n",
+    )]);
+    let styles = sizes(&analysis.reach);
+    // The runtime takes a pixel size's whole part, and converts a point
+    // size to pixels before rounding it.
+    assert!(
+        styles.contains(&(Some(19.0), None, 400, false)),
+        "{styles:?}"
+    );
+    assert!(
+        styles.contains(&(None, Some(9.374), 400, false)),
+        "{styles:?}"
+    );
+}
+
+#[test]
+fn a_state_s_font_is_its_target_s_with_the_members_it_changes() {
+    let (analysis, _) = analyse(&[(
+        "Main.ljos",
+        "Item {\n    Text {\n        id: label\n        text: \"a\"\n        font.size: 20\n    \
+         }\n    Text {\n        id: other\n        text: \"b\"\n        font.size: 10\n        \
+         font.weight: Font.DemiBold\n    }\n    states: [\n        State {\n            name: \
+         \"big\"\n            PropertyChanges {\n                label.font.size: 40\n                \
+         label.font.weight: Font.Bold\n            }\n        },\n        State {\n            \
+         name: \"wide\"\n            PropertyChanges {\n                target: other\n                \
+         font.pixelSize: 40\n            }\n        }\n    ]\n}\n",
+    )]);
+    let reach = &analysis.reach;
+    assert_eq!(computed_styles(reach), [], "{:?}", reach.dynamic);
+    let styles = sizes(reach);
+    for style in [
+        (Some(20.0), None, 400, false),
+        (Some(10.0), None, 600, false),
+        (Some(40.0), None, 700, false),
+        (Some(40.0), None, 600, false),
+    ] {
+        assert!(styles.contains(&style), "{style:?} in {styles:?}");
+    }
+    assert_eq!(styles.len(), 4, "{styles:?}");
+}
+
+#[test]
+fn a_property_named_font_is_a_font_only_when_it_holds_one() {
+    let (analysis, _) = analyse(&[(
+        "Main.ljos",
+        "Column {\n    property string name: \"x\"\n    Item {\n        property string font: \
+         name\n    }\n    Text {\n        id: other\n        text: \"a\"\n    }\n    Text {\n        \
+         text: \"b\"\n        font: other.font\n    }\n}\n",
+    )]);
+    // The string is no font; the second Text's is computed.
+    assert_eq!(
+        computed_styles(&analysis.reach),
+        [("Main.ljos", 12)],
+        "{:?}",
+        analysis.reach.dynamic
     );
 }

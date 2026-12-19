@@ -69,11 +69,12 @@ impl Lines {
         (n as u32).clamp(1, MAX_STEPS)
     }
 
-    /// The coverage of everything drawn.
-    pub(crate) fn fill(mut self) -> Drawn {
+    /// The coverage of everything drawn; none where it is wider or taller
+    /// than a bake measures a mask, which is never allocated.
+    pub(crate) fn fill(mut self) -> Option<Drawn> {
         self.close();
         if self.lines.is_empty() {
-            return Drawn::default();
+            return Some(Drawn::default());
         }
         let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
         for l in &self.lines {
@@ -82,9 +83,16 @@ impl Lines {
             y0 = y0.min(l[1]).min(l[3]);
             y1 = y1.max(l[1]).max(l[3]);
         }
+        let largest = f32::from(u16::MAX);
+        if !(x1 - x0 < largest && y1 - y0 < largest) {
+            return None;
+        }
         let (left, top) = (x0.floor() as i32, y0.floor() as i32);
         let width = (x1.ceil() as i32 - left).max(1) as usize;
         let height = (y1.ceil() as i32 - top).max(1) as usize;
+        if width > usize::from(u16::MAX) || height > usize::from(u16::MAX) {
+            return None;
+        }
         // One column more than the glyph: the rest of an edge's height in
         // its last column goes there, and is never read.
         let stride = width + 1;
@@ -102,13 +110,13 @@ impl Lines {
                 coverage.push((sum.abs().min(1.0) * 255.0 + 0.5) as u8);
             }
         }
-        Drawn {
+        Some(Drawn {
             left,
             top: -top,
             width: width as u32,
             height: height as u32,
             coverage,
-        }
+        })
     }
 
     fn close(&mut self) {
@@ -238,7 +246,19 @@ mod tests {
         l.line_to(x1, y0);
         l.line_to(x1, y1);
         l.line_to(x0, y1);
-        l.fill()
+        l.fill().expect("a square a bake measures")
+    }
+
+    #[test]
+    fn a_shape_wider_than_a_bake_measures_is_not_filled() {
+        // 70000 pixels across and one down: the coverage would be wider
+        // than a glyph's width holds.
+        let mut l = Lines::new(0.0);
+        l.move_to(0.0, 0.0);
+        l.line_to(70_000.0, 0.0);
+        l.line_to(70_000.0, -1.0);
+        l.line_to(0.0, -1.0);
+        assert_eq!(l.fill(), None);
     }
 
     #[test]
@@ -266,7 +286,7 @@ mod tests {
         l.move_to(0.0, 0.0);
         l.line_to(4.0, 0.0);
         l.line_to(4.0, 4.0);
-        let d = l.fill();
+        let d = l.fill().expect("a triangle a bake measures");
         let total: u32 = d.coverage.iter().map(|&c| u32::from(c)).sum();
         assert_eq!(d.width * d.height, 16);
         assert!((total as f32 / 255.0 - 8.0).abs() < 0.1, "{total}");

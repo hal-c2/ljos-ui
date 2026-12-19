@@ -28,7 +28,7 @@ use anyhow::{Context as _, bail};
 use clap::Args;
 use ljos::build::{Options, Shake};
 use ljos_glyphs::Coverage;
-use ljos_glyphs_bake::{Request, Severity, Style, bake};
+use ljos_glyphs_bake::{LARGEST_SIZE, Request, Severity, Style, bake};
 
 use crate::stdout::outln;
 
@@ -66,8 +66,10 @@ fn parse_style(text: &str) -> anyhow::Result<Style> {
     let px: u32 = parts
         .next()
         .and_then(|p| p.parse().ok())
-        .filter(|&p| p > 0)
-        .with_context(|| format!("--style {text}: a size in whole pixels comes first"))?;
+        .filter(|&p| (1..=LARGEST_SIZE).contains(&p))
+        .with_context(|| {
+            format!("--style {text}: a size in whole pixels, 1 to {LARGEST_SIZE}, comes first")
+        })?;
     let mut style = Style {
         family: String::new(),
         size_64: px * 64,
@@ -199,5 +201,18 @@ impl Glyphs {
             .with_context(|| format!("writing {}", self.out.display()))?;
         outln!("wrote {}", self.out.display());
         Ok(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_style;
+
+    #[test]
+    fn a_style_too_large_to_measure_is_refused() {
+        // In 1/64 pixel these pass a u32: never wrap to a small size.
+        assert!(parse_style("67108876").is_err());
+        assert!(parse_style("100000000:700").is_err());
+        assert_eq!(parse_style("20:700").unwrap().size_64, 20 * 64);
     }
 }

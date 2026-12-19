@@ -303,6 +303,10 @@ pub enum Code {
     DynamicReach,
     /// A hint: a component file nothing reaches from the program's root.
     UnreachedFile,
+    /// A warning: a font size written out that does not draw at what is
+    /// written: under one pixel or not above zero points, which the
+    /// runtime takes as unset, or larger than a glyph bake draws.
+    FontSize,
     // Doc comments (docs/DIALECT.md §4.26).
     /// A warning: a `///` comment a blank line keeps from the declaration
     /// after it, so it describes nothing.
@@ -395,6 +399,7 @@ impl Code {
             Code::LjosImportNames => "ljos-import-names",
             Code::DynamicReach => "dynamic-reach",
             Code::UnreachedFile => "unreached-file",
+            Code::FontSize => "font-size",
             Code::DocDetached => "doc-detached",
             Code::DocTag => "doc-tag",
             Code::DocStyle => "doc-style",

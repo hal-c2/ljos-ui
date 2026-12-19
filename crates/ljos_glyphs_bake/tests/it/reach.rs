@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use ljos_compiler::reach::{Dynamic, DynamicKind, Reach, TextStyle};
+use ljos_compiler::reach::{Dynamic, DynamicKind, PointSize, Reach, TextStyle};
 use ljos_glyphs_bake::{Request, Severity, Style, bake};
 
 use super::{key, open};
@@ -11,8 +11,8 @@ use super::{key, open};
 fn written(px: Option<u32>, pt: Option<u32>, weight: u16, italic: bool) -> TextStyle {
     TextStyle {
         family: None,
-        pixel_size_64: px.map(|p| p * 64),
-        point_size_64: pt.map(|p| p * 64),
+        pixel_size: px,
+        point_size: pt.and_then(|p| PointSize::new(f64::from(p))),
         weight,
         italic,
     }
@@ -51,12 +51,13 @@ fn the_bake_holds_the_reached_characters_in_the_reached_styles_only() {
 }
 
 #[test]
-fn a_size_cut_to_whole_pixels_shares_its_face() {
-    // `font.pixelSize: 14.7` is 14 in the runtime: one face for both.
-    let mut fractional = written(None, None, 400, false);
-    fractional.pixel_size_64 = Some(14 * 64 + 45);
+fn a_point_size_is_rounded_once_in_pixels() {
+    // 9.3749 points are 12.4999 pixels, which the runtime rounds to 12:
+    // the point size rounded first (to 9.375) would draw at 13.
+    let mut points = written(None, None, 400, false);
+    points.point_size = PointSize::new(9.3749);
     let reach = Reach {
-        text_styles: BTreeSet::from([fractional, written(Some(14), None, 400, false)]),
+        text_styles: BTreeSet::from([points, written(Some(14), None, 400, false)]),
         ..Reach::default()
     };
     let (request, _) = Request::from_reach(&reach, BTreeSet::from(['a']), &[]);
@@ -169,4 +170,40 @@ fn the_report_sizes_both_coverages() {
         r.bytes_a4, r.bytes_a8, r.kerning_pairs, r.ligatures
     );
     assert!(r.kerning_pairs > 0, "Liberation Sans kerns AV and To");
+}
+
+#[test]
+fn a_size_that_draws_nothing_keeps_its_weight_and_slant_at_the_default_size() {
+    // A pixel size of none draws at the default size, and the weight
+    // written beside it still holds.
+    let mut none = written(None, None, 700, true);
+    none.pixel_size = Some(0);
+    let reach = Reach {
+        text_styles: BTreeSet::from([none]),
+        ..Reach::default()
+    };
+    let (request, _) = Request::from_reach(&reach, BTreeSet::from(['a']), &[]);
+    let styles: Vec<(u32, u16, bool)> = request
+        .styles
+        .iter()
+        .map(|s| (s.size_64 / 64, s.weight, s.italic))
+        .collect();
+    assert_eq!(styles, vec![(12, 400, false), (12, 700, true)]);
+}
+
+#[test]
+fn a_size_larger_than_a_bake_measures_is_said_and_not_baked() {
+    // 50000 points are 66667 pixels, past what a face's size holds.
+    let reach = Reach {
+        text_styles: BTreeSet::from([written(None, Some(50_000), 400, false)]),
+        ..Reach::default()
+    };
+    let (request, diagnostics) = Request::from_reach(&reach, BTreeSet::from(['a']), &[]);
+    let sizes: Vec<u32> = request.styles.iter().map(|s| s.size_64 / 64).collect();
+    assert_eq!(sizes, vec![12]);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(
+        diagnostics[0].message.contains("50000 pt"),
+        "{diagnostics:?}"
+    );
 }
