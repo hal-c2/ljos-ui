@@ -268,9 +268,79 @@ ljos_bare` finds no path).
   `examples/smartwatch` instead of its own `Main.ljos`, as the first plan said.
 - **Baked glyphs (#1484).** `ljos_glyphs` becomes the renderer's `GlyphMasks`, so text costs its
   subset's bitmaps and no font engine.
-- **The board (E9).** Its panel over the RGB interface, touch on I2C and the button implement the
+- **The board (E9).** Its panel over the RGB interface, touch on I2C and the knob implement the
   same seams; its `Timer` arms SysTimer's alarm and its `Wait` masks interrupts before it checks and
-  `waiti`s, where the QEMU example arms no alarm and waits with interrupts left off.
+  `waiti`s, where the QEMU example arms no alarm and waits with interrupts left off. It builds
+  (below); what is left is running it on the board.
+
+## E9: the board adapter
+
+`examples/esp32s3-board` runs `ljos_bare` on the Elecrow CrowPanel 2.1" rotary display
+(ESP32-S3R8: 512 KB SRAM, 8 MB octal PSRAM; an ST7701S 480×480 panel on the RGB interface, a
+CST826 touch controller and a PCF8574 expander on I2C, an EC28 encoder with a push switch). Like
+`esp32s3-qemu` it is outside the workspace, on the esp toolchain and esp-hal 1.3, and its program
+is the memory gate's: `crates/ljos_bare/gate` is now a no_std library (the `Main.ljos` program,
+generic over the counting allocator) with the gate's binary behind its `bench` feature, so the
+board's heap numbers are the gate's on the chip. The smartwatch takes its place at one marked line.
+Nothing in `ljos_bare` or a runtime crate names the board: what the board needed and other boards
+will too went into `ljos_bare::input` (a quadrature decoder, button levels to press and release
+events, a touch contact to down, move and up, and the sampling window below), tested on the host
+in `crates/ljos_bare/tests/input.rs`.
+
+How each seam is met:
+
+- **Display.** The frame lives in PSRAM, 460,800 bytes of RGB565, and LCD_CAM's DPI output
+  streams it to the panel through a ring of DMA descriptors whose last links to its first, so a
+  refresh costs the CPU nothing. `flush` copies a band into the frame and writes back just those
+  lines from the data cache (a row is 960 bytes, so a band starts and ends on 64-byte cache
+  lines). No second frame and no bounce buffers: a band written while it is being scanned shows
+  half new for one refresh.
+- **Touch and the knob's press.** Both are read through the expander, and the expander's interrupt
+  output reaches only a pull-up on this board (schematic U3 pin 14 to R18), not a GPIO. So they
+  are sampled, but only while someone is there: a SYSTIMER alarm samples every 20 ms from boot,
+  from each knob detent, and while a finger is down or the knob held, and for 10 s after; then
+  nothing is armed and the core sleeps until the program's own deadline. On an idle device a
+  touch is noticed after the knob turns. A sample that finds nothing is counted as a wake with
+  nothing to do, so the cost shows in the loop's numbers.
+- **The knob's turns.** GPIO interrupts on both encoder lines feed the quadrature decoder; only
+  a whole detent puts a message in the mailbox, so half a detent wakes nothing.
+- **Timer.** SYSTIMER's counter is the clock (the host's and the engine's); alarm 0 is the
+  program's deadline, set in legs the comparator can hold.
+- **Wait.** `rsil` masks interrupts to level 5, `ready` is asked, and `waiti 0` unmasks and sleeps
+  in one instruction, so an interrupt that lands after the question still ends the sleep.
+- **Heap.** All in internal SRAM (160 KiB): esp-alloc notes that atomics in PSRAM do not work
+  on the S3, and an allocator cannot tell which allocations hold one. PSRAM holds the frame only.
+- **What it says.** Over USB-Serial-JTAG: what it found at boot, then once a minute, on a turn it
+  ran anyway, the heap's high-water mark by owner, the stack it never used (painted at boot), and
+  the loop's wakes by cause, frames, bands and lines.
+
+`mise run check:esp32` builds both ESP32-S3 examples on the esp toolchain, runs the board's host
+tests (its touch report, expander port and alarm legs), and prints what each image takes; a
+machine without the toolchain is told what is missing in one line. CI does not run it yet: that
+needs a job that installs the toolchain with espup.
+
+### Measured (on the desktop, 2026-12-19)
+
+`mise run check:esp32`, esp toolchain rustc 1.100.0-nightly (860c29730 2026-11-16), release
+(`opt-level = "s"`, fat LTO):
+
+| Image | Flash | of it: .text / .rodata / copied to RAM | Internal SRAM statics | of it: code / .data / .bss | Left for the stack |
+|---|---:|---|---:|---|---:|
+| `esp32s3-qemu` (reactive core, no engine, 64 KiB heap) | 115,597 B | 91,505 / 15,560 / 8,532 | 75,156 B | 6,872 / 1,660 / 66,624 | 266,600 B |
+| `esp32s3-board` (the gate's program on `ljos_engine`, 160 KiB heap) | 1,624,945 B | 1,353,721 / 245,928 / 25,296 | 191,916 B | 11,988 / 13,308 / 166,620 | 149,836 B |
+
+The board's flash is a tenth of its 16 MB. Of its 1,305,941 bytes of code, by crate:
+`ljos_engine` 656,534, `core` 147,964, `alloc` 87,075, `hashbrown` 85,172, `ljos_ir` 52,965,
+`ljos_reactive` 38,770, `ljos_i18n` 32,589, `esp_hal` 25,530, `postcard` 20,523. Some 30 KB
+of it is postcard *serialization* (`ljos_ir::aot::content_key` and what it reaches), which a
+device that only loads a compiled pack should not need; that is the first place to cut. The
+`.bss` is the heap (163,840) plus the DMA descriptors (1,380); the PSRAM frame is not in it.
+
+The heap the program reaches is the gate's, since it is the same program and allocator:
+`mise run check:memory` on the host gives a runtime high-water mark of 103,805 B (budget
+262,144) and 24,490 B for the app, under the 160 KiB the board gives its heap. The board's own
+figures (heap by owner, the stack left unpainted, wakes by cause) come over USB-Serial-JTAG once
+it is flashed, which this step does not do.
 
 ## Decisions
 
