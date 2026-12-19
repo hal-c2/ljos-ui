@@ -438,11 +438,13 @@ Feature: JavaScript files imported by name
       And the property "hidden" of "root" is true
       And the log has no warnings
 
-  Rule: A `.js` file whose top level imports or exports is an ECMAScript module
+  Rule: A `.js` file written with a module's syntax is an ECMAScript module
 
     # Qt 6.12.1 loads no object from a file that imports a `.js` file written
     # with `export` ("Did not load any objects"): to Qt every `.js` file is a
-    # classic script. Ljós tells a module by its syntax, as Node does (#1472).
+    # classic script. Ljós tells a module by its syntax, as Node does (#1472):
+    # an `import` or `export` at its top level, `import.meta`, or an `await`
+    # at its top level, each of which a script may not hold.
     @qt-diverges
     Scenario: The exports of a `.js` file that imports and exports are the members of its name
       Given the file "units.js":
@@ -496,4 +498,70 @@ Feature: JavaScript files imported by name
         """
       Then the property "said" of "root" is "export importnumber"
       And the property "importer" of "root" is 1
+      And the log has no warnings
+
+    # ljos-web#487: a file whose only module syntax was `import.meta`, or an
+    # `await` at its top level, was read as a script and refused. Now it is
+    # read as a module, and runs as one where modules have both (the web).
+    # Blocked on #1496: the desktop runtime runs a module as a classic
+    # function, which has neither, an `.mjs` file's included.
+    @qt-diverges @blocked
+    Scenario: A `.js` file that reads `import.meta` is an ECMAScript module
+      Given the file "place.js":
+        """js
+        const here = String(import.meta.url)
+        const hidden = here.length
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "place.js" as Place
+        Item {
+          objectName: "root"
+          property bool hidden: Place.hidden === undefined
+        }
+        """
+      Then the property "hidden" of "root" is true
+      And the log has no warnings
+
+    # Blocked on #1496, as the one above.
+    @qt-diverges @blocked
+    Scenario: A `.js` file that awaits at its top level is an ECMAScript module
+      Given the file "ready.js":
+        """js
+        const answer = await Promise.resolve(42)
+        const hidden = answer
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "ready.js" as Ready
+        Item {
+          objectName: "root"
+          property bool hidden: Ready.hidden === undefined
+        }
+        """
+      Then the property "hidden" of "root" is true
+      And the log has no warnings
+
+    # Qt 6.12.1 loads no object from a script with an `async` function in it
+    # ("Did not load any objects"): its engine has none.
+    @qt-diverges
+    Scenario: A `.js` file that awaits only in its functions stays a classic script
+      Given the file "later.js":
+        """js
+        async function settle() { await Promise.resolve(1) }
+        const late = async x => await x
+        var count = 2
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "later.js" as Later
+        Item {
+          objectName: "root"
+          property int count: Later.count
+        }
+        """
+      Then the property "count" of "root" is 2
       And the log has no warnings

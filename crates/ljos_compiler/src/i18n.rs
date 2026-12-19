@@ -92,7 +92,7 @@ pub fn extract_qml(source: &str, stem: &str) -> Extraction {
 /// The translatable strings of a JavaScript file a QML file imports. `stem`
 /// is its name without `.js`, which is its context.
 pub fn extract_js(source: &str, stem: &str) -> Extraction {
-    // A file whose top level imports or exports is a module (#1472): read
+    // A file written with a module's syntax is a module (#1472): read
     // as one, its declarations are no syntax errors, and what it imports
     // beside it is what it reaches.
     let module = crate::script::module::has_module_syntax(source);

@@ -4729,15 +4729,18 @@ no fixed shape is declared `unknown`, for a decoder to narrow (§4.4). A
 file in Qt's QML calling the same JavaScript file is compat code, and is
 not checked.
 
-A `.mjs` file is an ECMAScript module, and so is a `.js` file whose top
-level has an `import` or an `export`, as Node tells them apart (#1472):
-what its name reaches is what it exports, and what it imports is loaded
-with it. Any other `.js` file is a classic script, with its `.pragma`
-and `.import` lines and the importer's names in reach. DECISION: a
-`.js` file is told by what it holds, unlike Qt 6.12.1, which loads
-nothing that imports a `.js` file with an `export`: a file written for
-a bundler or for Node runs as it does there, and no classic script
-changes what it is, since it can have neither.
+A `.mjs` file is an ECMAScript module, and so is a `.js` file written
+with what only a module may hold: an `import` or an `export` at its top
+level, `import.meta`, or an `await` at its top level, as Node tells them
+apart (#1472): what its name reaches is what it exports, and what it
+imports is loaded with it. Any other `.js` file is a classic script,
+with its `.pragma` and `.import` lines and the importer's names in
+reach. DECISION: a `.js` file is told by what it holds, unlike Qt
+6.12.1, which loads nothing that imports a `.js` file with an `export`:
+a file written for a bundler or for Node runs as it does there, and no
+classic script changes what it is, since it can have none of them. A
+worker's thread tells them apart by the same rule,
+`ljos_ir::script::has_module_syntax`.
 
 What a program puts in the root context (`App::context_property`) only
 the running program has, so a project declares it, in `context.d.ts` at
