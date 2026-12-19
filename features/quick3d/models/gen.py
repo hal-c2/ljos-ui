@@ -654,6 +654,15 @@ def two_squares_mesh():
     )
 
 
+def overlapping_mesh():
+    """One square 100 across, both of whose subsets name all six of its
+    indices: no tool writes that, and a reader that made each subset its
+    own copy could be made to hold the mesh once a subset."""
+    rows = square_rows(-50, 50, 50)
+    attributes = [("attr_pos", 10, 3, 0), ("attr_norm", 10, 3, 12), ("attr_uv0", 10, 2, 24)]
+    mesh_file(HERE / "overlapping.mesh", rows, [0, 1, 2, 0, 2, 3], [(0, 6), (0, 6)], attributes, 32)
+
+
 def pictured_mesh():
     """A square 100 across whose UVs start at its bottom left corner, as a
     mesh file's do: quadrants.png, read from them, is the right way up."""
@@ -743,6 +752,7 @@ if __name__ == "__main__":
     morph_gltf()
     obj_files()
     two_squares_mesh()
+    overlapping_mesh()
     pictured_mesh()
     cube_mesh()
     morph_mesh()
