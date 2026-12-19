@@ -160,6 +160,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "content-vague-action",
     "content-menu-ellipsis",
     "layout-nested-radius",
+    "layout-unscrolled",
     "focus-destructive-undo",
     "content-duplicate-control",
     "lint-allow-without-reason",
