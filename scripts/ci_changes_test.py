@@ -299,6 +299,26 @@ class Plans(unittest.TestCase):
         self.assertTrue(out["lint"])
         self.assertFalse(out["clippy"] or out["docs"] or out["phone"] or out["full"])
 
+    def test_only_keeps_what_the_clippy_job_reads_with_it(self):
+        # One job runs clippy, the no-default-features check and the web build from four plan
+        # fields: naming the job keeps all four, so it checks what the plan gave it.
+        full = run(mode="full")
+        out = cc.only(full, ["clippy"])
+        for key in ("clippy", "clippy_args", "clippy_no_default", "wasm"):
+            self.assertEqual(out[key], full[key], key)
+        self.assertFalse(out["phone"] or out["docs"] or out["lint"])
+
+    def test_only_refuses_a_field_that_is_part_of_a_job(self):
+        # `only=wasm` would keep the web build's flag and skip the job that reads it: a green
+        # run with no web build in it.
+        for part in ("wasm", "clippy_args", "clippy_no_default", "full"):
+            with self.assertRaises(ValueError) as e:
+                cc.only(run(mode="full"), [part])
+            self.assertIn("no job", str(e.exception))
+        with self.assertRaises(ValueError) as e:
+            cc.only(run(mode="full"), ["wasm"])
+        self.assertIn("clippy", str(e.exception))
+
     def test_only_keeps_a_job_off_when_the_change_does_not_reach_it(self):
         self.assertFalse(cc.only(run("README.md"), ["phone"])["phone"])
 

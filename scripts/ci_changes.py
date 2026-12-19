@@ -31,10 +31,11 @@ main check with nothing new to look at. `--mode pr` runs what the change between
 and `--head` can reach (a pull request, and the main check of what changed since
 `verified`):
 
-`--only` keeps the plan's values for the keys it names and gives every other key the value
+`--only` names jobs by the keys that turn them on: it keeps the plan's values for those keys
+and for the fields each of those jobs reads (PARTS), and gives every other key the value
 `--mode none` gives it: a dispatch that checks one heavy job on a branch (`--only phone`)
-without the rest of the heavy tier, which a change to ci.yml alone would run whole. A key
-the change does not reach stays off.
+without the rest of the heavy tier, which a change to ci.yml alone would run whole. A job
+the change does not reach stays off. A field that is part of a job (`wasm`) is refused.
 
 `--quick` is the pull request's tier (a pull request and a merge group): the same work
 reached, in as few runner jobs as hold it, one test shard and one features shard, which
@@ -613,12 +614,30 @@ def nothing() -> dict:
     }
 
 
+# The plan fields a job reads besides the one that turns it on. `--only` names jobs: naming one
+# keeps these with it, and they name no job of their own (`wasm` alone would keep the web
+# build's flag and skip the clippy job that reads it).
+PARTS = {"clippy": ("clippy_args", "clippy_no_default", "wasm")}
+
+
+def jobs() -> list[str]:
+    """The keys `--only` takes: each turns a job on. `full` only says why the plan is whole."""
+    parts = {p for ps in PARTS.values() for p in ps}
+    return [k for k in nothing() if k != "full" and k not in parts]
+
+
 def only(out: dict, keys: list[str]) -> dict:
-    """`--only`: the plan's values for `keys`, `--mode none`'s for the rest."""
-    unknown = [k for k in keys if k not in out]
-    if unknown:
-        raise ValueError(f"--only names no plan key: {', '.join(unknown)} (keys: {', '.join(out)})")
-    return {k: (v if k in keys else nothing()[k]) for k, v in out.items()}
+    """`--only`: the plan's values for the jobs `keys` name, with what each job reads;
+    `--mode none`'s for the rest."""
+    wrong = [k for k in keys if k not in jobs()]
+    if wrong:
+        why = [
+            next((f"{k} is part of the {j} job" for j, ps in PARTS.items() if k in ps), f"{k} is no job")
+            for k in wrong
+        ]
+        raise ValueError(f"--only names no job: {'; '.join(why)} (jobs: {', '.join(jobs())})")
+    keep = set(keys) | {p for k in keys for p in PARTS.get(k, ())}
+    return {k: (v if k in keep else nothing()[k]) for k, v in out.items()}
 
 
 def plan(
@@ -749,10 +768,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--at-head", action="store_true",
                     help="read feature files at --head through git instead of the working tree")
     ap.add_argument("--only", nargs="+", metavar="KEY",
-                    help="keep only these plan keys (phone, tests, ...); every other job is skipped")
+                    help="run only these jobs (phone, tests, clippy, ...), each with what it reads; every other job is skipped")
     args = ap.parse_args(argv)
-    if args.only and set(args.only) - set(nothing()):
-        ap.error(f"--only names no plan key: {' '.join(sorted(set(args.only) - set(nothing())))}")
+    if args.only and set(args.only) - set(jobs()):
+        try:
+            only(nothing(), args.only)
+        except ValueError as e:
+            ap.error(str(e))
 
     if args.mode == "pr" and not args.base:
         ap.error("--mode pr needs --base")
