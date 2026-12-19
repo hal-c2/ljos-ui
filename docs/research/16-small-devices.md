@@ -241,14 +241,14 @@ moves by at most √0.5 px and ink stays within 5 %.
 
 | what | bytes |
 |---|---|
-| `.text` + `.rodata` of the layout and mask reading | 12,524 + 289 = 12,813 |
-| heap high-water, "12:45" (5 characters, 1 line) | 576 (the layout keeps 116) |
-| heap high-water, 110 characters wrapped to 4 lines | 5,636 (keeps 1,352) |
-| heap high-water, 110 characters elided to 1 line | 5,268 (keeps 332) |
+| `.text` + `.rodata` of the layout and mask reading | 13,908 + 289 = 14,197 |
+| heap high-water, "12:45" (5 characters, 1 line) | 672 (the layout keeps 116) |
+| heap high-water, 110 characters wrapped to 4 lines | 5,796 (keeps 1,352) |
+| heap high-water, 110 characters elided to 1 line | 5,364 (keeps 332) |
 
 The bake is read where it lies, so it costs flash, not RAM. A4 against A8 on the test bake (the
-bundled Liberation Sans, regular and bold, upright and slanted, 11 to 24 px): 53,585 B against
-88,546 B; the pictures differ by a mean of 4.2 and at most 14 of 255. A4 is the default (`--a8`
+bundled Liberation Sans, regular and bold, upright and slanted, 11 to 24 px): 54,999 B against
+89,960 B; the pictures differ by a mean of 4.2 and at most 14 of 255. A4 is the default (`--a8`
 keeps eight bits).
 
 | face (test bake) | A4 masks B | A8 masks B |
@@ -261,7 +261,7 @@ keeps eight bits).
 | 20 px 700 | 7,342 | 14,048 |
 | 18 px 700 italic | 7,158 | 13,675 |
 
-The smartwatch reaches 24 styles and 104 characters: 695,038 B at A4 (1,322,715 at A8), of which
+The smartwatch reaches 24 styles and 104 characters: 700,078 B at A4 (1,327,755 at A8), of which
 the 84 px thin and 92 px light clock faces are 104,786 and 125,622 B and the 58 to 66 px faces 55 to
 71 KB each, while every face from 12 to 28 px is 2.9 to 14 KB.
 
@@ -284,4 +284,7 @@ baked; locale digits and month names come in only through catalogues; right-to-l
 scripts need the shaper; synthetic bold is a warning and drawn regular, a synthetic slant is
 skewed at bake time.
 
-The desktop minimal app does not link either crate: `bench:size` BEFORE before, AFTER after.
+The desktop minimal app links neither crate (its size report names no `ljos_glyphs`,
+`ljos_glyphs_bake` or `ljos_compiler`; the `ljos` crate's `build` module is behind a feature it
+leaves off), so `bench:size` is the same before and after: 33,274,504 B stripped, 0.28 % over a
+budget measured on an older main and inside its 2 %.
