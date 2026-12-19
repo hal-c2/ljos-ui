@@ -1687,6 +1687,38 @@ impl Scene {
         Some(world)
     }
 
+    /// Each of `ids`' world transforms, as [`world`](Self::world) gives
+    /// it, with what they have above them in common worked out once. A
+    /// skin's joints are mostly one chain (a spine, a tail): each walking
+    /// up to the root on its own costs the chain's length squared every
+    /// frame (#1493).
+    pub fn worlds(&self, ids: &[NodeId]) -> Vec<Option<Mat4>> {
+        let mut known: SecondaryMap<NodeId, Mat4> = SecondaryMap::new();
+        let mut below = Vec::new();
+        ids.iter()
+            .map(|&id| {
+                self.nodes.get(id)?;
+                // Up to the first node already worked out, or past the
+                // root, then down again keeping each on the way.
+                let mut world = Mat4::IDENTITY;
+                let mut at = Some(id);
+                while let Some(n) = at {
+                    if let Some(w) = known.get(n) {
+                        world = *w;
+                        break;
+                    }
+                    below.push(n);
+                    at = self.nodes[n].parent;
+                }
+                while let Some(n) = below.pop() {
+                    world = world * self.nodes[n].transform.matrix();
+                    known.insert(n, world);
+                }
+                Some(world)
+            })
+            .collect()
+    }
+
     pub fn environment(&self) -> &Environment {
         &self.environment
     }
@@ -1981,6 +2013,46 @@ mod tests {
             .unwrap()
             .2;
         assert_eq!(world.translation(), Vec3::new(100.0, 50.0, 0.0));
+    }
+
+    #[test]
+    fn nodes_down_a_chain_are_placed_as_each_alone_would_be() {
+        let mut s = Scene::new();
+        let mut chain = Vec::new();
+        let mut above = None;
+        for i in 0..300 {
+            let id = s.add(
+                above,
+                Node::new(NodeKind::Group).with_transform(Transform {
+                    position: Vec3::new(1.0, 0.0, 0.0),
+                    rotation: Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), 0.01),
+                    scale: Vec3::ONE,
+                }),
+            );
+            // Asked for out of order, a joint missing and one asked twice.
+            if i % 3 == 0 {
+                chain.insert(0, id);
+            } else {
+                chain.push(id);
+            }
+            above = Some(id);
+        }
+        let gone = s.add(None, Node::new(NodeKind::Group));
+        s.remove(gone);
+        chain.push(gone);
+        chain.push(chain[0]);
+        let worlds = s.worlds(&chain);
+        assert_eq!(worlds.len(), chain.len());
+        for (id, w) in chain.iter().zip(&worlds) {
+            match (s.world(*id), w) {
+                (Some(one), Some(w)) => {
+                    let d = one.translation() - w.translation();
+                    assert!(d.length() < 1e-3, "{id:?}: {one:?} and {w:?}");
+                }
+                (None, None) => {}
+                (one, w) => panic!("{id:?}: {one:?} and {w:?}"),
+            }
+        }
     }
 
     #[test]
