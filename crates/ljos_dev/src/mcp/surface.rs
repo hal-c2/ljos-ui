@@ -496,7 +496,11 @@ impl InspectorSurface {
         let tool = name.to_string();
         let args = args.to_string();
         let client = ctx.client.clone();
-        if !self.app.asks(name) {
+        let asks = self.app.asks(name);
+        if asks && let Some(why) = answers_for_itself(name, ctx.caps) {
+            return Err(why);
+        }
+        if !asks {
             let call = App::Call {
                 tool,
                 args,
@@ -564,6 +568,38 @@ impl InspectorSurface {
         }
         self.answered(answer).await
     }
+}
+
+/// Why an agent holding `caps` may not have its person asked whether the
+/// tool `name` may run, if it may not: it can answer the question itself.
+///
+/// DECISION: refused for any grant beyond `inspect` and `app`, whichever
+/// connection the agent asks or acts through. Input clicks the dialog's
+/// button; mutate and eval set what it reads, or leave a timer or binding
+/// that answers once it opens; fs can rewrite the consent, and run can
+/// drive the screen. Refusing only the asking client's input while it
+/// waits would miss all of these, and every client of an inspector holds
+/// its grant under a name it gives itself. A capability added later is
+/// held to the same rule until it is shown to leave the person's answer
+/// theirs.
+fn answers_for_itself(name: &str, caps: CapSet) -> Option<SurfaceError> {
+    let acts: Vec<String> = caps
+        .iter()
+        .filter(|cap| !matches!(cap, Cap::Inspect | Cap::App))
+        .map(|cap| format!("`{cap}`"))
+        .collect();
+    if acts.is_empty() {
+        return None;
+    }
+    Some(SurfaceError::new(
+        ErrorCode::ConsentDenied,
+        format!(
+            "the tool `{name}` was not called: it asks the application's person first, and an \
+             agent that holds {} could give that answer itself. Its person is asked only for an \
+             agent that holds nothing but `app` and `inspect`",
+            acts.join(", ")
+        ),
+    ))
 }
 
 /// Withdraws a request from its person when dropped still holding the

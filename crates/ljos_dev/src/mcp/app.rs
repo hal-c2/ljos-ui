@@ -109,12 +109,7 @@ impl AppOffer {
             if tool.asks {
                 asking.push(tool.name.clone());
             }
-            let input = schema::arguments(
-                tool.input_schema
-                    .as_deref()
-                    .and_then(object)
-                    .unwrap_or_default(),
-            );
+            let input = input_of(&tool);
             let output = output_of(&tool);
             let def = ToolDef::app(tool.name, tool.description, input, output);
             // Listed with how long its person has, so a client waits for a
@@ -160,6 +155,17 @@ fn object(text: &str) -> Option<Map<String, Value>> {
     }
 }
 
+/// The `inputSchema` `tool` is offered with: its own, shaped as MCP's
+/// arguments, which are an object.
+fn input_of(tool: &ljos_quick::mcp::ToolEntry) -> Map<String, Value> {
+    schema::arguments(
+        tool.input_schema
+            .as_deref()
+            .and_then(object)
+            .unwrap_or_default(),
+    )
+}
+
 /// The `outputSchema` `tool` is offered with: its own, shaped as MCP's
 /// structured content, which is an object.
 fn output_of(tool: &ljos_quick::mcp::ToolEntry) -> Option<Map<String, Value>> {
@@ -178,6 +184,32 @@ pub(crate) fn check(def: &ToolDef, args: &Value) -> Result<(), SurfaceError> {
             format!(
                 "tool `{}` was not called: its arguments do not fit its schema, {e}",
                 def.name
+            ),
+        )
+    })
+}
+
+/// Checks `args` against what `found` takes now, right before it runs.
+/// They were checked against the schema it was listed with; a binding may
+/// have changed it since, and a person deciding whether it may run gives
+/// one all the time it needs to.
+fn still_fits(found: &ljos_quick::mcp::ToolEntry, args: &str) -> Result<(), SurfaceError> {
+    let args: Value = serde_json::from_str(args).map_err(|e| {
+        SurfaceError::new(
+            ErrorCode::InvalidArgument,
+            format!(
+                "tool `{}` was not called: its arguments are not JSON, {e}",
+                found.name
+            ),
+        )
+    })?;
+    schema::validate(&input_of(found), &args).map_err(|e| {
+        SurfaceError::new(
+            ErrorCode::InvalidArgument,
+            format!(
+                "tool `{}` was not called: what it takes changed while the call waited, and \
+                 its arguments no longer fit, {e}. List the tools again, then call it",
+                found.name
             ),
         )
     })
@@ -324,7 +356,11 @@ fn run(
     reply: oneshot::Sender<Answer>,
 ) {
     // From the tool found now, not the list last offered: a binding may
-    // have changed its schema since.
+    // have changed its schemas since.
+    if let Err(no_longer) = still_fits(found, args) {
+        let _ = reply.send(Err(no_longer));
+        return;
+    }
     let output = output_of(found);
     let changes = changes.clone();
     ljos_quick::mcp::call(
