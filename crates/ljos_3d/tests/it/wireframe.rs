@@ -325,10 +325,10 @@ fn strip_turned_over(material: Material, override_: MaterialOverride) -> Scene {
     }));
     node.skin = Some(Skin {
         joints: vec![hip, knee],
-        inverse_bind: vec![
+        inverse_bind: Arc::from([
             Mat4::IDENTITY,
             Mat4::from_trs(Vec3::new(0.0, -50.0, 0.0), Quat::IDENTITY, Vec3::ONE),
-        ],
+        ]),
     });
     scene.add(None, node);
     scene

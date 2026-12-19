@@ -87,8 +87,12 @@ struct Part<O> {
     light: bool,
     scope: Option<O>,
     instance_root: Option<O>,
-    skin: Option<(Vec<Option<O>>, Vec<Mat4>)>,
+    skin: Option<SkinOf<O>>,
 }
+
+/// A skin's joints, as objects, and the matrices every node it bends
+/// shares.
+type SkinOf<O> = (Vec<Option<O>>, Arc<[Mat4]>);
 
 impl<O: Copy + PartialEq> Part<O> {
     /// Whether `other` makes the same nodes of its own in the same places,
@@ -481,6 +485,9 @@ fn add_loaded<S: SceneSource>(
         let parent = node.parent().and_then(|p| part.local.get(&p).copied());
         part.nodes.push((parent, node.clone()));
     }
+    // By node, once: a file may place as many models as its budget holds,
+    // each of whose node is looked up here.
+    let picked: HashMap<usize, S::Object> = loaded.models.iter().copied().collect();
     for (index, model) in placed.models {
         let Some(&at) = part.local.get(&model) else {
             continue;
@@ -488,27 +495,29 @@ fn add_loaded<S: SceneSource>(
         if let Some(i) = &instancing {
             part.nodes[at].1.instancing = Some(i.clone());
         }
-        if let Some((_, m)) = loaded.models.iter().find(|(n, _)| *n == index) {
-            part.loaded.push((at, *m));
+        if let Some(&m) = picked.get(&index) {
+            part.loaded.push((at, m));
         }
     }
 }
 
 /// The joints a model's vertices follow, `skin`'s else `skeleton`'s, as
 /// objects; the scene gives them their nodes.
-#[allow(clippy::type_complexity)]
-fn skin_of<S: SceneSource>(s: &S, obj: S::Object) -> Option<(Vec<Option<S::Object>>, Vec<Mat4>)> {
+fn skin_of<S: SceneSource>(s: &S, obj: S::Object) -> Option<SkinOf<S::Object>> {
     if let Some(sk) = s.object(obj, P::Skin)
         && s.is(sk, T::Skin)
     {
         Some((
             s.object_slots(sk, P::Joints),
-            s.matrices(sk, P::InverseBindPoses),
+            s.matrices(sk, P::InverseBindPoses).into(),
         ))
     } else if let Some(sk) = s.object(obj, P::Skeleton)
         && s.is(sk, T::Skeleton)
     {
-        Some((skeleton_joints(s, sk), s.matrices(obj, P::InverseBindPoses)))
+        Some((
+            skeleton_joints(s, sk),
+            s.matrices(obj, P::InverseBindPoses).into(),
+        ))
     } else {
         None
     }

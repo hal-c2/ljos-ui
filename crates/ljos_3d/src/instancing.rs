@@ -162,8 +162,9 @@ pub fn instance_worlds<'a>(
 #[derive(Clone, Debug, PartialEq)]
 pub struct Skin {
     pub joints: Vec<NodeId>,
-    /// Missing ones are the identity.
-    pub inverse_bind: Vec<Mat4>,
+    /// Missing ones are the identity. Shared: every model a skin bends
+    /// holds the one set of matrices, however many a file places.
+    pub inverse_bind: Arc<[Mat4]>,
 }
 
 impl Skin {
