@@ -39,6 +39,7 @@ use smallvec::SmallVec;
 
 use ljos_reactive::{NodeId, Reader};
 
+use crate::LocalTime;
 use crate::WriteKind;
 use crate::aot::{File, Kind, Stop};
 use crate::atom::Atom;
@@ -405,6 +406,32 @@ impl Frame<'_> {
             Err(EngineError::DeadObject(_)) => Err(stop),
             Err(_) => Err(self.stop()),
         }
+    }
+
+    /// `Clock.now(r)`'s milliseconds, the binding then depending on the
+    /// step's end. A resolution that is no `Clock.Resolution` throws in a
+    /// script, so the dynamic tiers run it and say so.
+    pub fn clock_now(&self, r: f64) -> Result<f64, Stop> {
+        if (0.0..=3.0).contains(&r) && r == libm::trunc(r) {
+            Ok(self.e.clock_now(r as usize))
+        } else {
+            Err(self.stop())
+        }
+    }
+
+    /// `Instant.of(ms)`'s milliseconds; no finite number throws in a
+    /// script.
+    pub fn instant(&self, ms: f64) -> Result<f64, Stop> {
+        if ms.is_finite() {
+            Ok(ms)
+        } else {
+            Err(self.stop())
+        }
+    }
+
+    /// `instant.local`: the instant's fields on the local clock.
+    pub fn local(&self, ms: f64) -> LocalTime {
+        self.e.local_time(ms)
     }
 
     /// `qsTr` of the text `at`, in the file's context.

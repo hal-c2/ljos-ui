@@ -287,6 +287,21 @@ enum Ty {
     Obj(ObjRef),
     /// A name that is a type, for its enum keys.
     Type,
+    /// `Clock` or `Instant` of Ljos.Core: a type, for its enum keys and
+    /// what it has of its own.
+    Core(Core),
+    /// An instant: its UTC milliseconds, an `f64`. Only ever read from,
+    /// never a value: a script's is an object, compared by identity.
+    Instant,
+    /// `instant.local`, an `rt::LocalTime`: only ever read from.
+    Local,
+}
+
+/// The types of Ljos.Core the generated code calls the engine for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Core {
+    Clock,
+    Instant,
 }
 
 impl Ty {
@@ -297,7 +312,22 @@ impl Ty {
             Ty::Str => "string",
             Ty::Void => "undefined",
             Ty::Obj(_) => "object",
-            Ty::Type => "type",
+            Ty::Type | Ty::Core(_) => "type",
+            Ty::Instant => "Instant",
+            Ty::Local => "local time",
+        }
+    }
+
+    /// What `Arg::Type(ty)` is: a type of Ljos.Core with its own members,
+    /// or any other.
+    fn of_type(ty: &TypeRef) -> Ty {
+        match ty {
+            TypeRef::Native { module, name } if module == "Ljos.Core" => match name.as_str() {
+                "Clock" => Ty::Core(Core::Clock),
+                "Instant" => Ty::Core(Core::Instant),
+                _ => Ty::Type,
+            },
+            _ => Ty::Type,
         }
     }
 }
@@ -805,7 +835,7 @@ impl<'p> Gen<'p> {
         if let Some(param) = frame.binding.params.iter().find(|p| p.name == name) {
             return match &param.arg {
                 Arg::Object(r) => Ok(v(String::new(), Ty::Obj(*r))),
-                Arg::Type(_) => Ok(v(String::new(), Ty::Type)),
+                Arg::Type(ty) => Ok(v(String::new(), Ty::of_type(ty))),
                 Arg::Singleton(_) => Err(no("singleton", name)),
                 Arg::Attached { .. } => Err(no("attached object", name)),
                 Arg::Namespace { .. } => Err(no("import namespace", name)),
@@ -938,7 +968,7 @@ impl<'p> Gen<'p> {
                 let got = self.name(name)?;
                 match got.ty {
                     Ty::Obj(_) => return Err(no("object as a value", name.clone())),
-                    Ty::Type => return Err(no("type as a value", name.clone())),
+                    Ty::Type | Ty::Core(_) => return Err(no("type as a value", name.clone())),
                     _ => {}
                 }
                 if got.ty == Ty::Str {
@@ -1049,13 +1079,21 @@ impl<'p> Gen<'p> {
             let got = self.name(b)?;
             match got.ty {
                 Ty::Obj(r) => return self.read(r, name),
-                Ty::Type => return Err(no("member of a type", format!("{b}.{name}"))),
+                Ty::Type | Ty::Core(_) => {
+                    return Err(no("member of a type", format!("{b}.{name}")));
+                }
                 _ => {}
             }
         }
         let got = self.expr(base, Want::Value)?;
         match (got.ty, name) {
             (Ty::Str, "length") => Ok(v(format!("rt::js::length(&{})", got.code), Ty::Num)),
+            (Ty::Instant, "ms") => Ok(v(got.code, Ty::Num)),
+            (Ty::Instant, "local") => Ok(v(format!("f.local({})", got.code), Ty::Local)),
+            (Ty::Local, "year" | "month" | "day" | "hours" | "minutes" | "seconds") => {
+                Ok(v(format!("{}.{name}", got.code), Ty::Num))
+            }
+            (Ty::Local, "dayOfWeek") => Ok(v(format!("{}.day_of_week", got.code), Ty::Num)),
             (ty, _) => Err(no("member of a value", format!("{}.{name}", ty.name()))),
         }
     }
@@ -1239,10 +1277,41 @@ impl<'p> Gen<'p> {
                     if let Ty::Obj(r) = got.ty {
                         return self.method(r, method, args, want);
                     }
+                    if let Ty::Core(core) = got.ty {
+                        return self.core(core, method, args);
+                    }
                 }
                 Err(no("method call", format!(".{method}()")))
             }
             _ => Err(no("function call", "of a value")),
+        }
+    }
+
+    /// `Clock.now(resolution)` and `Instant.of(ms)`: an instant, as its
+    /// milliseconds. A resolution that is no `Clock.Resolution` and
+    /// milliseconds that are no finite number throw, so the frame stops
+    /// and the dynamic tiers run the expression and throw.
+    fn core(&mut self, core: Core, name: &str, args: &'p [Expr]) -> Result<V, Refused> {
+        let mut values = Vec::with_capacity(args.len());
+        for a in args {
+            let a = self.expr(a, Want::Value)?;
+            if a.ty != Ty::Num {
+                return Err(no(
+                    "Ljos.Core",
+                    format!("{core:?}.{name} of a {}", a.ty.name()),
+                ));
+            }
+            values.push(a.code);
+        }
+        match (core, name, &values[..]) {
+            // `Clock.now()` is `Clock.now(Clock.Resolution.Second)`.
+            (Core::Clock, "now", []) => Ok(v("f.clock_now(0.0)?", Ty::Instant)),
+            (Core::Clock, "now", [r]) => Ok(v(format!("f.clock_now({r})?"), Ty::Instant)),
+            (Core::Instant, "of", [ms]) => Ok(v(format!("f.instant({ms})?"), Ty::Instant)),
+            _ => Err(no(
+                "Ljos.Core",
+                format!("{core:?}.{name} of {} arguments", values.len()),
+            )),
         }
     }
 
@@ -1552,6 +1621,14 @@ fn binary(op: BinaryOp, a: V, b: V) -> Result<V, Refused> {
             format!("{op:?} of a {} and a {}", a.ty.name(), b.ty.name()),
         ))
     };
+    // A script's instant is an object: `===` is identity, `<` and `-` its
+    // `valueOf`. Left to the dynamic tiers.
+    if [a.ty, b.ty]
+        .iter()
+        .any(|t| matches!(t, Ty::Instant | Ty::Local))
+    {
+        return refuse(&a, &b);
+    }
     Ok(match op {
         B::Add => match (a.ty, b.ty) {
             (Ty::Num, Ty::Num) => v(format!("({} + {})", a.code, b.code), Ty::Num),
