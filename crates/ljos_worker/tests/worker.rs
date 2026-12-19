@@ -787,6 +787,72 @@ fn a_shipped_module_imports_what_was_shipped_with_it_and_answers() {
     );
 }
 
+/// [`lowered`] for a module that awaits at its top level, as the compiler
+/// ships one: an `async` function.
+fn lowered_async(key: &str, body: &str, exports: &[&str], imports: &[&str]) -> LoweredScript {
+    let mut script = lowered(key, body, exports, imports);
+    script.source = script.source.replacen("(function", "(async function", 1);
+    script
+}
+
+#[test]
+fn a_shipped_module_that_awaits_answers_once_its_imports_are_done() {
+    let (mut owner, ui) = Owner::new(64);
+    let maths = lowered_async(
+        "maths.lts",
+        "const factor = await Promise.resolve(3);\nfunction times(n) { return n * factor }",
+        &["times"],
+        &[],
+    );
+    let entry = lowered_async(
+        "entry.lts",
+        "const { times } = __ljos_imports[0];\nconst here = await Promise.resolve(__ljos_url);\nfunction onMessage(n) { return `${times(n)} ${here}` }",
+        &["onMessage"],
+        &["maths.lts"],
+    );
+    let source = Source::Lowered {
+        entry: "entry.lts".to_owned(),
+        scripts: vec![entry, maths],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    worker.send(n(7.0)).expect("room");
+    owner.until("an answer", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("21 file:///app/entry.lts")]);
+    assert!(owner.warnings().is_empty(), "{:?}", owner.warnings());
+}
+
+#[test]
+fn a_shipped_module_whose_top_level_throws_after_an_await_warns() {
+    let (mut owner, ui) = Owner::new(64);
+    let entry = lowered_async(
+        "broken.lts",
+        "await 0;\nthrow new Error('no answer');\nfunction onMessage(n) { return n }",
+        &["onMessage"],
+        &[],
+    );
+    let source = Source::Lowered {
+        entry: "broken.lts".to_owned(),
+        scripts: vec![entry],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let _worker = start(ui, source, config);
+    owner.until("the warning", |got| {
+        got.iter().any(|d| matches!(d, Delivery::Warning { .. }))
+    });
+    assert!(
+        owner.warnings()[0].contains("no answer"),
+        "{:?}",
+        owner.warnings()
+    );
+}
+
 #[test]
 fn a_shipped_module_missing_an_import_warns_and_answers_nothing() {
     let (mut owner, ui) = Owner::new(64);

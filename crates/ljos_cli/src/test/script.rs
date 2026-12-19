@@ -181,6 +181,7 @@ impl TestHost for Host {
         ljos_compiler::standalone_module(key, &text, &[MODULE])
             .map(|module| Module {
                 source: module.source,
+                url: ljos_engine::file_url(&path),
                 imports: module.imports.into_iter().map(|i| i.key).collect(),
             })
             .map_err(|faults| {

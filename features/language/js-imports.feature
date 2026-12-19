@@ -502,10 +502,8 @@ Feature: JavaScript files imported by name
 
     # ljos-web#487: a file whose only module syntax was `import.meta`, or an
     # `await` at its top level, was read as a script and refused. Now it is
-    # read as a module, and runs as one where modules have both (the web).
-    # Blocked on #1496: the desktop runtime runs a module as a classic
-    # function, which has neither, an `.mjs` file's included.
-    @qt-diverges @blocked
+    # read as a module, and runs as one, with both, everywhere.
+    @qt-diverges
     Scenario: A `.js` file that reads `import.meta` is an ECMAScript module
       Given the file "place.js":
         """js
@@ -524,8 +522,7 @@ Feature: JavaScript files imported by name
       Then the property "hidden" of "root" is true
       And the log has no warnings
 
-    # Blocked on #1496, as the one above.
-    @qt-diverges @blocked
+    @qt-diverges
     Scenario: A `.js` file that awaits at its top level is an ECMAScript module
       Given the file "ready.js":
         """js

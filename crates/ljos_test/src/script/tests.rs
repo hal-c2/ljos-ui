@@ -40,6 +40,7 @@ impl TestHost for Fake {
         ljos_compiler::standalone_module(key, text, &[super::MODULE])
             .map(|m| Module {
                 source: m.source,
+                url: format!("file:///project/{key}"),
                 imports: m.imports.into_iter().map(|i| i.key).collect(),
             })
             .map_err(|faults| LoadError {
@@ -378,6 +379,45 @@ fn a_helper_beside_the_test_is_imported() {
         outcomes(&[("a.test.ts", &src), ("help.ts", helper)]),
         [Outcome::Pass]
     );
+}
+
+#[test]
+fn a_helper_that_awaits_at_its_top_level_is_read_once_it_is_done() {
+    let helper = "const later = async (n: number): Promise<number> => n;\nexport const answer: number = await later(42);\nexport const here: string = import.meta.url;\n";
+    // The test file awaits too, and names its tests after the await.
+    let src = format!(
+        "{HEAD}import {{ answer, here }} from \"./help.ts\";\nconst twice = await Promise.resolve(answer * 2);\ntest(\"awaited\", async () => {{\n  expect(twice).toBe(84);\n  expect(here).toBe(\"file:///project/help.ts\");\n}});\n"
+    );
+    assert_eq!(
+        outcomes(&[("a.test.ts", &src), ("help.ts", helper)]),
+        [Outcome::Pass]
+    );
+}
+
+#[test]
+fn a_helper_whose_top_level_throws_after_an_await_fails_the_file() {
+    let helper = "await 0;\nthrow new Error(\"no answer\");\nexport const answer = 1;\n";
+    let src = format!(
+        "{HEAD}import {{ answer }} from \"./help.ts\";\ntest(\"never\", async () => {{\n  expect(answer).toBe(1);\n}});\n"
+    );
+    let results = outcomes(&[("a.test.ts", &src), ("help.ts", helper)]);
+    let [Outcome::Fail { message, .. }] = results.as_slice() else {
+        panic!("{results:?}");
+    };
+    assert!(message.contains("no answer"), "{message}");
+}
+
+#[test]
+fn a_helper_whose_top_level_never_finishes_fails_the_file() {
+    let helper = "await new Promise(() => {});\nexport const answer = 1;\n";
+    let src = format!(
+        "{HEAD}import {{ answer }} from \"./help.ts\";\ntest(\"never\", async () => {{\n  expect(answer).toBe(1);\n}});\n"
+    );
+    let results = outcomes(&[("a.test.ts", &src), ("help.ts", helper)]);
+    let [Outcome::Fail { message, .. }] = results.as_slice() else {
+        panic!("{results:?}");
+    };
+    assert!(message.contains("never finished"), "{message}");
 }
 
 #[test]

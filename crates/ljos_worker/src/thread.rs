@@ -34,6 +34,16 @@ use crate::{
     WorkerValue, park,
 };
 
+/// Runs a shipped module's top level, `f`, once each of its imports that
+/// is a promise is done, with what each exports: the promise of what it
+/// exports, which rejects as the first import that rejects does.
+const AFTER_IMPORTS: &str = r#"(f, name, imports) => {
+  const list = Array.from(imports);
+  const waits = list.map((it) => (it instanceof Promise ? it : undefined));
+  return Promise.all(waits).then((done) =>
+    f(name, list.map((it, i) => (it instanceof Promise ? done[i] : it))));
+}"#;
+
 /// What the owner puts in a worker's inbox.
 pub(crate) enum Entry {
     Message(WorkerValue),
@@ -768,6 +778,33 @@ impl Serve {
             }
         };
         self.run_jobs(ctx);
+        // A module that awaits at its top level gave the promise of what
+        // it exports, as did each that imports one: messages wait for it.
+        let exports = match exports.as_promise() {
+            None => exports,
+            Some(promise) => match promise.state() {
+                PromiseState::Resolved => match promise.result::<Value>() {
+                    Some(Ok(exports)) => exports,
+                    Some(Err(e)) => {
+                        self.failed(ctx, e);
+                        return Handler::None;
+                    }
+                    None => return Handler::None,
+                },
+                PromiseState::Rejected => {
+                    if let Some(Err(e)) = promise.result::<Value>() {
+                        self.failed(ctx, e);
+                    }
+                    return Handler::None;
+                }
+                PromiseState::Pending => {
+                    self.out.warn(format!(
+                        "{name}: the module's top level never finished: it waits for what nothing in the worker settles"
+                    ));
+                    return Handler::None;
+                }
+            },
+        };
         let export = exports
             .as_object()
             .map(|o| o.get::<_, Value>("onMessage"))
@@ -824,6 +861,9 @@ impl Serve {
             imports.push(self.make(ctx, import, scripts, made, chain)?);
         }
         chain.pop();
+        // An import that awaits at its top level: this module runs once it
+        // is done, as an ECMAScript module's importers wait.
+        let waits = imports.iter().any(Value::is_promise);
         let mut options = EvalOptions::default();
         options.strict = true;
         options.filename = Some(script.name.clone());
@@ -834,9 +874,13 @@ impl Serve {
         for (index, import) in imports.into_iter().enumerate() {
             list.set(index, import).map_err(Unmade::Js)?;
         }
-        let exports: Value = maker
-            .call((script.name.clone(), list))
-            .map_err(Unmade::Js)?;
+        let exports: Value = if waits {
+            let after: Function = ctx.eval(AFTER_IMPORTS).map_err(Unmade::Js)?;
+            after.call((maker, script.name.clone(), list))
+        } else {
+            maker.call((script.name.clone(), list))
+        }
+        .map_err(Unmade::Js)?;
         made.insert(key.to_owned(), exports.clone());
         Ok(exports)
     }

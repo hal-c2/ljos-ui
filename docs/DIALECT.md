@@ -4746,6 +4746,20 @@ neither `import.meta` nor a top-level `await`, so a file that holds
 either is read as a module and does not run there yet (#1496). On the
 web, where modules have both, it runs.
 
+A module's `import.meta` is one object of its own with no prototype,
+whose `url` is the file's address, as HTML's host gives it; TC39 leaves
+its other properties to the host, and Ljós adds none. A module that
+awaits at its top level (`await`, or `for await`) is done when that
+top level is, and one that imports it runs after it, as TC39's module
+evaluation orders them (#1496). DECISION: a binding that reads such a
+module before it is done is not a fault: it reads again once the module
+is done. A handler that reads it then is told the module "has not
+finished its top level" (a `ReferenceError`). A module whose top level
+throws reads as `undefined`, as do the modules that import it, and the
+error is told once, by the module that threw. `ljos test` and a
+worker's thread wait for such a module before the first test or
+message, and one that never finishes is a fault of the file.
+
 What a program puts in the root context (`App::context_property`) only
 the running program has, so a project declares it, in `context.d.ts` at
 its root, as TypeScript declares what a host gives a script: ambient
