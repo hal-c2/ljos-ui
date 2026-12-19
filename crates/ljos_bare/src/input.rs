@@ -56,9 +56,10 @@ impl Quadrature {
     /// detent is a whole cycle, 2 when it is half of one, as on encoders
     /// with half as many pulses as detents, 1 when every edge is one).
     ///
-    /// The levels read here are taken to be a detent's: the detents are
+    /// The levels given here are taken to be a detent's: the detents are
     /// counted from them, and found again from them after a missed edge.
-    /// Read them while the knob rests. Since a detent's levels repeat
+    /// Give the levels the encoder rests at, and the levels read now with
+    /// [`Quadrature::reading`] when they may not be those. Since a detent's levels repeat
     /// every cycle, `steps_per_detent` divides the cycle's 4 edges: 0 is
     /// taken as 1, and 3 or more as 4.
     pub const fn new(a: bool, b: bool, steps_per_detent: u8) -> Self {
@@ -76,6 +77,18 @@ impl Quadrature {
             sign: 1,
             synced: true,
         }
+    }
+
+    /// The same encoder with its lines reading `a` and `b` now, which
+    /// need not be a detent's: one turned as it was set up reads between
+    /// two. Counting then starts once the lines read a detent's levels,
+    /// so the detents stay where [`Quadrature::new`] put them.
+    pub const fn reading(mut self, a: bool, b: bool) -> Self {
+        let state = ((a as u8) << 1) | b as u8;
+        self.state = state;
+        self.steps = 0;
+        self.synced = (POSITION[state as usize] - self.origin).rem_euclid(self.per_detent) == 0;
+        self
     }
 
     /// The same encoder counted the other way round, for one whose B

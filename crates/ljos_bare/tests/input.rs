@@ -105,6 +105,27 @@ fn detents_are_counted_from_the_levels_the_encoder_started_at() {
 }
 
 #[test]
+fn an_encoder_read_between_detents_counts_from_its_resting_levels() {
+    // Rests at 11 and 00, but read at 10 as it was set up (the knob was
+    // turning): the edge to 11 only finds a detent, and the next detent
+    // is counted at 00, not shifted to 01.
+    let mut q = Quadrature::new(true, true, 2).reading(true, false);
+    assert_eq!(
+        turn(
+            &mut q,
+            &[(true, true), (false, true), (false, false), (true, false), (true, true)]
+        ),
+        [0, 0, 1, 0, 1]
+    );
+}
+
+#[test]
+fn an_encoder_read_at_a_detent_counts_at_once() {
+    let mut q = Quadrature::new(true, true, 2).reading(false, false);
+    assert_eq!(turn(&mut q, &CLOCKWISE), [0, 1, 0, 1]);
+}
+
+#[test]
 fn an_encoder_wired_the_other_way_round_is_reversed() {
     let mut q = Quadrature::new(false, false, 2).reversed();
     assert_eq!(turn(&mut q, &CLOCKWISE), [0, -1, 0, -1]);
