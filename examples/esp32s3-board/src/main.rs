@@ -470,8 +470,8 @@ fn on_sample() {
         }
     });
     SAMPLE_DUE.store(true, Ordering::Release);
-    // Coalesced: one is queued however many samples wait.
-    let _ = MAILBOX.ready(Source::Touch);
+    // Told once however many samples wait, and never refused.
+    MAILBOX.ready(Source::Touch);
 }
 
 fn arm_sample(at: Option<Time>) {
@@ -506,7 +506,7 @@ impl Bus {
         let held = expander::buttons_held(port[0]);
         if held != self.held {
             self.held = held;
-            let _ = MAILBOX.ready(Source::Buttons);
+            MAILBOX.ready(Source::Buttons);
         }
         if !expander::touch_pending(port[0]) && !self.contact.is_down() {
             return None;
@@ -573,7 +573,7 @@ fn on_knob() {
             let pending = DETENTS.borrow(cs);
             pending.set(pending.get() + i32::from(detents));
             // Only a whole detent wakes the loop: half of one is no news.
-            let _ = MAILBOX.ready(Source::Buttons);
+            MAILBOX.ready(Source::Buttons);
         }
     });
 }

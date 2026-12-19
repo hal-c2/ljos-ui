@@ -210,6 +210,8 @@ draw those lines a band at a time into one caller-owned buffer. The loop never p
 is due and no input or message is waiting it arms the timer for the program's next deadline and
 waits. Messages from other cores or interrupts come through a bounded `Mailbox`, shaped like
 `UiHandle` (`send` hands the message back when it is full; the host drains it on its own turn).
+A device's `ready` is a flag per source beside the queue, never refused, since an interrupt that
+fires once for its input has nowhere to keep news the mailbox turned away.
 Damage is eight fixed line ranges, merged when a ninth arrives, so it never allocates.
 `ljos_bare::testing` has the host fakes (`Bench`): a virtual clock, a display that records what it
 was sent, scripted touch and buttons, and a wait that jumps the clock to the next alarm or input and
@@ -218,7 +220,7 @@ records each wake's cause.
 `crates/ljos_bare/tests/host.rs` holds the behaviour against the fakes: an idle program wakes only
 for its one timer or for input, and with nothing scheduled an hour passes in one sleep; a touch and
 a button change what the next frame shows; a frame sends only the lines that changed; a full mailbox
-hands the message back rather than grows. `examples/esp32s3-qemu` runs on it (above), so
+hands the message back rather than grows, and still takes a device's news. `examples/esp32s3-qemu` runs on it (above), so
 `esp32:qemu` checks the same loop on the chip that the host checks on the fakes.
 
 ### The memory gate
