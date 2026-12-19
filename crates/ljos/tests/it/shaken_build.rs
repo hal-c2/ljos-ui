@@ -842,3 +842,31 @@ fn a_crate_the_set_loads_is_compiled_against_and_left_out_of_the_registration() 
         assert_eq!(source.failures().count(), 1, "{modules}");
     }
 }
+
+/// What a bake of glyphs is cut to keeps what the pack carries: every
+/// catalogue's every message when the build does not shake, only the
+/// reached messages of the shipped languages when it does.
+#[test]
+fn the_characters_kept_are_those_of_the_catalogues_the_pack_carries() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Main.qml", "import QtQuick\nItem { }\n");
+    write(
+        dir.path(),
+        "i18n/is.po",
+        "msgid \"\"\nmsgstr \"\"\n\nmsgctxt \"Main\"\nmsgid \"Quiet\"\nmsgstr \"Þögn\"\n",
+    );
+    let reach = Reach {
+        root: Some("Main.qml".to_owned()),
+        ..Reach::default()
+    };
+    let whole = Options::new()
+        .with_locales(["de"])
+        .kept_characters(&[dir.path()], &reach)
+        .unwrap();
+    assert!(whole.contains(&'Þ') && whole.contains(&'ö'), "{whole:?}");
+    let shaken = Options::new()
+        .with_shake(Shake::Types)
+        .kept_characters(&[dir.path()], &reach)
+        .unwrap();
+    assert!(!shaken.contains(&'Þ'), "{shaken:?}");
+}
