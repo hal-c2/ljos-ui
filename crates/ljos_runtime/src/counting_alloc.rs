@@ -25,6 +25,18 @@
 //! takes and not what measuring it adds; the wrapped heap's own figures
 //! include them.
 //!
+//! Whose an allocation is follows one rule: the app is charged for its
+//! objects and what they hold, the runtime for the program it loaded and the
+//! machinery that runs it. A host opens an App scope around the app's work
+//! (making its objects, handing it input, running its timers), and in that
+//! work the runtime still does its own: it loads files, links compiled code,
+//! schedules timers and runs its subscribers (a painter's effect, say). That
+//! work marks itself ([`RuntimeWork`]), and what it allocates is charged to
+//! the runtime whatever scope the host opened, once the program has given its
+//! allocator to [`set_alloc_counter`]. Without that, a budget that holds the
+//! runtime would leave out whatever of it ran inside the app's scope. The
+//! runtime's work nests, and an App scope opened inside it changes nothing.
+//!
 //! The current tag is one for the whole program: a device with no operating
 //! system runs its loop on one thread, and a host that measures runs the
 //! program the same way. Code on another thread at the same time is charged
@@ -34,6 +46,8 @@ use core::alloc::{GlobalAlloc, Layout};
 use core::mem::{align_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::sync::OnceLock;
 
 /// Whose an allocation is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -123,6 +137,10 @@ impl Counter {
 pub struct CountingAlloc<A> {
     inner: A,
     current: AtomicUsize,
+    // How deep the runtime's own work is ([`RuntimeWork`]): while above
+    // nought, `current` is set aside. A depth rather than a saved tag, so
+    // pieces of that work may end in any order.
+    runtime_work: AtomicUsize,
     // Runtime, app, total.
     counters: [Counter; 3],
 }
@@ -137,6 +155,7 @@ impl<A> CountingAlloc<A> {
         Self {
             inner,
             current: AtomicUsize::new(AllocTag::Runtime as usize),
+            runtime_work: AtomicUsize::new(0),
             counters: [Counter::new(), Counter::new(), Counter::new()],
         }
     }
@@ -146,9 +165,20 @@ impl<A> CountingAlloc<A> {
         &self.inner
     }
 
-    /// The tag new allocations are charged to.
+    /// The tag the host's scope charges: what new allocations are charged
+    /// to outside the runtime's own work.
     pub fn current(&self) -> AllocTag {
         AllocTag::from_word(self.current.load(Ordering::Relaxed))
+    }
+
+    /// The tag a new allocation is charged to now: the runtime's while its
+    /// own work runs, the host's scope otherwise.
+    pub fn charging(&self) -> AllocTag {
+        if self.runtime_work.load(Ordering::Relaxed) > 0 {
+            AllocTag::Runtime
+        } else {
+            self.current()
+        }
     }
 
     /// Charges new allocations to `tag` until the guard is dropped, then to
@@ -222,6 +252,85 @@ impl<A> Drop for TagGuard<'_, A> {
     }
 }
 
+/// What the runtime tells the program's allocator about its own work
+/// ([`set_alloc_counter`]). [`CountingAlloc`] is one.
+pub trait RuntimeWorkCounter: Sync {
+    /// The runtime's own work starts: what is allocated until it ends is
+    /// the runtime's, whatever scope is current.
+    fn runtime_work_begins(&self);
+    /// That work ends. Each end matches one start, in any order.
+    fn runtime_work_ends(&self);
+}
+
+impl<A: Sync> RuntimeWorkCounter for CountingAlloc<A> {
+    fn runtime_work_begins(&self) {
+        self.runtime_work.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn runtime_work_ends(&self) {
+        self.runtime_work.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+static COUNTER: OnceLock<&'static dyn RuntimeWorkCounter> = OnceLock::new();
+
+/// Gives the runtime the program's counting allocator, so the runtime's own
+/// work is charged to it wherever it runs (the module's rule). A program
+/// that counts calls it once, before its app starts:
+///
+/// ```ignore
+/// ljos_runtime::set_alloc_counter(&ALLOC).ok();
+/// ```
+///
+/// # Errors
+///
+/// Hands `counter` back when one was given already.
+pub fn set_alloc_counter(
+    counter: &'static dyn RuntimeWorkCounter,
+) -> Result<(), &'static dyn RuntimeWorkCounter> {
+    COUNTER.set(counter).map_err(|_| counter)
+}
+
+/// The runtime's own work, while it lives: what is allocated meanwhile is
+/// charged to the runtime ([`set_alloc_counter`]). Free of cost but one
+/// load when no program counts.
+#[must_use = "the work is the runtime's only while this lives"]
+pub struct RuntimeWork {
+    counter: Option<&'static dyn RuntimeWorkCounter>,
+}
+
+impl core::fmt::Debug for RuntimeWork {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("RuntimeWork")
+            .field("counted", &self.counter.is_some())
+            .finish()
+    }
+}
+
+impl RuntimeWork {
+    pub fn begin() -> Self {
+        let counter = COUNTER.get().copied();
+        if let Some(c) = counter {
+            c.runtime_work_begins();
+        }
+        Self { counter }
+    }
+}
+
+impl Drop for RuntimeWork {
+    fn drop(&mut self) {
+        if let Some(c) = self.counter {
+            c.runtime_work_ends();
+        }
+    }
+}
+
+/// Runs `f` as the runtime's own work ([`RuntimeWork`]).
+pub fn runtime_work<R>(f: impl FnOnce() -> R) -> R {
+    let _work = RuntimeWork::begin();
+    f()
+}
+
 // The header in front of an allocation: one word for its tag, or the
 // allocation's alignment when larger, so what follows stays aligned. The tag
 // is in the header's last word, right before the pointer handed out.
@@ -254,7 +363,7 @@ impl<A: GlobalAlloc> CountingAlloc<A> {
         if base.is_null() {
             return base;
         }
-        let tag = self.current();
+        let tag = self.charging();
         // SAFETY: `base` holds `header + size` bytes, so `base + header` is
         // in it, and the word before it is the header's last, aligned
         // because the header is a multiple of a word and `base` is
@@ -421,6 +530,31 @@ mod tests {
         unsafe { a.dealloc(r, Layout::from_size_align(16, 4).unwrap()) };
         let s = a.stats();
         assert_eq!((s.app.live, s.app.high_water), (0, 4096));
+    }
+
+    #[test]
+    fn the_runtimes_own_work_is_the_runtimes_inside_an_app_scope() {
+        let a = counting();
+        let app = a.enter(AllocTag::App);
+        a.runtime_work_begins();
+        let (p, pl) = alloc(&a, 48, 8);
+        // A scope the host opens inside it changes nothing.
+        let (q, ql) = a.tagged(AllocTag::App, || alloc(&a, 16, 8));
+        a.runtime_work_begins();
+        a.runtime_work_ends();
+        assert_eq!(a.charging(), AllocTag::Runtime, "work nests");
+        a.runtime_work_ends();
+        let (r, rl) = alloc(&a, 8, 8);
+        drop(app);
+        let s = a.stats();
+        assert_eq!((s.runtime.live, s.app.live), (64, 8));
+        // SAFETY: from `alloc` with these layouts.
+        unsafe {
+            a.dealloc(p, pl);
+            a.dealloc(q, ql);
+            a.dealloc(r, rl);
+        }
+        assert_eq!(a.stats().total.live, 0);
     }
 
     #[test]
