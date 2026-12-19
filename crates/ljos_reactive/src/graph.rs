@@ -1,7 +1,7 @@
 //! The graph itself. See the crate docs for the algorithm.
 
 use alloc::boxed::Box;
-use alloc::collections::{BTreeMap, BinaryHeap, VecDeque};
+use alloc::collections::{BinaryHeap, VecDeque};
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::{format, vec, vec::Vec};
@@ -13,6 +13,7 @@ use slotmap::SlotMap;
 use smallvec::SmallVec;
 
 use crate::slots::Slots;
+use crate::sparse::Sparse;
 
 use crate::types::{
     BindingFn, Census, Change, Diagnostic, EffectFn, NodeId, NodeKind, NodeState, Options,
@@ -365,12 +366,12 @@ struct Node<V> {
 /// count among its sources: its last finished run's, or, while its runs
 /// are cut short, any of them and the whole run before them
 /// ([`Inner::kept`]). Stamps only grow, so those are the runs between.
-fn finished<V>(kept: &BTreeMap<NodeId, u64>, n: NodeId, node: &Node<V>, run: u64) -> bool {
+fn finished<V>(kept: &Sparse, n: NodeId, node: &Node<V>, run: u64) -> bool {
     node.done_stamp == run
         || (!kept.is_empty()
             && kept
-                .get(&n)
-                .is_some_and(|&from| from <= run && run <= node.done_stamp))
+                .get(n)
+                .is_some_and(|from| from <= run && run <= node.done_stamp))
 }
 
 impl<V> Node<V> {
@@ -450,17 +451,16 @@ struct Hidden {
 struct Inner<V> {
     nodes: Slots<NodeId, Node<V>>,
     /// [`Graph::set_node_data`]'s tags, beside the nodes: few nodes have
-    /// one, and every node would pay for the room. A B-tree, as `kept` is:
-    /// both stay small and are looked in only when not empty, and it needs
-    /// no hasher where there is no standard library.
-    tags: BTreeMap<NodeId, u64>,
+    /// one, and every node would pay for the room. Sorted by node, as
+    /// `kept` is: both stay small and are looked in only when not empty.
+    tags: Sparse,
     /// For a node whose runs since its last whole one were cut short
     /// ([`Graph::cut_short`]), that whole run's stamp, or the first
     /// cut-short run's when none finished whole: what those runs read
     /// without a node still reaches the node, as its node sources do,
     /// since each stopped before reading everything. Beside the nodes, as
     /// the tags are: few runs are cut short.
-    kept: BTreeMap<NodeId, u64>,
+    kept: Sparse,
     scopes: SlotMap<ScopeId, Scope>,
     root: ScopeId,
     /// Queued roots, one heap per flush level. A flush nested in an effect
@@ -958,8 +958,8 @@ impl<V: Clone + 'static> Graph<V> {
         Graph {
             inner: RefCell::new(Inner {
                 nodes: Slots::new(),
-                tags: BTreeMap::new(),
-                kept: BTreeMap::new(),
+                tags: Sparse::new(),
+                kept: Sparse::new(),
                 scopes,
                 root,
                 queues: vec![Queue::new()],
@@ -1771,12 +1771,6 @@ impl<V: Clone + 'static> Graph<V> {
                 dead.push((kind, node.value.take()));
                 // What is left of it runs no user code when dropped.
                 i.nodes.delete(n);
-                if has_tags {
-                    i.tags.remove(&n);
-                }
-                if has_kept {
-                    i.kept.remove(&n);
-                }
                 // A scope that is going keeps no count.
                 if let Going::These(_) = going
                     && let Some(s) = i.scopes.get_mut(scope)
@@ -1788,6 +1782,16 @@ impl<V: Clone + 'static> Graph<V> {
                         s.dead = 0;
                     }
                 }
+            }
+            // Once for all of them: one at a time would move what is
+            // after each in turn.
+            if has_tags {
+                let nodes = &i.nodes;
+                i.tags.retain(|n| nodes.contains_key(n));
+            }
+            if has_kept {
+                let nodes = &i.nodes;
+                i.kept.retain(|n| nodes.contains_key(n));
             }
             i.propagate_marks();
             dead
@@ -1811,10 +1815,10 @@ impl<V: Clone + 'static> Graph<V> {
             let i = &mut *g;
             let node = i.nodes.remove(n).ok_or(ReactiveError::DeadNode(n))?;
             if !i.tags.is_empty() {
-                i.tags.remove(&n);
+                i.tags.remove(n);
             }
             if !i.kept.is_empty() {
-                i.kept.remove(&n);
+                i.kept.remove(n);
             }
             for e in &node.sources {
                 drop_observer_slot(&mut i.nodes, e.node, e.back);
@@ -3355,7 +3359,7 @@ impl<V: Clone + 'static> Graph<V> {
     pub fn node_data(&self, n: NodeId) -> Option<u64> {
         let i = self.inner.borrow();
         i.nodes.get(n)?;
-        i.tags.get(&n).copied()
+        i.tags.get(n)
     }
 
     /// Verifies the internal indices: every source entry has a mirror entry
@@ -3478,8 +3482,8 @@ impl<V: Clone + 'static> Graph<V> {
             + i.dead_nodes.capacity() * core::mem::size_of::<(Kind<V>, Option<V>)>();
         i.nodes.bytes()
             + i.scopes.capacity() * core::mem::size_of::<Scope>()
-            + i.tags.len() * (id + 8)
-            + i.kept.len() * (id + 8)
+            + i.tags.capacity() * (id + 8)
+            + i.kept.capacity() * (id + 8)
             + nodes
             + scopes
             + pooled
@@ -4217,9 +4221,9 @@ impl<V: Clone + 'static> Graph<V> {
                         } else {
                             stamp
                         };
-                        i.kept.entry(n).or_insert(from);
+                        i.kept.insert_absent(n, from);
                     } else if !i.kept.is_empty() {
-                        i.kept.remove(&n);
+                        i.kept.remove(n);
                     }
                     i.diff_sources(n, &reads);
                     i.nodes[n].done_stamp = stamp;
@@ -4860,7 +4864,7 @@ impl<V: Clone + 'static> Inner<V> {
         // without a node (`Graph::reader`) must not reach it either.
         node.done_stamp = 0;
         if !self.kept.is_empty() {
-            self.kept.remove(&n);
+            self.kept.remove(n);
         }
         node.flags.set(Flags::HELD, false);
         node.height = 0;
