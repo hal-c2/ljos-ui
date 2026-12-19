@@ -82,6 +82,104 @@ Feature: What a component's root sets counts where the component is used
       Then the command's output mentions "Main.qml:9:13: warning:"
       And the command's output mentions "[focus-pointer-only]"
 
+    Scenario: A component that turns its keys off lends its instances no keyboard
+      Given the file "Plate.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            width: 200
+            height: 8
+            Keys.enabled: false
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            width: 200
+            height: 80
+            Plate {
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: console.log("picked")
+                }
+            }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command's output mentions "Main.qml:9:13: warning:"
+      And the command's output mentions "[focus-pointer-only]"
+
+    Scenario: A component whose key handlers are switched off lends its instances no keyboard
+      Given the file "Dial.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            width: 40
+            height: 40
+            Keys.onLeftPressed: rotation -= 15
+            Keys.enabled: false
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            width: 200
+            height: 80
+            Dial {
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: parent.rotation += 15
+                }
+            }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command's output mentions "Main.qml:9:13: warning:"
+      And the command's output mentions "[focus-pointer-only]"
+
+    Scenario: A pointer area in a component that holds a shortcut for the same action is not the only way in
+      Given the file "Refresh.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            id: refresh
+            signal requested()
+            width: 40
+            height: 40
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Refresh")
+            Shortcut {
+                sequence: StandardKey.Refresh
+                onActivated: refresh.requested()
+            }
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            width: 200
+            height: 80
+            Refresh {
+                id: refresh
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: refresh.requested()
+                }
+            }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command's output does not mention "focus-pointer-only"
+
   Rule: A name a component gives its root names its instances
 
     Scenario: A click area in a component its root names needs no name of its own
@@ -121,6 +219,35 @@ Feature: What a component's root sets counts where the component is used
       When the author runs "ljos check ."
       Then the command exits with status 0
       And the command's output does not mention "a11y-unnamed-interactive"
+
+    Scenario: A component that says its root is not ignored does not name its instances
+      Given the file "Surface.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            width: 40
+            height: 40
+            Accessible.ignored: false
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            width: 200
+            height: 80
+            Surface {
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: console.log("x")
+                }
+            }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command's output mentions "[a11y-unnamed-interactive]"
 
     Scenario: A field whose component names it is not named by its placeholder alone
       Given the file "NoteSearch.qml":
@@ -166,6 +293,36 @@ Feature: What a component's root sets counts where the component is used
 
         Row {
             CloseButton { icon.name: "window-close" }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command's output does not mention "a11y-icon-button-no-tooltip"
+
+    Scenario: An icon button whose component holds its tooltip is not told it has none
+      Given the file "IconButton.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+
+        ToolButton {
+            id: button
+            display: AbstractButton.IconOnly
+            ToolTip {
+                visible: button.hovered
+                text: button.text
+            }
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+
+        Row {
+            IconButton {
+                icon.name: "window-close"
+                text: qsTr("Close")
+            }
         }
         """
       When the author runs "ljos check ."
@@ -350,6 +507,34 @@ Feature: What a component's root sets counts where the component is used
         """
       When the author runs "ljos check ."
       Then the command's output does not mention "color-text-contrast"
+
+    Scenario: A use that writes its own whole font is held to that font, not its component's
+      Given the file "Heading.qml":
+        """qml
+        import QtQuick
+
+        Text {
+            font.pixelSize: 24
+            font.bold: true
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Rectangle {
+            width: 200
+            height: 60
+            color: "#ffffff"
+            Heading {
+                color: "#888888"
+                text: qsTr("Inbox")
+                font: Qt.font({ pixelSize: 12 })
+            }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command's output mentions "[color-text-contrast]"
 
     Scenario: A small text component is held to body text's contrast
       Given the file "Caption.qml":
