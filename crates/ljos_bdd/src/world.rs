@@ -399,6 +399,14 @@ impl LjosWorld {
         self.backends.iter().any(|b| b.replays())
     }
 
+    /// Whether the scenario's time is the machine's: an application the
+    /// author started, or a backend on a real clock (see
+    /// [`Backend::clock_is_real`]).
+    #[must_use]
+    pub fn clock_is_real(&self) -> bool {
+        self.author.started() || self.backends.iter().any(|b| b.clock_is_real())
+    }
+
     /// Run `f` on every backend of the scenario and gather the failures, each
     /// labelled with the backend that produced it. A scenario passes only if
     /// every backend passes.

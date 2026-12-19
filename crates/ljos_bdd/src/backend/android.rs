@@ -210,13 +210,19 @@ fn about_package<'a>(activities: &'a str, package: &str, most: usize) -> Vec<&'a
 }
 
 /// The last `most` lines that tell why `package` went: its own errors
-/// (`errors`, its user's log, a panic among them) and the system's word
-/// on its processes that died (`deaths`, ActivityManager's).
+/// (`errors`, its user's main and crash logs: a panic, a Java exception
+/// the runtime ended it on, a native abort and the signal it ended on)
+/// and the system's word on its processes that died (`deaths`,
+/// ActivityManager's).
 fn endings<'a>(errors: &'a str, deaths: &'a str, package: &str, most: usize) -> Vec<&'a str> {
     let process = format!("Process {package} ");
     let told: Vec<&str> = errors
         .lines()
-        .filter(|l| l.contains(" E ljos"))
+        .filter(|l| {
+            l.contains(" E ljos")
+                || l.contains(" E AndroidRuntime")
+                || ABORTED.iter().any(|said| l.contains(said))
+        })
         .chain(
             deaths
                 .lines()
@@ -1170,7 +1176,9 @@ impl Phone {
         };
         let errors = abort_query(&uid, since).ok_or_else(not_a_time)?;
         let deaths = since_query(since).ok_or_else(not_a_time)?;
-        let errors = self.shell(&format!("{errors} -s ljos:E"))?;
+        // Every tag's errors, not Ljós's alone: the runtime's (a Java
+        // exception) and bionic's (a native abort) end it too.
+        let errors = self.shell(&format!("{errors} '*:E'"))?;
         let deaths = self.shell(&format!("{deaths} -s ActivityManager:I"))?;
         Ok(endings(&errors, &deaths, &self.id, 20)
             .into_iter()
@@ -1202,11 +1210,7 @@ impl Phone {
         // Logcat's end is the system's noise by the time the wait gives up:
         // why the application went (its own panic, the system's word on
         // its process) is further back (#1422).
-        let ended = match self.endings_since(since) {
-            Ok(ended) if ended.is_empty() => "nothing".to_owned(),
-            Ok(ended) => ended.join("\n"),
-            Err(e) => format!("(not known: {e})"),
-        };
+        let ended = told_endings(self.endings_since(since));
         format!(
             "am start said:\n{}\nin front: {}\nthe application's records:\n{}\n\
              its process: {process}\nthe focus: {focus}\nwhat the application \
@@ -1768,11 +1772,25 @@ impl AndroidBackend {
 
     /// Waits until what was asked of the application has run.
     fn settle(&mut self) -> Result<()> {
-        self.running()?.settle()
+        let settled = self.running()?.settle();
+        settled.map_err(|e| self.why_gone(e))
     }
 
     fn eval(&mut self, object: &str, source: &str) -> Result<Value> {
-        self.running()?.eval(object, source)
+        let value = self.running()?.eval(object, source);
+        value.map_err(|e| self.why_gone(e))
+    }
+
+    /// `e`, and when the application's way in closed with it, why the
+    /// application went: the error alone says only that it went (#1457:
+    /// the phone job's `connection closed before message completed`).
+    fn why_gone(&mut self, e: BackendError) -> BackendError {
+        if !self.running.as_ref().is_some_and(Running::went) {
+            return e;
+        }
+        let since = self.started_at.clone();
+        let ended = self.phone().and_then(|p| p.endings_since(since.as_deref()));
+        gone_with(&e, &told_endings(ended))
     }
 
     /// The handle of the scene's root, where the scenario application's
@@ -1893,6 +1911,10 @@ fn not_yet(what: &'static str) -> BackendError {
 impl Backend for AndroidBackend {
     fn name(&self) -> &'static str {
         "android"
+    }
+
+    fn clock_is_real(&self) -> bool {
+        true
     }
 
     /// All of the scenario's tidying is done here, at its end, and none
@@ -2039,22 +2061,7 @@ impl Backend for AndroidBackend {
         // 0.1 s), so the time is waited out in full, and then what came in
         // meanwhile is let run before the next step reads the scene.
         std::thread::sleep(Duration::from_millis(ms));
-        let settled = self.running()?.settle();
-        // A closed connection here is the application gone in the wait;
-        // the error alone says only that, so it carries why it went
-        // (#1457: the phone job's `connection closed before message
-        // completed` said nothing more).
-        settled.map_err(|e| {
-            let since = self.started_at.clone();
-            let ended = match self.phone().and_then(|p| p.endings_since(since.as_deref())) {
-                Ok(ended) if ended.is_empty() => "nothing".to_owned(),
-                Ok(ended) => ended.join("\n"),
-                Err(why) => format!("(not known: {why})"),
-            };
-            BackendError::Failed(format!(
-                "{e}\nwhat the application said wrong and how its processes ended:\n{ended}"
-            ))
-        })
+        self.settle()
     }
 
     fn click(&mut self, _: &str, _: &str) -> Result<()> {
@@ -2634,6 +2641,22 @@ fn since_query(since: &str) -> Option<String> {
     }
     let millis: String = fraction.chars().chain("000".chars()).take(3).collect();
     Some(format!("logcat -d -t {seconds}.{millis}"))
+}
+
+/// What [`Phone::endings_since`] found, as a failure tells it.
+fn told_endings(ended: Result<Vec<String>>) -> String {
+    match ended {
+        Ok(ended) if ended.is_empty() => "nothing".to_owned(),
+        Ok(ended) => ended.join("\n"),
+        Err(e) => format!("(not known: {e})"),
+    }
+}
+
+/// `e`, a call to an application that went, with why it went (`ended`).
+fn gone_with(e: &BackendError, ended: &str) -> BackendError {
+    BackendError::Failed(format!(
+        "{e}\nwhat the application said wrong and how its processes ended:\n{ended}"
+    ))
 }
 
 /// The logcat that reads what the application's user (`uid`) logged in the
@@ -3433,12 +3456,12 @@ mod tests {
         Argument, Asked, BackendError, FORGET_EVENTS, ROLE_CLASSES, Setting, Shown, Watched,
         abort_query, about_package, access_is_on, ask_extras, asked, asks_again, badge_in,
         class_of_role, clipboard_call, display_turn, download_path, dropped_touches, endings,
-        focused_window, forwards_port, front_record, is_dont_keep, is_question, kept_permissions,
-        locked_to, not_idle, not_put_back, package_in_front, percent_decoded, permission_asked,
-        permission_button, picker_shown, picture_size, platform_action, port_taken_here, quoted,
-        restored, role_of_class, scenario_dir, screen_nodes, screen_tree, screens_kept,
-        secrets_answer, secrets_call, seen_until, since_query, stays_idle, tear_down,
-        trimmed_bytes, url_port,
+        focused_window, forwards_port, front_record, gone_with, is_dont_keep, is_question,
+        kept_permissions, locked_to, not_idle, not_put_back, package_in_front, percent_decoded,
+        permission_asked, permission_button, picker_shown, picture_size, platform_action,
+        port_taken_here, quoted, restored, role_of_class, scenario_dir, screen_nodes, screen_tree,
+        screens_kept, secrets_answer, secrets_call, seen_until, since_query, stays_idle, tear_down,
+        told_endings, trimmed_bytes, url_port,
     };
     use serde_json::{Value, json};
     use std::time::{Duration, Instant};
@@ -4175,6 +4198,42 @@ mod tests {
         assert_eq!(endings(errors, deaths, "dev.ljos.app", 1).len(), 1);
         assert_eq!(endings(errors, deaths, "dev.ljos", 20).len(), 2);
         assert!(endings("", deaths, "dev.ljos.app", 20).len() == 1);
+    }
+
+    // An application the runtime ended on a Java exception, and one that
+    // aborted in native code: neither says a word in Ljós's own tag.
+    #[test]
+    fn an_application_that_went_is_told_by_the_runtime_and_by_bionic() {
+        let errors = "--------- beginning of crash\n\
+             12-18 09:02:11.410  8296  8296 E AndroidRuntime: FATAL EXCEPTION: main\n\
+             12-18 09:02:11.410  8296  8296 E AndroidRuntime: java.lang.IllegalStateException: no view\n\
+             12-18 09:02:11.412  8296  8296 E Choreographer: skipped frames\n\
+             12-18 09:02:12.001  8301  8320 F libc    : Fatal signal 6 (SIGABRT), code -1 (SI_QUEUE) in tid 8320 (ljos-ui)\n\
+             12-18 09:02:12.090  8330  8330 F DEBUG   : Abort message: 'FORTIFY: pthread_mutex_lock called on a destroyed mutex'\n";
+        let told = endings(errors, "", "dev.ljos.app", 20);
+        assert_eq!(told.len(), 4, "{told:#?}");
+        assert!(told[0].ends_with("FATAL EXCEPTION: main"), "{told:#?}");
+        assert!(told[2].contains("Fatal signal 6"), "{told:#?}");
+        assert!(told[3].contains("Abort message"), "{told:#?}");
+    }
+
+    /// A call that found the application gone says why it went, or that
+    /// nothing said, or why that could not be read.
+    #[test]
+    fn a_call_to_an_application_that_went_says_why() {
+        let e = BackendError::Failed("the application's inspector went away".into());
+        let ended = told_endings(Ok(vec!["E ljos: panicked".into(), "has died".into()]));
+        assert_eq!(
+            gone_with(&e, &ended).to_string(),
+            "the application's inspector went away\n\
+             what the application said wrong and how its processes ended:\n\
+             E ljos: panicked\nhas died"
+        );
+        assert_eq!(told_endings(Ok(Vec::new())), "nothing");
+        assert_eq!(
+            told_endings(Err(BackendError::Failed("no phone".into()))),
+            "(not known: no phone)"
+        );
     }
 
     #[test]

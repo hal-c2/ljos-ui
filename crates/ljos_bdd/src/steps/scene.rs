@@ -1,6 +1,8 @@
 //! Loading files and what a scenario does to and reads from their objects:
 //! properties, methods, time, signals and the log.
 
+use std::time::Instant;
+
 use cucumber::{then, when};
 use regex::Regex;
 use serde_json::Value;
@@ -86,6 +88,11 @@ const LOOK_AGAIN_MS: u64 = 20;
 /// lands up to one pause after what it waits for: a step after it that
 /// reads a passing state (a title before a timer grants) reads it late.
 /// Such a scenario has the application note that state when it passes.
+///
+/// On a real clock (a phone's, an application the author started) each
+/// look takes time of its own, a phone's a round trip paced to a few a
+/// second: the bound is the clock's, not the pauses' sum, or a 20 s wait
+/// that never comes true would give up after minutes.
 pub(super) fn within(
     w: &mut LjosWorld,
     ms: u64,
@@ -112,19 +119,23 @@ fn wait_for(
     mut look: impl FnMut(&mut LjosWorld) -> StepResult,
 ) -> Result<(), Unmet> {
     let grows = w.replays();
-    let mut passed = 0;
+    let started = w.clock_is_real().then(Instant::now);
+    let mut paused = 0;
     let mut pause = LOOK_AGAIN_MS;
     loop {
         let why = match look(w) {
             Ok(()) => return Ok(()),
             Err(why) => why,
         };
+        let passed = started.map_or(paused, |started| {
+            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+        });
         if passed >= ms {
             return Err(Unmet::TimedOut(why));
         }
         let slice = pause.min(ms - passed);
         time_passes(w, slice).map_err(Unmet::Failed)?;
-        passed += slice;
+        paused += slice;
         if grows {
             pause = pause.saturating_mul(2);
         }
@@ -462,6 +473,9 @@ mod tests {
     use crate::backend::{A11yNode, Backend, BackendError, PointerStep, QmlFile};
     use crate::world::LjosWorld;
     use serde_json::Value;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
     fn entry(n: usize) -> LogEntry {
         LogEntry {
@@ -574,6 +588,79 @@ mod tests {
             .expect_err("time cannot pass for p to become 2");
         assert_eq!(failed, "[stopped] FAILED: the clock stopped");
         property_becomes(&mut w, "p".into(), "o".into(), "1".into(), 40).expect("p is 1");
+    }
+
+    /// A scene on the machine's clock whose every look takes
+    /// [`LOOK_TAKES_MS`], as a phone's round trip does: `p` reads 1.
+    #[derive(Debug)]
+    struct SlowLooks(Arc<AtomicUsize>);
+
+    const LOOK_TAKES_MS: u64 = 60;
+
+    impl Backend for SlowLooks {
+        fn name(&self) -> &'static str {
+            "slow"
+        }
+        fn clock_is_real(&self) -> bool {
+            true
+        }
+        fn load(&mut self, _: &[QmlFile], _: &str) -> Result<(), BackendError> {
+            Ok(())
+        }
+        fn set(&mut self, _: &str, _: &str, _: &Value) -> Result<(), BackendError> {
+            Err(BackendError::NotImplemented("set"))
+        }
+        fn bind(&mut self, _: &str, _: &str, _: &str) -> Result<(), BackendError> {
+            Err(BackendError::NotImplemented("bind"))
+        }
+        fn get(&mut self, _: &str, _: &str) -> Result<Value, BackendError> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(LOOK_TAKES_MS));
+            Ok(serde_json::json!(1))
+        }
+        fn call(&mut self, _: &str, _: &str, _: &[Value]) -> Result<Value, BackendError> {
+            Err(BackendError::NotImplemented("call"))
+        }
+        fn exists(&mut self, _: &str) -> Result<bool, BackendError> {
+            Ok(true)
+        }
+        fn advance(&mut self, ms: u64) -> Result<(), BackendError> {
+            std::thread::sleep(Duration::from_millis(ms));
+            Ok(())
+        }
+        fn click(&mut self, _: &str, _: &str) -> Result<(), BackendError> {
+            Err(BackendError::NotImplemented("click"))
+        }
+        fn key(&mut self, _: &str) -> Result<(), BackendError> {
+            Err(BackendError::NotImplemented("key"))
+        }
+        fn pointer(&mut self, _: PointerStep, _: f64, _: f64) -> Result<(), BackendError> {
+            Err(BackendError::NotImplemented("pointer"))
+        }
+        fn a11y_tree(&mut self) -> Result<A11yNode, BackendError> {
+            Err(BackendError::NotImplemented("a11y_tree"))
+        }
+        fn log(&mut self) -> Result<Vec<LogEntry>, BackendError> {
+            Ok(Vec::new())
+        }
+        fn grab(&mut self) -> Result<Vec<u8>, BackendError> {
+            Err(BackendError::NotImplemented("grab"))
+        }
+    }
+
+    /// On a real clock the looks' own time counts against the bound: a
+    /// wait of 200 ms whose looks take 60 ms each gives up after three or
+    /// so, not after the eleven its 20 ms pauses alone would allow. A busy
+    /// machine only makes each look longer, and so fewer.
+    #[test]
+    fn a_wait_on_a_real_clock_ends_when_the_clock_says() {
+        let looks = Arc::new(AtomicUsize::new(0));
+        let mut w = LjosWorld::with_backend(Box::new(SlowLooks(Arc::clone(&looks))));
+        let failed = property_becomes(&mut w, "p".into(), "o".into(), "2".into(), 200)
+            .expect_err("p stays 1");
+        assert!(failed.starts_with("still, after 200 ms: "), "{failed}");
+        let looks = looks.load(Ordering::Relaxed);
+        assert!(looks <= 5, "{looks} looks in 200 ms");
     }
 
     #[test]
