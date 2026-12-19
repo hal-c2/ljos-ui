@@ -8,7 +8,7 @@ use ljos_syntax::{
     js::Expression,
 };
 
-use super::{Found, Frame, bindings, bound, children, class, number};
+use super::{Found, Frame, Has, bindings, bound, children, class, number};
 
 /// The handlers that make a pointer area do something.
 const ACTIONS: &[&str] = &[
@@ -83,15 +83,18 @@ fn pointer_only<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) 
         return;
     }
     let mine = bindings(frame.object);
-    if mine.iter().any(|(n, _)| n == "drag.target") {
+    if found.binds_any(frame, |n| n == "drag.target") {
         return;
     }
-    if mine
-        .iter()
-        .find(|(n, _)| n == "acceptedButtons")
-        .and_then(|(_, b)| b.span())
-        .is_some_and(|s| !words(found.text(s)).any(|w| w == "LeftButton" || w == "AllButtons"))
-    {
+    let primary = |w: &str| w == "LeftButton" || w == "AllButtons";
+    let left = match found.has(frame, &["acceptedButtons"]) {
+        None => true,
+        Some(Has::Own(b)) => b.span().is_none_or(|s| words(found.text(s)).any(primary)),
+        // Buttons a component chooses with more than one name it does not
+        // say here.
+        Some(Has::Component(w)) => w.member().is_some_and(|(_, b)| primary(b)),
+    };
+    if !left {
         return;
     }
     let Some((name, handler)) = mine.iter().find(|(n, _)| ACTIONS.contains(&n.as_str())) else {
@@ -112,14 +115,18 @@ fn pointer_only<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) 
     if only_focus_or_close {
         return;
     }
-    let keyboard = bindings(parent.object).iter().any(|(n, b)| {
-        n.starts_with("Keys.")
-            || n == "activeFocusOnTab" && b.boolean() != Some(false)
-            || n == "Accessible.onPressAction"
-            || n == "focus" && b.boolean() == Some(true)
-    }) || mine
-        .iter()
-        .any(|(n, _)| n.starts_with("Keys.") || n == "Accessible.onPressAction")
+    // What the parent's component sets on its root counts as much as what
+    // is written here: a `Grip` that takes the keys itself is reachable
+    // wherever it is used.
+    let keys = |n: &str| n.starts_with("Keys.") || n == "Accessible.onPressAction";
+    let keyboard = found.binds_any(parent, keys)
+        || found
+            .has(parent, &["activeFocusOnTab"])
+            .is_some_and(|b| b.boolean() != Some(false))
+        || found
+            .has(parent, &["focus"])
+            .is_some_and(|b| b.boolean() == Some(true))
+        || found.binds_any(frame, keys)
         || children(parent.object)
             .into_iter()
             .any(|(c, _)| c.type_name.parts.last().is_some_and(|p| *p == "Shortcut"));
@@ -212,26 +219,24 @@ fn hides(e: Option<&Expression<'_>>) -> bool {
 }
 
 fn icon_no_tooltip<'a>(found: &mut Found<'_, '_, '_, 'a>, frame: &Frame<'_, 'a>) {
-    let all = bindings(frame.object);
-    let has = |name: &str| all.iter().any(|(n, _)| n == name);
-    let icon = all
+    let icon = bindings(frame.object)
         .iter()
         .find(|(n, _)| n == "icon.source" || n == "icon.name")
         .map(|(_, b)| b.at);
     let Some(at) = icon else { return };
-    let icon_only = all
-        .iter()
-        .find(|(n, _)| n == "display")
-        .and_then(|(_, b)| b.enumeration())
-        .is_some_and(|(_, v)| v == "IconOnly");
-    let no_text = match all.iter().find(|(n, _)| n == "text") {
-        None => !has("action"),
-        Some((_, b)) => b.string() == Some(""),
+    // A button component's own text, display and tooltip are its
+    // instances' too.
+    let icon_only = found
+        .has(frame, &["display"])
+        .is_some_and(|b| b.enumeration().is_some_and(|(_, v)| v == "IconOnly"));
+    let no_text = match found.has(frame, &["text"]) {
+        None => !found.binds_any(frame, |n| n == "action"),
+        Some(b) => b.string() == Some(""),
     };
     if !(icon_only || no_text) {
         return;
     }
-    let tooltip = has("ToolTip.text")
+    let tooltip = found.binds_any(frame, |n| n == "ToolTip.text")
         || children(frame.object).into_iter().any(|(c, _)| {
             found.is(
                 &Frame {
@@ -299,10 +304,9 @@ fn placeholder_label<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, '
     let Some((_, placeholder)) = all.iter().find(|(n, _)| n == "placeholderText") else {
         return;
     };
-    if all
-        .iter()
-        .any(|(n, _)| n == "Accessible.name" || n == "Accessible.labelledBy")
-    {
+    if found.binds_any(frame, |n| {
+        n == "Accessible.name" || n == "Accessible.labelledBy"
+    }) {
         return;
     }
     // A field alone in its file is named where it is used.

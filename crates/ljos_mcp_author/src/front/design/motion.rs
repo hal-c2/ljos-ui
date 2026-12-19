@@ -156,7 +156,7 @@ fn describe<'f, 'a>(found: &Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) -> A
     let mut owner = None;
     for (i, f) in chain.iter().enumerate().rev() {
         if found.is(f, class::ANIMATION) {
-            looped |= bound(f.object, &["loops"]).is_some();
+            looped |= found.has(f, &["loops"]).is_some();
             continue;
         }
         owner = Some(i);
@@ -339,10 +339,11 @@ fn default_easing<'a>(
     if !(found.is(frame, class::PROPERTY_ANIMATION) || found.is(frame, class::ANIMATOR)) {
         return;
     }
-    if bound(frame.object, &["easing"]).is_some() || easing(frame.object).is_some() {
+    // An animation component that eases itself eases each of its uses.
+    if found.binds_any(frame, |n| n == "easing" || n == "easing.type") {
         return;
     }
-    if bound(frame.object, &["duration"]).and_then(|b| b.number()) == Some(0.0) {
+    if found.has(frame, &["duration"]).and_then(|b| b.number()) == Some(0.0) {
         return;
     }
     let Some(properties) = &animation.properties else {
@@ -501,9 +502,13 @@ fn duration<'a>(
     if animation.looped || animation.progress {
         return;
     }
-    let written = bound(frame.object, &["duration"]);
-    let ms = written.and_then(|b| b.number());
-    let at = written.map_or(frame.object.type_name.span.start, |b| b.at);
+    // The duration a component gives its root is its instances' own.
+    let written = found.has(frame, &["duration"]);
+    let ms = written.as_ref().and_then(|b| b.number());
+    let at = written
+        .as_ref()
+        .and_then(|b| b.at())
+        .unwrap_or(frame.object.type_name.span.start);
     let behavior_on = |owner: usize| -> Option<(usize, String)> {
         let o = &chain[owner + 1];
         o.object.on.as_ref().map(|on| (owner, on.parts.join(".")))
@@ -613,7 +618,7 @@ fn length(
         }
         return Some(parts()?.into_iter().fold(0.0, f64::max));
     }
-    match bound(object, &["duration"]) {
+    match found.has(&frame, &["duration"]) {
         Some(b) => b.number(),
         None => Some(DEFAULT_DURATION_MS),
     }
@@ -1087,7 +1092,8 @@ fn origin<'a>(found: &mut Found<'_, '_, '_, 'a>, frame: &Frame<'_, 'a>) {
     let LjosBindingValue::Object(transition) = enter.value else {
         return;
     };
-    if bound(frame.object, &["transformOrigin"])
+    if found
+        .has(frame, &["transformOrigin"])
         .is_some_and(|b| b.enumeration() != Some(("Popup", "Center")))
     {
         return;

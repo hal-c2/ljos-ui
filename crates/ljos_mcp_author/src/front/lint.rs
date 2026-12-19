@@ -103,6 +103,26 @@ fn parent_base(cx: &Cx<'_, '_>, parent: Option<&LjosObject<'_>>) -> Option<QtTyp
         .and_then(|kind| cx.types.base(kind))
 }
 
+/// What `object`'s component binds on its root, by name as written:
+/// nothing for an object of a builtin type.
+fn inherited<'c>(cx: &Cx<'c, '_>, object: &LjosObject<'_>) -> std::collections::HashSet<&'c str> {
+    cx.tree
+        .index_of(object)
+        .and_then(|i| cx.tree.objects[i].kind.as_ref())
+        .map(|kind| cx.types.bound_by_components(kind))
+        .unwrap_or_default()
+}
+
+/// Whether `object` has `Accessible.name` or `Accessible.ignored`, written
+/// on it or on its component's root: a `Swatch` that names itself is named
+/// wherever it is used.
+fn described(cx: &Cx<'_, '_>, object: &LjosObject<'_>) -> bool {
+    is_accessibly_described(object)
+        || inherited(cx, object)
+            .into_iter()
+            .any(|n| n == "Accessible.name" || n == "Accessible.ignored")
+}
+
 fn parent_is_button(cx: &Cx<'_, '_>, parent: Option<&LjosObject<'_>>) -> bool {
     parent_base(cx, parent).is_some_and(|ty| inherits(ty, ABSTRACT_BUTTON))
 }
@@ -116,7 +136,8 @@ fn parent_is_named_text(
     parent: Option<&LjosObject<'_>>,
     parent_is_root: bool,
 ) -> bool {
-    (parent_is_root || parent.is_some_and(|p| has_binding(p, &["text"])))
+    (parent_is_root
+        || parent.is_some_and(|p| has_binding(p, &["text"]) || inherited(cx, p).contains("text")))
         && parent_base(cx, parent).is_some_and(|ty| inherits(ty, TEXT))
 }
 
@@ -181,7 +202,7 @@ fn accessibility<'a>(
     let Some(ty) = builtin(cx, index) else { return };
     let at = object.type_name.span.start;
     let name = &cx.tree.objects[index].name;
-    let parent_described = parent.is_some_and(is_accessibly_described);
+    let parent_described = parent.is_some_and(|p| described(cx, p));
 
     if inherits(ty, MOUSE_AREA)
         && CLICK_HANDLERS.iter().any(|h| has_binding(object, &[h]))
@@ -208,7 +229,7 @@ fn accessibility<'a>(
     // is what a screen reader meets.
     if inherits(ty, TAP_HANDLER)
         && TAP_HANDLERS.iter().any(|h| has_binding(object, &[h]))
-        && parent.is_some_and(|p| !is_accessibly_described(p))
+        && parent.is_some_and(|p| !described(cx, p))
         && !parent_is_button(cx, parent)
         && !parent_is_named_text(cx, parent, parent_is_root)
         && !second_way(cx.source, object, TAP_HANDLERS)
