@@ -171,13 +171,14 @@ impl Skin {
     /// its inverse bind pose. A joint no longer in the scene stays as it
     /// was bound.
     pub fn palette(&self, scene: &Scene) -> Vec<Mat4> {
-        self.joints
-            .iter()
-            .take(MAX_JOINTS)
+        let joints = &self.joints[..self.joints.len().min(MAX_JOINTS)];
+        scene
+            .worlds(joints)
+            .into_iter()
             .enumerate()
-            .map(|(i, j)| {
+            .map(|(i, world)| {
                 let ibm = self.inverse_bind.get(i).copied().unwrap_or(Mat4::IDENTITY);
-                scene.world(*j).map_or(Mat4::IDENTITY, |w| w * ibm)
+                world.map_or(Mat4::IDENTITY, |w| w * ibm)
             })
             .collect()
     }
