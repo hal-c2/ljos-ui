@@ -171,6 +171,12 @@ pub struct Baked {
     masks: Vec<(u32, u32, AlphaMask)>,
 }
 
+impl Default for Baked {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Baked {
     pub fn new() -> Self {
         let mut masks = Vec::new();
@@ -278,6 +284,12 @@ pub mod own {
     use ljos_render::{FrameView, Rgb565Target, TileRenderer};
 
     pub struct Own(pub TileRenderer<Baked>);
+
+    impl Default for Own {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
 
     impl Own {
         pub fn new() -> Self {
