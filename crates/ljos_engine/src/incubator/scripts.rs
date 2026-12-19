@@ -104,9 +104,10 @@ const RUNNING: &str = " has not finished its top level";
 /// told)`, which the engine gives:
 ///
 /// - `__ljos_moduleWait(promise, id)` tells the engine when the top level
-///   whose promise it is settles. What it threw is told only by the first
-///   module it reaches: the modules that import it reject with the same
-///   error, which is not news.
+///   whose promise it is settles. What it threw is told only by the module
+///   whose own top level threw it: a module that rejects because an import
+///   did is not news. That is known by the promise, not by what was thrown,
+///   since a thrown string or number has no identity to remember.
 /// - `__ljos_moduleAfter(f, url, imports, scope)` runs `f`, a module's
 ///   top level, once each import that is a promise is done, giving it what
 ///   each exports; it rejects as the first import that rejects does.
@@ -115,12 +116,10 @@ const RUNNING: &str = " has not finished its top level";
 const MODULES: &str = r#"(() => {
   const g = globalThis;
   const settled = g.__ljos_moduleSettled;
-  const told = new WeakSet();
-  const kept = (e) => (typeof e === "object" && e !== null) || typeof e === "function";
+  const passed = new WeakSet();
   g.__ljos_moduleWait = (promise, id) => {
     promise.then(() => settled(id, true), (e) => {
-      if (kept(e) && told.has(e)) return settled(id, false);
-      if (kept(e)) told.add(e);
+      if (passed.has(promise)) return settled(id, false);
       let text;
       try { text = String(e); } catch (_) { text = typeof e; }
       settled(id, false, text);
@@ -129,8 +128,10 @@ const MODULES: &str = r#"(() => {
   g.__ljos_moduleAfter = (f, url, imports, scope) => {
     const list = Array.from(imports);
     const waits = list.map((it) => (it instanceof Promise ? it : undefined));
-    return Promise.all(waits).then((done) =>
-      f(url, list.map((it, i) => (it instanceof Promise ? done[i] : it)), scope));
+    const after = Promise.all(waits).then(
+      (done) => f(url, list.map((it, i) => (it instanceof Promise ? done[i] : it)), scope),
+      (e) => { passed.add(after); throw e; });
+    return after;
   };
   g.__ljos_moduleRunning = (key) => {
     const running = () => { throw new ReferenceError(key + "@RUNNING@"); };
