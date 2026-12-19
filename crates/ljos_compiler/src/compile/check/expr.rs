@@ -1750,6 +1750,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     // Calls.
 
     fn call(&mut self, call: &CallExpression<'a>, short: &mut bool) -> Ty {
+        // Taken first, so that no call in this one's callee or arguments
+        // reads it.
+        let want = self.call_want.take();
         if let Some(ty) = self.worker_post(call) {
             return ty;
         }
@@ -1805,6 +1808,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Kind::Method(_, Method::Static(Global::Object, "assign")) => self.object_assign(call),
             Kind::Method(receiver, Method::Promise(name)) => {
                 self.promise_call(receiver, name, call)
+            }
+            Kind::Method(_, Method::Static(Global::Promise, name)) => {
+                self.promise_static(name, call, want)
             }
             Kind::Method(
                 _,
@@ -2772,6 +2778,245 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.arena.intern(Kind::Promise(result))
     }
 
+    /// `Promise.resolve`, `reject`, `all`, `allSettled`, `race`, `any` or
+    /// `withResolvers`, as TypeScript's lib (es2015 to es2024) types them.
+    /// `want` is what the call is written for: as tsc infers a type
+    /// argument from it, a `Promise.resolve("idle")` written for a
+    /// `Promise<Status>` is one.
+    fn promise_static(&mut self, name: &str, call: &CallExpression<'a>, want: Option<Ty>) -> Ty {
+        let written = call.type_arguments.as_deref();
+        if let Some(written) = written
+            && written.params.len() != 1
+        {
+            self.report(
+                Code::TsAssignType,
+                format!(
+                    "this call takes 1 type argument, and is given {}",
+                    written.params.len()
+                ),
+                written.span,
+            );
+            self.loose_args(&call.arguments);
+            return Ty::ERROR;
+        }
+        let written = written
+            .and_then(|written| written.params.first())
+            .map(|ty| self.annot(ty));
+        match name {
+            "resolve" => self.promise_resolve(written, want, call),
+            "reject" => {
+                self.most_arguments(1, call);
+                for argument in &call.arguments {
+                    self.argument(argument, None);
+                }
+                // lib's `reject<T = never>`: what the promise would have
+                // given is what it is written for.
+                let value = written.or_else(|| self.promised(want)).unwrap_or(Ty::NEVER);
+                self.arena.intern(Kind::Promise(value))
+            }
+            "withResolvers" => {
+                self.most_arguments(0, call);
+                self.loose_args(&call.arguments);
+                let wanted = want.and_then(|want| {
+                    let promise = self.arena.members(want).into_iter().find_map(|part| {
+                        let Kind::Record(fields) = self.arena.kind(part) else {
+                            return None;
+                        };
+                        fields
+                            .iter()
+                            .find(|field| &*field.name == "promise")
+                            .map(|field| field.ty)
+                    });
+                    self.promised(promise)
+                });
+                // lib's `withResolvers<T>()`, whose T tsc reads as
+                // `unknown` where nothing says it.
+                let value = written.or(wanted).unwrap_or(Ty::UNKNOWN);
+                web::with_resolvers(&mut self.arena, value)
+            }
+            _ => self.promise_combine(name, written, call),
+        }
+    }
+
+    /// What a promise of the type `want` gives, where it is one.
+    fn promised(&self, want: Option<Ty>) -> Option<Ty> {
+        self.arena
+            .members(want?)
+            .into_iter()
+            .find_map(|part| match *self.arena.kind(part) {
+                Kind::Promise(value) => Some(value),
+                _ => None,
+            })
+    }
+
+    /// Reports a call given more than `count` arguments.
+    fn most_arguments(&mut self, count: usize, call: &CallExpression<'a>) {
+        let given = call.arguments.len();
+        if given > count {
+            self.report(
+                Code::TsAssignType,
+                format!("this call takes {count} arguments, and is given {given}"),
+                call.span,
+            );
+        }
+    }
+
+    /// `Promise.resolve(value?)`: lib's `resolve(): Promise<void>` and
+    /// `resolve<T>(value: T | PromiseLike<T>): Promise<Awaited<T>>`.
+    fn promise_resolve(
+        &mut self,
+        written: Option<Ty>,
+        want: Option<Ty>,
+        call: &CallExpression<'a>,
+    ) -> Ty {
+        self.most_arguments(1, call);
+        let Some(value) = call.arguments.first() else {
+            // A `void` value may be left out, as TypeScript allows.
+            let value = match written {
+                Some(ty) if !matches!(ty, Ty::VOID | Ty::UNDEFINED) => {
+                    self.report(
+                        Code::TsAssignType,
+                        "this call needs 1 arguments, and is given 0".to_string(),
+                        call.span,
+                    );
+                    ty
+                }
+                _ => Ty::VOID,
+            };
+            return self.arena.intern(Kind::Promise(value));
+        };
+        let rest = || call.arguments.iter().skip(1);
+        if let Some(ty) = written {
+            let promise = self.arena.intern(Kind::Promise(ty));
+            let wanted = self.arena.or(ty, promise);
+            let given = self.argument(value, Some(wanted));
+            for argument in rest() {
+                self.argument(argument, None);
+            }
+            if !self.takes(wanted, given) {
+                let word = self.word(wanted);
+                self.check_assign("value", wanted, &word, given, value.span());
+            }
+            let value = web::awaited(&mut self.arena, ty);
+            return self.arena.intern(Kind::Promise(value));
+        }
+        let wanted = self.promised(want);
+        let argument_want = wanted.map(|ty| {
+            let promise = self.arena.intern(Kind::Promise(ty));
+            self.arena.or(ty, promise)
+        });
+        let given = self.argument(value, argument_want);
+        for argument in rest() {
+            self.argument(argument, None);
+        }
+        let given = web::awaited(&mut self.arena, given);
+        let value = match wanted {
+            Some(ty) if self.takes(ty, given) => ty,
+            _ => self.arena.widen(given),
+        };
+        self.arena.intern(Kind::Promise(value))
+    }
+
+    /// `Promise.all`, `allSettled`, `race` or `any` of `values`: what the
+    /// promises among them give, each awaited, as lib's
+    /// `all<T>(values: Iterable<T | PromiseLike<T>>): Promise<Awaited<T>[]>`
+    /// types it. A written type argument is lib's other overload's `T`
+    /// where it is an array (`Promise.all<number[]>(…)`), that one's `T`
+    /// where it is not.
+    ///
+    /// DECISION: an array written in place (`Promise.all([a, b])`, `as
+    /// const` too), which tsc reads as a tuple, gives `all` and
+    /// `allSettled` an array whose items are let by, as `Object.entries`
+    /// does: the checker has no tuples to say `[A, B]`, and an array of
+    /// `A | B` would make `const [a, b] = …` each one of either. `race` and
+    /// `any` give one of them, which the union says.
+    fn promise_combine(
+        &mut self,
+        name: &str,
+        written: Option<Ty>,
+        call: &CallExpression<'a>,
+    ) -> Ty {
+        let Some(values) = call.arguments.first() else {
+            self.report(
+                Code::TsAssignType,
+                "this call needs 1 arguments, and is given 0".to_string(),
+                call.span,
+            );
+            return Ty::ERROR;
+        };
+        self.most_arguments(1, call);
+        let tuple = written.is_none()
+            && match values {
+                Argument::SpreadElement(_) => false,
+                _ => written_in_place(values.to_expression()),
+            };
+        let elem = match written {
+            Some(ty) => {
+                let (wanted, elem) = match *self.arena.kind(ty) {
+                    Kind::Array { elem, .. } => (ty, elem),
+                    _ => {
+                        let promise = self.arena.intern(Kind::Promise(ty));
+                        let item = self.arena.or(ty, promise);
+                        (self.arena.array(item, true), ty)
+                    }
+                };
+                let given = self.argument(values, Some(wanted));
+                if !self.takes(wanted, given) {
+                    let word = self.word(wanted);
+                    self.check_assign("values", wanted, &word, given, values.span());
+                }
+                Some(elem)
+            }
+            None => {
+                let given = self.argument(values, None);
+                self.promise_values(name, given, values.span())
+            }
+        };
+        for argument in call.arguments.iter().skip(1) {
+            self.argument(argument, None);
+        }
+        let Some(elem) = elem else {
+            return Ty::ERROR;
+        };
+        let value = web::awaited(&mut self.arena, elem);
+        let made = match name {
+            "all" | "allSettled" if tuple => self.arena.array(Ty::ERROR, false),
+            "all" => self.arena.array(value, false),
+            "allSettled" => {
+                let settled = web::settled(&mut self.arena, value);
+                self.arena.array(settled, false)
+            }
+            _ => value,
+        };
+        self.arena.intern(Kind::Promise(made))
+    }
+
+    /// What the items of `given`, the values a `Promise.all` is given,
+    /// are: an array's elements or a string's characters, which lib's
+    /// `Iterable` takes; None, reported, for anything else.
+    fn promise_values(&mut self, name: &str, given: Ty, span: Span) -> Option<Ty> {
+        let mut items = Vec::new();
+        for part in self.arena.members(given) {
+            match *self.arena.kind(part) {
+                Kind::Array { elem, .. } => items.push(elem),
+                Kind::Error => return None,
+                _ if self.arena.is_string(part) => items.push(Ty::STRING),
+                _ => {
+                    let word = self.word(given);
+                    self.report(
+                        Code::TsAssignType,
+                        format!(
+                            "`Promise.{name}` takes an array of promises or values; this gives it {word}"
+                        ),
+                        span,
+                    );
+                    return None;
+                }
+            }
+        }
+        Some(self.arena.union(items))
+    }
+
     fn callback(&mut self, params: Vec<(&str, Ty, bool)>, ret: Ty) -> Ty {
         let params = params
             .into_iter()
@@ -3286,6 +3531,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     && self.desugared(arrow.span.start)
                 {
                     self.arm_want = want;
+                }
+                if let Expression::CallExpression(_) = e {
+                    self.call_want = want;
                 }
                 let mut short = false;
                 let ty = self.link(e, &mut short);
@@ -6170,6 +6418,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let value = self.annot(value);
                 return self.arena.intern(Kind::Promise(value));
             }
+            ("PromiseSettledResult", [value]) => {
+                let value = self.annot(value);
+                return web::settled(&mut self.arena, value);
+            }
+            ("PromiseFulfilledResult", [value]) => {
+                let value = self.annot(value);
+                return web::fulfilled(&mut self.arena, value);
+            }
+            ("PromiseRejectedResult", []) => return web::rejected(&mut self.arena),
+            ("PromiseWithResolvers", [value]) => {
+                let value = self.annot(value);
+                return web::with_resolvers(&mut self.arena, value);
+            }
             _ => {}
         }
         self.type_arguments(arguments);
@@ -6270,6 +6531,18 @@ fn pattern_name<'a>(pattern: &BindingPattern<'a>) -> &'a str {
         BindingPattern::BindingIdentifier(id) => id.name.as_str(),
         BindingPattern::AssignmentPattern(assignment) => pattern_name(&assignment.left),
         _ => "this",
+    }
+}
+
+/// Whether `e` is an array written in place, or one `as const`, which
+/// TypeScript reads as a tuple where a generic's type parameter takes it.
+fn written_in_place(e: &Expression<'_>) -> bool {
+    match e.without_parentheses() {
+        Expression::ArrayExpression(_) => true,
+        Expression::TSAsExpression(e) if is_const(&e.type_annotation) => {
+            written_in_place(&e.expression)
+        }
+        _ => false,
     }
 }
 

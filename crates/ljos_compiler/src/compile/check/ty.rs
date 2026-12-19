@@ -57,6 +57,10 @@ pub(crate) enum Global {
     /// (docs/DIALECT.md §4.27). Ljós's type of the name is only where a
     /// type goes.
     Object,
+    /// ECMAScript's `Promise`, for its static functions:
+    /// `await Promise.all(loads)` (docs/DIALECT.md §4.3). `new Promise<T>`
+    /// is the checker's `new`.
+    Promise,
     /// `fetch` (docs/DIALECT.md §4.19).
     Fetch,
     /// `encodeURIComponent`, `decodeURIComponent`, `encodeURI` or
@@ -133,6 +137,7 @@ impl Global {
             Self::Array => "Array",
             Self::Json => "JSON",
             Self::Object => "Object",
+            Self::Promise => "Promise",
             Self::Fetch => "fetch",
             Self::Uri(name) => name,
             Self::Class(web) => web.name(),
@@ -995,6 +1000,7 @@ impl Arena {
                 | Kind::Global(Global::Fetch)
                 | Kind::Global(Global::Uri(_)) => "a function".into(),
                 Kind::Global(Global::Class(web)) => format!("the class {}", web.name()),
+                Kind::Global(Global::Promise) => "the class Promise".into(),
                 Kind::Global(global) => global.name().into(),
                 Kind::Param { name, .. } => format!("a `{name}`"),
                 Kind::Union(_) => unreachable!("a union's parts are not unions"),

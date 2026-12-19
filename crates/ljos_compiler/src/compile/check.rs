@@ -410,6 +410,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     pattern_name: Option<Span>,
     /// What is wanted of the `match` whose arrow is checked next.
     arm_want: Option<Ty>,
+    /// What is wanted of the call checked next: what a `Promise.resolve`
+    /// is written for says what it gives a promise of, as tsc infers it.
+    call_want: Option<Ty>,
     /// The QML object whose scope a script runs in: `this`.
     this: Option<usize>,
     /// The objects that are the roots of the file's components, with the
@@ -480,6 +483,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             indexed: None,
             pattern_name: None,
             arm_want: None,
+            call_want: None,
             this: None,
             roots: HashMap::new(),
             nested: 0,
