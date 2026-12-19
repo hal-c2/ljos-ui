@@ -1209,9 +1209,12 @@ impl Options {
         dirs: &[&Path],
         reach: &Reach,
     ) -> Result<BTreeSet<char>, BuildError> {
+        // As the pack carries them: a build that does not shake keeps every
+        // message of every language.
+        let shaking = self.shake() != Shake::None;
         let shaking = catalogs::Shaking {
-            reach: reach.root.is_some().then_some(reach),
-            locales: self.locales.as_ref(),
+            reach: (shaking && reach.root.is_some()).then_some(reach),
+            locales: self.locales.as_ref().filter(|_| shaking),
         };
         let mut scratch = MapSource::new();
         let (_, characters) = catalogs::carry(&mut scratch, dirs, &shaking)?;
