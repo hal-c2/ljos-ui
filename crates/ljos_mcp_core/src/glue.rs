@@ -268,13 +268,20 @@ impl<S: McpSurface> ServerHandler for RmcpServer<S> {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         // A client may name itself in each request, as one without a
-        // session must; else it did when it connected.
+        // session must; else it did when it connected. A request over HTTP
+        // has no connecting of its own: the name rmcp gives it is rmcp's
+        // (`Implementation::default`), not one the client gave.
         let client = context
             .meta
             .client_info()
             .or_else(|| request.meta.as_ref().and_then(|m| m.client_info()))
             .map(|info| info.name)
-            .or_else(|| context.peer.peer_info().map(|p| p.client_info.name.clone()));
+            .or_else(|| {
+                self.streams
+                    .then(|| context.peer.peer_info())
+                    .flatten()
+                    .map(|p| p.client_info.name.clone())
+            });
         let args = request.arguments.map_or(Value::Null, Value::Object);
         let ctx = CallCtx {
             client,
