@@ -518,8 +518,14 @@ struct Bus {
 }
 
 impl Bus {
-    /// Reads the port, then the touch report while the controller says it
-    /// has one or a finger was down (so its lift is seen).
+    /// Reads the port, then the touch report.
+    ///
+    /// The report is read on every sample, not only while the
+    /// controller's interrupt line (expander P2) is low: if the line is a
+    /// pulse rather than a level held until the report is read, a tap's
+    /// pulse can start and end between two samples, and gating on it
+    /// would lose the tap. A read with no finger costs one short I2C
+    /// transfer, and only while sampling.
     fn sample(&mut self) -> Option<TouchEvent> {
         self.samples += 1;
         let mut port = [expander::RUNNING];
@@ -530,9 +536,6 @@ impl Bus {
         if held != self.held {
             self.held = held;
             MAILBOX.ready(Source::Buttons);
-        }
-        if !expander::touch_pending(port[0]) && !self.contact.is_down() {
-            return None;
         }
         let mut report = [0u8; cst826::REPORT_LEN];
         if self
