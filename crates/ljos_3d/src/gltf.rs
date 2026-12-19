@@ -16,6 +16,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::budget::Budget;
 use crate::fetch::{Fetch, fetch_all};
 use crate::geometry::{ComponentType, CustomGeometry, PrimitiveType, Semantic};
 use crate::instancing::{MAX_JOINTS, Skin};
@@ -29,6 +30,12 @@ use crate::texture::{self, Channel, PixelEncoding, Sampling, Texture, TexturePix
 /// The widest or tallest picture a file's texture may be: a 8192 by 8192
 /// RGBA texture is 256 MiB, which is already more than a phone gives one.
 pub const MAX_IMAGE_SIDE: u32 = 8192;
+
+/// How many warnings a file's reading keeps. A mesh that nodes weigh each
+/// their own way is read again for each weighing, and with it every
+/// warning its primitives give: past this many, warnings are counted
+/// rather than kept, and their number is told after the rest.
+pub const MAX_WARNINGS: usize = 100;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum LoadError {
@@ -58,6 +65,9 @@ pub enum LoadError {
 pub struct Document {
     document: ::gltf::Document,
     blob: Option<Vec<u8>>,
+    /// The file's own bytes, the GLB's chunk and data URIs among them:
+    /// part of what its budget is measured against.
+    size: usize,
 }
 
 impl std::fmt::Debug for Document {
@@ -79,6 +89,7 @@ pub fn parse(bytes: &[u8]) -> Result<Document, LoadError> {
     Ok(Document {
         document,
         blob: gltf.blob,
+        size: bytes.len(),
     })
 }
 
@@ -160,12 +171,18 @@ impl Document {
     /// [`external_uris`](Self::external_uris). A buffer that cannot be had
     /// is an error; an image that cannot be had or decoded is a warning
     /// and its material keeps its factors.
+    ///
+    /// Primitives that read the same accessors share one geometry. What
+    /// the file grows to past that is held to a budget measured against
+    /// the file and its buffers (`crate::budget`): a primitive that would
+    /// pass it is left out with a warning, and the rest still loads.
     pub fn build(
         &self,
         fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
     ) -> Result<Asset, LoadError> {
         let doc = &self.document;
         let mut buffers = Vec::with_capacity(doc.buffers().len());
+        let mut input = self.size;
         for b in doc.buffers() {
             let (uri, bytes) = match b.source() {
                 ::gltf::buffer::Source::Bin => ("the GLB chunk".to_owned(), self.blob.clone()),
@@ -173,7 +190,7 @@ impl Document {
                     let got = if uri.starts_with("data:") {
                         data_uri(uri)
                     } else {
-                        fetch(uri)
+                        fetch(uri).inspect(|b| input = input.saturating_add(b.len()))
                     };
                     let bytes = got.map_err(|reason| LoadError::Buffer {
                         index: b.index(),
@@ -204,7 +221,13 @@ impl Document {
             buffers: &buffers,
             fetch,
             images: HashMap::new(),
+            decoded: HashMap::new(),
+            geometries: HashMap::new(),
+            morphed: HashMap::new(),
+            budget: Budget::for_input(input),
+            over: None,
             warnings: Vec::new(),
+            untold: 0,
         };
         builder.asset()
     }
@@ -672,7 +695,106 @@ struct Builder<'a> {
     buffers: &'a [Vec<u8>],
     fetch: &'a mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
     images: HashMap<usize, Option<Arc<TextureImage>>>,
+    /// Each picture decoded, by where its bytes are: images that name the
+    /// same view or file share it, as primitives share an accessor.
+    decoded: HashMap<ImageSource, Result<Arc<TextureImage>, String>>,
+    /// Each primitive built, by what it reads: one that reads the same as
+    /// another, in any mesh, shares its geometry instead of costing again.
+    /// Each entry is counted against the budget with its geometry.
+    geometries: HashMap<PrimitiveKey, Result<Arc<CustomGeometry>, String>>,
+    /// The meshes made for nodes that weigh a mesh's morph targets their
+    /// own way, by mesh and weights, as indices into the asset's meshes.
+    /// Each entry is counted against the budget with its mesh.
+    morphed: HashMap<MorphedKey, usize>,
+    budget: Budget,
+    /// The first part left out for the budget and how many followed it,
+    /// told as one warning when the file is read.
+    over: Option<(String, usize)>,
+    /// At most [`MAX_WARNINGS`]; `untold` counts those past it.
     warnings: Vec<String>,
+    untold: usize,
+}
+
+/// Where an image's bytes are. A data URI's bytes are the file's own, so
+/// each image that holds one is its own source; a view or a fetched file
+/// may be named by any number of images.
+#[derive(Debug, PartialEq, Eq, Hash)]
+enum ImageSource {
+    View(usize),
+    Fetched(String),
+    Inline(usize),
+}
+
+type MorphedKey = (usize, Vec<u32>);
+
+/// A target's position, normal and tangent accessors, with the bits of the
+/// weight it is added by.
+type TargetKey = ([Option<usize>; 3], u32);
+
+/// What an entry in a growing table or list holds, counted twice: either
+/// may keep as many spare slots again as it fills.
+const fn slot<T>() -> usize {
+    2 * size_of::<T>()
+}
+
+/// What a primitive's geometry is made from: its mode, the accessors it
+/// reads and the weights its morph targets are added by. Two primitives
+/// with the same key make the same geometry.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct PrimitiveKey {
+    mode: u32,
+    /// The accessors [`Builder::primitive`] reads, in its order: position,
+    /// normal, the two UV sets, tangent, weights and joints.
+    attributes: [Option<usize>; 7],
+    indices: Option<usize>,
+    /// The targets weighed other than zero. One weighed zero adds nothing
+    /// (`Builder::morph` skips it), so it is left out of the key: weighings
+    /// that differ only in such targets share a geometry, and the key holds
+    /// no more targets than its geometry was counted for.
+    targets: Box<[TargetKey]>,
+}
+
+impl PrimitiveKey {
+    fn of(p: &::gltf::Primitive, weights: &[f32]) -> Self {
+        use ::gltf::mesh::Semantic as S;
+        let index = |s: S| p.get(&s).map(|a| a.index());
+        PrimitiveKey {
+            mode: p.mode().as_gl_enum(),
+            attributes: [
+                index(S::Positions),
+                index(S::Normals),
+                index(S::TexCoords(0)),
+                index(S::TexCoords(1)),
+                index(S::Tangents),
+                index(S::Weights(0)),
+                index(S::Joints(0)),
+            ],
+            indices: p.indices().map(|a| a.index()),
+            targets: p
+                .morph_targets()
+                .zip(weights)
+                .filter(|(_, w)| **w != 0.0)
+                .map(|(t, w)| {
+                    let index = |a: Option<::gltf::Accessor>| a.map(|a| a.index());
+                    (
+                        [
+                            index(t.positions()),
+                            index(t.normals()),
+                            index(t.tangents()),
+                        ],
+                        w.to_bits(),
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    /// What the key holds as an entry of `Builder::geometries`, its targets
+    /// with it; the geometry it finds is counted on its own.
+    fn held(&self) -> usize {
+        slot::<(PrimitiveKey, Result<Arc<CustomGeometry>, String>)>()
+            .saturating_add(self.targets.len().saturating_mul(size_of::<TargetKey>()))
+    }
 }
 
 impl Builder<'_> {
@@ -688,12 +810,29 @@ impl Builder<'_> {
             let mut mesh = n.mesh().map(|m| m.index());
             // A node may weigh its mesh's morph targets its own way: it
             // gets a mesh of its own, morphed so.
+            // Nodes that weigh it alike share that mesh.
             if let (Some(m), Some(weights)) = (n.mesh(), n.weights())
                 && m.primitives().any(|p| p.morph_targets().len() > 0)
                 && m.weights() != Some(weights)
             {
-                meshes.push(self.mesh(&m, weights));
-                mesh = Some(meshes.len() - 1);
+                let key: MorphedKey = (m.index(), weights.iter().map(|w| w.to_bits()).collect());
+                // The mesh's place in the asset and the key that finds it
+                // again are counted here; its primitives count themselves.
+                let held = slot::<(MorphedKey, usize)>()
+                    .saturating_add(slot::<AssetMesh>())
+                    .saturating_add(key.1.len().saturating_mul(size_of::<u32>()));
+                mesh = match self.morphed.get(&key) {
+                    Some(&made) => Some(made),
+                    None if self.budget.take(held) => {
+                        meshes.push(self.mesh(&m, weights));
+                        self.morphed.insert(key, meshes.len() - 1);
+                        Some(meshes.len() - 1)
+                    }
+                    None => {
+                        self.over_budget(format!("node {}'s mesh", n.index()));
+                        None
+                    }
+                };
             }
             nodes.push(AssetNode {
                 name: n.name().map(str::to_owned),
@@ -723,32 +862,117 @@ impl Builder<'_> {
         }
         self.refuse_cycles(&asset)?;
         asset.bounds = bounds(&asset);
+        // Told past the cap, as the budget's warning is: one line each.
+        match self.untold {
+            0 => {}
+            1 => self.warnings.push("1 more warning is not told".to_owned()),
+            n => self
+                .warnings
+                .push(format!("{n} more warnings are not told")),
+        }
+        if let Some((first, more)) = self.over.take() {
+            let and = match more {
+                0 => String::new(),
+                1 => ", and 1 more part after it,".to_owned(),
+                n => format!(", and {n} more parts after it,"),
+            };
+            self.warnings.push(format!(
+                "{first}{and} {} left out: the file would grow past its budget of {} bytes \
+                 ({} times its own size, and never under {} MiB)",
+                if more == 0 { "is" } else { "are" },
+                self.budget.limit(),
+                crate::budget::FACTOR,
+                crate::budget::FLOOR >> 20,
+            ));
+        }
         asset.warnings = std::mem::take(&mut self.warnings);
         Ok(asset)
     }
 
     /// A mesh's primitives, their morph targets weighed by `weights`.
     fn mesh(&mut self, mesh: &::gltf::Mesh, weights: &[f32]) -> AssetMesh {
-        let mut out = AssetMesh::default();
+        let mut out = AssetMesh {
+            primitives: Vec::with_capacity(mesh.primitives().len()),
+        };
         for p in mesh.primitives() {
             let what = format!("mesh {} primitive {}", mesh.index(), p.index());
-            match self.primitive(&p, weights) {
-                Ok(geometry) => out.primitives.push(AssetPrimitive {
-                    geometry: Arc::new(geometry),
+            match self.shared_primitive(&p, weights) {
+                Some(Ok(geometry)) => out.primitives.push(AssetPrimitive {
+                    geometry,
                     // The last slot is the default material, added by
                     // `asset`.
                     material: p.material().index().unwrap_or(self.doc.materials().len()),
                 }),
-                Err(why) => self.warnings.push(format!("{what} is left out: {why}")),
+                Some(Err(why)) => self.warn(format!("{what} is left out: {why}")),
+                None => self.over_budget(what),
             }
         }
         out
     }
 
+    /// The primitive's geometry: one built before from the same accessors,
+    /// else built now if the budget has room for it. None when it has not.
+    /// Its entry in the mesh is counted too, shared or not: a mesh copied
+    /// for each of many weighings holds one per copy.
+    fn shared_primitive(
+        &mut self,
+        p: &::gltf::Primitive,
+        weights: &[f32],
+    ) -> Option<Result<Arc<CustomGeometry>, String>> {
+        // What the file alone says cannot be drawn costs nothing and is not
+        // kept: a run of points or lines leaves the budget to the triangles
+        // after it.
+        if let Err(why) = drawn_as(p) {
+            return Some(Err(why));
+        }
+        let entry = size_of::<AssetPrimitive>();
+        let key = PrimitiveKey::of(p, weights);
+        if let Some(built) = self.geometries.get(&key) {
+            return match built.clone() {
+                Ok(_) if !self.budget.take(entry) => None,
+                built => Some(built),
+            };
+        }
+        // Counted before it is built, so a primitive that fails half way
+        // has still cost its reading, and is not read again.
+        let cost = primitive_cost(p, weights)
+            .saturating_add(key.held())
+            .saturating_add(entry);
+        if !self.budget.take(cost) {
+            return None;
+        }
+        let built = self.primitive(p, weights).map(Arc::new);
+        // Why it failed is kept only if that fits too; else it is read
+        // again, and counted again, by the next primitive that names it.
+        if built
+            .as_ref()
+            .err()
+            .is_none_or(|why| self.budget.take(why.len()))
+        {
+            self.geometries.insert(key, built.clone());
+        }
+        Some(built)
+    }
+
+    fn warn(&mut self, warning: String) {
+        if self.warnings.len() < MAX_WARNINGS {
+            self.warnings.push(warning);
+        } else {
+            self.untold += 1;
+        }
+    }
+
+    fn over_budget(&mut self, what: String) {
+        match &mut self.over {
+            None => self.over = Some((what, 0)),
+            Some((_, more)) => *more += 1,
+        }
+    }
+
     fn skin(&mut self, skin: &::gltf::Skin) -> AssetSkin {
         let joints: Vec<usize> = skin.joints().map(|j| j.index()).collect();
         if joints.len() > MAX_JOINTS {
-            self.warnings.push(format!(
+            self.warn(format!(
                 "skin {} has {} joints; those past the first {MAX_JOINTS} do not move its mesh",
                 skin.index(),
                 joints.len()
@@ -756,6 +980,16 @@ impl Builder<'_> {
         }
         let inverse_bind = match skin.inverse_bind_matrices() {
             None => Vec::new(),
+            // Skins may name one accessor as primitives may, and each
+            // keeps a copy.
+            Some(a)
+                if !self
+                    .budget
+                    .take(a.count().saturating_mul(size_of::<Mat4>())) =>
+            {
+                self.over_budget(format!("skin {}'s inverse bind matrices", skin.index()));
+                Vec::new()
+            }
             Some(a) => match self.floats(&a, 16) {
                 Ok(f) => f
                     .as_chunks::<16>()
@@ -768,7 +1002,7 @@ impl Builder<'_> {
                     })
                     .collect(),
                 Err(why) => {
-                    self.warnings.push(format!(
+                    self.warn(format!(
                         "skin {}'s inverse bind matrices are left out: {why}",
                         skin.index()
                     ));
@@ -916,7 +1150,7 @@ impl Builder<'_> {
     fn texture(&mut self, t: &::gltf::Texture, uv_set: u32) -> Option<TextureRef> {
         let image = self.image(&t.source())?;
         if uv_set > 1 {
-            self.warnings.push(format!(
+            self.warn(format!(
                 "texture {} reads TEXCOORD_{uv_set}; it is drawn with TEXCOORD_1, the last set read",
                 t.index()
             ));
@@ -958,12 +1192,30 @@ impl Builder<'_> {
         if let Some(done) = self.images.get(&image.index()) {
             return done.clone();
         }
-        let decoded = self.image_bytes(image).and_then(|b| decode_image(&b));
+        // A file may name one picture from many images, and each decoded
+        // on its own would hold the whole picture again.
+        let source = match image.source() {
+            ::gltf::image::Source::View { view, .. } => ImageSource::View(view.index()),
+            ::gltf::image::Source::Uri { uri, .. } if uri.starts_with("data:") => {
+                ImageSource::Inline(image.index())
+            }
+            ::gltf::image::Source::Uri { uri, .. } => ImageSource::Fetched(uri.to_owned()),
+        };
+        let decoded = match self.decoded.get(&source) {
+            Some(decoded) => decoded.clone(),
+            None => {
+                let decoded = self
+                    .image_bytes(image)
+                    .and_then(|b| decode_image(&b))
+                    .map(Arc::new);
+                self.decoded.insert(source, decoded.clone());
+                decoded
+            }
+        };
         let out = match decoded {
-            Ok(i) => Some(Arc::new(i)),
+            Ok(i) => Some(i),
             Err(why) => {
-                self.warnings
-                    .push(format!("image {} is left out: {why}", image.index()));
+                self.warn(format!("image {} is left out: {why}", image.index()));
                 None
             }
         };
@@ -989,13 +1241,8 @@ impl Builder<'_> {
     }
 
     fn primitive(&self, p: &::gltf::Primitive, weights: &[f32]) -> Result<CustomGeometry, String> {
-        use ::gltf::mesh::{Mode, Semantic as S};
-        let primitive = match p.mode() {
-            Mode::Triangles => PrimitiveType::Triangles,
-            Mode::TriangleStrip => PrimitiveType::TriangleStrip,
-            Mode::TriangleFan => PrimitiveType::TriangleFan,
-            other => return Err(format!("{other:?} are not drawn")),
-        };
+        use ::gltf::mesh::Semantic as S;
+        let primitive = drawn_as(p)?;
         let positions = p.get(&S::Positions).ok_or("it has no positions")?;
         let count = positions.count();
         let mut columns: Vec<(Semantic, usize, Vec<f32>)> =
@@ -1225,6 +1472,65 @@ impl Builder<'_> {
         }
         Ok((0..count).map(move |i| &bytes[offset + i * stride..offset + i * stride + size]))
     }
+}
+
+/// What `p` is drawn as, or why it cannot be, from what the file states
+/// before any of it is read: its mode, and whether it has positions. A
+/// primitive refused here costs the budget nothing, so a file of points or
+/// lines leaves the whole budget to the triangles after them.
+fn drawn_as(p: &::gltf::Primitive) -> Result<PrimitiveType, String> {
+    use ::gltf::mesh::{Mode, Semantic as S};
+    let primitive = match p.mode() {
+        Mode::Triangles => PrimitiveType::Triangles,
+        Mode::TriangleStrip => PrimitiveType::TriangleStrip,
+        Mode::TriangleFan => PrimitiveType::TriangleFan,
+        other => return Err(format!("{other:?} are not drawn")),
+    };
+    p.get(&S::Positions).ok_or("it has no positions")?;
+    Ok(primitive)
+}
+
+/// The bytes [`Builder::primitive`] makes for `p`, worked out from the
+/// counts the file states before any of it is read: the interleaved
+/// vertices and the indices it keeps, and the displacements of each morph
+/// target it adds. A count a buffer cannot hold makes the cost large
+/// rather than wrapping, and the primitive is then left out for it.
+fn primitive_cost(p: &::gltf::Primitive, weights: &[f32]) -> usize {
+    use ::gltf::mesh::Semantic as S;
+    let Some(positions) = p.get(&S::Positions) else {
+        return 0;
+    };
+    let count = positions.count();
+    let floats: usize = [
+        (S::Normals, 3),
+        (S::TexCoords(0), 2),
+        (S::TexCoords(1), 2),
+        (S::Tangents, 4),
+        (S::Weights(0), 4),
+        (S::Joints(0), 4),
+    ]
+    .into_iter()
+    .filter(|(s, _)| p.get(s).is_some())
+    .map(|(_, w)| w)
+    .sum::<usize>()
+        + 3;
+    let targets: usize = p
+        .morph_targets()
+        .zip(weights)
+        .filter(|(_, w)| **w != 0.0)
+        .map(|(t, _)| {
+            [t.positions(), t.normals(), t.tangents()]
+                .iter()
+                .flatten()
+                .count()
+                * 3
+        })
+        .fold(0, usize::saturating_add);
+    let indices = p.indices().map_or(0, |a| a.count());
+    count
+        .saturating_mul(floats.saturating_add(targets))
+        .saturating_add(indices)
+        .saturating_mul(size_of::<f32>())
 }
 
 /// The node's own transform. A matrix becomes translation, rotation and

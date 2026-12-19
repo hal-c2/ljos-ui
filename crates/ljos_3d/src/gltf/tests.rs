@@ -555,6 +555,324 @@ fn morph_targets_move_the_vertices_by_their_weights() {
     assert!(near(min, Vec3::new(0.0, -50.0, 0.0)) && near(max, Vec3::new(100.0, 50.0, 0.0)));
 }
 
+// What the loads below hold in geometry: each geometry once, however many
+// primitives share it.
+fn held(asset: &Asset) -> usize {
+    let mut seen = std::collections::HashSet::new();
+    asset
+        .meshes
+        .iter()
+        .flat_map(|m| &m.primitives)
+        .filter(|p| seen.insert(Arc::as_ptr(&p.geometry)))
+        .map(|p| p.geometry.vertex_data().len() + p.geometry.index_data().len())
+        .sum()
+}
+
+// repeated.bin's square, four corners of three floats, and its 65472 byte
+// indices, each held as four bytes.
+const ONE_REPEAT: usize = 4 * 3 * 4 + 65472 * 4;
+
+// A model file of the scenarios with its JSON changed.
+fn edited(name: &str, edit: impl FnOnce(&mut ::gltf::json::Value)) -> Asset {
+    let mut json: ::gltf::json::Value =
+        ::gltf::json::deserialize::from_slice(&model(name)).unwrap();
+    edit(&mut json);
+    let bytes = ::gltf::json::serialize::to_vec(&json).unwrap();
+    parse(&bytes).unwrap().build(&mut beside).unwrap()
+}
+
+fn json(text: &str) -> ::gltf::json::Value {
+    ::gltf::json::deserialize::from_str(text).unwrap()
+}
+
+#[test]
+fn primitives_that_name_the_same_accessors_share_one_geometry() {
+    let asset = load("shared.gltf");
+    assert!(asset.warnings.is_empty(), "{:?}", asset.warnings);
+    let primitives = &asset.meshes[0].primitives;
+    assert_eq!(primitives.len(), 300, "every primitive is drawn");
+    assert!(
+        primitives
+            .iter()
+            .all(|p| Arc::ptr_eq(&p.geometry, &primitives[0].geometry)),
+        "read once and shared"
+    );
+    assert_eq!(held(&asset), ONE_REPEAT);
+}
+
+#[test]
+fn a_file_that_would_grow_past_its_budget_keeps_what_fits_and_warns_once() {
+    let asset = load("unshared.gltf");
+    let floor = crate::budget::FLOOR;
+    // Each square costs its geometry, the entry that finds it again and
+    // its place in the mesh.
+    let each = ONE_REPEAT
+        + slot::<(PrimitiveKey, Result<Arc<CustomGeometry>, String>)>()
+        + size_of::<AssetPrimitive>();
+    let fit = floor / each;
+    assert_eq!(fit, 255, "unshared.gltf is made for the floor");
+    assert_eq!(asset.meshes[0].primitives.len(), fit, "as many as fit");
+    assert!(held(&asset) <= floor, "{} > {floor}", held(&asset));
+    assert_eq!(
+        asset.warnings,
+        [format!(
+            "mesh 0 primitive 255, and 44 more parts after it, are left out: the file would \
+             grow past its budget of {floor} bytes (16 times its own size, and never under 64 MiB)"
+        )]
+    );
+}
+
+#[test]
+fn nodes_that_weigh_a_mesh_alike_share_its_morphed_mesh() {
+    // morph.gltf's square, under 300 more nodes that all weigh its target
+    // 0.25 instead of the mesh's 0.5.
+    let asset = edited("morph.gltf", |j| {
+        let nodes = vec![r#"{"mesh": 0, "weights": [0.25]}"#; 300].join(",");
+        j["nodes"] = json(&format!(r#"[{{"mesh": 0, "children": [{}]}}, {nodes}]"#, {
+            (1..=300)
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        }));
+    });
+    assert!(asset.warnings.is_empty(), "{:?}", asset.warnings);
+    assert_eq!(
+        asset.meshes.len(),
+        2,
+        "the file's mesh and one weighed 0.25"
+    );
+    assert!(asset.nodes[1..].iter().all(|n| n.mesh == Some(1)));
+}
+
+#[test]
+fn nodes_that_weigh_a_mesh_each_their_own_way_are_held_to_the_budget() {
+    // shared.gltf's one primitive, given a morph target, under 300 nodes
+    // that each weigh it differently: each is a geometry of its own.
+    let asset = edited("shared.gltf", |j| {
+        j["meshes"][0]["primitives"] = json(
+            r#"[{"attributes": {"POSITION": 0}, "indices": 1, "material": 0,
+                 "targets": [{"POSITION": 0}]}]"#,
+        );
+        let nodes: Vec<String> = (1..=300)
+            .map(|i| format!(r#"{{"mesh": 0, "weights": [{}]}}"#, f64::from(i) / 1000.0))
+            .collect();
+        j["nodes"] = json(&format!("[{}]", nodes.join(",")));
+        j["scenes"][0]["nodes"] = json(&format!(
+            "[{}]",
+            (0..300)
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
+    });
+    let floor = crate::budget::FLOOR;
+    assert!(held(&asset) <= floor, "{} > {floor}", held(&asset));
+    let drawn = asset
+        .meshes
+        .iter()
+        .filter(|m| !m.primitives.is_empty())
+        .count();
+    assert!(drawn > 200 && drawn < 300, "{drawn} meshes drawn");
+    assert_eq!(asset.warnings.len(), 1, "{:?}", asset.warnings);
+    assert!(asset.warnings[0].contains("budget"), "{:?}", asset.warnings);
+}
+
+#[test]
+fn skins_that_name_one_accessor_are_held_to_the_budget() {
+    // 1100 skins over 1023 matrices each, all from repeated.bin's index
+    // bytes: 65472 bytes a skin, past the floor.
+    let asset = edited("shared.gltf", |j| {
+        j["accessors"].as_array_mut().unwrap().push(json(
+            r#"{"bufferView": 1, "componentType": 5126, "count": 1023, "type": "MAT4"}"#,
+        ));
+        let skins = vec![r#"{"joints": [0], "inverseBindMatrices": 2}"#; 1100].join(",");
+        j["skins"] = json(&format!("[{skins}]"));
+    });
+    let matrices: usize = asset
+        .skins
+        .iter()
+        .map(|s| s.inverse_bind.len() * size_of::<Mat4>())
+        .sum();
+    let floor = crate::budget::FLOOR;
+    assert!(held(&asset) + matrices <= floor, "{matrices} > {floor}");
+    assert!(asset.skins[0].inverse_bind.len() == 1023);
+    assert!(asset.skins[1099].inverse_bind.is_empty());
+    assert_eq!(asset.warnings.len(), 1, "{:?}", asset.warnings);
+    assert!(
+        asset.warnings[0].starts_with("skin ") && asset.warnings[0].contains("budget"),
+        "{:?}",
+        asset.warnings
+    );
+}
+
+#[test]
+fn targets_weighed_zero_leave_a_primitive_s_geometry_shared() {
+    // shared.gltf's square in two meshes: one with two targets both
+    // weighed zero, one without targets. Neither moves, so both are one
+    // geometry.
+    let asset = edited("shared.gltf", |j| {
+        j["meshes"] = json(
+            r#"[{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0,
+                                 "targets": [{"POSITION": 0}, {"POSITION": 0}]}],
+                 "weights": [0.0, 0.0]},
+                {"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]}]"#,
+        );
+        j["nodes"] = json(r#"[{"mesh": 0}, {"mesh": 1}]"#);
+        j["scenes"][0]["nodes"] = json("[0, 1]");
+    });
+    assert!(asset.warnings.is_empty(), "{:?}", asset.warnings);
+    assert!(Arc::ptr_eq(
+        &asset.meshes[0].primitives[0].geometry,
+        &asset.meshes[1].primitives[0].geometry
+    ));
+    assert_eq!(held(&asset), ONE_REPEAT);
+}
+
+#[test]
+fn primitives_that_cannot_be_drawn_cost_the_budget_nothing() {
+    // unshared.gltf with its first 256 primitives, their geometry alone
+    // enough to fill the floor, made points: the 44 squares after them
+    // still load.
+    let asset = edited("unshared.gltf", |j| {
+        for p in &mut j["meshes"][0]["primitives"].as_array_mut().unwrap()[..256] {
+            p["mode"] = json("0");
+        }
+    });
+    assert_eq!(asset.meshes[0].primitives.len(), 44);
+    assert!(
+        !asset.warnings.iter().any(|w| w.contains("budget")),
+        "{:?}",
+        asset.warnings
+    );
+    // One warning a primitive, held to the cap and the rest counted.
+    assert_eq!(
+        asset.warnings.len(),
+        MAX_WARNINGS + 1,
+        "{:?}",
+        asset.warnings
+    );
+    assert_eq!(
+        asset.warnings[0],
+        "mesh 0 primitive 0 is left out: Points are not drawn"
+    );
+    assert_eq!(
+        asset.warnings[MAX_WARNINGS],
+        format!("{} more warnings are not told", 256 - MAX_WARNINGS)
+    );
+}
+
+#[test]
+fn a_primitive_s_key_is_counted_with_its_geometry() {
+    // One vertex with 500 targets, under 3000 nodes that each weigh them
+    // their own way. Each geometry is a few kilobytes, all of them well
+    // under the floor; what finds each again, its 500 targets, is several
+    // times that, and is held to the budget with it.
+    const TARGETS: usize = 500;
+    const NODES: usize = 3000;
+    let asset = edited("shared.gltf", |j| {
+        j["accessors"].as_array_mut().unwrap().push(json(
+            r#"{"bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3",
+                "min": [-50, -50, 0], "max": [-50, -50, 0]}"#,
+        ));
+        let targets = vec![r#"{"POSITION": 2}"#; TARGETS].join(",");
+        j["meshes"][0]["primitives"] = json(&format!(
+            r#"[{{"attributes": {{"POSITION": 2}}, "material": 0, "targets": [{targets}]}}]"#
+        ));
+        let ones = vec!["1"; TARGETS - 1].join(",");
+        let nodes: Vec<String> = (2..NODES + 2)
+            .map(|i| format!(r#"{{"mesh": 0, "weights": [{i},{ones}]}}"#))
+            .collect();
+        j["nodes"] = json(&format!("[{}]", nodes.join(",")));
+        j["scenes"][0]["nodes"] = json(&format!(
+            "[{}]",
+            (0..NODES)
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
+    });
+    let drawn = asset.meshes[1..]
+        .iter()
+        .filter(|m| !m.primitives.is_empty())
+        .count();
+    let keys = drawn * TARGETS * size_of::<TargetKey>();
+    let floor = crate::budget::FLOOR;
+    assert!(
+        keys <= floor,
+        "{drawn} keys hold {keys} bytes, past {floor}"
+    );
+    assert!(drawn > NODES / 3 && drawn < NODES, "{drawn} meshes drawn");
+    assert_eq!(asset.warnings.len(), 1, "{:?}", asset.warnings);
+    assert!(asset.warnings[0].contains("budget"), "{:?}", asset.warnings);
+}
+
+#[test]
+fn images_that_name_one_file_decode_it_once() {
+    // checker.gltf's material with a second image over the same file.
+    let mut json: ::gltf::json::Value =
+        ::gltf::json::deserialize::from_slice(&model("checker.gltf")).unwrap();
+    json["images"] = self::json(r#"[{"uri": "quadrants.png"}, {"uri": "quadrants.png"}]"#);
+    json["textures"] = self::json(r#"[{"source": 0, "sampler": 0}, {"source": 1, "sampler": 0}]"#);
+    json["materials"][0]["emissiveTexture"] = self::json(r#"{"index": 1}"#);
+    let bytes = ::gltf::json::serialize::to_vec(&json).unwrap();
+    let mut fetched = Vec::new();
+    let asset = parse(&bytes)
+        .unwrap()
+        .build(&mut |uri| {
+            fetched.push(uri.to_owned());
+            beside(uri)
+        })
+        .unwrap();
+    assert!(asset.warnings.is_empty(), "{:?}", asset.warnings);
+    assert_eq!(fetched, ["quadrants.png"]);
+    let t = &asset.materials[0].textures;
+    assert!(Arc::ptr_eq(
+        &t.base_color.as_ref().unwrap().image,
+        &t.emissive.as_ref().unwrap().image
+    ));
+}
+
+#[test]
+fn the_repository_s_models_stay_inside_their_budget() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut read = 0;
+    let mut missing = Vec::new();
+    for dir in [
+        "features/quick3d/models",
+        "bench/quick3d",
+        "examples/car-cockpit/assets/car",
+        "examples/smartwatch/assets/watch",
+    ] {
+        let dir = root.join(dir);
+        // A sparse or renamed checkout may lack one of these; the floor
+        // below still fails when too few models are left to guard.
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            missing.push(dir);
+            continue;
+        };
+        for entry in entries {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let model = name.ends_with(".glb") || name.ends_with(".gltf");
+            // Made to pass it.
+            if !model || name == "unshared.gltf" {
+                continue;
+            }
+            let asset = parse(&std::fs::read(&path).unwrap())
+                .unwrap()
+                .build(&mut |uri| std::fs::read(dir.join(uri)).map_err(|e| e.to_string()))
+                .unwrap();
+            assert!(
+                !asset.warnings.iter().any(|w| w.contains("budget")),
+                "{name}: {:?}",
+                asset.warnings
+            );
+            read += 1;
+        }
+    }
+    assert!(read >= 20, "{read} models read; missing: {missing:?}");
+}
+
 mod fetched {
     use std::cell::RefCell;
     use std::rc::Rc;
