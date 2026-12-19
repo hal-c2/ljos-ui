@@ -4740,11 +4740,9 @@ reach. DECISION: a `.js` file is told by what it holds, unlike Qt
 a file written for a bundler or for Node runs as it does there, and no
 classic script changes what it is, since it can have none of them. A
 worker's thread tells them apart by the same rule,
-`ljos_ir::script::has_module_syntax`. Telling one is not yet running
-one: on the desktop a module runs as a classic function, which has
-neither `import.meta` nor a top-level `await`, so a file that holds
-either is read as a module and does not run there yet (#1496). On the
-web, where modules have both, it runs.
+`ljos_ir::script::has_module_syntax`. One that holds `import.meta` or
+a top-level `await` runs as a module on the desktop as it does on the
+web.
 
 A module's `import.meta` is one object of its own with no prototype,
 whose `url` is the file's address, as HTML's host gives it; TC39 leaves
