@@ -14,6 +14,8 @@ publish.workspace = true
 rquickjs = { workspace = true, features = ["std", "loader"] }
 ljos_js = { path = "../ljos_js" }
 ljos_runtime = { path = "../ljos_runtime" }
+# Whether a `.js` source is a module, by the rule the compiler uses.
+ljos_ir = { path = "../ljos_ir" }
 thiserror = { workspace = true, features = ["std"] }
 # A current-thread runtime with no I/O or timer driver: the worker's thread
 # sleeps in the inbox's `recv` and nothing else can wake it.

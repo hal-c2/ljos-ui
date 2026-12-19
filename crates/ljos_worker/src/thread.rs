@@ -9,7 +9,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::CString;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 use std::rc::Rc;
@@ -22,7 +21,6 @@ use ljos_runtime::observe;
 use ljos_runtime::{SendError, UiHandle};
 use rquickjs::context::EvalOptions;
 use rquickjs::function::{Opt, Rest, This};
-use rquickjs::module::Declared;
 use rquickjs::promise::PromiseState;
 use rquickjs::{
     Array, Coerced, Context, Ctx, Function, Module, Object, Persistent, Runtime, Value, qjs,
@@ -678,7 +676,7 @@ impl Serve {
         // Under the name an import of it resolves to, or a module that
         // imports itself would be a second module, its top level run again.
         let declared_as = normalize(Path::new(&name)).to_string_lossy().into_owned();
-        let declared = if source.is_module(self.config.api) {
+        let declared = if source.is_module(self.config.api, &text) {
             match Module::declare(ctx.clone(), declared_as, text) {
                 Ok(declared) => declared,
                 Err(e) => {
@@ -686,8 +684,6 @@ impl Serve {
                     return Handler::None;
                 }
             }
-        } else if let Some(declared) = written_as_module(ctx, &declared_as, &text) {
-            declared
         } else {
             let mut options = EvalOptions::default();
             // Qt runs a worker's `.js` file as a sloppy script.
@@ -1059,56 +1055,6 @@ fn column_of(stack: &str, file: &str, line: u32) -> Option<u32> {
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(rest.len());
     rest[..digits].parse().ok()
-}
-
-/// `text`, a `.js` worker's, declared as the ECMAScript module it is
-/// written as: one that does not compile as a script, for its top level
-/// imports or exports, and does as a module (#1472). The worker has no
-/// parser of its own, so QuickJS's is asked. Both are only compiled, so
-/// nothing of the file runs before it is known which it is, and a script
-/// that does not parse either way is left to say why as the script it is.
-fn written_as_module<'js>(ctx: &Ctx<'js>, name: &str, text: &str) -> Option<Module<'js, Declared>> {
-    if !text.contains("import") && !text.contains("export") {
-        return None;
-    }
-    let source = CString::new(text).ok()?;
-    let file = CString::new(name).ok()?;
-    let raw = ctx.as_raw().as_ptr();
-    // SAFETY: `raw` is the live context `ctx` holds, on its own thread;
-    // `source` is NUL-terminated and `text.len()` long, as JS_Eval needs.
-    // COMPILE_ONLY runs nothing. The value it gives, the compiled function
-    // or an exception, is this call's own, so it is freed here: an
-    // exception by taking it off the context, which would otherwise report
-    // it with what runs next.
-    let script = unsafe {
-        let flags = qjs::JS_EVAL_TYPE_GLOBAL | qjs::JS_EVAL_FLAG_COMPILE_ONLY;
-        let value = qjs::JS_Eval(
-            raw,
-            source.as_ptr(),
-            text.len() as _,
-            file.as_ptr(),
-            flags as i32,
-        );
-        let failed = qjs::JS_VALUE_GET_NORM_TAG(value) == qjs::JS_TAG_EXCEPTION;
-        let freed = if failed {
-            qjs::JS_GetException(raw)
-        } else {
-            value
-        };
-        qjs::JS_FreeValue(raw, freed);
-        !failed
-    };
-    if script {
-        return None;
-    }
-    match Module::declare(ctx.clone(), name, text) {
-        Ok(declared) => Some(declared),
-        Err(_) => {
-            // Taken off the context: the script's own error says it.
-            ctx.catch();
-            None
-        }
-    }
 }
 
 #[cfg(test)]

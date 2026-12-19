@@ -661,6 +661,37 @@ Feature: WorkerScript runs a script on a thread of its own
     Then the property "reply" of "root" is 42
     And the log has no warnings
 
+  # A module is strict, so the assignment to the undeclared `factor` would
+  # throw there; it runs only as the sloppy script the file still is.
+  Scenario: A .js source that only names import and export in text is a script
+    Given the file "doubler.js":
+      """js
+      // import { twice } from "./helper.js" would make this a module
+      var note = "export default twice"
+      factor = 2
+      WorkerScript.onMessage = function (message) { WorkerScript.sendMessage(message * factor) }
+      """
+    And the QML:
+      """qml
+      import QtQml
+      QtObject {
+          id: root
+          objectName: "root"
+          property int reply: 0
+          property var worker: WorkerScript {
+              id: script
+              source: "doubler.js"
+              onMessage: (answer) => root.reply = answer
+          }
+          function send(n) { script.sendMessage(n) }
+      }
+      """
+    When 300 milliseconds pass
+    And the method "send" of "root" is called with 21
+    And 300 milliseconds pass
+    Then the property "reply" of "root" is 42
+    And the log has no warnings
+
   Scenario: A worker destroyed while its script works sends nothing back
     Given the file "slow.js":
       """js

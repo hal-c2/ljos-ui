@@ -107,9 +107,11 @@ impl Source {
         }
     }
 
-    /// Whether it is an ES module by its name (a `.mjs` file) or its API.
-    /// A `.js` file written as one is told by what it holds, as it loads.
-    pub(crate) fn is_module(&self, api: Api) -> bool {
+    /// Whether it is an ES module, whose text is `text`: by its API, by its
+    /// name (a `.mjs` file), or, for a `.js` file, by whether its top level
+    /// imports or exports. That is the rule the compiler reads a `.js` file
+    /// by (#1472), `ljos_ir`'s, so the two never disagree.
+    pub(crate) fn is_module(&self, api: Api, text: &str) -> bool {
         if api == Api::Module {
             return true;
         }
@@ -119,7 +121,7 @@ impl Source {
             // Made by the compiler's own wrapper, not declared as a module.
             Self::Lowered { .. } => return false,
         };
-        name.ends_with(".mjs")
+        ljos_ir::script::is_javascript_module(&name, text)
     }
 }
 
