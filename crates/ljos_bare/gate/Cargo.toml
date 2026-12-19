@@ -1,0 +1,39 @@
+# The memory gate (`mise run check:memory`): a typed program, with no JS
+# engine linked, run through `ljos_bare`'s loop on its stand-in seams, its
+# heap counted as the device counts it.
+#
+# A workspace of its own: in Ljós's workspace a `cargo test --workspace`
+# would build the engine with `std` for every member, this one too, and the
+# gate must build without it. Here nothing turns it on, and the gate calls
+# what exists only without it (`ljos_runtime::set_host_clock`), so a std
+# that comes back fails the build, not just the budget.
+[package]
+name = "ljos_bare_gate"
+description = "The memory gate: a typed Ljós program through ljos_bare's loop, its runtime's heap held under 256 KB"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+ljos_bare = { path = "..", features = ["testing"] }
+# Without `std` and without `js`: what a device links.
+ljos_engine = { path = "../../ljos_engine", default-features = false }
+ljos_runtime = { path = "../../ljos_runtime", default-features = false }
+# The desktop's critical section, for the locks a device takes with its
+# interrupts masked.
+critical-section = { version = "1.2", features = ["std"] }
+
+[build-dependencies]
+# The program is compiled when the gate is built, as an app's build does;
+# the gate itself links no parser.
+ljos_compiler = { path = "../../ljos_compiler" }
+ljos_front = { path = "../../ljos_front" }
+ljos_engine = { path = "../../ljos_engine", default-features = false, features = ["std"] }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
