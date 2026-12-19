@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+#MISE description="Build the ESP32-S3 firmware (examples/esp32s3-qemu, and examples/esp32s3-board for the Elecrow 2.1\" rotary display) on the esp toolchain, run the board adapter's host tests, and print what each image takes of flash and RAM: check:esp32. LJOS_ESP_HOME names an espup install (rustup/, cargo/, export-esp.sh), LJOS_ESP_SIZE the toolchain's xtensa-esp32s3-elf-size"
+#MISE dir="{{config_root}}"
+set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
+. "$(dirname "$0")/../_lib/env.sh"
+[ $# -eq 0 ] || die "usage: mise run check:esp32: $1 is not one of its arguments"
+cd "$ljos_root"
+
+# The esp toolchain (Rust's Xtensa fork) comes from espup, which installs it
+# into rustup's and cargo's homes and writes export-esp.sh for its linker,
+# binutils and libclang. LJOS_ESP_HOME is such an install kept apart from
+# the machine's own Rust.
+if [ -n "${LJOS_ESP_HOME:-}" ]; then
+  [ -d "$LJOS_ESP_HOME" ] || die "$(task_name): LJOS_ESP_HOME=$LJOS_ESP_HOME is not a directory; it names an espup install with rustup/, cargo/ and export-esp.sh"
+  export RUSTUP_HOME="$LJOS_ESP_HOME/rustup" CARGO_HOME="$LJOS_ESP_HOME/cargo"
+  PATH="$CARGO_HOME/bin:$PATH"
+  esp_export="$LJOS_ESP_HOME/export-esp.sh"
+else
+  esp_export="$HOME/export-esp.sh"
+fi
+if [ -f "$esp_export" ]; then
+  # shellcheck source=/dev/null
+  . "$esp_export"
+fi
+# mise pins the workspace's Rust through RUSTUP_TOOLCHAIN, which outranks
+# the examples' rust-toolchain.toml.
+export RUSTUP_TOOLCHAIN=esp
+
+# Every tool is looked for before anything is built, so a machine without
+# them learns what is missing in one line rather than after a build.
+size="${LJOS_ESP_SIZE:-}"
+if [ -z "$size" ]; then
+  size="$(command -v xtensa-esp32s3-elf-size 2>/dev/null || true)"
+  [ -n "$size" ] || die "$(task_name) needs the esp toolchain's xtensa-esp32s3-elf-size, which is not on PATH: espup install puts it in ~/.rustup/toolchains/esp/xtensa-esp-elf and export-esp.sh on PATH (or set LJOS_ESP_HOME to the install, or LJOS_ESP_SIZE to the program)"
+fi
+[ -x "$size" ] || die "$(task_name): LJOS_ESP_SIZE=$size is not a program; it names the esp toolchain's xtensa-esp32s3-elf-size"
+cargo --version >/dev/null 2>&1 ||
+  die "$(task_name): no esp toolchain answered cargo --version: install it with espup (https://github.com/esp-rs/espup, espup install), or set LJOS_ESP_HOME to an espup install"
+
+# Both examples and the host tests build into one target of their own in
+# the checkout's corner: another toolchain and target than the workspace's,
+# whose builds would otherwise wait on this one's lock, and the two
+# firmware share esp-hal's build.
+target="$(checkout_dir check-esp32)/target"
+mkdir -p "$target"
+
+# The board's protocol code (the touch report, the expander's port, the
+# alarm's legs) is a library that builds without the device's crates, so it
+# is tested on this machine. From the checkout's root, not the example's:
+# its .cargo/config.toml builds core for the Xtensa target.
+CARGO_TARGET_DIR="$target" cargo test --manifest-path examples/esp32s3-board/Cargo.toml --lib --no-default-features
+
+# What `xtensa-esp32s3-elf-size -A` lists, summed by where it sits on the
+# ESP32-S3 (TRM, System and Memory): code and constants mapped from flash,
+# code copied to internal SRAM, then initialised and zeroed data there.
+# Sections at address 0 (debug information) are not in the image.
+weigh() {
+  # esp-hal's linker script reserves address space with `*_dummy` sections
+  # (`.rotext_dummy` keeps flash code clear of flash data's mapping,
+  # `.rwdata_dummy` the data bus's view of SRAM code): no bytes, so they
+  # count for nothing. `.stack` is what internal SRAM has left once the
+  # statics are placed, so it is printed apart from them.
+  "$size" -A "$2" | awk -v name="$1" '
+    $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $3 != 0 && $1 !~ /_dummy$/ {
+      s = $2; a = $3
+      if (a >= 1107296256 && a < 1140850688) text += s          # 0x42000000: flash, code
+      else if (a >= 1006632960 && a < 1040187392) rodata += s   # 0x3C000000: flash, data
+      else if (a >= 1077346304 && a < 1077805056) code += s     # 0x40370000: SRAM, code
+      else if (a >= 1070104576 && a < 1070596096) {             # 0x3FC88000: SRAM, data
+        if ($1 ~ /^\.stack/) stack += s
+        else if ($1 ~ /^\.(bss|noinit)/) bss += s
+        else data += s
+      } else if (a >= 1611653120 && a < 1611661312 || a >= 1342177280 && a < 1342185472) rtc += s
+      else other = other " " $1 "=" s
+    }
+    END {
+      flash = text + rodata + code + data
+      printf "%s: flash %d B (.text %d, .rodata %d, %d copied to RAM), RAM %d B (code %d, .data %d, .bss %d)", \
+        name, flash, text, rodata, code + data, code + data + bss, code, data, bss
+      if (stack) printf ", stack %d B", stack
+      if (rtc) printf ", RTC %d B", rtc
+      if (other != "") printf "; elsewhere:%s", other
+      printf "\n"
+    }'
+}
+
+sizes=
+for example in esp32s3-qemu esp32s3-board; do
+  (cd "examples/$example" && CARGO_TARGET_DIR="$target" cargo build --release)
+  sizes="$sizes$(weigh "$example" "$target/xtensa-esp32s3-none-elf/release/$example")
+"
+done
+printf '%s' "$sizes"
+printf '%s: both examples built on the esp toolchain, and the board'\''s host tests passed\n' "$(task_name)"
