@@ -129,6 +129,7 @@ extern crate std;
 
 mod graph;
 mod slots;
+mod sparse;
 mod types;
 
 /// Whether this thread is unwinding from a panic, when the graph must not
