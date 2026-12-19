@@ -87,7 +87,8 @@ pub struct McpConsent {
     #[ljos(base)]
     pub object: QtObject,
     /// Asks the person: a function of the request (`id`, `tool`,
-    /// `arguments`, and `client`, the name the agent gave itself or null)
+    /// `arguments`, and `client`, the name the agent gave itself, left out
+    /// when it gave none)
     /// that gives `true` to allow the call, or a promise of it. Anything
     /// else, a throw or a rejection among it, refuses the call.
     #[ljos(notify)]
@@ -564,7 +565,9 @@ pub fn ask(e: &Engine, request: Request<'_>, done: Asked) {
             },
         );
     });
-    let client = request.client.map_or(Value::Null, Value::from);
+    // Ljós's dialect has no `null`: a name the agent did not give is left
+    // out, so `client?: string` types it.
+    let client = request.client.map_or(Value::Undefined, Value::from);
     start(e, consent, Some(request.id), allowed, |driver, number| {
         e.try_call_js(
             &driver.ask,
@@ -724,7 +727,7 @@ const DRIVER: &str = r#"(function (helper) {
   // Only `true` itself allows: an object that writes itself as `true`
   // (a `toJSON`, a `new Boolean(true)`) did not say yes.
   const ask = (number, fn, id, tool, args, client) =>
-    run(number, fn, [{ id, tool, arguments: JSON.parse(args), client }], (n, value) =>
+    run(number, fn, [{ id, tool, arguments: JSON.parse(args), ...(client === undefined ? {} : { client }) }], (n, value) =>
       helper.settle(n, true, value === true ? "true" : "false"));
   return { call, read, ask, json };
 })"#;
