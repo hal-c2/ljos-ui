@@ -626,6 +626,41 @@ Feature: WorkerScript runs a script on a thread of its own
     And 300 milliseconds pass
     Then the property "reply" of "root" is 42
 
+  # Qt 6.12.1 runs every `.js` source as a script, so one that imports logs a
+  # SyntaxError and answers nothing. Ljós tells a module by its syntax, as
+  # Node does, as it does for a `.js` file a QML file imports (#1472).
+  @qt-diverges
+  Scenario: A .js source that imports is a module
+    Given the file "helper.js":
+      """js
+      export function twice(x) { return x * 2 }
+      """
+    And the file "doubler.js":
+      """js
+      import { twice } from "./helper.js"
+      WorkerScript.onMessage = function (message) { WorkerScript.sendMessage(twice(message)) }
+      """
+    And the QML:
+      """qml
+      import QtQml
+      QtObject {
+          id: root
+          objectName: "root"
+          property int reply: 0
+          property var worker: WorkerScript {
+              id: script
+              source: "doubler.js"
+              onMessage: (answer) => root.reply = answer
+          }
+          function send(n) { script.sendMessage(n) }
+      }
+      """
+    When 300 milliseconds pass
+    And the method "send" of "root" is called with 21
+    And 300 milliseconds pass
+    Then the property "reply" of "root" is 42
+    And the log has no warnings
+
   Scenario: A worker destroyed while its script works sends nothing back
     Given the file "slow.js":
       """js

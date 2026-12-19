@@ -541,7 +541,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
         ljos: 1 errors
         """
 
-    Scenario: A JavaScript file written as an ECMAScript module is reported, for every .js file runs as a classic script
+    Scenario: A JavaScript file written as an ECMAScript module is checked as one, for it runs as one
       Given the file "clock.js":
         """js
         export function now() {
@@ -558,26 +558,27 @@ Feature: Decoders: what is unknown is narrowed before it is used
         import "clock.js" as Clock
         Item {
           property string label: Clock.now()
+          property real wrong: Clock.now()
         }
         """
       When the files are checked
       Then the check reports:
         """
         Show.ljos:2:16: warning: `clock.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `clock.ts`, which it holds as it holds this file [js-script]
-        clock.js:1:9: error: `clock.js` runs as a classic script, as every `.js` file does, where `export` is an ECMAScript module's: write it as `clock.ts`, or as a script without `export` [script-syntax]
-        3 files, 1 errors, 1 warnings
+        Show.ljos:5:32: error: `wrong` is a real; this gives it a string [ts-assign-type]
+        2 files, 1 errors, 1 warnings
         ljos: 1 errors
         """
 
-    Scenario: A JavaScript file that imports as an ECMAScript module does is reported where it imports
+    Scenario: What a JavaScript module imports is held to the subset too
       Given the file "units.js":
         """js
-        function metres(feet) { return feet * 0.3048 }
+        export function load() { return new XMLHttpRequest() }
         """
       And the file "clock.js":
         """js
-        import { metres } from "./units.js"
-        function now() { return "it is now" }
+        import { load } from "./units.js"
+        export function now() { return "it is now" }
         """
       And the file "clock.d.ts":
         """ts
@@ -595,7 +596,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
       Then the check reports:
         """
         Show.ljos:2:16: warning: `clock.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `clock.ts`, which it holds as it holds this file [js-script]
-        clock.js:1:9: error: `clock.js` runs as a classic script, as every `.js` file does, where `import` is an ECMAScript module's: write it as `clock.ts`, or as a script without `import` [script-syntax]
+        units.js:1:45: error: `XMLHttpRequest` is not in Ljós's API: use `fetch` [ts-forbidden]
         3 files, 1 errors, 1 warnings
         ljos: 1 errors
         """

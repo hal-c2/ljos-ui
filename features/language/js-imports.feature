@@ -437,3 +437,63 @@ Feature: JavaScript files imported by name
       And the property "step" of "root" is 3
       And the property "hidden" of "root" is true
       And the log has no warnings
+
+  Rule: A `.js` file whose top level imports or exports is an ECMAScript module
+
+    # Qt 6.12.1 loads no object from a file that imports a `.js` file written
+    # with `export` ("Did not load any objects"): to Qt every `.js` file is a
+    # classic script. Ljós tells a module by its syntax, as Node does (#1472).
+    @qt-diverges
+    Scenario: The exports of a `.js` file that imports and exports are the members of its name
+      Given the file "units.js":
+        """js
+        export function metres(feet) {
+          return feet * 0.3048
+        }
+        """
+      And the file "clock.js":
+        """js
+        import { metres } from "./units.js"
+        export function now() {
+          return "it is " + metres(10)
+        }
+        export const step = 3
+        const hidden = 1
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "clock.js" as Clock
+        Item {
+          objectName: "root"
+          property string said: Clock.now()
+          property int step: Clock.step
+          property bool hidden: Clock.hidden === undefined
+        }
+        """
+      Then the property "said" of "root" is "it is 3.048"
+      And the property "step" of "root" is 3
+      And the property "hidden" of "root" is true
+      And the log has no warnings
+
+    Scenario: A `.js` file that only names `import` and `export` stays a classic script
+      Given the file "page.js":
+        """js
+        // export nothing: this file is imported as a script
+        function said() { return label.text + " " + "import" + typeof importer }
+        var importer = 1
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "page.js" as Page
+        Item {
+          objectName: "root"
+          Text { id: label; text: "export" }
+          property string said: Page.said()
+          property int importer: Page.importer
+        }
+        """
+      Then the property "said" of "root" is "export importnumber"
+      And the property "importer" of "root" is 1
+      And the log has no warnings

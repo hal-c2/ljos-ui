@@ -44,7 +44,9 @@ impl Default for WorkerLimits {
 pub enum Api {
     /// Qt's WorkerScript: a global `WorkerScript` whose `onMessage` the
     /// script sets and whose `sendMessage` answers. What `onMessage` returns
-    /// is ignored. A `.js` file runs as a script, a `.mjs` file as a module.
+    /// is ignored. A `.mjs` file runs as a module, and so does a `.js` file
+    /// whose top level imports or exports (#1472); any other `.js` file runs
+    /// as a script.
     #[default]
     WorkerScript,
     /// Ljós's typed Worker: the file is a module that exports
@@ -105,7 +107,8 @@ impl Source {
         }
     }
 
-    /// Whether it is an ES module (a `.mjs` file) rather than a script.
+    /// Whether it is an ES module by its name (a `.mjs` file) or its API.
+    /// A `.js` file written as one is told by what it holds, as it loads.
     pub(crate) fn is_module(&self, api: Api) -> bool {
         if api == Api::Module {
             return true;

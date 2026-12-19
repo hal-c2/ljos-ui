@@ -13,14 +13,14 @@
 //! DECISION: that is an error, as it is in the file itself, so a request
 //! moved into a script is not let by.
 //!
-//! A script each file reaches must also be one that runs: a `.js` file is
-//! a classic script wherever it is imported from, so one written as an
-//! ECMAScript module (`export function …`) is refused as it loads, and
-//! what imports it reads `undefined`.
-//! DECISION: check says so, as `script-syntax`, rather than the runtime
-//! taking a `.js` file as a module: which a file is follows from its name
-//! (`.js` and `.d.ts`, `.mjs` and `.d.mts`, docs/DIALECT.md §5.1), not
-//! from what it holds, and a TypeScript module is the way to export.
+//! A script each file reaches must also be one that runs. A `.js` file
+//! whose top level imports or exports is an ECMAScript module, as it is to
+//! Node, and runs as one (#1472); so it is read as one here, and what it
+//! imports is reached as a script's `.import` is.
+//! DECISION: that follows from what the file holds, not only from its
+//! name, rather than check refusing the module: a `.js` file written for a
+//! bundler or for Node is what a project brings, and a classic script can
+//! have neither `import` nor `export`, so no script changes what it is.
 
 use ljos_front::{TypeOracle, project};
 use ljos_syntax::{
@@ -30,7 +30,7 @@ use ljos_syntax::{
 use oxc_ast::ast::{IdentifierReference, Statement};
 use oxc_ast_visit::Visit;
 use oxc_semantic::{Scoping, SemanticBuilder};
-use oxc_span::{GetSpan, SourceType};
+use oxc_span::SourceType;
 
 use super::super::{Compiler, Lines};
 use crate::{CheckedModule, Code, Diagnostic, script::module as erase};
@@ -134,13 +134,15 @@ fn quoted(source: &str, span: Span) -> Span {
 type LeftOut = (Option<(Span, String)>, Vec<Span>, Vec<String>);
 
 fn left_out(key: &str, source: &str) -> LeftOut {
-    let (text, _) = crate::i18n::without_directives(source);
     let allocator = Allocator::default();
-    let module = key.ends_with(".mjs");
-    let kind = if module {
-        SourceType::mjs()
+    // A module has no directives: one is the error it is.
+    let (text, kind) = if erase::is_javascript_module(key, source) {
+        (source.to_string(), SourceType::mjs())
     } else {
-        SourceType::script()
+        (
+            crate::i18n::without_directives(source).0,
+            SourceType::script(),
+        )
     };
     let parsed = oxc_parser::Parser::new(&allocator, &text, kind).parse();
     let fault = parsed.diagnostics.first().map(|error| {
@@ -149,17 +151,6 @@ fn left_out(key: &str, source: &str) -> LeftOut {
             Span::new(at, at),
             format!("the script does not parse as JavaScript: {}", error.message),
         )
-    });
-    // The parser reads a script's `import` and `export` as a module's,
-    // and leaves saying they do not belong to what checks it after.
-    let fault = fault.or_else(|| {
-        let span = parsed
-            .program
-            .body
-            .iter()
-            .find(|statement| !module && statement.is_module_declaration())?
-            .span();
-        Some(written_as_module(key, &text, span))
     });
     if !parsed.diagnostics.is_empty() {
         return (fault, Vec::new(), Vec::new());
@@ -186,24 +177,6 @@ fn left_out(key: &str, source: &str) -> LeftOut {
     };
     finder.visit_program(&parsed.program);
     (fault, finder.found, imported)
-}
-
-/// What is said of the `.js` file at `key` whose statement at `span` is an
-/// ECMAScript module's `import` or `export`.
-fn written_as_module(key: &str, text: &str, span: Span) -> (Span, String) {
-    let keyword = if text[span.start as usize..].starts_with("import") {
-        "import"
-    } else {
-        "export"
-    };
-    let span = Span::new(span.start, span.start + keyword.len() as u32);
-    let name = key.rsplit('/').next().unwrap_or(key);
-    let stem = name.strip_suffix(".js").unwrap_or(name);
-    let message = format!(
-        "`{name}` runs as a classic script, as every `.js` file does, where `{keyword}` is an \
-         ECMAScript module's: write it as `{stem}.ts`, or as a script without `{keyword}`"
-    );
-    (span, message)
 }
 
 struct Finder<'s> {
