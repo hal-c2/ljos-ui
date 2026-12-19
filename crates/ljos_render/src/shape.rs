@@ -11,9 +11,7 @@ use vello_cpu::peniko::{ImageQuality, ImageSampler};
 use vello_cpu::{Image, ImageSource, PaintType, RenderContext};
 
 pub(crate) use crate::brush::{Resolved, resolve, stroke_is_visible, stroke_outline};
-use crate::display_list::{
-    Brush, BrushGradient, FillRule, GradientGeometry, ImageBrush, ShapeStyle, Spread,
-};
+use crate::display_list::{Brush, FillRule, GradientGeometry, ImageBrush, ShapeStyle, Spread};
 use crate::rgba::Rgba;
 
 /// How far a flattened curve may lie from the true one, in device pixels.
@@ -190,6 +188,6 @@ pub(crate) fn draw_shape(
 /// The colour a gradient is drawn in where only one colour can be: the
 /// middle of its range.
 #[cfg(feature = "b0")]
-pub(crate) fn single_color(g: &BrushGradient) -> Rgba {
+pub(crate) fn single_color(g: &crate::display_list::BrushGradient) -> Rgba {
     g.color_at(0.5)
 }

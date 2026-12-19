@@ -53,6 +53,13 @@ const FLATTEN_TOLERANCE: f64 = 0.1;
 /// stroke it stands for.
 const STROKE_TOLERANCE: f64 = 0.05;
 
+/// A shape's curves and strokes are cut as finely as R cuts them
+/// (`shape.rs`). A flattened curve lies inside the true one, by up to the
+/// tolerance: at [`FLATTEN_TOLERANCE`] a circle's edge would move a tenth of
+/// a pixel from R's, a tenth of the edge pixels' coverage, which is more
+/// than one 16-bit step.
+const SHAPE_TOLERANCE: f64 = 0.02;
+
 /// Rounded rectangles become curves this close to their arcs, in their own
 /// coordinates, as R makes them.
 const ARC_TOLERANCE: f64 = 0.1;
@@ -617,9 +624,14 @@ impl Coverage {
     /// Adds the outline `els`, moved by `t` into tile pixels, closing every
     /// subpath.
     fn path(&mut self, els: impl IntoIterator<Item = PathEl>, t: Affine) {
+        self.path_within(els, t, FLATTEN_TOLERANCE);
+    }
+
+    /// [`Self::path`], with its curves within `tolerance` device pixels.
+    fn path_within(&mut self, els: impl IntoIterator<Item = PathEl>, t: Affine, tolerance: f64) {
         let mut start = Point::ZERO;
         let mut last = Point::ZERO;
-        kurbo::flatten(els.into_iter().map(|e| t * e), FLATTEN_TOLERANCE, |el| {
+        kurbo::flatten(els.into_iter().map(|e| t * e), tolerance, |el| {
             match el {
                 PathEl::MoveTo(p) => {
                     self.line(last, start);
@@ -1083,7 +1095,20 @@ impl<G: GlyphMasks> Painter<'_, G> {
         aa: bool,
         shade: &Shade<'_>,
     ) {
-        self.tile.cov.path(els, t);
+        self.fill_within(els, t, rule, aa, shade, FLATTEN_TOLERANCE);
+    }
+
+    /// [`Self::fill`], with the curves within `tolerance` device pixels.
+    fn fill_within(
+        &mut self,
+        els: impl IntoIterator<Item = PathEl>,
+        t: Affine,
+        rule: FillRule,
+        aa: bool,
+        shade: &Shade<'_>,
+        tolerance: f64,
+    ) {
+        self.tile.cov.path_within(els, t, tolerance);
         self.tile.fill(rule, aa, shade);
     }
 
@@ -1190,7 +1215,8 @@ impl<G: GlyphMasks> Painter<'_, G> {
                         if !stroke_is_visible(&stroke) {
                             return;
                         }
-                        let outline = stroke_outline(path, &stroke, stroke_tolerance(to_device));
+                        let tolerance = local_tolerance(to_device, STROKE_TOLERANCE);
+                        let outline = stroke_outline(path, &stroke, tolerance);
                         let els = outline.elements().iter().copied();
                         self.fill(els, to_device, FillRule::NonZero, true, &shade);
                     }
@@ -1239,15 +1265,17 @@ impl<G: GlyphMasks> Painter<'_, G> {
                 match style {
                     ShapeStyle::Fill(rule) => {
                         let els = path.elements().iter().copied();
-                        self.fill(els, to_device, *rule, true, &shade);
+                        self.fill_within(els, to_device, *rule, true, &shade, SHAPE_TOLERANCE);
                     }
                     ShapeStyle::Stroke(stroke) => {
                         if !stroke_is_visible(stroke) {
                             return;
                         }
-                        let outline = stroke_outline(path, stroke, stroke_tolerance(to_device));
+                        let tolerance = local_tolerance(to_device, SHAPE_TOLERANCE);
+                        let outline = stroke_outline(path, stroke, tolerance);
                         let els = outline.elements().iter().copied();
-                        self.fill(els, to_device, FillRule::NonZero, true, &shade);
+                        let rule = FillRule::NonZero;
+                        self.fill_within(els, to_device, rule, true, &shade, SHAPE_TOLERANCE);
                     }
                 }
             }
@@ -1446,12 +1474,12 @@ fn invert(t: Affine) -> Option<Affine> {
     (t.determinant().abs() > f64::EPSILON).then(|| t.inverse())
 }
 
-fn stroke_tolerance(to_device: Affine) -> f64 {
+fn local_tolerance(to_device: Affine, device: f64) -> f64 {
     let scale = to_device.determinant().abs().sqrt();
     if scale.is_finite() && scale > 0.0 {
-        STROKE_TOLERANCE / scale
+        device / scale
     } else {
-        STROKE_TOLERANCE
+        device
     }
 }
 
