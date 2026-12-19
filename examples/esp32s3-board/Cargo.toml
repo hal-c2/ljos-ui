@@ -1,0 +1,81 @@
+[package]
+name = "esp32s3-board"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Outside the Ljós workspace: it builds for xtensa-esp32s3-none-elf on the
+# esp toolchain, which the workspace's host toolchain cannot target.
+[workspace]
+
+# The library is what a desktop can test: the touch controller's report,
+# the expander's port and the alarm's arithmetic, as plain functions. The
+# binary is the firmware and needs the chip (`device`, on by default);
+# `cargo test --lib --no-default-features` builds the library alone on the
+# host (`mise run check:esp32` does).
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "esp32s3-board"
+path = "src/main.rs"
+required-features = ["device"]
+test = false
+bench = false
+
+[features]
+default = ["device"]
+device = [
+    "dep:ljos_engine",
+    "dep:ljos_bare_gate",
+    "dep:esp-hal",
+    "dep:esp-bootloader-esp-idf",
+    "dep:esp-alloc",
+    "dep:esp-println",
+    "dep:esp-backtrace",
+    "dep:critical-section",
+]
+
+[dependencies]
+# The bare-metal host and its input helpers, and `Time`.
+ljos_bare = { path = "../../crates/ljos_bare" }
+ljos_runtime = { path = "../../crates/ljos_runtime", default-features = false }
+
+# The program: the memory gate's `Main.ljos`, compiled on the host when
+# this is built, run by an engine with no JS engine and no std.
+ljos_engine = { path = "../../crates/ljos_engine", default-features = false, optional = true }
+ljos_bare_gate = { path = "../../crates/ljos_bare/gate", default-features = false, optional = true }
+
+esp-hal = { version = "=1.3.0", features = ["esp32s3", "unstable"], optional = true }
+esp-bootloader-esp-idf = { version = "=0.7.0", features = ["esp32s3"], optional = true }
+# Without its default `global-allocator`: the counting allocator wraps the
+# heap and is the program's global allocator instead.
+esp-alloc = { version = "=0.12.0", default-features = false, features = ["esp32s3"], optional = true }
+# The USB-Serial-JTAG port only: Elecrow's FPC adapter brings the chip's
+# own USB (GPIO19/20) out, the port the firmware is flashed through, so the
+# log needs no second cable for UART0.
+esp-println = { version = "=0.19.0", default-features = false, features = ["esp32s3", "jtag-serial", "critical-section"], optional = true }
+esp-backtrace = { version = "=0.21.0", features = ["esp32s3", "panic-handler", "println"], optional = true }
+critical-section = { version = "1.2", optional = true }
+
+[dev-dependencies]
+# The desktop's critical section, which `ljos_bare`'s mailbox links.
+critical-section = { version = "1.2", features = ["std"] }
+
+[profile.dev]
+opt-level = "s"
+
+# esp-hal asks for opt-level 2 or 3 (its crate docs, "Optimization level");
+# PSRAM's start-up is timing-sensitive and needs it.
+[profile.dev.package.esp-hal]
+opt-level = 2
+
+[profile.release.package.esp-hal]
+opt-level = 2
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+debug = 2
