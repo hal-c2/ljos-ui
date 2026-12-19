@@ -128,6 +128,10 @@ const LINGER: Duration = Duration::from_secs(10);
 /// Encoder edges per detent: the EC28A has 15 pulses (60 edges) and 30
 /// detents a turn.
 const EDGES_PER_DETENT: u8 = 2;
+/// The knob's lines at a detent. With two edges a detent, the detents are
+/// where both contacts agree, open or closed; open reads high on the
+/// pulled-up pins.
+const KNOB_REST: (bool, bool) = (true, true);
 
 /// How often the firmware reports, on a turn it ran anyway.
 const REPORT_EVERY: Duration = Duration::from_secs(60);
@@ -857,7 +861,11 @@ fn main() -> ! {
     let mut a = Pin::new(peripherals.GPIO42, pull_up);
     let mut b = Pin::new(peripherals.GPIO4, pull_up);
     critical_section::with(|cs| {
-        let quadrature = Quadrature::new(a.is_high(), b.is_high(), EDGES_PER_DETENT);
+        // Read now, the knob may be between detents (turned during boot):
+        // the detents stay at the resting levels, and counting waits for
+        // one.
+        let quadrature = Quadrature::new(KNOB_REST.0, KNOB_REST.1, EDGES_PER_DETENT)
+            .reading(a.is_high(), b.is_high());
         a.listen(Event::AnyEdge);
         b.listen(Event::AnyEdge);
         KNOB.borrow_ref_mut(cs).replace(Knob { a, b, quadrature });
