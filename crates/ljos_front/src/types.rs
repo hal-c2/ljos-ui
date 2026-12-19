@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use crate::{
     imports::{self, PRELUDE, Resolved},
     oracle::{Property, TypeOracle},
-    project::{ControlsStyle, Key, Project, Shape, Source, Summary, directory, join},
+    project::{BoundValue, ControlsStyle, Key, Project, Shape, Source, Summary, directory, join},
 };
 
 /// The module whose types are the chosen style's.
@@ -724,6 +724,27 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             kind = next;
         }
         bound
+    }
+
+    /// What the nearest of the components an object's type is built on
+    /// binds `name` to on its root (`duration`, `font.pixelSize`): the value
+    /// an object of the type has without writing it. `None` when none of
+    /// them binds it.
+    pub fn written_by_components(
+        &self,
+        kind: &Kind<O::Type>,
+        name: &str,
+    ) -> Option<&'p BoundValue> {
+        let mut kind = kind.clone();
+        for _ in 0..DEPTH {
+            let Kind::Component(key) = kind else { break };
+            let shape = self.project.shape(&key)?;
+            if let Some(written) = shape.written.get(name) {
+                return Some(written);
+            }
+            kind = self.root(&key, shape)?;
+        }
+        None
     }
 
     /// The name of the type of a module the runtime does not have that a

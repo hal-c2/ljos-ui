@@ -199,10 +199,89 @@ pub struct Shape {
     /// The properties its root binds, as written (`wrapMode`,
     /// `anchors.left`): what an instance has without writing it.
     pub bound: HashSet<String>,
+    /// What each of [`Shape::bound`] is bound to, as far as a file that uses
+    /// the component can read it without running it: a check of an instance
+    /// holds it to the duration, size or name its component gives it, not to
+    /// the type's default.
+    pub written: HashMap<String, BoundValue>,
     /// The properties its root binds to a string written in place, as
     /// written (`module: "./work.lts"`): what a file that uses it can read
     /// of its value without running it.
     pub strings: HashMap<String, String>,
+}
+
+/// A value a component's root binds, as far as the source says.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BoundValue {
+    Boolean(bool),
+    /// Negative ones too.
+    Number(f64),
+    String(String),
+    /// `Easing.OutCubic`, `Popup.Top`: a name and a member of it.
+    Member(String, String),
+    /// Anything else, an object or a script among them: known only when it
+    /// runs.
+    Other,
+}
+
+impl BoundValue {
+    fn of(value: &LjosBindingValue<'_>) -> Self {
+        let LjosBindingValue::Expression(expression) = value else {
+            return Self::Other;
+        };
+        match expression.without_parentheses() {
+            Expression::BooleanLiteral(b) => Self::Boolean(b.value),
+            Expression::StringLiteral(s) => Self::String(s.value.to_string()),
+            Expression::StaticMemberExpression(m) => match &m.object {
+                Expression::Identifier(id) => {
+                    Self::Member(id.name.to_string(), m.property.name.to_string())
+                }
+                _ => Self::Other,
+            },
+            e => written_number(e).map_or(Self::Other, Self::Number),
+        }
+    }
+
+    pub fn boolean(&self) -> Option<bool> {
+        match self {
+            Self::Boolean(b) => Some(*b),
+            _ => None,
+        }
+    }
+
+    pub fn number(&self) -> Option<f64> {
+        match self {
+            Self::Number(n) => Some(*n),
+            _ => None,
+        }
+    }
+
+    pub fn string(&self) -> Option<&str> {
+        match self {
+            Self::String(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// `Easing.OutCubic` → `("Easing", "OutCubic")`.
+    pub fn member(&self) -> Option<(&str, &str)> {
+        match self {
+            Self::Member(name, member) => Some((name, member)),
+            _ => None,
+        }
+    }
+}
+
+fn written_number(expression: &Expression<'_>) -> Option<f64> {
+    match expression.without_parentheses() {
+        Expression::NumericLiteral(n) => Some(n.value),
+        Expression::UnaryExpression(u)
+            if u.operator == ljos_syntax::js::UnaryOperator::UnaryNegation =>
+        {
+            written_number(&u.argument).map(|n| -n)
+        }
+        _ => None,
+    }
 }
 
 /// One key of an enum a component declares.
@@ -794,10 +873,12 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
         ids: HashSet::new(),
         mentions: HashSet::new(),
         bound: HashSet::new(),
+        written: HashMap::new(),
         strings: HashMap::new(),
         exported: false,
     };
-    bound_names(root, "", &mut shape.bound);
+    bound_names(root, "", &mut shape.written);
+    shape.bound = shape.written.keys().cloned().collect();
     for member in &root.members {
         if let LjosMember::Binding(binding) = member
             && let Some(name) = binding.name.as_simple()
@@ -899,12 +980,15 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
 }
 
 /// The properties `object` binds, a group's (`anchors { left: ... }`)
-/// under its name.
-fn bound_names(object: &LjosObject<'_>, group: &str, out: &mut HashSet<String>) {
+/// under its name, with what each is bound to.
+fn bound_names(object: &LjosObject<'_>, group: &str, out: &mut HashMap<String, BoundValue>) {
     for member in &object.members {
         match member {
             LjosMember::Binding(binding) => {
-                out.insert(format!("{group}{}", binding.name.parts.join(".")));
+                out.insert(
+                    format!("{group}{}", binding.name.parts.join(".")),
+                    BoundValue::of(&binding.value),
+                );
             }
             LjosMember::Object(child) if crate::scope::is_group(child) => {
                 let group = format!("{group}{}.", child.type_name.parts.join("."));
