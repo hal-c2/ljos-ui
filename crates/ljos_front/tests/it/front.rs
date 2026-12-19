@@ -6,7 +6,7 @@ use crate::oracle;
 use ljos_front::{
     Code, Error, Span, TypeOracle,
     names::{Global, Names, Target},
-    project::{Project, Source, join, relative},
+    project::{BoundValue, Project, Source, join, relative},
     scope::{Declared, Member, Own, Tree, classify, handled},
     types::{Kind, Lookup, Member as TypeMember, Origin, Types},
 };
@@ -1153,4 +1153,33 @@ fn a_member_declared_twice_is_an_error_at_its_name() {
         let f = errors.iter().find(|e| e.message.contains("`f`")).unwrap();
         assert_eq!(f.span.start as usize, source.find("f()").unwrap());
     });
+}
+
+#[test]
+fn what_a_component_writes_on_its_root_is_read_where_it_is_used() {
+    let project = project(&[
+        (
+            "Base",
+            "import QtQuick\nNumberAnimation {\n    duration: 300\n    loops: -1\n    easing { type: Easing.OutCubic }\n}",
+        ),
+        (
+            "Quick",
+            "import QtQuick\nBase {\n    duration: 80\n    property: \"x\"\n    alwaysRunToEnd: true\n    running: visible && ready\n}",
+        ),
+    ]);
+    let runtime = Runtime::new();
+    let types = Types::new(&project, &runtime, "Quick");
+    let quick = types.find(&["Quick"]).unwrap().kind;
+    let written = |name: &str| types.written_by_components(&quick, name);
+    // The nearest component's value is the one an instance has.
+    assert_eq!(written("duration"), Some(&BoundValue::Number(80.0)));
+    assert_eq!(written("loops"), Some(&BoundValue::Number(-1.0)));
+    assert_eq!(
+        written("easing.type"),
+        Some(&BoundValue::Member("Easing".into(), "OutCubic".into()))
+    );
+    assert_eq!(written("property"), Some(&BoundValue::String("x".into())));
+    assert_eq!(written("alwaysRunToEnd"), Some(&BoundValue::Boolean(true)));
+    assert_eq!(written("running"), Some(&BoundValue::Other));
+    assert_eq!(written("from"), None);
 }
