@@ -38,6 +38,7 @@ pub mod aot;
 pub mod color;
 pub mod docs;
 pub mod files;
+pub mod script;
 
 pub use docs::Docs;
 pub use files::Dialect;

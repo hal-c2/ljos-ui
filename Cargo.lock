@@ -5854,6 +5854,7 @@ dependencies = [
 name = "ljos_worker"
 version = "0.0.0"
 dependencies = [
+ "ljos_ir",
  "ljos_js",
  "ljos_rquickjs_core",
  "ljos_runtime",

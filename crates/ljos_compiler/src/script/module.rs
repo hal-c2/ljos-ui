@@ -61,30 +61,9 @@ pub(crate) fn is_javascript(path: &str) -> bool {
 /// when its top level imports or exports (#1472). That is how Node tells
 /// them apart, so a `.js` file written for a bundler or for Node runs here
 /// as it does there, and a classic script, which cannot have either, stays
-/// one.
-pub fn is_javascript_module(path: &str, source: &str) -> bool {
-    path.ends_with(".mjs") || (path.ends_with(".js") && has_module_syntax(source))
-}
-
-/// Whether the top level of `source` has an `import` or `export`
-/// declaration. A script's directives are no JavaScript, so they are left
-/// out first; a text that names neither word is not parsed at all.
-pub(crate) fn has_module_syntax(source: &str) -> bool {
-    if !source.contains("import") && !source.contains("export") {
-        return false;
-    }
-    let (text, _) = crate::i18n::without_directives(source);
-    let allocator = Allocator::default();
-    // Read as a script, the parser still takes `import` and `export` as
-    // a module's declarations, and leaves saying they do not belong to a
-    // script to what reads it after.
-    Parser::new(&allocator, &text, SourceType::script())
-        .parse()
-        .program
-        .body
-        .iter()
-        .any(Statement::is_module_declaration)
-}
+/// one. The rule is `ljos_ir`'s, so a worker's thread, which links no
+/// parser, tells them apart as the compiler does.
+pub use ljos_ir::script::{has_module_syntax, is_javascript_module};
 
 /// Whether `path` names the declarations of a JavaScript file:
 /// `calc.d.ts`, `calc.d.mts`.
@@ -897,6 +876,94 @@ mod tests {
 
     fn erased(source: &str) -> Erased {
         erase("logic/filter.ts", source)
+    }
+
+    /// What oxc's parse of `source` says: whether a statement at its top
+    /// level is an import or export declaration.
+    fn parsed_as_module(source: &str) -> bool {
+        let (text, _) = crate::i18n::without_directives(source);
+        let allocator = Allocator::default();
+        // Read as a script, the parser still takes `import` and `export`
+        // as a module's declarations.
+        Parser::new(&allocator, &text, SourceType::script())
+            .parse()
+            .program
+            .body
+            .iter()
+            .any(Statement::is_module_declaration)
+    }
+
+    /// Every `.js` and `.mjs` file in the checkout and every `js` block in
+    /// a feature file, which are what the scanner is held to.
+    fn javascript_sources() -> Vec<(String, String)> {
+        fn walk(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let name = entry.file_name();
+                if matches!(name.to_str(), Some("node_modules" | "target" | ".git")) {
+                    continue;
+                }
+                if path.is_dir() {
+                    walk(&path, out);
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let shown = path.display().to_string();
+                match path.extension().and_then(|e| e.to_str()) {
+                    Some("js" | "mjs") => out.push((shown, text)),
+                    Some("feature") => {
+                        for (n, block) in text.split("\"\"\"js\n").skip(1).enumerate() {
+                            let body = block.split("\"\"\"").next().unwrap_or_default();
+                            out.push((format!("{shown} js block {}", n + 1), body.to_owned()));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut out = Vec::new();
+        for dir in [
+            "features", "crates", "corpus", "editors", "bench", "examples",
+        ] {
+            walk(&root.join(dir), &mut out);
+        }
+        out
+    }
+
+    #[test]
+    fn the_shared_rule_reads_a_js_file_as_the_parser_does() {
+        let cases = [
+            "import { twice } from \"./helper.js\"\n",
+            "export default 1",
+            "const a = 1\nexport { a }",
+            "if (a) { b() }\nexport const x = 1",
+            "let r = /[/]import/g; export const x = r",
+            "var x = i++ / 2; var s = '/'; export const y = x",
+            ".pragma library\n.import \"other.js\" as Other\nvar a = Other.export",
+            "var s = \"import x from 'y'\"",
+            "// import x from 'y'\nvar a = 1",
+            "var t = `${`export ${1}`}`",
+            "var r = /import x from/",
+            "import('./m.js').then(m => m)",
+            "const url = import.meta",
+            "class C { import() {} export() {} }",
+        ];
+        let sources = javascript_sources();
+        assert!(sources.len() > 100, "found only {} sources", sources.len());
+        let differ: Vec<_> = cases
+            .iter()
+            .map(|case| (String::from("case"), (*case).to_owned()))
+            .chain(sources)
+            .filter(|(_, text)| has_module_syntax(text) != parsed_as_module(text))
+            .map(|(name, text)| format!("{name}: {text:?}"))
+            .collect();
+        assert!(differ.is_empty(), "{differ:#?}");
     }
 
     #[test]
