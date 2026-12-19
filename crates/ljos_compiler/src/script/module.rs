@@ -877,6 +877,9 @@ fn apply(source: &str, mut edits: Vec<Edit>) -> String {
 }
 
 #[cfg(test)]
+mod differential;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
