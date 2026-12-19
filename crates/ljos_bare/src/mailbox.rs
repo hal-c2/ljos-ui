@@ -6,8 +6,16 @@
 //! sends small `Copy` messages. A touch panel's interrupt sends
 //! [`Message::Ready`], and the loop reads the panel itself; an alarm needs
 //! no message at all, since the loop reads the clock when it wakes.
+//!
+//! A message from an interrupt on the loop's own core wakes it by being an
+//! interrupt. One from another core (a radio's task on the second core of
+//! a dual-core chip) is not, so the mailbox wakes the loop itself: each
+//! message it takes calls the waker the board gave [`Mailbox::set_waker`],
+//! which raises an interrupt on the loop's core. A board with such a
+//! producer must give one, or what it sends waits for the next alarm or
+//! input, and with neither armed, for ever.
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 
 use critical_section::Mutex;
 use thiserror::Error;
@@ -110,7 +118,11 @@ impl<const N: usize> Ring<N> {
 #[derive(Debug)]
 pub struct Mailbox<const N: usize> {
     ring: Mutex<RefCell<Ring<N>>>,
+    waker: Mutex<Cell<Option<Waker>>>,
 }
+
+/// What raises an interrupt on the loop's core ([`Mailbox::set_waker`]).
+pub type Waker = fn();
 
 impl<const N: usize> Default for Mailbox<N> {
     fn default() -> Self {
@@ -127,7 +139,29 @@ impl<const N: usize> Mailbox<N> {
                 len: 0,
                 refused: 0,
             })),
+            waker: Mutex::new(Cell::new(None)),
         }
+    }
+
+    /// Has each message the mailbox takes call `waker`, which ends the
+    /// loop's [`Wait::wait`](crate::Wait::wait) as an interrupt would.
+    /// Wakes from another core need it (the module's doc); the
+    /// [`Wait`](crate::Wait) contract (a sleep ends on an interrupt that
+    /// came while masked) makes a wake between the loop's last look and
+    /// its sleep safe.
+    pub fn set_waker(&self, waker: Waker) {
+        critical_section::with(|cs| self.waker.borrow(cs).set(Some(waker)));
+    }
+
+    /// Wakes the loop for a message just taken, outside the critical
+    /// section: a waker may itself take one.
+    fn taken(&self, sent: Result<(), Full>) -> Result<(), Full> {
+        if sent.is_ok()
+            && let Some(wake) = critical_section::with(|cs| self.waker.borrow(cs).get())
+        {
+            wake();
+        }
+        sent
     }
 
     fn with<R>(&self, f: impl FnOnce(&mut Ring<N>) -> R) -> R {
@@ -145,7 +179,7 @@ impl<const N: usize> Mailbox<N> {
             Message::Ready(source) => Key::Ready(source),
             _ => Key::None,
         };
-        self.with(|r| r.push(key, message))
+        self.taken(self.with(|r| r.push(key, message)))
     }
 
     /// Queues `message` in place of the waiting one sent with the same
@@ -156,7 +190,7 @@ impl<const N: usize> Mailbox<N> {
     /// [`Full`] when nothing waits under `key` and `N` messages are
     /// waiting.
     pub fn send_coalesced(&self, key: u32, message: Message) -> Result<(), Full> {
-        self.with(|r| r.push(Key::App(key), message))
+        self.taken(self.with(|r| r.push(Key::App(key), message)))
     }
 
     /// Says `source` has input to read. Never refused for want of room

@@ -102,5 +102,9 @@ pub trait Wait {
     /// wake on an interrupt that is pending though masked): an interrupt
     /// that lands between the question and the sleep must still end the
     /// sleep, or the device sleeps through it.
+    ///
+    /// A message from another core is no interrupt on this one: the board
+    /// gives the mailbox a waker that raises one
+    /// ([`Mailbox::set_waker`](crate::Mailbox::set_waker)).
     fn wait(&mut self, ready: &dyn Fn() -> bool);
 }

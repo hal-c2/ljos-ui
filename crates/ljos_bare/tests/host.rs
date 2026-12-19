@@ -8,6 +8,7 @@
 //! engine.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use ljos_bare::testing::{Bench, Cause, Wake};
@@ -337,6 +338,99 @@ fn a_touch_and_a_button_change_what_the_next_frame_shows() {
 }
 
 #[test]
+fn news_a_full_mailbox_refused_reaches_the_program_once_there_is_room() {
+    // A one-slot mailbox and two devices with input at once: the buttons'
+    // news is refused while the touch's waits, and is told again once the
+    // loop has taken it.
+    let bench = Bench::new(WIDTH, HEIGHT, ms(1_000));
+    let touch = Input::Touch(TouchEvent {
+        phase: Phase::Down,
+        x: 5,
+        y: 10,
+    });
+    let press = Input::Button(ButtonEvent::Press(1));
+    bench.input_at(ms(100), touch);
+    bench.input_at(ms(100), press);
+    let mailbox = Mailbox::<1>::new();
+    let mut toy = Toy::default();
+    let mut display = bench.display();
+    let mut timer = bench.timer();
+    let mut wait = bench.wait(&mailbox);
+    let mut touch_panel = bench.touch();
+    let mut buttons = bench.buttons();
+    let mut buffer = vec![0u16; usize::from(WIDTH) * 8];
+    let mut host = Host::new(
+        Seams {
+            display: &mut display,
+            timer: &mut timer,
+            wait: &mut wait,
+            touch: Some(&mut touch_panel),
+            buttons: Some(&mut buttons),
+        },
+        &mailbox,
+        &mut buffer,
+    )
+    .expect("a host");
+    while !bench.done() {
+        host.step(&mut toy);
+    }
+    assert_eq!(toy.inputs, [touch, press]);
+    assert_eq!(mailbox.refused(), 1, "the buttons' news was refused once");
+}
+
+/// Damages the line under the panel's last, once, and nothing it shows.
+#[derive(Default)]
+struct BelowThePanel {
+    told: bool,
+}
+
+impl Program for BelowThePanel {
+    fn input(&mut self, _now: Time, _input: Input) {}
+
+    fn advance(&mut self, _now: Time) {}
+
+    fn next_deadline(&self) -> Option<Time> {
+        None
+    }
+
+    fn damage(&mut self, damage: &mut LineDamage) {
+        if !std::mem::replace(&mut self.told, true) {
+            damage.add(HEIGHT, 1);
+        }
+    }
+
+    fn draw(&mut self, band: Band, _width: u16, _pixels: &mut [u16]) {
+        panic!("nothing the panel shows changed, yet {band:?} was drawn");
+    }
+}
+
+#[test]
+fn damage_below_the_panel_sends_nothing_and_is_no_frame() {
+    let bench = Bench::new(WIDTH, HEIGHT, ms(1));
+    let mailbox = Mailbox::<1>::new();
+    let mut display = bench.display();
+    let mut timer = bench.timer();
+    let mut wait = bench.wait(&mailbox);
+    let mut buffer = vec![0u16; usize::from(WIDTH) * 8];
+    let mut host = Host::new(
+        Seams {
+            display: &mut display,
+            timer: &mut timer,
+            wait: &mut wait,
+            touch: None,
+            buttons: None,
+        },
+        &mailbox,
+        &mut buffer,
+    )
+    .expect("a host");
+    let turn = host.turn(&mut BelowThePanel::default());
+    assert!(!turn.framed, "{turn:?}");
+    assert_eq!(bench.take_flushed(), []);
+    assert_eq!(host.stats().frames, 0, "{:?}", host.stats());
+}
+
+#[test]
 fn a_frame_sends_only_the_lines_that_changed() {
     let bench = Bench::new(WIDTH, HEIGHT, ms(1_000)).keeping_pixels();
     bench.tap_at(ms(100), Duration::from_millis(100), 4, 10);
@@ -433,6 +527,29 @@ fn the_mailbox_refuses_past_its_capacity_and_hands_the_message_back() {
     assert_eq!(mailbox.pop(), Some(Message::App(2)));
     assert_eq!(mailbox.pop(), None);
     assert!(mailbox.is_empty());
+}
+
+/// The waker's calls: this test's alone.
+static WAKES: AtomicU32 = AtomicU32::new(0);
+
+#[test]
+fn each_message_the_mailbox_takes_wakes_the_loop_and_one_refused_does_not() {
+    let mailbox = Mailbox::<2>::new();
+    mailbox.set_waker(|| {
+        WAKES.fetch_add(1, Ordering::SeqCst);
+    });
+    let wakes = || WAKES.load(Ordering::SeqCst);
+    mailbox.send(Message::App(1)).expect("room");
+    assert_eq!(wakes(), 1);
+    mailbox.ready(Source::Touch).expect("room");
+    assert_eq!(wakes(), 2);
+    assert_eq!(mailbox.send(Message::App(2)), Err(Full(Message::App(2))));
+    assert_eq!(wakes(), 2, "a refused message wakes no one");
+    mailbox.pop();
+    mailbox
+        .send_coalesced(7, Message::App(3))
+        .expect("room again");
+    assert_eq!(wakes(), 3);
 }
 
 #[test]

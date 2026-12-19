@@ -119,6 +119,7 @@ impl Bench {
         FakeWait {
             world: self.world.clone(),
             mailbox,
+            refused: [false; 2],
         }
     }
 
@@ -216,10 +217,31 @@ impl Timer for FakeTimer {
 pub struct FakeWait<'m, const N: usize> {
     world: Rc<RefCell<World>>,
     mailbox: &'m Mailbox<N>,
+    /// Sources whose news the full mailbox refused, touch's then the
+    /// buttons'.
+    refused: [bool; 2],
+}
+
+const SOURCES: [Source; 2] = [Source::Touch, Source::Buttons];
+
+impl<const N: usize> FakeWait<'_, N> {
+    /// Says the source has input to read, and remembers a refusal: a
+    /// device's data-ready line stays raised until its reading is taken,
+    /// so news a full mailbox refused is late, never lost.
+    fn tell(&mut self, source: usize) {
+        self.refused[source] = self.mailbox.ready(SOURCES[source]).is_err();
+    }
 }
 
 impl<const N: usize> Wait for FakeWait<'_, N> {
     fn wait(&mut self, ready: &dyn Fn() -> bool) {
+        // A line still raised fires again as the core goes to sleep, once
+        // the loop has taken what the mailbox held.
+        for source in 0..SOURCES.len() {
+            if self.refused[source] {
+                self.tell(source);
+            }
+        }
         while !ready() {
             let mut w = self.world.borrow_mut();
             if w.done {
@@ -266,13 +288,13 @@ impl<const N: usize> Wait for FakeWait<'_, N> {
                     }
                 }
                 drop(w);
-                // A full mailbox drops the news as a real handler would;
-                // the reading stays queued for the next `Ready`.
+                // The reading stays queued on the device whether or not
+                // the mailbox takes the news.
                 if sources.0 {
-                    let _ = self.mailbox.ready(Source::Touch);
+                    self.tell(0);
                 }
                 if sources.1 {
-                    let _ = self.mailbox.ready(Source::Buttons);
+                    self.tell(1);
                 }
             }
         }
