@@ -859,6 +859,7 @@ dependencies = [
  "ljos_engine",
  "ljos_front",
  "ljos_runtime",
+ "thiserror",
 ]
 
 [[package]]
