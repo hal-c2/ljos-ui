@@ -486,8 +486,13 @@ fn add_loaded<S: SceneSource>(
         part.nodes.push((parent, node.clone()));
     }
     // By node, once: a file may place as many models as its budget holds,
-    // each of whose node is looked up here.
-    let picked: HashMap<usize, S::Object> = loaded.models.iter().copied().collect();
+    // each of whose node is looked up here. The first object named for a
+    // node is the one picked, as the scan this replaced found it, should a
+    // source ever name a node twice.
+    let mut picked: HashMap<usize, S::Object> = HashMap::with_capacity(loaded.models.len());
+    for &(index, object) in &loaded.models {
+        picked.entry(index).or_insert(object);
+    }
     for (index, model) in placed.models {
         let Some(&at) = part.local.get(&model) else {
             continue;

@@ -414,8 +414,8 @@ pub trait SceneSource {
 #[derive(Clone, Debug)]
 pub struct Loaded<O> {
     pub asset: Arc<crate::gltf::Asset>,
-    /// The index of a mesh primitive in the file, and the object a pick
-    /// that hits it names.
+    /// The index in the file of a node with a mesh, and the object a pick
+    /// that hits any of its primitives names.
     pub models: Vec<(usize, O)>,
 }
 
