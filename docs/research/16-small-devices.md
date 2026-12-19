@@ -243,9 +243,10 @@ One run on 2026-12-19 (x86_64-unknown-linux-gnu, rustc 1.98.1, debug profile):
 | App heap high-water mark | 24,490 |
 | Live at idle: runtime / app | 103,805 / 24,170, in 1,382 to 1,384 allocations |
 
-In those 10.5 s the host woke 16 times (10 for the timer, 5 for touch and button events, none with
-nothing to do), drew 15 frames in 55 bands, and sent the display 779 lines of the 7,200 that 15
-whole frames would be. The numbers are the host's, with 64-bit pointers: an upper bound for the
+In those 10.5 s the host woke 16 times: 10 for the timer, 5 for touch and button events and once
+at the stretch's end, when the stand-in wait stops the run before a turn; none had nothing to do.
+It drew 15 frames in 55 bands, and sent the display 779 lines of the 7,200 that 15 whole frames
+would be. The numbers are the host's, with 64-bit pointers: an upper bound for the
 chip, whose pointers are half the size. The runtime's live memory at idle is its high-water mark:
 the engine's tables and the loaded program are made once and kept, and a frame allocates nothing
 the runtime keeps.
