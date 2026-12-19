@@ -14,10 +14,13 @@ use spike_scene::{CLEAR, HEIGHT, WIDTH, grey, lit_cube};
 fn gpu() -> Option<Gpu> {
     match pollster::block_on(Gpu::new()) {
         Ok(g) => Some(g),
-        Err(e) => {
+        // No adapter is a machine without one; an adapter that gives no
+        // device is the renderer's asking gone wrong, and fails (#1476).
+        Err(e @ ljos_3d::SurfaceViewError::Adapter(_)) => {
             eprintln!("SKIPPED: {e}");
             None
         }
+        Err(e) => panic!("{e}"),
     }
 }
 

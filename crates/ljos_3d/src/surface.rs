@@ -393,7 +393,7 @@ mod tests {
     use objc2_core_graphics::{CGColorSpace, kCGColorSpaceSRGB};
     use objc2_quartz_core::CAMetalLayer;
 
-    use super::{Gpu, SurfaceView};
+    use super::{Gpu, SurfaceView, SurfaceViewError};
 
     fn named_srgb(layer: &CAMetalLayer) -> bool {
         // SAFETY: an extern static of CoreGraphics.
@@ -413,10 +413,13 @@ mod tests {
         let layer = CAMetalLayer::new();
         let gpu = match pollster::block_on(Gpu::new()) {
             Ok(gpu) => gpu,
-            Err(e) => {
+            // No adapter is a machine without one; an adapter that gives no
+            // device is the renderer's asking gone wrong, and fails (#1476).
+            Err(e @ SurfaceViewError::Adapter(_)) => {
                 eprintln!("SKIPPED: {e}");
                 return;
             }
+            Err(e) => panic!("{e}"),
         };
         let target = wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(objc2::rc::Retained::as_ptr(
             &layer,
@@ -437,10 +440,13 @@ mod tests {
         let layer = CAMetalLayer::new();
         let gpu = match pollster::block_on(Gpu::new()) {
             Ok(gpu) => gpu,
-            Err(e) => {
+            // No adapter is a machine without one; an adapter that gives no
+            // device is the renderer's asking gone wrong, and fails (#1476).
+            Err(e @ SurfaceViewError::Adapter(_)) => {
                 eprintln!("SKIPPED: {e}");
                 return;
             }
+            Err(e) => panic!("{e}"),
         };
         let target = wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(objc2::rc::Retained::as_ptr(
             &layer,
