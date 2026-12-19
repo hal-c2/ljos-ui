@@ -9,12 +9,13 @@
 
 use std::sync::{Arc, OnceLock};
 
-use ljos_render::kurbo::{Affine, Point, Rect, Vec2};
+use ljos_render::kurbo::{Affine, Point, Rect, Size, Vec2};
 use ljos_render::peniko::{Blob, FontData};
 use ljos_render::{
-    AlphaMask, FillRule, FrameSnapshot, FrameView, GlyphMask, GlyphMasks, GlyphOutlines, GlyphRun,
-    PixelRect, PositionedGlyph, RasterConfig, RenderBackend, Rgb565Target, Rgba, RgbaImage,
-    TextMode, TileRenderer, VelloCpuReference, frame_damage,
+    AlphaMask, Decorations, DisplayListBuilder, FillRule, FrameSnapshot, FrameView, GlyphMask,
+    GlyphMasks, GlyphOutlines, GlyphRun, PixelRect, PositionedGlyph, RasterConfig, RenderBackend,
+    RenderTree, Rgb565Target, Rgba, RgbaImage, TextMode, TileRenderer, VelloCpuReference,
+    frame_damage,
 };
 use skrifa::instance::{LocationRef, Size as FontSize};
 use skrifa::{FontRef, MetadataProvider};
@@ -230,9 +231,9 @@ fn the_face_scaled_is_r_within_a_step() {
     let mut face = dial::dial(&text(), dial::icon());
     let snap = face.tree.compose(Rect::new(0.0, 0.0, 320.0, 320.0), 1);
     let want = reference(&snap, 1.5);
-    let got = renderer()
-        .snapshot_rgba(&FrameView::new(&snap, 1.5))
-        .unwrap();
+    let mut t = renderer();
+    let got = t.snapshot_rgba(&FrameView::new(&snap, 1.5)).unwrap();
+    assert_eq!(t.stats().not_drawn(), 0, "{:?}", t.stats());
     dump("face-1.5", &want, &got);
     let d = diff(&want, &got, 1.5);
     eprintln!(
@@ -352,8 +353,7 @@ fn only_the_damage_is_drawn() {
 /// What T cannot draw it counts, and draws the rest.
 #[test]
 fn what_t_cannot_draw_is_counted() {
-    use ljos_render::kurbo::Size;
-    use ljos_render::{DisplayListBuilder, RenderTree, TextAlign};
+    use ljos_render::TextAlign;
     let mut tree = RenderTree::new();
     let root = tree.root();
     tree.set_size(root, Size::new(40.0, 40.0));
@@ -387,4 +387,164 @@ fn what_t_cannot_draw_is_counted() {
     assert_eq!((stats.text, stats.glyphs_missing), (1, 1), "{stats:?}");
     assert_eq!(px[0], 0xffff);
     assert_eq!(px[39 * 40 + 39], 0);
+}
+
+/// Damage rectangles that overlap draw their shared pixels once, and the
+/// picture is the frame's wherever any of them reaches.
+#[test]
+fn overlapping_damage_is_drawn_once() {
+    let side = dial::SIDE as u32;
+    let mut face = dial::dial(&text(), dial::icon());
+    let snap = face.tree.compose(Dial::viewport(), 1);
+    let mut t = renderer();
+    let mut whole = vec![0_u16; (side * side) as usize];
+    draw(
+        &mut t,
+        &snap,
+        &[PixelRect::whole(side, side)],
+        &mut whole,
+        side,
+    );
+    let rect = |x, y, width, height| PixelRect {
+        x,
+        y,
+        width,
+        height,
+    };
+    // Two crossing, one inside another, and one given twice.
+    let damage = [
+        rect(100, 150, 120, 80),
+        rect(160, 190, 90, 100),
+        rect(170, 200, 20, 20),
+        rect(30, 30, 40, 40),
+        rect(30, 30, 40, 40),
+    ];
+    let inside = |x: u32, y: u32| {
+        damage
+            .iter()
+            .any(|r| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
+    };
+    let union = (0..side * side)
+        .filter(|i| inside(i % side, i / side))
+        .count() as u64;
+    let sum: u64 = damage.iter().map(PixelRect::area).sum();
+    assert!(union < sum);
+
+    const UNTOUCHED: u16 = 0xF81F;
+    let mut pixels = vec![UNTOUCHED; (side * side) as usize];
+    draw(&mut t, &snap, &damage, &mut pixels, side);
+    let stats = t.stats();
+    assert_eq!(stats.pixels, union, "{stats:?}");
+    for (i, (p, w)) in pixels.iter().zip(&whole).enumerate() {
+        let (x, y) = (i as u32 % side, i as u32 / side);
+        let want = if inside(x, y) { *w } else { UNTOUCHED };
+        assert_eq!(*p, want, "pixel ({x}, {y})");
+    }
+}
+
+/// A frame `size` logical pixels square holding one node, placed by
+/// `local`, that draws `content`.
+fn scene(size: f64, local: Affine, content: DisplayListBuilder) -> Arc<FrameSnapshot> {
+    let mut tree = RenderTree::new();
+    let root = tree.root();
+    tree.set_size(root, Size::new(size, size));
+    let n = tree.add_child(root);
+    tree.set_size(n, Size::new(size, size));
+    tree.set_local(n, local);
+    tree.set_content(n, Some(content.finish_arc()));
+    tree.compose(Rect::new(0.0, 0.0, size, size), 1)
+}
+
+/// Pixels of `image` that are not the background.
+fn lit(image: &RgbaImage) -> usize {
+    image
+        .data
+        .chunks(4)
+        .filter(|p| p[..3].iter().any(|c| *c > 8))
+        .count()
+}
+
+/// A run that is turned, sheared or stretched T does not draw, and counts
+/// each of its glyphs: its masks are upright, at one size.
+#[test]
+fn a_run_not_upright_is_counted_and_not_drawn() {
+    let about = Point::new(32.0, 32.0);
+    for (name, local) in [
+        ("turned", Affine::rotate_about(0.4, about)),
+        ("sheared", Affine::skew(0.3, 0.0)),
+        ("stretched", Affine::scale_non_uniform(1.5, 1.0)),
+    ] {
+        let mut b = DisplayListBuilder::new();
+        b.glyphs(
+            run("Ab", 20.0),
+            Vec2::new(8.0, 40.0),
+            Rgba::WHITE,
+            Decorations::default(),
+        );
+        let snap = scene(64.0, local, b);
+        let want = reference(&snap, 1.0);
+        let mut t = renderer();
+        let got = t.snapshot_rgba(&FrameView::new(&snap, 1.0)).unwrap();
+        let stats = t.stats();
+        assert_eq!(stats.glyphs_not_upright, 2, "{name}: {stats:?}");
+        assert_eq!(stats.not_drawn(), 2, "{name}: {stats:?}");
+        assert!(lit(&want) > 0, "{name}: R draws the run");
+        assert_eq!(lit(&got), 0, "{name}: T draws none of it");
+    }
+}
+
+/// An underline and a strike-through, the run itself empty, at a scale
+/// that puts their edges between device pixels.
+fn bars(local: Affine) -> Arc<FrameSnapshot> {
+    let mut b = DisplayListBuilder::new();
+    b.glyphs(
+        run("", 16.0),
+        Vec2::new(7.3, 30.6),
+        Rgba::rgb(230, 153, 51),
+        Decorations {
+            underline: Some(Rect::new(0.0, 1.7, 41.4, 2.6)),
+            strike_through: Some(Rect::new(0.0, -6.2, 41.4, -4.9)),
+        },
+    );
+    scene(64.0, local, b)
+}
+
+/// Upright, a bar lands on whole device pixels, as R snaps it: T's bars
+/// are R's to a 16-bit step, every pixel.
+#[test]
+fn an_upright_bar_is_r_within_a_step() {
+    let snap = bars(Affine::translate((1.35, 2.15)));
+    let want = reference(&snap, 1.5);
+    let mut t = renderer();
+    let got = t.snapshot_rgba(&FrameView::new(&snap, 1.5)).unwrap();
+    dump("bars", &want, &got);
+    assert_eq!(t.stats().not_drawn(), 0, "{:?}", t.stats());
+    let d = diff(&want, &got, 1.5);
+    assert!(lit(&got) > 100, "the bars are drawn");
+    assert_eq!(d.beyond_one_step, 0, "largest {} at {:?}", d.max, d.worst);
+}
+
+/// Turned, a bar is filled where it falls, unsnapped, as R fills it: what
+/// differs is antialiasing on its edges.
+#[test]
+fn a_turned_bar_is_r_within_a_step() {
+    let snap = bars(Affine::rotate_about(0.35, Point::new(32.0, 32.0)));
+    let want = reference(&snap, 1.5);
+    let mut t = renderer();
+    let got = t.snapshot_rgba(&FrameView::new(&snap, 1.5)).unwrap();
+    dump("bars-turned", &want, &got);
+    assert_eq!(t.stats().not_drawn(), 0, "{:?}", t.stats());
+    let d = diff(&want, &got, 1.5);
+    let drawn = lit(&got);
+    eprintln!(
+        "turned bars: {} of {drawn} drawn pixels beyond one step, largest {} at {:?}",
+        d.beyond_one_step, d.max, d.worst
+    );
+    assert!(drawn > 100, "the bars are drawn");
+    assert!(
+        d.beyond_one_step * 20 <= drawn,
+        "{} pixels beyond one step",
+        d.beyond_one_step
+    );
+    assert!(d.max <= 64, "a pixel {} off at {:?}", d.max, d.worst);
 }

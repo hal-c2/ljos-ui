@@ -3,13 +3,13 @@
 //!
 //! The picture is the caller's ([`Rgb565Target`]): a whole frame buffer, or
 //! a band of lines it sends to a panel one at a time. T never reads it. It
-//! cuts every damaged [`PixelRect`] into tiles of at most
-//! [`TileRenderer::with_tile_pixels`] pixels and, for each tile, clears a
-//! small buffer of its own to the background, draws every item that meets
-//! the tile into it in paint order, and writes the tile out once. So a pixel
-//! is rounded to 16 bits once, the target is written once per frame and
-//! never read, and the memory T holds is the tile's, whatever the frame's
-//! size ([`TileRenderer::buffer_bytes`]).
+//! cuts every damaged [`PixelRect`], less what an earlier one covers, into
+//! tiles of at most [`TileRenderer::with_tile_pixels`] pixels and, for each
+//! tile, clears a small buffer of its own to the background, draws every
+//! item that meets the tile into it in paint order, and writes the tile out
+//! once. So a pixel is rounded to 16 bits once, the target is written once
+//! per frame and never read, and the memory T holds is the tile's, whatever
+//! the frame's size ([`TileRenderer::buffer_bytes`]).
 //!
 //! Shapes are filled from first principles: each outline, flattened to
 //! lines, adds the signed area it covers in every pixel of a row to an
@@ -278,7 +278,8 @@ pub struct TileStats {
     pub items: u32,
     /// Ops drawn into a tile, once for each tile.
     pub ops: u32,
-    /// Target pixels written.
+    /// Target pixels written, each once however many damage rectangles
+    /// hold it.
     pub pixels: u64,
     /// Unshaped [`DrawOp::Text`], which only an egui painter lays out.
     pub text: u32,
@@ -386,43 +387,111 @@ impl<G: GlyphMasks> TileRenderer<G> {
         let window = target.area;
         let background = self.background.to_premul_u8();
         let background = [background[0], background[1], background[2]];
-        for rect in damage {
+        for (i, rect) in damage.iter().enumerate() {
             let Some(rect) = intersect(*rect, window) else {
                 continue;
             };
-            // Tiles as wide as the rectangle where they can be, so a tile's
-            // rows are whole rows of it.
-            let tw = (rect.width as usize).min(self.tile_pixels);
-            let max_rows = (self.tile_pixels / MIN_TILE_PIXELS * 4).max(1);
-            let th = (self.tile_pixels / tw).clamp(1, max_rows);
-            let mut y = rect.y;
-            while y < rect.y + rect.height {
-                let h = (th as u32).min(rect.y + rect.height - y);
-                let mut x = rect.x;
-                while x < rect.x + rect.width {
-                    let w = (tw as u32).min(rect.x + rect.width - x);
-                    let tile = PixelRect {
-                        x,
-                        y,
-                        width: w,
-                        height: h,
-                    };
-                    self.tile.reset(w as usize, h as usize, background);
-                    let mut painter = Painter {
-                        tile: &mut self.tile,
-                        glyphs: &mut self.glyphs,
-                        stats: &mut self.stats,
-                    };
-                    painter.draw(view, tile);
-                    self.tile.store(tile, target);
-                    self.stats.tiles += 1;
-                    self.stats.pixels += tile.area();
-                    x += w;
-                }
-                y += h;
-            }
+            // Damage rectangles may overlap (a caller's own list, or one
+            // not merged): what an earlier one drew is not drawn again, so
+            // each pixel is drawn, and counted, once.
+            uncovered(rect, &damage[..i], |part| {
+                self.draw_part(view, part, background, target);
+            });
         }
         self.stats
+    }
+
+    /// `part` of the target, cut into tiles.
+    fn draw_part(
+        &mut self,
+        view: &FrameView<'_>,
+        part: PixelRect,
+        background: [u8; 3],
+        target: &mut Rgb565Target<'_>,
+    ) {
+        // Tiles as wide as the part where they can be, so a tile's rows are
+        // whole rows of it.
+        let tw = (part.width as usize).min(self.tile_pixels);
+        let max_rows = (self.tile_pixels / MIN_TILE_PIXELS * 4).max(1);
+        let th = (self.tile_pixels / tw).clamp(1, max_rows);
+        let mut y = part.y;
+        while y < part.y + part.height {
+            let h = (th as u32).min(part.y + part.height - y);
+            let mut x = part.x;
+            while x < part.x + part.width {
+                let w = (tw as u32).min(part.x + part.width - x);
+                let tile = PixelRect {
+                    x,
+                    y,
+                    width: w,
+                    height: h,
+                };
+                self.tile.reset(w as usize, h as usize, background);
+                let mut painter = Painter {
+                    tile: &mut self.tile,
+                    glyphs: &mut self.glyphs,
+                    stats: &mut self.stats,
+                };
+                painter.draw(view, tile);
+                self.tile.store(tile, target);
+                self.stats.tiles += 1;
+                self.stats.pixels += tile.area();
+                x += w;
+            }
+            y += h;
+        }
+    }
+}
+
+/// Calls `part` with the parts of `rect` that no rectangle of `before`
+/// covers, disjoint, in bands from the top. It holds nothing: a band ends
+/// where a rectangle of `before` that meets `rect` starts or stops, and
+/// within a band the parts are the gaps between the rectangles that cover
+/// its rows. Only rectangles that meet `rect` cut it, so damage with no
+/// overlap is drawn in the tiles it always was. The damage of a frame is a
+/// handful of rectangles, so looking through all of them at every step
+/// costs less than a list of parts would.
+fn uncovered(rect: PixelRect, before: &[PixelRect], mut part: impl FnMut(PixelRect)) {
+    let bottom = rect.y + rect.height;
+    let right = rect.x + rect.width;
+    let meeting = || before.iter().filter_map(move |b| intersect(*b, rect));
+    let mut y = rect.y;
+    while y < bottom {
+        let mut band_end = bottom;
+        for b in meeting() {
+            for edge in [b.y, b.y + b.height] {
+                if edge > y {
+                    band_end = band_end.min(edge);
+                }
+            }
+        }
+        let mut x = rect.x;
+        while x < right {
+            // No edge of `before` lies inside the band, so a rectangle
+            // that covers its first row covers all of it.
+            let mut covered_to = None;
+            let mut gap_end = right;
+            for b in meeting().filter(|b| b.y <= y && y < b.y + b.height) {
+                if b.x <= x && x < b.x + b.width {
+                    covered_to = Some(covered_to.unwrap_or(0).max(b.x + b.width));
+                } else if b.x > x {
+                    gap_end = gap_end.min(b.x);
+                }
+            }
+            x = match covered_to {
+                Some(end) => end,
+                None => {
+                    part(PixelRect {
+                        x,
+                        y,
+                        width: gap_end - x,
+                        height: band_end - y,
+                    });
+                    gap_end
+                }
+            };
+        }
+        y = band_end;
     }
 }
 
@@ -859,12 +928,21 @@ impl Shade<'_> {
             } => {
                 let t = geometry.param(*inv * p())?;
                 let t = spread.fold(t);
-                Some(lut[(t * 255.0 + 0.5) as usize & 255])
+                Some(lut[lut_index(t)])
             }
             Self::Image(s) => Some(s.sample(p())),
             Self::Shadow(b) => Some(b.at(p())),
         }
     }
+}
+
+/// The entry of a 256-colour table nearest `t`, folded into `0..=1`.
+/// Clamped, not masked: a fold a rounding past 1 would otherwise wrap to
+/// the first colour, at the far end of the gradient.
+#[inline]
+fn lut_index(t: f32) -> usize {
+    // `as` takes NaN and what lies below 0 to 0.
+    ((t * 255.0 + 0.5) as usize).min(255)
 }
 
 fn lut(color_at: impl Fn(f32) -> Rgba, opacity: f32) -> [[u8; 4]; 256] {
@@ -1636,6 +1714,76 @@ mod tests {
         assert!((b.alpha(Point::new(500.0, 0.0)) - 0.5).abs() < 1e-4);
         assert!((b.alpha(Point::new(500.0, 500.0)) - 1.0).abs() < 1e-4);
         assert!(b.alpha(Point::new(500.0, -20.0)) < 1e-4);
+    }
+
+    fn rect(x: u32, y: u32, width: u32, height: u32) -> PixelRect {
+        PixelRect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    /// The parts [`uncovered`] gives of each rectangle in turn, less those
+    /// before it.
+    fn parts(damage: &[PixelRect]) -> Vec<PixelRect> {
+        let mut out = Vec::new();
+        for (i, r) in damage.iter().enumerate() {
+            uncovered(*r, &damage[..i], |p| out.push(p));
+        }
+        out
+    }
+
+    #[test]
+    fn overlapping_damage_is_cut_into_disjoint_parts() {
+        let cases: [&[PixelRect]; 5] = [
+            &[rect(0, 0, 10, 10), rect(5, 5, 10, 10)],
+            &[rect(0, 0, 10, 10), rect(0, 0, 10, 10)],
+            &[rect(2, 2, 4, 4), rect(0, 0, 10, 10)],
+            &[rect(0, 4, 20, 2), rect(4, 0, 2, 20), rect(0, 0, 20, 20)],
+            &[rect(0, 0, 4, 4), rect(10, 10, 4, 4)],
+        ];
+        for damage in cases {
+            let parts = parts(damage);
+            let mut seen = [[0_u8; 32]; 32];
+            for p in &parts {
+                assert!(p.width > 0 && p.height > 0, "{p:?} of {damage:?}");
+                for y in p.y..p.y + p.height {
+                    for x in p.x..p.x + p.width {
+                        seen[y as usize][x as usize] += 1;
+                    }
+                }
+            }
+            for (y, row) in seen.iter().enumerate() {
+                for (x, n) in row.iter().enumerate() {
+                    let (x, y) = (x as u32, y as u32);
+                    let inside = damage
+                        .iter()
+                        .any(|r| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
+                    assert_eq!(
+                        *n,
+                        u8::from(inside),
+                        "({x}, {y}) in {parts:?} of {damage:?}"
+                    );
+                }
+            }
+        }
+        // Damage with no overlap is drawn as it was given.
+        assert_eq!(
+            parts(&[rect(0, 0, 4, 4), rect(2, 6, 4, 4)]),
+            [rect(0, 0, 4, 4), rect(2, 6, 4, 4)]
+        );
+    }
+
+    #[test]
+    fn a_gradient_past_its_end_keeps_the_last_colour() {
+        assert_eq!(lut_index(0.0), 0);
+        assert_eq!(lut_index(1.0), 255);
+        assert_eq!(lut_index(1.0 + f32::EPSILON), 255);
+        assert_eq!(lut_index(1.01), 255);
+        assert_eq!(lut_index(-0.5), 0);
+        assert_eq!(lut_index(f32::NAN), 0);
     }
 
     #[test]
