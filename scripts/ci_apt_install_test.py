@@ -162,6 +162,32 @@ class CiAptInstall(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(self.added().exists())
 
+    def test_every_mirror_list_on_a_uris_line_is_read(self):
+        # deb822's URIs takes a list: the archive in the first of two still counts.
+        source = "Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt mirror+file:/etc/apt/other-mirrors.txt\n"
+        self.image_sources().write_text(source)
+        (self.apt / "apt-mirrors.txt").write_text("http://archive.ubuntu.com/ubuntu/\n")
+        (self.apt / "other-mirrors.txt").write_text("https://mirror.example.org/ubuntu/\n")
+        result = self.run_script("pkg-config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.added().exists())
+
+    def test_a_comment_right_after_a_mirror_list_is_not_part_of_its_path(self):
+        source = "Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt#the runner's\n"
+        self.image_sources().write_text(source)
+        (self.apt / "apt-mirrors.txt").write_text("http://archive.ubuntu.com/ubuntu/\n")
+        result = self.run_script("pkg-config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.added().exists())
+
+    def test_a_commented_out_mirror_list_does_not_count(self):
+        source = "Types: deb\nURIs: https://mirror.example.org/ubuntu/ # mirror+file:/etc/apt/apt-mirrors.txt\n"
+        self.image_sources().write_text(source)
+        (self.apt / "apt-mirrors.txt").write_text("http://archive.ubuntu.com/ubuntu/\n")
+        result = self.run_script("pkg-config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.added().exists())
+
     def test_a_missing_mirror_list_does_not_count(self):
         self.image_sources().write_text("Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\n")
         result = self.run_script("pkg-config")
