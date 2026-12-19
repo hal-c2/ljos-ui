@@ -513,6 +513,9 @@ struct Bus {
     contact: Contact,
     /// The buttons held at the last sample.
     held: u8,
+    /// Whether the last sample's reads failed, leaving `contact` and
+    /// `held` as they were.
+    read_failed: bool,
     sampler: Sampler,
     samples: u32,
 }
@@ -528,6 +531,7 @@ impl Bus {
     /// transfer, and only while sampling.
     fn sample(&mut self) -> Option<TouchEvent> {
         self.samples += 1;
+        self.read_failed = true;
         let mut port = [expander::RUNNING];
         if self.i2c.read(self.expander, &mut port).is_err() {
             return None;
@@ -549,6 +553,7 @@ impl Bus {
             // expander read above leaves the buttons.
             return None;
         }
+        self.read_failed = false;
         let point = cst826::point(&report).map(|(x, y)| (x.min(WIDTH - 1), y.min(HEIGHT - 1)));
         self.contact.update(point)
     }
@@ -572,7 +577,12 @@ impl Touch for TouchSeam<'_> {
         }
         let mut bus = self.bus.borrow_mut();
         let event = bus.sample();
-        let busy = bus.contact.is_down() || bus.held != 0;
+        // A failed read is no sign of the user: what it left in place is
+        // the last good sample's, not what is there now. Counting it as
+        // use would keep a bus that has stopped answering sampled every
+        // period for ever; as it is, the linger bounds the retries, and
+        // the next wake (a detent) tries again.
+        let busy = !bus.read_failed && (bus.contact.is_down() || bus.held != 0);
         let next = bus.sampler.sampled(now(), busy);
         arm_sample(next);
         event
@@ -905,6 +915,7 @@ fn main() -> ! {
         expander,
         contact: Contact::new(),
         held: 0,
+        read_failed: false,
         sampler: Sampler::new(SAMPLE_PERIOD, LINGER),
         samples: 0,
     });

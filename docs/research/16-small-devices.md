@@ -320,10 +320,16 @@ How each seam is met:
   are sampled, but only while someone is there: a SYSTIMER alarm samples every 20 ms from boot,
   from each knob detent, and while a finger is down or the knob held, and for 10 s after; then
   nothing is armed and the core sleeps until the program's own deadline. On an idle device a
-  touch is noticed after the knob turns. A sample that finds nothing is counted as a wake with
-  nothing to do, so the cost shows in the loop's numbers.
+  touch is noticed after the knob turns. Each sample reads the touch report whatever the
+  controller's interrupt line reads, since a pulse on it can fall between two samples. A sample
+  whose reads fail is no sign of use, so a bus that stops answering is retried for the 10 s and
+  then left until the next detent. A sample that finds nothing is counted as a wake with nothing
+  to do, so the cost shows in the loop's numbers.
 - **The knob's turns.** GPIO interrupts on both encoder lines feed the quadrature decoder; only
-  a whole detent puts a message in the mailbox, so half a detent wakes nothing.
+  a whole detent puts a message in the mailbox, so half a detent wakes nothing. The detents are
+  where both lines read high or both low, not wherever the lines read at boot, so a knob turned
+  while the board starts counts from the next detent. A detent one way and one back sum to no
+  turn but still start sampling.
 - **Timer.** SYSTIMER's counter is the clock (the host's and the engine's); alarm 0 is the
   program's deadline, set in legs the comparator can hold.
 - **Wait.** `rsil` masks interrupts to level 5, `ready` is asked, and `waiti 0` unmasks and sleeps
