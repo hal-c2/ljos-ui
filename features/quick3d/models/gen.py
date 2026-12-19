@@ -21,6 +21,7 @@ BENCH = HERE.parent.parent.parent / "bench" / "quick3d"
 
 FLOAT, UBYTE, USHORT = 5126, 5121, 5123
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
+POINTS = 0
 
 
 class Buffer:
@@ -470,8 +471,13 @@ def repeated_gltf():
     share, they hold it once.
 
     In unshared.gltf each primitive names an index accessor of its own over
-    the same bytes, so none can be shared: the first 256 fit in 64 MiB and
-    the other 44 are left out."""
+    the same bytes, so none can be shared: the first 255 fit in 64 MiB, each
+    with the few hundred bytes that find it again, and the other 45 are
+    left out.
+
+    points-first.gltf is unshared.gltf with its first 256 primitives drawn
+    as points, which are not drawn: read anyway, they would fill the 64 MiB
+    and leave the 44 squares after them out."""
     buf = Buffer()
     corners = [(-50, -50, 0), (50, -50, 0), (50, 50, 0), (-50, 50, 0)]
     position = buf.floats(corners, "VEC3", bounds=True)
@@ -483,9 +489,11 @@ def repeated_gltf():
         return len(buf.accessors) - 1
 
     shared = index_accessor()
-    for name, indices in (
-        ("shared", [shared] * 300),
-        ("unshared", [shared] + [index_accessor() for _ in range(299)]),
+    unshared = [shared] + [index_accessor() for _ in range(299)]
+    for name, indices, points in (
+        ("shared", [shared] * 300, 0),
+        ("unshared", unshared, 0),
+        ("points-first", unshared, 256),
     ):
         document = {
             "asset": {"version": "2.0", "generator": "features/quick3d/models/gen.py"},
@@ -494,7 +502,13 @@ def repeated_gltf():
             "scenes": [{"nodes": [0]}],
             "nodes": [{"name": name, "mesh": 0}],
             "meshes": [
-                {"primitives": [{"attributes": {"POSITION": position}, "indices": i, "material": 0} for i in indices]}
+                {
+                    "primitives": [
+                        {"attributes": {"POSITION": position}, "indices": i, "material": 0}
+                        | ({"mode": POINTS} if n < points else {})
+                        for n, i in enumerate(indices)
+                    ]
+                }
             ],
             "materials": [unlit("red", (1, 0, 0))],
             "buffers": [{"uri": "repeated.bin", "byteLength": len(buf.data)}],

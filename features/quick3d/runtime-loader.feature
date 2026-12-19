@@ -30,7 +30,10 @@ Feature: A glTF model loaded while the application runs
     that all name the same two accessors, 65472 indices each;
   - unshared.gltf with repeated.bin: the same 300 squares, each with an
     index accessor of its own over the same bytes, so that built one by one
-    they would hold about 75 MiB from a file under 64 KiB.
+    they would hold about 75 MiB from a file under 64 KiB;
+  - points-first.gltf with repeated.bin: unshared.gltf with its first 256
+    primitives drawn as points, which Ljós does not draw; read, they would
+    fill 64 MiB.
 
   # An orthographic camera at magnification 1 shows one scene unit as one
   # pixel, so the view's centre is the scene's origin.
@@ -42,6 +45,7 @@ Feature: A glTF model loaded while the application runs
     And the model file "cube.glb"
     And the model file "shared.gltf"
     And the model file "unshared.gltf"
+    And the model file "points-first.gltf"
     And the model file "repeated.bin"
 
   Rule: A new loader has loaded nothing
@@ -352,7 +356,32 @@ Feature: A glTF model loaded while the application runs
         """
       Then the property "status" of "loader" becomes 1 within 5000 milliseconds
       And the property "errorString" of "loader" is ""
-      And the log has 1 warning matching "unshared\.gltf: mesh 0 primitive 256, and 43 more parts after it, are left out: .*budget"
+      And the log has 1 warning matching "unshared\.gltf: mesh 0 primitive 255, and 44 more parts after it, are left out: .*budget"
+
+    # Read and counted, the points would fill the budget and leave the
+    # squares after them out.
+    Scenario: Primitives that cannot be drawn leave the budget to those that can
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        Rectangle {
+          width: 200; height: 200; color: "black"
+          View3D {
+            anchors.fill: parent
+            environment: SceneEnvironment {
+              clearColor: "#202020"; backgroundMode: SceneEnvironment.Color
+            }
+            OrthographicCamera { z: 300 }
+            RuntimeLoader { objectName: "loader"; source: "points-first.gltf" }
+          }
+        }
+        """
+      Then the property "status" of "loader" becomes 1 within 5000 milliseconds
+      And the property "errorString" of "loader" is ""
+      And the pixel at 100, 100 of the window is within 2 of "#ff0000"
+      And the log has no warning matching "budget"
+      And the log has 1 warning matching "points-first\.gltf: mesh 0 primitive 0 is left out: Points are not drawn"
 
   Rule: A model's textures are drawn on it
 
