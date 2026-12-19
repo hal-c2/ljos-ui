@@ -109,6 +109,6 @@ pub use supervisor::{
 pub use time::SystemClock;
 #[cfg(target_has_atomic = "64")]
 pub use time::VirtualClock;
-pub use time::{Clock, Time, parse_rfc3339_ms};
+pub use time::{Clock, Time, WallClock, host_wall_clock, parse_rfc3339_ms, set_host_wall_clock};
 #[cfg(not(feature = "std"))]
 pub use time::{HostClock, set_host_clock};
