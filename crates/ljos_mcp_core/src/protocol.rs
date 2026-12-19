@@ -5,6 +5,7 @@
 //! page in a browser say, shares them without linking `rmcp` or `tokio`.
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -49,10 +50,11 @@ pub fn tool_list_params(cursor: Option<&str>) -> Json {
     }
 }
 
-/// The key of a tool's `_meta` under which a tool that asks its
-/// application's person says how long they have to answer, in
-/// milliseconds. A call of it may take that much longer than any other's
-/// before it runs, so a client waits that much longer for it.
+/// The key of a tool's `_meta` under which an application's tool says how
+/// long its person has to answer before a call of it runs, in
+/// milliseconds: `0` for one that does not ask. A call of it may take that
+/// much longer than any other's, so a client waits that much longer for
+/// it. The inspector's own tools never ask, and have no such key.
 pub const CONSENT_META: &str = "dev.ljos/consent_ms";
 
 /// The longest a person may be given to answer: an application's
@@ -61,60 +63,84 @@ pub const CONSENT_META: &str = "dev.ljos/consent_ms";
 pub const LONGEST_CONSENT: Duration = Duration::from_secs(600);
 
 /// How long each call of a tool that asks may wait for its person, as the
-/// client last saw the tools listed: what it learned from `tools/list`, so
-/// a call of such a tool is waited for that much longer and a call of any
-/// other no longer than before. A tool it has not seen listed may ask, so
-/// a client lists the tools before it times a call of one
-/// ([`ConsentWaits::knows`]). Shared, as calls are made side by side.
+/// client last saw one inspector's tools listed: what it learned from
+/// `tools/list`, so a call of such a tool is waited for that much longer
+/// and a call of any other no longer than before. Only the inspector's own
+/// tools stay as they were listed: an application may make one of its
+/// tools ask, or offer a new one, while it runs, so a client lists the
+/// tools again before each call of any other ([`ConsentWaits::settled`]).
+/// Shared, as calls are made side by side.
 #[derive(Clone, Debug, Default)]
-pub struct ConsentWaits(Arc<Mutex<HashMap<String, Duration>>>);
+pub struct ConsentWaits(Arc<Mutex<Waits>>);
+
+#[derive(Debug, Default)]
+struct Waits {
+    /// The inspector the tools were listed by: its address and token,
+    /// hashed, so that the token is not kept twice.
+    inspector: Option<u64>,
+    tools: HashMap<String, Listed>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Listed {
+    /// One of the inspector's own, which never asks.
+    Never,
+    /// One of the application's, which asks for this long (nothing when
+    /// it does not) as last listed.
+    App(Duration),
+}
 
 impl ConsentWaits {
+    fn waits(&self) -> std::sync::MutexGuard<'_, Waits> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The tools listed from now on are the inspector's at `url` with
+    /// `token`. What another listed is forgotten: an application started
+    /// again is another inspector, whose tools of the same names may ask.
+    pub fn reach(&self, url: &str, token: &str) {
+        let mut hasher = DefaultHasher::new();
+        (url, token).hash(&mut hasher);
+        let inspector = Some(hasher.finish());
+        let mut waits = self.waits();
+        if waits.inspector != inspector {
+            waits.inspector = inspector;
+            waits.tools.clear();
+        }
+    }
+
     /// Learns from a page of `tools/list`'s result: each tool on it that
     /// asks, how long; each that does not, nothing more.
     pub fn learn(&self, page: &Json) {
-        let mut waits = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut waits = self.waits();
         for tool in page["tools"].as_array().into_iter().flatten() {
             let Some(name) = tool["name"].as_str() else {
                 continue;
             };
-            let wait = tool["_meta"][CONSENT_META]
+            let listed = tool["_meta"][CONSENT_META]
                 .as_u64()
-                .map_or(Duration::ZERO, |ms| {
-                    Duration::from_millis(ms).min(LONGEST_CONSENT)
+                .map_or(Listed::Never, |ms| {
+                    Listed::App(Duration::from_millis(ms).min(LONGEST_CONSENT))
                 });
-            waits.insert(name.to_owned(), wait);
+            waits.tools.insert(name.to_owned(), listed);
         }
     }
 
-    /// Whether `tool` was seen listed (or not found in a whole listing),
-    /// so that how long its calls may take is known.
-    pub fn knows(&self, tool: &str) -> bool {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains_key(tool)
-    }
-
-    /// After a whole listing that did not have `tool`: it is called, if at
-    /// all, as one that does not ask, and not listed again for.
-    pub fn unlisted(&self, tool: &str) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(tool.to_owned())
-            .or_default();
+    /// Whether how long a call of `tool` may take is known without listing
+    /// the tools again: only for one of the inspector's own. One of the
+    /// application's may have come to ask since it was listed, and one not
+    /// listed may be one the application has come to offer.
+    pub fn settled(&self, tool: &str) -> bool {
+        matches!(self.waits().tools.get(tool), Some(Listed::Never))
     }
 
     /// How much longer than any other a call of `tool` may take; nothing
     /// for a tool not listed as asking.
     pub fn of(&self, tool: &str) -> Duration {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(tool)
-            .copied()
-            .unwrap_or_default()
+        match self.waits().tools.get(tool) {
+            Some(Listed::App(wait)) => *wait,
+            Some(Listed::Never) | None => Duration::ZERO,
+        }
     }
 }
 
@@ -369,29 +395,35 @@ mod tests {
     #[test]
     fn a_listed_tool_that_asks_is_waited_for_as_long_as_it_says() {
         let waits = ConsentWaits::default();
+        waits.reach("http://127.0.0.1:1/mcp", "a");
         waits.learn(&json!({"tools": [
             {"name": "send", "_meta": {CONSENT_META: 90_000}},
-            {"name": "count"},
+            {"name": "count", "_meta": {CONSENT_META: 0}},
+            {"name": "app_snapshot"},
             {"name": "forever", "_meta": {CONSENT_META: u64::MAX}},
         ]}));
         assert_eq!(waits.of("send"), Duration::from_secs(90));
         assert_eq!(waits.of("count"), Duration::ZERO);
+        assert_eq!(waits.of("app_snapshot"), Duration::ZERO);
         assert_eq!(waits.of("never-listed"), Duration::ZERO);
         assert_eq!(waits.of("forever"), LONGEST_CONSENT);
+        // Only the inspector's own tools are not listed for again: the
+        // application's may come to ask, and one not listed may come.
+        assert!(waits.settled("app_snapshot"));
+        assert!(!waits.settled("send") && !waits.settled("count"));
+        assert!(!waits.settled("never-listed"));
         // Listed again without asking, it is waited for as any other.
-        waits.learn(&json!({"tools": [{"name": "send"}]}));
+        waits.learn(&json!({"tools": [{"name": "send", "_meta": {CONSENT_META: 0}}]}));
         assert_eq!(waits.of("send"), Duration::ZERO);
-        // What was listed is known, asking or not; what was not, is not
-        // until a listing without it says it does not ask.
-        assert!(waits.knows("send") && waits.knows("count"));
-        assert!(!waits.knows("never-listed"));
-        waits.unlisted("never-listed");
-        assert!(waits.knows("never-listed"));
-        assert_eq!(waits.of("never-listed"), Duration::ZERO);
-        // Listed after all, it says how long it asks.
-        waits.learn(&json!({"tools": [{"name": "never-listed", "_meta": {CONSENT_META: 5_000}}]}));
-        waits.unlisted("never-listed");
-        assert_eq!(waits.of("never-listed"), Duration::from_secs(5));
+        // The same inspector reached again keeps what it listed.
+        waits.reach("http://127.0.0.1:1/mcp", "a");
+        assert!(waits.settled("app_snapshot"));
+        // Another (the application started again, with a new token) does
+        // not: its `count` may ask.
+        waits.learn(&json!({"tools": [{"name": "count", "_meta": {CONSENT_META: 5_000}}]}));
+        waits.reach("http://127.0.0.1:1/mcp", "b");
+        assert_eq!(waits.of("count"), Duration::ZERO);
+        assert!(!waits.settled("app_snapshot"));
     }
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

@@ -198,15 +198,21 @@ async fn relay_to(
 ) -> Vec<String> {
     let parsed: Json = serde_json::from_str(&message).unwrap_or(Json::Null);
     let id = parsed.get("id").cloned();
+    // What another inspector listed (the application started again, with
+    // a new token) is not this one's.
+    if let Ok(target) = &target {
+        consents.reach(&target.url, &target.token);
+    }
     // An agent may call a tool it has not listed through this relay (it
-    // listed before, or knows the tool), and one that asks its person
-    // would be given up on before they answer: the tools are listed first.
-    // A listing that fails leaves it timed as a tool that does not ask.
+    // listed before, or knows the tool), and the application may have
+    // made one ask since: one that asks its person would be given up on
+    // before they answer, so the tools are listed before each call of any
+    // but the inspector's own. A listing that fails leaves it timed as a
+    // tool that does not ask.
     if let (Ok(target), Some(tool)) = (&target, called_tool(&parsed))
-        && !consents.knows(tool)
-        && inspector::learn_consents(target, consents).await.is_ok()
+        && !consents.settled(tool)
     {
-        consents.unlisted(tool);
+        let _ = inspector::learn_consents(target, consents).await;
     }
     let limit = request_limit(&parsed, consents);
     let got = match target {
@@ -333,7 +339,8 @@ mod tests {
     }
 
     /// An inspector on a port of its own that answers `tools/list` with
-    /// `send` asking for two minutes, and any other request with an empty
+    /// its own `app_snapshot` and the application's `send`, asking for two
+    /// minutes, and `count`, asking nobody; and any other request with an empty
     /// result; it gives the methods it was asked, in order.
     async fn listing_inspector() -> (inspector::Target, tokio::task::JoinHandle<Vec<String>>) {
         use tokio::io::AsyncReadExt as _;
@@ -370,8 +377,9 @@ mod tests {
                 let method = request["method"].as_str().unwrap_or_default().to_owned();
                 let result = match method.as_str() {
                     "tools/list" => json!({"tools": [
+                        {"name": "app_snapshot"},
                         {"name": "send", "_meta": {"dev.ljos/consent_ms": 120_000}},
-                        {"name": "count"},
+                        {"name": "count", "_meta": {"dev.ljos/consent_ms": 0}},
                     ]}),
                     _ => json!({}),
                 };
@@ -398,8 +406,9 @@ mod tests {
 
     // An agent that calls a tool that asks before it lists the tools
     // through this relay still has the call held while the person answers:
-    // the relay lists them first, once, and a tool that was not listed is
-    // not listed for again.
+    // the relay lists them first. It lists them again before each call of
+    // any but the inspector's own, as the application may make one ask,
+    // and once the inspector is another (the application started again).
     #[tokio::test]
     async fn a_tool_that_asks_is_held_on_its_first_call_unlisted() {
         let (target, served) = listing_inspector().await;
@@ -412,18 +421,28 @@ mod tests {
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert_eq!(consents.of("send"), Duration::from_secs(120));
         relay_to(Ok(target.clone()), &consents, call("send")).await;
+        relay_to(Ok(target.clone()), &consents, call("app_snapshot")).await;
+        relay_to(Ok(target.clone()), &consents, call("app_snapshot")).await;
         relay_to(Ok(target.clone()), &consents, call("gone")).await;
-        relay_to(Ok(target), &consents, call("gone")).await;
         assert_eq!(consents.of("gone"), Duration::ZERO);
+        let started_again = inspector::Target {
+            token: "u".into(),
+            ..target
+        };
+        relay_to(Ok(started_again), &consents, call("app_snapshot")).await;
         assert_eq!(
             served.await.unwrap(),
             [
                 "tools/list",
                 "tools/call",
+                "tools/list",
+                "tools/call",
+                "tools/call",
                 "tools/call",
                 "tools/list",
                 "tools/call",
-                "tools/call"
+                "tools/list",
+                "tools/call",
             ]
         );
     }

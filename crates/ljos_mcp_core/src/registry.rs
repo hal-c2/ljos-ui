@@ -67,9 +67,12 @@ pub struct ToolDef {
     /// (as `structuredContent` and as a text mirror), so each copy gets half.
     pub max_result_bytes: usize,
     /// How long a call may wait for its application's person to allow it
-    /// before it runs; `None` for a tool that does not ask. Listed in the
-    /// tool's `_meta` ([`crate::protocol::CONSENT_META`]), so a client gives
-    /// a call of it that much longer than any other's.
+    /// before it runs: nothing for an application's tool that does not ask,
+    /// `None` for a tool that never does (the inspector's own). Listed in
+    /// the tool's `_meta` ([`crate::protocol::CONSENT_META`]), so a client
+    /// gives a call of it that much longer than any other's, and lists an
+    /// application's tools again before it calls one, as the application
+    /// may make it ask while it runs.
     pub consent: Option<Duration>,
 }
 
@@ -119,7 +122,9 @@ impl ToolDef {
 
     /// A tool an application declares (`Ljos.Mcp`'s `McpTool`): its schemas
     /// come from the application, it needs [`Cap::App`], and it may change
-    /// what the application holds, so it is not marked read-only.
+    /// what the application holds, so it is not marked read-only. It is
+    /// listed as asking its person for nothing until it is made to
+    /// ([`asking`](Self::asking)).
     ///
     /// A description longer than 300 characters is cut there, with an
     /// ellipsis: it is the application's text, not a bug in this program.
@@ -146,7 +151,7 @@ impl ToolDef {
                 open_world: false,
             },
             max_result_bytes: DEFAULT_RESULT_BYTES,
-            consent: None,
+            consent: Some(Duration::ZERO),
         }
     }
 

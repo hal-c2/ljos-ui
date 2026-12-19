@@ -768,6 +768,15 @@ fn resource_contains(w: &mut LjosWorld, text: String) -> StepResult {
     inspector_seen(w, |s| s.resource_contains(&unquoted(&text)))
 }
 
+#[when(
+    regex = r#"^a client that gives itself no name calls the tool "([^"]+)" on the served inspector with:$"#
+)]
+fn unnamed_client_calls(w: &mut LjosWorld, tool: String, step: &Step) -> StepResult {
+    let args = serde_json::from_str(&inspector_doc(step)?)
+        .map_err(|e| format!("the arguments are not JSON: {e}"))?;
+    inspector_ask(w, Ask::ClientCalls { tool, args })
+}
+
 #[then("the client is answered")]
 fn client_answered(w: &mut LjosWorld) -> StepResult {
     inspector_seen(w, Seen::client_answered)
