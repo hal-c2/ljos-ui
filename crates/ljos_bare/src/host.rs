@@ -201,25 +201,32 @@ impl<'a, const N: usize> Host<'a, N> {
             turn.advanced = true;
         }
         program.damage(&mut self.damage);
-        if !self.damage.is_empty() {
-            self.frame(program);
+        if !self.damage.is_empty() && self.frame(program) {
             turn.framed = true;
         }
         turn
     }
 
-    fn frame(&mut self, program: &mut dyn Program) {
+    /// Draws and sends the damaged bands, and says whether any reached the
+    /// display: damage wholly below the panel sends none, and a frame that
+    /// sent nothing is not one.
+    fn frame(&mut self, program: &mut dyn Program) -> bool {
         let rows = self.band_rows();
         let width = usize::from(self.width);
+        let mut sent = false;
         for band in self.damage.bands(self.height, rows) {
             let pixels = &mut self.buffer[..width * usize::from(band.rows)];
             program.draw(band, self.width, pixels);
             self.seams.display.flush(band, pixels);
             self.stats.bands += 1;
             self.stats.lines += u32::from(band.rows);
+            sent = true;
         }
-        self.stats.frames += 1;
+        if sent {
+            self.stats.frames += 1;
+        }
         self.damage.clear();
+        sent
     }
 
     /// A turn, then, when nothing is due at once, one sleep until
