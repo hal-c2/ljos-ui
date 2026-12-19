@@ -8,11 +8,15 @@
 //! Here, and not in a parser crate, because the compiler, a worker's
 //! thread and the web's compiler all ask, and a worker links no parser
 //! (ARCHITECTURE.md rule 5). So the question is answered by reading
-//! tokens, not by parsing: strings, templates, comments and regular
-//! expressions are stepped over, brackets are counted, and what each one
-//! opens is kept, so that an `await` in a function's body is told from one
-//! at the top level. The compiler's tests hold this to oxc's unambiguous
-//! parse of the same sources.
+//! tokens, not by parsing. Strings, templates, comments and regular
+//! expressions are stepped over, and each bracket still open is kept with
+//! what it opens: a block, an object, a class's body, a function's body, a
+//! parameter list, a condition. That is what tells a `/` that divides from
+//! one that starts a regular expression, a function's body from a block,
+//! and so an `await` in a function from one at the top level. Where a line
+//! ends a statement, as ECMA-262's automatic semicolons have it, the
+//! statement ends here too. The compiler's tests hold this to oxc's
+//! unambiguous parse of the same sources.
 
 use alloc::vec::Vec;
 
@@ -31,7 +35,8 @@ pub fn is_javascript_module(path: &str, source: &str) -> bool {
 /// or a string, `await load()`, or when it is `for await`. Followed by
 /// anything else (`await (x)`, `await [0]`, a line's end) it is also a
 /// script's identifier `await`, and the rest of the file decides, as it
-/// does for oxc.
+/// does for oxc. An `await` in a class's computed key, `[await k]() {}`, is
+/// the top level's, and one in a method's body is not.
 #[must_use]
 pub fn has_module_syntax(source: &str) -> bool {
     if !["import", "export", "await"]
@@ -43,33 +48,61 @@ pub fn has_module_syntax(source: &str) -> bool {
     Scanner::new(source.as_bytes()).finds_module_syntax()
 }
 
-/// What the last token was, which decides whether a `/` divides or starts
-/// a regular expression, and whether a name is a member's.
+/// What the last token leaves the next one to be, which decides whether a
+/// `/` divides or starts a regular expression, and what a `{` opens.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Last {
-    /// Nothing yet, or punctuation after which an expression starts.
+    /// A statement may start: at the start, after `;`, a block's `}`, the
+    /// `)` of `if (…)`, `else` or a label. A `/` starts a regular
+    /// expression and a `{` a block.
+    Statement,
+    /// An expression starts: after an operator, `(`, `,` or a keyword such
+    /// as `return`. A `/` starts a regular expression and a `{` an object.
     Operator,
     /// `.` or `?.`: the next name is a member's.
     Dot,
-    /// A name, number, string, template or closing `)` or `]`: a `/` after
-    /// it divides.
+    /// An expression may have ended: a name, a number, a string, a
+    /// template or a closing `)` or `]`. A `/` after it divides.
     Value,
+    /// The `}` of an arrow function's block body, which no operator may
+    /// follow: on a later line anything but a `,` starts a new statement.
+    ArrowBody,
 }
 
 /// What a bracket still open opens.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Open {
+enum Kind {
+    /// A block, or the file itself.
+    Block,
+    /// An object literal or pattern.
+    Object,
+    /// A class's body, whose computed keys are read where the class is,
+    /// and whose `}` leaves `ends`.
+    Class { ends: Last },
+    /// A function's, a method's or an arrow function's body, or a class's
+    /// `static` block: an `await` in it is not the top level's.
+    Function { ends: Last },
+    /// A template's `${`.
+    Template,
     /// `if (`, `for (`, `while (`, `switch (`, `catch (` or `with (`: a
-    /// `{` after its `)` opens a block.
+    /// statement starts after its `)`.
     Condition,
-    /// Any other `(`: a parameter list when a `{` follows its `)`, a call
-    /// or a group otherwise (a call followed by a `{` is no statement).
+    /// A function's or a method's parameter list, after which its body's
+    /// `{` comes, and whose `}` leaves `ends`.
+    Parameters { ends: Last },
+    /// Any other `(`: a call or a group.
     Paren,
-    /// A function's or a class's body: an `await` in it is not the top
-    /// level's.
-    Function,
-    /// A block, an object, an array or a template's `${`.
-    Other,
+    /// `[`.
+    Bracket,
+}
+
+struct Frame {
+    kind: Kind,
+    /// In an object or a class's body, whether a member's key is next, so
+    /// that a name is a key and a `(` a method's parameters.
+    key: bool,
+    /// The `?` read in it whose `:` has not come yet.
+    conditionals: u32,
 }
 
 /// The token before the one being read, where it decides what a bracket
@@ -79,31 +112,47 @@ enum Prev<'a> {
     Other,
     /// `=>`.
     Arrow,
-    /// The `)` closing an [`Open::Paren`].
-    Parameters,
+    /// The `)` of a parameter list, and what its function's `}` leaves.
+    Parameters(Last),
     /// A name that is not a member's.
     Word(&'a [u8]),
+}
+
+/// An arrow function's body that is an expression, `x => await x`, while
+/// it is read.
+#[derive(Clone, Copy)]
+struct Concise {
+    /// The depth its `=>` is at. It ends at a `,` or `;` at that depth, at
+    /// the end of the bracket it is in, or where a line ends its statement.
+    depth: usize,
+    /// How many `?` were open at that depth, so that the `:` of one opened
+    /// before it, `c ? x => 1 : 2`, ends it.
+    conditionals: u32,
+}
+
+/// A `function` or `class` read, until the bracket it opens comes.
+#[derive(Clone, Copy)]
+struct Head {
+    depth: usize,
+    /// What its body's `}` leaves: a declaration ends a statement, an
+    /// expression's goes on (`function () {} / 2`).
+    ends: Last,
 }
 
 struct Scanner<'a> {
     text: &'a [u8],
     at: usize,
-    /// What each bracket still open opens, the outermost first.
-    opens: Vec<Open>,
-    /// The depth each open template substitution `${` was opened at, so
-    /// its `}` goes back to the template rather than closing a block.
-    templates: Vec<usize>,
-    /// The depth of each arrow function's body that is an expression, `x
-    /// => await x`, while it is read. It ends at a `,` or `;` at that
-    /// depth, at the end of the bracket it is in, or where a new statement
-    /// starts on a later line.
-    concise: Vec<usize>,
-    /// The depth `class` was read at, until its body's `{`.
-    class_head: Option<usize>,
+    /// What each bracket still open opens, the file itself first.
+    frames: Vec<Frame>,
+    concise: Vec<Concise>,
+    /// `function`, `function*` or `function name`, until its `(`.
+    function_head: Option<Head>,
+    /// `class` and its heritage, until its body's `{`.
+    class_head: Option<Head>,
     last: Last,
     prev: Prev<'a>,
-    /// Where the last token ended, to tell whether a line ended since.
-    token_end: usize,
+    /// Whether a line ended since the last token.
+    line_ended: bool,
 }
 
 impl<'a> Scanner<'a> {
@@ -113,16 +162,21 @@ impl<'a> Scanner<'a> {
         } else {
             0
         };
+        let frames = alloc::vec![Frame {
+            kind: Kind::Block,
+            key: false,
+            conditionals: 0,
+        }];
         Self {
             text,
             at,
-            opens: Vec::new(),
-            templates: Vec::new(),
+            frames,
             concise: Vec::new(),
+            function_head: None,
             class_head: None,
-            last: Last::Operator,
+            last: Last::Statement,
             prev: Prev::Other,
-            token_end: at,
+            line_ended: false,
         }
     }
 
@@ -130,21 +184,35 @@ impl<'a> Scanner<'a> {
         self.text.get(self.at + ahead).copied()
     }
 
+    /// How many brackets are open, the file itself counted: 1 at the top.
     fn depth(&self) -> usize {
-        self.opens.len()
+        self.frames.len()
+    }
+
+    fn top(&mut self) -> &mut Frame {
+        let last = self.frames.len() - 1;
+        &mut self.frames[last]
     }
 
     fn finds_module_syntax(&mut self) -> bool {
         while let Some(byte) = self.peek(0) {
+            if let Some((width, line)) = blank(self.text, self.at) {
+                self.at += width;
+                self.line_ended |= line;
+                continue;
+            }
             match byte {
-                b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c => self.at += 1,
                 b'/' if self.peek(1) == Some(b'/') => self.at = line_end(self.text, self.at),
-                b'/' if self.peek(1) == Some(b'*') => self.at = comment_end(self.text, self.at),
+                b'/' if self.peek(1) == Some(b'*') => {
+                    let end = comment_end(self.text, self.at);
+                    self.line_ended |= has_line_terminator(&self.text[self.at..end]);
+                    self.at = end;
+                }
                 _ => {
                     if self.token(byte) {
                         return true;
                     }
-                    self.token_end = self.at;
+                    self.line_ended = false;
                 }
             }
         }
@@ -155,6 +223,10 @@ impl<'a> Scanner<'a> {
     /// module's.
     fn token(&mut self, byte: u8) -> bool {
         let prev = core::mem::replace(&mut self.prev, Prev::Other);
+        let function_head = self.function_head.take();
+        if self.line_ended && self.line_ends_statement(byte, prev) {
+            self.end_statement();
+        }
         match byte {
             b'/' if self.last == Last::Value => self.operator(1),
             b'/' => {
@@ -170,120 +242,121 @@ impl<'a> Scanner<'a> {
                 self.template();
             }
             b'(' => {
-                let condition = matches!(
+                let kind = if self.at_key() {
+                    Kind::Parameters { ends: Last::Value }
+                } else if let Some(head) = function_head
+                    && head.depth == self.depth()
+                {
+                    Kind::Parameters { ends: head.ends }
+                } else if matches!(
                     prev,
                     Prev::Word(b"if" | b"for" | b"while" | b"switch" | b"catch" | b"with")
-                );
-                self.opens.push(if condition {
-                    Open::Condition
+                ) {
+                    Kind::Condition
                 } else {
-                    Open::Paren
-                });
+                    Kind::Paren
+                };
+                self.open(kind);
                 self.operator(1);
             }
-            b'{' => {
-                let class = self.class_head == Some(self.depth());
-                if class {
-                    self.class_head = None;
-                }
-                let function = class || matches!(prev, Prev::Arrow | Prev::Parameters);
-                self.opens.push(if function {
-                    Open::Function
-                } else {
-                    Open::Other
-                });
-                self.operator(1);
-            }
+            b'{' => self.open_brace(prev),
             b'[' => {
-                self.opens.push(Open::Other);
+                self.open(Kind::Bracket);
                 self.operator(1);
             }
-            b'}' if self.templates.last() == Some(&self.depth()) => {
-                self.templates.pop();
+            b'}' if self.top().kind == Kind::Template => {
                 self.close();
                 self.at += 1;
                 self.template();
             }
             b'}' => {
-                self.close();
-                // A block's end, after which a `/` starts a regular
-                // expression far more often than an object is divided.
-                self.operator(1);
+                self.last = match self.close() {
+                    Some(Kind::Object) => Last::Value,
+                    Some(Kind::Function { ends } | Kind::Class { ends }) => ends,
+                    _ => Last::Statement,
+                };
+                self.at += 1;
             }
             b')' | b']' => {
-                if self.close() == Some(Open::Paren) && byte == b')' {
-                    self.prev = Prev::Parameters;
-                }
+                self.last = match self.close() {
+                    // `if (a) /b/.test(c)`: a statement, not a division.
+                    Some(Kind::Condition) => Last::Statement,
+                    Some(Kind::Parameters { ends }) => {
+                        self.prev = Prev::Parameters(ends);
+                        Last::Value
+                    }
+                    _ => Last::Value,
+                };
                 self.at += 1;
-                self.last = Last::Value;
             }
             b',' | b';' => {
-                let depth = self.depth();
-                while self.concise.last() == Some(&depth) {
-                    self.concise.pop();
+                self.end_concise(|_| true);
+                let top = self.top();
+                if matches!(
+                    (byte, top.kind),
+                    (b',', Kind::Object) | (b';', Kind::Class { .. })
+                ) {
+                    top.key = true;
                 }
-                self.operator(1);
+                if byte == b';' {
+                    self.at += 1;
+                    self.last = Last::Statement;
+                } else {
+                    self.operator(1);
+                }
             }
             b'=' if self.peek(1) == Some(b'>') => {
                 self.operator(2);
                 self.prev = Prev::Arrow;
                 if self.next_token() != Some(b'{') {
-                    self.concise.push(self.depth());
+                    let conditionals = self.top().conditionals;
+                    self.concise.push(Concise {
+                        depth: self.depth(),
+                        conditionals,
+                    });
                 }
             }
-            b'.' if self.peek(1).is_some_and(|b| b.is_ascii_digit()) => self.number(),
-            b'.' if self.peek(1) == Some(b'.') => self.operator(3),
-            b'.' => {
-                self.at += 1;
-                self.last = Last::Dot;
+            b'=' => {
+                // A field's or a default's value, `x = 1`, is no key.
+                self.top().key = false;
+                self.operator(1);
             }
+            b':' => self.colon(),
             b'?' if self.peek(1) == Some(b'.')
                 && !self.peek(2).is_some_and(|b| b.is_ascii_digit()) =>
             {
                 self.at += 2;
                 self.last = Last::Dot;
             }
+            b'?' if self.peek(1) == Some(b'?') => self.operator(2),
+            b'?' => {
+                self.top().conditionals += 1;
+                self.operator(1);
+            }
+            b'.' if self.peek(1).is_some_and(|b| b.is_ascii_digit()) => self.number(),
+            b'.' if self.peek(1) == Some(b'.') => {
+                // A spread, `{ ...rest }`, is no key.
+                self.top().key = false;
+                self.operator(3);
+            }
+            b'.' => {
+                self.at += 1;
+                self.last = Last::Dot;
+            }
+            b'*' => {
+                // `function* g(`, `*g() {}`: still the function's head, or
+                // still before a member's key.
+                self.function_head = function_head;
+                self.operator(1);
+            }
             b'0'..=b'9' => self.number(),
             b'#' => {
-                // A private name, `#x`: a member's.
+                // A private name, `#x`: a member's, or a member's key.
                 self.at += 1;
-                self.name();
+                self.at = word_end(self.text, self.at);
                 self.last = Last::Value;
             }
-            byte if starts_name(byte) => {
-                let member = self.last == Last::Dot;
-                let line_ended = self.text[self.token_end..self.at]
-                    .iter()
-                    .any(|&b| b == b'\n' || b == b'\r');
-                let name = self.name();
-                if !member {
-                    if line_ended && self.last == Last::Value && !continues_expression(name) {
-                        // `async () => 1⏎await f()`: no expression goes on
-                        // with a name after a value, so the line's end
-                        // ended the arrow's body.
-                        let depth = self.depth();
-                        while self.concise.last() == Some(&depth) {
-                            self.concise.pop();
-                        }
-                    }
-                    if self.is_module_syntax(name, prev) {
-                        return true;
-                    }
-                    if name == b"class"
-                        && self
-                            .next_token()
-                            .is_some_and(|b| b == b'{' || starts_name(b))
-                    {
-                        self.class_head = Some(self.depth());
-                    }
-                    self.prev = Prev::Word(name);
-                }
-                self.last = if !member && precedes_expression(name) {
-                    Last::Operator
-                } else {
-                    Last::Value
-                };
-            }
+            byte if starts_name(byte) => return self.word(prev, function_head),
             // `a++ / 2`: the value is still what a `/` follows.
             b'+' | b'-' if self.peek(1) == Some(byte) => self.at += 2,
             _ => self.operator(1),
@@ -291,17 +364,177 @@ impl<'a> Scanner<'a> {
         false
     }
 
-    /// Closes the innermost bracket, and what was open only inside it.
-    fn close(&mut self) -> Option<Open> {
-        let open = self.opens.pop();
+    /// Reads a name, and says whether it is a module's.
+    fn word(&mut self, prev: Prev<'a>, function_head: Option<Head>) -> bool {
+        let member = self.last == Last::Dot;
+        let key = !member && self.at_key();
+        let start = self.at;
+        self.at = word_end(self.text, self.at);
+        let name = &self.text[start..self.at];
+        if member || key {
+            if key {
+                // `static {`: a class's static block.
+                self.prev = Prev::Word(name);
+            }
+            self.last = Last::Value;
+            return false;
+        }
+        if self.is_module_syntax(name, prev) {
+            return true;
+        }
+        let ends = if self.last == Last::Statement {
+            Last::Statement
+        } else {
+            Last::Value
+        };
         let depth = self.depth();
-        while self.concise.last().is_some_and(|&at| at > depth) {
+        match name {
+            b"function" => self.function_head = Some(Head { depth, ends }),
+            b"class"
+                if self
+                    .next_token()
+                    .is_some_and(|b| b == b'{' || starts_name(b)) =>
+            {
+                self.class_head = Some(Head { depth, ends });
+            }
+            // `async function f() {}` is a declaration as `function` is.
+            b"async" if self.next_word_on_line() == Some(b"function") => {
+                self.prev = Prev::Word(name);
+                return false;
+            }
+            // `function f(`.
+            _ => self.function_head = function_head,
+        }
+        // `for await (`: still the loop's condition.
+        self.prev = Prev::Word(if name == b"await" && prev == Prev::Word(b"for") {
+            b"for"
+        } else {
+            name
+        });
+        self.last = match name {
+            b"else" | b"do" | b"try" | b"finally" => Last::Statement,
+            name if precedes_expression(name) => Last::Operator,
+            _ => Last::Value,
+        };
+        false
+    }
+
+    /// Reads a `{`.
+    fn open_brace(&mut self, prev: Prev<'_>) {
+        let kind = if let Some(head) = self.class_head
+            && head.depth == self.depth()
+        {
+            self.class_head = None;
+            Kind::Class { ends: head.ends }
+        } else {
+            match prev {
+                Prev::Arrow => Kind::Function {
+                    ends: Last::ArrowBody,
+                },
+                Prev::Parameters(ends) => Kind::Function { ends },
+                Prev::Word(b"static") if self.at_key() => Kind::Function {
+                    ends: Last::Statement,
+                },
+                _ if matches!(self.last, Last::Operator | Last::Dot) => Kind::Object,
+                _ => Kind::Block,
+            }
+        };
+        self.open(kind);
+        self.at += 1;
+        self.last = if kind == Kind::Object {
+            Last::Operator
+        } else {
+            Last::Statement
+        };
+    }
+
+    /// Reads a `:`: a conditional's, a key's, a label's or a `case`'s.
+    fn colon(&mut self) {
+        self.at += 1;
+        let top = self.top();
+        if top.conditionals > 0 {
+            top.conditionals -= 1;
+            let open = top.conditionals;
+            // `c ? x => 1 : 2`: the arrow's body ends with the `?`'s part.
+            self.end_concise(|concise| concise.conditionals > open);
+            self.last = Last::Operator;
+        } else if top.kind == Kind::Object {
+            top.key = false;
+            self.last = Last::Operator;
+        } else if matches!(top.kind, Kind::Block | Kind::Function { .. }) {
+            self.last = Last::Statement;
+        } else {
+            self.last = Last::Operator;
+        }
+    }
+
+    /// Whether the line that ended before `byte` ended the statement, as
+    /// an automatic semicolon does: after a value, a token that cannot go
+    /// on with the expression starts a new one (`f()⏎{`, `1⏎await g()`).
+    fn line_ends_statement(&self, byte: u8, prev: Prev<'_>) -> bool {
+        // A parameter list's `)` and a class's heritage go on to a body.
+        if matches!(prev, Prev::Parameters(_))
+            || self
+                .class_head
+                .is_some_and(|head| head.depth == self.depth())
+        {
+            return false;
+        }
+        match self.last {
+            Last::Value => starts_statement(self.text, self.at),
+            Last::ArrowBody => byte != b',',
+            _ => false,
+        }
+    }
+
+    fn end_statement(&mut self) {
+        self.end_concise(|_| true);
+        let top = self.top();
+        if matches!(top.kind, Kind::Class { .. }) {
+            top.key = true;
+        }
+        self.last = Last::Statement;
+    }
+
+    /// Ends the arrow functions' bodies at this depth that `ends` says.
+    fn end_concise(&mut self, ends: impl Fn(&Concise) -> bool) {
+        let depth = self.depth();
+        while let Some(concise) = self.concise.last()
+            && concise.depth == depth
+            && ends(concise)
+        {
             self.concise.pop();
         }
-        if self.class_head.is_some_and(|at| at > depth) {
+    }
+
+    /// Whether a member's key is next, in an object or a class's body.
+    fn at_key(&mut self) -> bool {
+        let top = self.top();
+        top.key && matches!(top.kind, Kind::Object | Kind::Class { .. })
+    }
+
+    fn open(&mut self, kind: Kind) {
+        self.frames.push(Frame {
+            kind,
+            key: matches!(kind, Kind::Object | Kind::Class { .. }),
+            conditionals: 0,
+        });
+    }
+
+    /// Closes the innermost bracket, and what was open only inside it.
+    fn close(&mut self) -> Option<Kind> {
+        if self.frames.len() == 1 {
+            return None;
+        }
+        let frame = self.frames.pop();
+        let depth = self.depth();
+        while self.concise.last().is_some_and(|c| c.depth > depth) {
+            self.concise.pop();
+        }
+        if self.class_head.is_some_and(|head| head.depth > depth) {
             self.class_head = None;
         }
-        open
+        frame.map(|frame| frame.kind)
     }
 
     fn operator(&mut self, width: usize) {
@@ -327,21 +560,13 @@ impl<'a> Scanner<'a> {
         self.last = Last::Value;
     }
 
-    fn name(&mut self) -> &'a [u8] {
-        let start = self.at;
-        while self.peek(0).is_some_and(continues_name) {
-            self.at += 1;
-        }
-        &self.text[start..self.at]
-    }
-
-    /// Whether the name just read, not a member's, is what only a module
-    /// may hold.
+    /// Whether the name just read, not a member's or a key, is what only a
+    /// module may hold.
     fn is_module_syntax(&self, name: &[u8], prev: Prev<'_>) -> bool {
         match name {
             // A script may not name `export` but as a member, so at its top
             // level the word is an export's.
-            b"export" => self.depth() == 0,
+            b"export" => self.depth() == 1,
             b"import" => match self.next_token() {
                 // `import(…)` is an expression a script may hold.
                 Some(b'(') => false,
@@ -350,21 +575,25 @@ impl<'a> Scanner<'a> {
                 Some(b'.') => {
                     let (dot, _) = self.skip(self.at);
                     let (at, _) = self.skip(dot + 1);
-                    self.text.get(at..at + 4) == Some(b"meta")
-                        && !self.text.get(at + 4).copied().is_some_and(continues_name)
+                    self.text.get(at..word_end(self.text, at)) == Some(&b"meta"[..])
                 }
                 // Any other `import` at the top level is a declaration.
-                _ => self.depth() == 0,
+                _ => self.depth() == 1,
             },
             b"await" => self.at_top_level() && (prev == Prev::Word(b"for") || self.awaits()),
             _ => false,
         }
     }
 
-    /// Whether the place read is outside every function's and class's
-    /// body, where only a module may await.
+    /// Whether the place read is outside every function's body, where only
+    /// a module may await. A class's body is not a function's: its computed
+    /// keys are read where the class is.
     fn at_top_level(&self) -> bool {
-        self.concise.is_empty() && !self.opens.contains(&Open::Function)
+        self.concise.is_empty()
+            && !self
+                .frames
+                .iter()
+                .any(|frame| matches!(frame.kind, Kind::Function { .. }))
     }
 
     /// Whether the `await` just read is an await expression and not a
@@ -379,18 +608,20 @@ impl<'a> Scanner<'a> {
         }
         match self.text.get(at..).unwrap_or_default() {
             [b'0'..=b'9' | b'\'' | b'"', ..] | [b'.', b'0'..=b'9', ..] => true,
-            [byte, ..] if starts_name(*byte) => {
-                let end = self.text[at..]
-                    .iter()
-                    .position(|&b| !continues_name(b))
-                    .map_or(self.text.len(), |n| at + n);
-                !matches!(
-                    &self.text[at..end],
-                    b"of" | b"using" | b"in" | b"instanceof"
-                )
-            }
+            [byte, ..] if starts_name(*byte) => !matches!(
+                &self.text[at..word_end(self.text, at)],
+                b"of" | b"using" | b"in" | b"instanceof"
+            ),
             _ => false,
         }
+    }
+
+    /// The name that comes next on this line, if one does.
+    fn next_word_on_line(&self) -> Option<&'a [u8]> {
+        let (at, line_ended) = self.skip(self.at);
+        let text = self.text;
+        (!line_ended && text.get(at).is_some_and(|&b| starts_name(b)))
+            .then(|| &text[at..word_end(text, at)])
     }
 
     /// The first byte after the current place that is not space or a
@@ -405,16 +636,16 @@ impl<'a> Scanner<'a> {
         let mut at = from;
         let mut line_ended = false;
         loop {
+            if let Some((width, line)) = blank(self.text, at) {
+                at += width;
+                line_ended |= line;
+                continue;
+            }
             match self.text.get(at..).unwrap_or_default() {
-                [b'\n' | b'\r', ..] => {
-                    line_ended = true;
-                    at += 1;
-                }
-                [b' ' | b'\t' | 0x0b | 0x0c, ..] => at += 1,
                 [b'/', b'/', ..] => at = line_end(self.text, at),
                 [b'/', b'*', ..] => {
                     let end = comment_end(self.text, at);
-                    line_ended |= self.text[at..end].iter().any(|&b| b == b'\n' || b == b'\r');
+                    line_ended |= has_line_terminator(&self.text[at..end]);
                     at = end;
                 }
                 _ => return (at, line_ended),
@@ -435,8 +666,7 @@ impl<'a> Scanner<'a> {
                 }
                 b'$' if self.peek(1) == Some(b'{') => {
                     self.at += 2;
-                    self.opens.push(Open::Other);
-                    self.templates.push(self.depth());
+                    self.open(Kind::Template);
                     self.last = Last::Operator;
                     return;
                 }
@@ -447,18 +677,102 @@ impl<'a> Scanner<'a> {
     }
 }
 
-/// Whether an expression goes on with the name `name` after a value on an
-/// earlier line, so that the line's end ended no statement.
-fn continues_expression(name: &[u8]) -> bool {
-    matches!(name, b"in" | b"instanceof")
+/// Whether the token at `at`, after a value on an earlier line, cannot go
+/// on with that value's expression, so that the line's end ended its
+/// statement. A name or a literal cannot (`in`, `instanceof` and `of`
+/// can), nor can `{`, `!`, `~`, `++`, `--`, `#` or `@`; an operator, `(`,
+/// `[`, `.`, a template and a `/` can.
+fn starts_statement(text: &[u8], at: usize) -> bool {
+    match text.get(at..).unwrap_or_default() {
+        [b'+', b'+', ..] | [b'-', b'-', ..] => true,
+        [b'!', b'=', ..] => false,
+        [
+            b'0'..=b'9' | b'\'' | b'"' | b'{' | b'!' | b'~' | b'#' | b'@',
+            ..,
+        ]
+        | [b'.', b'0'..=b'9', ..] => true,
+        [byte, ..] if starts_name(*byte) => {
+            !matches!(&text[at..word_end(text, at)], b"in" | b"instanceof" | b"of")
+        }
+        _ => false,
+    }
 }
 
 fn starts_name(byte: u8) -> bool {
     byte.is_ascii_alphabetic() || matches!(byte, b'_' | b'$' | b'\\') || byte >= 0x80
 }
 
-fn continues_name(byte: u8) -> bool {
-    starts_name(byte) || byte.is_ascii_digit()
+/// Where the name or the word that goes on at `from` ends: at the first
+/// byte that is neither a name's nor a number's, or at a space or a line
+/// terminator beyond ASCII.
+fn word_end(text: &[u8], from: usize) -> usize {
+    let mut at = from;
+    while let Some(&byte) = text.get(at) {
+        if byte >= 0x80 {
+            if blank(text, at).is_some() {
+                break;
+            }
+            at += char_at(text, at).map_or(1, char::len_utf8);
+        } else if starts_name(byte) || byte.is_ascii_digit() {
+            at += 1;
+        } else {
+            break;
+        }
+    }
+    at
+}
+
+/// The width of the space or the line terminator at `at`, if one is
+/// there, and whether it is a line terminator. ECMA-262's spaces are
+/// Unicode's (`Zs`) and U+FEFF; its line terminators are LF, CR, U+2028
+/// and U+2029.
+fn blank(text: &[u8], at: usize) -> Option<(usize, bool)> {
+    match *text.get(at)? {
+        b' ' | b'\t' | 0x0b | 0x0c => Some((1, false)),
+        b'\n' | b'\r' => Some((1, true)),
+        0x80.. => {
+            let c = char_at(text, at)?;
+            match c {
+                '\u{2028}' | '\u{2029}' => Some((c.len_utf8(), true)),
+                '\u{a0}'
+                | '\u{feff}'
+                | '\u{1680}'
+                | '\u{2000}'..='\u{200a}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}' => Some((c.len_utf8(), false)),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The character starting at `at`, when one does.
+fn char_at(text: &[u8], at: usize) -> Option<char> {
+    let width = match *text.get(at)? {
+        0x00..=0x7f => 1,
+        0xc0..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0.. => 4,
+        _ => return None,
+    };
+    core::str::from_utf8(text.get(at..at + width)?)
+        .ok()?
+        .chars()
+        .next()
+}
+
+/// Whether `bytes` hold a line terminator: LF, CR, U+2028 or U+2029.
+fn has_line_terminator(bytes: &[u8]) -> bool {
+    (0..bytes.len()).any(|at| is_line_terminator(bytes, at))
+}
+
+fn is_line_terminator(text: &[u8], at: usize) -> bool {
+    matches!(
+        text.get(at..).unwrap_or_default(),
+        [b'\n' | b'\r', ..] | [0xe2, 0x80, 0xa8 | 0xa9, ..]
+    )
 }
 
 /// Whether a `/` after the word `name` starts a regular expression: after
@@ -476,18 +790,21 @@ fn precedes_expression(name: &[u8]) -> bool {
             | b"void"
             | b"throw"
             | b"case"
-            | b"do"
-            | b"else"
             | b"yield"
             | b"await"
+            | b"extends"
+            | b"var"
+            | b"let"
+            | b"const"
     )
 }
 
+/// Where the line that `from` is on ends: at its line terminator, which is
+/// left to be read.
 fn line_end(text: &[u8], from: usize) -> usize {
-    text[from..]
-        .iter()
-        .position(|&b| b == b'\n' || b == b'\r')
-        .map_or(text.len(), |n| from + n)
+    (from..text.len())
+        .find(|&at| is_line_terminator(text, at))
+        .unwrap_or(text.len())
 }
 
 fn comment_end(text: &[u8], from: usize) -> usize {
@@ -498,7 +815,7 @@ fn comment_end(text: &[u8], from: usize) -> usize {
 }
 
 /// The end of the string literal opening at `from`. A string ends at its
-/// line's end if it is not closed.
+/// line's end if it is not closed; U+2028 and U+2029 are a string's own.
 fn string_end(text: &[u8], from: usize) -> usize {
     let quote = text[from];
     let mut at = from + 1;
@@ -514,14 +831,15 @@ fn string_end(text: &[u8], from: usize) -> usize {
 }
 
 /// The end of the regular expression opening at `from`, its flags with it.
-/// A `/` inside a class, `[…]`, does not end it.
+/// A `/` inside a class, `[…]`, does not end it, and a line terminator
+/// does.
 fn regex_end(text: &[u8], from: usize) -> usize {
     let mut at = from + 1;
     let mut class = false;
     while let Some(&byte) = text.get(at) {
         match byte {
             b'\\' => at += 2,
-            b'\n' | b'\r' => return at,
+            _ if is_line_terminator(text, at) => return at,
             b'[' => {
                 class = true;
                 at += 1;
@@ -530,13 +848,7 @@ fn regex_end(text: &[u8], from: usize) -> usize {
                 class = false;
                 at += 1;
             }
-            b'/' if !class => {
-                at += 1;
-                while text.get(at).is_some_and(|&b| continues_name(b)) {
-                    at += 1;
-                }
-                return at;
-            }
+            b'/' if !class => return word_end(text, at + 1),
             _ => at += 1,
         }
     }
@@ -566,6 +878,8 @@ mod tests {
             "let r = /[/]import/g; export const x = r",
             "x = a / b / c\nexport const y = 1",
             "var x = i++ / 2; var s = '/'; export const y = x",
+            "if (a) /}/.test(b)\nexport const x = 1",
+            "var f = function () {} / 2\nexport const x = 1",
         ] {
             assert!(has_module_syntax(source), "{source:?}");
         }
@@ -591,6 +905,8 @@ mod tests {
             "function f() { var s = '}'; }",
             ".pragma library\n.import \"other.js\" as Other\nvar a = Other.export",
             "var s = 'unclosed\nvar t = 1",
+            "if (a) /{/.test(b)\nvar x = 1",
+            "while (a) /export {}/.exec(b)",
         ] {
             assert!(!has_module_syntax(source), "{source:?}");
         }
@@ -606,7 +922,13 @@ mod tests {
         ] {
             assert!(has_module_syntax(source), "{source:?}");
         }
-        assert!(!has_module_syntax("var m = { import: { metadata: 1 } }"));
+        for source in [
+            "var m = { import: { metadata: 1 } }",
+            // A `/` after the `)` of `if (…)` starts a regular expression.
+            "function read() { if (true) /import.meta/.test(\"\") }\nvar count = 2",
+        ] {
+            assert!(!has_module_syntax(source), "{source:?}");
+        }
     }
 
     #[test]
@@ -626,6 +948,17 @@ mod tests {
             "const f = async x => x, y = await f(1)",
             "for await (const x of xs) {}",
             "class C {}\nawait C.load()",
+            // A call's `)` is no parameter list: the `{` opens a block.
+            "function init() {}\ninit()\n{ await Promise.resolve(1) }",
+            // A line ends an arrow function's body where it ends the
+            // statement.
+            "const f = async () => 1\n{ await Promise.resolve(1) }",
+            "const f = () => function() {}\nawait Promise.resolve(1)",
+            "const f = () => {}\nawait f()",
+            "const f = c ? x => 1 : await g()",
+            // A computed key is read where its class is.
+            "class C { [await Promise.resolve(\"x\")]() {} }",
+            "const o = { [await k]: 1 }",
         ] {
             assert!(has_module_syntax(source), "{source:?}");
         }
@@ -638,9 +971,14 @@ mod tests {
             "const f = async () => await g()",
             "const f = async x =>\n  await g(x)",
             "const f = async x => await g(x), y = 1",
+            "const f = async x => g(x)\n  .then(async y => await y)",
+            "const f = async () => function () {}\n(await g())",
             "p.then(async () => { await x })",
             "var o = { async m() { await this.n() } }",
+            "var o = c ? 1 : { async m() { await this.n() } }",
             "class C { async m() { await this.n() } }",
+            "class C { async [k]() { await this.n() } }",
+            "class C { static async m() { await this.n() } }",
             "class C extends D { async m() { for await (const x of y) {} } }",
             "async function* g() { yield await x }",
             "x.await(1)",
@@ -651,8 +989,32 @@ mod tests {
             "await\nf()",
             "await in o",
             "var s = 'await x'",
+            "function read() { if (true) /await foo/.test(\"\") }\nvar count = 2",
         ] {
             assert!(!has_module_syntax(source), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn unicode_line_terminators_and_spaces_part_tokens() {
+        for source in [
+            // U+2028 and U+2029 end a line, as LF does.
+            "var await = 1; await \u{2028} f()",
+            "var await = 1; await\u{2029}f()",
+            "var await = 1; await /* \u{2028} */ f()",
+            "var await = 1; await // a comment\u{2028}f()",
+            // U+00A0 and U+FEFF are spaces, not a name's.
+            "var await = 1; await\u{a0}+ 1",
+            "\u{feff}var await = 1; await\u{feff}- 1",
+        ] {
+            assert!(!has_module_syntax(source), "{source:?}");
+        }
+        for source in [
+            "const f = async () => 1\u{2028}await f()",
+            "var a = 1;\u{a0}await\u{a0}f()",
+            "// a comment\u{2029}export const x = 1",
+        ] {
+            assert!(has_module_syntax(source), "{source:?}");
         }
     }
 
