@@ -955,7 +955,13 @@ mod tests {
             "class C { import() {} export() {} }",
         ];
         let sources = javascript_sources();
-        assert!(sources.len() > 100, "found only {} sources", sources.len());
+        // How many files there are depends on the checkout: CI's has no
+        // corpus submodules. The features' blocks are always there.
+        assert!(
+            sources.iter().any(|(name, _)| name.contains(" js block ")),
+            "found no `\"\"\"js` block in features/ among {} sources",
+            sources.len()
+        );
         let differ: Vec<_> = cases
             .iter()
             .map(|case| (String::from("case"), (*case).to_owned()))
