@@ -17,8 +17,10 @@
 # code and 40256 of constants in flash, 12024 of code and 2000 of data
 # copied to internal SRAM, 30000 zeroed there, the 150000 left to the
 # stack, the `*_dummy` sections that reserve address space and hold no
-# bytes, and debug information that is not in the image. The real run is
-# the task itself, on a machine with espup's toolchain.
+# bytes, and debug information that is not in the image. HOME is the
+# project's own, so a developer's espup install (~/export-esp.sh, which the
+# task sources) cannot put the real toolchain ahead of the stand-ins. The
+# real run is the task itself, on a machine with espup's toolchain.
 
 @ljos-only @headless
 Feature: The ESP32-S3 firmware builds, and says what it takes of flash and RAM
@@ -81,6 +83,7 @@ Feature: The ESP32-S3 firmware builds, and says what it takes of flash and RAM
     And the author's environment has no "LJOS_ESP_HOME"
     And the author's environment has no "LJOS_ESP_SIZE"
     And the author's environment has no "MISE_ORIGINAL_CWD"
+    And the author's environment has "HOME" set to "{project}/home"
 
   Scenario: The board's host tests run, both images build on the esp toolchain, and their sizes are printed
     When the author runs "mise-tasks/check/esp32"
