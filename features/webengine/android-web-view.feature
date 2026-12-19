@@ -119,6 +119,42 @@ Feature: A web page in a WebEngineView on a phone
     Then the property "title" of "view" becomes "heard 21" within 20000 milliseconds
     And the property "seen" of "view" becomes "view 42" within 20000 milliseconds
 
+  # The page's pictures come through a reader the view's size, on a thread of
+  # their own, and each new size makes a new reader. The old one was closed
+  # while that thread was still handing over a picture taken from it, which
+  # closed the picture too, and the application died reading it (#1457). A
+  # page that keeps drawing while its view keeps changing size meets that.
+  Scenario: A view resized again and again while its page draws lives on
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Window {
+        visible: true; width: 300; height: 200
+        WebEngineView {
+          id: view; objectName: "view"
+          width: 280; height: 180
+          property int resizes: 0
+          property string seen: ""
+          onLoadingChanged: info => { if (info.status === WebEngineView.LoadSucceededStatus) sizes.start() }
+          Timer {
+            id: sizes; interval: 16; repeat: true
+            onTriggered: {
+              view.width = view.width === 280 ? 200 : 280
+              view.height = view.height === 180 ? 120 : 180
+              if (++view.resizes === 120) { stop(); view.runJavaScript("document.title", r => view.seen = r) }
+            }
+          }
+          Component.onCompleted: loadHtml("<!doctype html><title>still drawing</title><style>" +
+            "@keyframes turn { to { transform: rotate(1turn) } }" +
+            "div { width: 80px; height: 80px; background: #08f; animation: turn 0.5s linear infinite }" +
+            "</style><div></div>")
+        }
+      }
+      """
+    Then the property "seen" of "view" becomes "still drawing" within 30000 milliseconds
+    And the property "resizes" of "view" is 120
+
   # Every frame sees the bridge the system WebView gives a page, but only
   # the page itself holds what a message needs to get through.
   @api-QtWebEngine.WebEngineView.messageReceived
