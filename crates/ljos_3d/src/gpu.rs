@@ -1379,7 +1379,12 @@ struct Draw {
     shape: MeshKey,
     /// A custom material's pipeline, which binds in place of the maps.
     custom: Option<Custom>,
+    /// The material's maps, as every pass but the lit one binds them.
     maps: GroupId,
+    /// The maps as the lit pass binds them: `maps`, but for a wireframe on
+    /// GL (Renderer::unbaked_edges), whose pipeline has no room for the
+    /// lightmap's binding.
+    lit_maps: GroupId,
     key: PipelineKey,
     /// Where its uniforms are in the frame's list of them.
     uniform: u32,
@@ -3323,17 +3328,16 @@ impl Renderer {
                 if let Material::Custom(m) = &model.material {
                     customs.push(m);
                 }
+                let maps = self.maps.prepare(device, queue, &model.material, lightmap);
                 let draw = Draw {
                     mesh: key,
                     shape,
                     custom,
-                    maps: {
-                        let id = self.maps.prepare(device, queue, &model.material, lightmap);
-                        if self.unbaked_edges && wire != Wire::Off {
-                            self.maps.unbaked(device, id)
-                        } else {
-                            id
-                        }
+                    maps,
+                    lit_maps: if self.unbaked_edges && wire != Wire::Off {
+                        self.maps.unbaked(device, maps)
+                    } else {
+                        maps
                     },
                     key: PipelineKey {
                         cull: model.material.cull_mode(),
@@ -3785,9 +3789,9 @@ impl Renderer {
                         pass.set_pipeline(&self.pipelines[&draw.key]);
                         bound = Some(draw.key);
                     }
-                    if bound_maps != Some(draw.maps) {
-                        pass.set_bind_group(2, self.maps.group(draw.maps), &[]);
-                        bound_maps = Some(draw.maps);
+                    if bound_maps != Some(draw.lit_maps) {
+                        pass.set_bind_group(2, self.maps.group(draw.lit_maps), &[]);
+                        bound_maps = Some(draw.lit_maps);
                     }
                 }
                 let mesh = self.gpu_mesh(draw.mesh);
