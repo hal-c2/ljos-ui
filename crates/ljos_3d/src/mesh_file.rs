@@ -44,6 +44,8 @@ pub enum MeshFileError {
     UnknownDrawMode(u32),
     #[error("subset {subset} reaches past the end of the mesh")]
     SubsetOutside { subset: usize },
+    #[error("subset {subset} shares indices with another")]
+    SubsetsOverlap { subset: usize },
     #[error("index {index} is past its {corners} corners")]
     IndexOutside { index: u32, corners: usize },
 }
@@ -794,12 +796,29 @@ fn read_mesh(bytes: &[u8], base: usize, version: u16) -> Result<MeshFile, MeshFi
     let mode = DrawMode::of(mode)?;
     let corners = vertices.len() / stride;
     let clockwise = winding == 1;
+    // Without indices a subset is a run of the corners themselves.
+    let runs_of = if indices.bytes.is_empty() {
+        corners
+    } else {
+        indices.count()
+    };
+    check_subsets(&list, runs_of)?;
+    // One table for every subset, put back after each: a table a subset
+    // would make a file of many subsets over many corners cost the one
+    // times the other.
+    let mut placed = vec![u32::MAX; corners];
     let parts = list
         .iter()
-        .enumerate()
-        .map(|(i, subset)| {
+        .map(|subset| {
             part(
-                i, subset, vertices, stride, corners, indices, &columns, mode, clockwise,
+                subset,
+                vertices,
+                stride,
+                &mut placed,
+                indices,
+                &columns,
+                mode,
+                clockwise,
             )
         })
         .collect::<Result<_, _>>()?;
@@ -877,35 +896,54 @@ fn read_targets(
     })
 }
 
-/// The geometry of one subset, with only the corners it uses.
+/// That each subset's run lies within the `runs_of` indices (or corners)
+/// it is counted in, and shares none of them with another. Each subset
+/// becomes a geometry with a copy of the corners it uses, so subsets over
+/// the same indices would let a small file hold its mesh once a subset.
+/// Qt's tool writes each subset's run after the last; an empty one copies
+/// nothing, wherever it says it starts.
+fn check_subsets(subsets: &[Subset], runs_of: usize) -> Result<(), MeshFileError> {
+    let mut runs = Vec::with_capacity(subsets.len());
+    for (which, subset) in subsets.iter().enumerate() {
+        let end = subset
+            .offset
+            .checked_add(subset.count)
+            .filter(|&end| end <= runs_of)
+            .ok_or(MeshFileError::SubsetOutside { subset: which })?;
+        if subset.count > 0 {
+            runs.push((subset.offset, end, which));
+        }
+    }
+    runs.sort_unstable();
+    match runs.windows(2).find(|w| w[1].0 < w[0].1) {
+        Some(w) => Err(MeshFileError::SubsetsOverlap {
+            subset: w[0].2.max(w[1].2),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// The geometry of one subset, with only the corners it uses. The subset
+/// has passed [`check_subsets`]; `placed` has a slot for every corner, all
+/// `u32::MAX`, and is left so.
 #[allow(clippy::too_many_arguments)]
 fn part(
-    which: usize,
     subset: &Subset,
     vertices: &[u8],
     stride: usize,
-    corners: usize,
+    placed: &mut [u32],
     indices: Indices<'_>,
     columns: &Columns,
     mode: DrawMode,
     clockwise: bool,
 ) -> Result<Part, MeshFileError> {
-    let end = subset
-        .offset
-        .checked_add(subset.count)
-        .ok_or(MeshFileError::SubsetOutside { subset: which })?;
-    // Without indices a subset is a run of the corners themselves.
+    let (start, end) = (subset.offset, subset.offset + subset.count);
     let run: Vec<u32> = if indices.bytes.is_empty() {
-        if end > corners {
-            return Err(MeshFileError::SubsetOutside { subset: which });
-        }
-        (subset.offset as u32..end as u32).collect()
+        (start as u32..end as u32).collect()
     } else {
-        if end > indices.count() {
-            return Err(MeshFileError::SubsetOutside { subset: which });
-        }
-        (subset.offset..end).map(|i| indices.get(i)).collect()
+        (start..end).map(|i| indices.get(i)).collect()
     };
+    let corners = placed.len();
     let (primitive, run) = mode.shapes(run, clockwise);
 
     let mut geometry = CustomGeometry::new();
@@ -914,7 +952,6 @@ fn part(
     geometry.set_primitive_type(primitive);
 
     // Each corner keeps its number in the order it is first used.
-    let mut placed = vec![u32::MAX; corners];
     let mut kept = Vec::new();
     let mut data = Vec::new();
     let mut compact = Vec::with_capacity(run.len());
@@ -928,6 +965,9 @@ fn part(
             columns.write(&vertices[index as usize * stride..], &mut data);
         }
         compact.push(*slot);
+    }
+    for &index in &kept {
+        placed[index as usize] = u32::MAX;
     }
     let empty = compact.is_empty();
     let wide = data.len() / new_stride.max(1) > usize::from(u16::MAX);
@@ -1441,6 +1481,53 @@ mod tests {
             file.unwrap_err(),
             MeshFileError::SubsetOutside { subset: 1 }
         );
+    }
+
+    #[test]
+    fn subsets_that_share_indices_say_which() {
+        // Each subset lies inside the mesh, but every one copying the same
+        // corners would multiply the mesh by the number of subsets.
+        let file = Build {
+            subsets: vec![(0, 3); 1000],
+            ..Build::default()
+        }
+        .read();
+        assert_eq!(
+            file.unwrap_err(),
+            MeshFileError::SubsetsOverlap { subset: 1 }
+        );
+        let file = Build {
+            indices: [0u16, 1, 2, 1, 3, 2]
+                .iter()
+                .flat_map(|i| i.to_le_bytes())
+                .collect(),
+            subsets: vec![(3, 3), (0, 4)],
+            ..Build::default()
+        }
+        .read();
+        assert_eq!(
+            file.unwrap_err(),
+            MeshFileError::SubsetsOverlap { subset: 1 }
+        );
+    }
+
+    #[test]
+    fn subsets_that_only_touch_read_in_any_order() {
+        let file = Build {
+            indices: [0u16, 1, 2, 1, 3, 2]
+                .iter()
+                .flat_map(|i| i.to_le_bytes())
+                .collect(),
+            subsets: vec![(3, 3), (0, 0), (0, 3), (6, 0)],
+            ..Build::default()
+        }
+        .read()
+        .unwrap();
+        assert_eq!(file.parts.len(), 4);
+        assert_eq!(positions(&file.parts[0]).len(), 3);
+        assert!(file.parts[1].empty);
+        assert_eq!(positions(&file.parts[2]).len(), 3);
+        assert!(file.parts[3].empty);
     }
 
     #[test]
