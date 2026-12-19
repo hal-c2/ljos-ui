@@ -42,8 +42,8 @@ pub mod stats;
 pub mod texture;
 pub mod texture_data;
 
-// Only the glTF reader needs a budget yet; another reader that counts what
-// a file grows to takes this cfg off.
+// Only the readers behind `gltf` (glTF and OBJ) need a budget yet; another
+// reader that counts what a file grows to takes this cfg off.
 #[cfg(feature = "gpu")]
 mod batch;
 #[cfg(feature = "gltf")]

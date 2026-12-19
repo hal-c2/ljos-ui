@@ -24,6 +24,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::budget::{Budget, LeftOut};
 use crate::fetch::{Fetch, Fetched, fetch_all, join};
 use crate::geometry::{ComponentType, CustomGeometry, PrimitiveType, Semantic};
 use crate::gltf::{
@@ -168,6 +169,9 @@ pub struct Document {
     libraries: Vec<String>,
     materials: HashMap<String, Mtl>,
     warnings: Vec<String>,
+    /// The bytes of the file and the libraries read beside it: what its
+    /// pictures' budget is measured against.
+    size: usize,
 }
 
 fn not_obj(line: usize, what: &str) -> LoadError {
@@ -203,7 +207,10 @@ pub fn parse(bytes: &[u8]) -> Result<Document, LoadError> {
         return Err(LoadError::Obj("it is not text".to_owned()));
     }
     let text = String::from_utf8_lossy(bytes);
-    let mut doc = Document::default();
+    let mut doc = Document {
+        size: bytes.len(),
+        ..Document::default()
+    };
     let mut names: HashMap<Option<String>, usize> = HashMap::new();
     let mut group = None;
     let mut material: Option<String> = None;
@@ -558,6 +565,7 @@ impl Document {
         for uri in self.libraries() {
             match fetch(&uri) {
                 Ok(bytes) => {
+                    self.size = self.size.saturating_add(bytes.len());
                     let library = join(base, &uri);
                     read_library(&String::from_utf8_lossy(&bytes), &library, self);
                 }
@@ -595,10 +603,17 @@ impl Document {
 
     /// Makes the asset, asking `fetch` for each of
     /// [`image_urls`](Self::image_urls). A picture that cannot be had or
-    /// decoded is a warning, and its material keeps its factors.
+    /// decoded is a warning, and its material keeps its factors. So is one
+    /// that would take the pictures past their budget (`crate::budget`):
+    /// a few lines of `.mtl` can name many small files that each decode to
+    /// a large picture.
     pub fn build(&self, fetch: &mut dyn FnMut(&str) -> Fetched) -> Result<Asset, LoadError> {
         let mut warnings = self.warnings.clone();
-        let mut images = HashMap::new();
+        let mut images = Pictures {
+            decoded: HashMap::new(),
+            budget: Budget::for_pixels(self.size),
+            over: LeftOut::default(),
+        };
         let mut materials = Vec::new();
         let mut slots: HashMap<&str, usize> = HashMap::new();
         for run in self.groups.iter().flat_map(|g| &g.runs) {
@@ -616,6 +631,14 @@ impl Document {
                 None => warnings.push(format!("material {name} is not in the file's libraries")),
             }
         }
+        let why = format!(
+            "its pictures would decode past their budget of {} bytes ({} times the file's size, \
+             and never under {} MiB)",
+            images.budget.limit(),
+            crate::budget::PIXEL_FACTOR,
+            crate::budget::PIXEL_FLOOR >> 20,
+        );
+        warnings.extend(images.over.warning(&why));
         // The last slot is what a face with no material takes.
         let fallback = materials.len();
         materials.push(AssetMaterial {
@@ -811,21 +834,41 @@ fn unit(v: [f32; 3]) -> [f32; 3] {
     }
 }
 
+/// The pictures the materials name, each decoded once by its URL, and
+/// what they have decoded to.
+struct Pictures {
+    decoded: HashMap<String, Option<Arc<TextureImage>>>,
+    budget: Budget,
+    over: LeftOut,
+}
+
 fn asset_material(
     name: &str,
     mtl: &Mtl,
     fetch: &mut dyn FnMut(&str) -> Fetched,
-    images: &mut HashMap<String, Option<Arc<TextureImage>>>,
+    images: &mut Pictures,
     warnings: &mut Vec<String>,
 ) -> AssetMaterial {
     let mut texture = |map: &Option<MapFile>| -> Option<TextureRef> {
         let map = map.as_ref()?;
-        let image = images
+        let Pictures {
+            decoded,
+            budget,
+            over,
+        } = &mut *images;
+        let image = decoded
             .entry(map.url.clone())
             .or_insert_with(|| {
-                let decoded = fetch(&map.url).and_then(|b| gltf::decode_image(&b));
+                let decoded = fetch(&map.url).and_then(|b| {
+                    budget.widen(b.len());
+                    gltf::decode_within(&b, budget)
+                });
                 match decoded {
-                    Ok(image) => Some(Arc::new(image)),
+                    Ok(Some(image)) => Some(Arc::new(image)),
+                    Ok(None) => {
+                        over.add(format!("image {}", map.url));
+                        None
+                    }
                     Err(why) => {
                         warnings.push(format!("image {} is left out: {why}", map.url));
                         None

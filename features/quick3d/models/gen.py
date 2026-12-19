@@ -519,6 +519,89 @@ def repeated_gltf():
     write(HERE / "repeated.bin", bytes(buf.data))
 
 
+def pictures_gltf():
+    """Two files over one buffer, picture.bin: a white unlit square 100
+    units across, then a PNG of 2048 by 2048 grey (128) pixels, 16 MiB
+    once decoded, with 19 bytes after it that a PNG reader leaves alone.
+
+    In one-picture.gltf twenty images name the same view of the PNG, and
+    twenty materials each take one of them onto a square of their own:
+    read once, they are one 16 MiB picture; decoded per image, 320 MiB.
+
+    In many-pictures.gltf the twenty images name twenty views over the
+    same PNG, each a byte longer than the last, so no two are the same
+    bytes: the first 16 decode within the 256 MiB a file this small may
+    decode to and the other 4 are left out."""
+    buf = Buffer()
+    attributes, indices = square(buf, 50)
+    side = 2048
+    grey = png(side, side, [[(128, 128, 128, 255)] * side] * side)
+    picture = buf.view(grey + bytes(19))
+    offset = buf.views[picture]["byteOffset"]
+    views = buf.views[:picture] + [
+        {"buffer": 0, "byteOffset": offset, "byteLength": len(grey) + extra} for extra in range(20)
+    ]
+    for name, image_views in (
+        ("one-picture", [picture] * 20),
+        ("many-pictures", [picture + i for i in range(20)]),
+    ):
+        materials = []
+        for i in range(20):
+            material = unlit(f"picture {i}", (1, 1, 1))
+            material["pbrMetallicRoughness"]["baseColorTexture"] = {"index": i}
+            materials.append(material)
+        document = {
+            "asset": {"version": "2.0", "generator": "features/quick3d/models/gen.py"},
+            "extensionsUsed": ["KHR_materials_unlit"],
+            "scene": 0,
+            "scenes": [{"nodes": [0]}],
+            "nodes": [{"name": name, "mesh": 0}],
+            "meshes": [
+                {
+                    "primitives": [
+                        {"attributes": attributes, "indices": indices, "material": i} for i in range(20)
+                    ]
+                }
+            ],
+            "materials": materials,
+            "textures": [{"source": i} for i in range(20)],
+            "images": [{"bufferView": v, "mimeType": "image/png"} for v in image_views],
+            "buffers": [{"uri": "picture.bin", "byteLength": len(buf.data)}],
+            "bufferViews": views if name == "many-pictures" else buf.views,
+            "accessors": buf.accessors,
+        }
+        write(HERE / f"{name}.gltf", json.dumps(document).encode())
+    write(HERE / "picture.bin", bytes(buf.data))
+
+
+def placed_gltf():
+    """A mesh of 300 unlit red squares 4 units across, every one naming the
+    same accessors, placed by 1000 nodes: three hundred thousand models
+    from a file of a few kilobytes, more than its placing may grow to. The
+    nodes are a chain, each the parent of the next, so a reader that
+    walks them by recursing goes 1000 calls deep."""
+    buf = Buffer()
+    attributes, indices = square(buf, 2)
+    count = 1000
+    nodes = [{"mesh": 0, "children": [i + 1]} for i in range(count - 1)] + [{"mesh": 0}]
+    nodes[0]["name"] = "placed"
+    document = {
+        "asset": {"version": "2.0", "generator": "features/quick3d/models/gen.py"},
+        "extensionsUsed": ["KHR_materials_unlit"],
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": nodes,
+        "meshes": [
+            {"primitives": [{"attributes": attributes, "indices": indices, "material": 0}] * 300}
+        ],
+        "materials": [unlit("red", (1, 0, 0))],
+        "buffers": embedded(buf),
+        "bufferViews": buf.views,
+        "accessors": buf.accessors,
+    }
+    write(HERE / "placed.gltf", json.dumps(document, separators=(",", ":")).encode())
+
+
 def obj_files():
     """Wavefront OBJ files: text, so every number is what the file says."""
     # Illumination model 0 is a constant colour: what these scenarios read
@@ -803,6 +886,8 @@ if __name__ == "__main__":
     skin_gltf()
     morph_gltf()
     repeated_gltf()
+    pictures_gltf()
+    placed_gltf()
     obj_files()
     two_squares_mesh()
     pictured_mesh()

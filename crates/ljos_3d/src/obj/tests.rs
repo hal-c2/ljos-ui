@@ -228,6 +228,57 @@ fn files_are_found_beside_the_file_that_names_them() {
     );
 }
 
+// 2048 by 2048 grey pixels: 16 MiB decoded, a few kilobytes as a file.
+fn grey_png() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, 2048, 2048);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::High);
+    let mut writer = encoder.write_header().unwrap();
+    writer
+        .write_image_data(&vec![128; 2048 * 2048 * 4])
+        .unwrap();
+    writer.finish().unwrap();
+    out
+}
+
+#[test]
+fn pictures_that_would_decode_past_their_budget_are_left_out_and_said_once() {
+    // Twenty materials, each naming a file of its own that is the same
+    // small PNG: decoded one by one, 320 MiB.
+    let mut obj = String::from("mtllib a.mtl\n");
+    let mut mtl = String::new();
+    for i in 0..20 {
+        obj.push_str(&format!("{QUAD}usemtl m{i}\nf -4 -3 -2\n"));
+        mtl.push_str(&format!("newmtl m{i}\nmap_Kd p{i}.png\n"));
+    }
+    let mut doc = parse(obj.as_bytes()).unwrap();
+    doc.read_libraries("file:///m/a.obj", &mut |_| Ok(mtl.as_bytes().to_vec()));
+    let grey = grey_png();
+    let asset = doc.build(&mut |_| Ok(grey.clone())).unwrap();
+    let decoded: Vec<_> = asset
+        .materials
+        .iter()
+        .filter_map(|m| m.textures.base_color.as_ref())
+        .collect();
+    let input = obj.len() + mtl.len() + 20 * grey.len();
+    let limit = crate::budget::PIXEL_FLOOR.max(input * crate::budget::PIXEL_FACTOR);
+    assert!(
+        decoded.len() * 2048 * 2048 * 4 <= limit,
+        "{} decoded",
+        decoded.len()
+    );
+    assert!(decoded.len() < 20, "some are left out");
+    assert_eq!(asset.warnings.len(), 1, "{:?}", asset.warnings);
+    assert!(
+        asset.warnings[0].starts_with(&format!("image file:///m/p{}.png, and ", decoded.len()))
+            && asset.warnings[0].contains("pictures would decode past their budget"),
+        "{:?}",
+        asset.warnings
+    );
+}
+
 #[test]
 fn load_any_goes_by_the_extension() {
     let fetch = InMemory::default().with("https://h/a.OBJ", format!("{QUAD}f 1 2 3\n"));
