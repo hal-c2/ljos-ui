@@ -1333,6 +1333,9 @@ fn is_svg(bytes: &[u8]) -> bool {
 /// drawing is enlarged as readily as it is shrunk, and with both sides
 /// asked and a fill mode that does not keep the shape it is stretched to
 /// exactly them.
+// Only drawings (SVG, PDF) are made at a size of their own; with neither
+// built in, nothing but its test calls this.
+#[cfg(any(feature = "svg", feature = "pdf", test))]
 pub fn drawing_size(intrinsic: (f64, f64), request: Request) -> (u32, u32) {
     let (iw, ih) = intrinsic;
     let side = |n: f64| n.round().max(0.0) as u32;
