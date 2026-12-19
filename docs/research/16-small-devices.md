@@ -286,5 +286,5 @@ skewed at bake time.
 
 The desktop minimal app links neither crate (its size report names no `ljos_glyphs`,
 `ljos_glyphs_bake` or `ljos_compiler`; the `ljos` crate's `build` module is behind a feature it
-leaves off), so `bench:size` is the same before and after: 33,274,504 B stripped, 0.28 % over a
-budget measured on an older main and inside its 2 %.
+leaves off), so `bench:size` is the same before and after: 31,785,992 B stripped, 4.21 % under its
+budget.
