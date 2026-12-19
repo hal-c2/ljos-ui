@@ -18,10 +18,14 @@
 //!   rise fails and names what to look for, a drop fails until it is
 //!   pinned, so the number only goes down by being written down.
 //!
-//! What is runtime and what is app follows `AllocTag`: the engine, its
-//! tables and the loaded files, the host, the band buffer and the painter
-//! are the runtime's; the objects the program makes and what its handlers
-//! allocate are the app's, reported beside it.
+//! What is runtime and what is app follows `ljos_runtime`'s one rule: the
+//! app is charged for its objects and what they hold, reported beside the
+//! runtime; the runtime for the program it loaded and the machinery that
+//! runs it (the engine, the loaded files and their caches, compiled code's
+//! tables, timers, the painter and every effect or watch, the host and its
+//! band buffer). The program's start, input and clock run in App scopes;
+//! the runtime's work inside them marks itself as the runtime's, once
+//! `main` gives the allocator to `ljos_runtime::set_alloc_counter`.
 //!
 //! The numbers are the host's (64-bit pointers, the system allocator's
 //! sizes as asked): an upper bound for a 32-bit device, where a pointer is
@@ -56,7 +60,7 @@ mod compiled {
 /// The runtime's heap high-water mark, in bytes, as measured on
 /// 2026-12-19 (x86_64-unknown-linux-gnu, rustc 1.98.1). A
 /// change that lowers it lowers this with it.
-const PINNED_RUNTIME: usize = 116_997;
+const PINNED_RUNTIME: usize = 125_134;
 /// How far the measurement may stray from the pin, in bytes, before the
 /// gate asks for a look: allocation sizes are exact, but a dependency's
 /// small change of layout should not fail a build that changed nothing of
@@ -371,6 +375,12 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Without it the runtime's work inside an App scope is charged to the
+    // app, and the budget leaves it out.
+    if ljos_runtime::set_alloc_counter(&ALLOC).is_err() {
+        eprintln!("ljos_bare gate: the allocator was given to the runtime twice");
+        return ExitCode::FAILURE;
+    }
     // What the process holds before the program starts (its arguments,
     // std's own) is no part of it.
     ALLOC.reset_high_water();
