@@ -506,17 +506,19 @@ fn glyph_in(drawn: raster::Drawn, advance_64: u16, ink_right: i16) -> GlyphIn {
     }
 }
 
-/// A kerning pair: the indices of its two characters and the kerning
-/// between them in font units.
-type Pair = (u16, u16, i16);
+/// What the shaper does with every two characters of a face.
+struct Kerning {
+    /// The indices of two characters and the kerning between them in
+    /// font units, for every pair it moves apart or together.
+    pairs: Vec<(u16, u16, i16)>,
+    /// The pairs it draws as one glyph, which a baked layout cannot.
+    ligatures: Vec<(char, char)>,
+}
 
 /// Kerning between every two of `chars` (all drawn by `source` with no
 /// variation), in font units, as the engine's shaper applies it; and the
 /// pairs it draws as one glyph.
-fn kerning(
-    source: &Source,
-    chars: &[(char, u32)],
-) -> Result<(Vec<Pair>, Vec<(char, char)>), String> {
+fn kerning(source: &Source, chars: &[(char, u32)]) -> Result<Kerning, String> {
     let face =
         harfrust::FontRef::from_index(&source.data, source.index).map_err(|e| format!("{e:?}"))?;
     let font = source.font()?;
@@ -562,7 +564,7 @@ fn kerning(
             buffer = output.clear();
         }
     }
-    Ok((pairs, ligatures))
+    Ok(Kerning { pairs, ligatures })
 }
 
 /// Characters a layout never looks a glyph up for: it breaks lines at
@@ -701,7 +703,8 @@ pub fn bake(request: &Request) -> Result<Baked, BakeError> {
             .iter()
             .filter_map(|(c, _)| record.chars.binary_search(c).ok().map(|i| (*c, i as u16)))
             .collect();
-        let (pairs, ligatures) = kerning(&primary_source, &kernable).map_err(outline_error)?;
+        let Kerning { pairs, ligatures } =
+            kerning(&primary_source, &kernable).map_err(outline_error)?;
         // Kerning was found between `kernable`'s indexes: the record's are
         // over every baked character.
         record.kerning = pairs
