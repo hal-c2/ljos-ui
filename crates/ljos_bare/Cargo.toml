@@ -1,0 +1,32 @@
+[package]
+name = "ljos_bare"
+description = "Ljós on a device with no operating system: the display, input, timer and sleep seams, a loop that sleeps until something is due, and a bounded mailbox for interrupts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# Stand-ins for every seam on one fake clock (`ljos_bare::testing`): the
+# crate's own tests and the memory gate (`mise run check:memory`) drive the
+# loop with them. A device build leaves them out.
+testing = []
+
+[dependencies]
+# `Time` and `Clock`, without std.
+ljos_runtime = { path = "../ljos_runtime", default-features = false }
+# Guards the mailbox, which interrupt handlers send to; the device links
+# the implementation (esp-hal does), a desktop test links std's.
+critical-section.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+critical-section = { workspace = true, features = ["std"] }
+# Turns `testing` on for this crate's own tests.
+ljos_bare = { path = ".", features = ["testing"] }
+
+[lints]
+workspace = true

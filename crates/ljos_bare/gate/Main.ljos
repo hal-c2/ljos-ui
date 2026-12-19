@@ -1,0 +1,76 @@
+import Ljos.Ui
+import Ljos.Core
+
+// The memory gate's program (crates/ljos_bare/gate): a dial-like face the
+// size of the ESP32 track's 480 by 480 panel around the smartwatch's own
+// clock (examples/smartwatch/WallClock.ljos), whose second hand moves with
+// it, a mark where the panel is touched and a bar a button press
+// lengthens. Everything in it is typed, so it runs with no JS engine.
+Rectangle {
+    id: face
+
+    width: 480
+    height: 480
+    fill: "#101820"
+
+    // Written by the host from what the touch panel and the button say.
+    property real touchX: 0
+    property real touchY: 0
+    property bool touching: false
+    property bool buttonDown: false
+
+    // The face shows seconds, so the clock reads each one.
+    readonly property int seconds: clock.seconds
+    property int presses: 0
+
+    onButtonDownChanged: {
+        if (face.buttonDown) {
+            face.presses = face.presses + 1
+        }
+    }
+
+    WallClock {
+        id: clock
+        precise: true
+    }
+
+    Rectangle {
+        objectName: "dial"
+        x: 40
+        y: 40
+        width: 400
+        height: 400
+        radius: 200
+        fill: "#203040"
+    }
+
+    // Grows a step a second, so a tick damages a few lines.
+    Rectangle {
+        objectName: "hand"
+        x: 236
+        y: 240 - face.seconds * 3
+        width: 8
+        height: 4 + face.seconds * 3
+        fill: "#f0f0f0"
+    }
+
+    Rectangle {
+        objectName: "mark"
+        x: face.touchX - 12
+        y: face.touchY - 12
+        width: 24
+        height: 24
+        radius: 12
+        visible: face.touching
+        fill: "#ffc020"
+    }
+
+    Rectangle {
+        objectName: "presses"
+        x: 40
+        y: 452
+        width: 8 + face.presses * 16
+        height: 12
+        fill: "#30c060"
+    }
+}
