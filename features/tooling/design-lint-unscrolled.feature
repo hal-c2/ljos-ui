@@ -17,8 +17,11 @@ Feature: Content that grows in a fixed height scrolls
   grow with what they hold. Given a fixed height and nothing that scrolls
   them, what does not fit is cut off or drawn over what lies below, and
   `ljos check` and `qml_lint` warn under `layout-unscrolled`. A height
-  that follows the content, a `ScrollView` or `Flickable` around it, and
-  text that caps or elides its lines answer the rule.
+  counts as fixed only when it is written out: a number, a share of the
+  parent's height, a property given one, or arithmetic of these. Any
+  other height may follow the content and is left to the runtime audit.
+  A `ScrollView` or `Flickable` around it, and text that caps or elides
+  its lines, answer the rule.
 
   Background:
     Given the authoring tools are connected
@@ -59,7 +62,7 @@ Feature: Content that grows in a fixed height scrolls
         | ColumnLayout | Layout.preferredHeight |
         | ColumnLayout | Layout.maximumHeight   |
 
-    Scenario: A height that is not written out is as fixed
+    Scenario Outline: A height written out as <how> is as fixed
       Given the file "Main.qml":
         """qml
         import QtQuick
@@ -67,9 +70,10 @@ Feature: Content that grows in a fixed height scrolls
 
         Item {
             width: 320; height: 200
+            readonly property int implicitHeightCap: 120
             TextArea {
                 width: 320
-                height: parent.height / 2
+                height: <height>
                 Accessible.name: qsTr("Notes")
             }
         }
@@ -79,7 +83,13 @@ Feature: Content that grows in a fixed height scrolls
         {"paths": ["Main.qml"]}
         """
       Then the answer's "/diagnostics/0/code" is "layout-unscrolled"
-      And the answer's "/diagnostics/0/line" is 8
+      And the answer's "/diagnostics/0/line" is 9
+
+      Examples:
+        | how                                | height                                 |
+        | a share of its parent's height     | parent.height / 2                      |
+        | a property that is given a number  | implicitHeightCap                      |
+        | arithmetic of those                | implicitHeightCap - parent.height / 10 |
 
     Scenario: The command line warns, links the guideline and does not fail
       Given the file "Main.qml":
@@ -212,6 +222,41 @@ Feature: Content that grows in a fixed height scrolls
         | its content         | contentHeight + topPadding + bottomPadding |
         | its implicit height | Math.max(implicitHeight, 80)               |
 
+    Scenario Outline: A height read from <what> may follow the content
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+
+        Item {
+            id: root
+            width: 320; height: 200
+            property var names: []
+            property real cap: frame.height
+            ListModel { id: people }
+            Item { id: frame; height: 160 }
+            Column {
+                width: 320
+                height: <height>
+                Repeater {
+                    model: root.names
+                    delegate: Label { required property string modelData; text: modelData }
+                }
+            }
+        }
+        """
+      When the agent calls the tool "qml_lint" with:
+        """json
+        {"paths": ["Main.qml"]}
+        """
+      Then the answer does not contain "layout-unscrolled"
+
+      Examples:
+        | what                                   | height            |
+        | another item's height                  | frame.height      |
+        | a model's count                        | people.count * 40 |
+        | a property that is not given a number  | cap               |
+
     Scenario: A height a layout overrides is no fixed height
       Given the file "Main.qml":
         """qml
@@ -282,6 +327,31 @@ Feature: Content that grows in a fixed height scrolls
       And the answer's "/diagnostics/0/line" is 9
       And the answer's "/diagnostics/0/message" matches "maximumLineCount"
 
+    Scenario: A wrapping label that shrinks its text to its width alone
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+
+        Item {
+            id: root
+            width: 320; height: 200
+            property string message: ""
+            Label {
+                width: 320; height: 48
+                wrapMode: Text.Wrap
+                fontSizeMode: Text.HorizontalFit
+                text: root.message
+            }
+        }
+        """
+      When the agent calls the tool "qml_lint" with:
+        """json
+        {"paths": ["Main.qml"]}
+        """
+      Then the answer's "/diagnostics/0/code" is "layout-unscrolled"
+      And the answer's "/diagnostics/0/line" is 9
+
     Scenario Outline: A wrapping label of a fixed height that <how>
       Given the file "Main.qml":
         """qml
@@ -311,6 +381,7 @@ Feature: Content that grows in a fixed height scrolls
         | elides its last line    | elide: Text.ElideRight         |
         | caps its lines          | maximumLineCount: 2            |
         | shrinks its text to fit | fontSizeMode: Text.VerticalFit |
+        | shrinks its text to fit | fontSizeMode: Text.Fit         |
 
     Scenario: A label that does not wrap keeps to its one line
       Given the file "Main.qml":

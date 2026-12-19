@@ -206,7 +206,10 @@ pub(super) mod class {
     /// Every view is one, so a list's delegates scroll with it.
     pub const FLICKABLE: &[&str] = &["QQuickFlickable", "QtQuick.Flickable"];
     pub const SCROLL_VIEW: &[&str] = &["QQuickScrollView", "QtQuick.Templates.ScrollView"];
-    /// What stacks its children top to bottom, each as high as it is.
+    /// What stacks its children top to bottom: the `Column` positioner,
+    /// which places each at the height it has, and the column layouts
+    /// (`ColumnLayout`, `Ljos.Layout.Column`), which size them too. Either
+    /// is as high as its rows unless it is given a height of its own.
     pub const COLUMN: &[&str] = &[
         "QQuickColumn",
         "QQuickColumnLayout",

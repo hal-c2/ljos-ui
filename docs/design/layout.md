@@ -156,10 +156,10 @@ ScrollView { Layout.preferredHeight: 120; TextArea { } }
 Checked by: the static lints, on three kinds of content that grow:
 
 - a text area or text edit, unless it is read-only and shows text written out;
-- text from a binding that wraps, unless it elides, caps its lines (`maximumLineCount`) or shrinks to fit (`fontSizeMode`);
+- text from a binding that wraps, unless it elides, caps its lines (`maximumLineCount`) or shrinks to its height (`fontSizeMode: Text.VerticalFit` or `Text.Fit`; `HorizontalFit` shrinks to the width and still wraps on below);
 - a `Column` or column layout whose `Repeater` makes rows from a model that is not written out.
 
-The height is fixed when the item sets `height` or `implicitHeight` (`height` only outside a layout, which overrides it), or, in a layout, `Layout.preferredHeight` or `Layout.maximumHeight`. A height that names the content (`contentHeight`, `implicitHeight`, `paintedHeight`, `lineCount`, `childrenRect`) follows it and is left alone, and so is anything inside a `ScrollView` or a `Flickable` (a list view's delegates too), where the scrolling is the view's. A file's root object is placed by the file that uses it, and the content of a `Component` wherever it is made, so the lint leaves both alone. A height given by anchors or by `Layout.fillHeight` is the runtime audit's to judge.
+The height is fixed when the item sets `height` or `implicitHeight` (`height` only outside a layout, which overrides it), or, in a layout, `Layout.preferredHeight` or `Layout.maximumHeight`. Only a height written out counts: a number, a share of the parent's height (`parent.height / 2`), a property of the item or of the file's root that is given one, or arithmetic of these. Any other height (`contentHeight`, another item's height, a model's `count` times a row) may follow the content and is left alone, and so is anything inside a `ScrollView` or a `Flickable` (a list view's delegates too), where the scrolling is the view's. A file's root object is placed by the file that uses it, and the content of a `Component` wherever it is made, so the lint leaves both alone. A height given by anchors or by `Layout.fillHeight` is the runtime audit's to judge.
 
 Sources: https://doc.qt.io/qt-6/qml-qtquick-controls-textarea.html , https://doc.qt.io/qt-6/qml-qtquick-text.html#elide-prop , https://www.w3.org/WAI/WCAG22/Understanding/reflow.html
 

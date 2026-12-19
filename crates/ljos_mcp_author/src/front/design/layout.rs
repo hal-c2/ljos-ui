@@ -2,7 +2,10 @@
 //! `docs/design/typography.md`).
 
 use ljos_design::limits;
-use ljos_syntax::{ast::LjosObject, js::Expression};
+use ljos_syntax::{
+    ast::{LjosBindingValue, LjosMember, LjosObject},
+    js::{BinaryOperator, Expression, UnaryOperator},
+};
 
 use super::{Bound, Found, Frame, bindings, bound, children, class, is_singleton};
 
@@ -81,14 +84,10 @@ const FIXED_HEIGHT_IN_LAYOUT: &[&str] = &[
     "implicitHeight",
 ];
 
-/// What a height that follows its content names.
-const FOLLOWS_CONTENT: &[&str] = &[
-    "contentHeight",
-    "implicitHeight",
-    "paintedHeight",
-    "lineCount",
-    "childrenRect",
-];
+/// How many properties a written-out height may go through to its
+/// number (`height: cap`, `property int cap: base * 2`, …), so a cycle
+/// ends.
+const WRITTEN_OUT_DEPTH: u8 = 4;
 
 /// Content that grows with what it holds, in a height that does not, with
 /// nothing to scroll it (`layout-unscrolled`).
@@ -173,10 +172,62 @@ fn fixed_height<'o, 'a>(
         }
         FIXED_HEIGHT
     };
+    // The root's and the item's own properties are what a bare name
+    // reads there.
+    let scopes = [frame.object, chain.first()?.object];
     all.into_iter().find(|(n, b)| {
         names.contains(&n.as_str())
-            && b.span()
-                .is_some_and(|s| !FOLLOWS_CONTENT.iter().any(|c| found.text(s).contains(c)))
+            && b.expression()
+                .is_some_and(|e| written_out(e, &scopes, WRITTEN_OUT_DEPTH))
+    })
+}
+
+/// Whether a height is written out, so it is known not to follow what the
+/// item holds: a number, a share of the parent's height, a property of
+/// the item or of the file's root that is given one, or arithmetic of
+/// these. Anything else (another item's height, a model's count, a call)
+/// may follow the content, and the rule says nothing of it.
+fn written_out(e: &Expression<'_>, scopes: &[&LjosObject<'_>], depth: u8) -> bool {
+    match e.without_parentheses() {
+        Expression::NumericLiteral(_) => true,
+        Expression::UnaryExpression(u) => {
+            u.operator == UnaryOperator::UnaryNegation && written_out(&u.argument, scopes, depth)
+        }
+        Expression::BinaryExpression(b) => {
+            matches!(
+                b.operator,
+                BinaryOperator::Addition
+                    | BinaryOperator::Subtraction
+                    | BinaryOperator::Multiplication
+                    | BinaryOperator::Division
+                    | BinaryOperator::Remainder
+            ) && written_out(&b.left, scopes, depth)
+                && written_out(&b.right, scopes, depth)
+        }
+        Expression::StaticMemberExpression(m) => {
+            matches!(&m.object, Expression::Identifier(id) if id.name == "parent")
+                && m.property.name == "height"
+        }
+        Expression::Identifier(id) => {
+            depth > 0
+                && scopes
+                    .iter()
+                    .find_map(|o| declared(o, id.name.as_str()))
+                    .is_some_and(|v| written_out(v, scopes, depth - 1))
+        }
+        _ => false,
+    }
+}
+
+/// The value a property declared on `object` as `name` is given, when it
+/// is an expression.
+fn declared<'o, 'a>(object: &'o LjosObject<'a>, name: &str) -> Option<&'o Expression<'a>> {
+    object.members.iter().find_map(|m| match m {
+        LjosMember::Property(p) if p.name.name.as_str() == name => match p.value.as_ref()? {
+            LjosBindingValue::Expression(e) => Some(e),
+            _ => None,
+        },
+        _ => None,
     })
 }
 
@@ -196,7 +247,13 @@ fn wraps_unknown_text(found: &Found<'_, '_, '_, '_>, frame: &Frame<'_, '_>) -> b
     let inherited = found.inherited(frame);
     let capped = get("elide").is_some_and(|b| not(b, "ElideNone"))
         || get("maximumLineCount").is_some()
-        || get("fontSizeMode").is_some_and(|b| not(b, "FixedSize"))
+        // Only the fits that shrink to the height cap it; `HorizontalFit`
+        // shrinks to the width and wraps on below. A mode that is not
+        // written out may be either, so it is taken as capping.
+        || get("fontSizeMode").is_some_and(|b| {
+            b.enumeration()
+                .is_none_or(|(_, v)| v == "VerticalFit" || v == "Fit")
+        })
         || ["elide", "maximumLineCount", "fontSizeMode"]
             .iter()
             .any(|n| inherited.contains(n));
