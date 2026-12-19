@@ -465,8 +465,10 @@ fn main() -> ExitCode {
         );
         failed = true;
     }
-    if runtime > budget {
-        eprintln!("ljos_bare gate: {runtime} B is over the runtime's budget of {budget} bytes");
+    if !under_budget(runtime, budget) {
+        eprintln!(
+            "ljos_bare gate: {runtime} B is not under the runtime's budget of {budget} bytes"
+        );
         failed = true;
     }
     if runtime > PINNED_RUNTIME + ALLOWANCE {
@@ -484,5 +486,24 @@ fn main() -> ExitCode {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+/// Whether the runtime's high-water mark keeps within its budget: the
+/// mark must stay under it, as the module says, so a mark that reaches the
+/// budget fails as one past it does.
+fn under_budget(runtime: usize, budget: usize) -> bool {
+    runtime < budget
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BUDGET, under_budget};
+
+    #[test]
+    fn a_mark_that_reaches_the_budget_fails_as_one_past_it_does() {
+        assert!(under_budget(BUDGET - 1, BUDGET));
+        assert!(!under_budget(BUDGET, BUDGET));
+        assert!(!under_budget(BUDGET + 1, BUDGET));
     }
 }
