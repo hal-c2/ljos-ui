@@ -67,6 +67,167 @@ pub(super) fn object<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, '
     if found.is(frame, class::RECTANGLE) {
         nested_radius(found, chain);
     }
+    unscrolled(found, chain);
+}
+
+/// A height written on an item outside a layout.
+const FIXED_HEIGHT: &[&str] = &["height", "implicitHeight"];
+
+/// A height written on an item in a layout, which sets `height` itself
+/// from these.
+const FIXED_HEIGHT_IN_LAYOUT: &[&str] = &[
+    "Layout.maximumHeight",
+    "Layout.preferredHeight",
+    "implicitHeight",
+];
+
+/// What a height that follows its content names.
+const FOLLOWS_CONTENT: &[&str] = &[
+    "contentHeight",
+    "implicitHeight",
+    "paintedHeight",
+    "lineCount",
+    "childrenRect",
+];
+
+/// Content that grows with what it holds, in a height that does not, with
+/// nothing to scroll it (`layout-unscrolled`).
+fn unscrolled<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) {
+    // A file's root is placed by whoever uses it, a component's content
+    // wherever it is made, and in a view or a scroll view it scrolls.
+    let [ancestors @ .., frame] = chain else {
+        return;
+    };
+    if ancestors.is_empty()
+        || ancestors.iter().any(|f| {
+            found.is(f, class::FLICKABLE)
+                || found.is(f, class::SCROLL_VIEW)
+                || found.is(f, class::COMPONENT)
+        })
+    {
+        return;
+    }
+    let object = frame.object;
+    let advice = if found.is(frame, class::TEXT_EDIT) {
+        let read_only = bound(object, &["readOnly"]).and_then(|b| b.boolean()) == Some(true);
+        if read_only && bound(object, &["text"]).is_none_or(|t| is_literal(&t)) {
+            return;
+        }
+        "text longer than that is cut off or drawn over what lies below; put it in a \
+         `ScrollView` as its only child (or in a `Flickable` as its `TextArea.flickable`), or let \
+         its height follow `contentHeight` within a maximum that scrolls"
+    } else if found.is(frame, class::TEXT) {
+        if !wraps_unknown_text(found, frame) {
+            return;
+        }
+        "text that wraps to more lines than that runs out of the box; set `maximumLineCount` with \
+         `elide: Text.ElideRight` (and a tooltip), or let its height follow the text"
+    } else if found.is(frame, class::COLUMN) {
+        if !repeats_unknown_rows(found, object) {
+            return;
+        }
+        "rows past that are cut off or drawn over what lies below; put it in a `Flickable` (or \
+         show the rows in a `ListView`), or let its height follow its rows"
+    } else {
+        return;
+    };
+    let Some((name, height)) = fixed_height(found, chain) else {
+        return;
+    };
+    let value = height.span().map(|s| found.text(s)).unwrap_or_default();
+    found.report(
+        height.at,
+        "layout-unscrolled",
+        format!(
+            "`{}` grows with what it holds but is given `{name}: {value}` and nothing scrolls it: \
+             {advice}",
+            found.name(frame)
+        ),
+    );
+}
+
+/// The binding that gives the last of `chain` a height of its own, one that
+/// does not follow its content.
+fn fixed_height<'o, 'a>(
+    found: &Found<'_, '_, '_, 'a>,
+    chain: &[Frame<'o, 'a>],
+) -> Option<(String, Bound<'o, 'a>)> {
+    let frame = chain.last()?;
+    let all = bindings(frame.object);
+    let set = |name: &str| {
+        all.iter()
+            .any(|(n, b)| n == name && b.boolean() != Some(false))
+    };
+    let in_layout = placer(found, chain).is_some_and(|p| found.is(p, class::LAYOUT));
+    let names = if in_layout {
+        // Free space, not the content, decides a filling item's height;
+        // the runtime audit sees what it comes to.
+        if set("Layout.fillHeight") && !set("Layout.maximumHeight") {
+            return None;
+        }
+        FIXED_HEIGHT_IN_LAYOUT
+    } else {
+        // Anchors set the height over what is written.
+        if set("anchors.fill") || set("anchors.top") && set("anchors.bottom") {
+            return None;
+        }
+        FIXED_HEIGHT
+    };
+    all.into_iter().find(|(n, b)| {
+        names.contains(&n.as_str())
+            && b.span()
+                .is_some_and(|s| !FOLLOWS_CONTENT.iter().any(|c| found.text(s).contains(c)))
+    })
+}
+
+/// Whether a text wraps what a binding gives it with nothing that caps or
+/// elides its lines, here or in its component's definition.
+fn wraps_unknown_text(found: &Found<'_, '_, '_, '_>, frame: &Frame<'_, '_>) -> bool {
+    let all = bindings(frame.object);
+    let get = |name: &str| all.iter().find(|(n, _)| n == name).map(|(_, b)| b);
+    let not = |b: &Bound<'_, '_>, none: &str| {
+        b.boolean() != Some(false) && b.enumeration().is_none_or(|(_, v)| v != none)
+    };
+    let wraps = ["wrapMode", "wrap"]
+        .into_iter()
+        .filter_map(get)
+        .any(|b| not(b, "NoWrap"));
+    let known = get("text").is_none_or(is_literal);
+    let inherited = found.inherited(frame);
+    let capped = get("elide").is_some_and(|b| not(b, "ElideNone"))
+        || get("maximumLineCount").is_some()
+        || get("fontSizeMode").is_some_and(|b| not(b, "FixedSize"))
+        || ["elide", "maximumLineCount", "fontSizeMode"]
+            .iter()
+            .any(|n| inherited.contains(n));
+    wraps && !known && !capped
+}
+
+/// Whether a column repeats rows of a model whose length is not written
+/// out.
+fn repeats_unknown_rows(found: &Found<'_, '_, '_, '_>, object: &LjosObject<'_>) -> bool {
+    children(object).into_iter().any(|(child, via)| {
+        if via
+            .as_deref()
+            .is_some_and(|v| v != "contentData" && v != "data")
+        {
+            return false;
+        }
+        let frame = Frame {
+            object: child,
+            index: found.cx.tree.index_of(child),
+            via: None,
+        };
+        found.is(&frame, class::REPEATER)
+            && bound(child, &["model"])
+                .and_then(|b| b.expression())
+                .is_some_and(|e| {
+                    !matches!(
+                        e.without_parentheses(),
+                        Expression::NumericLiteral(_) | Expression::ArrayExpression(_)
+                    )
+                })
+    })
 }
 
 fn nested_radius<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) {
@@ -111,20 +272,29 @@ pub(super) fn file<'a>(found: &mut Found<'_, '_, '_, 'a>, root: &LjosObject<'a>)
     }
 }
 
-fn anchors_in_layout<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) {
-    let [.., parent, frame] = chain else { return };
-    // A Repeater's delegate is laid out by the layout the Repeater is in;
-    // any other object a property holds is not the layout's child.
-    let layout = if found.is(parent, class::REPEATER)
-        && matches!(frame.via.as_deref(), None | Some("delegate"))
+/// What would lay out the last of `chain` if it is a layout: its parent, or
+/// for a `Repeater`'s delegate the object the `Repeater` is in. Any other
+/// object a property holds is not a layout's child.
+fn placer<'c, 'n, 'a>(
+    found: &Found<'_, '_, '_, 'a>,
+    chain: &'c [Frame<'n, 'a>],
+) -> Option<&'c Frame<'n, 'a>> {
+    let [.., parent, frame] = chain else {
+        return None;
+    };
+    if found.is(parent, class::REPEATER) && matches!(frame.via.as_deref(), None | Some("delegate"))
     {
-        match chain.len().checked_sub(3) {
-            Some(i) => &chain[i],
-            None => return,
-        }
+        chain.len().checked_sub(3).map(|i| &chain[i])
     } else if frame.via.is_none() {
-        parent
+        Some(parent)
     } else {
+        None
+    }
+}
+
+fn anchors_in_layout<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) {
+    let Some(frame) = chain.last() else { return };
+    let Some(layout) = placer(found, chain) else {
         return;
     };
     // `Ljos.Layout`'s arrangements are the compiler's to report

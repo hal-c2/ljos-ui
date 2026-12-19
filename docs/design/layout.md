@@ -141,6 +141,28 @@ Popup { width: Math.min(implicitWidth, 400); contentItem: Label { text: message;
 
 Sources: https://www.w3.org/WAI/WCAG22/Understanding/resize-text.html
 
+<a id="layout-unscrolled"></a>
+### `layout-unscrolled`
+
+**Warning, static.** Content that grows with what it holds has a fixed height and nothing scrolls it, so what does not fit is cut off or drawn over what lies below. A `TextArea` does not scroll on its own: a note longer than its box goes on below it, out of sight, and the caret with it.
+
+```qml
+// Bad
+TextArea { Layout.preferredHeight: 120 }
+// Good: the scroll view takes the height, the text area grows inside it
+ScrollView { Layout.preferredHeight: 120; TextArea { } }
+```
+
+Checked by: the static lints, on three kinds of content that grow:
+
+- a text area or text edit, unless it is read-only and shows text written out;
+- text from a binding that wraps, unless it elides, caps its lines (`maximumLineCount`) or shrinks to fit (`fontSizeMode`);
+- a `Column` or column layout whose `Repeater` makes rows from a model that is not written out.
+
+The height is fixed when the item sets `height` or `implicitHeight` (`height` only outside a layout, which overrides it), or, in a layout, `Layout.preferredHeight` or `Layout.maximumHeight`. A height that names the content (`contentHeight`, `implicitHeight`, `paintedHeight`, `lineCount`, `childrenRect`) follows it and is left alone, and so is anything inside a `ScrollView` or a `Flickable` (a list view's delegates too), where the scrolling is the view's. A file's root object is placed by the file that uses it, and the content of a `Component` wherever it is made, so the lint leaves both alone. A height given by anchors or by `Layout.fillHeight` is the runtime audit's to judge.
+
+Sources: https://doc.qt.io/qt-6/qml-qtquick-controls-textarea.html , https://doc.qt.io/qt-6/qml-qtquick-text.html#elide-prop , https://www.w3.org/WAI/WCAG22/Understanding/reflow.html
+
 <a id="layout-misaligned"></a>
 ### `layout-misaligned`
 

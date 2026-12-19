@@ -471,6 +471,14 @@ pub const RULES: &[Rule] = &[
         "Bind its size to its content's implicit size, within a maximum.",
     ),
     r(
+        "layout-unscrolled",
+        Layout,
+        Warning,
+        Static,
+        "Content that grows with what it holds (a text area, wrapping text from a binding, a column of repeated rows) has a fixed height and nothing scrolls it, so what does not fit is cut off or drawn over what lies below.",
+        "Put it in a `ScrollView` (a `TextArea` as its only child) or a `Flickable`, or let its height follow its content (`contentHeight`, `implicitHeight`) within a maximum that scrolls; for text, set `maximumLineCount` and `elide`.",
+    ),
+    r(
         "layout-misaligned",
         Layout,
         Hint,

@@ -65,6 +65,7 @@ Follow every line. `[code]` is the rule that finds the mistake; its section is `
 - Give a control with its own content the padding that content fits in. [layout-content-overflow]
 - Size popups from content, with a maximum and a scroll. [layout-popup-fit]
 - Never give a popup with changing content a literal width and height. [layout-fixed-size]
+- Put a text area, wrapping bound text or repeated rows of a fixed height in a `ScrollView`, or let the height follow the content. [layout-unscrolled]
 - Align a column's controls in one layout; give fields of a kind one width. [layout-misaligned]
 - Never set anchors on a layout's direct children; use `Layout.*`. [layout-anchors-in-layout]
 - Use multiples of the theme's spacing unit (4 px by default) for spacing, margins and padding; the steps follow it. [layout-spacing-scale]

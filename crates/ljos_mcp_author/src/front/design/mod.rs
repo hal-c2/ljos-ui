@@ -161,6 +161,7 @@ pub(super) mod class {
     pub const LAYOUT: &[&str] = &["QQuickLayout", "QtQuick.Layouts.Layout"];
     pub const STACK_LAYOUT: &[&str] = &["QQuickStackLayout", "QtQuick.Layouts.StackLayout"];
     pub const TIMER: &[&str] = &["QQmlTimer", "QtQml.Timer"];
+    pub const COMPONENT: &[&str] = &["QQmlComponent", "QtQml.Component"];
     /// Ljós's own `Text` (`import Ljos.Ui`) is, like its `Rectangle`, a type
     /// of its own built on `Item`.
     pub const TEXT: &[&str] = &["QQuickText", "QtQuick.Text", "Ljos.Ui.Text"];
@@ -199,6 +200,19 @@ pub(super) mod class {
         "QtQuick.ItemView",
         "QtQuick.PathView",
         "QtQuick.TableView",
+    ];
+    /// What a `TextArea` is built on, in Qt's table and in Ljós's own.
+    pub const TEXT_EDIT: &[&str] = &["QQuickTextEdit", "QtQuick.TextEdit"];
+    /// Every view is one, so a list's delegates scroll with it.
+    pub const FLICKABLE: &[&str] = &["QQuickFlickable", "QtQuick.Flickable"];
+    pub const SCROLL_VIEW: &[&str] = &["QQuickScrollView", "QtQuick.Templates.ScrollView"];
+    /// What stacks its children top to bottom, each as high as it is.
+    pub const COLUMN: &[&str] = &[
+        "QQuickColumn",
+        "QQuickColumnLayout",
+        "QtQuick.Column",
+        "QtQuick.Layouts.ColumnLayout",
+        "Ljos.Layout.Column",
     ];
     pub const REPEATER: &[&str] = &["QQuickRepeater", "QtQuick.Repeater"];
     pub const LOADER: &[&str] = &["QQuickLoader", "QtQuick.Loader"];
