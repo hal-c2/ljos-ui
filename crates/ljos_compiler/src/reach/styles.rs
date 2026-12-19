@@ -41,10 +41,25 @@ pub struct TextStyle {
 }
 
 /// A point size as written: a number above zero, ordered and hashed by
-/// its value, so a style holding one is a key.
+/// its value, so a style holding one is a key. Read back only through
+/// [`PointSize::new`], so a reach written out holds no other.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(transparent)]
+#[serde(into = "f64", try_from = "f64")]
 pub struct PointSize(f64);
+
+impl TryFrom<f64> for PointSize {
+    type Error = String;
+
+    fn try_from(points: f64) -> Result<Self, Self::Error> {
+        Self::new(points).ok_or_else(|| format!("a point size of {points} is not above zero"))
+    }
+}
+
+impl From<PointSize> for f64 {
+    fn from(size: PointSize) -> Self {
+        size.0
+    }
+}
 
 impl PointSize {
     /// None for a size the runtime takes as unset (zero or less) and for
@@ -95,10 +110,11 @@ const LARGEST_SIZE: f64 = 65535.0;
 /// computed while the program runs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum OddSize {
-    /// Under one pixel, or not above zero points: the runtime takes it as
-    /// unset, and draws at the point size or the default size.
+    /// Under one pixel, not above zero points, or no finite number of
+    /// pixels: the runtime takes it as unset, and draws at the point size
+    /// or the default size.
     Unset { member: Member, written: f64 },
-    /// Larger than a style is recorded at.
+    /// Larger than a style is recorded at, an infinite point size too.
     TooLarge { member: Member, written: f64 },
 }
 
@@ -108,9 +124,23 @@ impl OddSize {
             Self::Unset {
                 member: Member::Points,
                 written,
+            } if written.is_nan() => format!(
+                "a font size of {written} pt is no number, so the runtime takes it as unset and \
+                 draws in the default size: write the size meant, or leave it out"
+            ),
+            Self::Unset {
+                member: Member::Points,
+                written,
             } => format!(
                 "a font size of {written} pt is not above zero, so the runtime takes it as \
                  unset and draws in the default size: write the size meant, or leave it out"
+            ),
+            // The runtime keeps a pixel size as an int, and no finite
+            // number is 0 there.
+            Self::Unset { written, .. } if !written.is_finite() => format!(
+                "a font size of {written} px is no finite number, so the runtime takes it as \
+                 unset and draws at the point size, or in the default size: write the size \
+                 meant, or leave it out"
             ),
             Self::Unset { written, .. } => format!(
                 "a font size of {written} px is under one pixel, so the runtime takes it as \
@@ -174,6 +204,10 @@ pub(super) struct Written {
     points: BTreeSet<Option<PointSize>>,
     weight: BTreeSet<u16>,
     italic: BTreeSet<bool>,
+    /// A size larger than a bake draws may be written: one the runtime
+    /// draws, so not the default's in its place, but left out.
+    pixels_too_large: bool,
+    points_too_large: bool,
 }
 
 impl Written {
@@ -198,20 +232,23 @@ impl Written {
                     odd.push(OddSize::Unset { member, written });
                 }
                 whole if f64::from(whole) > LARGEST_SIZE => {
+                    self.pixels_too_large = true;
                     odd.push(OddSize::TooLarge { member, written });
                 }
                 whole => {
                     self.pixels.insert(Some(whole.unsigned_abs()));
                 }
             },
+            // As the runtime stores `font.pointSize`: a double, which only
+            // above zero is a size; an infinite one is a size too large.
             (Member::Points, &Value::Number(written)) => match PointSize::new(written) {
-                None if written.is_finite() => {
+                _ if written > LARGEST_SIZE => {
+                    self.points_too_large = true;
+                    odd.push(OddSize::TooLarge { member, written });
+                }
+                None => {
                     self.points.insert(None);
                     odd.push(OddSize::Unset { member, written });
-                }
-                None => return false,
-                Some(_) if written > LARGEST_SIZE => {
-                    odd.push(OddSize::TooLarge { member, written });
                 }
                 size => {
                     self.points.insert(size);
@@ -237,16 +274,19 @@ impl Written {
         true
     }
 
-    /// Forgets what `member` may be, for a state that sets it. A point
-    /// size set makes the runtime forget the pixel size too, which would
-    /// otherwise win.
+    /// Forgets what `member` may be, for a state or an instance that sets
+    /// it. A point size set leaves the pixel size be: where the runtime
+    /// has one above zero, that one is kept and still wins.
     pub(super) fn clear(&mut self, member: Member) {
         match member {
             Member::Family => self.family.clear(),
-            Member::Pixels => self.pixels.clear(),
+            Member::Pixels => {
+                self.pixels.clear();
+                self.pixels_too_large = false;
+            }
             Member::Points => {
                 self.points.clear();
-                self.pixels.clear();
+                self.points_too_large = false;
             }
             Member::Weight | Member::Bold => self.weight.clear(),
             Member::Italic => self.italic.clear(),
@@ -262,9 +302,20 @@ impl Written {
                 set.clone()
             }
         }
+        // A size too large is no size the bake draws, and not unset.
+        fn sizes<T: Clone + Ord>(
+            set: &BTreeSet<Option<T>>,
+            too_large: bool,
+        ) -> BTreeSet<Option<T>> {
+            if too_large {
+                set.clone()
+            } else {
+                or(set, None)
+            }
+        }
         let family = or(&self.family, None);
-        let pixels = or(&self.pixels, None);
-        let points = or(&self.points, None);
+        let pixels = sizes(&self.pixels, self.pixels_too_large);
+        let points = sizes(&self.points, self.points_too_large);
         let weight = or(&self.weight, 400);
         let italic = or(&self.italic, false);
         for family in &family {
@@ -441,5 +492,23 @@ mod tests {
         written.styles(&mut styles);
         let sizes: Vec<_> = styles.iter().map(|s| (s.pixel_size, s.weight)).collect();
         assert_eq!(sizes, [(Some(15), 600), (Some(20), 600)]);
+    }
+
+    #[test]
+    fn a_point_size_read_back_is_one_above_zero() {
+        // What a reach written out (`Reach::from_json`) gives back holds
+        // only what `PointSize::new` takes.
+        for refused in ["0", "-1", "-0.5"] {
+            assert!(
+                serde_json::from_str::<PointSize>(refused).is_err(),
+                "{refused}"
+            );
+        }
+        let read: PointSize = serde_json::from_str("9.5").expect("a point size");
+        assert_eq!(read.get(), 9.5);
+        assert_eq!(
+            serde_json::to_string(&PointSize::new(9.5).expect("above zero")).expect("written"),
+            "9.5"
+        );
     }
 }

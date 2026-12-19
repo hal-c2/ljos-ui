@@ -1520,3 +1520,157 @@ fn a_property_named_font_is_a_font_only_when_it_holds_one() {
         analysis.reach.dynamic
     );
 }
+
+#[test]
+fn a_state_writing_a_target_s_whole_font_computes_it() {
+    let (analysis, _) = analyse(&[(
+        "Main.ljos",
+        "Item {\n    Text {\n        id: label\n        text: \"a\"\n        font.size: 20\n    \
+         }\n    Text {\n        id: other\n        text: \"b\"\n    }\n    states: [\n        \
+         State {\n            name: \"s\"\n            PropertyChanges {\n                \
+         label.font: other.font\n            }\n        }\n    ]\n}\n",
+    )]);
+    assert_eq!(
+        computed_styles(&analysis.reach),
+        [("Main.ljos", 15)],
+        "{:?}",
+        analysis.reach.dynamic
+    );
+}
+
+#[test]
+fn a_placed_component_s_font_starts_from_its_root_s() {
+    let (analysis, _) = analyse(&[
+        (
+            "Label.ljos",
+            "Text {\n    text: \"a\"\n    font.size: 20\n}\n",
+        ),
+        ("Badge.ljos", "Label {\n    font.italic: true\n}\n"),
+        (
+            "Main.ljos",
+            "Column {\n    Badge {\n        font.weight: Font.Bold\n    }\n}\n",
+        ),
+    ]);
+    let reach = &analysis.reach;
+    assert_eq!(computed_styles(reach), [], "{:?}", reach.dynamic);
+    // Each writes its members over the font of the root it places.
+    assert_eq!(
+        sizes(reach),
+        [
+            (Some(20.0), None, 400, false),
+            (Some(20.0), None, 400, true),
+            (Some(20.0), None, 700, true),
+        ],
+        "{:?}",
+        reach.text_styles
+    );
+}
+
+#[test]
+fn a_state_s_point_size_does_not_draw_over_a_pixel_size() {
+    let (analysis, _) = analyse(&[(
+        "Main.ljos",
+        "Item {\n    Text {\n        id: label\n        text: \"a\"\n        font.size: 20\n    \
+         }\n    Text {\n        id: plain\n        text: \"b\"\n        font.italic: true\n    \
+         }\n    states: [\n        State {\n            name: \"s\"\n            PropertyChanges \
+         {\n                label.font.pointSize: 9\n                label.font.weight: \
+         Font.Bold\n                plain.font.pointSize: 9\n            }\n        }\n    ]\n}\n",
+    )]);
+    let reach = &analysis.reach;
+    assert_eq!(computed_styles(reach), [], "{:?}", reach.dynamic);
+    // The runtime keeps a pixel size above zero where a point size is
+    // written; one without takes the points.
+    assert_eq!(
+        sizes(reach),
+        [
+            (None, None, 400, true),
+            (None, Some(9.0), 400, true),
+            (Some(20.0), None, 400, false),
+            (Some(20.0), None, 700, false),
+        ],
+        "{:?}",
+        reach.text_styles
+    );
+}
+
+#[test]
+fn a_size_too_large_to_bake_leaves_its_style_out() {
+    let (analysis, _) = analyse(&[(
+        "Main.ljos",
+        "Column {\n    Text {\n        text: \"a\"\n        font.pixelSize: 100000\n        \
+         font.weight: Font.Bold\n    }\n    Text {\n        text: \"b\"\n        \
+         font.pointSize: 100000\n        font.italic: true\n    }\n    Text {\n        text: \
+         \"c\"\n        font.pointSize: 100000\n        font.pixelSize: 12\n    }\n}\n",
+    )]);
+    let reach = &analysis.reach;
+    assert_eq!(computed_styles(reach), [], "{:?}", reach.dynamic);
+    // Not the default size in their place: the runtime draws them larger
+    // than a bake holds. A pixel size beside one wins, and is baked.
+    assert_eq!(
+        sizes(reach),
+        [(Some(12.0), None, 400, false)],
+        "{:?}",
+        reach.text_styles
+    );
+}
+
+#[test]
+fn a_size_that_is_no_finite_number_is_said_as_one() {
+    let (analysis, _) = analyse(&[(
+        "Main.ljos",
+        "Column {\n    Text {\n        text: \"a\"\n        font.pixelSize: visible ? 1e400 : \
+         12\n    }\n    Text {\n        text: \"b\"\n        font.pointSize: 1e400\n    }\n}\n",
+    )]);
+    let reach = &analysis.reach;
+    // Each is written out, so neither is computed while the program runs.
+    assert_eq!(computed_styles(reach), [], "{:?}", reach.dynamic);
+    // The runtime stores an infinite pixel size as 0, unset; an infinite
+    // point size is larger than any bake.
+    assert_eq!(
+        sizes(reach),
+        [(None, None, 400, false), (Some(12.0), None, 400, false)],
+        "{:?}",
+        reach.text_styles
+    );
+    let said: Vec<_> = analysis
+        .findings
+        .iter()
+        .filter(|finding| finding.diagnostic.code == Code::FontSize)
+        .map(|finding| {
+            (
+                finding.diagnostic.span.line,
+                finding.diagnostic.message.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(
+        said.iter()
+            .any(|(line, message)| *line == 4 && message.contains("inf px is no finite number")),
+        "{said:?}"
+    );
+    assert!(
+        said.iter()
+            .any(|(line, message)| *line == 8 && message.contains("inf pt is larger than")),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn a_state_writing_a_target_s_font_that_is_no_font_computes_nothing() {
+    let (analysis, _) = analyse(&[(
+        "Main.ljos",
+        "Item {\n    Text {\n        id: label\n        property string font: \"a\"\n        \
+         text: \"a\"\n    }\n    Text {\n        id: other\n        text: \"b\"\n    }\n    \
+         states: [\n        State {\n            name: \"s\"\n            PropertyChanges {\n                \
+         target: label\n                font: other.text + \"!\"\n            }\n            \
+         PropertyChanges {\n                label.font: other.text + \"?\"\n            }\n        \
+         }\n    ]\n}\n",
+    )]);
+    assert_eq!(
+        computed_styles(&analysis.reach),
+        [],
+        "{:?}",
+        analysis.reach.dynamic
+    );
+}
