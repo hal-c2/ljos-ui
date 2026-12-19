@@ -864,7 +864,11 @@ fn the_characters_kept_are_those_of_the_catalogues_the_pack_carries() {
         .kept_characters(&[dir.path()], &reach)
         .unwrap();
     assert!(whole.contains(&'Þ') && whole.contains(&'ö'), "{whole:?}");
+    // A build that ships its sources (the default with `user-qml-module`,
+    // which a workspace's unified features turn on) keeps every message:
+    // this one ships none, so it shakes whatever features are on.
     let shaken = Options::new()
+        .without_sources()
         .with_shake(Shake::Types)
         .kept_characters(&[dir.path()], &reach)
         .unwrap();
