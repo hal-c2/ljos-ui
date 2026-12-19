@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::budget::Budget;
+use crate::budget::{Budget, LeftOut};
 use crate::fetch::{Fetch, fetch_all};
 use crate::geometry::{ComponentType, CustomGeometry, PrimitiveType, Semantic};
 use crate::instancing::{MAX_JOINTS, Skin};
@@ -172,10 +172,13 @@ impl Document {
     /// is an error; an image that cannot be had or decoded is a warning
     /// and its material keeps its factors.
     ///
-    /// Primitives that read the same accessors share one geometry. What
-    /// the file grows to past that is held to a budget measured against
-    /// the file and its buffers (`crate::budget`): a primitive that would
-    /// pass it is left out with a warning, and the rest still loads.
+    /// Primitives that read the same accessors share one geometry, skins
+    /// that read the same accessor one set of matrices, and images that
+    /// name the same bytes one picture. What the file grows to past that
+    /// is held to a budget measured against the file and its buffers
+    /// (`crate::budget`): a primitive, a skin's matrices or the models a
+    /// node places that would pass it are left out with a warning, and the
+    /// rest still loads. Pictures are held to a budget of their own.
     pub fn build(
         &self,
         fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
@@ -221,11 +224,14 @@ impl Document {
             buffers: &buffers,
             fetch,
             images: HashMap::new(),
-            decoded: HashMap::new(),
             geometries: HashMap::new(),
             morphed: HashMap::new(),
+            inverse_binds: HashMap::new(),
             budget: Budget::for_input(input),
-            over: None,
+            placing: Budget::for_input(input),
+            over: LeftOut::default(),
+            pixels: Budget::for_pixels(input),
+            pixels_over: LeftOut::default(),
             warnings: Vec::new(),
             untold: 0,
         };
@@ -342,11 +348,22 @@ pub struct AssetNode {
 }
 
 /// A skin as the file gives it: its joints, as indices into
-/// [`Asset::nodes`], and their inverse bind matrices.
-#[derive(Debug, Default)]
+/// [`Asset::nodes`], and their inverse bind matrices, shared by every
+/// skin that reads them from the same accessor and every model placed with
+/// them.
+#[derive(Debug)]
 pub struct AssetSkin {
     pub joints: Vec<usize>,
-    pub inverse_bind: Vec<Mat4>,
+    pub inverse_bind: Arc<[Mat4]>,
+}
+
+impl Default for AssetSkin {
+    fn default() -> Self {
+        AssetSkin {
+            joints: Vec::new(),
+            inverse_bind: Arc::from([]),
+        }
+    }
 }
 
 /// Where [`Asset::add_to`] put the file's nodes in a scene.
@@ -527,29 +544,44 @@ impl Default for Sampler {
 impl Asset {
     /// Adds the file's nodes under `parent`, each mesh primitive a model
     /// of its own beneath its node, and says where they went.
+    ///
+    /// What one placing adds is held to the file's budget when the file is
+    /// read ([`Document::build`]), so placing it costs no more than the
+    /// file can account for; the models of a skin share its matrices.
     pub fn add_to(&self, scene: &mut Scene, parent: NodeId) -> Placed {
         let mut placed = Placed {
             nodes: vec![None; self.nodes.len()],
             models: Vec::new(),
         };
-        for &root in &self.roots {
-            self.add_node(scene, parent, root, &mut placed);
+        // Depth first, as the file lists children, by a stack of its own:
+        // a chain of nodes as long as a file can name is no deeper a call.
+        let mut stack: Vec<(NodeId, usize)> =
+            self.roots.iter().rev().map(|&r| (parent, r)).collect();
+        while let Some((under, index)) = stack.pop() {
+            let Some(id) = self.add_node(scene, under, index, &mut placed) else {
+                continue;
+            };
+            let children = &self.nodes[index].children;
+            stack.extend(children.iter().rev().map(|&c| (id, c)));
         }
         // Joints may come after the meshes they bend, so skins are given
         // once every node has its place. A joint the scene leaves out
         // stays where the loader is.
+        let mut joints: Vec<Option<Vec<NodeId>>> = vec![None; self.skins.len()];
         for &(index, model) in &placed.models {
-            let Some(skin) = self.nodes[index].skin.and_then(|s| self.skins.get(s)) else {
+            let Some(s) = self.nodes[index].skin.filter(|s| *s < self.skins.len()) else {
                 continue;
             };
-            let joints = skin
-                .joints
-                .iter()
-                .map(|j| placed.nodes.get(*j).copied().flatten().unwrap_or(parent))
-                .collect();
+            let skin = &self.skins[s];
+            let joints = joints[s].get_or_insert_with(|| {
+                skin.joints
+                    .iter()
+                    .map(|j| placed.nodes.get(*j).copied().flatten().unwrap_or(parent))
+                    .collect()
+            });
             if let Some(node) = scene.node_mut(model) {
                 node.skin = Some(Skin {
-                    joints,
+                    joints: joints.clone(),
                     inverse_bind: skin.inverse_bind.clone(),
                 });
             }
@@ -557,14 +589,20 @@ impl Asset {
         placed
     }
 
-    fn add_node(&self, scene: &mut Scene, parent: NodeId, index: usize, placed: &mut Placed) {
+    /// Places node `index` and its models under `parent`, if it has not
+    /// been placed yet; its children are `add_to`'s to place.
+    fn add_node(
+        &self,
+        scene: &mut Scene,
+        parent: NodeId,
+        index: usize,
+        placed: &mut Placed,
+    ) -> Option<NodeId> {
         // A node is in the tree once; `build` has already refused cycles,
         // and this keeps a hand-made Asset from looping too.
-        let Some(node) = self.nodes.get(index) else {
-            return;
-        };
+        let node = self.nodes.get(index)?;
         if placed.nodes[index].is_some() {
-            return;
+            return None;
         }
         let id = scene.add(
             Some(parent),
@@ -587,9 +625,7 @@ impl Asset {
                 placed.models.push((index, model));
             }
         }
-        for &child in &node.children {
-            self.add_node(scene, id, child, placed);
-        }
+        Some(id)
     }
 }
 
@@ -690,14 +726,23 @@ pub(crate) fn to_srgb(c: f32) -> f32 {
     }
 }
 
+/// What one node a placing adds to the scene holds: the node, the shared
+/// pointer the scene keeps it behind and its place among its parent's
+/// children.
+const PLACED_NODE: usize = size_of::<Node>() + 2 * size_of::<usize>() + size_of::<NodeId>();
+
+/// What one model a placing adds holds: a node, with its material's maps
+/// boxed beside it. Each joint of a skin that bends it is a node id more.
+const PLACED_MODEL: usize = PLACED_NODE + size_of::<PrincipledMaps>();
+
 struct Builder<'a> {
     doc: &'a ::gltf::Document,
     buffers: &'a [Vec<u8>],
     fetch: &'a mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
-    images: HashMap<usize, Option<Arc<TextureImage>>>,
     /// Each picture decoded, by where its bytes are: images that name the
-    /// same view or file share it, as primitives share an accessor.
-    decoded: HashMap<ImageSource, Result<Arc<TextureImage>, String>>,
+    /// same bytes, however many, share one, as primitives share an
+    /// accessor.
+    images: HashMap<ImageSource<'a>, Option<Arc<TextureImage>>>,
     /// Each primitive built, by what it reads: one that reads the same as
     /// another, in any mesh, shares its geometry instead of costing again.
     /// Each entry is counted against the budget with its geometry.
@@ -706,23 +751,23 @@ struct Builder<'a> {
     /// own way, by mesh and weights, as indices into the asset's meshes.
     /// Each entry is counted against the budget with its mesh.
     morphed: HashMap<MorphedKey, usize>,
+    /// Each skin's matrices read, by the accessor they are read from.
+    inverse_binds: HashMap<usize, Arc<[Mat4]>>,
     budget: Budget,
-    /// The first part left out for the budget and how many followed it,
-    /// told as one warning when the file is read.
-    over: Option<(String, usize)>,
+    /// What one placing of the asset adds to a scene, counted apart from
+    /// what is read so that a file whose geometry fills its budget still
+    /// places what it read.
+    placing: Budget,
+    /// What `budget` and `placing` left out, told as one warning when the
+    /// file is read.
+    over: LeftOut,
+    /// What the pictures decode to, which ordinary files grow far past
+    /// their bytes.
+    pixels: Budget,
+    pixels_over: LeftOut,
     /// At most [`MAX_WARNINGS`]; `untold` counts those past it.
     warnings: Vec<String>,
     untold: usize,
-}
-
-/// Where an image's bytes are. A data URI's bytes are the file's own, so
-/// each image that holds one is its own source; a view or a fetched file
-/// may be named by any number of images.
-#[derive(Debug, PartialEq, Eq, Hash)]
-enum ImageSource {
-    View(usize),
-    Fetched(String),
-    Inline(usize),
 }
 
 type MorphedKey = (usize, Vec<u32>);
@@ -735,6 +780,30 @@ type TargetKey = ([Option<usize>; 3], u32);
 /// may keep as many spare slots again as it fills.
 const fn slot<T>() -> usize {
     2 * size_of::<T>()
+}
+
+/// Where an image's bytes are. Two images with the same source are the
+/// same picture. A URI is borrowed from the document rather than copied,
+/// so that a data URI's bytes are not held twice to find it again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ImageSource<'a> {
+    /// The bytes themselves, by buffer, offset and length: buffer views
+    /// that cover the same bytes are one source.
+    View(usize, usize, usize),
+    /// A data URI, or the file a URI names, as the file writes it: a file
+    /// named by many images is fetched once.
+    Uri(&'a str),
+}
+
+impl<'a> ImageSource<'a> {
+    fn of(image: &::gltf::Image<'a>) -> Self {
+        match image.source() {
+            ::gltf::image::Source::View { view, .. } => {
+                ImageSource::View(view.buffer().index(), view.offset(), view.length())
+            }
+            ::gltf::image::Source::Uri { uri, .. } => ImageSource::Uri(uri),
+        }
+    }
 }
 
 /// What a primitive's geometry is made from: its mode, the accessors it
@@ -797,7 +866,7 @@ impl PrimitiveKey {
     }
 }
 
-impl Builder<'_> {
+impl<'a> Builder<'a> {
     fn asset(&mut self) -> Result<Asset, LoadError> {
         let doc = self.doc;
         let materials = doc.materials().map(|m| self.material(&m)).collect();
@@ -861,6 +930,7 @@ impl Builder<'_> {
             return Err(LoadError::Empty);
         }
         self.refuse_cycles(&asset)?;
+        self.hold_placing(&mut asset);
         asset.bounds = bounds(&asset);
         // Told past the cap, as the budget's warning is: one line each.
         match self.untold {
@@ -870,23 +940,72 @@ impl Builder<'_> {
                 .warnings
                 .push(format!("{n} more warnings are not told")),
         }
-        if let Some((first, more)) = self.over.take() {
-            let and = match more {
-                0 => String::new(),
-                1 => ", and 1 more part after it,".to_owned(),
-                n => format!(", and {n} more parts after it,"),
-            };
-            self.warnings.push(format!(
-                "{first}{and} {} left out: the file would grow past its budget of {} bytes \
-                 ({} times its own size, and never under {} MiB)",
-                if more == 0 { "is" } else { "are" },
-                self.budget.limit(),
-                crate::budget::FACTOR,
-                crate::budget::FLOOR >> 20,
-            ));
-        }
+        let why = format!(
+            "the file would grow past its budget of {} bytes ({} times its own size, and never \
+             under {} MiB)",
+            self.budget.limit(),
+            crate::budget::FACTOR,
+            crate::budget::FLOOR >> 20,
+        );
+        self.warnings.extend(self.over.warning(&why));
+        let why = format!(
+            "its pictures would decode past their budget of {} bytes ({} times the file's size, \
+             and never under {} MiB)",
+            self.pixels.limit(),
+            crate::budget::PIXEL_FACTOR,
+            crate::budget::PIXEL_FLOOR >> 20,
+        );
+        self.warnings.extend(self.pixels_over.warning(&why));
         asset.warnings = std::mem::take(&mut self.warnings);
         Ok(asset)
+    }
+
+    /// Counts what [`Asset::add_to`] will add, node by node in the order
+    /// it adds them, against the placing budget. A node past it is left
+    /// out with all it holds; a node whose models are past it keeps its
+    /// place without them. Nodes and primitives are both counted by the
+    /// file, so a few kilobytes naming one mesh from many nodes would
+    /// otherwise place millions of models.
+    fn hold_placing(&mut self, asset: &mut Asset) {
+        let mut seen = vec![false; asset.nodes.len()];
+        let mut left_out = vec![false; asset.nodes.len()];
+        let mut any_left_out = false;
+        let mut stack: Vec<usize> = asset.roots.iter().rev().copied().collect();
+        while let Some(i) = stack.pop() {
+            let Some(node) = asset.nodes.get(i) else {
+                continue;
+            };
+            // `add_to` places a node once, where it is first reached.
+            if std::mem::replace(&mut seen[i], true) {
+                continue;
+            }
+            if !self.placing.take(PLACED_NODE) {
+                self.over.add(format!("node {i}"));
+                left_out[i] = true;
+                any_left_out = true;
+                continue;
+            }
+            let models = node
+                .mesh
+                .and_then(|m| asset.meshes.get(m))
+                .map_or(0, |m| m.primitives.len());
+            let joints = node
+                .skin
+                .and_then(|s| asset.skins.get(s))
+                .map_or(0, |s| s.joints.len());
+            let model = PLACED_MODEL.saturating_add(joints.saturating_mul(size_of::<NodeId>()));
+            if models > 0 && !self.placing.take(models.saturating_mul(model)) {
+                self.over.add(format!("node {i}'s {models} models"));
+                asset.nodes[i].mesh = None;
+            }
+            stack.extend(asset.nodes[i].children.iter().rev());
+        }
+        if any_left_out {
+            asset.roots.retain(|r| !left_out[*r]);
+            for node in &mut asset.nodes {
+                node.children.retain(|c| !left_out[*c]);
+            }
+        }
     }
 
     /// A mesh's primitives, their morph targets weighed by `weights`.
@@ -963,10 +1082,7 @@ impl Builder<'_> {
     }
 
     fn over_budget(&mut self, what: String) {
-        match &mut self.over {
-            None => self.over = Some((what, 0)),
-            Some((_, more)) => *more += 1,
-        }
+        self.over.add(what);
     }
 
     fn skin(&mut self, skin: &::gltf::Skin) -> AssetSkin {
@@ -979,41 +1095,53 @@ impl Builder<'_> {
             ));
         }
         let inverse_bind = match skin.inverse_bind_matrices() {
-            None => Vec::new(),
-            // Skins may name one accessor as primitives may, and each
-            // keeps a copy.
-            Some(a)
-                if !self
-                    .budget
-                    .take(a.count().saturating_mul(size_of::<Mat4>())) =>
-            {
-                self.over_budget(format!("skin {}'s inverse bind matrices", skin.index()));
-                Vec::new()
-            }
-            Some(a) => match self.floats(&a, 16) {
-                Ok(f) => f
-                    .as_chunks::<16>()
-                    .0
-                    .iter()
-                    .map(|m| {
-                        Mat4(std::array::from_fn(|c| {
-                            std::array::from_fn(|r| m[c * 4 + r])
-                        }))
-                    })
-                    .collect(),
-                Err(why) => {
-                    self.warn(format!(
-                        "skin {}'s inverse bind matrices are left out: {why}",
-                        skin.index()
-                    ));
-                    Vec::new()
-                }
-            },
+            None => Arc::from([]),
+            Some(a) => self.inverse_bind(&a, skin.index()),
         };
         AssetSkin {
             joints,
             inverse_bind,
         }
+    }
+
+    /// The inverse bind matrices accessor `a` holds, read once however many
+    /// skins name it, as primitives share an accessor. They are counted
+    /// with the entry that finds them again before they are read; past the
+    /// budget they are empty and not kept, so the next skin that names
+    /// them is counted, and told, again.
+    fn inverse_bind(&mut self, a: &::gltf::Accessor, skin: usize) -> Arc<[Mat4]> {
+        if let Some(read) = self.inverse_binds.get(&a.index()) {
+            return read.clone();
+        }
+        // Accessors of their own over the same bytes are each a copy.
+        let cost = a
+            .count()
+            .saturating_mul(size_of::<Mat4>())
+            .saturating_add(slot::<(usize, Arc<[Mat4]>)>());
+        if !self.budget.take(cost) {
+            self.over_budget(format!("skin {skin}'s inverse bind matrices"));
+            return Arc::from([]);
+        }
+        let read: Arc<[Mat4]> = match self.floats(a, 16) {
+            Ok(f) => f
+                .as_chunks::<16>()
+                .0
+                .iter()
+                .map(|m| {
+                    Mat4(std::array::from_fn(|c| {
+                        std::array::from_fn(|r| m[c * 4 + r])
+                    }))
+                })
+                .collect(),
+            Err(why) => {
+                self.warn(format!(
+                    "skin {skin}'s inverse bind matrices are left out: {why}"
+                ));
+                Arc::from([])
+            }
+        };
+        self.inverse_binds.insert(a.index(), read.clone());
+        read
     }
 
     /// The default scene's nodes, else the first scene's, else every node
@@ -1082,7 +1210,7 @@ impl Builder<'_> {
         }
     }
 
-    fn material(&mut self, m: &::gltf::Material) -> AssetMaterial {
+    fn material(&mut self, m: &::gltf::Material<'a>) -> AssetMaterial {
         let pbr = m.pbr_metallic_roughness();
         let sg = m.pbr_specular_glossiness();
         let [r, g, b, a] = sg
@@ -1167,7 +1295,7 @@ impl Builder<'_> {
         }
     }
 
-    fn texture(&mut self, t: &::gltf::Texture, uv_set: u32) -> Option<TextureRef> {
+    fn texture(&mut self, t: &::gltf::Texture<'a>, uv_set: u32) -> Option<TextureRef> {
         let image = self.image(&t.source())?;
         if uv_set > 1 {
             self.warn(format!(
@@ -1207,39 +1335,30 @@ impl Builder<'_> {
         })
     }
 
-    /// The image decoded, once however many textures use it.
-    fn image(&mut self, image: &::gltf::Image) -> Option<Arc<TextureImage>> {
-        if let Some(done) = self.images.get(&image.index()) {
+    /// The image decoded, once however many images and textures name its
+    /// bytes, if its pixels fit their budget. A file may name one picture
+    /// from many images, and each decoded on its own would hold the whole
+    /// picture again.
+    fn image(&mut self, image: &::gltf::Image<'a>) -> Option<Arc<TextureImage>> {
+        let source = ImageSource::of(image);
+        if let Some(done) = self.images.get(&source) {
             return done.clone();
         }
-        // A file may name one picture from many images, and each decoded
-        // on its own would hold the whole picture again.
-        let source = match image.source() {
-            ::gltf::image::Source::View { view, .. } => ImageSource::View(view.index()),
-            ::gltf::image::Source::Uri { uri, .. } if uri.starts_with("data:") => {
-                ImageSource::Inline(image.index())
-            }
-            ::gltf::image::Source::Uri { uri, .. } => ImageSource::Fetched(uri.to_owned()),
-        };
-        let decoded = match self.decoded.get(&source) {
-            Some(decoded) => decoded.clone(),
-            None => {
-                let decoded = self
-                    .image_bytes(image)
-                    .and_then(|b| decode_image(&b))
-                    .map(Arc::new);
-                self.decoded.insert(source, decoded.clone());
-                decoded
-            }
-        };
+        let decoded = self
+            .image_bytes(image)
+            .and_then(|b| decode_within(&b, &mut self.pixels));
         let out = match decoded {
-            Ok(i) => Some(i),
+            Ok(Some(i)) => Some(Arc::new(i)),
+            Ok(None) => {
+                self.pixels_over.add(format!("image {}", image.index()));
+                None
+            }
             Err(why) => {
                 self.warn(format!("image {} is left out: {why}", image.index()));
                 None
             }
         };
-        self.images.insert(image.index(), out.clone());
+        self.images.insert(source, out.clone());
         out
     }
 
@@ -1247,7 +1366,11 @@ impl Builder<'_> {
         match image.source() {
             ::gltf::image::Source::View { view, .. } => self.view(&view).map(<[u8]>::to_vec),
             ::gltf::image::Source::Uri { uri, .. } if uri.starts_with("data:") => data_uri(uri),
-            ::gltf::image::Source::Uri { uri, .. } => (self.fetch)(uri),
+            ::gltf::image::Source::Uri { uri, .. } => {
+                let bytes = (self.fetch)(uri)?;
+                self.pixels.widen(bytes.len());
+                Ok(bytes)
+            }
         }
     }
 
@@ -1642,12 +1765,18 @@ pub(crate) fn bounds(asset: &Asset) -> Option<(Vec3, Vec3)> {
 }
 
 /// A PNG or a JPEG, told apart by their first bytes rather than by a MIME
-/// type files often get wrong.
-pub(crate) fn decode_image(bytes: &[u8]) -> Result<TextureImage, String> {
+/// type files often get wrong, if its pixels fit `budget`, which they are
+/// counted against once its header has given its size and before any of
+/// it is decoded. `Ok(None)` when they do not fit.
+pub(crate) fn decode_within(
+    bytes: &[u8],
+    budget: &mut Budget,
+) -> Result<Option<TextureImage>, String> {
+    let mut fits = |w: u32, h: u32| budget.take((w as usize).saturating_mul(h as usize) * 4);
     if bytes.starts_with(b"\x89PNG") {
-        decode_png(bytes)
+        decode_png(bytes, &mut fits)
     } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
-        decode_jpeg(bytes)
+        decode_jpeg(bytes, &mut fits)
     } else {
         Err("it is neither a PNG nor a JPEG".to_owned())
     }
@@ -1658,7 +1787,10 @@ fn too_large(w: u32, h: u32) -> Option<String> {
         .then(|| format!("{w}×{h} is outside 1 to {MAX_IMAGE_SIDE} a side"))
 }
 
-fn decode_png(bytes: &[u8]) -> Result<TextureImage, String> {
+fn decode_png(
+    bytes: &[u8],
+    fits: &mut dyn FnMut(u32, u32) -> bool,
+) -> Result<Option<TextureImage>, String> {
     let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
     // Palettes become RGB and 16 bits become 8: four layouts are left.
     dec.set_transformations(png::Transformations::normalize_to_color8());
@@ -1666,6 +1798,9 @@ fn decode_png(bytes: &[u8]) -> Result<TextureImage, String> {
     let (w, h) = (reader.info().width, reader.info().height);
     if let Some(why) = too_large(w, h) {
         return Err(why);
+    }
+    if !fits(w, h) {
+        return Ok(None);
     }
     let size = reader.output_buffer_size().ok_or("the PNG is too large")?;
     let mut buf = vec![0; size];
@@ -1688,10 +1823,13 @@ fn decode_png(bytes: &[u8]) -> Result<TextureImage, String> {
             .collect(),
         other => return Err(format!("unexpected PNG colour type {other:?}")),
     };
-    Ok(TextureImage::new(info.width, info.height, rgba))
+    Ok(Some(TextureImage::new(info.width, info.height, rgba)))
 }
 
-fn decode_jpeg(bytes: &[u8]) -> Result<TextureImage, String> {
+fn decode_jpeg(
+    bytes: &[u8],
+    fits: &mut dyn FnMut(u32, u32) -> bool,
+) -> Result<Option<TextureImage>, String> {
     use zune_jpeg::zune_core::{
         bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions,
     };
@@ -1703,11 +1841,14 @@ fn decode_jpeg(bytes: &[u8]) -> Result<TextureImage, String> {
     if let Some(why) = too_large(w, h) {
         return Err(why);
     }
+    if !fits(w, h) {
+        return Ok(None);
+    }
     let rgba = dec.decode().map_err(|e| e.to_string())?;
     if rgba.len() != w as usize * h as usize * 4 {
         return Err("the JPEG decoded to the wrong size".to_owned());
     }
-    Ok(TextureImage::new(w, h, rgba))
+    Ok(Some(TextureImage::new(w, h, rgba)))
 }
 
 #[cfg(test)]
