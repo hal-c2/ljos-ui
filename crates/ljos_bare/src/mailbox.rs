@@ -38,8 +38,8 @@ pub enum Source {
 /// What the loop is told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Message {
-    /// The device has input to read. One is queued however often it is
-    /// sent before the loop reads it.
+    /// The device has input to read. Told once however often it is sent
+    /// before the loop reads it, and never refused ([`Mailbox::ready`]).
     Ready(Source),
     /// Input read already, by a handler that had it in hand.
     Input(Input),
@@ -203,24 +203,34 @@ impl<const N: usize> Mailbox<N> {
     ///
     /// # Errors
     ///
-    /// [`Full`] when `N` messages are waiting.
+    /// [`Full`] when `N` messages are queued. Sources with input to read
+    /// take no slot, so they never make the mailbox full.
     pub fn send(&self, message: Message) -> Result<(), Full> {
+        self.send_keyed(Key::None, message)
+    }
+
+    /// Queues `message` in place of the queued one sent with the same
+    /// `key`, so a burst takes one slot and the loop sees the last. The
+    /// key is for queued messages only: a [`Message::Ready`] is a source's
+    /// flag ([`Mailbox::ready`]), told once and never refused, whatever
+    /// key it comes with.
+    ///
+    /// # Errors
+    ///
+    /// [`Full`] when nothing is queued under `key` and `N` messages are
+    /// queued.
+    pub fn send_coalesced(&self, key: u32, message: Message) -> Result<(), Full> {
+        self.send_keyed(Key::App(key), message)
+    }
+
+    /// Every way a message is sent goes through here, so readiness takes
+    /// the flag path however it is sent.
+    fn send_keyed(&self, key: Key, message: Message) -> Result<(), Full> {
         if let Message::Ready(source) = message {
             self.ready(source);
             return Ok(());
         }
-        self.taken(self.with(|r| r.push(Key::None, message)))
-    }
-
-    /// Queues `message` in place of the waiting one sent with the same
-    /// `key`, so a burst takes one slot and the loop sees the last.
-    ///
-    /// # Errors
-    ///
-    /// [`Full`] when nothing waits under `key` and `N` messages are
-    /// waiting.
-    pub fn send_coalesced(&self, key: u32, message: Message) -> Result<(), Full> {
-        self.taken(self.with(|r| r.push(Key::App(key), message)))
+        self.taken(self.with(|r| r.push(key, message)))
     }
 
     /// Says `source` has input to read. Never refused, however full the
@@ -231,12 +241,17 @@ impl<const N: usize> Mailbox<N> {
         self.wake();
     }
 
-    /// The oldest waiting message.
+    /// The next message: a source with input to read first (in
+    /// [`Source`] order), then the oldest queued one. So a source told
+    /// after a message was queued is still read before it.
     pub fn pop(&self) -> Option<Message> {
         self.with(Ring::pop)
     }
 
     /// The messages waiting, a source with input to read counting as one.
+    /// It can exceed [`Mailbox::capacity`], which counts queued messages
+    /// only: a one-slot mailbox with a source to read has `len() == 1`
+    /// and still takes a message.
     pub fn len(&self) -> usize {
         self.with(|r| r.len + r.ready.count_ones() as usize)
     }

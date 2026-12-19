@@ -585,6 +585,27 @@ fn a_full_mailbox_never_refuses_a_device_with_input() {
 }
 
 #[test]
+fn readiness_sent_coalesced_is_a_flag_too() {
+    // The key is for queued messages: readiness under one is still told
+    // once and never refused, however it is sent.
+    let mailbox = Mailbox::<1>::new();
+    mailbox.send(Message::App(1)).expect("room");
+    assert_eq!(
+        mailbox.send_coalesced(7, Message::Ready(Source::Touch)),
+        Ok(())
+    );
+    mailbox.ready(Source::Touch);
+    assert_eq!(
+        mailbox.send_coalesced(7, Message::Ready(Source::Touch)),
+        Ok(())
+    );
+    assert_eq!(mailbox.refused(), 0);
+    assert_eq!(mailbox.pop(), Some(Message::Ready(Source::Touch)));
+    assert_eq!(mailbox.pop(), Some(Message::App(1)));
+    assert_eq!(mailbox.pop(), None);
+}
+
+#[test]
 fn a_coalesced_message_replaces_the_one_waiting_under_its_key() {
     let mailbox = Mailbox::<2>::new();
     mailbox.send_coalesced(7, Message::App(1)).expect("room");
