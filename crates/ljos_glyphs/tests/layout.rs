@@ -446,3 +446,65 @@ fn a_width_of_nothing_is_no_width() {
     assert!(l.truncated);
     assert!(l.glyphs.is_empty());
 }
+
+/// The bake at the largest size a face is opened at, of a font with one
+/// unit to the em, whose A before V kerns as close as an i16 goes: each
+/// unit is a 2^24th of a pixel's 64ths.
+fn extreme() -> Vec<u8> {
+    made(false, |font, face| {
+        font.units_per_em = 1;
+        font.kerning[0].2 = i16::MIN;
+        face.size_64 = 1 << 24;
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_pair_kerned_closer_than_an_i32_holds_keeps_its_sign() {
+    let data = extreme();
+    let face = Bake::open(&data).unwrap().find(&StyleKey {
+        size_64: 1 << 24,
+        ..key()
+    });
+    let face = face.unwrap();
+    // A's advance and the pair's kerning, -2^39 of 1/64 pixel: as near as
+    // an i32 goes is its least, never its most.
+    let l = lay_out(&face, "AV", &Params::default());
+    assert_eq!(l.glyphs[1].x_64, i32::MIN);
+    assert_eq!(l.advance_64, 0);
+}
+
+#[test]
+fn units_are_scaled_without_overflowing_on_the_way() {
+    let data = extreme();
+    let face = Bake::open(&data).unwrap().find(&StyleKey {
+        size_64: 1 << 24,
+        ..key()
+    });
+    let face = face.unwrap();
+    // A unit is 2^32 of a 1/16384 pixel here: the products fit an i64,
+    // twice them do not.
+    assert_eq!(face.units_q(1 << 30), 1 << 62);
+    assert_eq!(face.units_q(i32::MAX), i64::from(i32::MAX) << 32);
+    assert_eq!(face.units_q(i32::MIN), i64::MIN);
+    assert_eq!(face.units_q(-1), -(1 << 32));
+    // Halves round up, as before.
+    let data = bake(false);
+    let face = Bake::open(&data).unwrap().find(&key()).unwrap();
+    // 1 unit at 16 px and 1024 units an em: 256 of 1/16384 pixel.
+    assert_eq!(face.units_q(1), 256);
+    assert_eq!(face.units_q(-1), -256);
+}
+
+#[test]
+fn a_face_gives_only_its_own_masks() {
+    // The same glyphs, one face at eight bits a pixel and one at four:
+    // a glyph's mask is at another place, and of another length, in each.
+    let a8 = bake(false);
+    let a4 = bake(true);
+    let a8 = Bake::open(&a8).unwrap().find(&key()).unwrap();
+    let a4 = Bake::open(&a4).unwrap().find(&key()).unwrap();
+    let last = a8.replacement();
+    assert_eq!(a4.mask(last).len(), 30);
+    assert_eq!(a8.mask(last).len(), 60);
+}

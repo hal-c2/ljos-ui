@@ -306,7 +306,7 @@ fn a_character_the_bake_lacks_is_drawn_as_a_visible_replacement_and_counted() {
         "the replacement has ink and takes room: {replacement:?}"
     );
     assert!(
-        face.mask(&replacement).iter().any(|&b| b != 0),
+        face.mask(face.replacement()).iter().any(|&b| b != 0),
         "the replacement draws ink"
     );
     assert_eq!(

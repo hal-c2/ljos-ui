@@ -567,14 +567,19 @@ impl<'a> Face<'a> {
     /// comes out as the full engine rounds it.
     #[must_use]
     pub fn units_q(&self, units: i32) -> i64 {
+        // A size of `LARGEST_METRIC_64` times every unit an i32 holds
+        // fills an i64 already, so the half is added to the remainder, not
+        // to the product.
         let num = i64::from(units) * i64::from(self.size_64) * 256;
         let den = i64::from(self.units_per_em);
-        (2 * num + den).div_euclid(2 * den)
+        num.div_euclid(den) + i64::from(2 * num.rem_euclid(den) >= den)
     }
 
-    /// The coverage of `glyph`, rows from the top.
+    /// The coverage of glyph `index` ([`Self::glyph`]), rows from the top.
+    /// Taken by index, so a mask is only ever read where this face put it.
     #[must_use]
-    pub fn mask(&self, glyph: &Glyph) -> &'a [u8] {
+    pub fn mask(&self, index: u32) -> &'a [u8] {
+        let glyph = self.glyph(index);
         let start = glyph.mask_off as usize;
         &self.masks[start..start + glyph.mask_len(self.flags & FACE_A4 != 0)]
     }
