@@ -67,10 +67,6 @@ pub(crate) fn is_javascript(path: &str) -> bool {
 /// classic script, which cannot have any of them, stays one. The rule is
 /// `ljos_ir`'s, so a worker's thread, which links no parser, tells them
 /// apart as the compiler does.
-///
-/// Telling a module is not yet running one: on the desktop a module runs
-/// as a classic function, which has neither `import.meta` nor a top-level
-/// `await`, so a file that holds either does not run there yet (#1496).
 pub use ljos_ir::script::{has_module_syntax, is_javascript_module};
 
 /// Whether `path` names the declarations of a JavaScript file:
@@ -1436,6 +1432,18 @@ mod tests {
                 false,
             ),
             ("export class C { async m() { await 0 } }\n", false),
+            // A class's computed keys and heritage are read where the class
+            // is; a field's arrow is a function of its own.
+            (
+                "export class C { [await Promise.resolve(\"m\")]() {} }\n",
+                true,
+            ),
+            (
+                "class B {}\nexport class C extends (await Promise.resolve(B)) {}\n",
+                true,
+            ),
+            ("export class C { f = async () => { await 0 } }\n", false),
+            ("export const o = { async [\"m\"]() { await 0 } }\n", false),
             ("export const a: number = await Promise.resolve(1)\n", true),
         ] {
             let key = if source.contains(": number") {
