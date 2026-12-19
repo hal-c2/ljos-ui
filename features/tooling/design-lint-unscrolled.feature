@@ -279,6 +279,102 @@ Feature: Content that grows in a fixed height scrolls
         """
       Then the answer does not contain "layout-unscrolled"
 
+    Scenario Outline: A text area whose height <how> is no fixed height
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+
+        Item {
+            width: 320; height: 200
+            TextArea {
+                width: 320; height: 120
+                <anchors>
+                Accessible.name: qsTr("Notes")
+            }
+        }
+        """
+      When the agent calls the tool "qml_lint" with:
+        """json
+        {"paths": ["Main.qml"]}
+        """
+      Then the answer does not contain "layout-unscrolled"
+
+      Examples:
+        | how                             | anchors                                                 |
+        | its anchors fill in             | anchors.fill: parent                                    |
+        | its top and bottom anchors give | anchors.top: parent.top; anchors.bottom: parent.bottom |
+
+    Scenario: A text area that fills a layout's free height
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import QtQuick.Layouts
+
+        ColumnLayout {
+            width: 320; height: 200
+            TextArea {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                implicitHeight: 120
+                Accessible.name: qsTr("Notes")
+            }
+        }
+        """
+      When the agent calls the tool "qml_lint" with:
+        """json
+        {"paths": ["Main.qml"]}
+        """
+      Then the answer does not contain "layout-unscrolled"
+
+    Scenario: A text area that fills a layout's height up to a maximum
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import QtQuick.Layouts
+
+        ColumnLayout {
+            width: 320; height: 200
+            TextArea {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.maximumHeight: 120
+                Accessible.name: qsTr("Notes")
+            }
+        }
+        """
+      When the agent calls the tool "qml_lint" with:
+        """json
+        {"paths": ["Main.qml"]}
+        """
+      Then the answer's "/diagnostics/0/code" is "layout-unscrolled"
+      And the answer's "/diagnostics/0/line" is 10
+
+    Scenario: A text area in a Component is placed where it is made
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+
+        Item {
+            width: 320; height: 200
+            Component {
+                id: editor
+                TextArea {
+                    width: 320; height: 120
+                    Accessible.name: qsTr("Notes")
+                }
+            }
+        }
+        """
+      When the agent calls the tool "qml_lint" with:
+        """json
+        {"paths": ["Main.qml"]}
+        """
+      Then the answer does not contain "layout-unscrolled"
+
     Scenario: A read-only text area of text written out does not grow
       Given the file "Main.qml":
         """qml
@@ -382,6 +478,92 @@ Feature: Content that grows in a fixed height scrolls
         | caps its lines          | maximumLineCount: 2            |
         | shrinks its text to fit | fontSizeMode: Text.VerticalFit |
         | shrinks its text to fit | fontSizeMode: Text.Fit         |
+
+    Scenario: Ljós's own text that wraps a binding in a fixed height
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+
+        Item {
+            id: root
+            width: 320; height: 200
+            property string message: ""
+            Text {
+                width: 320; height: 48
+                wrap: Text.Wrap
+                text: root.message
+            }
+        }
+        """
+      When the agent calls the tool "qml_lint" with:
+        """json
+        {"paths": ["Main.ljos"]}
+        """
+      Then the answer's "/diagnostics/0/code" is "layout-unscrolled"
+      And the answer's "/diagnostics/0/line" is 8
+
+    Scenario Outline: A wrapping text whose component <how>
+      Given the file "Caption.qml":
+        """qml
+        import QtQuick
+
+        Text {
+            <answer>
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            id: root
+            width: 320; height: 200
+            property string message: ""
+            Caption {
+                width: 320; height: 48
+                wrapMode: Text.Wrap
+                text: root.message
+            }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+      And the command's output does not mention "layout-unscrolled"
+
+      Examples:
+        | how                     | answer                         |
+        | elides its last line    | elide: Text.ElideRight         |
+        | caps its lines          | maximumLineCount: 2            |
+        | shrinks its text to fit | fontSizeMode: Text.VerticalFit |
+
+    Scenario: A wrapping text whose component leaves its lines alone
+      Given the file "Caption.qml":
+        """qml
+        import QtQuick
+
+        Text {
+            color: "black"
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            id: root
+            width: 320; height: 200
+            property string message: ""
+            Caption {
+                width: 320; height: 48
+                wrapMode: Text.Wrap
+                text: root.message
+            }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+      And the command's output mentions "Main.qml:8:21: warning:"
+      And the command's output mentions "[layout-unscrolled]"
 
     Scenario: A label that does not wrap keeps to its one line
       Given the file "Main.qml":
