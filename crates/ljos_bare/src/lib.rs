@@ -5,7 +5,10 @@
 //! implements ([`Display`], [`Touch`], [`Buttons`], [`Timer`], [`Wait`]), a
 //! loop ([`Host`]) that runs a frame only when something is due and
 //! otherwise sleeps until an interrupt or the next deadline, and the
-//! bounded [`Mailbox`] interrupt handlers talk to it through.
+//! bounded [`Mailbox`] interrupt handlers talk to it through. [`input`]
+//! holds what every adapter needs between its pins and those seams:
+//! encoder decoding, button levels, a touch's phases, and when to read an
+//! input that cannot interrupt the core.
 //!
 //! The crate knows no board, pin or panel controller: a board's adapter
 //! implements the seams (ARCHITECTURE.md principle 9), and QEMU's virtual
@@ -26,6 +29,7 @@ extern crate alloc;
 
 pub mod damage;
 pub mod host;
+pub mod input;
 pub mod mailbox;
 pub mod seams;
 #[cfg(all(feature = "testing", target_has_atomic = "64"))]
