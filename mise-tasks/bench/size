@@ -32,6 +32,7 @@ while [ $# -gt 0 ]; do
 done
 [ "$check" = false ] || [ "$update" = false ] ||
   die "$(task_name): --check compares with the budget and --update rewrites it: one or the other"
+asked_budget="$budget"
 if [ -n "$budget" ]; then
   budget="$(from_asked "$budget")"
 elif [ "$cli" = true ]; then
@@ -40,8 +41,14 @@ else
   budget="$ljos_root/bench/baseline/size.json"
 fi
 tool="$ljos_root/scripts/size_report.py"
+# What a failed check tells the author to run: this budget's own update,
+# not the minimal app's.
+update_with="mise run bench:size"
+[ "$cli" = false ] || update_with+=" --cli"
+update_with+=" --update"
+[ -z "$asked_budget" ] || update_with+=" --budget $(printf '%q' "$budget")"
 verdict=()
-[ "$check" = false ] || verdict=(check)
+[ "$check" = false ] || verdict=(check --update-with "$update_with")
 [ "$update" = false ] || verdict=(check --update)
 
 if [ -n "$from" ]; then
@@ -80,18 +87,24 @@ if [ "$cli" = true ]; then
   program="$(pinned_program ljos "$built")"
   [ -n "$program" ] || die "$(task_name): the build made no ljos"
   # A cross-build's ljos is named by the target cargo built it for, not
-  # the machine that compiled it.
+  # the machine that compiled it, and is stripped and read with that
+  # target's tools (--cross), as bundle's are: the host's strip may not
+  # know its architecture.
+  host="$(cd "$ljos_root" && rustc -vV | sed -n 's/^host: //p')"
   triple="$(pinned_target "$out/pin" "$program")"
-  [ -n "$triple" ] || triple="$(cd "$ljos_root" && rustc -vV | sed -n 's/^host: //p')"
+  target_args=(--target "${triple:-$host}")
+  if [ -n "$triple" ] && [ "$triple" != "$host" ]; then
+    target_args+=(--cross)
+  fi
   python3 -I "$tool" report "$program" --stripped "$out/ljos" --json "$out/ljos.size.json" --name ljos \
-    --profile release --target "$triple" --rustc "$(cd "$ljos_root" && rustc --version)" ||
+    --profile release "${target_args[@]}" --rustc "$(cd "$ljos_root" && rustc --version)" ||
     die "$(task_name): the size report failed"
   echo
   if [ ${#verdict[@]} -gt 0 ]; then
     exec python3 -I "$tool" "${verdict[@]}" "$out/ljos.size.json" --budget "$budget"
   fi
   # Said, not enforced: --check is the gate.
-  python3 -I "$tool" check "$out/ljos.size.json" --budget "$budget" || true
+  python3 -I "$tool" check "$out/ljos.size.json" --budget "$budget" --update-with "$update_with" || true
   exit 0
 fi
 
@@ -135,4 +148,4 @@ fi
 python3 -I "$tool" table "${reports[@]}"
 echo
 # Said, not enforced: --check is the gate.
-python3 -I "$tool" check "$out/hello.size.json" --budget "$budget" || true
+python3 -I "$tool" check "$out/hello.size.json" --budget "$budget" --update-with "$update_with" || true

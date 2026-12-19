@@ -273,6 +273,17 @@ class Budget(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("bench:size --update", said)
 
+    def test_a_failure_names_the_command_that_measures_its_own_budget(self):
+        # The ljos command's budget is measured by bench:size --cli --update; the
+        # minimal app's command would overwrite the other budget.
+        cli = "mise run bench:size --cli --update"
+        ok, said = check(self.report(1_030_000), self.budget(1_000_000), cli)
+        self.assertFalse(ok)
+        self.assertIn(cli, said)
+        ok, said = check(self.report(900_000), self.budget(None), cli)
+        self.assertFalse(ok)
+        self.assertIn(cli, said)
+
     def test_another_profile_does_not_compare(self):
         ok, said = check(self.report(900_000, profile="release"), self.budget(1_000_000))
         self.assertFalse(ok)

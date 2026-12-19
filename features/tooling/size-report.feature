@@ -173,7 +173,7 @@ Feature: What a program weighs, and a budget it is held to
       Then the command exits with status 1
       And the command's output mentions "5.25 % over"
       And the command's output mentions "cli-budget.json"
-      And the command's output mentions "bench:size --update"
+      And the command's output mentions "bench:size --cli --update --budget"
 
     Scenario: The minimal application's report does not compare with the command's budget
       Given the file "hello.size.json":
