@@ -653,6 +653,11 @@ pub enum App {
 #[derive(Clone, Debug)]
 pub struct Consent {
     pub id: i32,
+    /// How long the server waits for the person, in milliseconds: the
+    /// consent's `timeout` as the tools were last listed. A consent whose
+    /// time changed since is not asked, as the server would stop waiting
+    /// before or after the time the person was given.
+    pub wait_ms: u32,
     /// Rung once the person allowed the call, as it starts to run: from
     /// then the server waits for the call as for any other.
     pub allowed: Allowed,

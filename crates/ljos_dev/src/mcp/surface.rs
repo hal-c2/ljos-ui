@@ -520,7 +520,11 @@ impl InspectorSurface {
             tool,
             args,
             client,
-            consent: Some(Consent { id, allowed }),
+            consent: Some(Consent {
+                id,
+                wait_ms: u32::try_from(bound.as_millis()).unwrap_or(u32::MAX),
+                allowed,
+            }),
         };
         let mut answer = self.send(Kind::App(call), per_copy, ctx, bound + self.timeout)?;
         // Withdraws the request if this stops waiting before the person

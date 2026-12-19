@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use ljos_engine::Engine;
+use ljos_engine::{Engine, ObjectId};
 use ljos_mcp_core::{AppTools, ErrorCode, ResourceDef, SurfaceError, ToolDef, ToolReply, schema};
 use serde_json::{Map, Value, json};
 use tokio::sync::oneshot;
@@ -258,7 +258,27 @@ pub(crate) fn answer_on_ui(
                         ),
                     )));
                 }
-                (true, Some(Consent { id, allowed })) => {
+                (true, Some(Consent { wait_ms, .. }))
+                    if let Some(live) = ljos_quick::mcp::consent_timeout(engine)
+                        && live != wait_ms =>
+                {
+                    // The server stops waiting at the time it was told;
+                    // the person would be given another. With no one
+                    // consent `ask` refuses, so only a changed one is
+                    // refused here.
+                    let _ = reply.send(Err(SurfaceError::new(
+                        ErrorCode::ConsentDenied,
+                        format!(
+                            "the tool `{tool}` was not called: its application's person has \
+                             {live} ms to answer now, not the {wait_ms} ms it was listed with. \
+                             List the tools again, then call it"
+                        ),
+                    )));
+                }
+                (true, Some(Consent { id, allowed, .. })) => {
+                    // The yes is for this tool: one that takes its name
+                    // while the person decides is not what they allowed.
+                    let asked = found.object;
                     let request = ljos_quick::mcp::Request {
                         id,
                         tool: &tool,
@@ -278,23 +298,24 @@ pub(crate) fn answer_on_ui(
                                 // between a look at `reply` and the ring,
                                 // so only a yes it heard runs the call.
                                 if reply.is_closed() || !allowed.ring() {
-                                    return;
+                                    return false;
                                 }
                                 // Found again: the person may have taken
                                 // long enough for it to change or go.
-                                match found_tool(engine, &tool) {
+                                match asked_tool(engine, &tool, asked) {
                                     Ok(found) => run(engine, &changes, &found, tool, &args, reply),
-                                    Err(gone) => {
-                                        let _ = reply.send(Err(gone));
+                                    Err(not) => {
+                                        let _ = reply.send(Err(not));
                                     }
                                 }
+                                true
                             }
-                            (Err(why), (tool, _)) => {
-                                let _ = reply.send(Err(SurfaceError::new(
+                            (Err(why), (tool, _)) => reply
+                                .send(Err(SurfaceError::new(
                                     ErrorCode::ConsentDenied,
                                     format!("the tool `{tool}` was not called: {why}"),
-                                )));
-                            }
+                                )))
+                                .is_ok(),
                         }),
                     );
                 }
@@ -344,6 +365,33 @@ fn found_tool(engine: &Engine, tool: &str) -> Result<ljos_quick::mcp::ToolEntry,
                 "the application no longer offers the tool `{tool}`"
             ))
         })
+}
+
+/// The tool `asked` as it is offered now, if it is still offered as
+/// `tool`. Another tool that took its name is not it: the person allowed
+/// that one, not whatever is called the same now.
+fn asked_tool(
+    engine: &Engine,
+    tool: &str,
+    asked: ObjectId,
+) -> Result<ljos_quick::mcp::ToolEntry, SurfaceError> {
+    let tools = ljos_quick::mcp::tools(engine);
+    if let Some(found) = tools.iter().find(|t| t.object == asked && t.name == tool) {
+        return Ok(found.clone());
+    }
+    if tools.iter().any(|t| t.name == tool) {
+        return Err(SurfaceError::new(
+            ErrorCode::ConsentDenied,
+            format!(
+                "the tool `{tool}` was not called: the one its person allowed went while they \
+                 were asked, and another took its name. Call it again, so they are asked about \
+                 that one"
+            ),
+        ));
+    }
+    Err(SurfaceError::not_found(format!(
+        "the application no longer offers the tool `{tool}`"
+    )))
 }
 
 /// Runs `found`'s call and answers `reply` when it settles.
