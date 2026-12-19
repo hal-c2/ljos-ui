@@ -62,6 +62,22 @@ fn seconds_pass(w: &mut LjosWorld, s: f64) -> StepResult {
     time_passes(w, ms)
 }
 
+// A bound on the machine's time, not the application's: for work whose
+// cost must stay in proportion to its size (a walk over a file's nodes,
+// say), so the bound is set far above what the work takes and only one
+// that grows out of hand passes it.
+#[then(regex = r"^the scenario has taken less than (\d+) seconds of real time$")]
+fn real_time_bound(w: &mut LjosWorld, s: u64) -> StepResult {
+    let taken = w.real_time_taken();
+    if taken.as_secs_f64() < s as f64 {
+        return Ok(());
+    }
+    Err(format!(
+        "the scenario has taken {:.1} s of real time so far, not less than {s} s",
+        taken.as_secs_f64()
+    ))
+}
+
 /// The backends' clocks move by `ms`. An application the author started
 /// runs on the machine's clock, so that much of it goes by.
 fn time_passes(w: &mut LjosWorld, ms: u64) -> StepResult {

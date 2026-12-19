@@ -380,6 +380,31 @@ pub fn not_an_image() -> Vec<u8> {
     b"This file is text, whatever its name says.\n".to_vec()
 }
 
+/// A glTF file of `nodes` nodes and nothing else, each holding the one
+/// before it, so that the last is the root of a chain `nodes` deep. When
+/// `looped`, the one below the root holds the root too, so the top two
+/// hold each other and every node hangs from that loop (a single node
+/// holds itself). A chain long enough to matter is megabytes of JSON, too
+/// much to keep beside the scenarios.
+#[must_use]
+pub fn gltf_chain(nodes: usize, looped: bool) -> Vec<u8> {
+    use std::fmt::Write as _;
+    let mut out = String::from(r#"{"asset":{"version":"2.0"},"nodes":["#);
+    for i in 0..nodes {
+        let below = i.checked_sub(1);
+        let above = (looped && i + 2 == nodes.max(2)).then(|| (i + 1).min(nodes - 1));
+        let held: Vec<String> = below
+            .into_iter()
+            .chain(above)
+            .map(|n| n.to_string())
+            .collect();
+        let comma = if i > 0 { "," } else { "" };
+        let _ = write!(out, r#"{comma}{{"children":[{}]}}"#, held.join(","));
+    }
+    out.push_str("]}");
+    out.into_bytes()
+}
+
 /// A PDF document with a page of each size, in points, each painted with
 /// a rectangle of `colour` (`#rrggbb`) over its middle half and nothing
 /// around it, so that what is around a page shows through.
@@ -627,6 +652,23 @@ pub fn glyphs_drawn(font: &[u8]) -> Result<(usize, usize), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gltf_chain_holds_each_node_by_the_next_and_a_loop_closes_its_top() {
+        let nodes = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+        assert_eq!(
+            nodes(gltf_chain(3, false)),
+            r#"{"asset":{"version":"2.0"},"nodes":[{"children":[]},{"children":[0]},{"children":[1]}]}"#
+        );
+        assert_eq!(
+            nodes(gltf_chain(3, true)),
+            r#"{"asset":{"version":"2.0"},"nodes":[{"children":[]},{"children":[0,2]},{"children":[1]}]}"#
+        );
+        assert_eq!(
+            nodes(gltf_chain(1, true)),
+            r#"{"asset":{"version":"2.0"},"nodes":[{"children":[0]}]}"#
+        );
+    }
 
     #[test]
     fn a_png_starts_with_the_png_signature() {
