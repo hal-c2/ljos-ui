@@ -31,6 +31,11 @@ main check with nothing new to look at. `--mode pr` runs what the change between
 and `--head` can reach (a pull request, and the main check of what changed since
 `verified`):
 
+`--only` keeps the plan's values for the keys it names and gives every other key the value
+`--mode none` gives it: a dispatch that checks one heavy job on a branch (`--only phone`)
+without the rest of the heavy tier, which a change to ci.yml alone would run whole. A key
+the change does not reach stays off.
+
 `--quick` is the pull request's tier (a pull request and a merge group): the same work
 reached, in as few runner jobs as hold it, one test shard and one features shard, which
 also runs the lint. The main check keeps its shards.
@@ -608,6 +613,14 @@ def nothing() -> dict:
     }
 
 
+def only(out: dict, keys: list[str]) -> dict:
+    """`--only`: the plan's values for `keys`, `--mode none`'s for the rest."""
+    unknown = [k for k in keys if k not in out]
+    if unknown:
+        raise ValueError(f"--only names no plan key: {', '.join(unknown)} (keys: {', '.join(out)})")
+    return {k: (v if k in keys else nothing()[k]) for k, v in out.items()}
+
+
 def plan(
     mode: str, paths: list[str], ws: Workspace, features: dict[str, str], quick: bool = False
 ) -> tuple[dict, list[str]]:
@@ -735,7 +748,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--metadata", type=Path, help="cargo metadata JSON, instead of running cargo")
     ap.add_argument("--at-head", action="store_true",
                     help="read feature files at --head through git instead of the working tree")
+    ap.add_argument("--only", nargs="+", metavar="KEY",
+                    help="keep only these plan keys (phone, tests, ...); every other job is skipped")
     args = ap.parse_args(argv)
+    if args.only and set(args.only) - set(nothing()):
+        ap.error(f"--only names no plan key: {' '.join(sorted(set(args.only) - set(nothing())))}")
 
     if args.mode == "pr" and not args.base:
         ap.error("--mode pr needs --base")
@@ -758,6 +775,9 @@ def main(argv: list[str] | None = None) -> int:
     features = read_features(args.root, args.head if args.at_head else None)
     paths = changed_paths(args.base, args.head, args.root) if args.mode == "pr" else []
     out, log = plan(args.mode, paths, ws, features, quick=args.quick)
+    if args.only:
+        out = only(out, args.only)
+        log.append(f"only: {' '.join(args.only)}")
     for line in log:
         print(f"ci_changes: {line}", file=sys.stderr)
     print(emit(out))
