@@ -47,7 +47,15 @@ pub enum FormatError {
     /// A table that must be ascending is not, or an index points nowhere.
     #[error("glyph bake: {0} is out of order or points nowhere")]
     Order(&'static str),
+    /// A face's size or metric is larger than a layout measures.
+    #[error("glyph bake: {0} is out of range")]
+    Range(&'static str),
 }
+
+/// The largest size, and the largest metric either way, a face may have,
+/// in 1/64 pixel (262144 pixels): a layout adds a few of them up, and
+/// that never leaves an `i32`.
+pub(crate) const LARGEST_METRIC_64: u32 = 1 << 24;
 
 pub(crate) fn u16_at(data: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([data[at], data[at + 1]])
@@ -237,6 +245,19 @@ impl<'a> Bake<'a> {
             GLYPH_LEN,
             "glyphs",
         )?;
+        if u32_at(d, at + 12) > LARGEST_METRIC_64 {
+            return Err(FormatError::Range("size"));
+        }
+        for (off, name) in [
+            (16, "ascent"),
+            (20, "descent"),
+            (24, "underline"),
+            (28, "line width"),
+        ] {
+            if i32_at(d, at + off).unsigned_abs() > LARGEST_METRIC_64 {
+                return Err(FormatError::Range(name));
+            }
+        }
         let masks = table(d, u32_at(d, at + 36), u32_at(d, at + 40), 1, "masks")?;
         let a4 = u16_at(d, at + 2) & FACE_A4 != 0;
         for g in glyphs.step_by(GLYPH_LEN) {
@@ -441,7 +462,8 @@ impl<'a> Face<'a> {
     /// A line's height in whole pixels: ascent and descent, rounded up.
     #[must_use]
     pub fn line_height(&self) -> i32 {
-        (self.ascent_64 + self.descent_64 + 63).div_euclid(64)
+        // Each is checked in `Bake::open`; summed wide all the same.
+        ((i64::from(self.ascent_64) + i64::from(self.descent_64) + 63).div_euclid(64)) as i32
     }
 
     /// The form its masks are in.
