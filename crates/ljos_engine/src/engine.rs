@@ -112,6 +112,9 @@ pub(crate) struct Inner {
     /// The JS host, made on first use.
     #[cfg(feature = "js")]
     pub(crate) js: RefCell<Option<Rc<crate::js::JsState>>>,
+    /// [`Engine::set_without_js`]: the JS host is never started.
+    #[cfg(feature = "js")]
+    pub(crate) without_js: Cell<bool>,
     /// The plugins, by the URL their files are under, longest first, and
     /// how many times they changed ([`Engine::add_plugin`]).
     #[cfg(feature = "js")]
@@ -341,6 +344,8 @@ impl Engine {
             log: RefCell::new(LogState::default()),
             #[cfg(feature = "js")]
             js: RefCell::new(None),
+            #[cfg(feature = "js")]
+            without_js: Cell::new(false),
             #[cfg(feature = "js")]
             plugins: RefCell::new(Vec::new()),
             #[cfg(feature = "js")]

@@ -20,6 +20,13 @@ use crate::value::Value;
 /// do not declare one.
 pub(crate) const PARENT_ID: u32 = u32::MAX - 1;
 
+/// What a refusal says after naming what was refused and where it is
+/// written (`main.qml:12:5: binding, which the compiler lowered to …,
+/// needs the `js` feature …`). An engine with the JS host linked but kept
+/// off ([`Engine::set_without_js`](crate::Engine::set_without_js)) says the
+/// same: it loads as that build does.
+pub(crate) const NEEDS_JS: &str = "needs the `js` feature: this build has no JS engine to run it";
+
 /// The id a script holds an object by. Only a script holds one.
 #[cfg(feature = "js")]
 pub(crate) fn obj_to_u64(o: ObjectId) -> u64 {

@@ -33,7 +33,7 @@ use crate::error::EngineError;
 use crate::ids::{ConnectionId, MethodIndex, ObjectId, PropIndex, SignalIndex};
 use crate::js_common::PARENT_ID;
 pub(crate) use crate::js_common::{
-    QT_ENUM_KEYS, forwarded_prop, holds_js, obj_to_u64, qt_class, qt_enum_key, u64_to_obj,
+    NEEDS_JS, QT_ENUM_KEYS, forwarded_prop, holds_js, obj_to_u64, qt_class, qt_enum_key, u64_to_obj,
 };
 use crate::log::LogLevel;
 use crate::meta::{Declared, MetaRef, PropertyAccess, PropertyFlags};
@@ -1301,6 +1301,9 @@ impl Engine {
         if let Some(js) = self.inner.js.borrow().clone() {
             return Ok(js);
         }
+        if self.inner.without_js.get() {
+            return Err(EngineError::Js(format!("the JS host {NEEDS_JS}")));
+        }
         let mut config = JsConfig::default();
         if let Some(Some(hard)) = crate::turns::from_env(crate::turns::JS_SLICE_VARIABLE) {
             config.slice.hard = hard;
@@ -1396,6 +1399,35 @@ impl Engine {
     /// Whether the JS host has been started.
     pub fn js_started(&self) -> bool {
         self.inner.js.borrow().is_some()
+    }
+
+    /// Whether this engine runs as a build without the `js` feature
+    /// ([`Engine::set_without_js`]).
+    pub fn without_js(&self) -> bool {
+        self.inner.without_js.get()
+    }
+
+    /// From now on this engine runs as a build without the `js` feature
+    /// does: a file the compiler left anything in that only the JS engine
+    /// runs is refused when it loads, and the JS host never starts. What an
+    /// app compiled whole would ship, tried with the JS engine still
+    /// linked. The cross-checks of tier 1 and of compiled code, which run
+    /// the JS engine beside them, go off with it.
+    ///
+    /// # Errors
+    ///
+    /// When the JS host has already started: what it ran cannot be
+    /// undone.
+    pub fn set_without_js(&self) -> Result<(), EngineError> {
+        if self.js_started() {
+            return Err(EngineError::Js(
+                "set_without_js: the JS host has already started".into(),
+            ));
+        }
+        self.inner.without_js.set(true);
+        self.set_tier1_check(false);
+        self.set_aot_check(false);
+        Ok(())
     }
 
     /// Runs JS; a failure is logged as Qt logs it and gives `None`.

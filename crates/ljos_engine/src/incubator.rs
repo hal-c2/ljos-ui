@@ -389,8 +389,8 @@ impl Engine {
     /// refused when it loads, never run with the script passed over: each
     /// of its bindings, handlers and functions is run by tier 0, tier 1 or
     /// AOT code registered by then, and it imports no script file. The
-    /// first that is not names its place.
-    #[cfg(not(feature = "js"))]
+    /// first that is not names its place. With the JS engine linked, only
+    /// while it is kept off ([`Engine::set_without_js`]).
     pub(crate) fn refuse_scripts(&self, file: &LoadedFile) -> Result<(), EngineError> {
         use crate::js::NEEDS_JS;
         if let Some(script) = file.ir.scripts.first() {

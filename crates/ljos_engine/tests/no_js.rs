@@ -39,9 +39,18 @@ fn a_fully_typed_app_runs_and_its_bindings_follow_their_inputs() {
     assert_eq!(h.get(inner, "visible"), Value::Bool(false));
 }
 
+/// An engine that loads as a build without `js` does: in that build
+/// already, and with QuickJS linked, kept off (`Engine::set_without_js`).
+fn without_js() -> support::Harness {
+    let h = support::engine();
+    h.engine
+        .set_without_js()
+        .expect("nothing has started QuickJS yet");
+    h
+}
+
 /// A regular expression is a JS object that no lower tier models. Its
 /// binding stays a QuickJS function.
-#[cfg(not(feature = "js"))]
 const NEEDS_QUICKJS: &str = r#"
 import QtQuick
 
@@ -51,10 +60,9 @@ Item {
 }
 "#;
 
-#[cfg(not(feature = "js"))]
 #[test]
 fn a_binding_only_quickjs_can_run_is_refused_with_the_reason() {
-    let h = support::engine();
+    let h = without_js();
     h.files(&[("Main", NEEDS_QUICKJS)]);
     let err = h
         .engine
@@ -65,19 +73,18 @@ fn a_binding_only_quickjs_can_run_is_refused_with_the_reason() {
     // The file and the binding's line, so the author can find it.
     assert!(text.contains("Main"), "{text}");
     assert!(text.contains(":6:"), "{text}");
+    assert!(!h.engine.js_started());
 }
 
-#[cfg(not(feature = "js"))]
 #[test]
 fn nothing_of_the_refused_file_is_left_half_made() {
-    let h = support::engine();
+    let h = without_js();
     h.files(&[("Main", NEEDS_QUICKJS)]);
     assert!(h.engine.create_from_url("Main", None, Vec::new()).is_err());
     assert_eq!(h.engine.object_count(), 0);
 }
 
 /// A handler with a regular expression in it: no lower tier runs it.
-#[cfg(not(feature = "js"))]
 const HANDLER_NEEDS_QUICKJS: &str = r#"
 import QtQuick
 
@@ -87,10 +94,9 @@ Item {
 }
 "#;
 
-#[cfg(not(feature = "js"))]
 #[test]
 fn a_handler_only_quickjs_can_run_is_refused_and_named() {
-    let h = support::engine();
+    let h = without_js();
     h.files(&[("Main", HANDLER_NEEDS_QUICKJS)]);
     let err = h
         .engine
@@ -269,6 +275,64 @@ fn a_refused_library_file_leaves_no_stand_in_behind() {
             .any(|w| w.contains("Main") && w.contains("SceneGizmo")),
         "{loaded:?}"
     );
+}
+
+#[test]
+fn a_fully_typed_app_runs_the_same_with_quickjs_kept_off() {
+    let h = without_js();
+    let root = h.load(TYPED);
+    assert_eq!(h.num(root, "height"), 20.0);
+    h.set(root, "width", Value::from(5.0));
+    assert_eq!(h.num(root, "height"), 10.0);
+    assert!(!h.engine.js_started());
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn quickjs_once_started_cannot_be_kept_off() {
+    let h = support::engine();
+    h.engine.eval_js("1 + 1").unwrap();
+    assert!(h.engine.set_without_js().is_err());
+    assert!(!h.engine.without_js());
+}
+
+/// The calendar the clock reads with no JS engine: the zone the host pins,
+/// and the date a script's `Date` gives for it.
+#[test]
+fn the_local_time_is_read_in_the_pinned_zone_without_quickjs() {
+    let h = without_js();
+    // 2026-12-31T18:29:58Z, a Thursday; 23:59:58 at UTC+05:30.
+    let at = 1_798_741_798_000.0;
+    h.engine.set_utc_offset(Some(5 * 3600 + 30 * 60));
+    let t = h.engine.local_time(at);
+    assert_eq!(
+        (
+            t.year,
+            t.month,
+            t.day,
+            t.hours,
+            t.minutes,
+            t.seconds,
+            t.day_of_week
+        ),
+        (2026.0, 11.0, 31.0, 23.0, 59.0, 58.0, 4.0)
+    );
+    let t = h.engine.local_time(at + 2_000.0);
+    assert_eq!(
+        (
+            t.year,
+            t.month,
+            t.day,
+            t.hours,
+            t.minutes,
+            t.seconds,
+            t.day_of_week
+        ),
+        (2027.0, 0.0, 1.0, 0.0, 0.0, 0.0, 5.0)
+    );
+    h.engine.set_wall_clock_origin(Some(at));
+    assert_eq!(h.engine.wall_ms(), at);
+    assert!(!h.engine.js_started());
 }
 
 #[test]

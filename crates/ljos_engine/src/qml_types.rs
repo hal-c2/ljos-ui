@@ -340,8 +340,9 @@ impl Engine {
         {
             *file.metas.borrow_mut() = metas;
         }
-        #[cfg(not(feature = "js"))]
-        self.refuse_scripts(&file)?;
+        if self.without_js() {
+            self.refuse_scripts(&file)?;
+        }
         // As for a source's file: what stands in goes on record only for a
         // file that loads.
         let tell = self.note_stood_in(&file.url, stood, true);
