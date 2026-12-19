@@ -194,6 +194,19 @@ fn with_no_linger_input_in_use_is_sampled_until_it_is_released() {
 }
 
 #[test]
+fn a_period_too_short_for_time_still_moves_the_next_sample_on() {
+    // Half a microsecond is no time at all to `Time`; a sample due at the
+    // instant it was taken would be due again at once.
+    let mut s = Sampler::new(Duration::from_nanos(500), Duration::ZERO);
+    let start = Time::from_micros(7);
+    assert_eq!(s.wake(start), Some(Time::from_micros(8)));
+    assert_eq!(
+        s.sampled(Time::from_micros(8), true),
+        Some(Time::from_micros(9))
+    );
+}
+
+#[test]
 fn a_wake_while_sampling_arms_nothing_new() {
     let mut s = Sampler::new(PERIOD, LINGER);
     s.wake(ms(0));

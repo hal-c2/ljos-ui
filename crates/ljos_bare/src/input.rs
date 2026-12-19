@@ -228,7 +228,16 @@ pub struct Sampler {
 impl Sampler {
     /// Stopped, sampling every `period` once woken and for `linger` after
     /// the last sign of use.
+    ///
+    /// A `period` under a microsecond, which [`Time`] cannot tell from
+    /// none, is taken as one: a sample due at the instant it was taken
+    /// would be due again at once, and the board would spin on it.
     pub const fn new(period: Duration, linger: Duration) -> Self {
+        let period = if period.as_nanos() < 1_000 {
+            Duration::from_micros(1)
+        } else {
+            period
+        };
         Self {
             period,
             linger,
