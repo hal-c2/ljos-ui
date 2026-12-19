@@ -14,7 +14,7 @@ mod token;
 mod wire;
 
 pub use crate::protocol::{Image, ToolResult};
-pub use client::{BlockingClient, Client, PATIENCE, ToolError};
+pub use client::{BlockingClient, Client, PATIENCE, ToolError, learn_consents};
 pub use token::{
     MAX_TOKEN_FILE, Target, TokenError, Trust, find_token_file, read_token_file, token_file_of,
     wait_for_token, wait_for_token_blocking,

@@ -191,10 +191,16 @@ impl Client {
 
     /// Calls the tool `name` with `args` (a JSON object). A call that asks
     /// to wait (`wait_ms`) is given that long beyond [`PATIENCE`], and one
-    /// of a tool [`Client::list_tools`] saw ask its application's person is
-    /// given as long as the person has to answer.
+    /// of a tool listed as asking its application's person is given as long
+    /// as the person has to answer: the first call of a tool this client
+    /// has not seen listed lists the tools first.
     pub async fn call_tool(&self, name: &str, args: Json) -> Result<ToolResult, ToolError> {
         self.initialize().await?;
+        // A listing that fails leaves the call timed as one that does not
+        // ask, and the next call of the tool lists again.
+        if !self.consents.knows(name) && self.list_tools().await.is_ok() {
+            self.consents.unlisted(name);
+        }
         let wait = args["wait_ms"]
             .as_u64()
             .map_or(Duration::ZERO, Duration::from_millis)
@@ -218,19 +224,7 @@ impl Client {
     /// each: its name, description and schemas.
     pub async fn list_tools(&self) -> Result<Vec<Json>, ToolError> {
         self.initialize().await?;
-        let mut tools = Vec::new();
-        let mut cursor: Option<String> = None;
-        loop {
-            let params = protocol::tool_list_params(cursor.as_deref());
-            let page = self.request("tools/list", params, PATIENCE).await?;
-            self.consents.learn(&page);
-            tools.extend(page["tools"].as_array().into_iter().flatten().cloned());
-            match page["nextCursor"].as_str() {
-                // A cursor given twice would page forever.
-                Some(next) if cursor.as_deref() != Some(next) => cursor = Some(next.to_owned()),
-                _ => return Ok(tools),
-            }
-        }
+        list_tools(&self.target()?, &self.next_id, &self.consents).await
     }
 
     /// One JSON-RPC request, answered within `limit`: its `result`.
@@ -241,22 +235,7 @@ impl Client {
         limit: Duration,
     ) -> Result<Json, ToolError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let body = protocol::request(id, method, &params);
-        let answer = wire::post(&self.target()?, body.to_string(), limit).await?;
-        let mut reply = read_reply(&answer, id)?;
-        if let Some(error) = reply.get_mut("error") {
-            return Err(ToolError::Protocol {
-                code: error["code"].as_i64().unwrap_or(0),
-                message: error["message"].as_str().unwrap_or("refused").to_owned(),
-                data: error.get_mut("data").map(Json::take),
-            });
-        }
-        match reply.get_mut("result") {
-            Some(result) => Ok(result.take()),
-            None => Err(ToolError::BadAnswer(format!(
-                "the answer to {method} has neither a result nor an error"
-            ))),
-        }
+        rpc(&self.target()?, id, method, params, limit).await
     }
 
     async fn notify(&self, method: &str) -> Result<(), ToolError> {
@@ -268,6 +247,67 @@ impl Client {
     /// This client for synchronous code.
     pub fn blocking(self) -> BlockingClient {
         BlockingClient(Arc::new(self))
+    }
+}
+
+/// Learns from `target`'s `tools/list` how long a call of each tool that
+/// asks its application's person may wait for them, for a client that
+/// times calls it does not make itself (`ljos attach` relays an agent's):
+/// an inspector answers each request on its own, so this needs no session.
+pub async fn learn_consents(
+    target: &Target,
+    consents: &protocol::ConsentWaits,
+) -> Result<(), ToolError> {
+    list_tools(target, &AtomicU64::new(1), consents)
+        .await
+        .map(drop)
+}
+
+/// Every page of `target`'s `tools/list`, each learned from by `consents`.
+async fn list_tools(
+    target: &Target,
+    next_id: &AtomicU64,
+    consents: &protocol::ConsentWaits,
+) -> Result<Vec<Json>, ToolError> {
+    let mut tools = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let params = protocol::tool_list_params(cursor.as_deref());
+        let id = next_id.fetch_add(1, Ordering::Relaxed);
+        let page = rpc(target, id, "tools/list", params, PATIENCE).await?;
+        consents.learn(&page);
+        tools.extend(page["tools"].as_array().into_iter().flatten().cloned());
+        match page["nextCursor"].as_str() {
+            // A cursor given twice would page forever.
+            Some(next) if cursor.as_deref() != Some(next) => cursor = Some(next.to_owned()),
+            _ => return Ok(tools),
+        }
+    }
+}
+
+/// JSON-RPC request `id` to `target`, answered within `limit`: its `result`.
+async fn rpc(
+    target: &Target,
+    id: u64,
+    method: &str,
+    params: Json,
+    limit: Duration,
+) -> Result<Json, ToolError> {
+    let body = protocol::request(id, method, &params);
+    let answer = wire::post(target, body.to_string(), limit).await?;
+    let mut reply = read_reply(&answer, id)?;
+    if let Some(error) = reply.get_mut("error") {
+        return Err(ToolError::Protocol {
+            code: error["code"].as_i64().unwrap_or(0),
+            message: error["message"].as_str().unwrap_or("refused").to_owned(),
+            data: error.get_mut("data").map(Json::take),
+        });
+    }
+    match reply.get_mut("result") {
+        Some(result) => Ok(result.take()),
+        None => Err(ToolError::BadAnswer(format!(
+            "the answer to {method} has neither a result nor an error"
+        ))),
     }
 }
 
@@ -354,5 +394,81 @@ impl BlockingClient {
     pub fn request(&self, method: &str, params: Json, limit: Duration) -> Result<Json, ToolError> {
         let method = method.to_owned();
         self.run(move |c| async move { c.request(&method, params, limit).await })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use serde_json::{Value as Json, json};
+
+    use super::Client;
+    use crate::glue::http::{HttpConfig, HttpServer};
+    use crate::remote::Target;
+    use crate::{
+        CallCtx, Cap, CapSet, McpSurface, ServerMeta, ToolDef, ToolFuture, ToolRegistry, ToolReply,
+        typed,
+    };
+
+    /// An inspector with a tool that asks its person, who has two minutes,
+    /// and one that does not.
+    struct Asking(ToolRegistry);
+
+    impl McpSurface for Asking {
+        fn meta(&self) -> ServerMeta {
+            ServerMeta {
+                name: "asking",
+                version: "1",
+                instructions: String::new(),
+            }
+        }
+        fn tools(&self) -> &ToolRegistry {
+            &self.0
+        }
+        fn call_tool<'a>(&'a self, name: &'a str, ctx: &'a CallCtx, args: Json) -> ToolFuture<'a> {
+            Box::pin(async move {
+                let (v, _) = self.0.call(name, ctx, args);
+                Ok(ToolReply::from(v?))
+            })
+        }
+    }
+
+    // A tool that asks is waited for as long as its person has to answer
+    // on its first call, made before the client listed the tools: the
+    // client lists them first, and a tool missing from the listing is not
+    // listed for again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_tool_that_asks_is_waited_for_on_its_first_call() {
+        let surface = Arc::new(Asking(
+            ToolRegistry::new()
+                .with(
+                    ToolDef::new::<Json>("send", "Sends, once allowed.")
+                        .asking(Duration::from_secs(120)),
+                    typed(|_, _: Json| Ok(json!({ "sent": true }))),
+                )
+                .with(
+                    ToolDef::new::<Json>("count", "Counts."),
+                    typed(|_, _: Json| Ok(json!({ "count": 1 }))),
+                ),
+        ));
+        let mut server =
+            HttpServer::start(surface, HttpConfig::loopback(CapSet::of([Cap::Inspect]))).unwrap();
+        let client = Client::new(Target {
+            url: server.url().to_owned(),
+            token: server.token().as_str().to_owned(),
+            pid: None,
+            calls_per_second: None,
+        });
+        assert!(!client.consents.knows("send"));
+        let sent = client.call_tool("send", json!({})).await.unwrap();
+        assert_eq!(sent.structured, json!({ "sent": true }));
+        assert_eq!(client.consents.of("send"), Duration::from_secs(120));
+        assert!(client.consents.knows("count"));
+        assert!(client.call_tool("gone", json!({})).await.is_err());
+        assert!(client.consents.knows("gone"));
+        assert_eq!(client.consents.of("gone"), Duration::ZERO);
+        server.stop().unwrap();
     }
 }
