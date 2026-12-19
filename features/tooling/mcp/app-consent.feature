@@ -104,7 +104,86 @@ Feature: A person allows or refuses a call of a tool that asks first
       And the property "asked" of "root" is ""
       And the property "title" of "root" is "Untitled"
 
+    # An agent that can click, type, set a property, run a script, write
+    # the application's files or start a program can answer the dialog it
+    # made the application open: its yes could not be told from the
+    # person's. So the person is never asked on its behalf, whether it
+    # acts through this connection or another of the same inspector.
+    Scenario Outline: An agent that can act in the application is refused before the person is asked
+      Given the inspector is connected with the capabilities "app, <acts>"
+      When the agent, naming itself "notes-agent", calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the agent is refused with "consent_denied"
+      And the refusal mentions "<acts>"
+      And the property "asked" of "root" is ""
+      And the property "title" of "root" is "Untitled"
+
+      Examples:
+        | acts   |
+        | input  |
+        | mutate |
+        | eval   |
+        | fs     |
+        | run    |
+
+    Scenario: An agent that can only look is still asked about
+      Given the inspector is connected with the capabilities "inspect, app"
+      When the agent, naming itself "notes-agent", calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the answer's "/title" is "Report"
+      And the property "asked" of "root" is "notes-agent asks rename for Report"
+
+    Scenario: A tool that does not ask still runs for an agent that can act
+      Given the inspector is connected with the capabilities "app, input"
+      When the agent calls the tool "count"
+      Then the answer's "/value" is 8
+
   Rule: The person may answer later, and a consent that throws refuses
+
+    # The arguments were checked against the schema the tool was listed
+    # with. While the person decides, the application may ask for more:
+    # a yes then runs the tool only if they still fit what it takes now.
+    Scenario: A yes after the tool came to take other arguments runs nothing
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          id: root; objectName: "root"
+          property string title: "Untitled"
+          property bool strict: false
+          McpConsent {
+            ask: (request: { tool: string }): boolean => {
+              root.strict = true
+              return true
+            }
+          }
+          McpTool {
+            name: "rename"; asks: true
+            description: "Gives the document a new title."
+            inputSchema: root.strict
+              ? '{"type": "object", "properties": {"title": {"type": "string"}, "reason": {"type": "string"}}, "required": ["title", "reason"]}'
+              : '{"type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"]}'
+            call: (args: { title: string }): { title: string } => {
+              root.title = args.title
+              return { title: root.title }
+            }
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "reason"
+      And the property "strict" of "root" is true
+      And the property "title" of "root" is "Untitled"
 
     Scenario: A person who answers with a promise is waited for
       Given the QML:
