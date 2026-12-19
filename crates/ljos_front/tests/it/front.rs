@@ -1183,3 +1183,24 @@ fn what_a_component_writes_on_its_root_is_read_where_it_is_used() {
     assert_eq!(written("running"), Some(&BoundValue::Other));
     assert_eq!(written("from"), None);
 }
+
+#[test]
+fn the_objects_a_component_holds_in_its_root_are_its_instances_too() {
+    let project = project(&[
+        (
+            "Base",
+            "import QtQuick\nimport QtQuick.Controls\nToolButton {\n    ToolTip { text: \"Close\" }\n    Behavior on x { NumberAnimation { } }\n    anchors { fill: parent }\n}",
+        ),
+        (
+            "Close",
+            "import QtQuick\nBase {\n    Shortcut { sequence: \"Ctrl+W\" }\n}",
+        ),
+    ]);
+    let runtime = Runtime::new();
+    let types = Types::new(&project, &runtime, "Close");
+    let close = types.find(&["Close"]).unwrap().kind;
+    let mut children: Vec<&str> = types.children_by_components(&close).into_iter().collect();
+    children.sort_unstable();
+    // A `Behavior on x` acts on a property and a group is not an object.
+    assert_eq!(children, ["Shortcut", "ToolTip"]);
+}

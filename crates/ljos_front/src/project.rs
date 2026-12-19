@@ -204,6 +204,10 @@ pub struct Shape {
     /// holds it to the duration, size or name its component gives it, not to
     /// the type's default.
     pub written: HashMap<String, BoundValue>,
+    /// The types of the objects written directly in its root, by the last
+    /// name each is written with (`ToolTip`, `Shortcut`): an instance holds
+    /// them without writing them.
+    pub children: HashSet<String>,
     /// The properties its root binds to a string written in place, as
     /// written (`module: "./work.lts"`): what a file that uses it can read
     /// of its value without running it.
@@ -874,11 +878,22 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
         mentions: HashSet::new(),
         bound: HashSet::new(),
         written: HashMap::new(),
+        children: HashSet::new(),
         strings: HashMap::new(),
         exported: false,
     };
     bound_names(root, "", &mut shape.written);
     shape.bound = shape.written.keys().cloned().collect();
+    shape.children = root
+        .members
+        .iter()
+        .filter_map(|member| match member {
+            LjosMember::Object(child) if child.on.is_none() && !crate::scope::is_group(child) => {
+                child.type_name.parts.last().map(|part| (*part).to_string())
+            }
+            _ => None,
+        })
+        .collect();
     for member in &root.members {
         if let LjosMember::Binding(binding) = member
             && let Some(name) = binding.name.as_simple()

@@ -726,6 +726,26 @@ impl<'p, O: TypeOracle> Types<'p, O> {
         bound
     }
 
+    /// The types of the objects the components an object's type is built on
+    /// hold in their roots, by the last name each is written with: a
+    /// `ToolTip` or a `Shortcut` an object of the type has without writing it.
+    pub fn children_by_components(&self, kind: &Kind<O::Type>) -> HashSet<&'p str> {
+        let mut children = HashSet::new();
+        let mut kind = kind.clone();
+        for _ in 0..DEPTH {
+            let Kind::Component(key) = kind else { break };
+            let Some(shape) = self.project.shape(&key) else {
+                break;
+            };
+            children.extend(shape.children.iter().map(String::as_str));
+            let Some(next) = self.root(&key, shape) else {
+                break;
+            };
+            kind = next;
+        }
+        children
+    }
+
     /// What the nearest of the components an object's type is built on
     /// binds `name` to on its root (`duration`, `font.pixelSize`): the value
     /// an object of the type has without writing it. `None` when none of
