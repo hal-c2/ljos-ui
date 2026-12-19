@@ -90,10 +90,13 @@ fn frame(gpu: &Gpu, target: &mut Target, scene: &Scene) -> stats::FrameCounters 
 fn a_moving_camera_uploads_its_frame_and_leaves_still_models_where_they_are() {
     let gpu = match pollster::block_on(Gpu::new()) {
         Ok(g) => g,
-        Err(e) => {
+        // No adapter is a machine without one; an adapter that gives no
+        // device is the renderer's asking gone wrong, and fails (#1476).
+        Err(e @ ljos_3d::SurfaceViewError::Adapter(_)) => {
             eprintln!("SKIPPED: {e}");
             return;
         }
+        Err(e) => panic!("{e}"),
     };
     // Each cube drawn on its own: drawn as one, their places would be rows
     // of the instance buffer rather than slots (batched_draws.rs).

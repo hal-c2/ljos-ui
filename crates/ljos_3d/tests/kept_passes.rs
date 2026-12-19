@@ -170,10 +170,13 @@ fn pixels(gpu: &Gpu, target: &Target) -> Vec<u8> {
 fn a_moving_scene_through_every_pass_makes_no_buffers_or_groups_once_warm() {
     let gpu = match pollster::block_on(Gpu::new()) {
         Ok(g) => g,
-        Err(e) => {
+        // No adapter is a machine without one; an adapter that gives no
+        // device is the renderer's asking gone wrong, and fails (#1476).
+        Err(e @ ljos_3d::SurfaceViewError::Adapter(_)) => {
             eprintln!("SKIPPED: {e}");
             return;
         }
+        Err(e) => panic!("{e}"),
     };
     let dim = dim();
     let mut target = Target::new(gpu.device(), &gpu.renderer(), [SIDE, SIDE]);

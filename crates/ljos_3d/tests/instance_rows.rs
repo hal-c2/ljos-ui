@@ -144,10 +144,13 @@ fn frame(gpu: &Gpu, target: &mut Target, scene: &Scene) -> stats::FrameCounters 
 fn a_turning_parent_moves_its_copies_without_writing_their_rows() {
     let gpu = match pollster::block_on(Gpu::new()) {
         Ok(g) => g,
-        Err(e) => {
+        // No adapter is a machine without one; an adapter that gives no
+        // device is the renderer's asking gone wrong, and fails (#1476).
+        Err(e @ ljos_3d::SurfaceViewError::Adapter(_)) => {
             eprintln!("SKIPPED: {e}");
             return;
         }
+        Err(e) => panic!("{e}"),
     };
     let (opaque, blended) = (table(true), table(false));
     let opaque_rows = (COLUMNS * ROWS) as u64 * ROW_BYTES;

@@ -88,10 +88,13 @@ fn holding(texture: Option<&Texture>, mesh: Option<&Arc<CustomGeometry>>) -> Sce
 fn what_is_listed_is_uploaded_before_it_is_drawn_and_kept() {
     let gpu = match pollster::block_on(Gpu::new()) {
         Ok(g) => g,
-        Err(e) => {
+        // No adapter is a machine without one; an adapter that gives no
+        // device is the renderer's asking gone wrong, and fails (#1476).
+        Err(e @ ljos_3d::SurfaceViewError::Adapter(_)) => {
             eprintln!("SKIPPED: {e}");
             return;
         }
+        Err(e) => panic!("{e}"),
     };
     let mut target = Target::new(gpu.device(), &gpu.renderer(), [WIDTH, HEIGHT]);
     let texture = Texture::new(TextureImage(Arc::new(Pixels {
