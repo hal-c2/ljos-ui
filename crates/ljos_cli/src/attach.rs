@@ -157,10 +157,7 @@ fn request_limit(parsed: &Json, consents: &ConsentWaits) -> Duration {
         .as_u64()
         .unwrap_or(0)
         .min(3_600_000);
-    let asking = match (parsed["method"].as_str(), parsed["params"]["name"].as_str()) {
-        (Some("tools/call"), Some(tool)) => consents.of(tool),
-        _ => Duration::ZERO,
-    };
+    let asking = called_tool(parsed).map_or(Duration::ZERO, |tool| consents.of(tool));
     Duration::from_millis(wait)
         .checked_add(PATIENCE + asking)
         .unwrap_or(PATIENCE)
@@ -190,19 +187,46 @@ async fn relay(
     consents: &ConsentWaits,
     message: String,
 ) -> Vec<String> {
+    let target = read_token_file(token_file, trust).map_err(|why| format!("{why:#}"));
+    relay_to(target, consents, message).await
+}
+
+async fn relay_to(
+    target: Result<inspector::Target, String>,
+    consents: &ConsentWaits,
+    message: String,
+) -> Vec<String> {
     let parsed: Json = serde_json::from_str(&message).unwrap_or(Json::Null);
     let id = parsed.get("id").cloned();
+    // An agent may call a tool it has not listed through this relay (it
+    // listed before, or knows the tool), and one that asks its person
+    // would be given up on before they answer: the tools are listed first.
+    // A listing that fails leaves it timed as a tool that does not ask.
+    if let (Ok(target), Some(tool)) = (&target, called_tool(&parsed))
+        && !consents.knows(tool)
+        && inspector::learn_consents(target, consents).await.is_ok()
+    {
+        consents.unlisted(tool);
+    }
     let limit = request_limit(&parsed, consents);
-    let got = match read_token_file(token_file, trust) {
+    let got = match target {
         Ok(target) => inspector::post(&target, message, limit)
             .await
             .map_err(|why| why.0),
-        Err(why) => Err(format!("{why:#}")),
+        Err(why) => Err(why),
     };
     if let Ok(answer) = &got {
         learn_consents(&parsed, answer, consents);
     }
     answer_lines(id, got)
+}
+
+/// The tool `parsed` calls, when it is a `tools/call`.
+fn called_tool(parsed: &Json) -> Option<&str> {
+    match parsed["method"].as_str() {
+        Some("tools/call") => parsed["params"]["name"].as_str(),
+        _ => None,
+    }
 }
 
 fn answer_lines(id: Option<Json>, got: Result<Answer, String>) -> Vec<String> {
@@ -306,6 +330,102 @@ mod tests {
         };
         learn_consents(&other, &unlisted, &consents);
         assert_eq!(call("count"), PATIENCE);
+    }
+
+    /// An inspector on a port of its own that answers `tools/list` with
+    /// `send` asking for two minutes, and any other request with an empty
+    /// result; it gives the methods it was asked, in order.
+    async fn listing_inspector() -> (inspector::Target, tokio::task::JoinHandle<Vec<String>>) {
+        use tokio::io::AsyncReadExt as _;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let served = tokio::spawn(async move {
+            let mut asked = Vec::new();
+            while let Ok(Ok((mut conn, _))) =
+                tokio::time::timeout(Duration::from_millis(500), listener.accept()).await
+            {
+                let mut request = Vec::new();
+                let body = loop {
+                    let mut buf = [0u8; 4096];
+                    let read = conn.read(&mut buf).await.unwrap();
+                    assert!(read > 0, "the request ended early");
+                    request.extend_from_slice(&buf[..read]);
+                    let text = String::from_utf8_lossy(&request).into_owned();
+                    let Some((head, body)) = text.split_once("\r\n\r\n") else {
+                        continue;
+                    };
+                    let length = head
+                        .lines()
+                        .find_map(|line| {
+                            let (name, value) = line.split_once(':')?;
+                            name.eq_ignore_ascii_case("content-length")
+                                .then(|| value.trim().parse::<usize>().ok())?
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= length {
+                        break body.to_owned();
+                    }
+                };
+                let request: Json = serde_json::from_str(&body).unwrap();
+                let method = request["method"].as_str().unwrap_or_default().to_owned();
+                let result = match method.as_str() {
+                    "tools/list" => json!({"tools": [
+                        {"name": "send", "_meta": {"dev.ljos/consent_ms": 120_000}},
+                        {"name": "count"},
+                    ]}),
+                    _ => json!({}),
+                };
+                let reply =
+                    json!({"jsonrpc": "2.0", "id": request["id"], "result": result}).to_string();
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    reply.len()
+                );
+                conn.write_all(head.as_bytes()).await.unwrap();
+                conn.write_all(reply.as_bytes()).await.unwrap();
+                asked.push(method);
+            }
+            asked
+        });
+        let target = inspector::Target {
+            url: format!("http://127.0.0.1:{port}/mcp"),
+            token: "t".into(),
+            pid: None,
+            calls_per_second: None,
+        };
+        (target, served)
+    }
+
+    // An agent that calls a tool that asks before it lists the tools
+    // through this relay still has the call held while the person answers:
+    // the relay lists them first, once, and a tool that was not listed is
+    // not listed for again.
+    #[tokio::test]
+    async fn a_tool_that_asks_is_held_on_its_first_call_unlisted() {
+        let (target, served) = listing_inspector().await;
+        let consents = ConsentWaits::default();
+        let call = |tool: &str| {
+            json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": tool, "arguments": {}}})
+                .to_string()
+        };
+        let lines = relay_to(Ok(target.clone()), &consents, call("send")).await;
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(consents.of("send"), Duration::from_secs(120));
+        relay_to(Ok(target.clone()), &consents, call("send")).await;
+        relay_to(Ok(target.clone()), &consents, call("gone")).await;
+        relay_to(Ok(target), &consents, call("gone")).await;
+        assert_eq!(consents.of("gone"), Duration::ZERO);
+        assert_eq!(
+            served.await.unwrap(),
+            [
+                "tools/list",
+                "tools/call",
+                "tools/call",
+                "tools/list",
+                "tools/call",
+                "tools/call"
+            ]
+        );
     }
 
     #[tokio::test]

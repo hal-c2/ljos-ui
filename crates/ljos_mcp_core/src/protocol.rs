@@ -63,7 +63,9 @@ pub const LONGEST_CONSENT: Duration = Duration::from_secs(600);
 /// How long each call of a tool that asks may wait for its person, as the
 /// client last saw the tools listed: what it learned from `tools/list`, so
 /// a call of such a tool is waited for that much longer and a call of any
-/// other no longer than before. Shared, as calls are made side by side.
+/// other no longer than before. A tool it has not seen listed may ask, so
+/// a client lists the tools before it times a call of one
+/// ([`ConsentWaits::knows`]). Shared, as calls are made side by side.
 #[derive(Clone, Debug, Default)]
 pub struct ConsentWaits(Arc<Mutex<HashMap<String, Duration>>>);
 
@@ -76,18 +78,32 @@ impl ConsentWaits {
             let Some(name) = tool["name"].as_str() else {
                 continue;
             };
-            match tool["_meta"][CONSENT_META].as_u64() {
-                Some(ms) => {
-                    waits.insert(
-                        name.to_owned(),
-                        Duration::from_millis(ms).min(LONGEST_CONSENT),
-                    );
-                }
-                None => {
-                    waits.remove(name);
-                }
-            }
+            let wait = tool["_meta"][CONSENT_META]
+                .as_u64()
+                .map_or(Duration::ZERO, |ms| {
+                    Duration::from_millis(ms).min(LONGEST_CONSENT)
+                });
+            waits.insert(name.to_owned(), wait);
         }
+    }
+
+    /// Whether `tool` was seen listed (or not found in a whole listing),
+    /// so that how long its calls may take is known.
+    pub fn knows(&self, tool: &str) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(tool)
+    }
+
+    /// After a whole listing that did not have `tool`: it is called, if at
+    /// all, as one that does not ask, and not listed again for.
+    pub fn unlisted(&self, tool: &str) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(tool.to_owned())
+            .or_default();
     }
 
     /// How much longer than any other a call of `tool` may take; nothing
@@ -365,6 +381,17 @@ mod tests {
         // Listed again without asking, it is waited for as any other.
         waits.learn(&json!({"tools": [{"name": "send"}]}));
         assert_eq!(waits.of("send"), Duration::ZERO);
+        // What was listed is known, asking or not; what was not, is not
+        // until a listing without it says it does not ask.
+        assert!(waits.knows("send") && waits.knows("count"));
+        assert!(!waits.knows("never-listed"));
+        waits.unlisted("never-listed");
+        assert!(waits.knows("never-listed"));
+        assert_eq!(waits.of("never-listed"), Duration::ZERO);
+        // Listed after all, it says how long it asks.
+        waits.learn(&json!({"tools": [{"name": "never-listed", "_meta": {CONSENT_META: 5_000}}]}));
+        waits.unlisted("never-listed");
+        assert_eq!(waits.of("never-listed"), Duration::from_secs(5));
     }
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
