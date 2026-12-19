@@ -98,7 +98,8 @@ required-features = ["js"]
 [[test]]
 name = "alloc_attribution"
 path = "tests/alloc_attribution.rs"
-# Its own allocator counts the whole process: no harness threads.
+# Its own allocator counts the whole process: no harness threads. Its main
+# answers `--list` and `--exact` as libtest does, which nextest needs.
 harness = false
 
 [dev-dependencies]
