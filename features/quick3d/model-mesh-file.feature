@@ -243,6 +243,32 @@ Feature: A Model draws the mesh file at its source
       When 100 milliseconds pass
       Then the log has 1 warning matching "Model: .*broken\.mesh: .*not a mesh file"
 
+    # overlapping.mesh, from gen.py: one square whose two sub-meshes both
+    # name all of its triangles. Each sub-mesh is drawn from a copy of the
+    # corners it uses, so sub-meshes that share triangles would let a small
+    # file hold its mesh once a sub-mesh.
+    Scenario: A file whose sub-meshes share triangles warns and the rest draws
+      Given the model file "overlapping.mesh"
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          width: 200; height: 200
+          environment: SceneEnvironment { clearColor: "#202020"; backgroundMode: SceneEnvironment.Color }
+          OrthographicCamera { z: 300 }
+          Model { source: "overlapping.mesh" }
+          Model {
+            x: 80; source: "#Rectangle"; scale: Qt.vector3d(0.2, 0.2, 1)
+            materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: "#ff0000" }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the log has 1 warning matching "Model: .*overlapping\.mesh: subset 1 shares indices with another"
+      And the pixel at 180, 100 of the window is "#ff0000"
+      And the pixel at 100, 100 of the window is "#1e1e1e"
+
   Rule: A pick names the Model, whichever sub-mesh it hit
 
     Background:
