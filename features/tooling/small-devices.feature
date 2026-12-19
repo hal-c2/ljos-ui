@@ -95,7 +95,7 @@ Feature: A program runs on a small device in the runtime's 256 KB
     Scenario: The memory gate says which part went over
       When the author runs "mise run check:memory --budget 1024"
       Then the command exits with status 1
-      And the command's output mentions "over the runtime's budget of 1024 bytes"
+      And the command's output mentions "is not under the runtime's budget of 1024 bytes"
 
   @backlog
   Rule: The core builds with no standard library
