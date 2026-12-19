@@ -236,20 +236,27 @@ check --stats examples/smartwatch` counts them), the `@backlog` scenarios in
 time, a tap with a slide and a press, runs `ljos_bare`'s loop over the fakes, and fails when the
 program did not do what was scripted (ten ticks, one press, fifteen frames, no wake without a
 cause), when the runtime's heap high-water mark is over 256 KB, or when it moved more than 1 KiB
-from the number pinned in the gate. What is runtime and what is app follows `AllocTag`: the engine,
-its tables and the loaded pack, the host, the band buffer and the painter are the runtime's; the
-objects the program makes and what its handlers allocate are the app's.
+from the number pinned in the gate. What is runtime and what is app follows one rule
+(`ljos_runtime::counting_alloc`): the app is charged for its objects and what they hold; the runtime
+for the program it loaded and the machinery that runs it, the engine, the loaded pack and the
+loader's cache, compiled code's tables and site caches, timers, the painter and every effect or
+watch, the host and its band buffer. The program's start, input and clock run in App scopes, and the
+runtime's work inside them marks itself as the runtime's (`RuntimeWork`), so none of it escapes the
+budget. An object an effect makes (a repeater's delegate) counts as the runtime's, which errs high.
 
 One run on 2026-12-19 (x86_64-unknown-linux-gnu, rustc 1.98.1, debug profile):
 
 | What | Bytes |
 |---|---|
-| Runtime heap high-water mark (pinned) | 116,997 (45 % of 262,144) |
-| App heap high-water mark | 34,453 |
-| Live at idle: runtime / app | 116,997 / 34,133, in 1,705 allocations |
+| Runtime heap high-water mark (pinned) | 125,134 (48 % of 262,144) |
+| App heap high-water mark | 26,952 |
+| Live at idle: runtime / app | 124,902 / 26,228, in 1,705 allocations |
 
-The face with a timer of its own in place of the smartwatch's clock held 103,805 bytes of runtime
-and 24,490 of app: the clock's file loaded from the pack, the tables of its compiled code and the
+Before the runtime's own work inside the program's App scopes was charged to the runtime, the same
+run counted 116,997 bytes of runtime and 34,453 of app: the loader's cache, compiled code's tables
+and site caches, the painter's effect and the timers the program arms moved 8,137 bytes to the
+runtime's side, and the app's mark fell by 7,501. On that earlier count, the face with a timer of
+its own in place of the smartwatch's clock held 103,805 bytes of runtime and 24,490 of app: the clock's file loaded from the pack, the tables of its compiled code and the
 three `Ljos.Core` types it names (`Object`, `Clock`, `Instant`) add 13,192 to the runtime's side,
 and the clock object with its bindings 9,963 to the app's.
 
