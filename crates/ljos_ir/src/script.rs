@@ -13,10 +13,14 @@
 //! what it opens: a block, an object, a class's body, a function's body, a
 //! parameter list, a condition. That is what tells a `/` that divides from
 //! one that starts a regular expression, a function's body from a block,
-//! and so an `await` in a function from one at the top level. Where a line
-//! ends a statement, as ECMA-262's automatic semicolons have it, the
-//! statement ends here too. The compiler's tests hold this to oxc's
-//! unambiguous parse of the same sources.
+//! and so an `await` in a function from one at the top level. Each
+//! bracket also says what an `await` in it is, as ECMA-262's `[Await]`
+//! parameter does: an async function's parameters and a class's static
+//! block make it an await expression of their own, any other function's
+//! parameters and a class's fields a name. Where a line ends a statement,
+//! as ECMA-262's automatic semicolons have it, the statement ends here
+//! too. The compiler's tests hold this to oxc's unambiguous parse of the
+//! same sources, broken ones too.
 
 use alloc::vec::Vec;
 
@@ -36,7 +40,10 @@ pub fn is_javascript_module(path: &str, source: &str) -> bool {
 /// anything else (`await (x)`, `await [0]`, a line's end) it is also a
 /// script's identifier `await`, and the rest of the file decides, as it
 /// does for oxc. An `await` in a class's computed key, `[await k]() {}`, is
-/// the top level's, and one in a method's body is not.
+/// the top level's, and one in a method's body is not. Nor is one in an
+/// async function's parameters, `async (a = await b) => a`, which is its
+/// own (and an error); in another function's parameters, as in a class's
+/// field, it is read as the top level's, as oxc reads it.
 #[must_use]
 pub fn has_module_syntax(source: &str) -> bool {
     if !["import", "export", "await"]
@@ -79,8 +86,8 @@ enum Kind {
     /// A class's body, whose computed keys are read where the class is,
     /// and whose `}` leaves `ends`.
     Class { ends: Last },
-    /// A function's, a method's or an arrow function's body, or a class's
-    /// `static` block: an `await` in it is not the top level's.
+    /// A function's, a method's or an arrow function's body: an `await`
+    /// in it is not the top level's.
     Function { ends: Last },
     /// A template's `${`.
     Template,
@@ -96,13 +103,39 @@ enum Kind {
     Bracket,
 }
 
+/// What a bracket makes an `await` in it, outside every function's body.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Await {
+    /// What it is in the bracket around: a block, a group, an object, a
+    /// parameter list of an arrow function that is not async.
+    Inherits,
+    /// An await expression of its own, never the top level's: an async
+    /// function's or method's parameters, a class's static block.
+    Own,
+    /// A name, so that an `await` a name cannot be is the top level's: a
+    /// parameter list of a function or a method that is not async, and a
+    /// class's body, whose fields no `await` reaches.
+    Name,
+    /// The `(` of `async (`: an async arrow function's parameters, which
+    /// are [`Await::Own`], when `=>` follows its `)`, else a call's
+    /// arguments, which inherit. `pending` is whether an `await` read in it
+    /// is the top level's if it is a call.
+    AsyncOrCall { pending: bool },
+    /// A class's computed key, `[await k]() {}`: read where the class is.
+    Key,
+}
+
 struct Frame {
     kind: Kind,
     /// In an object or a class's body, whether a member's key is next, so
     /// that a name is a key and a `(` a method's parameters.
     key: bool,
+    /// In an object or a class's body, whether the member whose key is
+    /// next is async, `async m() {}`.
+    async_key: bool,
     /// The `?` read in it whose `:` has not come yet.
     conditionals: u32,
+    awaits: Await,
 }
 
 /// The token before the one being read, where it decides what a bracket
@@ -137,6 +170,8 @@ struct Head {
     /// What its body's `}` leaves: a declaration ends a statement, an
     /// expression's goes on (`function () {} / 2`).
     ends: Last,
+    /// Whether it is `async function`.
+    awaits: bool,
 }
 
 struct Scanner<'a> {
@@ -153,6 +188,9 @@ struct Scanner<'a> {
     prev: Prev<'a>,
     /// Whether a line ended since the last token.
     line_ended: bool,
+    /// Whether an `await` read in `async (` was the top level's after all,
+    /// the `(` being a call's.
+    found: bool,
 }
 
 impl<'a> Scanner<'a> {
@@ -165,7 +203,9 @@ impl<'a> Scanner<'a> {
         let frames = alloc::vec![Frame {
             kind: Kind::Block,
             key: false,
+            async_key: false,
             conditionals: 0,
+            awaits: Await::Inherits,
         }];
         Self {
             text,
@@ -177,6 +217,7 @@ impl<'a> Scanner<'a> {
             last: Last::Statement,
             prev: Prev::Other,
             line_ended: false,
+            found: false,
         }
     }
 
@@ -209,14 +250,17 @@ impl<'a> Scanner<'a> {
                     self.at = end;
                 }
                 _ => {
-                    if self.token(byte) {
+                    if self.token(byte) || self.found {
                         return true;
                     }
                     self.line_ended = false;
                 }
             }
         }
-        false
+        // An `async (` left open is a call's, as a parser that finds no
+        // `=>` reads it.
+        while self.close().is_some() {}
+        self.found
     }
 
     /// Reads the token starting with `byte`, and says whether it is a
@@ -242,26 +286,37 @@ impl<'a> Scanner<'a> {
                 self.template();
             }
             b'(' => {
-                let kind = if self.at_key() {
-                    Kind::Parameters { ends: Last::Value }
+                let (kind, awaits) = if self.at_key() {
+                    let top = self.top();
+                    let awaits = core::mem::take(&mut top.async_key);
+                    (Kind::Parameters { ends: Last::Value }, own_if(awaits))
                 } else if let Some(head) = function_head
                     && head.depth == self.depth()
                 {
-                    Kind::Parameters { ends: head.ends }
+                    (Kind::Parameters { ends: head.ends }, own_if(head.awaits))
                 } else if matches!(
                     prev,
                     Prev::Word(b"if" | b"for" | b"while" | b"switch" | b"catch" | b"with")
                 ) {
-                    Kind::Condition
+                    (Kind::Condition, Await::Inherits)
+                } else if prev == Prev::Word(b"async") && !self.line_ended {
+                    // `async⏎(` is a call: no line may part `async` from an
+                    // arrow function's parameters.
+                    (Kind::Paren, Await::AsyncOrCall { pending: false })
                 } else {
-                    Kind::Paren
+                    (Kind::Paren, Await::Inherits)
                 };
                 self.open(kind);
+                self.top().awaits = awaits;
                 self.operator(1);
             }
             b'{' => self.open_brace(prev),
             b'[' => {
+                let key = self.at_key() && matches!(self.top().kind, Kind::Class { .. });
                 self.open(Kind::Bracket);
+                if key {
+                    self.top().awaits = Await::Key;
+                }
                 self.operator(1);
             }
             b'}' if self.top().kind == Kind::Template => {
@@ -297,6 +352,7 @@ impl<'a> Scanner<'a> {
                     (b',', Kind::Object) | (b';', Kind::Class { .. })
                 ) {
                     top.key = true;
+                    top.async_key = false;
                 }
                 if byte == b';' {
                     self.at += 1;
@@ -318,7 +374,9 @@ impl<'a> Scanner<'a> {
             }
             b'=' => {
                 // A field's or a default's value, `x = 1`, is no key.
-                self.top().key = false;
+                let top = self.top();
+                top.key = false;
+                top.async_key = false;
                 self.operator(1);
             }
             b':' => self.colon(),
@@ -375,6 +433,9 @@ impl<'a> Scanner<'a> {
             if key {
                 // `static {`: a class's static block.
                 self.prev = Prev::Word(name);
+                if name == b"async" && self.key_follows() {
+                    self.top().async_key = true;
+                }
             }
             self.last = Last::Value;
             return false;
@@ -389,13 +450,23 @@ impl<'a> Scanner<'a> {
         };
         let depth = self.depth();
         match name {
-            b"function" => self.function_head = Some(Head { depth, ends }),
+            b"function" => {
+                self.function_head = Some(Head {
+                    depth,
+                    ends,
+                    awaits: prev == Prev::Word(b"async"),
+                });
+            }
             b"class"
                 if self
                     .next_token()
                     .is_some_and(|b| b == b'{' || starts_name(b)) =>
             {
-                self.class_head = Some(Head { depth, ends });
+                self.class_head = Some(Head {
+                    depth,
+                    ends,
+                    awaits: false,
+                });
             }
             // `async function f() {}` is a declaration as `function` is.
             b"async" if self.next_word_on_line() == Some(b"function") => {
@@ -421,25 +492,31 @@ impl<'a> Scanner<'a> {
 
     /// Reads a `{`.
     fn open_brace(&mut self, prev: Prev<'_>) {
-        let kind = if let Some(head) = self.class_head
+        let (kind, awaits) = if let Some(head) = self.class_head
             && head.depth == self.depth()
         {
             self.class_head = None;
-            Kind::Class { ends: head.ends }
+            (Kind::Class { ends: head.ends }, Await::Name)
         } else {
             match prev {
-                Prev::Arrow => Kind::Function {
-                    ends: Last::ArrowBody,
-                },
-                Prev::Parameters(ends) => Kind::Function { ends },
-                Prev::Word(b"static") if self.at_key() => Kind::Function {
-                    ends: Last::Statement,
-                },
-                _ if matches!(self.last, Last::Operator | Last::Dot) => Kind::Object,
-                _ => Kind::Block,
+                Prev::Arrow => (
+                    Kind::Function {
+                        ends: Last::ArrowBody,
+                    },
+                    Await::Inherits,
+                ),
+                Prev::Parameters(ends) => (Kind::Function { ends }, Await::Inherits),
+                // A static block is no function's body: a function's
+                // parameters in it are the top level's, as oxc reads them.
+                Prev::Word(b"static") if self.at_key() => (Kind::Block, Await::Own),
+                _ if matches!(self.last, Last::Operator | Last::Dot) => {
+                    (Kind::Object, Await::Inherits)
+                }
+                _ => (Kind::Block, Await::Inherits),
             }
         };
         self.open(kind);
+        self.top().awaits = awaits;
         self.at += 1;
         self.last = if kind == Kind::Object {
             Last::Operator
@@ -460,6 +537,7 @@ impl<'a> Scanner<'a> {
             self.last = Last::Operator;
         } else if top.kind == Kind::Object {
             top.key = false;
+            top.async_key = false;
             self.last = Last::Operator;
         } else if matches!(top.kind, Kind::Block | Kind::Function { .. }) {
             self.last = Last::Statement;
@@ -492,6 +570,7 @@ impl<'a> Scanner<'a> {
         let top = self.top();
         if matches!(top.kind, Kind::Class { .. }) {
             top.key = true;
+            top.async_key = false;
         }
         self.last = Last::Statement;
     }
@@ -517,7 +596,9 @@ impl<'a> Scanner<'a> {
         self.frames.push(Frame {
             kind,
             key: matches!(kind, Kind::Object | Kind::Class { .. }),
+            async_key: false,
             conditionals: 0,
+            awaits: Await::Inherits,
         });
     }
 
@@ -526,7 +607,7 @@ impl<'a> Scanner<'a> {
         if self.frames.len() == 1 {
             return None;
         }
-        let frame = self.frames.pop();
+        let frame = self.frames.pop()?;
         let depth = self.depth();
         while self.concise.last().is_some_and(|c| c.depth > depth) {
             self.concise.pop();
@@ -534,7 +615,45 @@ impl<'a> Scanner<'a> {
         if self.class_head.is_some_and(|head| head.depth > depth) {
             self.class_head = None;
         }
-        frame.map(|frame| frame.kind)
+        // `async (a = await b)` with no `=>` after it is a call, and the
+        // `await` is where the call is.
+        if frame.awaits == (Await::AsyncOrCall { pending: true }) && !self.arrow_follows() {
+            self.found |= self.awaits_at_top_level();
+        }
+        Some(frame.kind)
+    }
+
+    /// Whether the `)` being read is followed by `=>`. A line between them
+    /// is an error, but still an arrow function's.
+    fn arrow_follows(&self) -> bool {
+        if self.peek(0) != Some(b')') {
+            return false;
+        }
+        let (at, _) = self.skip(self.at + 1);
+        self.text.get(at..at + 2) == Some(&b"=>"[..])
+    }
+
+    /// Whether an `await` read here, outside every function's body, is the
+    /// top level's: whether the bracket nearest it that decides says so.
+    /// In `async (`, which decides only at its `)`, it is left pending.
+    fn awaits_at_top_level(&mut self) -> bool {
+        let mut frames = self.frames.iter_mut().rev();
+        while let Some(frame) = frames.next() {
+            match frame.awaits {
+                Await::Inherits => {}
+                Await::Own => return false,
+                Await::Name => return true,
+                Await::AsyncOrCall { .. } => {
+                    frame.awaits = Await::AsyncOrCall { pending: true };
+                    return false;
+                }
+                // Past the class whose key it is.
+                Await::Key => {
+                    frames.next();
+                }
+            }
+        }
+        true
     }
 
     fn operator(&mut self, width: usize) {
@@ -562,7 +681,7 @@ impl<'a> Scanner<'a> {
 
     /// Whether the name just read, not a member's or a key, is what only a
     /// module may hold.
-    fn is_module_syntax(&self, name: &[u8], prev: Prev<'_>) -> bool {
+    fn is_module_syntax(&mut self, name: &[u8], prev: Prev<'_>) -> bool {
         match name {
             // A script may not name `export` but as a member, so at its top
             // level the word is an export's.
@@ -580,7 +699,11 @@ impl<'a> Scanner<'a> {
                 // Any other `import` at the top level is a declaration.
                 _ => self.depth() == 1,
             },
-            b"await" => self.at_top_level() && (prev == Prev::Word(b"for") || self.awaits()),
+            b"await" => {
+                self.at_top_level()
+                    && (prev == Prev::Word(b"for") || self.awaits())
+                    && self.awaits_at_top_level()
+            }
             _ => false,
         }
     }
@@ -614,6 +737,18 @@ impl<'a> Scanner<'a> {
             ),
             _ => false,
         }
+    }
+
+    /// Whether a member's key comes next on this line, so that the `async`
+    /// just read is a modifier and not itself the key (`async() {}`,
+    /// `async: 1`).
+    fn key_follows(&self) -> bool {
+        let (at, line_ended) = self.skip(self.at);
+        !line_ended
+            && self.text.get(at).is_some_and(|&b| {
+                starts_name(b)
+                    || matches!(b, b'[' | b'*' | b'#' | b'\'' | b'"' | b'.' | b'0'..=b'9')
+            })
     }
 
     /// The name that comes next on this line, if one does.
@@ -696,6 +831,12 @@ fn starts_statement(text: &[u8], at: usize) -> bool {
         }
         _ => false,
     }
+}
+
+/// What a parameter list makes an `await` in it: an async function's own
+/// await expression, or another function's name.
+fn own_if(awaits: bool) -> Await {
+    if awaits { Await::Own } else { Await::Name }
 }
 
 fn starts_name(byte: u8) -> bool {
@@ -992,6 +1133,45 @@ mod tests {
             "function read() { if (true) /await foo/.test(\"\") }\nvar count = 2",
         ] {
             assert!(!has_module_syntax(source), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn an_await_in_an_async_functions_parameters_is_its_own() {
+        for source in [
+            "const f = async (a = await b) => a",
+            "const f = async ({ a = await b }) => a",
+            "const f = async ({ [await k]: a }) => a",
+            "const f = async (...[a = await b]) => a",
+            "const f = async (a = (b = await c) => b) => a",
+            "const f = async (a = class { [await k] = 1 }) => a",
+            "const f = async await => 1",
+            "async function f(a = await b) {}",
+            "async function* g([a = await b]) {}",
+            "var o = { async m(a = await b) {} }",
+            "var o = { async *[k]({ a = await b }) {} }",
+            "class C { static async #m(...[a = await b]) {} }",
+            "class C { static { async (a = await b) => a } }",
+            "class C { static { (a = await b) => a } }",
+        ] {
+            assert!(!has_module_syntax(source), "{source:?}");
+        }
+        for source in [
+            // A call's arguments, and a function's parameters that is not
+            // async, are read where they are, as oxc reads them.
+            "var async = f; async(a = await b)",
+            "var async = f; async\n(a = await b) => a",
+            "var async = f; async(a = await b",
+            "var o = { async: f }; o.async(a = await b)",
+            "var o = { async(a = await b) {} }",
+            "function f(a = await b) {}",
+            "const f = (a = await b) => a",
+            "var o = { set x(a = await b) {} }",
+            "const f = async (a = function (b = await c) {}) => a",
+            "const f = async (a = class { x = await y }) => a",
+            "class C { static { function f(a = await b) {} } }",
+        ] {
+            assert!(has_module_syntax(source), "{source:?}");
         }
     }
 

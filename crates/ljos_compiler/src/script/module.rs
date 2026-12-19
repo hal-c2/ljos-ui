@@ -903,6 +903,21 @@ mod tests {
         )
     }
 
+    /// Whether `source` is a valid `kind`, its early errors counted: oxc's
+    /// parser leaves some of them, an `await` in an async arrow function's
+    /// parameters among them, to its semantic checks.
+    fn valid(source: &str, kind: SourceType) -> bool {
+        let (text, _) = crate::i18n::without_directives(source);
+        let allocator = Allocator::default();
+        let parsed = Parser::new(&allocator, &text, kind).parse();
+        parsed.diagnostics.is_empty()
+            && SemanticBuilder::new()
+                .with_check_syntax_error(true)
+                .build(&parsed.program)
+                .diagnostics
+                .is_empty()
+    }
+
     /// Every `.js` and `.mjs` file in the checkout and every `js` block in
     /// a feature file, which are what the scanner is held to.
     fn javascript_sources() -> Vec<(String, String)> {
@@ -1086,6 +1101,95 @@ mod tests {
         "// a comment\u{2029}export const x = 1",
         "var s = '\u{2028}'; export const x = s",
         "var r = /a/\u{2028}await f()",
+        // Parameters: `import.meta` is a module's in each of them, and an
+        // async function's own `await` is no top level's.
+        "const f = async (a = import.meta) => a",
+        "const f = async ({ a = import.meta.url }) => a",
+        "const f = async ({ [import.meta.url]: a }) => a",
+        "const f = async (...[a = import.meta]) => a",
+        "async function f(a = import.meta) {}",
+        "var o = { async m({ a = import.meta }) {} }",
+        "class C { static async m(...[a = import.meta]) {} }",
+        "function f(a = import.meta) {}",
+        "class C { static { function f(a = import.meta) {} } }",
+        "const f = async a => await a",
+        "async function f(a = async () => await b) {}",
+        "const f = async (a = async () => { for await (const x of y) {} }) => a",
+        "var async = f; async(a = await b)",
+        "var async = f; async(await b)",
+        "var o = { async: f }; o.async(a = await b)",
+    ];
+
+    /// Programs that are errors both as a script and as a module, so that
+    /// only what oxc's unambiguous parse makes of them is compared: an
+    /// `await` or a `for await` in every place a parameter list has
+    /// (defaults, destructuring's defaults and computed keys, a rest), of
+    /// every kind of function. Where a function is async, its parameters'
+    /// `await` is its own and no top level's; where it is not, oxc reads
+    /// an `await b` there as a top-level await that makes a module, as it
+    /// does in a class's field, which no `await` reaches.
+    const BROKEN_PROGRAMS: &[&str] = &[
+        // Async arrow functions.
+        "const f = async (a = await b) => a",
+        "const f = async ({ a = await b }) => a",
+        "const f = async ([a = await b]) => a",
+        "const f = async ({ [await k]: a }) => a",
+        "const f = async (a, b = (await c)) => a",
+        "const f = async (a = [await b]) => a",
+        "f(async (a = await b) => a)",
+        "const f = async (a = await b)\n=> a",
+        "const f = async\n(a = await b) => a",
+        "const f = async await => 1",
+        "var async = f; async(x => await x)",
+        // Async functions and methods.
+        "async function f(a = await b) {}",
+        "async function f({ a = await b }) {}",
+        "async function f([a = await b]) {}",
+        "async function f({ [await k]: a }) {}",
+        "const f = async function (a = await b) {}",
+        "async function* g(a = await b) {}",
+        "var o = { async m(a = await b) {} }",
+        "var o = { async *m({ a = await b }) {} }",
+        "var o = { async 'm'(a = await b) {} }",
+        "class C { async m(a = await b) {} }",
+        "class C { static async m({ [await k]: a }) {} }",
+        "class C { async #m(a = await b) {} }",
+        "class C { async *m(a = await b) {} }",
+        // Functions, methods, getters and setters that are not async.
+        "function f(a = await b) {}",
+        "function f({ a = await b }) {}",
+        "function* g(...[a = await b]) {}",
+        "const f = (a = await b) => a",
+        "const f = ({ [await k]: a }) => a",
+        "var o = { m(a = await b) {} }",
+        "var o = { get x() { return 1 }, set x(a = await b) {} }",
+        "class C { m({ a = await b }) {} }",
+        "class C { static set x([a = await b]) {} }",
+        "var o = { async(a = await b) {} }",
+        "class C { async\n m(a = await b) {} }",
+        "var async = f; async(a = await b",
+        // One inside another.
+        "const f = async (a = (b = await c) => b) => a",
+        "const f = async (a = function (b = await c) {}) => a",
+        "async function f(a = function (b = await c) {}) {}",
+        "async function f(a = (b = await c) => b) {}",
+        "var o = { async m(a = { n(b = await c) {} }) {} }",
+        "const f = async (a = class { [await k] = 1 }) => a",
+        "const f = async (a = class { x = await y }) => a",
+        // A class's static block.
+        "class C { static { function f(a = await b) {} } }",
+        "class C { static { (a = await b) => a } }",
+        "class C { static { async (a = await b) => a } }",
+        "class C { static { var o = { m(a = await b) {} } } }",
+        // `for await`, which a parameter list holds only in a body.
+        "function f(a = () => { for await (const x of y) {} }) {}",
+        "const f = async (a = () => { for await (const x of y) {} }) => a",
+        "async function f({ a = function () { for await (const x of y) {} } }) {}",
+        "var o = { async m({ [(() => { for await (const x of y) {} })()]: a }) {} }",
+        "const f = (...[a = () => { for await (const x of y) {} }]) => a",
+        // `import.meta` beside them.
+        "const f = async (a = import.meta, b = await c) => a",
+        "async function f({ [import.meta.url]: a }, b = await c) {}",
     ];
 
     #[test]
@@ -1112,6 +1216,41 @@ mod tests {
                     .filter(|(_, text)| has_module_syntax(text) != parsed_as_module(text))
                     .map(|(name, text)| format!("{name}: {text:?}")),
             )
+            .collect();
+        assert!(differ.is_empty(), "{differ:#?}");
+    }
+
+    /// More of them, where an `await` is in a rest element's pattern: as
+    /// much an error (V8 refuses each, as a script and as a module), but
+    /// one oxc's semantic checks let pass, so only the reading is held.
+    const BROKEN_PROGRAMS_OXC_LETS_PASS: &[&str] = &[
+        "const f = async (...[a = await b]) => a",
+        "const f = async (...{ [await k]: a }) => a",
+        "async function f(...[a = await b]) {}",
+        "var o = { async [k](...[a = await b]) {} }",
+        "var o = { async m(...[a = import.meta, b = await c]) {} }",
+    ];
+
+    #[test]
+    fn the_shared_rule_reads_a_broken_program_as_the_parser_does() {
+        let broken = BROKEN_PROGRAMS.iter().map(|program| (program, true));
+        let passed = BROKEN_PROGRAMS_OXC_LETS_PASS
+            .iter()
+            .map(|program| (program, false));
+        let differ: Vec<_> = broken
+            .chain(passed)
+            .filter_map(|(program, checked)| {
+                let script = checked && valid(program, SourceType::script());
+                let module = checked && valid(program, SourceType::mjs());
+                let by_oxc = parsed_as_module(program);
+                let reads = has_module_syntax(program);
+                (reads != by_oxc || script || module).then(|| {
+                    format!(
+                        "program: {program:?}: read as a module: {reads}, by oxc: {by_oxc}, \
+                         clean as a script: {script}, as a module: {module}"
+                    )
+                })
+            })
             .collect();
         assert!(differ.is_empty(), "{differ:#?}");
     }
