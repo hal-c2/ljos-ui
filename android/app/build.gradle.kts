@@ -51,5 +51,7 @@ dependencies {
     implementation("androidx.games:games-activity:4.4.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.core:core:1.17.0")
+    // A page's start runs before its own scripts (LjosWebView.startEarly).
+    implementation("androidx.webkit:webkit:1.14.0")
 @OWN_DEPENDENCY@
 }
