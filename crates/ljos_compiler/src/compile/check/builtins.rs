@@ -26,6 +26,7 @@ pub(super) fn global(name: &str) -> Option<Global> {
         "Array" => Global::Array,
         "JSON" => Global::Json,
         "Object" => Global::Object,
+        "Promise" => Global::Promise,
         "encodeURIComponent" => Global::Uri("encodeURIComponent"),
         "decodeURIComponent" => Global::Uri("decodeURIComponent"),
         "encodeURI" => Global::Uri("encodeURI"),
@@ -60,6 +61,18 @@ const CONSOLE: &[&str] = &["log", "warn", "error"];
 /// `getPrototypeOf`) are JavaScript's, not the subset's, and
 /// `fromEntries` waits for the checker's tuples.
 const OBJECT_STATICS: &[&str] = &["keys", "values", "entries", "freeze", "assign", "is"];
+/// `Promise`'s functions, ES2024's: what each takes and gives hangs on its
+/// argument or type argument, so the checker types them at the call
+/// (`Checker::promise_static`).
+const PROMISE_STATICS: &[&str] = &[
+    "resolve",
+    "reject",
+    "all",
+    "allSettled",
+    "race",
+    "any",
+    "withResolvers",
+];
 
 /// What `global.name` is.
 pub(super) fn global_member(arena: &mut Arena, global: Global, name: &str) -> Option<Ty> {
@@ -108,6 +121,10 @@ pub(super) fn global_member(arena: &mut Arena, global: Global, name: &str) -> Op
         }
         Global::Object => {
             let found = OBJECT_STATICS.iter().find(|known| **known == name)?;
+            Some(method(arena, found))
+        }
+        Global::Promise => {
+            let found = PROMISE_STATICS.iter().find(|known| **known == name)?;
             Some(method(arena, found))
         }
         Global::Class(class) => super::web::static_member(arena, class, name),
@@ -176,6 +193,7 @@ pub(super) fn global_call(arena: &mut Arena, global: Global) -> Option<Sig> {
         | Global::Array
         | Global::Json
         | Global::Object
+        | Global::Promise
         | Global::Class(_) => return None,
     })
 }

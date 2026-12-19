@@ -360,12 +360,26 @@ The `Qt` object (815 uses in 114 files) is one namespace for vectors,
 colours, factories, time and the app. It is split by what its members are,
 and nothing is global: a Ljós file sees only what it imports, plus the
 ECMAScript built-ins the subset allows (`Math`, `JSON` through decoders,
-`String`, `Number`, `Array` read-only methods, `Map`, and
+`String`, `Number`, `Array` read-only methods, `Map`, `Promise`, and
 `encodeURIComponent`, `decodeURIComponent`, `encodeURI` and `decodeURI`,
 each a string made of a string). `JSON.parse(text)`
 gives `unknown`, for a decoder to narrow (§4.4), and `JSON.stringify(value)`
 a string; neither takes a reviver, a replacer or an indent, which are
 `null` and functions of `any` in TypeScript's own declarations.
+
+`Promise`'s statics are ES2024's, typed as TypeScript's lib types them:
+`Promise.resolve(value)` a promise of the value, awaited (`Promise<void>`
+with none); `Promise.reject(reason)` a `Promise<never>`, or of what it is
+written for; `Promise.all(values)` a promise of an array of what each
+value gives, `Promise.allSettled(values)` of a `PromiseSettledResult` for
+each (`{ status: "fulfilled"; value }` or `{ status: "rejected"; reason }`),
+and `Promise.race(values)` and `Promise.any(values)` of what one gives;
+`Promise.withResolvers<T>()` a `PromiseWithResolvers<T>`, a `promise` and
+the `resolve` and `reject` that settle it. Where lib says `any` (a
+reason), the checker says `unknown`. The subset has no tuples, so an
+array written in place, `Promise.all([a, b])`, gives an array whose items
+are not checked, as `Object.entries` does; an array a module names gives
+its elements' types.
 
 | Qt | Ljós | Kind | Cost |
 |---|---|---|---|
@@ -3662,7 +3676,8 @@ the call: each gives the type of `value`, `onDispose` takes it, and what
 
 **`--tsc` and `.lts` declarations.** TypeScript checks with the library
 `esnext.disposable` beside `es2022`, which declares `Symbol.dispose`,
-the stacks and `SuppressedError`. A project's own `tsconfig.json` names
+the stacks and `SuppressedError`, and `esnext.promise`, which declares
+ES2024's `Promise.withResolvers` (§4.3). A project's own `tsconfig.json` names
 its `lib`: one that reads a module with `using` adds
 `"esnext.disposable"`. A generated declaration keeps a
 `[Symbol.dispose]()` member as written.

@@ -1,7 +1,8 @@
 //! What a script has of the web's: `fetch` and the classes around it, with
 //! the types lib.dom gives them, in the subset docs/DIALECT.md §4.19 lists;
 //! and ECMAScript's `DisposableStack` and `AsyncDisposableStack` (§4.22),
-//! with lib.esnext.disposable's.
+//! with lib.esnext.disposable's; and the records `Promise`'s statics give
+//! (§4.3), with lib.es2020.promise's and lib.es2024.promise's.
 //!
 //! DECISION: a stack's `use` and `adopt` are generic, giving what they are
 //! given; the checker types them at the call (`Checker::stack_hold`), and
@@ -328,4 +329,62 @@ pub(super) fn awaited(arena: &mut Arena, ty: Ty) -> Ty {
         })
         .collect();
     arena.union(parts)
+}
+
+/// A field a record always has.
+fn held(name: &str, ty: Ty) -> Field {
+    Field {
+        optional: false,
+        ..field(name, ty)
+    }
+}
+
+/// lib.es2020.promise's `PromiseFulfilledResult<T>`: a promise
+/// `Promise.allSettled` saw give `value`.
+pub(super) fn fulfilled(arena: &mut Arena, value: Ty) -> Ty {
+    let status = arena.str("fulfilled");
+    arena.intern(Kind::Record(Box::new([
+        held("status", status),
+        held("value", value),
+    ])))
+}
+
+/// lib.es2020.promise's `PromiseRejectedResult`: a promise
+/// `Promise.allSettled` saw rejected. DECISION: its `reason` is `unknown`
+/// where lib says `any`, as a `catch` callback's is, for a script to
+/// narrow.
+pub(super) fn rejected(arena: &mut Arena) -> Ty {
+    let status = arena.str("rejected");
+    arena.intern(Kind::Record(Box::new([
+        held("status", status),
+        held("reason", Ty::UNKNOWN),
+    ])))
+}
+
+/// lib.es2020.promise's `PromiseSettledResult<T>`: what
+/// `Promise.allSettled` gives for each promise, told apart by `status`.
+pub(super) fn settled(arena: &mut Arena, value: Ty) -> Ty {
+    let fulfilled = fulfilled(arena, value);
+    let rejected = rejected(arena);
+    arena.or(fulfilled, rejected)
+}
+
+/// lib.es2024.promise's `PromiseWithResolvers<T>`: a promise of `value`
+/// and the functions that settle it, as `new Promise<T>`'s executor is
+/// given them. A `void` value may be left out, as there.
+pub(super) fn with_resolvers(arena: &mut Arena, value: Ty) -> Ty {
+    let made = promise(arena, value);
+    let resolved = arena.or(value, made);
+    let resolve = if matches!(value, Ty::VOID | Ty::UNDEFINED) {
+        optional("value", resolved)
+    } else {
+        param("value", resolved)
+    };
+    let resolve = arena.function(sig(vec![resolve], Ty::VOID));
+    let reject = arena.function(sig(vec![optional("reason", Ty::UNKNOWN)], Ty::VOID));
+    arena.intern(Kind::Record(Box::new([
+        held("promise", made),
+        held("resolve", resolve),
+        held("reject", reject),
+    ])))
 }
