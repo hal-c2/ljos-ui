@@ -32,6 +32,19 @@ use ljos_render::scene3d::{View3dPaint, ViewKey};
 /// as many as GL promises a fragment shader at least.
 const UNITS: u32 = 16;
 
+/// Why wgpu has no device on a GL context.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum Device3dError {
+    /// The context is not one wgpu draws on, as a machine without a GPU
+    /// has none: tests skip on this alone.
+    #[error("wgpu cannot use the GL context (it needs GL 3.3 or GLES 3)")]
+    Adapter,
+    #[error("wgpu has no device on the GL context: {0}")]
+    Device(#[from] wgpu::RequestDeviceError),
+    #[error("wgpu opened its device without a vertex array")]
+    VertexArray,
+}
+
 /// A wgpu device on the GL context, made while it is current.
 pub(crate) struct Device3d {
     /// Kept for its report of what the device holds (the tests count the
@@ -57,7 +70,7 @@ impl Device3d {
     pub(crate) unsafe fn new(
         gl: &glow::Context,
         mut lookup: impl FnMut(&std::ffi::CStr) -> *const c_void,
-    ) -> Result<Device3d, String> {
+    ) -> Result<Device3d, Device3dError> {
         let find = |name: &str| {
             CString::new(name).map_or(std::ptr::null(), |name| lookup(name.as_c_str()))
         };
@@ -77,7 +90,7 @@ impl Device3d {
         // SAFETY: the caller made the context current, and keeps it so for
         // everything the adapter makes.
         let exposed = unsafe { wgpu::hal::gles::Adapter::new_external(find, options) }
-            .ok_or("wgpu cannot use the GL context (it needs GL 3.3 or GLES 3)")?;
+            .ok_or(Device3dError::Adapter)?;
         // No backend of its own: the adapter is the context's, and wgpu's
         // GL backend would start an EGL display of its own for nothing
         // (4.7 ms of the first frame on radeonsi).
@@ -88,19 +101,19 @@ impl Device3d {
         // SAFETY: the instance has no backend whose adapters this one could
         // be confused with; wgpu-core only wraps it.
         let adapter = unsafe { instance.create_adapter_from_hal::<wgpu::hal::api::Gles>(exposed) };
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("ljos_shell 3D on GL"),
-            required_features: ljos_3d::timing_features(&adapter)
-                | ljos_3d::wireframe_features(&adapter),
-            required_limits: ljos_3d::device_limits(&adapter),
-            ..Default::default()
-        }))
-        .map_err(|e| e.to_string())?;
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                label: Some("ljos_shell 3D on GL"),
+                required_features: ljos_3d::timing_features(&adapter)
+                    | ljos_3d::wireframe_features(&adapter),
+                required_limits: ljos_3d::device_limits(&adapter),
+                ..Default::default()
+            }))?;
         // SAFETY: the context is current; a plain query.
         let bound = unsafe { gl.get_parameter_i32(glow::VERTEX_ARRAY_BINDING) };
         let vertex_array = NonZeroU32::new(bound as u32)
             .map(glow::NativeVertexArray)
-            .ok_or("wgpu opened its device without a vertex array")?;
+            .ok_or(Device3dError::VertexArray)?;
         let mut renderer = Renderer::new(&device);
         // WebGL2's limits ask for no float targets; the context may still
         // have them, as a light probe's maps need.
@@ -396,7 +409,7 @@ mod tests {
     };
     use ljos_render::scene3d::View3dPaint;
 
-    use super::{Device3d, Views};
+    use super::{Device3d, Device3dError, Views};
 
     /// A context with no surface on an EGL device, current on this thread,
     /// as the painter's is before its first window; Mesa has one for each
@@ -578,10 +591,13 @@ mod tests {
             let made = unsafe { Device3d::new(&h.glow, |s| h.display.get_proc_address(s)) };
             let mut device = match made {
                 Ok(device) => device,
-                Err(e) => {
+                Err(e @ Device3dError::Adapter) => {
                     eprintln!("wgpu cannot use {}: {e}", h.name);
                     continue;
                 }
+                // A context wgpu takes and then cannot open a device on is
+                // the renderer failing there, not a machine without one.
+                Err(e) => panic!("{}: {e}", h.name),
             };
             submissions_are_done_when_made(&h, &device);
             a_wireframe_leaves_gl_filling(&h, &mut device);

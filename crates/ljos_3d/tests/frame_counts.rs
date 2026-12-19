@@ -88,10 +88,13 @@ impl Window {
 fn a_frame_counts_what_it_drew_and_a_still_scene_is_drawn_once() {
     let gpu = match pollster::block_on(Gpu::new()) {
         Ok(g) => g,
-        Err(e) => {
+        // No adapter is a machine without one; an adapter that gives no
+        // device is the renderer's asking gone wrong, and fails (#1476).
+        Err(e @ ljos_3d::SurfaceViewError::Adapter(_)) => {
             eprintln!("SKIPPED: {e}");
             return;
         }
+        Err(e) => panic!("{e}"),
     };
     let mut target = Target::new(gpu.device(), &gpu.renderer(), [WIDTH, HEIGHT]);
     let window = Window::new(&gpu);
