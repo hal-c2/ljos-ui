@@ -121,6 +121,16 @@ impl<'a> Found<'_, '_, '_, 'a> {
             .unwrap_or_default()
     }
 
+    /// The types of the objects the object's component holds in its root,
+    /// by last name (`ToolTip`, `Shortcut`): nothing for a builtin type.
+    pub fn inherited_children(&self, frame: &Frame<'_, 'a>) -> std::collections::HashSet<&str> {
+        frame
+            .index
+            .and_then(|i| self.cx.tree.objects[i].kind.as_ref())
+            .map(|kind| self.cx.types.children_by_components(kind))
+            .unwrap_or_default()
+    }
+
     /// The binding `path` the object has: its own, or else the one its
     /// component writes on its root. An instance of a component that sets
     /// `duration: 80` or `activeFocusOnTab: true` has it without writing

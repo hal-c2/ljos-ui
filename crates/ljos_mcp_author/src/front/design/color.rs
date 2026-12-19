@@ -73,12 +73,21 @@ fn text_contrast<'a>(
         return;
     }
     // A text component sets the size and weight of each of its uses; one it
-    // sets to what only running it tells may be large enough.
-    let font = |name: &str| found.has(text, &["font", name]);
-    if found.inherited(text).contains("font")
-        || FONT
-            .iter()
-            .any(|n| matches!(font(n), Some(Has::Component(BoundValue::Other))))
+    // sets to what only running it tells may be large enough. A use that
+    // writes its own whole `font` replaces all of that.
+    let own_font = bound(text.object, &["font"]).is_some();
+    let font = |name: &str| {
+        if own_font {
+            bound(text.object, &["font", name]).map(Has::Own)
+        } else {
+            found.has(text, &["font", name])
+        }
+    };
+    if !own_font
+        && (found.inherited(text).contains("font")
+            || FONT
+                .iter()
+                .any(|n| matches!(font(n), Some(Has::Component(BoundValue::Other)))))
     {
         return;
     }

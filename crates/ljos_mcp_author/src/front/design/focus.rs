@@ -118,18 +118,31 @@ fn pointer_only<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) 
     // What the parent's component sets on its root counts as much as what
     // is written here: a `Grip` that takes the keys itself is reachable
     // wherever it is used.
-    let keys = |n: &str| n.starts_with("Keys.") || n == "Accessible.onPressAction";
-    let keyboard = found.binds_any(parent, keys)
+    // A key handler or a forward is a way in; `Keys.enabled` and
+    // `Keys.priority` are not, and `Keys.enabled: false` shuts the way.
+    let takes_keys = |f: &Frame<'_, 'a>| {
+        found.binds_any(f, |n| {
+            n.strip_prefix("Keys.")
+                .is_some_and(|k| k.starts_with("on") || k == "forwardTo")
+        }) && found
+            .has(f, &["Keys", "enabled"])
+            .is_none_or(|b| b.boolean() != Some(false))
+    };
+    let presses = |f: &Frame<'_, 'a>| found.binds_any(f, |n| n == "Accessible.onPressAction");
+    let keyboard = takes_keys(parent)
+        || presses(parent)
         || found
             .has(parent, &["activeFocusOnTab"])
             .is_some_and(|b| b.boolean() != Some(false))
         || found
             .has(parent, &["focus"])
             .is_some_and(|b| b.boolean() == Some(true))
-        || found.binds_any(frame, keys)
+        || takes_keys(frame)
+        || presses(frame)
         || children(parent.object)
             .into_iter()
-            .any(|(c, _)| c.type_name.parts.last().is_some_and(|p| *p == "Shortcut"));
+            .any(|(c, _)| c.type_name.parts.last().is_some_and(|p| *p == "Shortcut"))
+        || found.inherited_children(parent).contains("Shortcut");
     if keyboard {
         return;
     }
@@ -246,7 +259,8 @@ fn icon_no_tooltip<'a>(found: &mut Found<'_, '_, '_, 'a>, frame: &Frame<'_, 'a>)
                 },
                 class::TOOL_TIP,
             )
-        });
+        })
+        || found.inherited_children(frame).contains("ToolTip");
     if tooltip {
         return;
     }
