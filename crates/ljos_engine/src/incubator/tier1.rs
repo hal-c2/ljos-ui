@@ -806,7 +806,8 @@ impl Engine {
     /// tier 2's result is used. On in debug builds; `LJOS_TIER1_CHECK`
     /// (`1` or `0`) sets it for every engine of a process.
     pub fn set_tier1_check(&self, on: bool) {
-        self.inner.tier1.check.set(on);
+        // Kept off with the JS engine it compares against.
+        self.inner.tier1.check.set(on && !self.without_js());
     }
 
     pub fn tier1_check(&self) -> bool {
@@ -820,7 +821,6 @@ impl Engine {
 
     /// Whether tier 1 has a program for the expression at `index` of
     /// `file` (`Engine::refuse_scripts`).
-    #[cfg(not(feature = "js"))]
     pub(crate) fn tier1_covers(&self, file: &LoadedFile, index: usize) -> bool {
         self.inner.tier1.enabled.get()
             && file.tier1.by_expr.get(index).is_some_and(Option::is_some)

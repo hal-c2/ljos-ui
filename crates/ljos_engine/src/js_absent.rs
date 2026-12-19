@@ -21,10 +21,7 @@ use crate::value::{Font, Value};
 
 pub(crate) use crate::js_common::{QT_ENUM_KEYS, forwarded_prop, holds_js, qt_class, qt_enum_key};
 
-/// What a refusal says after naming what was refused and where it is
-/// written (`main.qml:12:5: binding, which the compiler lowered to …,
-/// needs the `js` feature …`).
-pub(crate) const NEEDS_JS: &str = "needs the `js` feature: this build has no JS engine to run it";
+pub(crate) use crate::js_common::NEEDS_JS;
 
 /// The script value a [`JsHandle`](crate::JsHandle) would hold: there is
 /// none without the JS host, so a `Value::Js` cannot be made, and a match
@@ -87,6 +84,20 @@ impl Engine {
     /// Never: this build has no JS host.
     pub fn js_started(&self) -> bool {
         false
+    }
+
+    /// Always: this build has no JS host.
+    pub fn without_js(&self) -> bool {
+        true
+    }
+
+    /// Nothing to do: this build has no JS host to keep from starting.
+    ///
+    /// # Errors
+    ///
+    /// Never; the signature is the one a build with the JS engine has.
+    pub fn set_without_js(&self) -> Result<(), EngineError> {
+        Ok(())
     }
 
     /// Drops `f`: the JS host it waits for never starts, so it would never

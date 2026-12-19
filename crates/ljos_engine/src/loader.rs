@@ -1673,8 +1673,9 @@ impl Engine {
         let stood = self.check_imports(&url, &ir)?;
         let used = modules_of(&ir);
         let file = Rc::new(LoadedFile::new(key, url, ir, bytecode));
-        #[cfg(not(feature = "js"))]
-        self.refuse_scripts(&file)?;
+        if self.without_js() {
+            self.refuse_scripts(&file)?;
+        }
         // Only once nothing can refuse the file: a refused file leaves no
         // stand-in on record and no warning said for it.
         let tell = self.note_stood_in(&file.url, stood, false);

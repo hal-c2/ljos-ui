@@ -539,7 +539,8 @@ impl Engine {
     /// builds; `LJOS_AOT_CHECK` (`1` or `0`) sets it for every engine of a
     /// process.
     pub fn set_aot_check(&self, on: bool) {
-        self.inner.aot.check.set(on);
+        // Kept off with the JS engine it compares against.
+        self.inner.aot.check.set(on && !self.without_js());
     }
 
     pub fn aot_check(&self) -> bool {
@@ -561,7 +562,6 @@ impl Engine {
     /// Whether compiled code registered by now runs the expression at
     /// `index` of `file`: what is left to a script once tiers 0 and 1 are
     /// not either (`Engine::refuse_scripts`).
-    #[cfg(not(feature = "js"))]
     pub(crate) fn aot_covers(&self, file: &LoadedFile, index: usize) -> bool {
         self.inner.aot.active.get()
             && self
