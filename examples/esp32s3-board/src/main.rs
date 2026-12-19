@@ -241,8 +241,16 @@ impl Wait for Waiti {
 // ---- Display: a PSRAM frame the DPI output streams ----
 
 /// The frame, scanned out by DMA for ever and written by `flush`.
+///
+/// Held as a pointer, never as a slice: the scan-out's `prepare` made its
+/// own view of the same PSRAM, so a `&mut` kept here for the program's
+/// life would alias it. Each `flush` makes a slice of its band alone,
+/// which lives only for that call; the DMA's reads are the hardware's,
+/// not a Rust reference.
 struct Frame {
-    pixels: &'static mut [u16],
+    /// FRAME_BYTES / 2 pixels of PSRAM that nothing else in the program
+    /// writes.
+    pixels: *mut u16,
     /// The longest `flush` so far, copy and cache write-back.
     longest_flush: Duration,
 }
@@ -255,7 +263,15 @@ impl Display for Frame {
     fn flush(&mut self, band: Band, pixels: &[u16]) {
         let start = now();
         let first = usize::from(band.top) * usize::from(WIDTH);
-        let lines = &mut self.pixels[first..first + pixels.len()];
+        assert!(
+            first + pixels.len() <= FRAME_BYTES / 2,
+            "esp32s3-board: a band past the frame's end"
+        );
+        // SAFETY: inside the frame (checked above), and the only reference
+        // to it while this call runs: `Frame` keeps none between calls and
+        // nothing else in the program makes one once scan-out has started.
+        let lines =
+            unsafe { core::slice::from_raw_parts_mut(self.pixels.add(first), pixels.len()) };
         lines.copy_from_slice(pixels);
         // The DMA reads PSRAM, not the cache. The band's lines start and
         // end on cache lines (960-byte rows), so this writes back nothing
@@ -297,14 +313,17 @@ impl FrameRing {
 // SAFETY: the descriptors are 'static and owned by the ring, and so by the
 // transfer, while the DMA reads them; the frame is 'static PSRAM that the
 // DMA only reads. `Frame` writes it from the CPU while it streams, which
-// at worst shows a band half-new for one refresh.
+// at worst shows a band half-new for one refresh. The CPU's views of the
+// frame never overlap in time: `prepare`'s lasts for the call, inside
+// `send`, and `Frame` is made after it and holds a pointer, not a view.
 unsafe impl DmaTxBuffer for FrameRing {
     type View = FrameRing;
     type Final = FrameRing;
 
     fn prepare(&mut self) -> Preparation {
         // SAFETY: the frame is FRAME_BYTES of PSRAM, 64-aligned, and shares
-        // its cache lines with nothing.
+        // its cache lines with nothing; no other reference to it is live
+        // (the impl's comment), and this one ends with the call.
         let frame = unsafe { core::slice::from_raw_parts_mut(self.frame, FRAME_BYTES) };
         // SAFETY: as above.
         unsafe { DmaAlignedMut::new_unchecked(frame) }.writeback();
@@ -686,10 +705,10 @@ fn main() -> ! {
     // SAFETY: inside the mapped PSRAM, 64-aligned, and used for nothing
     // else for the program's life.
     let frame_ptr = unsafe { psram_start.add(frame_offset) };
-    // SAFETY: as above; the frame is u16-aligned since it is 64-aligned.
-    let frame_pixels: &'static mut [u16] =
-        unsafe { core::slice::from_raw_parts_mut(frame_ptr.cast::<u16>(), FRAME_BYTES / 2) };
-    frame_pixels.fill(0);
+    // Black before scan-out starts, written through the pointer so no view
+    // of the frame outlives this line (`Frame`'s doc).
+    // SAFETY: as above.
+    unsafe { core::ptr::write_bytes(frame_ptr, 0, FRAME_BYTES) };
     println!("esp32s3-board: psram {psram_len} B, frame {FRAME_BYTES} B at {frame_ptr:p}");
 
     // The I2C bus: the expander, then touch.
@@ -873,7 +892,8 @@ fn main() -> ! {
 
     let mut buffer = alloc::vec![0u16; usize::from(WIDTH) * BAND_ROWS];
     let mut display = Frame {
-        pixels: frame_pixels,
+        // The frame is u16-aligned since it is 64-aligned.
+        pixels: frame_ptr.cast::<u16>(),
         longest_flush: Duration::ZERO,
     };
     let mut timer = DeadlineTimer;
