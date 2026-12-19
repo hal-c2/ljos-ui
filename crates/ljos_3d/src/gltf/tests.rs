@@ -604,15 +604,19 @@ fn primitives_that_name_the_same_accessors_share_one_geometry() {
 fn a_file_that_would_grow_past_its_budget_keeps_what_fits_and_warns_once() {
     let asset = load("unshared.gltf");
     let floor = crate::budget::FLOOR;
-    let fit = floor / ONE_REPEAT;
-    assert_eq!(fit, 256, "unshared.gltf is made for the floor");
-    assert_eq!(asset.meshes[0].primitives.len(), fit);
+    // Each square costs its geometry, the entry that finds it again and
+    // its place in the mesh.
+    let each = ONE_REPEAT
+        + slot::<(PrimitiveKey, Result<Arc<CustomGeometry>, String>)>()
+        + size_of::<AssetPrimitive>();
+    let fit = floor / each;
+    assert_eq!(fit, 255, "unshared.gltf is made for the floor");
+    assert_eq!(asset.meshes[0].primitives.len(), fit, "as many as fit");
     assert!(held(&asset) <= floor, "{} > {floor}", held(&asset));
-    assert!(held(&asset) + ONE_REPEAT > floor, "one more would not fit");
     assert_eq!(
         asset.warnings,
         [format!(
-            "mesh 0 primitive 256, and 43 more parts after it, are left out: the file would \
+            "mesh 0 primitive 255, and 44 more parts after it, are left out: the file would \
              grow past its budget of {floor} bytes (16 times its own size, and never under 64 MiB)"
         )]
     );
@@ -699,6 +703,133 @@ fn skins_that_name_one_accessor_are_held_to_the_budget() {
         "{:?}",
         asset.warnings
     );
+}
+
+#[test]
+fn targets_weighed_zero_leave_a_primitive_s_geometry_shared() {
+    // shared.gltf's square in two meshes: one with two targets both
+    // weighed zero, one without targets. Neither moves, so both are one
+    // geometry.
+    let asset = edited("shared.gltf", |j| {
+        j["meshes"] = json(
+            r#"[{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0,
+                                 "targets": [{"POSITION": 0}, {"POSITION": 0}]}],
+                 "weights": [0.0, 0.0]},
+                {"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]}]"#,
+        );
+        j["nodes"] = json(r#"[{"mesh": 0}, {"mesh": 1}]"#);
+        j["scenes"][0]["nodes"] = json("[0, 1]");
+    });
+    assert!(asset.warnings.is_empty(), "{:?}", asset.warnings);
+    assert!(Arc::ptr_eq(
+        &asset.meshes[0].primitives[0].geometry,
+        &asset.meshes[1].primitives[0].geometry
+    ));
+    assert_eq!(held(&asset), ONE_REPEAT);
+}
+
+#[test]
+fn primitives_that_cannot_be_drawn_cost_the_budget_nothing() {
+    // unshared.gltf with its first 256 primitives, their geometry alone
+    // enough to fill the floor, made points: the 44 squares after them
+    // still load.
+    let asset = edited("unshared.gltf", |j| {
+        for p in &mut j["meshes"][0]["primitives"].as_array_mut().unwrap()[..256] {
+            p["mode"] = json("0");
+        }
+    });
+    assert_eq!(asset.meshes[0].primitives.len(), 44);
+    assert!(
+        !asset.warnings.iter().any(|w| w.contains("budget")),
+        "{:?}",
+        asset.warnings
+    );
+    // One warning a primitive, held to the cap and the rest counted.
+    assert_eq!(
+        asset.warnings.len(),
+        MAX_WARNINGS + 1,
+        "{:?}",
+        asset.warnings
+    );
+    assert_eq!(
+        asset.warnings[0],
+        "mesh 0 primitive 0 is left out: Points are not drawn"
+    );
+    assert_eq!(
+        asset.warnings[MAX_WARNINGS],
+        format!("{} more warnings are not told", 256 - MAX_WARNINGS)
+    );
+}
+
+#[test]
+fn a_primitive_s_key_is_counted_with_its_geometry() {
+    // One vertex with 500 targets, under 3000 nodes that each weigh them
+    // their own way. Each geometry is a few kilobytes, all of them well
+    // under the floor; what finds each again, its 500 targets, is several
+    // times that, and is held to the budget with it.
+    const TARGETS: usize = 500;
+    const NODES: usize = 3000;
+    let asset = edited("shared.gltf", |j| {
+        j["accessors"].as_array_mut().unwrap().push(json(
+            r#"{"bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3",
+                "min": [-50, -50, 0], "max": [-50, -50, 0]}"#,
+        ));
+        let targets = vec![r#"{"POSITION": 2}"#; TARGETS].join(",");
+        j["meshes"][0]["primitives"] = json(&format!(
+            r#"[{{"attributes": {{"POSITION": 2}}, "material": 0, "targets": [{targets}]}}]"#
+        ));
+        let ones = vec!["1"; TARGETS - 1].join(",");
+        let nodes: Vec<String> = (2..NODES + 2)
+            .map(|i| format!(r#"{{"mesh": 0, "weights": [{i},{ones}]}}"#))
+            .collect();
+        j["nodes"] = json(&format!("[{}]", nodes.join(",")));
+        j["scenes"][0]["nodes"] = json(&format!(
+            "[{}]",
+            (0..NODES)
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
+    });
+    let drawn = asset.meshes[1..]
+        .iter()
+        .filter(|m| !m.primitives.is_empty())
+        .count();
+    let keys = drawn * TARGETS * size_of::<TargetKey>();
+    let floor = crate::budget::FLOOR;
+    assert!(
+        keys <= floor,
+        "{drawn} keys hold {keys} bytes, past {floor}"
+    );
+    assert!(drawn > NODES / 3 && drawn < NODES, "{drawn} meshes drawn");
+    assert_eq!(asset.warnings.len(), 1, "{:?}", asset.warnings);
+    assert!(asset.warnings[0].contains("budget"), "{:?}", asset.warnings);
+}
+
+#[test]
+fn images_that_name_one_file_decode_it_once() {
+    // checker.gltf's material with a second image over the same file.
+    let mut json: ::gltf::json::Value =
+        ::gltf::json::deserialize::from_slice(&model("checker.gltf")).unwrap();
+    json["images"] = self::json(r#"[{"uri": "quadrants.png"}, {"uri": "quadrants.png"}]"#);
+    json["textures"] = self::json(r#"[{"source": 0, "sampler": 0}, {"source": 1, "sampler": 0}]"#);
+    json["materials"][0]["emissiveTexture"] = self::json(r#"{"index": 1}"#);
+    let bytes = ::gltf::json::serialize::to_vec(&json).unwrap();
+    let mut fetched = Vec::new();
+    let asset = parse(&bytes)
+        .unwrap()
+        .build(&mut |uri| {
+            fetched.push(uri.to_owned());
+            beside(uri)
+        })
+        .unwrap();
+    assert!(asset.warnings.is_empty(), "{:?}", asset.warnings);
+    assert_eq!(fetched, ["quadrants.png"]);
+    let t = &asset.materials[0].textures;
+    assert!(Arc::ptr_eq(
+        &t.base_color.as_ref().unwrap().image,
+        &t.emissive.as_ref().unwrap().image
+    ));
 }
 
 #[test]
