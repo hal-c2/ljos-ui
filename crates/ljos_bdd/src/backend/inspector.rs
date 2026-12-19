@@ -105,6 +105,13 @@ pub enum Ask {
         /// Asked on the Unix socket and not the loopback address.
         socket: bool,
     },
+    /// A client of the served inspector with the right token calls `tool`
+    /// with `args` and names itself nowhere, as a client with no session
+    /// may.
+    ClientCalls {
+        tool: String,
+        args: Value,
+    },
     /// Fails unless the application has nothing left to do: no request
     /// waits, no frame is asked for and nothing woke it since it last ran.
     Rests,

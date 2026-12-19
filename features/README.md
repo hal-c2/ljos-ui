@@ -474,7 +474,8 @@ into the answer's structured content.
 | `Given the inspector is served on a socket` / `When the inspector is stopped` | the same on a Unix socket in a directory of the scenario; stopped as with the application |
 | `When the inspector is asked to listen on "addr" with the word for a network` / `without …` | `--mcp-bind` with or without `--mcp-insecure-lan`. An address of this machine is served; one beyond it is only checked |
 | `When the inspector is asked to listen on a socket whose path is N characters long` / `… as long as the system allows` | `--mcp-socket` with a path of that length, made in a short directory of its own (never under `TMPDIR`). Too long is refused with the path, its length and the limit; the longest allowed is served |
-| `Given the inspector is served on the loopback address` | the inspector also listens on `127.0.0.1` with a token file, as `ljos run --mcp` serves it |
+| `Given the inspector is served on the loopback address` | the inspector also listens on `127.0.0.1` with a token file, as `ljos run --mcp` serves it; its clients hold the capabilities the inspector was connected with |
+| `When a client that gives itself no name calls the tool "t" on the served inspector with:` (a `json` doc string) | a `tools/call` posted as plain HTTP with the right token and no `_meta`, as a client with no session that does not name itself; the application runs while it waits |
 | `When a client makes N calls to the started application's inspector within one second` | after `When the author starts "ljos run … --mcp…"`: the inspector's second is let pass, then N `ping`s are posted one after another with the right token as plain HTTP, so a refusal is seen and not asked again; fails, with how long they took, when they took a second or more |
 | `Then the first N calls are answered` / `Then call N is refused with status 429 and "Retry-After: 1"` | the statuses of those calls, and the header line the refused one carries |
 | `Then call N is refused as the scenarios' own listener refuses a call` | that refusal's status, `Retry-After`, content type and JSON body are those of the 429 the steps answer themselves when the observer's calls are turned away |
@@ -524,6 +525,7 @@ into the answer's structured content.
 | `Then the agent is told the tools changed` | after the application has run what was asked of it, the inspector sends the agent `notifications/tools/list_changed` (and said at connect that it would) |
 | `Then the tool "t" takes:` / `answers with:` (a `json` doc string) | the tool's `inputSchema` / `outputSchema`, as JSON and not as text |
 | `Then the tool "t" is described as "text"` | its description |
+| `Then the tool "t" is listed as giving its person N ms to answer` / `is listed as asking nobody` | the consent time in its listing's `_meta` (`dev.ljos/consent_ms`): the application's tools have one, `0` when they do not ask; the inspector's own have none |
 | `Then every tool the agent is offered is marked read-only` | |
 | `Then the inspector's instructions match "regex"` | what the server tells an agent when it connects |
 | `Then the answer has a PNG picture W by H pixels` / `Then the pixel at X, Y of the picture is "#rrggbb"` | the picture of `app_screenshot` |

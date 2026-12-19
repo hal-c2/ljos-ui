@@ -192,14 +192,18 @@ impl Client {
     /// Calls the tool `name` with `args` (a JSON object). A call that asks
     /// to wait (`wait_ms`) is given that long beyond [`PATIENCE`], and one
     /// of a tool listed as asking its application's person is given as long
-    /// as the person has to answer: the first call of a tool this client
-    /// has not seen listed lists the tools first.
+    /// as the person has to answer: the tools are listed before each call
+    /// of any but the inspector's own, which never ask.
     pub async fn call_tool(&self, name: &str, args: Json) -> Result<ToolResult, ToolError> {
         self.initialize().await?;
-        // A listing that fails leaves the call timed as one that does not
-        // ask, and the next call of the tool lists again.
-        if !self.consents.knows(name) && self.list_tools().await.is_ok() {
-            self.consents.unlisted(name);
+        // The tools are listed by the inspector that is called: one started
+        // again in between offers its own.
+        let target = self.target()?;
+        self.consents.reach(&target.url, &target.token);
+        if !self.consents.settled(name) {
+            // A listing that fails leaves the call timed as one that does
+            // not ask.
+            let _ = list_tools(&target, &self.next_id, &self.consents).await;
         }
         let wait = args["wait_ms"]
             .as_u64()
@@ -207,7 +211,8 @@ impl Client {
             .min(LONGEST_WAIT);
         let params = protocol::tool_call_params(name, &args);
         let limit = wait + self.consents.of(name) + PATIENCE;
-        let result = self.request("tools/call", params, limit).await?;
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let result = rpc(&target, id, "tools/call", params, limit).await?;
         if result["isError"] == json!(true) {
             let refusal = Refusal::of(&result)?;
             return Err(ToolError::Tool {
@@ -224,7 +229,9 @@ impl Client {
     /// each: its name, description and schemas.
     pub async fn list_tools(&self) -> Result<Vec<Json>, ToolError> {
         self.initialize().await?;
-        list_tools(&self.target()?, &self.next_id, &self.consents).await
+        let target = self.target()?;
+        self.consents.reach(&target.url, &target.token);
+        list_tools(&target, &self.next_id, &self.consents).await
     }
 
     /// One JSON-RPC request, answered within `limit`: its `result`.
@@ -254,10 +261,12 @@ impl Client {
 /// asks its application's person may wait for them, for a client that
 /// times calls it does not make itself (`ljos attach` relays an agent's):
 /// an inspector answers each request on its own, so this needs no session.
+/// What another inspector listed is forgotten.
 pub async fn learn_consents(
     target: &Target,
     consents: &protocol::ConsentWaits,
 ) -> Result<(), ToolError> {
+    consents.reach(&target.url, &target.token);
     list_tools(target, &AtomicU64::new(1), consents)
         .await
         .map(drop)
@@ -408,12 +417,12 @@ mod tests {
     use crate::glue::http::{HttpConfig, HttpServer};
     use crate::remote::Target;
     use crate::{
-        CallCtx, Cap, CapSet, McpSurface, ServerMeta, ToolDef, ToolFuture, ToolRegistry, ToolReply,
-        typed,
+        AppTools, CallCtx, Cap, CapSet, McpSurface, ServerMeta, ToolDef, ToolFuture, ToolRegistry,
+        ToolReply, typed,
     };
 
     /// An inspector with a tool that asks its person, who has two minutes,
-    /// and one that does not.
+    /// and one that does not; and an application's `post`.
     struct Asking(ToolRegistry);
 
     impl McpSurface for Asking {
@@ -429,20 +438,36 @@ mod tests {
         }
         fn call_tool<'a>(&'a self, name: &'a str, ctx: &'a CallCtx, args: Json) -> ToolFuture<'a> {
             Box::pin(async move {
+                if name == "post" {
+                    return Ok(ToolReply::from(json!({ "posted": true })));
+                }
                 let (v, _) = self.0.call(name, ctx, args);
                 Ok(ToolReply::from(v?))
             })
         }
     }
 
+    fn post(asks: Option<Duration>) -> ToolDef {
+        let input = json!({ "type": "object" }).as_object().cloned().unwrap();
+        let def = ToolDef::app("post".into(), "Posts.".into(), input, None);
+        match asks {
+            Some(wait) => def.asking(wait),
+            None => def,
+        }
+    }
+
     // A tool that asks is waited for as long as its person has to answer
     // on its first call, made before the client listed the tools: the
-    // client lists them first, and a tool missing from the listing is not
-    // listed for again.
+    // client lists them first. The inspector's own tools are not listed
+    // for again; the application's are, before each call, as one may come
+    // to ask while it runs.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_tool_that_asks_is_waited_for_on_its_first_call() {
+    async fn a_tool_that_asks_is_waited_for_on_its_first_call_and_once_it_comes_to() {
+        let app = Arc::new(AppTools::new());
+        app.publish(vec![post(None)]);
         let surface = Arc::new(Asking(
             ToolRegistry::new()
+                .with_app(app.clone())
                 .with(
                     ToolDef::new::<Json>("send", "Sends, once allowed.")
                         .asking(Duration::from_secs(120)),
@@ -453,22 +478,31 @@ mod tests {
                     typed(|_, _: Json| Ok(json!({ "count": 1 }))),
                 ),
         ));
-        let mut server =
-            HttpServer::start(surface, HttpConfig::loopback(CapSet::of([Cap::Inspect]))).unwrap();
+        let caps = CapSet::of([Cap::Inspect, Cap::App]);
+        let mut server = HttpServer::start(surface, HttpConfig::loopback(caps)).unwrap();
         let client = Client::new(Target {
             url: server.url().to_owned(),
             token: server.token().as_str().to_owned(),
             pid: None,
             calls_per_second: None,
         });
-        assert!(!client.consents.knows("send"));
+        assert!(!client.consents.settled("send"));
         let sent = client.call_tool("send", json!({})).await.unwrap();
         assert_eq!(sent.structured, json!({ "sent": true }));
         assert_eq!(client.consents.of("send"), Duration::from_secs(120));
-        assert!(client.consents.knows("count"));
+        assert!(client.consents.settled("count"));
         assert!(client.call_tool("gone", json!({})).await.is_err());
-        assert!(client.consents.knows("gone"));
+        assert!(!client.consents.settled("gone"));
         assert_eq!(client.consents.of("gone"), Duration::ZERO);
+
+        let posted = client.call_tool("post", json!({})).await.unwrap();
+        assert_eq!(posted.structured, json!({ "posted": true }));
+        assert!(!client.consents.settled("post"));
+        assert_eq!(client.consents.of("post"), Duration::ZERO);
+        // The application makes `post` ask: its next call is timed so.
+        app.publish(vec![post(Some(Duration::from_secs(90)))]);
+        client.call_tool("post", json!({})).await.unwrap();
+        assert_eq!(client.consents.of("post"), Duration::from_secs(90));
         server.stop().unwrap();
     }
 }

@@ -99,6 +99,9 @@ enum Target {
 
 /// What a scenario with an inspector has beside the live engine.
 pub(super) struct Rig {
+    /// What the agent was granted, and so a client of the served
+    /// inspector too.
+    caps: CapSet,
     served: Option<Served>,
     agent: LocalClient,
     inspector: Inspector,
@@ -272,6 +275,7 @@ impl Rig {
             ..Seen::default()
         };
         let mut rig = Rig {
+            caps,
             served: None,
             agent,
             inspector,
@@ -331,7 +335,8 @@ impl Rig {
             Some(path) => socket_listen(path)?,
             None => Listen::Loopback(0),
         };
-        let server = mcp::serve(self.surface.clone(), listen, &token_file).map_err(failed)?;
+        let server =
+            mcp::serve_as(self.surface.clone(), listen, &token_file, self.caps).map_err(failed)?;
         let written: Value = serde_json::from_str(&fs::read_to_string(&token_file)?)
             .map_err(|e| failed(format!("the token file is not JSON: {e}")))?;
         self.seen.token_file = Some(TokenFile {
@@ -552,6 +557,8 @@ impl Rig {
         Ok(())
     }
 
+    /// A client of the served inspector calls `tool` with `args`, as plain
+    /// HTTP with no `_meta`, so it names itself nowhere.
     fn client(
         &mut self,
         live: &mut Live,
@@ -559,6 +566,7 @@ impl Rig {
         origin: Option<&str>,
         host: Option<&str>,
         on_socket: bool,
+        (tool, args): (&str, &Value),
     ) -> Result<()> {
         let not_served = || {
             failed(
@@ -620,7 +628,7 @@ impl Rig {
             "jsonrpc": "2.0",
             "id": 1,
             "method": "tools/call",
-            "params": { "name": "app_snapshot", "arguments": {} },
+            "params": { "name": tool, "arguments": args },
         })
         .to_string();
 
@@ -769,7 +777,17 @@ impl Rig {
                 origin,
                 host,
                 socket,
-            } => self.client(live, *token, origin.as_deref(), host.as_deref(), *socket),
+            } => self.client(
+                live,
+                *token,
+                origin.as_deref(),
+                host.as_deref(),
+                *socket,
+                ("app_snapshot", &json!({})),
+            ),
+            Ask::ClientCalls { tool, args } => {
+                self.client(live, Token::Right, None, None, false, (tool, args))
+            }
             Ask::Rests => self.rests(live),
             Ask::ListTools => {
                 // As a host does before it tells a client its tools

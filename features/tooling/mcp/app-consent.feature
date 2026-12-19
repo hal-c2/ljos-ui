@@ -33,8 +33,8 @@ Feature: A person allows or refuses a call of a tool that asks first
           property string asked: ""
           property bool allow: true
           McpConsent {
-            ask: (request: { tool: string; arguments: { title: string }; client: string }): boolean => {
-              root.asked = `${request.client} asks ${request.tool} for ${request.arguments.title}`
+            ask: (request: { tool: string; arguments: { title: string }; client?: string }): boolean => {
+              root.asked = `${request.client ?? "nobody"} asks ${request.tool} for ${request.arguments.title}`
               return root.allow
             }
           }
@@ -73,6 +73,20 @@ Feature: A person allows or refuses a call of a tool that asks first
       And the refusal mentions "rename"
       And the property "asked" of "root" is "notes-agent asks rename for Report"
       And the property "title" of "root" is "Untitled"
+
+    # A client with no session names itself in each request's `_meta`, if
+    # at all. One that does not is still asked about, with no `client`:
+    # the dialect has no `null` to give in its place.
+    Scenario: The person is asked about an agent that gave itself no name
+      Given the inspector is connected with the capabilities "app"
+      And the inspector is served on the loopback address
+      When a client that gives itself no name calls the tool "rename" on the served inspector with:
+        """json
+        {"title": "Report"}
+        """
+      Then the client is answered
+      And the property "asked" of "root" is "nobody asks rename for Report"
+      And the property "title" of "root" is "Report"
 
     Scenario: A tool that does not ask runs without asking the person
       Given the inspector is connected with the capabilities "app"
@@ -220,6 +234,10 @@ Feature: A person allows or refuses a call of a tool that asks first
     # A client gives up on a call it has waited too long for. One that asks
     # may wait as long as the consent's time, so its listing says how long
     # (under `_meta`), and Ljós's clients wait that much longer for it.
+    # Each of the application's tools is listed with its time, 0 ms when it
+    # does not ask: the application may change that while it runs, so a
+    # client lists again before it calls one. The inspector's own tools
+    # never ask, and are listed with none.
     Scenario: A tool that asks is listed with how long its person has to answer
       Given the QML:
         """ljos
@@ -242,10 +260,11 @@ Feature: A person allows or refuses a call of a tool that asks first
           }
         }
         """
-      And the inspector is connected with the capabilities "app"
+      And the inspector is connected with the capabilities "inspect, app"
       When the agent lists the tools again
       Then the tool "send" is listed as giving its person 90000 ms to answer
-      And the tool "count" is listed as asking nobody
+      And the tool "count" is listed as giving its person 0 ms to answer
+      And the tool "app_snapshot" is listed as asking nobody
 
   Rule: Without one consent to ask, a tool that asks is refused
 
