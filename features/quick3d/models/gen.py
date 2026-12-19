@@ -458,6 +458,53 @@ def morph_gltf():
     write(HERE / "morph.gltf", json.dumps(document, indent=1).encode())
 
 
+def repeated_gltf():
+    """Two files over one buffer, repeated.bin: an unlit red square 100
+    units across, then 65472 byte indices whose first six draw it and whose
+    rest repeat its first corner. Each file has 300 primitives over them.
+
+    In shared.gltf every primitive names the same two accessors, as an
+    exporter does for one geometry under several materials. Read as one
+    copy each, the primitives would hold 300 times 261936 bytes, past the
+    64 MiB a file this small may grow to; read as the one geometry they
+    share, they hold it once.
+
+    In unshared.gltf each primitive names an index accessor of its own over
+    the same bytes, so none can be shared: the first 256 fit in 64 MiB and
+    the other 44 are left out."""
+    buf = Buffer()
+    corners = [(-50, -50, 0), (50, -50, 0), (50, 50, 0), (-50, 50, 0)]
+    position = buf.floats(corners, "VEC3", bounds=True)
+    count = 65472
+    view = buf.view(bytes([0, 1, 2, 0, 2, 3]) + bytes(count - 6), ELEMENT_ARRAY_BUFFER)
+
+    def index_accessor():
+        buf.accessors.append({"bufferView": view, "componentType": UBYTE, "count": count, "type": "SCALAR"})
+        return len(buf.accessors) - 1
+
+    shared = index_accessor()
+    for name, indices in (
+        ("shared", [shared] * 300),
+        ("unshared", [shared] + [index_accessor() for _ in range(299)]),
+    ):
+        document = {
+            "asset": {"version": "2.0", "generator": "features/quick3d/models/gen.py"},
+            "extensionsUsed": ["KHR_materials_unlit"],
+            "scene": 0,
+            "scenes": [{"nodes": [0]}],
+            "nodes": [{"name": name, "mesh": 0}],
+            "meshes": [
+                {"primitives": [{"attributes": {"POSITION": position}, "indices": i, "material": 0} for i in indices]}
+            ],
+            "materials": [unlit("red", (1, 0, 0))],
+            "buffers": [{"uri": "repeated.bin", "byteLength": len(buf.data)}],
+            "bufferViews": buf.views,
+            "accessors": buf.accessors[: max(indices) + 1],
+        }
+        write(HERE / f"{name}.gltf", json.dumps(document).encode())
+    write(HERE / "repeated.bin", bytes(buf.data))
+
+
 def obj_files():
     """Wavefront OBJ files: text, so every number is what the file says."""
     # Illumination model 0 is a constant colour: what these scenarios read
@@ -741,6 +788,7 @@ if __name__ == "__main__":
     uv2_gltf()
     skin_gltf()
     morph_gltf()
+    repeated_gltf()
     obj_files()
     two_squares_mesh()
     pictured_mesh()
