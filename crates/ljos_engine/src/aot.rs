@@ -20,6 +20,7 @@
 //! is compared with the dynamic one: a binding's value, and the writes and
 //! emits a handler makes, in their order.
 
+pub use crate::LocalTime;
 pub use crate::atom::Atom;
 pub use crate::incubator::aot::{AotStats, Frame, Obj, Prop, Sig};
 pub use crate::value::Value;
