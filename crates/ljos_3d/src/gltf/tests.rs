@@ -1094,6 +1094,73 @@ fn a_mesh_placed_by_many_nodes_is_held_to_the_budget() {
     );
 }
 
+// Empty nodes, each with the children given, held to a placing budget of
+// `fits` nodes as `build` holds a file's, with what it left out.
+fn held_to_placing(children: &[&[usize]], roots: &[usize], fits: usize) -> (Asset, String) {
+    let mut asset = Asset {
+        nodes: children
+            .iter()
+            .map(|c| AssetNode {
+                name: None,
+                transform: Transform::default(),
+                mesh: None,
+                skin: None,
+                children: c.to_vec(),
+            })
+            .collect(),
+        roots: roots.to_vec(),
+        ..Asset::default()
+    };
+    let doc = parse(br#"{"asset":{"version":"2.0"}}"#).unwrap();
+    let mut fetch = |_: &str| -> Result<Vec<u8>, String> { panic!("nothing to fetch") };
+    let mut builder = Builder {
+        doc: &doc.document,
+        buffers: &[],
+        fetch: &mut fetch,
+        images: HashMap::new(),
+        geometries: HashMap::new(),
+        morphed: HashMap::new(),
+        inverse_binds: HashMap::new(),
+        budget: Budget::of(usize::MAX),
+        placing: Budget::of(fits * PLACED_NODE),
+        over: LeftOut::default(),
+        pixels: Budget::of(usize::MAX),
+        pixels_over: LeftOut::default(),
+        warnings: Vec::new(),
+        untold: 0,
+    };
+    builder.hold_placing(&mut asset);
+    let over = builder.over.warning("past it").unwrap_or_default();
+    (asset, over)
+}
+
+#[test]
+fn nodes_past_the_placing_budget_are_cut_from_the_tree_with_all_they_hold() {
+    // Roots 0 and 3; 0 holds 1 and 2, 1 holds 4, 3 holds 5. Placed depth
+    // first that is 0, 1, 4, 2, 3, 5, and three fit: 2 (a child) and 3 (a
+    // root) are past the budget, and 5 goes with 3.
+    let (asset, over) = held_to_placing(&[&[1, 2], &[4], &[], &[5], &[], &[]], &[0, 3], 3);
+    assert_eq!(
+        over,
+        "node 2, and 1 more part after it, are left out: past it"
+    );
+    assert_eq!(asset.roots, [0], "the root past the budget is cut");
+    assert_eq!(asset.nodes[0].children, [1], "the child past it is cut");
+    assert_eq!(asset.nodes[1].children, [4], "a kept node keeps its own");
+    let mut scene = Scene::new();
+    let loader = scene.add(None, Node::new(NodeKind::Group));
+    let placed = asset.add_to(&mut scene, loader);
+    let kept: Vec<usize> = (0..placed.nodes.len())
+        .filter(|&i| placed.nodes[i].is_some())
+        .collect();
+    assert_eq!(kept, [0, 1, 4], "exactly what fit is placed");
+    assert_eq!(
+        scene.added().count(),
+        1 + 3,
+        "the loader's node and the kept"
+    );
+}
+
 #[test]
 fn the_repository_s_models_stay_inside_their_budget() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
