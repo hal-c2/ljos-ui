@@ -1721,6 +1721,14 @@ ln -f "$real/pt bin/.target/aarch64-unknown-linux-gnu/release/ljos-cross" "$real
 printf 'cross\n' >"$real/pt bin/copied"
 out="$(pinned_target "$real/pt bin" "$real/pt bin/ljos-cross")|$(pinned_target "$real/pt bin" "$real/pt bin/ljos")|$(pinned_target "$real/pt bin" "$real/pt bin/copied")"
 if [ "$out" = "aarch64-unknown-linux-gnu||" ]; then ok "a pinned program names the target cargo built it for, and nothing when that was this machine"; else bad "pinned_target gave: $out" "not:  aarch64-unknown-linux-gnu||"; fi
+# An --example is one folder further down, in <profile>/examples/.
+mkdir -p "$real/pt bin/.target/release/examples" "$real/pt bin/.target/aarch64-unknown-linux-gnu/release/examples"
+printf 'host example\n' >"$real/pt bin/.target/release/examples/demo"
+printf 'cross example\n' >"$real/pt bin/.target/aarch64-unknown-linux-gnu/release/examples/demo-cross"
+ln -f "$real/pt bin/.target/release/examples/demo" "$real/pt bin/demo"
+ln -f "$real/pt bin/.target/aarch64-unknown-linux-gnu/release/examples/demo-cross" "$real/pt bin/demo-cross"
+out="$(pinned_target "$real/pt bin" "$real/pt bin/demo-cross")|$(pinned_target "$real/pt bin" "$real/pt bin/demo")"
+if [ "$out" = "aarch64-unknown-linux-gnu|" ]; then ok "a pinned example names the target cargo built it for, and nothing when that was this machine"; else bad "pinned_target gave: $out" "not:  aarch64-unknown-linux-gnu|"; fi
 
 # --- A task runs the program it built ---------------------------------------------
 

@@ -542,9 +542,14 @@ def render_total(report: dict) -> str:
 
 # ---------------------------------------------------------------- budget
 
+# The minimal app's budget. bench:size names its other budgets' own (--cli, --budget).
+UPDATE_WITH = "mise run bench:size --update"
 
-def check(report_path: str, budget_path: str) -> tuple[bool, str]:
-    """Whether the report is within its budget, and the sentence that says so."""
+
+
+def check(report_path: str, budget_path: str, update_with: str = UPDATE_WITH) -> tuple[bool, str]:
+    """Whether the report is within its budget, and the sentence that says so; a failure names
+    `update_with`, the command that measures this budget again."""
     report = load(report_path, "report")
     budget = load(budget_path, "budget")
     size = stripped_bytes(report, report_path)
@@ -560,7 +565,7 @@ def check(report_path: str, budget_path: str) -> tuple[bool, str]:
     if not isinstance(allowed, int) or allowed <= 0:
         return False, (
             f"{budget_path} has no bytes to hold {name}'s {size} bytes to: measure the budget "
-            f"(mise run bench:size --update) and commit it"
+            f"({update_with}) and commit it"
         )
     change = Fraction(size - allowed, allowed) * 100
     how = f"{float(abs(change)):.2f} % {'over' if change > 0 else 'under'}" if change else "exactly"
@@ -574,7 +579,7 @@ def check(report_path: str, budget_path: str) -> tuple[bool, str]:
         said += f" (the budget was measured with {was}, this with {now})"
     if change > growth:
         return False, (
-            f"{said}. If the growth is meant, say why in the commit that runs mise run bench:size --update"
+            f"{said}. If the growth is meant, say why in the commit that runs {update_with}"
         )
     return True, said
 
@@ -652,6 +657,8 @@ def main(argv: list[str] | None = None) -> int:
     chk.add_argument("report")
     chk.add_argument("--budget", required=True)
     chk.add_argument("--update", action="store_true", help="write the report's size into the budget")
+    chk.add_argument("--update-with", default=UPDATE_WITH,
+                     help="the command that measures this budget again, which a failure names")
     tab = commands.add_parser("table", help="a Markdown table of reports")
     tab.add_argument("reports", nargs="+")
     tot = commands.add_parser("total", help="the sum of the reports of files that ship together")
@@ -674,7 +681,7 @@ def main(argv: list[str] | None = None) -> int:
             if a.update:
                 print(update(a.report, a.budget))
                 return 0
-            ok, said = check(a.report, a.budget)
+            ok, said = check(a.report, a.budget, a.update_with)
             print(said, file=sys.stdout if ok else sys.stderr)
             return 0 if ok else 1
         if a.command == "total":

@@ -1278,14 +1278,17 @@ pinned_program() {
 # for the machine it runs on. A cross-build (CARGO_BUILD_TARGET, or a
 # build.target in the settings) puts its programs under
 # <dir>/.target/<triple>/<profile>/, a build for this machine under
-# <dir>/.target/<profile>/, and the pinned program is a link to the one
-# cargo made, so its place there names the target as cargo chose it.
+# <dir>/.target/<profile>/ (an --example one folder further down, in
+# examples/), and the pinned program is a link to the one cargo made, so its
+# place there names the target as cargo chose it.
 pinned_target() {
-  local made rel
-  made="$(find "$1/.target" -mindepth 2 -maxdepth 3 -type f -samefile "$2" 2>/dev/null | head -n 1)"
+  local made dir
+  made="$(find "$1/.target" -mindepth 2 -maxdepth 4 -type f -samefile "$2" 2>/dev/null | head -n 1)"
   [ -n "$made" ] || return 0
-  rel="${made#"$1/.target/"}"
-  case "$rel" in */*/*) printf '%s\n' "${rel%%/*}" ;; esac
+  dir="${made#"$1/.target/"}"
+  dir="${dir%/*}"
+  dir="${dir%/examples}"
+  case "$dir" in */*) printf '%s\n' "${dir%%/*}" ;; esac
 }
 
 # Off-screen Qt: no window opens, and a platform theme set for the desktop
