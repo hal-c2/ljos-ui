@@ -33,7 +33,16 @@ Feature: A glTF model loaded while the application runs
     they would hold about 75 MiB from a file under 64 KiB;
   - points-first.gltf with repeated.bin: unshared.gltf with its first 256
     primitives drawn as points, which Ljós does not draw; read, they would
-    fill 64 MiB.
+    fill 64 MiB;
+  - one-picture.gltf with picture.bin: twenty unlit white squares 100
+    units across, each textured by an image of its own, all twenty naming
+    the same view of one PNG of 2048 by 2048 grey (#808080) pixels;
+  - many-pictures.gltf with picture.bin: the same squares, their images
+    naming twenty views over that PNG, each a byte longer than the last,
+    so that decoded one by one they would hold 320 MiB;
+  - placed.gltf: a mesh of 300 small unlit red squares that all name the
+    same accessors, placed by a chain of 1000 nodes: three hundred
+    thousand models from a file under 64 KiB.
 
   # An orthographic camera at magnification 1 shows one scene unit as one
   # pixel, so the view's centre is the scene's origin.
@@ -47,6 +56,10 @@ Feature: A glTF model loaded while the application runs
     And the model file "unshared.gltf"
     And the model file "points-first.gltf"
     And the model file "repeated.bin"
+    And the model file "one-picture.gltf"
+    And the model file "many-pictures.gltf"
+    And the model file "picture.bin"
+    And the model file "placed.gltf"
 
   Rule: A new loader has loaded nothing
 
@@ -319,7 +332,12 @@ Feature: A glTF model loaded while the application runs
   # built each place anew would hold far more than the file: a few
   # kilobytes could ask for gigabytes (#1489). What reads the same data is
   # built once; what still grows past sixteen times the file and its
-  # buffers, and never less than 64 MiB, is left out and said once.
+  # buffers, and never less than 64 MiB, is left out and said once. So
+  # with pictures: images that name the same bytes are decoded once
+  # (#1490), and what pictures decode to past 256 times the file, and
+  # never less than 256 MiB, is left out. So with placing: a mesh many
+  # nodes name is one geometry, but each node places models of its own,
+  # and those past the budget are left out (#1491).
   Rule: A model holds no more than its file can account for
 
     Scenario: Primitives that share accessors load whole
@@ -382,6 +400,56 @@ Feature: A glTF model loaded while the application runs
       And the pixel at 100, 100 of the window is within 2 of "#ff0000"
       And the log has no warning matching "budget"
       And the log has 1 warning matching "points-first\.gltf: mesh 0 primitive 0 is left out: Points are not drawn"
+
+    Scenario: Images that name the same bytes are one picture
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        Rectangle {
+          width: 200; height: 200; color: "black"
+          View3D {
+            anchors.fill: parent
+            environment: SceneEnvironment {
+              clearColor: "#202020"; backgroundMode: SceneEnvironment.Color
+            }
+            OrthographicCamera { z: 300 }
+            RuntimeLoader { objectName: "loader"; source: "one-picture.gltf" }
+          }
+        }
+        """
+      Then the property "status" of "loader" becomes 1 within 5000 milliseconds
+      And the property "errorString" of "loader" is ""
+      And the pixel at 100, 100 of the window is within 2 of "#808080"
+      And the log has no warning matching "budget"
+
+    Scenario: Pictures that would decode past their budget are left out and said once
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          width: 100; height: 100
+          RuntimeLoader { objectName: "loader"; source: "many-pictures.gltf" }
+        }
+        """
+      Then the property "status" of "loader" becomes 1 within 5000 milliseconds
+      And the property "errorString" of "loader" is ""
+      And the log has 1 warning matching "many-pictures\.gltf: image 16, and 3 more parts after it, are left out: .*pictures.*budget"
+
+    Scenario: A mesh placed by many nodes keeps the models that fit and says so once
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          width: 100; height: 100
+          RuntimeLoader { objectName: "loader"; source: "placed.gltf" }
+        }
+        """
+      Then the property "status" of "loader" becomes 1 within 5000 milliseconds
+      And the property "errorString" of "loader" is ""
+      And the log has 1 warning matching "placed\.gltf: node \d+'s 300 models, and \d+ more parts after it, are left out: .*budget"
 
   Rule: A model's textures are drawn on it
 
