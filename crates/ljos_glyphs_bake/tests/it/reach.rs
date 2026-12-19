@@ -101,8 +101,11 @@ fn naming_styles_by_hand_turns_the_error_into_a_warning() {
         weight: 700,
         italic: false,
     };
-    let (request, diagnostics) =
-        Request::from_reach(&reach, BTreeSet::from(['1']), &[by_hand.clone()]);
+    let (request, diagnostics) = Request::from_reach(
+        &reach,
+        BTreeSet::from(['1']),
+        std::slice::from_ref(&by_hand),
+    );
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].severity, Severity::Warning);
     assert!(request.styles.contains(&by_hand));
