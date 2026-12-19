@@ -45,8 +45,9 @@ pub enum Api {
     /// Qt's WorkerScript: a global `WorkerScript` whose `onMessage` the
     /// script sets and whose `sendMessage` answers. What `onMessage` returns
     /// is ignored. A `.mjs` file runs as a module, and so does a `.js` file
-    /// whose top level imports or exports (#1472); any other `.js` file runs
-    /// as a script.
+    /// written with a module's syntax (#1472): an `import` or `export` at
+    /// its top level, `import.meta`, or an `await` at its top level. Any
+    /// other `.js` file runs as a script.
     #[default]
     WorkerScript,
     /// Ljós's typed Worker: the file is a module that exports
@@ -108,9 +109,9 @@ impl Source {
     }
 
     /// Whether it is an ES module, whose text is `text`: by its API, by its
-    /// name (a `.mjs` file), or, for a `.js` file, by whether its top level
-    /// imports or exports. That is the rule the compiler reads a `.js` file
-    /// by (#1472), `ljos_ir`'s, so the two never disagree.
+    /// name (a `.mjs` file), or, for a `.js` file, by whether it is written
+    /// with a module's syntax. That is the rule the compiler reads a `.js`
+    /// file by (#1472), `ljos_ir`'s, so the two never disagree.
     pub(crate) fn is_module(&self, api: Api, text: &str) -> bool {
         if api == Api::Module {
             return true;

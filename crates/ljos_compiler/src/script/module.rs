@@ -58,10 +58,11 @@ pub(crate) fn is_javascript(path: &str) -> bool {
 
 /// Whether the JavaScript file at `path`, whose text is `source`, is an
 /// ECMAScript module: an `.mjs` file is by its name, and a `.js` file is
-/// when its top level imports or exports (#1472). That is how Node tells
-/// them apart, so a `.js` file written for a bundler or for Node runs here
-/// as it does there, and a classic script, which cannot have either, stays
-/// one. The rule is `ljos_ir`'s, so a worker's thread, which links no
+/// when it is written with what only a module may hold (#1472): an
+/// `import` or `export` at its top level, `import.meta`, or an `await` at
+/// its top level. That is how Node tells them apart, so a `.js` file
+/// written for a bundler or for Node runs here as it does there, and a
+/// classic script, which cannot have any of them, stays one. The rule is `ljos_ir`'s, so a worker's thread, which links no
 /// parser, tells them apart as the compiler does.
 pub use ljos_ir::script::{has_module_syntax, is_javascript_module};
 
@@ -107,7 +108,7 @@ pub(crate) fn source_type() -> SourceType {
 }
 
 /// The parsing the module at `key` is read with: a JavaScript module
-/// (`.mjs`, or a `.js` file that imports or exports) is plain JavaScript,
+/// (`.mjs`, or a `.js` file written as one) is plain JavaScript,
 /// where `a < b > (c)` compares and a type annotation is an error, so it is
 /// not read as TypeScript.
 fn source_type_of(key: &str) -> SourceType {
@@ -878,19 +879,17 @@ mod tests {
         erase("logic/filter.ts", source)
     }
 
-    /// What oxc's parse of `source` says: whether a statement at its top
-    /// level is an import or export declaration.
+    /// What oxc's parse of `source` says: whether, read as either, it is
+    /// a module (an import or export declaration, `import.meta`, an await
+    /// at its top level) or a script.
     fn parsed_as_module(source: &str) -> bool {
         let (text, _) = crate::i18n::without_directives(source);
         let allocator = Allocator::default();
-        // Read as a script, the parser still takes `import` and `export`
-        // as a module's declarations.
-        Parser::new(&allocator, &text, SourceType::script())
+        Parser::new(&allocator, &text, SourceType::unambiguous())
             .parse()
             .program
-            .body
-            .iter()
-            .any(Statement::is_module_declaration)
+            .source_type
+            .is_module()
     }
 
     /// Every `.js` and `.mjs` file in the checkout and every `js` block in
@@ -952,7 +951,17 @@ mod tests {
             "var r = /import x from/",
             "import('./m.js').then(m => m)",
             "const url = import.meta",
+            "function here() { return import.meta.url }",
             "class C { import() {} export() {} }",
+            "const data = await load()",
+            "if (ready) { await settle() }",
+            "const f = async () => 1\nawait f()",
+            "async function f() { await g() }",
+            "const f = async x =>\n  await g(x)",
+            "class C { async m() { await this.n() } }",
+            "var await = 1; await + 1",
+            "await(1)",
+            "await\nf()",
         ];
         let sources = javascript_sources();
         // How many files there are depends on the checkout: CI's has no

@@ -14,7 +14,8 @@
 //! moved into a script is not let by.
 //!
 //! A script each file reaches must also be one that runs. A `.js` file
-//! whose top level imports or exports is an ECMAScript module, as it is to
+//! written with a module's syntax (a top-level `import` or `export`,
+//! `import.meta`, a top-level `await`) is an ECMAScript module, as it is to
 //! Node, and runs as one (#1472); so it is read as one here, and what it
 //! imports is reached as a script's `.import` is.
 //! DECISION: that follows from what the file holds, not only from its

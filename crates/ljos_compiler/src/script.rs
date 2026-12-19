@@ -22,7 +22,7 @@ pub(crate) use module::is_module;
 
 /// `path` is the import's own, `key` where the file is from the root.
 pub(crate) fn lower(path: &str, key: &str, source: &str) -> Script {
-    // An ECMAScript module, by its name or by its `import` and `export`:
+    // An ECMAScript module, by its name or by its syntax:
     // what it exports, not what it declares, is what its name reaches.
     if is_module(key) || module::is_javascript_module(key, source) {
         return lower_module(path, key, source);
@@ -414,7 +414,7 @@ fn script_path(module: &str) -> Option<&str> {
 /// Where and why a script does not parse: 1-based line and column (in
 /// characters), and the parser's message. None when it parses. `key` says
 /// how it is read: a TypeScript module (`.ts`), an ECMAScript one (`.mjs`,
-/// or a `.js` file that imports or exports), or a script.
+/// or a `.js` file written as one), or a script.
 pub(crate) fn syntax_error(source: &str, key: &str) -> Option<(u32, u32, String)> {
     if module::is_lts(key) {
         let desugared = ljos_syntax::desugar(source);
