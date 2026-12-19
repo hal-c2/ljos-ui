@@ -1441,7 +1441,7 @@ mod tests {
             .0;
         scene.node_mut(floor).unwrap().skin = Some(crate::instancing::Skin {
             joints: Vec::new(),
-            inverse_bind: Vec::new(),
+            inverse_bind: Arc::from([]),
         });
         let mut said = Vec::new();
         let result = bake(&scene, &AtomicBool::new(false), &mut |p| {
