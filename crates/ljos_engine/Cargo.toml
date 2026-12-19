@@ -95,6 +95,12 @@ path = "tests/it/main.rs"
 # The QML these tests compile runs its scripts in QuickJS.
 required-features = ["js"]
 
+[[test]]
+name = "alloc_attribution"
+path = "tests/alloc_attribution.rs"
+# Its own allocator counts the whole process: no harness threads.
+harness = false
+
 [dev-dependencies]
 proptest.workspace = true
 # Tests compile QML strings; the engine itself never links the parser.

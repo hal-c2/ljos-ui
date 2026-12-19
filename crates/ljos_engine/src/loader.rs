@@ -1555,6 +1555,9 @@ impl Engine {
         if let Some(f) = self.inner.loader.borrow().files.get(key) {
             return Ok(f.clone());
         }
+        // The program as loaded is the runtime's, though the app's making
+        // of an object asked for it (`ljos_runtime::counting_alloc`).
+        let _work = ljos_runtime::RuntimeWork::begin();
         // A file of a component library (a style's `Button.qml`).
         if let Some(f) = self.library_file(key)? {
             return Ok(f);
@@ -1594,6 +1597,8 @@ impl Engine {
         url: &str,
         why: String,
     ) -> Result<Rc<LoadedFile>, EngineError> {
+        // As `load_file`: the runtime's work.
+        let _work = ljos_runtime::RuntimeWork::begin();
         let url = strip_query(url);
         let source = self.inner.loader.borrow().source.clone();
         let found = match &source {
@@ -1644,6 +1649,8 @@ impl Engine {
         url: &str,
         why: String,
     ) -> Result<Rc<LoadedFile>, EngineError> {
+        // As `load_file`: the runtime's work.
+        let _work = ljos_runtime::RuntimeWork::begin();
         let url = strip_query(url);
         let source = self.inner.loader.borrow().source.clone();
         let found = match &source {
