@@ -115,3 +115,22 @@ Feature: Glyphs baked for a device that lays text out with no shaper
       Then the command exits with status 0
       And the command's output mentions "not one glyph: U+4E2D"
       And the command's output mentions "show as the replacement"
+
+    Scenario: A size too large to bake is left out, and said where it is written
+      Given the file "Main.ljos":
+        """ljos
+        Column {
+            Text { text: "a" }
+            Text {
+                text: "b"
+                font.pixelSize: 100000
+                font.bold: true
+            }
+        }
+        """
+      When the author runs "ljos glyphs . --out glyphs.bin"
+      Then the command exits with status 0
+      And the command's output mentions "Main.ljos:5:"
+      And the command's output mentions "warning: a font size of 100000 px is larger than a glyph bake draws"
+      And the command's output mentions "face the default family 12 px, weight 400: "
+      And the command's output does not mention "weight 700"

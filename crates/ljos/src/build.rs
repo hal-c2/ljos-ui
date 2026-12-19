@@ -1984,6 +1984,18 @@ impl Options {
         dirs: &[&Path],
         oracle: &O,
     ) -> Reach {
+        self.analyse(source, dirs, oracle).reach
+    }
+
+    /// The [`reach`](Self::reach), with what the pass found to tell the
+    /// author on the way: a build that bakes glyphs says where a size it
+    /// leaves out is written.
+    pub fn analyse<O: ljos_front::TypeOracle>(
+        &self,
+        source: &MapSource,
+        dirs: &[&Path],
+        oracle: &O,
+    ) -> reach::Analysis {
         use ljos_engine::ComponentSource as _;
 
         let compiled: Vec<_> = source
@@ -2014,8 +2026,8 @@ impl Options {
                 source: text.as_deref(),
             })
             .collect();
-        let mut found = reach::analyse(&files, Some(self.root.as_str()), oracle).reach;
-        if found.root.is_some() && !self.keep.is_empty() {
+        let mut found = reach::analyse(&files, Some(self.root.as_str()), oracle);
+        if found.reach.root.is_some() && !self.keep.is_empty() {
             // Each kept file's root is walked, even of a file the reach has:
             // reaching one of its inline components walks none of what its
             // root makes, which a computed address may load. What only that
@@ -2031,10 +2043,17 @@ impl Options {
                 .map(|(key, _)| key.as_str())
                 .collect();
             for key in kept {
-                merge(&mut found, reach::analyse(&files, Some(key), oracle).reach);
+                let more = reach::analyse(&files, Some(key), oracle);
+                merge(&mut found.reach, more.reach);
+                // A file both walks reach is told of once.
+                for finding in more.findings {
+                    if !found.findings.contains(&finding) {
+                        found.findings.push(finding);
+                    }
+                }
             }
         }
-        self.carried_pictures(dirs, &mut found);
+        self.carried_pictures(dirs, &mut found.reach);
         found
     }
 
