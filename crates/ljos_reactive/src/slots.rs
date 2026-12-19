@@ -7,9 +7,12 @@
 //! goes back to the allocator, and new nodes fill the lowest pages first so
 //! the high ones empty.
 //!
-//! A page's slots are made as it fills, its room doubling up to the
-//! page's size: a graph of a few nodes holds room for a few, not for a
-//! thousand, which on a small device is more memory than it has.
+//! With the standard library a page is made whole, so the room its nodes
+//! keep has none spare for a doubling to leave (MEM3). Without it the
+//! crate is on a device with a small heap, and a page's slots are made as
+//! it fills, its room doubling up to the page's size: a graph of a few
+//! nodes holds room for a few, not for a thousand, which is more memory
+//! than such a device has.
 
 use alloc::vec::Vec;
 use core::marker::PhantomData;
@@ -47,12 +50,25 @@ pub(crate) struct Slots<K, T> {
     /// The page that emptied last stays: one value made and dropped over
     /// and over makes no page each time. It goes when another empties.
     kept: Option<u32>,
+    /// A new page is made with all its slots, not as it fills.
+    whole: bool,
     len: usize,
     _key: PhantomData<fn(K) -> K>,
 }
 
 impl<K: Key, T> Slots<K, T> {
     pub(crate) fn new() -> Self {
+        Self::made(cfg!(feature = "std"))
+    }
+
+    /// Pages that grow as they fill, as they do without the standard
+    /// library, for the tests of a build that has it.
+    #[cfg(test)]
+    fn growing() -> Self {
+        Self::made(false)
+    }
+
+    fn made(whole: bool) -> Self {
         Slots {
             pages: Vec::new(),
             free: Vec::new(),
@@ -60,6 +76,7 @@ impl<K: Key, T> Slots<K, T> {
             open: Vec::new(),
             low: 0,
             kept: None,
+            whole,
             len: 0,
             _key: PhantomData,
         }
@@ -85,7 +102,7 @@ impl<K: Key, T> Slots<K, T> {
             self.kept = None;
         }
         if self.pages[p].is_none() {
-            self.pages[p] = Some(Vec::new());
+            self.make_page(p);
         }
         let page = self.pages[p].as_mut().expect("made above");
         let free = &mut self.free[p];
@@ -197,6 +214,23 @@ impl<K: Key, T> Slots<K, T> {
         } else {
             self.open[word] &= !bit;
         }
+    }
+
+    /// Makes page `p`: all its slots empty at its floor when pages are made
+    /// whole, none yet when they grow.
+    #[cold]
+    fn make_page(&mut self, p: usize) {
+        let mut page = Vec::new();
+        if self.whole {
+            let floor = self.floors[p];
+            page.reserve_exact(PAGE);
+            page.extend((0..PAGE).map(|_| Slot {
+                version: floor,
+                value: None,
+            }));
+            self.free[p] = (0..PAGE as u16).rev().collect();
+        }
+        self.pages[p] = Some(page);
     }
 
     /// Lets the page go if it is still empty.
@@ -338,7 +372,7 @@ mod tests {
 
     #[test]
     fn a_few_values_hold_room_for_a_few() {
-        let mut s: Slots<Id, [u64; 8]> = Slots::new();
+        let mut s: Slots<Id, [u64; 8]> = Slots::growing();
         let keys: Vec<Id> = (0..3u64).map(|i| s.insert([i; 8])).collect();
         let few = s.bytes();
         assert!(few < 16 * core::mem::size_of::<Slot<[u64; 8]>>(), "{few}");
@@ -348,6 +382,39 @@ mod tests {
         assert_eq!(s.len(), PAGE);
         assert_eq!(parts(s.insert([7; 8])).0, 1);
         assert_eq!(s[keys[2]], [2; 8]);
+    }
+
+    // A page given back before it grew full made only some of its slots,
+    // and only those ever handed out keys: the floor it comes back at must
+    // out-rank every one of them, though most of the page was never made.
+    #[test]
+    fn a_key_into_a_page_that_went_half_made_stays_dead_when_it_comes_back() {
+        let mut s: Slots<Id, u32> = Slots::growing();
+        let first: Vec<Id> = (0..PAGE as u32).map(|i| s.insert(i)).collect();
+        let few: Vec<Id> = (0..5).map(|i| s.insert(i)).collect();
+        assert!(few.iter().all(|k| parts(*k).0 == 1));
+        // Churn one slot so the half-made page's versions differ.
+        for i in 0..3 {
+            let k = s.insert(i);
+            s.remove(k);
+        }
+        for k in &few {
+            s.remove(*k);
+        }
+        let made = s.pages[1].as_ref().map_or(0, Vec::len);
+        assert!(made < PAGE, "page 1 made {made} slots");
+        // Page 1 is kept while empty; emptying page 0 gives it back.
+        for k in &first {
+            s.remove(*k);
+        }
+        assert!(s.pages[1].is_none(), "the half-made page went");
+        let again: Vec<Id> = (0..PAGE as u32 + 8).map(|i| s.insert(i)).collect();
+        for old in &few {
+            assert!(s.get(*old).is_none());
+            assert!(!again.contains(old));
+        }
+        assert_eq!(s.len(), PAGE + 8);
+        assert!(s.iter().all(|(k, v)| s.get(k) == Some(v)));
     }
 
     #[test]
