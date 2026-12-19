@@ -5,9 +5,13 @@ use ljos_design::{
     color::{Srgb, Srgba, is_large_text, wcag_contrast},
     limits,
 };
+use ljos_front::project::BoundValue;
 use ljos_syntax::{ast::LjosObject, js::Expression};
 
-use super::{Bound, Found, Frame, bindings, bound, children, class, is_singleton};
+use super::{Bound, Found, Frame, Has, bindings, bound, children, class, is_singleton};
+
+/// The parts of `font` that decide whether text is large.
+const FONT: &[&str] = &["pixelSize", "size", "pointSize", "bold", "weight"];
 
 /// Whether a property holds a colour, by its name.
 fn is_color(name: &str) -> bool {
@@ -47,12 +51,6 @@ pub(super) fn file<'a>(found: &mut Found<'_, '_, '_, 'a>, root: &LjosObject<'a>)
     scheme_ignored(found, root);
 }
 
-/// Whether the colour of `object` changes with a state, which the source
-/// cannot follow.
-fn has_states(object: &LjosObject<'_>) -> bool {
-    bound(object, &["states"]).is_some()
-}
-
 fn text_contrast<'a>(
     found: &mut Found<'_, '_, '_, 'a>,
     surface: &Frame<'_, 'a>,
@@ -67,27 +65,39 @@ fn text_contrast<'a>(
     ) else {
         return;
     };
-    if bound(surface.object, &["gradient"]).is_some()
-        || has_states(surface.object)
-        || has_states(text.object)
+    // A colour that changes with a state is one the source cannot follow.
+    if found.has(surface, &["gradient"]).is_some()
+        || found.has(surface, &["states"]).is_some()
+        || found.has(text, &["states"]).is_some()
+    {
+        return;
+    }
+    // A text component sets the size and weight of each of its uses; one it
+    // sets to what only running it tells may be large enough.
+    let font = |name: &str| found.has(text, &["font", name]);
+    if found.inherited(text).contains("font")
+        || FONT
+            .iter()
+            .any(|n| matches!(font(n), Some(Has::Component(BoundValue::Other))))
     {
         return;
     }
     // Ljós's own API calls the pixel size `size` and has no `pointSize`.
-    let px = bound(text.object, &["font", "pixelSize"])
-        .or_else(|| bound(text.object, &["font", "size"]))
+    let px = font("pixelSize")
+        .or_else(|| font("size"))
         .and_then(|b| b.number())
         .or_else(|| {
             // A point is 4/3 of a pixel at the 96 dpi CSS and Qt take.
-            bound(text.object, &["font", "pointSize"])
+            font("pointSize")
                 .and_then(|b| b.number())
                 .map(|pt| pt * 4.0 / 3.0)
         })
         .unwrap_or(0.0) as f32;
-    let bold = bound(text.object, &["font", "bold"]).and_then(|b| b.boolean()) == Some(true)
-        || bound(text.object, &["font", "weight"])
-            .and_then(|b| b.enumeration())
-            .is_some_and(|(_, w)| matches!(w, "Bold" | "ExtraBold" | "Black"));
+    let bold = font("bold").and_then(|b| b.boolean()) == Some(true)
+        || font("weight").is_some_and(|b| {
+            b.enumeration()
+                .is_some_and(|(_, w)| matches!(w, "Bold" | "ExtraBold" | "Black"))
+        });
     let weight = if bold { limits::BOLD_WEIGHT } else { 400 };
     let large = is_large_text(px, weight);
     let needed = if large {

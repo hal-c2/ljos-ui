@@ -16,7 +16,7 @@ mod focus;
 mod layout;
 mod motion;
 
-use ljos_front::{QtType, types::Kind};
+use ljos_front::{QtType, project::BoundValue, types::Kind};
 use ljos_syntax::{
     GetSpan,
     ast::{LjosBinding, LjosBindingValue, LjosMember, LjosObject},
@@ -119,6 +119,28 @@ impl<'a> Found<'_, '_, '_, 'a> {
             .and_then(|i| self.cx.tree.objects[i].kind.as_ref())
             .map(|kind| self.cx.types.bound_by_components(kind))
             .unwrap_or_default()
+    }
+
+    /// The binding `path` the object has: its own, or else the one its
+    /// component writes on its root. An instance of a component that sets
+    /// `duration: 80` or `activeFocusOnTab: true` has it without writing
+    /// it, and a rule that took the type's default would be wrong.
+    pub fn has<'o>(&self, frame: &Frame<'o, 'a>, path: &[&str]) -> Option<Has<'o, 'a>> {
+        if let Some(own) = bound(frame.object, path) {
+            return Some(Has::Own(own));
+        }
+        let kind = self.cx.tree.objects[frame.index?].kind.as_ref()?;
+        self.cx
+            .types
+            .written_by_components(kind, &path.join("."))
+            .map(|w| Has::Component(w.clone()))
+    }
+
+    /// Whether the object binds a name `matches`, itself or on its
+    /// component's root (`Keys.onLeftPressed`, `easing.type`).
+    pub fn binds_any(&self, frame: &Frame<'_, 'a>, matches: impl Fn(&str) -> bool) -> bool {
+        bindings(frame.object).iter().any(|(n, _)| matches(n))
+            || self.inherited(frame).into_iter().any(matches)
     }
 
     /// The object's name as written (`NumberAnimation`, `Controls.Button`).
@@ -325,6 +347,55 @@ impl<'o, 'a> Bound<'o, 'a> {
     /// The span of the value, for its text.
     pub fn span(&self) -> Option<ljos_syntax::Span> {
         self.expression().map(GetSpan::span)
+    }
+}
+
+/// A binding an object has, written on it or on its component's root.
+#[derive(Clone)]
+pub(super) enum Has<'o, 'a> {
+    Own(Bound<'o, 'a>),
+    /// As far as the component's file says: [`BoundValue::Other`] is bound
+    /// to something only running it tells.
+    Component(BoundValue),
+}
+
+impl Has<'_, '_> {
+    pub fn number(&self) -> Option<f64> {
+        match self {
+            Self::Own(b) => b.number(),
+            Self::Component(w) => w.number(),
+        }
+    }
+
+    pub fn boolean(&self) -> Option<bool> {
+        match self {
+            Self::Own(b) => b.boolean(),
+            Self::Component(w) => w.boolean(),
+        }
+    }
+
+    pub fn string(&self) -> Option<&str> {
+        match self {
+            Self::Own(b) => b.string(),
+            Self::Component(w) => w.string(),
+        }
+    }
+
+    /// `Easing.OutCubic` → `("Easing", "OutCubic")`.
+    pub fn enumeration(&self) -> Option<(&str, &str)> {
+        match self {
+            Self::Own(b) => b.enumeration(),
+            Self::Component(w) => w.member(),
+        }
+    }
+
+    /// Where the object's own binding's name starts; `None` for one its
+    /// component writes, which is not in this file.
+    pub fn at(&self) -> Option<u32> {
+        match self {
+            Self::Own(b) => Some(b.at),
+            Self::Component(_) => None,
+        }
     }
 }
 

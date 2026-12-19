@@ -136,10 +136,11 @@ fn anchors_in_layout<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, '
         return;
     }
     // A `Repeater` or a non-visual object sits in a layout without being laid
-    // out, and so does an item that names another `parent`.
+    // out, and so does an item that names another `parent`, here or on its
+    // component's root.
     if !found.is(frame, class::ITEM)
         || found.is(frame, class::REPEATER)
-        || bound(frame.object, &["parent"]).is_some()
+        || found.has(frame, &["parent"]).is_some()
     {
         return;
     }
