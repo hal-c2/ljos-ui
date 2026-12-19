@@ -85,13 +85,15 @@ has_archive_source() {
   local archive='^[^#]*(archive|ports)\.ubuntu\.com'
   grep -Eqs "$archive" "${files[@]}" && return 0
   local list
+  # A line's comment is dropped first, then every list it names is read: deb822's URIs
+  # takes several.
   while IFS= read -r list; do
     [ -n "$list" ] || continue
     case $list in
       /etc/apt/*) list=$apt_root/${list#/etc/apt/} ;;
     esac
     grep -Eqs "$archive" "$list" && return 0
-  done < <(grep -Ehos '^[^#]*mirror\+file:[^[:space:]]+' "${files[@]}" | sed 's/.*mirror+file://' | sort -u)
+  done < <(sed 's/#.*//' "${files[@]}" | grep -Eo 'mirror\+file:[^[:space:]]+' | sed 's/^mirror+file://' | sort -u)
   return 1
 }
 
