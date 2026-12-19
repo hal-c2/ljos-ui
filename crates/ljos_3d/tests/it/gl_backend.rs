@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use ljos_3d::offscreen::Offscreen;
-use ljos_3d::{BakeMode, MeshSource, NodeKind, Scene, lightmap};
+use ljos_3d::{BakeMode, MeshSource, NodeKind, Reflections, Scene, lightmap};
 
 use crate::device::{gl, offscreen};
 use crate::lightmaps::{SIDE, scene, srgb};
@@ -75,20 +75,65 @@ fn a_lightmapped_walls_wireframe_draws_on_any_backend() {
 }
 
 fn edges_of_a_lightmapped_wall(gpu: &mut Offscreen) {
-    // The light live, so the edges have a colour of their own over the
-    // black background.
-    let mut scene = baked_wall(BakeMode::Indirect);
+    // All the light baked, so what lights the edges is the map: half the
+    // light, and none in the box's shadow at the middle. On GL there is no
+    // room for the map beside the corners (Renderer::unbaked_edges), and
+    // the edges are lit live, with no box to shade them.
+    let mut scene = baked_wall(BakeMode::All);
     wireframe(&mut scene);
     let picture = gpu.render(&scene, SIDE, SIDE).unwrap();
-    let lit = (picture.pixels.chunks(4))
-        .filter(|p| (f32::from(p[0]) - srgb(0.5)).abs() <= 4.0)
-        .count();
-    let all = (SIDE * SIDE) as usize;
+    let middle = |x: u32, y: u32| x.abs_diff(SIDE / 2).max(y.abs_diff(SIDE / 2));
+    let (mut outside, mut shaded, mut all) = (0, 0, 0);
+    for (i, p) in picture.pixels.chunks(4).enumerate() {
+        if (f32::from(p[0]) - srgb(0.5)).abs() > 4.0 {
+            continue;
+        }
+        let (x, y) = (i as u32 % SIDE, i as u32 / SIDE);
+        all += 1;
+        match middle(x, y) {
+            m if m > SIDE * 3 / 10 => outside += 1,
+            m if m < SIDE / 5 => shaded += 1,
+            _ => {}
+        }
+    }
+    let name = &gpu.adapter.name;
     // The diagonal between the wall's two triangles crosses the picture;
     // the wall's outline is outside it.
     assert!(
-        lit >= SIDE as usize / 2 && lit < all / 10,
-        "the edges are drawn and nothing between them on {}: {lit} of {all} lit",
+        outside >= SIDE / 4 && all < SIDE * SIDE / 10,
+        "the edges are drawn and nothing between them on {name}: \
+         {all} lit, {outside} away from the middle"
+    );
+    if gpu.adapter.backend == wgpu::Backend::Gl {
+        assert!(
+            shaded >= SIDE / 5,
+            "the edges are lit live on {name}: {shaded} lit in the middle"
+        );
+    } else {
+        assert_eq!(shaded, 0, "the map's shadow darkens the edges on {name}");
+    }
+}
+
+#[test]
+fn a_wireframe_draws_on_gl_with_reflections() {
+    // The passes that read each surface's normal and material bind every
+    // model's maps with the lightmap's binding, a wireframe's too, which
+    // the lit pass binds without it on GL.
+    let Some(mut gpu) = gl() else { return };
+    let (mut scene, _, _) = scene();
+    wireframe(&mut scene);
+    let mut environment = scene.environment().clone();
+    environment.post.on = true;
+    environment.post.reflections = Some(Reflections {
+        max_steps: 16,
+        thickness: 1.0,
+    });
+    scene.set_environment(environment);
+    let picture = gpu.render(&scene, SIDE, SIDE).unwrap();
+    let lit = picture.pixels.chunks(4).filter(|p| p[0] > 32).count();
+    assert!(
+        lit >= SIDE as usize / 2,
+        "the edges are drawn on {}: {lit} lit",
         gpu.adapter.name
     );
 }
