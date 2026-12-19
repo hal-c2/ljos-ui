@@ -15,6 +15,7 @@ use serde_json::{Value as Json, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::sync::Mutex;
 
+use ljos_mcp_core::protocol::ConsentWaits;
 use ljos_mcp_core::remote::{self as inspector, Answer, Trust, find_token_file, read_token_file};
 
 #[derive(Args)]
@@ -58,12 +59,14 @@ impl Attach {
 }
 
 async fn bridge(token_file: PathBuf, trust: Trust) -> anyhow::Result<()> {
+    let consents = ConsentWaits::default();
     bridge_io(
         tokio::io::BufReader::new(tokio::io::stdin()),
         tokio::io::stdout(),
         move |line| {
             let token_file = token_file.clone();
-            async move { relay(&token_file, trust, line).await }
+            let consents = consents.clone();
+            async move { relay(&token_file, trust, &consents, line).await }
         },
     )
     .await
@@ -147,29 +150,58 @@ fn decode_line(mut line: Vec<u8>) -> std::io::Result<String> {
 
 // DECISION: app_watch allows one hour; arbitrary wait_ms must not extend
 // relay retention beyond that protocol maximum plus transport patience.
-fn request_limit(parsed: &Json) -> Duration {
+// A call of a tool that asks its application's person is held as long
+// beyond that as the person has to answer, as the tool was last listed.
+fn request_limit(parsed: &Json, consents: &ConsentWaits) -> Duration {
     let wait = parsed["params"]["arguments"]["wait_ms"]
         .as_u64()
         .unwrap_or(0)
         .min(3_600_000);
+    let asking = match (parsed["method"].as_str(), parsed["params"]["name"].as_str()) {
+        (Some("tools/call"), Some(tool)) => consents.of(tool),
+        _ => Duration::ZERO,
+    };
     Duration::from_millis(wait)
-        .checked_add(PATIENCE)
+        .checked_add(PATIENCE + asking)
         .unwrap_or(PATIENCE)
+}
+
+/// Learns from a `tools/list` answer the relay passes on which tools ask
+/// their person.
+fn learn_consents(parsed: &Json, answer: &Answer, consents: &ConsentWaits) {
+    if parsed["method"] != "tools/list" {
+        return;
+    }
+    for message in answer.messages() {
+        if let Ok(reply) = serde_json::from_str::<Json>(message)
+            && reply["id"] == parsed["id"]
+        {
+            consents.learn(&reply["result"]);
+        }
+    }
 }
 
 /// The lines `message` is answered with: the inspector's messages, or a
 /// JSON-RPC error when it could not be asked. A notification is answered
 /// with nothing.
-async fn relay(token_file: &std::path::Path, trust: Trust, message: String) -> Vec<String> {
+async fn relay(
+    token_file: &std::path::Path,
+    trust: Trust,
+    consents: &ConsentWaits,
+    message: String,
+) -> Vec<String> {
     let parsed: Json = serde_json::from_str(&message).unwrap_or(Json::Null);
     let id = parsed.get("id").cloned();
-    let limit = request_limit(&parsed);
+    let limit = request_limit(&parsed, consents);
     let got = match read_token_file(token_file, trust) {
         Ok(target) => inspector::post(&target, message, limit)
             .await
             .map_err(|why| why.0),
         Err(why) => Err(format!("{why:#}")),
     };
+    if let Ok(answer) = &got {
+        learn_consents(&parsed, answer, consents);
+    }
     answer_lines(id, got)
 }
 
@@ -231,11 +263,49 @@ mod tests {
 
     #[test]
     fn wait_retention_is_clamped_without_overflow() {
-        let limit = |wait| request_limit(&json!({"params":{"arguments":{"wait_ms":wait}}}));
-        assert_eq!(request_limit(&Json::Null), PATIENCE);
+        let none = ConsentWaits::default();
+        let limit = |wait| request_limit(&json!({"params":{"arguments":{"wait_ms":wait}}}), &none);
+        assert_eq!(request_limit(&Json::Null, &none), PATIENCE);
         assert_eq!(limit(50), PATIENCE + Duration::from_millis(50));
         assert_eq!(limit(3_600_000), Duration::from_secs(3630));
         assert_eq!(limit(u64::MAX), Duration::from_secs(3630));
+    }
+
+    // A call of a tool the relay saw listed as asking its person is held as
+    // long as the person has to answer; a call of any other is not.
+    #[test]
+    fn a_tool_listed_as_asking_is_held_while_its_person_answers() {
+        let consents = ConsentWaits::default();
+        let list = json!({"jsonrpc": "2.0", "id": 4, "method": "tools/list"});
+        let listed = json!({"jsonrpc": "2.0", "id": 4, "result": {"tools": [
+            {"name": "send", "_meta": {"dev.ljos/consent_ms": 120_000}},
+            {"name": "count"},
+        ]}});
+        let answer = Answer {
+            status: 200,
+            body: format!("event: message\ndata: {listed}\n\n").into_bytes(),
+            retry_after: None,
+        };
+        learn_consents(&list, &answer, &consents);
+        let call = |tool: &str| {
+            request_limit(
+                &json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": tool, "arguments": {}}}),
+                &consents,
+            )
+        };
+        assert_eq!(call("send"), PATIENCE + Duration::from_secs(120));
+        assert_eq!(call("count"), PATIENCE);
+        // An answer to some other request teaches nothing.
+        let other = json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call"});
+        let unlisted = Answer {
+            status: 200,
+            body: json!({"jsonrpc": "2.0", "id": 6, "result": {"tools": [{"name": "count", "_meta": {"dev.ljos/consent_ms": 1}}]}})
+                .to_string()
+                .into_bytes(),
+            retry_after: None,
+        };
+        learn_consents(&other, &unlisted, &consents);
+        assert_eq!(call("count"), PATIENCE);
     }
 
     #[tokio::test]

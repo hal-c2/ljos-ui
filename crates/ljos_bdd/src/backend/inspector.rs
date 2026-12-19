@@ -125,6 +125,8 @@ pub struct Described {
     pub description: String,
     pub input_schema: Value,
     pub output_schema: Option<Value>,
+    /// How long its person has to allow a call, as it is listed.
+    pub consent_ms: Option<u64>,
 }
 
 /// Why a request was refused.
@@ -783,6 +785,17 @@ impl Seen {
             Ok(())
         } else {
             Err(format!("{tool:?} is described as {got:?}"))
+        }
+    }
+
+    /// # Errors
+    /// The tool is not offered, or is not listed as giving its person
+    /// `want` milliseconds to answer (`None`: as not asking).
+    pub fn gives_its_person(&self, tool: &str, want: Option<u64>) -> Result<(), String> {
+        match self.described(tool)?.consent_ms {
+            got if got == want => Ok(()),
+            Some(got) => Err(format!("{tool:?} is listed as giving its person {got} ms")),
+            None => Err(format!("{tool:?} is not listed as asking its person")),
         }
     }
 

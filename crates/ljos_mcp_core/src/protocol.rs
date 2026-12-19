@@ -4,6 +4,10 @@
 //! whatever the features, so that a program with a transport of its own, a
 //! page in a browser say, shares them without linking `rmcp` or `tokio`.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
 use serde_json::{Value as Json, json};
 
 use crate::{Cap, CapSet};
@@ -42,6 +46,59 @@ pub fn tool_list_params(cursor: Option<&str>) -> Json {
     match cursor {
         Some(cursor) => json!({ "cursor": cursor }),
         None => json!({}),
+    }
+}
+
+/// The key of a tool's `_meta` under which a tool that asks its
+/// application's person says how long they have to answer, in
+/// milliseconds. A call of it may take that much longer than any other's
+/// before it runs, so a client waits that much longer for it.
+pub const CONSENT_META: &str = "dev.ljos/consent_ms";
+
+/// The longest a person may be given to answer: an application's
+/// `McpConsent` allows ten minutes at most, so a listing that says more is
+/// not believed further.
+pub const LONGEST_CONSENT: Duration = Duration::from_secs(600);
+
+/// How long each call of a tool that asks may wait for its person, as the
+/// client last saw the tools listed: what it learned from `tools/list`, so
+/// a call of such a tool is waited for that much longer and a call of any
+/// other no longer than before. Shared, as calls are made side by side.
+#[derive(Clone, Debug, Default)]
+pub struct ConsentWaits(Arc<Mutex<HashMap<String, Duration>>>);
+
+impl ConsentWaits {
+    /// Learns from a page of `tools/list`'s result: each tool on it that
+    /// asks, how long; each that does not, nothing more.
+    pub fn learn(&self, page: &Json) {
+        let mut waits = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for tool in page["tools"].as_array().into_iter().flatten() {
+            let Some(name) = tool["name"].as_str() else {
+                continue;
+            };
+            match tool["_meta"][CONSENT_META].as_u64() {
+                Some(ms) => {
+                    waits.insert(
+                        name.to_owned(),
+                        Duration::from_millis(ms).min(LONGEST_CONSENT),
+                    );
+                }
+                None => {
+                    waits.remove(name);
+                }
+            }
+        }
+    }
+
+    /// How much longer than any other a call of `tool` may take; nothing
+    /// for a tool not listed as asking.
+    pub fn of(&self, tool: &str) -> Duration {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(tool)
+            .copied()
+            .unwrap_or_default()
     }
 }
 
@@ -292,6 +349,23 @@ impl TokenFileBody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_listed_tool_that_asks_is_waited_for_as_long_as_it_says() {
+        let waits = ConsentWaits::default();
+        waits.learn(&json!({"tools": [
+            {"name": "send", "_meta": {CONSENT_META: 90_000}},
+            {"name": "count"},
+            {"name": "forever", "_meta": {CONSENT_META: u64::MAX}},
+        ]}));
+        assert_eq!(waits.of("send"), Duration::from_secs(90));
+        assert_eq!(waits.of("count"), Duration::ZERO);
+        assert_eq!(waits.of("never-listed"), Duration::ZERO);
+        assert_eq!(waits.of("forever"), LONGEST_CONSENT);
+        // Listed again without asking, it is waited for as any other.
+        waits.learn(&json!({"tools": [{"name": "send"}]}));
+        assert_eq!(waits.of("send"), Duration::ZERO);
+    }
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

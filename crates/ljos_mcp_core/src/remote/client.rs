@@ -111,6 +111,8 @@ pub struct Client {
     version: String,
     next_id: AtomicU64,
     server: tokio::sync::OnceCell<Json>,
+    /// The tools that ask their person, as last listed.
+    consents: protocol::ConsentWaits,
 }
 
 impl Client {
@@ -121,6 +123,7 @@ impl Client {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             next_id: AtomicU64::new(1),
             server: tokio::sync::OnceCell::new(),
+            consents: protocol::ConsentWaits::default(),
         }
     }
 
@@ -187,7 +190,9 @@ impl Client {
     }
 
     /// Calls the tool `name` with `args` (a JSON object). A call that asks
-    /// to wait (`wait_ms`) is given that long beyond [`PATIENCE`].
+    /// to wait (`wait_ms`) is given that long beyond [`PATIENCE`], and one
+    /// of a tool [`Client::list_tools`] saw ask its application's person is
+    /// given as long as the person has to answer.
     pub async fn call_tool(&self, name: &str, args: Json) -> Result<ToolResult, ToolError> {
         self.initialize().await?;
         let wait = args["wait_ms"]
@@ -195,7 +200,8 @@ impl Client {
             .map_or(Duration::ZERO, Duration::from_millis)
             .min(LONGEST_WAIT);
         let params = protocol::tool_call_params(name, &args);
-        let result = self.request("tools/call", params, wait + PATIENCE).await?;
+        let limit = wait + self.consents.of(name) + PATIENCE;
+        let result = self.request("tools/call", params, limit).await?;
         if result["isError"] == json!(true) {
             let refusal = Refusal::of(&result)?;
             return Err(ToolError::Tool {
@@ -217,6 +223,7 @@ impl Client {
         loop {
             let params = protocol::tool_list_params(cursor.as_deref());
             let page = self.request("tools/list", params, PATIENCE).await?;
+            self.consents.learn(&page);
             tools.extend(page["tools"].as_array().into_iter().flatten().cloned());
             match page["nextCursor"].as_str() {
                 // A cursor given twice would page forever.
