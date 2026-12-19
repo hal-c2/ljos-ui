@@ -811,21 +811,41 @@ impl Builder<'_> {
                 }
             }
         }
+        // With one parent each, the nodes are a forest and at most some
+        // loops. A walk up from each node stops at the first node an earlier
+        // walk stepped on, so every node is stepped on once however long the
+        // chains are (#1493). A walk that comes back to a node of its own
+        // has closed a loop, and only that walk goes round it.
+        let mut walked: Vec<Option<usize>> = vec![None; asset.nodes.len()];
+        let mut looped: Option<usize> = None;
         for start in 0..asset.nodes.len() {
-            let mut at = start;
-            for _ in 0..=asset.nodes.len() {
-                match parent[at] {
-                    Some(p) if p == start => {
-                        return Err(LoadError::Parse(format!(
-                            "node {start} is its own ancestor"
-                        )));
-                    }
-                    Some(p) => at = p,
-                    None => break,
+            let mut at = Some(start);
+            while let Some(i) = at
+                && walked[i].is_none()
+            {
+                walked[i] = Some(start);
+                at = parent[i];
+            }
+            if let Some(i) = at
+                && walked[i] == Some(start)
+            {
+                // The lowest node of any loop is named, whichever loop is
+                // found first, so the message does not depend on the walk.
+                let mut lowest = i;
+                let mut on = parent[i];
+                while let Some(j) = on
+                    && j != i
+                {
+                    lowest = lowest.min(j);
+                    on = parent[j];
                 }
+                looped = Some(looped.map_or(lowest, |l| l.min(lowest)));
             }
         }
-        Ok(())
+        match looped {
+            Some(node) => Err(LoadError::Parse(format!("node {node} is its own ancestor"))),
+            None => Ok(()),
+        }
     }
 
     fn material(&mut self, m: &::gltf::Material) -> AssetMaterial {

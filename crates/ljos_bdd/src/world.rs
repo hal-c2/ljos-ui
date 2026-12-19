@@ -43,6 +43,9 @@ pub struct LjosWorld {
     listening: bool,
     /// Something was loaded, so a listener can read its tree now.
     loaded: bool,
+    /// When the scenario began, on the machine's clock: what a step that
+    /// bounds real time measures from.
+    began: std::time::Instant,
 }
 
 impl LjosWorld {
@@ -60,6 +63,7 @@ impl LjosWorld {
             feature: None,
             listening: false,
             loaded: false,
+            began: std::time::Instant::now(),
         }
     }
 
@@ -92,6 +96,12 @@ impl LjosWorld {
     /// Called from the `before` hook with the feature file's path.
     pub fn set_feature(&mut self, path: Option<std::path::PathBuf>) {
         self.feature = path;
+    }
+
+    /// How much of the machine's time has gone by since the scenario
+    /// began, its backends' start and every step so far.
+    pub fn real_time_taken(&self) -> std::time::Duration {
+        self.began.elapsed()
     }
 
     /// The directory of the feature file the scenario is written in.

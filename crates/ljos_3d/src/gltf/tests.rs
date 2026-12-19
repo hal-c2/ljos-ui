@@ -226,6 +226,98 @@ fn nodes_that_loop_are_refused() {
     assert!(err.to_string().contains("ancestor"), "{err}");
 }
 
+/// A file of `nodes` written out as `{"children": …}` objects, no scene.
+fn of_children(nodes: &[Vec<usize>]) -> Vec<u8> {
+    let nodes: Vec<String> = nodes
+        .iter()
+        .map(|c| {
+            let c: Vec<String> = c.iter().map(usize::to_string).collect();
+            format!(r#"{{"children":[{}]}}"#, c.join(","))
+        })
+        .collect();
+    format!(
+        r#"{{"asset":{{"version":"2.0"}},"nodes":[{}]}}"#,
+        nodes.join(",")
+    )
+    .into_bytes()
+}
+
+/// How a file builds, or a failure that names what took so long. Checking
+/// for loops once cost each node a walk up to its root, so a chain of
+/// these lengths took minutes to hours (#1493); one pass takes
+/// milliseconds, so the minute allowed here is never a close call.
+fn built_within_a_minute(bytes: Vec<u8>, what: &'static str) -> Result<Asset, LoadError> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(parse(&bytes).and_then(|d| d.build(&mut beside)));
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(60))
+        .unwrap_or_else(|_| panic!("{what} took over a minute to build: is a node walk quadratic?"))
+}
+
+// A long chain, each node holding the one before it.
+const CHAIN: usize = 200_000;
+
+#[test]
+fn a_long_chain_of_nodes_builds_in_one_pass() {
+    let nodes: Vec<Vec<usize>> = (0..CHAIN)
+        .map(|i| if i == 0 { vec![] } else { vec![i - 1] })
+        .collect();
+    let asset = built_within_a_minute(of_children(&nodes), "a 200 000-node chain").unwrap();
+    assert_eq!(asset.roots, [CHAIN - 1]);
+}
+
+#[test]
+fn a_long_chain_hanging_from_a_loop_is_refused_in_one_pass() {
+    // The top two hold each other, so every node below walks into the loop.
+    let mut nodes: Vec<Vec<usize>> = (0..CHAIN)
+        .map(|i| if i == 0 { vec![] } else { vec![i - 1] })
+        .collect();
+    nodes[CHAIN - 2].push(CHAIN - 1);
+    nodes[CHAIN - 1] = vec![CHAIN - 2];
+    let err =
+        built_within_a_minute(of_children(&nodes), "a looping 200 000-node chain").unwrap_err();
+    assert_eq!(
+        err,
+        LoadError::Parse(format!("node {} is its own ancestor", CHAIN - 2))
+    );
+}
+
+#[test]
+fn the_lowest_node_of_any_loop_is_named_whichever_is_found_first() {
+    // Node 0 hangs from the loop of 5 and 6, which a walk from node 0
+    // finds first; 2 and 3 are a loop of their own.
+    let nodes = [
+        vec![],
+        vec![],
+        vec![3],
+        vec![2],
+        vec![],
+        vec![0, 6],
+        vec![5],
+    ];
+    let err = parse(&of_children(&nodes))
+        .unwrap()
+        .build(&mut beside)
+        .unwrap_err();
+    assert_eq!(
+        err,
+        LoadError::Parse("node 2 is its own ancestor".to_owned())
+    );
+}
+
+#[test]
+fn a_node_held_twice_is_still_refused_as_such() {
+    let err = parse(&of_children(&[vec![2], vec![2], vec![]]))
+        .unwrap()
+        .build(&mut beside)
+        .unwrap_err();
+    assert_eq!(
+        err,
+        LoadError::Parse("node 2 is the child of more than one node".to_owned())
+    );
+}
+
 #[test]
 fn a_file_without_a_scene_shows_the_nodes_nothing_holds() {
     let asset = parse(br#"{"asset":{"version":"2.0"},"nodes":[{"children":[2]},{},{}]}"#)
