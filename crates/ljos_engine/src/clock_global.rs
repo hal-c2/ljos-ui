@@ -200,20 +200,7 @@ impl Engine {
             let start = libm::floor(ms / unit) * unit;
             return (start, start + unit);
         }
-        let off = f64::from(self.utc_offset_at(ms)) * SECOND_MS;
-        let step = libm::floor((ms + off) / unit) * unit;
-        // A boundary on the local clock is in the offset in force there,
-        // which daylight saving may make another than now's.
-        let utc = |local: f64| local - f64::from(self.utc_offset_at(local - off)) * SECOND_MS;
-        let mut start = utc(step);
-        if start > ms {
-            start = step - off;
-        }
-        let mut next = utc(step + unit);
-        if next <= ms {
-            next = step + unit - off;
-        }
-        (start, next)
+        local_step(ms, unit, |t| f64::from(self.utc_offset_at(t)) * SECOND_MS)
     }
 
     /// The running binding reads the clock at resolution `r`, whose value
@@ -325,6 +312,60 @@ impl Engine {
     }
 }
 
+/// The step of `unit` on the local clock that `ms` is in: its first instant
+/// and the first instant after it, with `offset_at` the zone's offset at an
+/// instant, in ms. A step is the whole run of instants the local clock
+/// shows inside it, so when daylight saving turns the clock back the step
+/// it repeats lasts both passes (an hour of 2 h, a day of 25 h), and when
+/// it turns the clock forward over a step's start that step starts at the
+/// turn. The offset is taken to change at most once in a step.
+fn local_step(ms: f64, unit: f64, offset_at: impl Fn(f64) -> f64) -> (f64, f64) {
+    let off = offset_at(ms);
+    let step = libm::floor((ms + off) / unit) * unit;
+    let in_step = |t: f64, o: f64| libm::floor((t + o) / unit) * unit == step;
+    // With one offset the step runs from `step - off` to the next step's
+    // start, and only a turn just before or inside it can stretch or cut it.
+    let mut start = step - off;
+    let before = start - 1.0;
+    let was = offset_at(before);
+    if was != off {
+        let turn = offset_turn(before, ms, &offset_at);
+        start = if in_step(turn - 1.0, was) {
+            step - was
+        } else {
+            turn
+        };
+    }
+    let mut next = step + unit - off;
+    let will = offset_at(next);
+    if will != off {
+        let turn = offset_turn(ms, next, &offset_at);
+        next = if in_step(turn, will) {
+            step + unit - will
+        } else {
+            turn
+        };
+    }
+    (start, next)
+}
+
+/// The first whole millisecond after `a`, and at most `b`, in `b`'s offset,
+/// for an offset that changes once between them.
+fn offset_turn(a: f64, b: f64, offset_at: &impl Fn(f64) -> f64) -> f64 {
+    let after = offset_at(b);
+    // Whole bounds keep each midpoint strictly between them.
+    let (mut a, mut b) = (libm::floor(a), libm::ceil(b));
+    while b - a > 1.0 {
+        let m = libm::floor((a + b) / 2.0);
+        if offset_at(m) == after {
+            b = m;
+        } else {
+            a = m;
+        }
+    }
+    b
+}
+
 /// The system's wall clock; with no `std`, a host that gave no
 /// [`ljos_runtime::WallClock`] stands at the epoch.
 #[cfg(feature = "std")]
@@ -417,7 +458,111 @@ const PRELUDE: &str = r#"
 
 #[cfg(test)]
 mod tests {
-    use super::LocalTime;
+    use super::{DAY_MS, HOUR_MS, LocalTime, local_step};
+
+    /// 2026-01-01T00:00:00Z.
+    const NEW_YEAR_2026: f64 = 1_767_225_600_000.0;
+
+    /// Midnight UTC `days` after New Year 2026.
+    fn day(days: f64) -> f64 {
+        NEW_YEAR_2026 + days * DAY_MS
+    }
+
+    /// A zone `before` hours east of UTC until `turn`, then `after`.
+    fn zone(turn: f64, before: f64, after: f64) -> impl Fn(f64) -> f64 {
+        move |t| (if t < turn { before } else { after }) * HOUR_MS
+    }
+
+    /// The lengths in hours of the steps walked from `from`'s to the last
+    /// starting before `to`. Each step must hold every instant it spans
+    /// and end where the next starts, so the steps tile the time.
+    fn steps(from: f64, to: f64, unit: f64, offset_at: &impl Fn(f64) -> f64) -> Vec<f64> {
+        let mut lengths = Vec::new();
+        let mut start = local_step(from, unit, offset_at).0;
+        while start < to {
+            let (s, next) = local_step(start, unit, offset_at);
+            assert_eq!(s, start, "a step starts where the last ended");
+            for t in [libm::floor((start + next) / 2.0), next - 1.0] {
+                assert_eq!(local_step(t, unit, offset_at), (start, next), "at {t}");
+            }
+            lengths.push((next - start) / HOUR_MS);
+            start = next;
+        }
+        lengths
+    }
+
+    #[test]
+    fn the_clock_turned_forward_skips_an_hour_and_shortens_its_day() {
+        // 2026-03-29 01:00Z, when Central Europe goes from +1 to +2: 02:00
+        // local never happens.
+        let d = day(87.0);
+        let turn = d + HOUR_MS;
+        let z = zone(turn, 1.0, 2.0);
+        assert_eq!(local_step(turn - 1.0, HOUR_MS, &z), (d, turn));
+        assert_eq!(local_step(turn, HOUR_MS, &z), (turn, turn + HOUR_MS));
+        assert_eq!(
+            steps(d - 2.0 * HOUR_MS, d + 4.0 * HOUR_MS, HOUR_MS, &z),
+            [1.0; 6]
+        );
+        assert_eq!(
+            steps(d - DAY_MS, d + DAY_MS, DAY_MS, &z),
+            [24.0, 23.0, 24.0]
+        );
+    }
+
+    #[test]
+    fn the_clock_turned_back_makes_the_hour_it_repeats_last_both_passes() {
+        // 2026-10-25 01:00Z, when Central Europe goes from +2 to +1: 02:00
+        // local comes twice and is one hour of two.
+        let d = day(297.0);
+        let turn = d + HOUR_MS;
+        let z = zone(turn, 2.0, 1.0);
+        let repeated = (d, turn + HOUR_MS);
+        for t in [d, turn - 1.0, turn, turn + HOUR_MS - 1.0] {
+            assert_eq!(local_step(t, HOUR_MS, &z), repeated, "at {t}");
+        }
+        assert_eq!(
+            steps(d - 2.0 * HOUR_MS, d + 3.0 * HOUR_MS, HOUR_MS, &z),
+            [1.0, 1.0, 2.0, 1.0]
+        );
+        assert_eq!(
+            steps(d - DAY_MS, d + DAY_MS, DAY_MS, &z),
+            [24.0, 25.0, 24.0]
+        );
+    }
+
+    #[test]
+    fn a_half_hour_turn_leaves_half_an_hour() {
+        // From +10:30 to +11 at 02:00 local: the clock goes on at 02:30.
+        let turn = day(276.0) + 2.0 * HOUR_MS - 10.5 * HOUR_MS;
+        let z = zone(turn, 10.5, 11.0);
+        assert_eq!(
+            steps(turn - 2.0 * HOUR_MS, turn + 2.0 * HOUR_MS, HOUR_MS, &z),
+            [1.0, 1.0, 0.5, 1.0, 1.0]
+        );
+    }
+
+    #[test]
+    fn a_turn_at_midnight_moves_where_the_day_starts() {
+        // Forward from -3 to -2 at local midnight: the day starts at 01:00.
+        let forward = day(10.0) + 3.0 * HOUR_MS;
+        let z = zone(forward, -3.0, -2.0);
+        assert_eq!(local_step(forward + 5.0 * HOUR_MS, DAY_MS, &z).0, forward);
+        assert_eq!(
+            steps(forward - DAY_MS, forward + DAY_MS, DAY_MS, &z),
+            [24.0, 23.0, 24.0]
+        );
+        // Back from -2 to -3 at local midnight: the day before runs on
+        // through the repeated hour, and the day starts at the second
+        // midnight.
+        let back = day(10.0) + 2.0 * HOUR_MS;
+        let z = zone(back, -2.0, -3.0);
+        assert_eq!(local_step(back, DAY_MS, &z).1, back + HOUR_MS);
+        assert_eq!(
+            steps(back - DAY_MS, back + DAY_MS, DAY_MS, &z),
+            [25.0, 24.0]
+        );
+    }
 
     fn fields(ms: f64, offset_s: i32) -> [f64; 7] {
         let t = LocalTime::at(ms, offset_s);
