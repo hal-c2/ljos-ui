@@ -59,11 +59,16 @@ pub(crate) fn is_javascript(path: &str) -> bool {
 /// Whether the JavaScript file at `path`, whose text is `source`, is an
 /// ECMAScript module: an `.mjs` file is by its name, and a `.js` file is
 /// when it is written with what only a module may hold (#1472): an
-/// `import` or `export` at its top level, `import.meta`, or an `await` at
-/// its top level. That is how Node tells them apart, so a `.js` file
-/// written for a bundler or for Node runs here as it does there, and a
-/// classic script, which cannot have any of them, stays one. The rule is `ljos_ir`'s, so a worker's thread, which links no
-/// parser, tells them apart as the compiler does.
+/// `import` or `export` at its top level, `import.meta`, or an `await`
+/// at its top level. That is how Node tells them apart, so a `.js` file
+/// written for a bundler or for Node is read here as it is there, and a
+/// classic script, which cannot have any of them, stays one. The rule is
+/// `ljos_ir`'s, so a worker's thread, which links no parser, tells them
+/// apart as the compiler does.
+///
+/// Telling a module is not yet running one: on the desktop a module runs
+/// as a classic function, which has neither `import.meta` nor a top-level
+/// `await`, so a file that holds either does not run there yet (#1496).
 pub use ljos_ir::script::{has_module_syntax, is_javascript_module};
 
 /// Whether `path` names the declarations of a JavaScript file:
@@ -883,13 +888,19 @@ mod tests {
     /// a module (an import or export declaration, `import.meta`, an await
     /// at its top level) or a script.
     fn parsed_as_module(source: &str) -> bool {
+        parsed(source, SourceType::unambiguous()).0
+    }
+
+    /// Whether oxc's parse of `source` as `kind` reads a module, and
+    /// whether it parses with no error.
+    fn parsed(source: &str, kind: SourceType) -> (bool, bool) {
         let (text, _) = crate::i18n::without_directives(source);
         let allocator = Allocator::default();
-        Parser::new(&allocator, &text, SourceType::unambiguous())
-            .parse()
-            .program
-            .source_type
-            .is_module()
+        let parsed = Parser::new(&allocator, &text, kind).parse();
+        (
+            parsed.program.source_type.is_module(),
+            parsed.diagnostics.is_empty(),
+        )
     }
 
     /// Every `.js` and `.mjs` file in the checkout and every `js` block in
@@ -935,34 +946,150 @@ mod tests {
         out
     }
 
+    /// Programs that tell a module from a script only where brackets,
+    /// lines and regular expressions are read as a parser reads them. Each
+    /// is valid as what oxc reads it as, so that the reading is the
+    /// program's and not an error's.
+    const PROGRAMS: &[&str] = &[
+        // Declarations, and what only names them.
+        "import { twice } from \"./helper.js\"\n",
+        "export default 1",
+        "const a = 1\nexport { a }",
+        "if (a) { b() }\nexport const x = 1",
+        "let r = /[/]import/g; export const x = r",
+        "var x = i++ / 2; var s = '/'; export const y = x",
+        ".pragma library\n.import \"other.js\" as Other\nvar a = Other.export",
+        "var s = \"import x from 'y'\"",
+        "// import x from 'y'\nvar a = 1",
+        "var t = `${`export ${1}`}`",
+        "var r = /import x from/",
+        "import('./m.js').then(m => m)",
+        "import('./m.js')\nawait f()",
+        "const url = import.meta",
+        "function here() { return import.meta.url }",
+        "class C { import() {} export() {} }",
+        "var o = { await: 1, import: 2 }\nvar x = o.await",
+        "var o = { get await() { return 1 } }",
+        "class C { await() {} }",
+        // What may follow an `await` for it to be one.
+        "const data = await load()",
+        "if (ready) { await settle() }",
+        "var await = 1; await + 1",
+        "await(1)",
+        "await\nf()",
+        "await new Promise(r => r())",
+        "await true",
+        "await this",
+        "await function () {}",
+        "await class {}",
+        "await typeof x",
+        "var await = 1; await - 1",
+        "var await = String; await`x`",
+        "var await = 4, x = 2, g = 1; var y = await /x/g",
+        "var caf\u{e9} = 1; await caf\u{e9}",
+        "await: for (;;) break await",
+        // `await using` is also two of a script's names, so it is not
+        // what tells a module.
+        "await using x = f()",
+        // Where a line ends a statement, and where it does not.
+        "const f = async () => 1\nawait f()",
+        "const f = async () => 1\n{ await Promise.resolve(1) }",
+        "const f = () => function() {}\nawait Promise.resolve(1)",
+        "const f = () => {}\nawait f()",
+        "function init() {}\ninit()\n{ await Promise.resolve(1) }",
+        "let a = b\n(c)\nawait d()",
+        "var x = y\n++z\nawait w",
+        "x\n!await y",
+        "x = { a: 1 }\n{ await f() }",
+        "if (a) b()\nelse { await c() }",
+        "const f = async x => x\n  .then(async y => await y)",
+        "const f = async () => g\n`${await 1}`",
+        "const f = async () => 1\n[await 1]",
+        "const f = async () => function () {}\n(await g())",
+        "var async = 1\nasync\nfunction f() {}\n/await x/.exec(y)",
+        // A `/` after `)`, `}` or a keyword: a division or a regular
+        // expression.
+        "if (a) /await b/.test(c)",
+        "function read() { if (true) /import.meta/.test(\"\") }\nvar count = 2",
+        "function read() { if (true) /await foo/.test(\"\") }\nvar count = 2",
+        "while (a) /export {}/.exec(b)",
+        "for (;;) /await x/.exec(b)",
+        "if (a) {} /await b/g.exec(c)",
+        "var f = function () {} / 2; export const x = f",
+        "var f = function () {}\n/await x/g.exec(y)",
+        "function f() {}\n/await x/.exec(y)",
+        "async function f() {}\n/await x/.exec(y)",
+        "const C = class {}\n/await x/g.exec(y)",
+        "class C {}\n/await x/.exec(y)",
+        "var x = a\n/await b/g.exec(c)",
+        "x = y\n/import.meta/g.test(z)",
+        "var r = a / await / b",
+        "let s = typeof /await x/",
+        "do /await x/.exec(y); while (0)",
+        "switch (a) { case /await b/.source: }",
+        "throw /await x/",
+        "a = b ? /await x/ : /await y/",
+        "a: /await b/.exec(c)",
+        // Computed keys are read where their class or object is.
+        "class C { [await Promise.resolve(\"x\")]() {} }",
+        "class C { static [await k] = 1 }",
+        "class C { get [await k]() { return 1 } }",
+        "class C { m() {} [await k]() {} }",
+        "class C extends (await base()) {}",
+        "const C = class { [await k] = function () {} }",
+        "const o = { [await k]: 1 }",
+        "class C { async [k]() { await this.n() } }",
+        "const o = { async [k]() { await x } }",
+        "class C { static async m() { await 1 } }",
+        "class C { static { var a = 1 } }",
+        "class C { x = () => 1\n async m() { await this.n() } }",
+        // Arrow functions' bodies.
+        "async function f() { await g() }",
+        "const f = async () => await g()",
+        "const f = async x =>\n  await g(x)",
+        "const f = async x => await g(x), y = await h()",
+        "const f = c ? async x => await x : await g()",
+        "const f = c ? async x => await x : 1",
+        "const f = async (a = 1) => { await a }",
+        "const f = async x => x ? await x : 0",
+        "f(async () => await g())\nawait h()",
+        "const f = async () => ({ a: await g() })",
+        "p.then(async () => { await x })",
+        // Classes and objects.
+        "class C { async m() { await this.n() } }",
+        "class C {}\nawait C.load()",
+        "const C = class { async m() { await 1 } }\nvar x = 1",
+        "var o = { async m() { await this.n() } }",
+        "var o = c ? 1 : { async m() { await this.n() } }",
+        "class C extends D { async m() { for await (const x of y) {} } }",
+        // Labels and blocks.
+        "outer: for (const x of xs) { await x }",
+        "a: { await b }",
+        "switch (a) { case 1: { await b() } }",
+        "do { await a() } while (b)",
+        // Templates.
+        "const t = `${await f()}`",
+        "const t = `${`${await f()}`}`",
+        "const t = `await ${x} import.meta`",
+        "const t = `${x}` / await / y",
+        "tag`a`\nawait f()",
+        "const t = `${ function () { return 1 } }`\nawait f()",
+        "const f = async () => `${1}`\nawait f()",
+        // U+2028 and U+2029 end lines; U+00A0 and U+FEFF are spaces.
+        "var await = 1; await \u{2028} f()",
+        "var await = 1; await /* \u{2028} */ f()",
+        "var await = 1; await // a comment\u{2028}f()",
+        "var await = 1; await\u{a0}+ 1",
+        "\u{feff}var await = 1; await\u{feff}- 1",
+        "const f = async () => 1\u{2028}await f()",
+        "var a = 1;\u{a0}await\u{a0}f()",
+        "// a comment\u{2029}export const x = 1",
+        "var s = '\u{2028}'; export const x = s",
+        "var r = /a/\u{2028}await f()",
+    ];
+
     #[test]
     fn the_shared_rule_reads_a_js_file_as_the_parser_does() {
-        let cases = [
-            "import { twice } from \"./helper.js\"\n",
-            "export default 1",
-            "const a = 1\nexport { a }",
-            "if (a) { b() }\nexport const x = 1",
-            "let r = /[/]import/g; export const x = r",
-            "var x = i++ / 2; var s = '/'; export const y = x",
-            ".pragma library\n.import \"other.js\" as Other\nvar a = Other.export",
-            "var s = \"import x from 'y'\"",
-            "// import x from 'y'\nvar a = 1",
-            "var t = `${`export ${1}`}`",
-            "var r = /import x from/",
-            "import('./m.js').then(m => m)",
-            "const url = import.meta",
-            "function here() { return import.meta.url }",
-            "class C { import() {} export() {} }",
-            "const data = await load()",
-            "if (ready) { await settle() }",
-            "const f = async () => 1\nawait f()",
-            "async function f() { await g() }",
-            "const f = async x =>\n  await g(x)",
-            "class C { async m() { await this.n() } }",
-            "var await = 1; await + 1",
-            "await(1)",
-            "await\nf()",
-        ];
         let sources = javascript_sources();
         // How many files there are depends on the checkout: CI's has no
         // corpus submodules. The features' blocks are always there.
@@ -971,14 +1098,33 @@ mod tests {
             "found no `\"\"\"js` block in features/ among {} sources",
             sources.len()
         );
-        let differ: Vec<_> = cases
-            .iter()
-            .map(|case| (String::from("case"), (*case).to_owned()))
-            .chain(sources)
-            .filter(|(_, text)| has_module_syntax(text) != parsed_as_module(text))
-            .map(|(name, text)| format!("{name}: {text:?}"))
+        let programs = PROGRAMS.iter().filter_map(|program| {
+            let (module, clean) = parsed(program, SourceType::unambiguous());
+            let reads = has_module_syntax(program);
+            (reads != module || !clean).then(|| {
+                format!("program: {program:?}: read as a module: {reads}, by oxc: {module}, clean: {clean}")
+            })
+        });
+        let differ: Vec<_> = programs
+            .chain(
+                sources
+                    .into_iter()
+                    .filter(|(_, text)| has_module_syntax(text) != parsed_as_module(text))
+                    .map(|(name, text)| format!("{name}: {text:?}")),
+            )
             .collect();
         assert!(differ.is_empty(), "{differ:#?}");
+    }
+
+    /// A `for await` at the top level is valid only in a module, but oxc's
+    /// unambiguous parse keeps the file a script and refuses it. Ljós
+    /// reads it as a module, which it parses as.
+    #[test]
+    fn a_top_level_for_await_is_a_module_where_oxc_refuses_a_script() {
+        let program = "for await (const x of xs) {}";
+        assert!(has_module_syntax(program));
+        assert_eq!(parsed(program, SourceType::unambiguous()), (false, false));
+        assert_eq!(parsed(program, SourceType::mjs()), (true, true));
     }
 
     #[test]
