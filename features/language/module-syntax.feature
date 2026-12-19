@@ -168,3 +168,60 @@ Feature: What only a module may write
         """
       Then the property "failed" of "root" is true
       And the log has 1 warning matching "no answer"
+
+    Scenario: A module whose top level throws what is not an error is told once
+      Given the file "broken.mjs":
+        """js
+        await Promise.resolve()
+        throw "no answer"
+        export const answer = 1
+        """
+      And the file "one.mjs":
+        """js
+        import "./broken.mjs"
+        export const ran = true
+        """
+      And the file "two.mjs":
+        """js
+        import "./broken.mjs"
+        export const ran = true
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "one.mjs" as One
+        import "two.mjs" as Two
+        Item {
+          objectName: "root"
+          property bool failed: One === undefined && Two === undefined
+        }
+        """
+      Then the property "failed" of "root" is true
+      And the log has 1 warning matching "no answer"
+
+  Rule: What reads a module before its top level is done
+
+    Scenario: A handler that reads a module still running is told it has not finished
+      Given the file "later.mjs":
+        """js
+        export const answer = await new Promise(() => {})
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "later.mjs" as Later
+        Item {
+          objectName: "root"
+          property bool told: false
+          Component.onCompleted: {
+            try {
+              Later.answer
+            } catch (e) {
+              told = e instanceof ReferenceError
+                && e.message.includes("later.mjs")
+                && e.message.endsWith(" has not finished its top level")
+            }
+          }
+        }
+        """
+      Then the property "told" of "root" is true
