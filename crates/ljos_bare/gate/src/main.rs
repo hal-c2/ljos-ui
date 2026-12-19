@@ -4,9 +4,11 @@
 //! (`examples/esp32s3-qemu`).
 //!
 //! The crates it links are built without `std` (the binary itself has
-//! std, for printing and the system's allocator, as a test does). It runs
-//! the program's start, ten seconds of its timer, a tap and a press of a
-//! button, then checks:
+//! std, for printing and the system's allocator, as a test does). The
+//! program is the smartwatch's clock (`examples/smartwatch/WallClock.ljos`)
+//! in a face (build.rs says why not the whole watch yet), compiled ahead of
+//! time as an app's build compiles it. It runs the program's start, ten
+//! seconds of the clock, a tap and a press of a button, then checks:
 //!
 //! - that the program did what it was scripted to (no JS engine, so a
 //!   handler only QuickJS could run would have refused to load);
@@ -43,13 +45,18 @@ use ljos_runtime::{AllocTag, CountingAlloc, Time};
 #[global_allocator]
 static ALLOC: CountingAlloc<System> = CountingAlloc::new(System);
 
-/// The compiled `Main.ljos` (build.rs).
+/// The compiled program (build.rs).
 static PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/main.pack"));
+
+/// The program's bindings and handlers, compiled to Rust (build.rs).
+mod compiled {
+    include!(concat!(env!("OUT_DIR"), "/compiled.rs"));
+}
 
 /// The runtime's heap high-water mark, in bytes, as measured on
 /// 2026-12-19 (x86_64-unknown-linux-gnu, rustc 1.98.1). A
 /// change that lowers it lowers this with it.
-const PINNED_RUNTIME: usize = 103_805;
+const PINNED_RUNTIME: usize = 116_997;
 /// How far the measurement may stray from the pin, in bytes, before the
 /// gate asks for a look: allocation sizes are exact, but a dependency's
 /// small change of layout should not fail a build that changed nothing of
@@ -63,9 +70,13 @@ const WIDTH: u16 = 480;
 const HEIGHT: u16 = 480;
 /// Lines the band buffer holds: 15 KiB of RGB565 at 480 wide.
 const BAND_ROWS: u16 = 16;
-/// The stretch the program runs for: ten ticks of its one-second timer,
-/// and half a second more, so the last tick is not the stretch's end.
+/// The stretch the program runs for: ten seconds of the clock, and half a
+/// second more, so the last tick is not the stretch's end.
 const STRETCH_MS: u64 = 10_500;
+/// The wall clock when the stretch starts, 2026-11-18T09:41:00Z: a whole
+/// minute, so the clock's seconds read 0 to 10. With no `std` the engine has
+/// no wall clock of its own; a device pins it from its RTC as this does.
+const WALL_CLOCK_ORIGIN_MS: f64 = 1_794_994_860_000.0;
 /// Frames the script makes: the first, one a tick (the hand moves), one
 /// for each touch event (the mark shows, moves, hides) and one for the
 /// press (the bar grows). The release changes nothing to see.
@@ -137,6 +148,16 @@ struct Rectangle {
     fill: ljos_engine::Color,
     #[ljos(notify)]
     radius: f64,
+}
+
+/// `Ljos.Core`'s `Object`, a plain object of properties: the smartwatch's
+/// clock is one. The desktop's `ljos_quick` registers it with the rest of
+/// `Ljos.Core`; a host with no `std` registers what its program uses.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos.Core", name = "Object", extends = QtObject)]
+struct Object {
+    #[ljos(base)]
+    object: QtObject,
 }
 
 /// A rectangle as the painter fills it, in panel pixels.
@@ -366,7 +387,13 @@ fn main() -> ExitCode {
 
     let engine = Engine::new();
     engine.set_clock(Rc::new(bench.clock()));
+    engine.set_wall_clock_origin(Some(WALL_CLOCK_ORIGIN_MS));
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [Item, Rectangle]));
+    engine.register_module(ljos_engine::module!("Ljos.Core" 1.0 => [
+        Object,
+        ljos_engine::ClockType,
+        ljos_engine::InstantType
+    ]));
     let files = match MapSource::from_static_pack(PACK) {
         Ok(f) => f,
         Err(e) => {
@@ -374,6 +401,12 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // Before the files load: a file is matched to its code when it first
+    // runs.
+    if let Err(e) = engine.register_compiled(compiled::COMPILED) {
+        eprintln!("ljos_bare gate: the compiled program: {e}");
+        return ExitCode::FAILURE;
+    }
     engine.set_component_source(files);
     let created = ALLOC.tagged(AllocTag::App, || {
         engine.create_from_url("Main", None, Vec::new())
@@ -452,7 +485,7 @@ fn main() -> ExitCode {
     }
 
     let mut failed = false;
-    // Ten ticks of the timer, one press, a frame for each change seen,
+    // Ten ticks of the clock, one press, a frame for each change seen,
     // and no wake without a cause.
     if seconds != 10.0
         || presses != 1.0

@@ -2,8 +2,9 @@ import Ljos.Ui
 import Ljos.Core
 
 // The memory gate's program (crates/ljos_bare/gate): a dial-like face the
-// size of the ESP32 track's 480 by 480 panel, a timer that ticks it once a
-// second, a mark where the panel is touched and a bar a button press
+// size of the ESP32 track's 480 by 480 panel around the smartwatch's own
+// clock (examples/smartwatch/WallClock.ljos), whose second hand moves with
+// it, a mark where the panel is touched and a bar a button press
 // lengthens. Everything in it is typed, so it runs with no JS engine.
 Rectangle {
     id: face
@@ -18,7 +19,8 @@ Rectangle {
     property bool touching: false
     property bool buttonDown: false
 
-    property int seconds: 0
+    // The face shows seconds, so the clock reads each one.
+    readonly property int seconds: clock.seconds
     property int presses: 0
 
     onButtonDownChanged: {
@@ -27,11 +29,9 @@ Rectangle {
         }
     }
 
-    Timer {
-        interval: 1000
-        running: true
-        repeat: true
-        onTriggered: face.seconds = (face.seconds + 1) % 60
+    WallClock {
+        id: clock
+        precise: true
     }
 
     Rectangle {

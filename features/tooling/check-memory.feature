@@ -17,8 +17,8 @@ Feature: A program with no JS engine runs on the bare-metal host within the runt
   A watch-sized device gives the runtime a fixed share of its memory.
   `mise run check:memory` runs a typed program with no JS engine on the
   bare-metal host (ljos_bare), built without std as a device builds it,
-  through its startup, its frames, each tick of its timer, a touch and a
-  button press, and counts what the runtime holds on the heap at its
+  through its startup, its frames, each second of the smartwatch's clock,
+  a touch and a button press, and counts what the runtime holds on the heap at its
   highest. Over the budget, or moved off the number the gate pins, the
   task fails, so a regression is seen the day it lands.
 
