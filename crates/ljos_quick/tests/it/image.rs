@@ -31,6 +31,7 @@ fn png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
 }
 
 /// A grey-scale PNG with an alpha channel, to go through the conversion.
+#[cfg(feature = "jpeg")]
 fn grey_png(width: u32, height: u32, grey: u8, alpha: u8) -> Vec<u8> {
     let mut out = Vec::new();
     {
