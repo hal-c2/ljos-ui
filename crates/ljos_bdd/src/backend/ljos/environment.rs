@@ -166,6 +166,24 @@ impl Environment for LjosBackend {
         Ok(())
     }
 
+    fn time_zone(&mut self, offset_s: i32) -> Result<()> {
+        self.time_zone = Some(offset_s);
+        if let Some(live) = &self.live {
+            live.engine.set_utc_offset(Some(offset_s));
+        }
+        Ok(())
+    }
+
+    fn without_js_engine(&mut self) -> Result<()> {
+        if self.live.is_some() {
+            return Err(failed(
+                "the program is built without the JavaScript engine before anything is loaded",
+            ));
+        }
+        self.without_js = true;
+        Ok(())
+    }
+
     fn wall_clock(&mut self, epoch_ms: f64) -> Result<()> {
         self.wall_clock = Some(epoch_ms);
         if let Some(live) = &self.live {

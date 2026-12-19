@@ -78,6 +78,16 @@ Item {
 }
 "#;
 
+/// The driver of a program built without the JavaScript engine: nothing in
+/// it needs one, so it loads where the scenario's files must. The steps
+/// that need `bindWith` or `toJson` need JavaScript anyway.
+const DRIVER_SOURCE_NO_JS: &str = r#"import QtQuick
+Item {
+    width: 400
+    height: 400
+}
+"#;
+
 /// The time one call into JS may take, as a wall clock measures it. A
 /// frame-driven host interrupts a dispatch after 100 ms, but a scenario
 /// must mean the same whatever the machine's speed (the clock is virtual
@@ -155,6 +165,9 @@ struct Live {
     backdrops: Option<ljos_render::BackdropFrame>,
     /// The program's tap on a microphone, and what it heard.
     ear: Option<platform::Ear>,
+    /// The test driver's QML: [`DRIVER_SOURCE`], or with no JavaScript
+    /// engine [`DRIVER_SOURCE_NO_JS`].
+    driver_source: &'static str,
 }
 
 #[derive(Default)]
@@ -198,6 +211,10 @@ pub struct LjosBackend {
     /// The wall clock the scenario pinned, in milliseconds since the UNIX
     /// epoch; given before anything was loaded.
     wall_clock: Option<f64>,
+    /// The time zone the scenario pinned, in seconds east of UTC.
+    time_zone: Option<i32>,
+    /// The program is built without the JavaScript engine.
+    without_js: bool,
     /// The tier 1 cross-check the scenario asked for, when it asked.
     tier1_check: Option<bool>,
     /// The scenario's files run code compiled ahead of time.
@@ -500,8 +517,18 @@ impl LjosBackend {
         }
     }
 
-    fn start() -> Result<Live> {
+    /// `without_js`: the program is built without the JavaScript engine,
+    /// kept off before anything, the driver included, could start it.
+    fn start(without_js: bool) -> Result<Live> {
         let engine = Engine::new();
+        if without_js {
+            engine.set_without_js().map_err(|e| failed(e.to_string()))?;
+        }
+        let driver_source = if without_js {
+            DRIVER_SOURCE_NO_JS
+        } else {
+            DRIVER_SOURCE
+        };
         // Qt evaluates a binding when it is installed, which is when it
         // reports a binding loop; lazy evaluation would stay silent.
         engine.set_eager_bindings(true);
@@ -542,15 +569,17 @@ impl LjosBackend {
         });
         fixtures::log_documents(&engine);
         let mut compiled = BTreeMap::new();
-        compiled.insert(format!("{DRIVER}.qml"), DRIVER_SOURCE.to_owned());
+        compiled.insert(format!("{DRIVER}.qml"), driver_source.to_owned());
         engine.set_component_source(compile(&compiled, None, false)?);
         let driver = engine
             .create_from_url(DRIVER, None, Vec::new())
             .map_err(|e| failed(format!("the test driver does not load: {e}")))?;
         // The budget is the JS host's, which the driver has started by now.
-        engine
-            .set_js_dispatch_budget(JS_BUDGET, JS_BUDGET)
-            .map_err(|e| failed(format!("the JS budget is not set: {e}")))?;
+        if !without_js {
+            engine
+                .set_js_dispatch_budget(JS_BUDGET, JS_BUDGET)
+                .map_err(|e| failed(format!("the JS budget is not set: {e}")))?;
+        }
         let mut scene = QuickScene::new(kurbo::Size::new(VIEWPORT, VIEWPORT));
         scene.set_root(&engine, driver).map_err(failed)?;
         let mut live = Live {
@@ -581,6 +610,7 @@ impl LjosBackend {
             wakes_counted: None,
             backdrops: None,
             ear: None,
+            driver_source,
         };
         // A decode takes as long as it takes; scenarios see its result when
         // time is advanced and not before, whatever the machine's speed.
@@ -666,6 +696,7 @@ impl LjosBackend {
         if let Some(on) = self.aot_check {
             live.engine.set_aot_check(on);
         }
+        live.engine.set_utc_offset(self.time_zone);
         if let Some(native) = self.js_native {
             set_js_clock(&live.engine, native)?;
         }
@@ -940,7 +971,7 @@ impl Live {
             .iter()
             .map(|f| (f.name.clone(), f.source.clone()))
             .collect();
-        wanted.insert(format!("{DRIVER}.qml"), DRIVER_SOURCE.to_owned());
+        wanted.insert(format!("{DRIVER}.qml"), self.driver_source.to_owned());
         if wanted != self.compiled_from {
             self.write_scripts(&wanted)?;
             // A scenario that reloads compiles through its reload session.
@@ -1458,7 +1489,7 @@ impl Backend for LjosBackend {
 
     fn load(&mut self, files: &[QmlFile], entry: &str) -> Result<()> {
         if self.live.is_none() {
-            let mut live = Self::start()?;
+            let mut live = Self::start(self.without_js)?;
             self.configure(&mut live)?;
             self.live = Some(live);
             // An inspector connected before anything was loaded reads
@@ -2432,6 +2463,11 @@ impl Probes for LjosBackend {
             .wakes_counted
             .ok_or_else(|| failed("the application's wakes were not counted"))?;
         Ok(live.wakes - from)
+    }
+
+    fn carries_no_js_engine(&mut self) -> Result<bool> {
+        let engine = &self.live()?.engine;
+        Ok(engine.without_js() && !engine.js_started())
     }
 
     fn scheduled(&mut self) -> Result<Vec<String>> {

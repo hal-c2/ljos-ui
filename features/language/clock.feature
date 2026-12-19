@@ -117,6 +117,97 @@ Feature: The time as a value a binding reads
       Then the property "days" of "root" is 3
       And the property "before" of "root" is true
 
+  # The local clock is the time zone's, as the device or the host says it:
+  # a program with scripts and one without read it the same.
+  Rule: Local time is read in the time zone
+
+    Scenario: A script reads an instant's local fields in the time zone
+      Given the system clock reads "2026-12-31T18:29:58.500Z"
+      And the time zone is UTC+05:30
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          objectName: "root"
+          property string local: {
+            const l = Clock.now(Clock.Resolution.Second).local
+            return `${l.year}-${l.month}-${l.day} ${l.hours}:${l.minutes}:${l.seconds} ${l.dayOfWeek}`
+          }
+        }
+        """
+      Then the property "local" of "root" is "2026-11-31 23:59:58 4"
+      When 2 seconds pass
+      Then the property "local" of "root" is "2027-0-1 0:0:0 5"
+
+  # Compiled ahead of time, `Clock.now`, `Instant.of`, an instant's `ms`
+  # and its local fields are native code: nothing of them needs a
+  # JavaScript engine, so a program built without one keeps time.
+  Rule: The clock compiled ahead of time needs no JavaScript engine
+
+    Background:
+      Given the system clock reads "2026-12-31T18:29:58.500Z"
+      And the time zone is UTC+05:30
+      And the files are compiled ahead of time
+      And the program is built without the JavaScript engine
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        Object {
+          id: root
+          objectName: "root"
+          property bool reading: true
+          readonly property real second: root.reading ? Clock.now(Clock.Resolution.Second).ms : 0
+          readonly property real minute: root.reading ? Clock.now(Clock.Resolution.Minute).ms : 0
+          readonly property int year: Instant.of(root.second).local.year
+          readonly property int month: Instant.of(root.second).local.month
+          readonly property int day: Instant.of(root.second).local.day
+          readonly property int weekday: Instant.of(root.second).local.dayOfWeek
+          readonly property int hours: Instant.of(root.second).local.hours
+          readonly property int minutes: Instant.of(root.second).local.minutes
+          readonly property int seconds: Instant.of(root.second).local.seconds
+        }
+        """
+      When "Main.ljos" is loaded
+
+    # 18:29:58.500 UTC is 23:59:58.500 at UTC+05:30, on a Thursday.
+    Scenario: The compiled clock is the time at the start of its step, in local fields
+      Then the program carries no JavaScript engine
+      And the property "second" of "root" is 1798741798000
+      And the property "minute" of "root" is 1798741740000
+      And the property "year" of "root" is 2026
+      And the property "month" of "root" is 11
+      And the property "day" of "root" is 31
+      And the property "weekday" of "root" is 4
+      And the property "hours" of "root" is 23
+      And the property "minutes" of "root" is 59
+      And the property "seconds" of "root" is 58
+
+    Scenario: The compiled clock's local time rolls over the day, the month and the year
+      When 2 seconds pass
+      Then the property "minute" of "root" is 1798741800000
+      And the property "year" of "root" is 2027
+      And the property "month" of "root" is 0
+      And the property "day" of "root" is 1
+      And the property "weekday" of "root" is 5
+      And the property "hours" of "root" is 0
+      And the property "minutes" of "root" is 0
+      And the property "seconds" of "root" is 0
+      And the program carries no JavaScript engine
+
+    # Ten second steps, and the minute's at 18:30:00 among them.
+    Scenario: The compiled clock wakes the application once a step and no more
+      When the application's wakes are counted
+      And 10 seconds pass
+      Then the property "second" of "root" is 1798741808000
+      And the property "seconds" of "root" is 8
+      And the application woke at most 11 times since its wakes were counted
+
+    Scenario: A compiled clock nobody reads wakes nothing after its step
+      When the property "reading" of "root" is set to false
+      And 60 seconds pass
+      Then the application has nothing scheduled
+
   Rule: The checker knows the clock
 
     Scenario: A file that reads the clock and an instant's members checks
