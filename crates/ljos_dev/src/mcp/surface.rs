@@ -525,6 +525,9 @@ impl InspectorSurface {
             handle: Some(self.handle.clone()),
             id,
         };
+        let mut yes = yes;
+        let out_of_time = tokio::time::sleep(bound);
+        tokio::pin!(out_of_time);
         tokio::select! {
             biased;
             // Answered before it was allowed: refused, or gone.
@@ -538,8 +541,15 @@ impl InspectorSurface {
                     )),
                 };
             }
-            told = tokio::time::timeout(bound, yes) => {
-                if told.is_err() {
+            // Allowed, or no longer asked about: the answer says which.
+            _ = &mut yes => withdraw.handle = None,
+            () = &mut out_of_time => {
+                // Closed before it is looked at, so a yes rung from now on
+                // is not heard and runs nothing. One rung before the close
+                // was heard: its tool is running, and the agent is told
+                // what it gave, not that it was refused.
+                yes.close();
+                if yes.try_recv().is_err() {
                     return Err(SurfaceError::new(
                         ErrorCode::ConsentDenied,
                         format!(
@@ -549,7 +559,6 @@ impl InspectorSurface {
                         ),
                     ));
                 }
-                // Allowed, or no longer asked about: the answer says which.
                 withdraw.handle = None;
             }
         }

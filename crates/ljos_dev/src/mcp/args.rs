@@ -1345,6 +1345,26 @@ mod tests {
         assert!(!allowed.ring());
     }
 
+    // The server, out of time, closes its end before it looks: a yes rung
+    // after the close is not heard, so the UI thread runs nothing.
+    #[test]
+    fn a_yes_after_the_wait_closed_is_not_heard() {
+        let (allowed, mut yes) = Allowed::new();
+        yes.close();
+        assert!(!allowed.ring());
+        assert!(yes.try_recv().is_err());
+    }
+
+    // One rung just before the close is found after it: its tool runs, and
+    // the server waits for its answer rather than tell the agent no.
+    #[test]
+    fn a_yes_rung_before_the_wait_closed_is_found() {
+        let (allowed, mut yes) = Allowed::new();
+        assert!(allowed.ring());
+        yes.close();
+        assert!(yes.try_recv().is_ok());
+    }
+
     #[test]
     fn descriptions_fit_the_limit_and_the_order_is_the_documented_one() {
         let reg = registry();
