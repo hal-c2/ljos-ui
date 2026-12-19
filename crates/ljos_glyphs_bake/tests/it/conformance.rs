@@ -243,6 +243,11 @@ fn baked_layout_matches_the_full_engine_glyph_for_glyph() {
             format!("{kind} ({}):\n  {}", messages.len(), shown.join("\n  "))
         })
         .collect();
+    // Every difference, for a closer look than the report's few of each.
+    if let Some(path) = std::env::var_os("LJOS_GLYPHS_DIFFERENCES") {
+        let all: Vec<String> = out.iter().map(|(k, m)| format!("{k}: {m}")).collect();
+        std::fs::write(path, all.join("\n")).expect("the differences are written");
+    }
     assert!(
         out.is_empty(),
         "{differing} of {compared} layouts differ:\n{}",

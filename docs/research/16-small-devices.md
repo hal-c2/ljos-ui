@@ -226,8 +226,11 @@ letter and word spacing, line height. A character the bake lacks shows the font'
 and is counted (`Layout::missing`).
 
 **Same layout as the full engine.** The bake keeps each font's unsnapped advances and kerning (the
-engine decides where lines wrap by them) and each size's snapped advances, ink overhang and
-metrics (the engine places glyphs and measures lines by them). `ljos_glyphs_bake`'s conformance test
+engine decides where lines wrap by them) and each size's snapped advances, metrics and the right
+edge of each glyph's outline as the engine measures it (the engine places glyphs and measures lines
+by them, and breaks a line again shorter where its last glyph's ink would cross the width). The
+layout is the engine's own greedy breaker over characters: the same break opportunities (UAX #14,
+or break-all), the same fallback inside a word, the same hanging spaces. `ljos_glyphs_bake`'s conformance test
 lays out a corpus of strings in every wrap, elide and alignment mode at seven styles and widths from
 1 to 400 px, on both, and asserts glyph for glyph the same characters, positions in 1/64 px, line
 ranges, line widths and heights. A picture test draws the same strings both ways and bounds the

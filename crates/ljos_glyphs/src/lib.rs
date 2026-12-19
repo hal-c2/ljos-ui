@@ -37,8 +37,9 @@
 //!                · u32 size (1/64 px) · i32 ascent · i32 descent · i32 underline
 //!                · i32 line width (all 1/64 px) · u32 glyphs' offset
 //!                · u32 masks' offset · u32 masks' length · u32 0
-//!   glyphs   14 B  u16 advance (1/64 px) · i16 left · i16 top · u16 width
-//!                · u16 height (px) · u32 mask's offset in the face's masks;
+//!   glyphs   16 B  u16 advance (1/64 px) · i16 left · i16 top · u16 width
+//!                · u16 height (px) · u32 mask's offset in the face's masks
+//!                · i16 ink's right edge (px, i16::MIN for none);
 //!                one per character of the font, then the replacement
 //!   mask         A8: a byte per pixel; A4: rows of ⌈width/2⌉ bytes, the
 //!                left pixel in the high nibble, coverage = nibble × 17
@@ -68,7 +69,7 @@ pub mod format;
 pub mod layout;
 pub mod write;
 
-pub use format::{Bake, Coverage, Face, FormatError, Glyph, Mask, StyleKey};
+pub use format::{Bake, Coverage, Face, FormatError, Glyph, Mask, NO_INK, StyleKey};
 pub use layout::{
     Align, ELLIPSIS, Elide, Layout, Line, LineHeight, Params, Placed, Spacing, Wrap,
     layout as lay_out,

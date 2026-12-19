@@ -96,6 +96,9 @@ pub struct GlyphIn {
     /// Coverage, a byte a pixel, rows from the top; packed to four bits
     /// when its face is A4.
     pub coverage: Vec<u8>,
+    /// The ink's right edge from the pen as the full engine measures it, in
+    /// pixels, or [`crate::format::NO_INK`] ([`crate::format::Glyph::ink_right`]).
+    pub ink_right: i16,
 }
 
 /// Eight-bit coverage to four, rounded to the nearest of the 16 levels
@@ -228,6 +231,7 @@ pub fn write(fonts: &[FontIn], faces: &[FaceIn]) -> Result<Vec<u8>, WriteError> 
             put16(&mut tail, glyph.width);
             put16(&mut tail, glyph.height);
             put32(&mut tail, len32(at, "mask bytes")?);
+            tail.extend_from_slice(&glyph.ink_right.to_le_bytes());
         }
         let masks_off = tail_at + tail.len();
         tail.extend_from_slice(&masks);
