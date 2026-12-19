@@ -3,9 +3,15 @@
 //! a message when full rather than growing or blocking.
 //!
 //! An interrupt handler must not allocate, take the engine or wait, so it
-//! sends small `Copy` messages. A touch panel's interrupt sends
-//! [`Message::Ready`], and the loop reads the panel itself; an alarm needs
-//! no message at all, since the loop reads the clock when it wakes.
+//! sends small `Copy` messages. A touch panel's interrupt says the panel
+//! is [`Mailbox::ready`], and the loop reads the panel itself; an alarm
+//! needs no message at all, since the loop reads the clock when it wakes.
+//!
+//! Readiness is a flag per [`Source`] beside the queue, not a message in
+//! it, so it is never refused: a device whose interrupt fires once (an
+//! edge, a knob's detent) would otherwise lose its input to a mailbox full
+//! of other messages, and a handler has nowhere to keep the news for
+//! later.
 //!
 //! A message from an interrupt on the loop's own core wakes it by being an
 //! interrupt. One from another core (a radio's task on the second core of
@@ -57,8 +63,17 @@ impl Full {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Key {
     None,
-    Ready(Source),
     App(u32),
+}
+
+/// The order sources are told in, and so their bits in `Ring::ready`.
+const SOURCES: [Source; 2] = [Source::Touch, Source::Buttons];
+
+const fn bit(source: Source) -> u8 {
+    match source {
+        Source::Touch => 1 << 0,
+        Source::Buttons => 1 << 1,
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -73,6 +88,8 @@ struct Ring<const N: usize> {
     head: usize,
     len: usize,
     refused: u32,
+    /// The sources with input to read, a bit each ([`bit`]).
+    ready: u8,
 }
 
 impl<const N: usize> Ring<N> {
@@ -100,7 +117,14 @@ impl<const N: usize> Ring<N> {
         Ok(())
     }
 
+    /// Sources with input come first, ahead of what was queued: what the
+    /// loop reads from a device is as new as it can be whenever it is
+    /// read, and a queue full of other messages does not hold it back.
     fn pop(&mut self) -> Option<Message> {
+        if let Some(&source) = SOURCES.iter().find(|&&s| self.ready & bit(s) != 0) {
+            self.ready &= !bit(source);
+            return Some(Message::Ready(source));
+        }
         if self.len == 0 {
             return None;
         }
@@ -138,6 +162,7 @@ impl<const N: usize> Mailbox<N> {
                 head: 0,
                 len: 0,
                 refused: 0,
+                ready: 0,
             })),
             waker: Mutex::new(Cell::new(None)),
         }
@@ -156,12 +181,16 @@ impl<const N: usize> Mailbox<N> {
     /// Wakes the loop for a message just taken, outside the critical
     /// section: a waker may itself take one.
     fn taken(&self, sent: Result<(), Full>) -> Result<(), Full> {
-        if sent.is_ok()
-            && let Some(wake) = critical_section::with(|cs| self.waker.borrow(cs).get())
-        {
-            wake();
+        if sent.is_ok() {
+            self.wake();
         }
         sent
+    }
+
+    fn wake(&self) {
+        if let Some(wake) = critical_section::with(|cs| self.waker.borrow(cs).get()) {
+            wake();
+        }
     }
 
     fn with<R>(&self, f: impl FnOnce(&mut Ring<N>) -> R) -> R {
@@ -169,17 +198,18 @@ impl<const N: usize> Mailbox<N> {
     }
 
     /// Queues `message`, or hands it back when the mailbox is full: the
-    /// sender drops it, keeps it for later or sends a coalesced one.
+    /// sender drops it, keeps it for later or sends a coalesced one. A
+    /// [`Message::Ready`] is never refused ([`Mailbox::ready`]).
     ///
     /// # Errors
     ///
     /// [`Full`] when `N` messages are waiting.
     pub fn send(&self, message: Message) -> Result<(), Full> {
-        let key = match message {
-            Message::Ready(source) => Key::Ready(source),
-            _ => Key::None,
-        };
-        self.taken(self.with(|r| r.push(key, message)))
+        if let Message::Ready(source) = message {
+            self.ready(source);
+            return Ok(());
+        }
+        self.taken(self.with(|r| r.push(Key::None, message)))
     }
 
     /// Queues `message` in place of the waiting one sent with the same
@@ -193,14 +223,12 @@ impl<const N: usize> Mailbox<N> {
         self.taken(self.with(|r| r.push(Key::App(key), message)))
     }
 
-    /// Says `source` has input to read. Never refused for want of room
-    /// when the same source is already waiting.
-    ///
-    /// # Errors
-    ///
-    /// [`Full`] when the mailbox is full of other messages.
-    pub fn ready(&self, source: Source) -> Result<(), Full> {
-        self.send(Message::Ready(source))
+    /// Says `source` has input to read. Never refused, however full the
+    /// mailbox is, and told once however often it is said before the
+    /// loop reads the source.
+    pub fn ready(&self, source: Source) {
+        self.with(|r| r.ready |= bit(source));
+        self.wake();
     }
 
     /// The oldest waiting message.
@@ -208,14 +236,17 @@ impl<const N: usize> Mailbox<N> {
         self.with(Ring::pop)
     }
 
+    /// The messages waiting, a source with input to read counting as one.
     pub fn len(&self) -> usize {
-        self.with(|r| r.len)
+        self.with(|r| r.len + r.ready.count_ones() as usize)
     }
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
+    /// How many messages can be queued; sources with input to read are
+    /// told beside them.
     pub const fn capacity(&self) -> usize {
         N
     }

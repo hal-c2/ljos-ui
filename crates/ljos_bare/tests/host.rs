@@ -338,10 +338,9 @@ fn a_touch_and_a_button_change_what_the_next_frame_shows() {
 }
 
 #[test]
-fn news_a_full_mailbox_refused_reaches_the_program_once_there_is_room() {
-    // A one-slot mailbox and two devices with input at once: the buttons'
-    // news is refused while the touch's waits, and is told again once the
-    // loop has taken it.
+fn two_devices_with_input_at_once_both_reach_a_one_slot_mailbox() {
+    // A device's interrupt may fire only once for its input, so its news
+    // is never refused: both reach the program, and nothing was refused.
     let bench = Bench::new(WIDTH, HEIGHT, ms(1_000));
     let touch = Input::Touch(TouchEvent {
         phase: Phase::Down,
@@ -375,7 +374,7 @@ fn news_a_full_mailbox_refused_reaches_the_program_once_there_is_room() {
         host.step(&mut toy);
     }
     assert_eq!(toy.inputs, [touch, press]);
-    assert_eq!(mailbox.refused(), 1, "the buttons' news was refused once");
+    assert_eq!(mailbox.refused(), 0);
 }
 
 /// Damages the line under the panel's last, once, and nothing it shows.
@@ -541,29 +540,48 @@ fn each_message_the_mailbox_takes_wakes_the_loop_and_one_refused_does_not() {
     let wakes = || WAKES.load(Ordering::SeqCst);
     mailbox.send(Message::App(1)).expect("room");
     assert_eq!(wakes(), 1);
-    mailbox.ready(Source::Touch).expect("room");
+    mailbox.ready(Source::Touch);
     assert_eq!(wakes(), 2);
-    assert_eq!(mailbox.send(Message::App(2)), Err(Full(Message::App(2))));
-    assert_eq!(wakes(), 2, "a refused message wakes no one");
+    mailbox.send(Message::App(2)).expect("room");
+    assert_eq!(wakes(), 3);
+    assert_eq!(mailbox.send(Message::App(3)), Err(Full(Message::App(3))));
+    assert_eq!(wakes(), 3, "a refused message wakes no one");
+    mailbox.pop();
     mailbox.pop();
     mailbox
-        .send_coalesced(7, Message::App(3))
+        .send_coalesced(7, Message::App(4))
         .expect("room again");
-    assert_eq!(wakes(), 3);
+    assert_eq!(wakes(), 4);
 }
 
 #[test]
-fn a_device_that_says_ready_twice_takes_one_slot() {
+fn a_device_that_says_ready_twice_is_told_once() {
     let mailbox = Mailbox::<2>::new();
-    mailbox.ready(Source::Touch).expect("room");
-    mailbox.ready(Source::Touch).expect("already waiting");
-    mailbox.ready(Source::Buttons).expect("room");
+    mailbox.ready(Source::Touch);
+    mailbox.ready(Source::Touch);
+    mailbox.ready(Source::Buttons);
     assert_eq!(mailbox.len(), 2);
-    // Full of other news, a third source's is refused, and the waiting
-    // ones are still taken in.
-    mailbox.ready(Source::Touch).expect("already waiting");
     assert_eq!(mailbox.pop(), Some(Message::Ready(Source::Touch)));
     assert_eq!(mailbox.pop(), Some(Message::Ready(Source::Buttons)));
+    assert_eq!(mailbox.pop(), None);
+}
+
+#[test]
+fn a_full_mailbox_never_refuses_a_device_with_input() {
+    // A knob's detent or a touch edge fires once: news refused here would
+    // be input lost, since the handler has nowhere to keep it.
+    let mailbox = Mailbox::<1>::new();
+    mailbox.send(Message::App(1)).expect("room");
+    assert_eq!(mailbox.send(Message::App(2)), Err(Full(Message::App(2))));
+    mailbox.ready(Source::Touch);
+    assert_eq!(mailbox.send(Message::Ready(Source::Buttons)), Ok(()));
+    assert_eq!(mailbox.refused(), 1, "only the program's message");
+    assert_eq!(mailbox.len(), 3);
+    // Input first: the queue full of other messages does not hold it back.
+    assert_eq!(mailbox.pop(), Some(Message::Ready(Source::Touch)));
+    assert_eq!(mailbox.pop(), Some(Message::Ready(Source::Buttons)));
+    assert_eq!(mailbox.pop(), Some(Message::App(1)));
+    assert_eq!(mailbox.pop(), None);
 }
 
 #[test]
