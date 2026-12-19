@@ -47,15 +47,20 @@ on:
       base:
         description: "Run only what the change since this revision reaches, as a pull request would; empty runs everything"
         default: ""
+      only:
+        description: "Run only the jobs of these plan keys, space-separated (phone, tests, ...; scripts/ci_changes.py), and none of the Qt jobs; empty runs what the plan says"
+        default: ""
 
 # Main checks (the schedules and a dispatch) run one at a time, and a waiting one gives way to
 # the next; one that has started runs to its end, so nothing cuts the nightly jobs short. A
+# dispatch with `only` (one heavy job checked on a branch) is no main check: it waits behind
+# none and no main check gives way to it. A
 # newer push replaces the older run on a pull request, and on main, where a run only builds
 # the cache and the newest is the one worth saving. A rerun of a push gets a group of its own,
 # so rerunning an older commit cannot cancel the newest run. A merge group is the queue's to
 # cancel.
 concurrency:
-  group: ${{ contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && 'ci-main-check' || format('ci-{0}-{1}', github.event_name, github.event_name == 'push' && (github.run_attempt == 1 && github.ref || github.run_id) || github.event.pull_request.number || github.ref) }}
+  group: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.only == '')) && 'ci-main-check' || format('ci-{0}-{1}', github.event_name, github.event_name == 'push' && (github.run_attempt == 1 && github.ref || github.run_id) || github.event.pull_request.number || github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 permissions:
@@ -134,6 +139,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ inputs.base }}
+          ONLY: ${{ inputs.only }}
           QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
           SINCE: ${{ steps.since.outputs.mode }}
           VERIFIED: ${{ steps.since.outputs.base }}
@@ -145,6 +151,7 @@ jobs:
             schedule:check) mode=(--mode pr --base "$VERIFIED") ;;
             *) if [ -n "$BASE" ]; then mode=(--mode pr --base "$BASE"); else mode=(--mode full); fi ;;
           esac
+          if [ -n "$ONLY" ]; then read -ra keys <<< "$ONLY"; mode+=(--only "${keys[@]}"); fi
           python3 scripts/ci_changes.py "${mode[@]}" | tee -a "$GITHUB_OUTPUT"
       # The `docs` job's check, here on the quick tier rather than on a runner of its own: no
       # build, and the checkout is already here. After the plan, so a failure here still leaves
@@ -643,7 +650,7 @@ jobs:
     # a slip. The ledger against that table is `qt-types-features`, a job of its own: in one job
     # the check, the tests and the whole ledger ran past 120 min, the ledger a third through
     # (2026-12-19, #1457), and a job its bound ends says nothing of what failed.
-    if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.base == '')
+    if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.base == '' && inputs.only == '')
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -681,7 +688,7 @@ jobs:
     # The gate of `features`, the whole ledger in one run, against the table `qt-types` reads.
     # Its build took 40 min and the ledger had not reached half of its files 40 min later
     # (2026-12-19); the `features` shards of the same run add up to about 50 min of scenarios.
-    if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.base == '')
+    if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.base == '' && inputs.only == '')
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -710,7 +717,7 @@ jobs:
 
   gallery:
     # Needs the corpus/qtdoc submodule and qml6 (a black box, offscreen). See corpus/README.md.
-    if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.base == '')
+    if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.base == '' && inputs.only == '')
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -792,7 +799,7 @@ jobs:
   # neither is a commit of main breaking, and a red nightly run still shows it.
   main-check:
     needs: [changes, docs, tasks-smoke, clippy, android-bindings, test, features-build, lint, features, acceptance, phone, qt-types, qt-types-features]
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.base == '')) && github.ref == 'refs/heads/main' && needs.changes.outputs.skip != 'true' }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.base == '' && inputs.only == '')) && github.ref == 'refs/heads/main' && needs.changes.outputs.skip != 'true' }}
     # Reports one at a time, none cancelled: each reads `verified` and the open issue after the
     # last one wrote them, so a rerun of an older run never files what a newer pass fixed. Only
     # this job waits; the builds before it keep their own groups. `queue: max` keeps every waiting

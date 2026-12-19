@@ -289,6 +289,31 @@ class Plans(unittest.TestCase):
             self.assertEqual(cc.main(["--mode", "none", "--root", "/nonexistent"]), 0)
         self.assertEqual(stdout.getvalue(), cc.emit(cc.nothing()) + "\n")
 
+    def test_only_keeps_the_named_jobs_and_skips_the_rest(self):
+        # A dispatch that checks one heavy job on a branch (the phone, say) without the rest of
+        # the heavy tier, which a change to ci.yml would otherwise run whole.
+        out = cc.only(run(mode="full"), ["phone"])
+        self.assertEqual(out, {**cc.nothing(), "phone": True})
+        out = cc.only(run(mode="full"), ["tests", "lint"])
+        self.assertEqual(out["tests"], run(mode="full")["tests"])
+        self.assertTrue(out["lint"])
+        self.assertFalse(out["clippy"] or out["docs"] or out["phone"] or out["full"])
+
+    def test_only_keeps_a_job_off_when_the_change_does_not_reach_it(self):
+        self.assertFalse(cc.only(run("README.md"), ["phone"])["phone"])
+
+    def test_only_refuses_a_name_the_plan_does_not_have(self):
+        with self.assertRaises(ValueError):
+            cc.only(run(mode="full"), ["telephone"])
+
+    def test_only_through_main(self):
+        with tempfile.TemporaryDirectory() as d:
+            meta = Path(d) / "meta.json"
+            meta.write_text(json.dumps(META))
+            with redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()):
+                self.assertEqual(cc.main(["--mode", "full", "--metadata", str(meta), "--root", d, "--only", "phone"]), 0)
+        self.assertEqual(stdout.getvalue(), cc.emit({**cc.nothing(), "phone": True}) + "\n")
+
     def test_docs_run_in_every_mode_that_runs(self):
         self.assertTrue(run("README.md")["docs"])
         self.assertTrue(run(mode="full")["docs"])
