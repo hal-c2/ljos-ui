@@ -22,6 +22,7 @@ use ljos::prelude::*;
 use ljos_compiler::{Project, compile_file};
 use ljos_engine::MapSource;
 use ljos_mcp_core::CapSet;
+use ljos_mcp_core::protocol::ConsentWaits;
 use ljos_shell::{InspectorAccess, InspectorOptions, ShellConfig};
 use serde_json::{Value as Json, json};
 
@@ -191,6 +192,10 @@ pub struct InspectorClient {
     pub pending: i32,
     #[ljos(skip)]
     serial: Cell<i32>,
+    /// How long the person behind each tool that asks has to answer, as
+    /// the target last listed them.
+    #[ljos(skip)]
+    consents: ConsentWaits,
 }
 
 #[ljos_impl]
@@ -222,10 +227,10 @@ impl InspectorClient {
     /// Calls `tool` with `arguments`, a JSON object as text.
     #[ljos(invokable)]
     fn call(cx: &Cx, tool: String, arguments: String) -> Result<i32, EngineError> {
-        let serial = cx.with::<InspectorClient, _>(|c| {
+        let (serial, consents) = cx.with::<InspectorClient, _>(|c| {
             let n = c.serial.get() + 1;
             c.serial.set(n);
-            n
+            (n, c.consents.clone())
         })?;
         let pending = cx.get(InspectorClient::PENDING)?;
         cx.set(InspectorClient::PENDING, pending + 1)?;
@@ -254,9 +259,7 @@ impl InspectorClient {
         };
         cx.set(InspectorClient::URL, target.url.clone())?;
         let tool_name = tool.clone();
-        // A watch is answered when its wait is over; anything else soon.
         let wait = args["wait_ms"].as_u64().unwrap_or(0);
-        let limit = Duration::from_millis(wait) + PATIENCE;
         let mut params = json!({ "name": &tool, "arguments": args });
         if !name.is_empty() {
             params["_meta"] = json!({
@@ -274,6 +277,15 @@ impl InspectorClient {
         });
         let reply = Platform::of(e).expect_for("observer call", None);
         let job = async move {
+            // As `ljos attach` does: a tool of the application's may have
+            // come to ask its person since it was listed, and a call of it
+            // given up on before they answer is one they answer for
+            // nothing. A listing that fails leaves it timed as any other.
+            consents.reach(&target.url, &target.token);
+            if !consents.settled(&tool) {
+                let _ = inspector::learn_consents(&target, &consents).await;
+            }
+            let limit = call_limit(wait, &tool, &consents);
             let got = match inspector::post(&target, body.to_string(), limit).await {
                 Ok(answer) => read_answer(&answer),
                 Err(why) => Err(Unreached(why.0)),
@@ -287,6 +299,16 @@ impl InspectorClient {
         }
         Ok(serial)
     }
+}
+
+/// How long a call of `tool` with a `wait_ms` of `wait` may take: a watch
+/// is answered when its wait is over (an hour at most, as `app_watch`
+/// allows), one that asks its person once they had their time to answer,
+/// anything else soon.
+fn call_limit(wait: u64, tool: &str, consents: &ConsentWaits) -> Duration {
+    Duration::from_millis(wait.min(3_600_000))
+        .checked_add(PATIENCE + consents.of(tool))
+        .unwrap_or(PATIENCE)
 }
 
 /// The areas of the rules a running scene can be held to, each once.
@@ -390,6 +412,26 @@ fn answer(e: &Engine, me: ObjectId, serial: i32, tool: &str, result: Result<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A call of a tool listed as asking its person waits as long as they
+    // have to answer; a call of any other does not, and no wait overflows.
+    #[test]
+    fn a_call_of_a_tool_that_asks_waits_for_its_person() {
+        let consents = ConsentWaits::default();
+        consents.learn(&json!({"tools": [
+            {"name": "send", "_meta": {"dev.ljos/consent_ms": 120_000}},
+            {"name": "count"},
+        ]}));
+        assert_eq!(
+            call_limit(0, "send", &consents),
+            PATIENCE + Duration::from_secs(120)
+        );
+        assert_eq!(call_limit(0, "count", &consents), PATIENCE);
+        assert_eq!(
+            call_limit(u64::MAX, "app_watch", &consents),
+            Duration::from_secs(3630)
+        );
+    }
 
     #[test]
     fn the_window_compiles() {

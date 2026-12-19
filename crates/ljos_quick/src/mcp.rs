@@ -24,7 +24,9 @@
 //! application's one [`McpConsent`] is given the request and gives `true`
 //! for yes, at once or as a promise; anything else is no. The inspector
 //! waits for that answer as long as the consent's `timeout` says, then
-//! [`withdraw`]s the request, which the consent hears as `withdrawn`.
+//! [`withdraw`]s the request, which the consent hears as `withdrawn`. An
+//! answer that comes after the inspector stopped waiting does nothing, and
+//! the consent hears `withdrawn` for it too.
 //!
 //! The types only say what there is. Serving it is the inspector's
 //! (`ljos_dev`), which lists every live tool beside its own and runs a call
@@ -212,7 +214,9 @@ impl McpTool {
 #[ljos_impl]
 impl McpConsent {
     /// The request numbered `request` is no longer waited for: its time ran
-    /// out or its agent went. Whatever is asking the person can stop.
+    /// out or its agent went. Whatever is asking the person can stop. Also
+    /// told after an answer that came too late to be heard, which did
+    /// nothing.
     #[ljos(signal)]
     fn withdrawn(request: i32);
 
@@ -308,7 +312,9 @@ pub type Outcome = Result<String, String>;
 pub type Done = Box<dyn FnOnce(&Engine, Outcome)>;
 
 /// Told once, when the person allowed a call (`Ok`) or why they did not.
-pub type Asked = Box<dyn FnOnce(&Engine, Result<(), String>)>;
+/// It gives whether the answer was heard: `false` when nobody waits for it
+/// any more, which [`ask`] tells the consent as `withdrawn`.
+pub type Asked = Box<dyn FnOnce(&Engine, Result<(), String>) -> bool>;
 
 struct Pending {
     /// The tool, resource or consent whose call it is: its going fails
@@ -542,6 +548,11 @@ pub struct Request<'a> {
 /// [`call`], `done` is told once: now when there is no consent to ask,
 /// else when its answer settles, the consent goes, or the request is
 /// [`withdraw`]n.
+///
+/// An answer the person gave that `done` did not hear (the inspector
+/// stopped waiting just before) is told to the consent as `withdrawn`, as
+/// one that came after [`withdraw`] would have been: either way the person
+/// learns their answer did nothing.
 pub fn ask(e: &Engine, request: Request<'_>, done: Asked) {
     let consent = match consent(e) {
         Ok(one) => one,
@@ -551,8 +562,12 @@ pub fn ask(e: &Engine, request: Request<'_>, done: Asked) {
         }
     };
     let function = e.untrack(|| e.read(consent, McpConsent::ASK.index));
+    let id = request.id;
     let allowed: Done = Box::new(move |e, outcome| {
-        done(
+        // Only an answer is the person's: a withdrawal or a fault settles
+        // the request with an error, and a withdrawal has told them.
+        let answered = outcome.is_ok();
+        let heard = done(
             e,
             match outcome {
                 // DECISION: only `true` allows: a dialog that answers
@@ -564,6 +579,9 @@ pub fn ask(e: &Engine, request: Request<'_>, done: Asked) {
                 )),
             },
         );
+        if answered && !heard {
+            tell_withdrawn(e, consent, id);
+        }
     });
     // Ljós's dialect has no `null`: a name the agent did not give is left
     // out, so `client?: string` types it.
@@ -598,6 +616,11 @@ pub fn withdraw(e: &Engine, id: i32) {
         return;
     };
     settle(e, number, false, "the request was withdrawn".into());
+    tell_withdrawn(e, consent, id);
+}
+
+/// The consent hears that its request `id` is no longer waited for.
+fn tell_withdrawn(e: &Engine, consent: ObjectId, id: i32) {
     if e.is_alive(consent)
         && let Err(err) = McpConsent::emit_withdrawn(&Cx::new(e, consent), id)
     {

@@ -2618,6 +2618,128 @@ fn an_agent_that_goes_while_its_person_is_asked_withdraws_the_request() {
     );
 }
 
+/// [`ASKING`] with a person who has `timeout` ms to answer, which the test
+/// changes as it likes.
+fn asking_within(timeout: u32) -> String {
+    ASKING
+        .replace(
+            "property bool asked: false",
+            &format!("property bool asked: false\n  property int timeout: {timeout}"),
+        )
+        .replace("McpConsent {", "McpConsent {\n    timeout: root.timeout")
+}
+
+// The server waits as long as the consent's timeout was when it last
+// looked. A consent whose time changed since is not asked under the old
+// one: the call is refused and the agent told to list the tools again.
+#[test]
+fn a_consent_whose_time_changed_since_it_was_listed_is_not_asked() {
+    let caps = CapSet::of([Cap::Inspect, Cap::App]);
+    let mut app = app_files(
+        "Main.ljos",
+        &asking_within(60_000),
+        &[("asking.ts", ASKING_TS)],
+        InspectorConfig::default(),
+        caps,
+    );
+    let runtime = waiting();
+    let surface = app.surface.clone();
+    let ctx = CallCtx::new(caps);
+    app.inspector.as_mut().unwrap().observe(&app.engine);
+    // After the server looked, before the call reaches the UI thread.
+    app.engine
+        .write_by_name(app.root, "timeout", LjosValue::Int(5_000))
+        .unwrap();
+    app.settle();
+    let refused = runtime.block_on(async {
+        let inspector = app.inspector.as_mut().unwrap();
+        let mut call = surface.call_tool("rename", &ctx, json!({ "title": "Report" }));
+        for _ in 0..100 {
+            if let Some(answer) = futures_poll(call.as_mut()) {
+                return answer;
+            }
+            inspector.pump(&app.engine, &mut app.scene, &app.clock);
+        }
+        panic!("the call was not answered: the person was asked under the old time");
+    });
+    let refused = refused.expect_err("refused");
+    assert_eq!(
+        refused.code,
+        ErrorCode::ConsentDenied,
+        "{}",
+        refused.message
+    );
+    assert!(refused.message.contains("5000 ms"), "{}", refused.message);
+    assert_eq!(
+        app.engine.read_by_name(app.root, "asked"),
+        LjosValue::Bool(false)
+    );
+}
+
+// A person who answers after the server stopped waiting is answering a
+// request that was withdrawn: the consent hears so once, whichever of
+// the answer and the withdrawal reaches the UI thread first.
+#[test]
+fn an_answer_after_the_wait_ran_out_is_told_it_was_withdrawn() {
+    let caps = CapSet::of([Cap::Inspect, Cap::App]);
+    let mut app = app_files(
+        "Main.ljos",
+        &asking_within(50),
+        &[("asking.ts", ASKING_TS)],
+        InspectorConfig::default(),
+        caps,
+    );
+    let runtime = waiting();
+    let surface = app.surface.clone();
+    let ctx = CallCtx::new(caps);
+    let refused = runtime.block_on(async {
+        let inspector = app.inspector.as_mut().unwrap();
+        inspector.observe(&app.engine);
+        let mut call = surface.call_tool("rename", &ctx, json!({ "title": "Report" }));
+        for _ in 0..100 {
+            assert!(
+                futures_poll(call.as_mut()).is_none(),
+                "nobody has answered yet"
+            );
+            inspector.pump(&app.engine, &mut app.scene, &app.clock);
+            if app.engine.read_by_name(app.root, "asked") == LjosValue::Bool(true) {
+                break;
+            }
+        }
+        // The person's time runs out; the withdrawal waits in the inbox.
+        call.await
+    });
+    let refused = refused.expect_err("refused");
+    assert_eq!(
+        refused.code,
+        ErrorCode::ConsentDenied,
+        "{}",
+        refused.message
+    );
+    // The person says yes before the UI thread reads the withdrawal.
+    let _ = app.engine.invoke_by_name(app.root, "allow", &[]);
+    app.settle();
+    assert_eq!(
+        app.engine.read_by_name(app.root, "withdrawn"),
+        LjosValue::Int(1),
+        "the consent is told its answer came too late"
+    );
+    app.inspector
+        .as_mut()
+        .unwrap()
+        .pump(&app.engine, &mut app.scene, &app.clock);
+    app.settle();
+    assert_eq!(
+        app.engine.read_by_name(app.root, "withdrawn"),
+        LjosValue::Int(1),
+        "and not again by the withdrawal"
+    );
+    assert_eq!(
+        app.engine.read_by_name(app.root, "title"),
+        LjosValue::String("Untitled".into())
+    );
+}
+
 /// One poll of `future`, with a waker that does nothing: the test turns
 /// the UI thread itself between polls.
 fn futures_poll<F: std::future::Future + ?Sized>(
