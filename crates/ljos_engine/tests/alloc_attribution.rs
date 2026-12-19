@@ -3,8 +3,11 @@
 //! of it is the runtime's, so a budget that holds the runtime leaves none of
 //! it out. The memory gate (`mise run check:memory`) counts this way.
 //!
-//! One process with no test harness: the allocator's scope is the whole
-//! program's, and the harness's threads would be counted in it.
+//! No test harness: the allocator's scope is the whole program's, and the
+//! harness's threads would be counted in it. `main` speaks the part of
+//! libtest's command line that runners use (`--list --format terse`,
+//! `--exact <name>`, a name filter), so `cargo nextest` runs each kind in a
+//! process of its own and `cargo test` runs them all in one.
 
 #[path = "it/support/mod.rs"]
 mod support;
@@ -225,22 +228,78 @@ fn timers() -> Result<(), String> {
 /// One kind's check: what was charged wrongly, if anything.
 type Check = fn() -> Result<(), String>;
 
+const KINDS: [(&str, Check); 4] = [
+    ("loading", loading),
+    ("compiled_code", compiled),
+    ("subscribers", subscribers),
+    ("timers", timers),
+];
+
+/// What the runner asked for, from libtest's arguments. Others (`--nocapture`,
+/// `--quiet`, `--test-threads`, ...) change nothing for four checks run in
+/// order on one thread.
+#[derive(Default)]
+struct Asked {
+    list: bool,
+    /// Only the ignored tests, of which there are none.
+    ignored: bool,
+    exact: bool,
+    filters: Vec<String>,
+    skip: Vec<String>,
+}
+
+impl Asked {
+    fn from_args(mut args: impl Iterator<Item = String>) -> Self {
+        let mut asked = Self::default();
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--list" => asked.list = true,
+                "--ignored" => asked.ignored = true,
+                "--exact" => asked.exact = true,
+                "--skip" => asked.skip.extend(args.next()),
+                // Flags that take a value: the value is no filter.
+                "--format" | "--test-threads" | "--color" | "--logfile" | "-Z" => {
+                    args.next();
+                }
+                _ if arg.starts_with('-') => {}
+                _ => asked.filters.push(arg),
+            }
+        }
+        asked
+    }
+
+    fn wants(&self, name: &str) -> bool {
+        let matches = |pattern: &String| {
+            if self.exact {
+                name == pattern
+            } else {
+                name.contains(pattern.as_str())
+            }
+        };
+        !self.ignored
+            && (self.filters.is_empty() || self.filters.iter().any(matches))
+            && !self.skip.iter().any(matches)
+    }
+}
+
 fn main() -> ExitCode {
+    let asked = Asked::from_args(std::env::args().skip(1));
+    let wanted = KINDS.into_iter().filter(|(name, _)| asked.wants(name));
+    if asked.list {
+        for (name, _) in wanted {
+            println!("{name}: test");
+        }
+        return ExitCode::SUCCESS;
+    }
     if ljos_runtime::set_alloc_counter(&ALLOC).is_err() {
         unreachable!("the counter is given once");
     }
-    let kinds: [(&str, Check); 4] = [
-        ("loading", loading),
-        ("compiled code", compiled),
-        ("subscribers", subscribers),
-        ("timers", timers),
-    ];
     let mut failed = false;
-    for (kind, check) in kinds {
+    for (name, check) in wanted {
         match check() {
-            Ok(()) => println!("the runtime's own work, {kind}: the runtime's ... ok"),
+            Ok(()) => println!("test {name} ... ok"),
             Err(why) => {
-                println!("the runtime's own work, {kind}: {why} ... FAILED");
+                println!("test {name} ... FAILED\n  the runtime's own work, {name}: {why}");
                 failed = true;
             }
         }
