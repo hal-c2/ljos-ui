@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="The crates a device without an operating system runs (ljos_ir, ljos_reactive, ljos_runtime, ljos_i18n, ljos_engine, ljos_render) build with no standard library, for riscv32imac-unknown-none-elf, and pass clippy there"
+#MISE description="The crates a device without an operating system runs (ljos_ir, ljos_reactive, ljos_runtime, ljos_i18n, ljos_engine, ljos_render, and the bare-metal host ljos_bare) build with no standard library, for riscv32imac-unknown-none-elf, and pass clippy there"
 #MISE dir="{{config_root}}"
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
@@ -14,6 +14,6 @@ target=riscv32imac-unknown-none-elf
 need_rust_target "$target"
 # Without their default `std` feature: the same crates a desktop app links,
 # not a build of their own for the device.
-crates=(-p ljos_ir -p ljos_reactive -p ljos_runtime -p ljos_i18n -p ljos_engine -p ljos_render)
+crates=(-p ljos_ir -p ljos_reactive -p ljos_runtime -p ljos_i18n -p ljos_engine -p ljos_render -p ljos_bare)
 cargo build "${crates[@]}" --no-default-features --target "$target"
 cargo clippy "${crates[@]}" --no-default-features --target "$target" -- -D warnings
