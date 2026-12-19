@@ -16,8 +16,11 @@
 //! A script each file reaches must also be one that runs. A `.js` file
 //! written with a module's syntax (a top-level `import` or `export`,
 //! `import.meta`, a top-level `await`) is an ECMAScript module, as it is to
-//! Node, and runs as one (#1472); so it is read as one here, and what it
-//! imports is reached as a script's `.import` is.
+//! Node (#1472); so it is read as one here, and what it imports is reached
+//! as a script's `.import` is. One with `import` and `export` only runs as
+//! a module on the desktop; one with `import.meta` or a top-level `await`
+//! does not run there yet, since the desktop runs a module as a classic
+//! function, which has neither (#1496).
 //! DECISION: that follows from what the file holds, not only from its
 //! name, rather than check refusing the module: a `.js` file written for a
 //! bundler or for Node is what a project brings, and a classic script can
