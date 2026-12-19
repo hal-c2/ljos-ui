@@ -1140,9 +1140,46 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             text_style_computed(here, span, w);
         }
         if writes.any {
-            let written = styles::Written::default();
+            // An instance writes its members over the font its component's
+            // root writes.
+            let (mut written, whole) = self.placed_font(&object.ty, 0);
+            if whole && let Some((_, write)) = writes.members.first() {
+                text_style_computed(here, write.span(), w);
+            }
+            for (member, _) in &writes.members {
+                written.clear(*member);
+            }
             self.write_font(here, written, &writes, watched, w);
         }
+    }
+
+    /// What the root of the component `ty` names writes of its font, and
+    /// of the roots it places in turn: where an instance's font starts.
+    /// The default's for a native type. True where a root computes the
+    /// whole font, which that root's own walk tells of.
+    fn placed_font(&self, ty: &TypeRef, depth: usize) -> (styles::Written, bool) {
+        let TypeRef::Component {
+            file: other,
+            inline,
+        } = ty
+        else {
+            return Default::default();
+        };
+        let Some(other) = self.files.get(other.as_str()).copied() else {
+            return Default::default();
+        };
+        let Some(root) = component_root(other.compiled, inline.as_deref()) else {
+            return Default::default();
+        };
+        if depth >= DEPTH {
+            return Default::default();
+        }
+        let writes = FontWrites::of(root, &["font"]);
+        let (placed, whole) = self.placed_font(&root.ty, depth + 1);
+        (
+            known_font(&Here::new(other), &writes, placed),
+            whole || writes.whole.is_some(),
+        )
     }
 
     /// The fonts a PropertyChanges sets: for each target it names
@@ -1167,6 +1204,12 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             .iter()
             .filter_map(|group| match group.path.as_slice() {
                 [id, font] if font == "font" => Some(id.as_str()),
+                // `label.font: other.font`, the target's whole font.
+                [id] if group.members.bindings.iter().any(|b| b.name == "font")
+                    || group.members.assignments.iter().any(|a| a.name == "font") =>
+                {
+                    Some(id.as_str())
+                }
                 _ => None,
             })
             .collect();
@@ -1177,24 +1220,30 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             targets.push((by_id(here.compiled(), at, id), writes));
         }
         for (target, writes) in targets {
+            let Some(target) = target else {
+                // `target: loader.item`: which font the state changes, and
+                // so what its other members are, the pass cannot know.
+                if let Some(span) = writes.whole {
+                    text_style_computed(here, span, w);
+                }
+                if let Some(span) = writes.members.first().map(|(_, write)| write.span()) {
+                    text_style_computed(here, span, w);
+                }
+                continue;
+            };
+            // A target's `font` that is no font (`property string font`)
+            // draws in no style, whatever the state writes of it.
+            if !self.holds_font(here.compiled(), target, 0) {
+                continue;
+            }
             if let Some(span) = writes.whole {
                 text_style_computed(here, span, w);
             }
             if !writes.any {
                 continue;
             }
-            let Some(target) = target else {
-                // `target: loader.item`: which font the state changes, and
-                // so what its other members are, the pass cannot know.
-                if let Some(span) = writes.members.first().map(|(_, write)| write.span()) {
-                    text_style_computed(here, span, w);
-                }
-                continue;
-            };
-            if !self.holds_font(here.compiled(), target, 0) {
-                continue;
-            }
-            let mut written = known_font(here, &FontWrites::of(target, &["font"]));
+            let (placed, _) = self.placed_font(&target.ty, 0);
+            let mut written = known_font(here, &FontWrites::of(target, &["font"]), placed);
             for (member, _) in &writes.members {
                 written.clear(*member);
             }
@@ -2894,11 +2943,17 @@ impl<'o> FontWrites<'o> {
     }
 }
 
-/// What `writes` say of a font where each value is written out; a member
-/// computed is the default's. What is odd in it, and what is computed, is
-/// told where the font is the object's own.
-fn known_font(here: &Here<'_>, writes: &FontWrites<'_>) -> styles::Written {
-    let mut written = styles::Written::default();
+/// What `writes` say of a font over `written`, where each value is written
+/// out; a member computed is the default's. What is odd in it, and what is
+/// computed, is told where the font is the object's own.
+fn known_font(
+    here: &Here<'_>,
+    writes: &FontWrites<'_>,
+    mut written: styles::Written,
+) -> styles::Written {
+    for (member, _) in &writes.members {
+        written.clear(*member);
+    }
     let odd = &mut Vec::new();
     for &(member, write) in &writes.members {
         let values = match write {
