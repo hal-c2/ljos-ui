@@ -21,8 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
 
-use serde::{Deserialize, Serialize};
-
+mod artifact;
 #[cfg(feature = "compile")]
 mod compile;
 #[cfg(feature = "compile")]
@@ -62,7 +61,7 @@ pub const OPACITY_MEMBER: &str = "qt_Opacity";
 pub const SIZE_MEMBER: &str = "ljos.size";
 
 /// Which part of the pipeline a shader is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Stage {
     Vertex,
     Fragment,
@@ -78,7 +77,7 @@ impl Stage {
 }
 
 /// A shader ready to be linked.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Compiled {
     pub stage: Stage,
     /// For GLES 3 contexts.
@@ -99,7 +98,7 @@ pub struct Compiled {
 }
 
 /// A uniform block as std140 lays it out.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Block {
     /// The block's name in the GL text, which differs by stage, so the GL
     /// painter binds each stage's block to the buffer of its group.
@@ -120,7 +119,7 @@ pub struct Block {
 }
 
 /// One member of a uniform block.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Member {
     pub name: String,
     /// From the start of the program's buffer.
@@ -129,7 +128,7 @@ pub struct Member {
 }
 
 /// The type of a uniform, as far as a QML value converts to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Type {
     Float,
     Int,
@@ -149,7 +148,7 @@ pub enum Type {
 }
 
 /// A texture the shader samples.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Sampler {
     /// The name in the source, which is the QML property's.
     pub name: String,
@@ -161,42 +160,14 @@ pub struct Sampler {
     pub sampler: (u32, u32),
 }
 
-/// What a `.ljsh` file holds.
-#[derive(Serialize)]
-struct ArtifactOut<'a> {
-    format: u32,
-    stages: &'a [Compiled],
-}
-
-#[derive(Deserialize)]
-struct ArtifactIn {
-    format: u32,
-    /// Absent in a file of another format, which is refused by its number.
-    #[serde(default)]
-    stages: Vec<Compiled>,
-}
-
 /// Reads a `.ljsh` file's text: its stages.
 pub fn read_artifact(text: &str) -> Result<Vec<Compiled>, String> {
-    let a: ArtifactIn = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    if a.format != FORMAT {
-        return Err(format!(
-            "made by another version of Ljós (format {}, not {FORMAT}); run `ljos shaders` again",
-            a.format
-        ));
-    }
-    Ok(a.stages)
+    artifact::read(text)
 }
 
 /// What a `.ljsh` file of `stages` holds.
 pub fn write_artifact(stages: &[Compiled]) -> String {
-    let mut s = serde_json::to_string_pretty(&ArtifactOut {
-        format: FORMAT,
-        stages,
-    })
-    .unwrap_or_default();
-    s.push('\n');
-    s
+    artifact::write(stages)
 }
 
 impl Compiled {
