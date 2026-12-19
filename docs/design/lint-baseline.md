@@ -36,6 +36,7 @@ can read through them.
 | `focus-pointer-only` | warning | 42 | 32 |
 | `layout-fixed-size` | warning | 6 | 6 |
 | `layout-spacing-scale` | hint | 416 | 119 |
+| `layout-unscrolled` | warning | 2 | 2 |
 | `motion-bounce` | warning | 15 | 12 |
 | `motion-default-easing` | warning | 77 | 32 |
 | `motion-duration` | warning | 75 | 26 |
@@ -126,3 +127,11 @@ The errors left in the corpus were read one by one, and each is real:
 - `motion-scale-from-zero`: scales from `0` and from `0.1`.
 - `a11y-unnamed-icon-button`: icon-only buttons with no `text`, `action` or
   `Accessible.name`.
+
+## `layout-unscrolled`
+
+The rule was added on 2026-12-19 and counted over `corpus/` only (the
+desktop application's tree was not at hand). Both findings were read and
+are real: a `Text` that wraps `grid.errorString` in `parent.height / 1.2`
+(maroon), and a delegate's name that wraps in `height: 20` (stocqt), whose
+second line is drawn below the row.
