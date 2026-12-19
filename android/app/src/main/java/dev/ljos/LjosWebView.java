@@ -397,9 +397,23 @@ public final class LjosWebView {
                     },
                     reading);
             if (old != null) {
-                old.close();
+                retire(old);
             }
             web.invalidate();
+        }
+
+        /**
+         * Closes a reader on the thread that reads it. Closing a reader closes
+         * every picture taken from it, so closed from here it would close the
+         * one the listener is handing over, under it (#1457); on that thread
+         * it waits for the listener to be done.
+         */
+        void retire(ImageReader old) {
+            if (reading == null) {
+                old.close();
+            } else {
+                reading.post(old::close);
+            }
         }
 
         void navigate(String url) {
@@ -587,9 +601,11 @@ public final class LjosWebView {
             }
             web.destroy();
             if (reader != null) {
-                reader.close();
+                retire(reader);
                 reader = null;
             }
+            // After the reader's close: a quit that is safe runs what is
+            // already posted first.
             if (thread != null) {
                 thread.quitSafely();
                 thread = null;
