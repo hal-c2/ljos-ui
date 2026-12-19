@@ -2,6 +2,11 @@
 # engine linked, run through `ljos_bare`'s loop on its stand-in seams, its
 # heap counted as the device counts it.
 #
+# The program is the library, without std, so a board's firmware
+# (examples/esp32s3-board) runs the same one; the binary is the gate, and
+# only the `bench` feature (on by default) brings the stand-in seams and
+# the desktop's critical section it needs.
+#
 # A workspace of its own: in Ljós's workspace a `cargo test --workspace`
 # would build the engine with `std` for every member, this one too, and the
 # gate must build without it. Here nothing turns it on, and the gate calls
@@ -18,14 +23,24 @@ publish = false
 
 [workspace]
 
+[[bin]]
+name = "ljos_bare_gate"
+path = "src/main.rs"
+required-features = ["bench"]
+
+[features]
+default = ["bench"]
+bench = ["ljos_bare/testing", "dep:critical-section"]
+
 [dependencies]
-ljos_bare = { path = "..", features = ["testing"] }
+ljos_bare = { path = ".." }
 # Without `std` and without `js`: what a device links.
 ljos_engine = { path = "../../ljos_engine", default-features = false }
 ljos_runtime = { path = "../../ljos_runtime", default-features = false }
 # The desktop's critical section, for the locks a device takes with its
 # interrupts masked.
-critical-section = { version = "1.2", features = ["std"] }
+critical-section = { version = "1.2", features = ["std"], optional = true }
+thiserror = { version = "2.0", default-features = false }
 
 [build-dependencies]
 # The program is compiled when the gate is built, as an app's build does;
