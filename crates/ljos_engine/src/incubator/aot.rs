@@ -191,6 +191,8 @@ fn cached<T: Copy>(
     if let Some((_, found)) = cell.borrow().iter().find(|(m, _)| MetaRef::ptr_eq(m, meta)) {
         return *found;
     }
+    // A site's cache is the runtime's, filled while the app's code runs.
+    let _work = ljos_runtime::RuntimeWork::begin();
     let found = find();
     let mut seen = cell.borrow_mut();
     if seen.len() >= LOOKED_TYPES {
@@ -600,6 +602,9 @@ impl Engine {
     fn aot_linked<'f>(&self, file: &'f LoadedFile) -> Option<&'f Linked> {
         file.aot
             .get_or_init(|| {
+                // The compiled code's tables are the runtime's, linked when
+                // the app's code first runs.
+                let _work = ljos_runtime::RuntimeWork::begin();
                 let table = self.inner.aot.table.borrow();
                 if table.is_empty() {
                     return None;

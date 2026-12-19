@@ -123,7 +123,9 @@ pub(crate) struct Inner {
     pub(crate) plugins_changed: Cell<u32>,
     pub(crate) loader: RefCell<crate::loader::LoaderState>,
     pub(crate) aot: crate::incubator::aot::State,
-    pub(crate) timers: RefCell<crate::qtqml::TimerState>,
+    /// The runtime's: a timer a handler arms is its machinery, not the
+    /// app's memory.
+    pub(crate) timers: crate::runtime_owned::RuntimeOwned<crate::qtqml::TimerState>,
     /// Evaluate bindings at creation instead of on first read.
     pub(crate) eager_bindings: Cell<bool>,
     /// While a creation applies its objects in eager mode: the bindings
@@ -352,7 +354,7 @@ impl Engine {
             plugins_changed: Cell::new(0),
             loader: RefCell::new(crate::loader::LoaderState::default()),
             aot: crate::incubator::aot::State::default(),
-            timers: RefCell::new(crate::qtqml::TimerState::default()),
+            timers: crate::runtime_owned::RuntimeOwned::new(crate::qtqml::TimerState::default()),
             eager_bindings: Cell::new(false),
             eager_hold: RefCell::new(None),
             resolve_urls_on_assignment: Cell::new(resolve_urls_on_assignment_asked(
@@ -4545,6 +4547,9 @@ fn attaching(attacher: &MetaRef) -> Option<(crate::meta::AttachedTypeId, fn() ->
 #[inline(never)]
 fn heard(weak: &Weak<Inner>, v: &Value, f: &dyn Fn(&Engine, &Value)) {
     if let Some(inner) = weak.upgrade() {
+        // A watch is Rust's, so the runtime's work wherever the change
+        // came from (`ljos_runtime::counting_alloc`).
+        let _work = ljos_runtime::RuntimeWork::begin();
         let engine = Engine::from_inner(inner);
         let _t = Tracking::pause(&engine.inner.tracking);
         f(&engine, v);
@@ -4555,6 +4560,10 @@ fn heard(weak: &Weak<Inner>, v: &Value, f: &dyn Fn(&Engine, &Value)) {
 #[inline(never)]
 fn run_effect(weak: &Weak<Inner>, f: &mut dyn FnMut(&Engine)) {
     if let Some(inner) = weak.upgrade() {
+        // An effect is Rust's (a painter, a renderer), so the runtime's
+        // work even when a handler's write set it off
+        // (`ljos_runtime::counting_alloc`).
+        let _work = ljos_runtime::RuntimeWork::begin();
         let engine = Engine::from_inner(inner);
         let _t = Tracking::enter(&engine.inner.tracking);
         f(&engine);
