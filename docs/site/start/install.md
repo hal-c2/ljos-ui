@@ -74,6 +74,8 @@ Commands:
   shaders  Compile the GLSL 440 shaders of `ShaderEffect`s to `.ljsh` files beside them, for an
            application that compiles none at run time: `--check` says which are missing or out of
            date
+  glyphs   Bake the glyphs a program reaches, at the sizes and weights its styles name, into one
+           read-only file for a device that lays text out with no shaper (`ljos_glyphs`)
   update   Make an update of an installed program's QML: compile a directory into a pack for the
            program (`--for` its binary or the `kept.json` its build wrote) and say whether it takes
            it. Exits with 2, writing nothing, when the update reaches what a shaken program left out
