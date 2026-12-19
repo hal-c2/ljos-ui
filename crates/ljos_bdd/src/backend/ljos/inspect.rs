@@ -302,6 +302,7 @@ impl Rig {
                 description: t.description,
                 input_schema: t.input_schema,
                 output_schema: t.output_schema,
+                consent_ms: t.consent_ms,
             })
             .collect();
         Ok(())

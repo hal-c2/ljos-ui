@@ -100,6 +100,7 @@ impl AppOffer {
         *seen = Some(generation);
         let mut tools: Vec<ToolDef> = Vec::new();
         let mut asking: Vec<String> = Vec::new();
+        let consent_ms = ljos_quick::mcp::consent_timeout(engine);
         for tool in ljos_quick::mcp::tools(engine) {
             // The first of a name is the one called.
             if tools.iter().any(|t| t.name == tool.name) {
@@ -115,15 +116,20 @@ impl AppOffer {
                     .unwrap_or_default(),
             );
             let output = output_of(&tool);
-            tools.push(ToolDef::app(tool.name, tool.description, input, output));
+            let def = ToolDef::app(tool.name, tool.description, input, output);
+            // Listed with how long its person has, so a client waits for a
+            // call of it that much longer. With no one consent it is
+            // refused at once, and waits for nobody.
+            tools.push(match consent_ms {
+                Some(ms) if tool.asks => def.asking(Duration::from_millis(u64::from(ms))),
+                _ => def,
+            });
         }
         // Before the tools, so a call of one listed as asking finds its
         // bound.
         *self.asking.write().unwrap_or_else(|e| e.into_inner()) = Arc::from(asking);
-        self.consent_ms.store(
-            ljos_quick::mcp::consent_timeout(engine).unwrap_or(0),
-            Ordering::Release,
-        );
+        self.consent_ms
+            .store(consent_ms.unwrap_or(0), Ordering::Release);
         self.tools.publish(tools);
         let mut resources: Vec<ResourceDef> = Vec::new();
         for resource in ljos_quick::mcp::resources(engine) {

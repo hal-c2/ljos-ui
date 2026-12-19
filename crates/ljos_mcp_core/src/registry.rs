@@ -5,6 +5,7 @@ use std::{
         Arc, RwLock,
         atomic::{AtomicU64, Ordering},
     },
+    time::Duration,
 };
 
 use schemars::JsonSchema;
@@ -65,6 +66,11 @@ pub struct ToolDef {
     /// [`crate::HARD_RESULT_BYTES`]. The glue sends the structured value twice
     /// (as `structuredContent` and as a text mirror), so each copy gets half.
     pub max_result_bytes: usize,
+    /// How long a call may wait for its application's person to allow it
+    /// before it runs; `None` for a tool that does not ask. Listed in the
+    /// tool's `_meta` ([`crate::protocol::CONSENT_META`]), so a client gives
+    /// a call of it that much longer than any other's.
+    pub consent: Option<Duration>,
 }
 
 fn schema_object<T: JsonSchema>() -> Arc<Map<String, Value>> {
@@ -86,6 +92,7 @@ impl ToolDef {
             && self.output_schema == other.output_schema
             && self.required_cap == other.required_cap
             && self.annotations == other.annotations
+            && self.consent == other.consent
     }
 
     /// `I` is the argument type; its schema becomes `inputSchema`.
@@ -106,6 +113,7 @@ impl ToolDef {
             required_cap: None,
             annotations: ToolAnnotations::READ_ONLY,
             max_result_bytes: DEFAULT_RESULT_BYTES,
+            consent: None,
         }
     }
 
@@ -138,7 +146,16 @@ impl ToolDef {
                 open_world: false,
             },
             max_result_bytes: DEFAULT_RESULT_BYTES,
+            consent: None,
         }
+    }
+
+    /// A tool whose calls wait for its application's person, who has up to
+    /// `wait` to allow each.
+    #[must_use]
+    pub fn asking(mut self, wait: Duration) -> Self {
+        self.consent = Some(wait);
+        self
     }
 
     #[must_use]

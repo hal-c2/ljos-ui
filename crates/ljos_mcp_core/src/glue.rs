@@ -165,6 +165,14 @@ fn tool_to_model(def: &ToolDef) -> model::Tool {
     if let Some(out) = &def.output_schema {
         tool = tool.with_raw_output_schema(out.clone());
     }
+    if let Some(wait) = def.consent {
+        let mut meta = model::JsonObject::new();
+        meta.insert(
+            crate::protocol::CONSENT_META.to_owned(),
+            serde_json::json!(u64::try_from(wait.as_millis()).unwrap_or(u64::MAX)),
+        );
+        tool = tool.with_meta(model::MetaObject(meta));
+    }
     tool
 }
 

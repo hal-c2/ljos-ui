@@ -217,6 +217,35 @@ Feature: A person allows or refuses a call of a tool that asks first
       And the property "withdrawn" of "root" is 1
       And the property "title" of "root" is "Untitled"
 
+    # A client gives up on a call it has waited too long for. One that asks
+    # may wait as long as the consent's time, so its listing says how long
+    # (under `_meta`), and Ljós's clients wait that much longer for it.
+    Scenario: A tool that asks is listed with how long its person has to answer
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpConsent {
+            timeout: 90000
+            ask: (request: { tool: string }): boolean => true
+          }
+          McpTool {
+            name: "send"; asks: true
+            description: "Sends the report."
+            call: (args: {}): boolean => true
+          }
+          McpTool {
+            name: "count"
+            description: "Counts the reports."
+            call: (args: {}): number => 1
+          }
+        }
+        """
+      When the inspector is connected with the capabilities "app"
+      Then the tool "send" is listed as giving its person 90000 ms to answer
+      And the tool "count" is listed as asking nobody
+
   Rule: Without one consent to ask, a tool that asks is refused
 
     Scenario: An application with no McpConsent refuses a tool that asks

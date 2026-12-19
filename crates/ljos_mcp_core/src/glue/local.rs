@@ -101,6 +101,10 @@ pub struct LocalTool {
     pub output_schema: Option<Value>,
     /// The `readOnlyHint` annotation; `None` when the server gave none.
     pub read_only: Option<bool>,
+    /// How long its person has to allow a call, in milliseconds
+    /// ([`crate::protocol::CONSENT_META`]); `None` for a tool that does
+    /// not ask.
+    pub consent_ms: Option<u64>,
 }
 
 /// What a tool answered.
@@ -273,6 +277,11 @@ impl LocalClient {
                     .as_ref()
                     .map(|schema| Value::Object((**schema).clone())),
                 read_only: t.annotations.as_ref().and_then(|a| a.read_only_hint),
+                consent_ms: t
+                    .meta
+                    .as_ref()
+                    .and_then(|meta| meta.0.get(crate::protocol::CONSENT_META))
+                    .and_then(Value::as_u64),
             })
             .collect())
     }

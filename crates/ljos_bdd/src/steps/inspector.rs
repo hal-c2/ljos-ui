@@ -733,6 +733,16 @@ fn tool_described_as(w: &mut LjosWorld, tool: String, text: String) -> StepResul
     inspector_seen(w, |s| s.described_as(&tool, &unquoted(&text)))
 }
 
+#[then(regex = r#"^the tool "([^"]+)" is listed as giving its person (\d+) ms to answer$"#)]
+fn tool_gives_its_person(w: &mut LjosWorld, tool: String, ms: u64) -> StepResult {
+    inspector_seen(w, |s| s.gives_its_person(&tool, Some(ms)))
+}
+
+#[then(regex = r#"^the tool "([^"]+)" is listed as asking nobody$"#)]
+fn tool_asks_nobody(w: &mut LjosWorld, tool: String) -> StepResult {
+    inspector_seen(w, |s| s.gives_its_person(&tool, None))
+}
+
 #[then("every tool the agent is offered is marked read-only")]
 fn tools_read_only(w: &mut LjosWorld) -> StepResult {
     inspector_seen(w, Seen::all_read_only)
