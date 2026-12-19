@@ -272,8 +272,8 @@ impl Vello {
                     let p = at
                         * (origin.to_point()
                             + ljos_render::kurbo::Vec2::new(f64::from(g.x), f64::from(g.y)));
-                    let x = p.x.round() + f64::from(left);
-                    let y = p.y.round() + f64::from(top);
+                    let x = whole(p.x) + f64::from(left);
+                    let y = whole(p.y) + f64::from(top);
                     ctx.set_paint(Image {
                         image: ImageSource::Pixmap(pixmap),
                         sampler: ImageSampler {
@@ -391,4 +391,14 @@ fn pixmap_of(image: &ImageHandle) -> Pixmap {
         image.height() as u16,
         PixelMetadata::new(ImageAlphaType::AlphaPremultiplied, !image.is_opaque()),
     )
+}
+
+/// The nearest whole pixel, halves away from zero, as `f64::round`, which
+/// needs std. A glyph's pen is within the frame, far inside `i64`.
+fn whole(v: f64) -> f64 {
+    if v < 0.0 {
+        -((0.5 - v) as i64 as f64)
+    } else {
+        (v + 0.5) as i64 as f64
+    }
 }

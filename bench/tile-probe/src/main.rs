@@ -333,6 +333,15 @@ fn main() {
     );
     let whole = [PixelRect::whole(SIDE, SIDE)];
 
+    // Both renderers hold the baked masks in their heap below; a device keeps
+    // them in flash, so this much of each high-water mark is not the
+    // renderer's.
+    let start = HELD.load(Ordering::Relaxed);
+    let masks = Baked::new();
+    let mask_bytes = HELD.load(Ordering::Relaxed) - start;
+    drop(masks);
+    println!("glyph masks, in each renderer's heap below: {mask_bytes} B");
+
     // The heap a fresh renderer reaches on its first frame, buffers and all,
     // and the median time of a frame once warm.
     fn measure<D: Draw>(
