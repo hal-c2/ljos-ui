@@ -151,6 +151,50 @@ The virtual panel takes a whole frame from memory the program writes, not lines 
 checks that pixels reach a display and in which order their bits go, not the line renderer's
 timing on the board.
 
+## E7: the 16-bit renderer, measured
+
+The plan asked whether a device draws with vello_cpu without std (`default-features = false`,
+`features = ["libm", "u8_pipeline"]`) or with a smaller rasterizer of Ljós's own. Both drew the same
+scene, the watch face of `ljos_render`'s tests (`tests/it/dial.rs`: a 480×480 round dial with filled
+and stroked circles and arcs, rounded rectangles, a linear and a radial gradient, a card with a
+shadow, three lines of text as baked alpha masks and an image blit), into 16-line RGB565 bands of the
+frame, once whole and once where only the seconds dot moved (two rectangles, 545 pixels). The probe is
+`bench/tile-probe` (its own workspace), built with rustc 1.98.1, `opt-level = "s"`, LTO, one codegen
+unit and `panic = "abort"`:
+
+- **Code** is `.text` + `.rodata` of the probe built for `riscv32imac-unknown-none-elf`, less the
+  same probe built with neither renderer (the scene, compose and damage alone: 73,224 bytes).
+- **Heap** is the high-water mark of a counting global allocator while a fresh renderer draws its
+  first frame, less the baked glyph masks both hold (19,022 bytes; a device keeps them in flash).
+- **Time** is the median of 21 warm frames on the host (x86_64, release, one thread pinned to one
+  core), the middle of three runs on 2026-12-19 while other lanes were building: the ratios hold
+  from run to run, the milliseconds less so.
+
+| renderer | code | heap, whole frame | heap, damage | time, whole frame | time, damage |
+|---|---:|---:|---:|---:|---:|
+| T (`TileRenderer`) | 120,880 | 33,712 | 4,400 | 17.8 ms | 0.22 ms |
+| vello_cpu 0.3.0, no std | 595,402 | 138,416 | 65,941 | 3.7 ms | 0.10 ms |
+
+T is held to R by `tests/it/tile.rs`: on the face at one device pixel to the logical one, 5.7 in a
+thousand pixels are more than one RGB565 step from R's and none is more than 49 of 255 off; at 1.5,
+4.7 in a thousand and 45. Those pixels lie on glyph edges (T's masks are its own fills), on the
+antialiased edges of curves, where the two rasterizers round coverage differently, and in the card
+shadow's fringe (a closed-form blur against vello_cpu's approximation). A frame drawn with damage
+writes only the damaged pixels, and a frame drawn in bands is the frame drawn whole.
+
+**DECISION: devices draw with T**, `ljos_render`'s `TileRenderer` (ARCHITECTURE.md §7), not
+vello_cpu. The heap is what decides it: vello_cpu holds 53 % of the 256 KB runtime budget to draw one
+frame, before the engine holds anything, where T holds 13 %, one tile of at most 4,096 pixels (an
+RGB colour buffer, a clip mask and a coverage accumulator) whatever the frame's size, and less for a
+small damage. Its code, in flash, is a fifth of vello_cpu's. vello_cpu is the faster on the host,
+4.8 times on the whole frame and 2.2 times on the damage, so T's whole frame is the number to bring
+down before E9; a whole frame is drawn at start and on a change of screen, and after that a frame
+is its damage, a fraction of a millisecond for either on the host.
+
+The desktop pays for none of this: `mise run bench:size --check` measured the minimal app at
+33,188,456 bytes stripped before the change and 33,189,608 after (+1,152), 11.99 % under its budget
+both times.
+
 ## Decisions
 
 - **The CI target for the no_std check is `riscv32imac-unknown-none-elf`.** It is a tier-2 target
@@ -164,3 +208,5 @@ timing on the board.
   without QuickJS becomes the fallback for what AOT cannot compile yet is decided when E2 has
   measured what the watch still needs; until then, a handler AOT cannot compile is a build error for
   a program without the engine.
+- **A device draws with T, Ljós's own tile renderer, not vello_cpu** (E7, measured above): a quarter
+  of vello_cpu's heap for a frame and a fifth of its code.
