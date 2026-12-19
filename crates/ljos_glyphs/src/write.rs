@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use crate::format::{
     Coverage, FACE_A4, FACE_ITALIC, FACE_LEN, FACE_SLANTED, FONT_ITALIC, FONT_LEN, HEADER_LEN,
-    MAGIC, VERSION,
+    LARGEST_METRIC_64, MAGIC, VERSION,
 };
 
 /// Why a bake could not be written.
@@ -23,6 +23,12 @@ pub enum WriteError {
     /// every character of its font and the replacement.
     #[error("face {0}: its font or its glyphs do not match")]
     Face(usize),
+    /// A font's units per em is zero: nothing scales by it.
+    #[error("font {0}: its units per em is zero")]
+    UnitsPerEm(usize),
+    /// A face's size or a metric is larger than a layout measures.
+    #[error("face {0}: its size or a metric is out of range")]
+    Metrics(usize),
     /// A glyph's coverage is not width × height bytes.
     #[error("face {face}, glyph {glyph}: coverage is not width × height bytes")]
     Coverage {
@@ -150,6 +156,9 @@ pub fn write(fonts: &[FontIn], faces: &[FaceIn]) -> Result<Vec<u8>, WriteError> 
     let font_count = len16(fonts.len(), "fonts")?;
     let face_count = len16(faces.len(), "faces")?;
     for (i, font) in fonts.iter().enumerate() {
+        if font.units_per_em == 0 {
+            return Err(WriteError::UnitsPerEm(i));
+        }
         let n = font.chars.len();
         if !font.chars.windows(2).all(|w| w[0] < w[1])
             || font.advances.len() != n + 1
@@ -172,6 +181,17 @@ pub fn write(fonts: &[FontIn], faces: &[FaceIn]) -> Result<Vec<u8>, WriteError> 
             .ok_or(WriteError::Face(i))?;
         if face.glyphs.len() != font.chars.len() + 1 {
             return Err(WriteError::Face(i));
+        }
+        let metrics = [
+            face.ascent_64,
+            face.descent_64,
+            face.underline_64,
+            face.line_width_64,
+        ];
+        if face.size_64 > LARGEST_METRIC_64
+            || metrics.iter().any(|m| m.unsigned_abs() > LARGEST_METRIC_64)
+        {
+            return Err(WriteError::Metrics(i));
         }
         for (g, glyph) in face.glyphs.iter().enumerate() {
             if glyph.coverage.len() != usize::from(glyph.width) * usize::from(glyph.height) {

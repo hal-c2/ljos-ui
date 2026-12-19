@@ -255,12 +255,21 @@ fn overhang(face: &Face<'_>, item: &Item) -> i32 {
     if right == NO_INK {
         return 0;
     }
-    let advance = (item.adv + 32).div_euclid(64);
-    (i32::from(right) - advance).max(0) * 64
+    let advance = (i64::from(item.adv) + 32).div_euclid(64);
+    let past = (i64::from(right) - advance).max(0) * 64;
+    // At most an i16's pixels: no wider than an `i32` of 1/64 pixel.
+    past as i32
 }
 
+/// The advances of `items` added up, at most as wide as an `i32` holds.
 fn width(items: &[Item]) -> i32 {
-    items.iter().map(|i| i.adv).sum()
+    saturate(items.iter().map(|i| i64::from(i.adv)).sum())
+}
+
+/// `n` in an `i32`, as near as one goes: text that wide is drawn nowhere,
+/// and is measured without overflowing.
+fn saturate(n: i64) -> i32 {
+    n.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 /// Whether a line may end after `items[i]`, when words are kept whole.
@@ -436,6 +445,9 @@ fn break_lines(
                 .take_while(|item| item.ch == ' ')
                 .map(|item| item.exact)
                 .sum();
+            // Spaces spaced to less than nothing (a negative word
+            // spacing) hang not at all.
+            let spaces = spaces.max(0);
             let hanging = if wrapped {
                 spaces
             } else {
@@ -474,7 +486,7 @@ fn break_inside(
         }
         let glyphs = &items[line.items.clone()];
         let past = glyphs.last().map_or(0, |last| overhang(face, last));
-        past > 0 && width(glyphs) + past > max_64
+        past > 0 && width(glyphs).saturating_add(past) > max_64
     };
     let mut limits: Vec<i64> = Vec::new();
     break_lines(items, paragraphs, max, &limits, wrap, out);
@@ -540,7 +552,7 @@ fn elide(
     let n = src.len();
     let kept = |keep: usize| {
         let (head, tail) = split(mode, keep);
-        width(&src[..head]) + width(&src[n - tail..])
+        width(&src[..head]).saturating_add(width(&src[n - tail..]))
     };
     let avail = max_64 - ellipsis;
     let (mut lo, mut hi) = (0, n / step(mode));
@@ -621,7 +633,10 @@ pub fn layout<'f>(face: &Face<'f>, text: &str, params: &Params) -> Layout<'f> {
         content_end: body.len(),
     });
 
-    let wraps = params.wrap != Wrap::None && params.width_64.is_some();
+    // A width of nothing or less is none, as the full engine takes it: the
+    // text neither wraps nor elides.
+    let width_64 = params.width_64.filter(|w| *w > 0);
+    let wraps = params.wrap != Wrap::None && width_64.is_some();
     let mut broken = Vec::new();
     let mut advance_64 = 0;
     let mut natural_width_64 = 0;
@@ -629,9 +644,10 @@ pub fn layout<'f>(face: &Face<'f>, text: &str, params: &Params) -> Layout<'f> {
         let line = &all[p.items.clone()];
         let w = width(line);
         advance_64 = advance_64.max(w);
-        natural_width_64 = natural_width_64.max(w + line.last().map_or(0, |l| overhang(face, l)));
+        natural_width_64 =
+            natural_width_64.max(w.saturating_add(line.last().map_or(0, |l| overhang(face, l))));
     }
-    match params.width_64.filter(|_| wraps) {
+    match width_64.filter(|_| wraps) {
         Some(max) => break_inside(face, &all, &paragraphs, max, params.wrap, &mut broken),
         None => broken.extend(paragraphs.iter().enumerate().map(|(para, p)| Broken {
             items: p.items.clone(),
@@ -671,7 +687,7 @@ pub fn layout<'f>(face: &Face<'f>, text: &str, params: &Params) -> Layout<'f> {
     }
     let mut visible = by_count;
     if params.elide == Elide::Right
-        && params.width_64.is_some()
+        && width_64.is_some()
         && let Some(limit) = params.height_64.filter(|h| *h >= 0)
     {
         visible = (1..=by_count)
@@ -683,7 +699,7 @@ pub fn layout<'f>(face: &Face<'f>, text: &str, params: &Params) -> Layout<'f> {
     let mut truncated = visible < total;
     // A line that is cut: its items instead of the text's.
     let mut cut: Option<(usize, Vec<Item>)> = None;
-    if let Some(max) = params.width_64 {
+    if let Some(max) = width_64 {
         if truncated && params.elide == Elide::Right {
             // The last shown line takes the rest of its paragraph and ends
             // in an ellipsis, because text follows it.
@@ -755,20 +771,20 @@ pub fn layout<'f>(face: &Face<'f>, text: &str, params: &Params) -> Layout<'f> {
         for item in line {
             glyphs.push(Placed {
                 glyph: item.glyph,
-                x_64: i32::try_from(floor_div(pen - shift + 128, 256)).unwrap_or(i32::MAX),
+                x_64: saturate(floor_div(pen - shift + 128, 256)),
                 byte: item.byte,
             });
             missing += u32::from(item.glyph == replacement);
             if !hangs(pen, item.exact) {
                 shift += item.exact - i64::from(item.adv) * 256;
-                width_64 += item.adv;
+                width_64 = saturate(i64::from(width_64) + i64::from(item.adv));
                 last = Some(item);
             }
             pen += item.exact;
         }
         // The ink of the last glyph that reaches past its advance counts,
         // as the full engine counts it in a line's width.
-        width_64 += last.map_or(0, |last| overhang(face, last));
+        width_64 = width_64.saturating_add(last.map_or(0, |last| overhang(face, last)));
         content_width_64 = content_width_64.max(width_64);
         let para = &paragraphs[b.para];
         // To the next line's first character, or to the paragraph's end
@@ -799,13 +815,13 @@ pub fn layout<'f>(face: &Face<'f>, text: &str, params: &Params) -> Layout<'f> {
             x_64: 0,
             width_64,
             top_64,
-            baseline_64: top_64 + face.ascent_64(),
+            baseline_64: top_64.saturating_add(face.ascent_64()),
             elided,
         });
     }
-    let across = params.width_64.unwrap_or(content_width_64);
+    let across = width_64.unwrap_or(content_width_64);
     for line in &mut lines {
-        let room = across - line.width_64;
+        let room = across.saturating_sub(line.width_64);
         line.x_64 = match params.align {
             Align::Left => 0,
             Align::Center => room.div_euclid(2),
@@ -850,11 +866,11 @@ impl<'f> Layout<'f> {
                     if g.width == 0 || g.height == 0 {
                         return None;
                     }
-                    let pen = (line.x_64 + p.x_64 + 32).div_euclid(64);
-                    let base = (line.baseline_64 + 32).div_euclid(64);
+                    let pen = (i64::from(line.x_64) + i64::from(p.x_64) + 32).div_euclid(64);
+                    let base = (i64::from(line.baseline_64) + 32).div_euclid(64);
                     Some(Mask {
-                        x: pen + i32::from(g.left),
-                        y: base - i32::from(g.top),
+                        x: saturate(pen + i64::from(g.left)),
+                        y: saturate(base - i64::from(g.top)),
                         width: g.width,
                         height: g.height,
                         coverage: face.coverage(),

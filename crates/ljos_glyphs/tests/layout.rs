@@ -3,9 +3,10 @@
 //! kerns 2 px closer. Agreement with the full text engine on real fonts is
 //! `ljos_glyphs_bake`'s conformance test.
 
-use ljos_glyphs::write::{FaceIn, FontIn, GlyphIn, to_a4, write};
+use ljos_glyphs::write::{FaceIn, FontIn, GlyphIn, WriteError, to_a4, write};
 use ljos_glyphs::{
-    Align, Bake, Coverage, Elide, FormatError, NO_INK, Params, StyleKey, Wrap, lay_out,
+    Align, Bake, Coverage, Elide, FormatError, LineHeight, NO_INK, Params, Spacing, StyleKey, Wrap,
+    lay_out,
 };
 
 const PX: i32 = 64;
@@ -26,6 +27,11 @@ fn units(c: char) -> u16 {
 }
 
 fn bake(a4: bool) -> Vec<u8> {
+    made(a4, |_, _| {}).unwrap()
+}
+
+/// The bake with its font and face changed first.
+fn made(a4: bool, change: impl FnOnce(&mut FontIn, &mut FaceIn)) -> Result<Vec<u8>, WriteError> {
     let chars = chars();
     let at = |c: char| chars.binary_search(&c).unwrap() as u16;
     let mut advances: Vec<u16> = chars.iter().map(|c| units(*c)).collect();
@@ -58,7 +64,8 @@ fn bake(a4: bool) -> Vec<u8> {
     };
     let mut glyphs: Vec<GlyphIn> = chars.iter().map(|c| glyph(Some(*c))).collect();
     glyphs.push(glyph(None));
-    let face = FaceIn {
+    let mut font = font;
+    let mut face = FaceIn {
         font: 0,
         family: String::new(),
         weight: 400,
@@ -72,7 +79,8 @@ fn bake(a4: bool) -> Vec<u8> {
         line_width_64: 64,
         glyphs,
     };
-    write(&[font], &[face]).unwrap()
+    change(&mut font, &mut face);
+    write(&[font], &[face])
 }
 
 fn key() -> StyleKey<'static> {
@@ -114,7 +122,24 @@ fn a_bake_is_checked_when_it_is_opened() {
     // A header that points a table past the end.
     let mut far = good.clone();
     far[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert!(Bake::open(&far).is_err());
+    assert!(matches!(Bake::open(&far), Err(FormatError::Bounds(_))));
+}
+
+#[test]
+fn a_face_whose_line_cannot_be_measured_is_not_opened_or_written() {
+    // The face's ascent, at 16 bytes into its record, as high as an i32
+    // goes: a line's height would overflow.
+    let mut tall = bake(false);
+    let faces = u32::from_le_bytes(tall[20..24].try_into().unwrap()) as usize;
+    tall[faces + 16..faces + 20].copy_from_slice(&i32::MAX.to_le_bytes());
+    assert!(Bake::open(&tall).is_err());
+    assert!(made(false, |_, face| face.ascent_64 = i32::MAX).is_err());
+    assert!(made(false, |_, face| face.descent_64 = i32::MIN).is_err());
+}
+
+#[test]
+fn a_font_without_units_per_em_is_not_written() {
+    assert!(made(false, |font, _| font.units_per_em = 0).is_err());
 }
 
 #[test]
@@ -344,4 +369,80 @@ fn masks_sit_on_the_baseline_in_whole_pixels() {
     }
     // A4 holds the same in about half the bytes.
     assert!(bake(true).len() < bake(false).len());
+}
+
+#[test]
+fn text_too_wide_to_measure_saturates_and_does_not_panic() {
+    let data = bake(false);
+    let bake = Bake::open(&data).unwrap();
+    let face = bake.find(&key()).unwrap();
+    // Four letters, each spaced so far that their sum leaves an i32.
+    let spaced = Params {
+        spacing: Spacing {
+            letter_64: 600_000_000,
+            word_64: 0,
+        },
+        ..Params::default()
+    };
+    let l = lay_out(&face, "aaaa", &spaced);
+    assert_eq!(l.advance_64, i32::MAX);
+    assert_eq!(l.masks().count(), 4);
+    // A pitch as large as an i32 goes, and the ascent below it.
+    let far = Params {
+        line_height: LineHeight::Fixed(i32::MAX as u32),
+        ..Params::default()
+    };
+    let l = lay_out(&face, "a\nb", &far);
+    assert_eq!(l.lines[1].top_64, i32::MAX);
+    assert_eq!(l.lines[1].baseline_64, i32::MAX);
+    assert_eq!(l.masks().count(), 2);
+}
+
+#[test]
+fn a_trailing_space_spaced_below_nothing_does_not_hang() {
+    let data = bake(false);
+    let bake = Bake::open(&data).unwrap();
+    let face = bake.find(&key()).unwrap();
+    // The 4 px space with 5 px taken off: -1 px.
+    let params = Params {
+        wrap: Wrap::Word,
+        spacing: Spacing {
+            letter_64: 0,
+            word_64: -5 * PX,
+        },
+        ..wide(60)
+    };
+    let l = lay_out(&face, "a ", &params);
+    assert_eq!(l.lines.len(), 1);
+    assert_eq!(text_of(&l, 0), "a ");
+}
+
+#[test]
+fn a_width_of_nothing_is_no_width() {
+    // As the full engine has it: a width that is not above zero is none,
+    // so nothing wraps, elides or aligns against it.
+    let data = bake(false);
+    let bake = Bake::open(&data).unwrap();
+    let face = bake.find(&key()).unwrap();
+    for wrap in [Wrap::None, Wrap::Anywhere] {
+        let params = Params {
+            elide: Elide::Right,
+            align: Align::Right,
+            wrap,
+            ..wide(0)
+        };
+        let l = lay_out(&face, "ab", &params);
+        assert_eq!(l.lines.len(), 1, "{wrap:?}");
+        assert_eq!(text_of(&l, 0), "ab", "{wrap:?}");
+        assert!(!l.truncated, "{wrap:?}");
+        assert_eq!(l.lines[0].x_64, 0, "{wrap:?}");
+    }
+    // A width narrower than the ellipsis still cuts everything.
+    let params = Params {
+        elide: Elide::Right,
+        ..wide(1)
+    };
+    let l = lay_out(&face, "ab", &params);
+    assert!(l.truncated);
+    assert!(l.glyphs.is_empty());
 }
