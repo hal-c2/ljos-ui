@@ -13,20 +13,26 @@
 //! | To | What |
 //! |---|---|
 //! | stdout | `face <style>: <n> glyphs, <bytes> B of masks`, one a style, then `bake <bytes> B (<faces> faces, <characters> characters, <pairs> kerning pairs)` and `wrote <file>` |
-//! | stderr | `<file>:<line>:<column>: error: …` for a style computed while the program runs, `warning: …` for what the bake draws otherwise than the full engine |
+//! | stderr | `<file>:<line>:<column>: error: …` for a style computed while the program runs, `warning: …` for a size written that the bake leaves out or the runtime takes as unset, and for what the bake draws otherwise than the full engine |
 //!
 //! | Status | Means |
 //! |---|---|
 //! | 0 | The bake is written. |
 //! | 1 | A style the bake cannot know; nothing is written. |
+//!
+//! The bake is written beside `--out` and renamed over it: a link there is
+//! replaced, not written through, and a bake that stops halfway leaves the
+//! one before it whole.
 
 use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::stderr;
 use anyhow::{Context as _, bail};
 use clap::Args;
 use ljos::build::{Options, Shake};
+use ljos_compiler::Code;
 use ljos_glyphs::Coverage;
 use ljos_glyphs_bake::{LARGEST_SIZE, Request, Severity, Style, bake};
 
@@ -121,7 +127,15 @@ impl Glyphs {
         let source = options
             .compile_source(&[dir])
             .with_context(|| format!("{} does not compile", dir.display()))?;
-        let reach = options.reach(&source, &[dir], &ljos_front::QtTypeOracle);
+        let analysis = options.analyse(&source, &[dir], &ljos_front::QtTypeOracle);
+        // Only what is said of sizes is the bake's: the rest `ljos check`
+        // says.
+        for finding in &analysis.findings {
+            if finding.diagnostic.code == Code::FontSize {
+                stderr::line(&finding.line(&finding.file));
+            }
+        }
+        let reach = analysis.reach;
         let characters: BTreeSet<char> = options
             .kept_characters(&[dir], &reach)
             .with_context(|| format!("cannot read the catalogues under {}", dir.display()))?;
@@ -197,16 +211,89 @@ impl Glyphs {
                 }
             );
         }
-        std::fs::write(&self.out, &baked.bytes)
+        replace(&self.out, &baked.bytes)
             .with_context(|| format!("writing {}", self.out.display()))?;
         outln!("wrote {}", self.out.display());
         Ok(0)
     }
 }
 
+/// Writes `bytes` to `path` whole: to a new file beside it, renamed over
+/// it. A checkout's `path` may be a link to anywhere, which a rename
+/// replaces where a write would follow it; a write that stops halfway
+/// leaves what was there.
+fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let dir = match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    };
+    let name = path
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("names no file"))?
+        .to_string_lossy();
+    // A new file each try: one there already, a link included, is left
+    // alone.
+    let mut tries = 0u32;
+    let (part, mut file) = loop {
+        let part = dir.join(format!(".{name}.{}.{tries}.part", std::process::id()));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part)
+        {
+            Ok(file) => break (part, file),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && tries < 64 => tries += 1,
+            Err(e) => return Err(e),
+        }
+    };
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    written
+        .and_then(|()| std::fs::rename(&part, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&part);
+        })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_style;
+    use super::{parse_style, replace};
+
+    #[test]
+    fn a_bake_replaces_what_is_there_whole() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let out = dir.path().join("glyphs.bin");
+        std::fs::write(&out, b"the bake before").expect("written");
+        replace(&out, b"the bake").expect("replaced");
+        assert_eq!(std::fs::read(&out).expect("read"), b"the bake");
+        // Nothing of the write is left beside it.
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .expect("listed")
+            .map(|entry| entry.expect("an entry").file_name())
+            .collect();
+        assert_eq!(names, ["glyphs.bin"]);
+        // One that cannot be renamed into place leaves nothing either.
+        let taken = dir.path().join("taken");
+        std::fs::create_dir(&taken).expect("made");
+        std::fs::write(taken.join("in"), b"x").expect("written");
+        assert!(replace(&taken, b"the bake").is_err());
+        assert!(taken.join("in").exists());
+        assert_eq!(std::fs::read_dir(dir.path()).expect("listed").count(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_where_the_bake_goes_is_replaced_not_followed() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let elsewhere = dir.path().join("elsewhere.txt");
+        std::fs::write(&elsewhere, b"not a bake").expect("written");
+        let out = dir.path().join("glyphs.bin");
+        std::os::unix::fs::symlink(&elsewhere, &out).expect("linked");
+        replace(&out, b"the bake").expect("replaced");
+        assert_eq!(std::fs::read(&elsewhere).expect("read"), b"not a bake");
+        assert!(!std::fs::symlink_metadata(&out).expect("there").is_symlink());
+        assert_eq!(std::fs::read(&out).expect("read"), b"the bake");
+    }
 
     #[test]
     fn a_style_too_large_to_measure_is_refused() {
