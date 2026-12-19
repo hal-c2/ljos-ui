@@ -32,8 +32,11 @@ pub fn is_javascript_module(path: &str, source: &str) -> bool {
 }
 
 /// Whether `source` holds what only a module may: an `import` or `export`
-/// declaration at its top level, `import.meta`, or an `await` at its top
-/// level. A QML script's `.pragma` and `.import` lines are no such thing.
+/// declaration outside every function's body, `import.meta`, or an `await`
+/// at its top level. A declaration nested in a block, `if (a) export {}`,
+/// is a module's too, if a broken one's: oxc's parser reads it so and
+/// leaves the error to its semantic checks. A QML script's `.pragma` and
+/// `.import` lines are no such thing.
 ///
 /// An `await` counts when what follows it on its line is a name, a number
 /// or a string, `await load()`, or when it is `for await`. Followed by
@@ -44,6 +47,11 @@ pub fn is_javascript_module(path: &str, source: &str) -> bool {
 /// async function's parameters, `async (a = await b) => a`, which is its
 /// own (and an error); in another function's parameters, as in a class's
 /// field, it is read as the top level's, as oxc reads it.
+///
+/// `let`, `of` and `yield` are read by where they stand, as `await` is: a
+/// declaration's `let`, a `for (… of …)` loop's `of` and a generator's
+/// `yield` are keywords a `/` follows as a regular expression; anywhere
+/// else each is a name a `/` divides.
 #[must_use]
 pub fn has_module_syntax(source: &str) -> bool {
     if !["import", "export", "await"]
@@ -95,8 +103,8 @@ enum Kind {
     /// statement starts after its `)`.
     Condition,
     /// A function's or a method's parameter list, after which its body's
-    /// `{` comes, and whose `}` leaves `ends`.
-    Parameters { ends: Last },
+    /// `{` comes, which is `body`, and whose `}` leaves `ends`.
+    Parameters { ends: Last, body: Scope },
     /// Any other `(`: a call or a group.
     Paren,
     /// `[`.
@@ -125,6 +133,41 @@ enum Await {
     Key,
 }
 
+/// What the words `await` and `yield` are where a token is read, and
+/// whether that is in a function's body. Each bracket and each arrow
+/// function's expression body has its own, so that the question is
+/// answered where the token is, whatever the depth.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+struct Scope {
+    /// In a function's body, an arrow function's too: an `await` there is
+    /// not the top level's.
+    function: bool,
+    /// `await` is an operator: in an async function's body or parameters,
+    /// or a class's static block. Elsewhere, as in oxc, it is one only
+    /// when a name, a number or a string follows it on its line.
+    awaits: bool,
+    /// `yield` is an operator: in a generator's body or parameters.
+    yields: bool,
+}
+
+/// Where a `var`, `let` or `const` declaration is in its bracket. A line
+/// may not end a binding that has no value yet unless the next token can
+/// go on with it, `=`, `,`, `in` or `of`: `var count⏎/x/.test(t)` is two
+/// statements, the second a regular expression's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Declaration {
+    /// No declaration, or one whose statement has ended.
+    None,
+    /// A binding comes next: after `var`, `let`, `const` or a `,`.
+    Binding,
+    /// A binding's name was the last token.
+    Bare,
+    /// A binding's value or pattern: a `,` at this depth starts the next
+    /// binding.
+    Value,
+}
+
+#[derive(Clone, Copy)]
 struct Frame {
     kind: Kind,
     /// In an object or a class's body, whether a member's key is next, so
@@ -133,9 +176,20 @@ struct Frame {
     /// In an object or a class's body, whether the member whose key is
     /// next is async, `async m() {}`.
     async_key: bool,
+    /// In an object or a class's body, whether the member whose key is
+    /// next is a generator, `*m() {}`.
+    generator_key: bool,
     /// The `?` read in it whose `:` has not come yet.
     conditionals: u32,
     awaits: Await,
+    /// The bracket, this one or one around it, whose [`Await`] decides
+    /// what an `await` read here is: the nearest that does not inherit, a
+    /// class's computed key reading past its class. None at the top
+    /// level, where no bracket decides. Kept when a bracket opens, so that
+    /// each `await` asks one bracket, not every bracket around it.
+    decider: Option<usize>,
+    scope: Scope,
+    declaration: Declaration,
 }
 
 /// The token before the one being read, where it decides what a bracket
@@ -143,12 +197,18 @@ struct Frame {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Prev<'a> {
     Other,
-    /// `=>`.
-    Arrow,
-    /// The `)` of a parameter list, and what its function's `}` leaves.
-    Parameters(Last),
+    /// `=>`, and its body's scope.
+    Arrow(Scope),
+    /// The `)` of a parameter list, what its function's `}` leaves and its
+    /// body's scope.
+    Parameters(Last, Scope),
     /// A name that is not a member's.
     Word(&'a [u8]),
+    /// An async arrow function's parameters, `async x` or `async (x)`,
+    /// before its `=>`.
+    Async,
+    /// The `(` of a condition: a loop's head may start with `let`.
+    Condition,
 }
 
 /// An arrow function's body that is an expression, `x => await x`, while
@@ -161,6 +221,7 @@ struct Concise {
     /// How many `?` were open at that depth, so that the `:` of one opened
     /// before it, `c ? x => 1 : 2`, ends it.
     conditionals: u32,
+    scope: Scope,
 }
 
 /// A `function` or `class` read, until the bracket it opens comes.
@@ -172,6 +233,8 @@ struct Head {
     ends: Last,
     /// Whether it is `async function`.
     awaits: bool,
+    /// Whether it is `function*`.
+    yields: bool,
 }
 
 struct Scanner<'a> {
@@ -182,12 +245,17 @@ struct Scanner<'a> {
     concise: Vec<Concise>,
     /// `function`, `function*` or `function name`, until its `(`.
     function_head: Option<Head>,
-    /// `class` and its heritage, until its body's `{`.
-    class_head: Option<Head>,
+    /// Each `class` and its heritage, until its body's `{`: a heritage may
+    /// hold a class of its own, `class C extends class {} {}`.
+    class_heads: Vec<Head>,
     last: Last,
     prev: Prev<'a>,
     /// Whether a line ended since the last token.
     line_ended: bool,
+    /// Whether the last token was one that no line may follow within its
+    /// statement: `return`, `break`, `continue`, `throw`, an operator
+    /// `yield`, or a `break`'s or `continue`'s label.
+    restricted: bool,
     /// Whether an `await` read in `async (` was the top level's after all,
     /// the `(` being a call's.
     found: bool,
@@ -204,8 +272,12 @@ impl<'a> Scanner<'a> {
             kind: Kind::Block,
             key: false,
             async_key: false,
+            generator_key: false,
             conditionals: 0,
             awaits: Await::Inherits,
+            decider: None,
+            scope: Scope::default(),
+            declaration: Declaration::None,
         }];
         Self {
             text,
@@ -213,10 +285,11 @@ impl<'a> Scanner<'a> {
             frames,
             concise: Vec::new(),
             function_head: None,
-            class_head: None,
+            class_heads: Vec::new(),
             last: Last::Statement,
             prev: Prev::Other,
             line_ended: false,
+            restricted: false,
             found: false,
         }
     }
@@ -233,6 +306,19 @@ impl<'a> Scanner<'a> {
     fn top(&mut self) -> &mut Frame {
         let last = self.frames.len() - 1;
         &mut self.frames[last]
+    }
+
+    fn top_kind(&self) -> Kind {
+        self.frames[self.frames.len() - 1].kind
+    }
+
+    /// The scope here: the innermost arrow function's expression body, if
+    /// one began in this bracket, else the bracket's.
+    fn scope(&self) -> Scope {
+        match self.concise.last() {
+            Some(concise) if concise.depth == self.depth() => concise.scope,
+            _ => self.frames[self.frames.len() - 1].scope,
+        }
     }
 
     fn finds_module_syntax(&mut self) -> bool {
@@ -268,7 +354,16 @@ impl<'a> Scanner<'a> {
     fn token(&mut self, byte: u8) -> bool {
         let prev = core::mem::replace(&mut self.prev, Prev::Other);
         let function_head = self.function_head.take();
-        if self.line_ended && self.line_ends_statement(byte, prev) {
+        let restricted = core::mem::take(&mut self.restricted);
+        let declaration = self.top().declaration;
+        if matches!(declaration, Declaration::Binding | Declaration::Bare) {
+            self.top().declaration = Declaration::Value;
+        }
+        if self.line_ended
+            && (restricted
+                || (declaration == Declaration::Bare && !self.binding_goes_on(byte))
+                || self.line_ends_statement(byte, prev))
+        {
             self.end_statement();
         }
         match byte {
@@ -285,47 +380,21 @@ impl<'a> Scanner<'a> {
                 self.at += 1;
                 self.template();
             }
-            b'(' => {
-                let (kind, awaits) = if self.at_key() {
-                    let top = self.top();
-                    let awaits = core::mem::take(&mut top.async_key);
-                    (Kind::Parameters { ends: Last::Value }, own_if(awaits))
-                } else if let Some(head) = function_head
-                    && head.depth == self.depth()
-                {
-                    (Kind::Parameters { ends: head.ends }, own_if(head.awaits))
-                } else if matches!(
-                    prev,
-                    Prev::Word(b"if" | b"for" | b"while" | b"switch" | b"catch" | b"with")
-                ) {
-                    (Kind::Condition, Await::Inherits)
-                } else if prev == Prev::Word(b"async") && !self.line_ended {
-                    // `async⏎(` is a call: no line may part `async` from an
-                    // arrow function's parameters.
-                    (Kind::Paren, Await::AsyncOrCall { pending: false })
-                } else {
-                    (Kind::Paren, Await::Inherits)
-                };
-                self.open(kind);
-                self.top().awaits = awaits;
-                self.operator(1);
-            }
+            b'(' => self.open_paren(prev, function_head),
             b'{' => self.open_brace(prev),
             b'[' => {
-                let key = self.at_key() && matches!(self.top().kind, Kind::Class { .. });
-                self.open(Kind::Bracket);
-                if key {
-                    self.top().awaits = Await::Key;
-                }
+                let key = self.at_key() && matches!(self.top_kind(), Kind::Class { .. });
+                let awaits = if key { Await::Key } else { Await::Inherits };
+                self.open(Kind::Bracket, awaits, self.scope());
                 self.operator(1);
             }
-            b'}' if self.top().kind == Kind::Template => {
+            b'}' if self.top_kind() == Kind::Template => {
                 self.close();
                 self.at += 1;
                 self.template();
             }
             b'}' => {
-                self.last = match self.close() {
+                self.last = match self.close().map(|frame| frame.kind) {
                     Some(Kind::Object) => Last::Value,
                     Some(Kind::Function { ends } | Kind::Class { ends }) => ends,
                     _ => Last::Statement,
@@ -335,9 +404,22 @@ impl<'a> Scanner<'a> {
             b')' | b']' => {
                 self.last = match self.close() {
                     // `if (a) /b/.test(c)`: a statement, not a division.
-                    Some(Kind::Condition) => Last::Statement,
-                    Some(Kind::Parameters { ends }) => {
-                        self.prev = Prev::Parameters(ends);
+                    Some(Frame {
+                        kind: Kind::Condition,
+                        ..
+                    }) => Last::Statement,
+                    Some(Frame {
+                        kind: Kind::Parameters { ends, body },
+                        ..
+                    }) => {
+                        self.prev = Prev::Parameters(ends, body);
+                        Last::Value
+                    }
+                    Some(Frame {
+                        awaits: Await::AsyncOrCall { .. },
+                        ..
+                    }) => {
+                        self.prev = Prev::Async;
                         Last::Value
                     }
                     _ => Last::Value,
@@ -353,22 +435,33 @@ impl<'a> Scanner<'a> {
                 ) {
                     top.key = true;
                     top.async_key = false;
+                    top.generator_key = false;
                 }
                 if byte == b';' {
+                    top.declaration = Declaration::None;
                     self.at += 1;
                     self.last = Last::Statement;
                 } else {
+                    if top.declaration == Declaration::Value {
+                        top.declaration = Declaration::Binding;
+                    }
                     self.operator(1);
                 }
             }
             b'=' if self.peek(1) == Some(b'>') => {
                 self.operator(2);
-                self.prev = Prev::Arrow;
+                let body = Scope {
+                    function: true,
+                    awaits: prev == Prev::Async,
+                    yields: false,
+                };
+                self.prev = Prev::Arrow(body);
                 if self.next_token() != Some(b'{') {
                     let conditionals = self.top().conditionals;
                     self.concise.push(Concise {
                         depth: self.depth(),
                         conditionals,
+                        scope: body,
                     });
                 }
             }
@@ -377,6 +470,7 @@ impl<'a> Scanner<'a> {
                 let top = self.top();
                 top.key = false;
                 top.async_key = false;
+                top.generator_key = false;
                 self.operator(1);
             }
             b':' => self.colon(),
@@ -403,8 +497,15 @@ impl<'a> Scanner<'a> {
             }
             b'*' => {
                 // `function* g(`, `*g() {}`: still the function's head, or
-                // still before a member's key.
-                self.function_head = function_head;
+                // still before a member's key, and a generator's.
+                if let Some(head) = function_head {
+                    self.function_head = Some(Head {
+                        yields: true,
+                        ..head
+                    });
+                } else if self.at_key() {
+                    self.top().generator_key = true;
+                }
                 self.operator(1);
             }
             b'0'..=b'9' => self.number(),
@@ -414,16 +515,32 @@ impl<'a> Scanner<'a> {
                 self.at = word_end(self.text, self.at);
                 self.last = Last::Value;
             }
-            byte if starts_name(byte) => return self.word(prev, function_head),
-            // `a++ / 2`: the value is still what a `/` follows.
-            b'+' | b'-' if self.peek(1) == Some(byte) => self.at += 2,
+            byte if starts_name(byte) => {
+                return self.word(prev, function_head, declaration);
+            }
+            // `a++ / 2`: the value is still what a `/` follows; `++a` is
+            // an operator, which a `let` after it names (`++let`).
+            b'+' | b'-' if self.peek(1) == Some(byte) => {
+                self.at += 2;
+                if self.last != Last::Value {
+                    self.last = Last::Operator;
+                }
+            }
             _ => self.operator(1),
         }
         false
     }
 
-    /// Reads a name, and says whether it is a module's.
-    fn word(&mut self, prev: Prev<'a>, function_head: Option<Head>) -> bool {
+    /// Reads a name, and says whether it is a module's. A word that is a
+    /// keyword only in some places, `let`, `of`, `await` and `yield`, is
+    /// read by what it is where it stands, as a parser reads it, and
+    /// otherwise as a name, which a `/` divides.
+    fn word(
+        &mut self,
+        prev: Prev<'a>,
+        function_head: Option<Head>,
+        declaration: Declaration,
+    ) -> bool {
         let member = self.last == Last::Dot;
         let key = !member && self.at_key();
         let start = self.at;
@@ -455,6 +572,7 @@ impl<'a> Scanner<'a> {
                     depth,
                     ends,
                     awaits: prev == Prev::Word(b"async"),
+                    yields: false,
                 });
             }
             b"class"
@@ -462,10 +580,11 @@ impl<'a> Scanner<'a> {
                     .next_token()
                     .is_some_and(|b| b == b'{' || starts_name(b)) =>
             {
-                self.class_head = Some(Head {
+                self.class_heads.push(Head {
                     depth,
                     ends,
                     awaits: false,
+                    yields: false,
                 });
             }
             // `async function f() {}` is a declaration as `function` is.
@@ -476,47 +595,177 @@ impl<'a> Scanner<'a> {
             // `function f(`.
             _ => self.function_head = function_head,
         }
-        // `for await (`: still the loop's condition.
-        self.prev = Prev::Word(if name == b"await" && prev == Prev::Word(b"for") {
-            b"for"
-        } else {
-            name
-        });
+        let scope = self.scope();
+        let declares = name == b"let" && self.declares(prev);
+        let current = self.top().declaration;
+        self.top().declaration = match (declaration, name) {
+            (_, b"var" | b"const") => Declaration::Binding,
+            (_, b"let") if declares => Declaration::Binding,
+            (Declaration::Binding, _) => Declaration::Bare,
+            (Declaration::Bare, b"in" | b"of") => Declaration::None,
+            _ => current,
+        };
+        // A `break`'s or a `continue`'s label is on its line, and ends it.
+        self.restricted = matches!(name, b"return" | b"throw" | b"break" | b"continue")
+            || (matches!(prev, Prev::Word(b"break" | b"continue")) && !self.line_ended);
         self.last = match name {
             b"else" | b"do" | b"try" | b"finally" => Last::Statement,
+            // An identifier `await` unless an operand follows it on its
+            // line, as oxc tells (`await / 2` divides, `await⏎{` is a
+            // block's).
+            b"await" if scope.awaits || prev == Prev::Word(b"for") || self.awaits() => {
+                Last::Operator
+            }
+            b"yield" if scope.yields || self.yields() => {
+                self.restricted = true;
+                Last::Operator
+            }
+            b"let" if declares => Last::Operator,
+            // `of` is an operator only in a loop's head, after its binding.
+            b"of" if self.top_kind() == Kind::Condition && self.last == Last::Value => {
+                Last::Operator
+            }
+            b"await" | b"yield" | b"let" | b"of" => Last::Value,
             name if precedes_expression(name) => Last::Operator,
             _ => Last::Value,
+        };
+        // `for await (`: still the loop's condition.
+        self.prev = if name == b"await" && prev == Prev::Word(b"for") {
+            Prev::Word(b"for")
+        } else if prev == Prev::Word(b"async") && !self.line_ended && self.arrow_next() {
+            // `async x =>`.
+            Prev::Async
+        } else {
+            Prev::Word(name)
         };
         false
     }
 
-    /// Reads a `{`.
-    fn open_brace(&mut self, prev: Prev<'_>) {
-        let (kind, awaits) = if let Some(head) = self.class_head
+    /// Whether the `let` just read declares, `let x`, `let [a]`, `let {a}`:
+    /// where a statement starts or a loop's head does, with a binding next.
+    /// Anywhere else it is a script's name.
+    fn declares(&self, prev: Prev<'_>) -> bool {
+        if self.last != Last::Statement && prev != Prev::Condition {
+            return false;
+        }
+        let (at, _) = self.skip(self.at);
+        match self.text.get(at..).unwrap_or_default() {
+            [b'[' | b'{', ..] => true,
+            [byte, ..] if starts_name(*byte) => !matches!(
+                &self.text[at..word_end(self.text, at)],
+                b"in" | b"instanceof"
+            ),
+            _ => false,
+        }
+    }
+
+    /// Whether `=>` comes next, on this line.
+    fn arrow_next(&self) -> bool {
+        let (at, line_ended) = self.skip(self.at);
+        !line_ended && self.text.get(at..at + 2) == Some(&b"=>"[..])
+    }
+
+    /// Whether the token at `byte`, on a line after a binding that has no
+    /// value yet, goes on with its declaration: its `=`, a `,`, or the `in`
+    /// or `of` of a loop's head.
+    fn binding_goes_on(&self, byte: u8) -> bool {
+        matches!(byte, b'=' | b',')
+            || (starts_name(byte)
+                && matches!(
+                    &self.text[self.at..word_end(self.text, self.at)],
+                    b"in" | b"of"
+                ))
+    }
+
+    /// Reads a `(`.
+    fn open_paren(&mut self, prev: Prev<'_>, function_head: Option<Head>) {
+        let scope = self.scope();
+        let (kind, awaits) = if self.at_key() {
+            let top = self.top();
+            let body = Scope {
+                function: true,
+                awaits: core::mem::take(&mut top.async_key),
+                yields: core::mem::take(&mut top.generator_key),
+            };
+            let ends = Last::Value;
+            (Kind::Parameters { ends, body }, own_if(body.awaits))
+        } else if let Some(head) = function_head
             && head.depth == self.depth()
         {
-            self.class_head = None;
-            (Kind::Class { ends: head.ends }, Await::Name)
+            let body = Scope {
+                function: true,
+                awaits: head.awaits,
+                yields: head.yields,
+            };
+            let ends = head.ends;
+            (Kind::Parameters { ends, body }, own_if(head.awaits))
+        } else if matches!(
+            prev,
+            Prev::Word(b"if" | b"for" | b"while" | b"switch" | b"catch" | b"with")
+        ) {
+            (Kind::Condition, Await::Inherits)
+        } else if prev == Prev::Word(b"async") && !self.line_ended {
+            // `async⏎(` is a call: no line may part `async` from an
+            // arrow function's parameters.
+            (Kind::Paren, Await::AsyncOrCall { pending: false })
         } else {
-            match prev {
-                Prev::Arrow => (
-                    Kind::Function {
-                        ends: Last::ArrowBody,
-                    },
-                    Await::Inherits,
-                ),
-                Prev::Parameters(ends) => (Kind::Function { ends }, Await::Inherits),
-                // A static block is no function's body: a function's
-                // parameters in it are the top level's, as oxc reads them.
-                Prev::Word(b"static") if self.at_key() => (Kind::Block, Await::Own),
-                _ if matches!(self.last, Last::Operator | Last::Dot) => {
-                    (Kind::Object, Await::Inherits)
+            (Kind::Paren, Await::Inherits)
+        };
+        // A parameter list's `await` and `yield` are its function's, but
+        // an `await` in it is not in the function's body.
+        let inner = match kind {
+            Kind::Parameters { body, .. } => Scope {
+                function: scope.function,
+                ..body
+            },
+            _ => scope,
+        };
+        self.open(kind, awaits, inner);
+        self.operator(1);
+        if kind == Kind::Condition {
+            self.prev = Prev::Condition;
+        }
+    }
+
+    /// Reads a `{`. A function's parameters or an arrow come before a
+    /// class's head, which may hold a function or a class of its own:
+    /// `class C extends function () {} {}`.
+    fn open_brace(&mut self, prev: Prev<'_>) {
+        let scope = self.scope();
+        let (kind, awaits, inner) = match prev {
+            Prev::Arrow(body) => (
+                Kind::Function {
+                    ends: Last::ArrowBody,
+                },
+                Await::Inherits,
+                body,
+            ),
+            Prev::Parameters(ends, body) => (Kind::Function { ends }, Await::Inherits, body),
+            _ => {
+                if let Some(head) = self.class_heads.last()
+                    && head.depth == self.depth()
+                {
+                    let ends = head.ends;
+                    self.class_heads.pop();
+                    (Kind::Class { ends }, Await::Name, scope)
+                } else if prev == Prev::Word(b"static") && self.at_key() {
+                    // A static block is no function's body: a function's
+                    // parameters in it are the top level's, as oxc reads
+                    // them. An `await` in it is its own.
+                    let inner = Scope {
+                        awaits: true,
+                        yields: false,
+                        ..scope
+                    };
+                    (Kind::Block, Await::Own, inner)
+                } else if matches!(self.last, Last::Operator | Last::Dot) {
+                    (Kind::Object, Await::Inherits, scope)
+                } else {
+                    (Kind::Block, Await::Inherits, scope)
                 }
-                _ => (Kind::Block, Await::Inherits),
             }
         };
-        self.open(kind);
-        self.top().awaits = awaits;
+        self.open(kind, awaits, inner);
         self.at += 1;
         self.last = if kind == Kind::Object {
             Last::Operator
@@ -538,8 +787,12 @@ impl<'a> Scanner<'a> {
         } else if top.kind == Kind::Object {
             top.key = false;
             top.async_key = false;
+            top.generator_key = false;
             self.last = Last::Operator;
         } else if matches!(top.kind, Kind::Block | Kind::Function { .. }) {
+            // A `case`'s or a label's: `case () => a:` ends the arrow's
+            // body with the `case`'s test.
+            self.end_concise(|_| true);
             self.last = Last::Statement;
         } else {
             self.last = Last::Operator;
@@ -551,15 +804,16 @@ impl<'a> Scanner<'a> {
     /// on with the expression starts a new one (`f()⏎{`, `1⏎await g()`).
     fn line_ends_statement(&self, byte: u8, prev: Prev<'_>) -> bool {
         // A parameter list's `)` and a class's heritage go on to a body.
-        if matches!(prev, Prev::Parameters(_))
+        if matches!(prev, Prev::Parameters(..))
             || self
-                .class_head
+                .class_heads
+                .last()
                 .is_some_and(|head| head.depth == self.depth())
         {
             return false;
         }
         match self.last {
-            Last::Value => starts_statement(self.text, self.at),
+            Last::Value => starts_statement(self.text, self.at, self.top_kind() == Kind::Condition),
             Last::ArrowBody => byte != b',',
             _ => false,
         }
@@ -571,7 +825,9 @@ impl<'a> Scanner<'a> {
         if matches!(top.kind, Kind::Class { .. }) {
             top.key = true;
             top.async_key = false;
+            top.generator_key = false;
         }
+        top.declaration = Declaration::None;
         self.last = Last::Statement;
     }
 
@@ -592,18 +848,33 @@ impl<'a> Scanner<'a> {
         top.key && matches!(top.kind, Kind::Object | Kind::Class { .. })
     }
 
-    fn open(&mut self, kind: Kind) {
+    /// Opens a bracket, with what it makes an `await` and its scope.
+    fn open(&mut self, kind: Kind, awaits: Await, scope: Scope) {
+        let index = self.frames.len();
+        let decider = match awaits {
+            Await::Inherits => self.frames[index - 1].decider,
+            // Past the class whose key it is, to the bracket the class is
+            // in: a class's frame is never the file's.
+            Await::Key => index
+                .checked_sub(2)
+                .and_then(|around| self.frames[around].decider),
+            Await::Own | Await::Name | Await::AsyncOrCall { .. } => Some(index),
+        };
         self.frames.push(Frame {
             kind,
             key: matches!(kind, Kind::Object | Kind::Class { .. }),
             async_key: false,
+            generator_key: false,
             conditionals: 0,
-            awaits: Await::Inherits,
+            awaits,
+            decider,
+            scope,
+            declaration: Declaration::None,
         });
     }
 
     /// Closes the innermost bracket, and what was open only inside it.
-    fn close(&mut self) -> Option<Kind> {
+    fn close(&mut self) -> Option<Frame> {
         if self.frames.len() == 1 {
             return None;
         }
@@ -612,15 +883,19 @@ impl<'a> Scanner<'a> {
         while self.concise.last().is_some_and(|c| c.depth > depth) {
             self.concise.pop();
         }
-        if self.class_head.is_some_and(|head| head.depth > depth) {
-            self.class_head = None;
+        while self
+            .class_heads
+            .last()
+            .is_some_and(|head| head.depth > depth)
+        {
+            self.class_heads.pop();
         }
         // `async (a = await b)` with no `=>` after it is a call, and the
         // `await` is where the call is.
         if frame.awaits == (Await::AsyncOrCall { pending: true }) && !self.arrow_follows() {
             self.found |= self.awaits_at_top_level();
         }
-        Some(frame.kind)
+        Some(frame)
     }
 
     /// Whether the `)` being read is followed by `=>`. A line between them
@@ -637,23 +912,20 @@ impl<'a> Scanner<'a> {
     /// top level's: whether the bracket nearest it that decides says so.
     /// In `async (`, which decides only at its `)`, it is left pending.
     fn awaits_at_top_level(&mut self) -> bool {
-        let mut frames = self.frames.iter_mut().rev();
-        while let Some(frame) = frames.next() {
-            match frame.awaits {
-                Await::Inherits => {}
-                Await::Own => return false,
-                Await::Name => return true,
-                Await::AsyncOrCall { .. } => {
-                    frame.awaits = Await::AsyncOrCall { pending: true };
-                    return false;
-                }
-                // Past the class whose key it is.
-                Await::Key => {
-                    frames.next();
-                }
+        let Some(at) = self.top().decider else {
+            return true;
+        };
+        let frame = &mut self.frames[at];
+        match frame.awaits {
+            Await::Own => false,
+            Await::AsyncOrCall { .. } => {
+                frame.awaits = Await::AsyncOrCall { pending: true };
+                false
             }
+            // A bracket that inherits or reads past its class decides
+            // nothing, and is never a decider.
+            Await::Name | Await::Inherits | Await::Key => true,
         }
-        true
     }
 
     fn operator(&mut self, width: usize) {
@@ -683,9 +955,11 @@ impl<'a> Scanner<'a> {
     /// module may hold.
     fn is_module_syntax(&mut self, name: &[u8], prev: Prev<'_>) -> bool {
         match name {
-            // A script may not name `export` but as a member, so at its top
-            // level the word is an export's.
-            b"export" => self.depth() == 1,
+            // A script may not name `export` but as a member or a key, so
+            // outside a function's body the word is an export's, nested in
+            // a block or not: oxc's parser reads a nested declaration as a
+            // module's and leaves its error to the semantic checks.
+            b"export" => self.at_top_level(),
             b"import" => match self.next_token() {
                 // `import(…)` is an expression a script may hold.
                 Some(b'(') => false,
@@ -696,8 +970,9 @@ impl<'a> Scanner<'a> {
                     let (at, _) = self.skip(dot + 1);
                     self.text.get(at..word_end(self.text, at)) == Some(&b"meta"[..])
                 }
-                // Any other `import` at the top level is a declaration.
-                _ => self.depth() == 1,
+                // Any other `import` outside a function's body is a
+                // declaration, as `export` is.
+                _ => self.at_top_level(),
             },
             b"await" => {
                 self.at_top_level()
@@ -712,29 +987,37 @@ impl<'a> Scanner<'a> {
     /// a module may await. A class's body is not a function's: its computed
     /// keys are read where the class is.
     fn at_top_level(&self) -> bool {
-        self.concise.is_empty()
-            && !self
-                .frames
-                .iter()
-                .any(|frame| matches!(frame.kind, Kind::Function { .. }))
+        !self.scope().function
     }
 
     /// Whether the `await` just read is an await expression and not a
     /// script's identifier `await`: what follows it on its line is a
     /// name, a number or a string, as oxc tells (`is_unambiguous_await`).
-    /// `of` and `using` are left out (`for (await of x)`, `await using`),
-    /// and so are `in` and `instanceof`, which an identifier goes on with.
+    /// `of` and `using` are left out (`for (await of x)`, `await using`).
     fn awaits(&self) -> bool {
+        self.operand_follows(&[b"of", b"using"])
+    }
+
+    /// Whether the `yield` just read, outside a generator, is a yield
+    /// expression all the same, as oxc tells (`is_yield_expression`).
+    fn yields(&self) -> bool {
+        self.operand_follows(&[])
+    }
+
+    /// Whether a name but `but`, a number or a string follows on this line.
+    /// `in` and `instanceof` are left out, which an identifier goes on
+    /// with.
+    fn operand_follows(&self, but: &[&[u8]]) -> bool {
         let (at, line_ended) = self.skip(self.at);
         if line_ended {
             return false;
         }
         match self.text.get(at..).unwrap_or_default() {
             [b'0'..=b'9' | b'\'' | b'"', ..] | [b'.', b'0'..=b'9', ..] => true,
-            [byte, ..] if starts_name(*byte) => !matches!(
-                &self.text[at..word_end(self.text, at)],
-                b"of" | b"using" | b"in" | b"instanceof"
-            ),
+            [byte, ..] if starts_name(*byte) => {
+                let word = &self.text[at..word_end(self.text, at)];
+                !matches!(word, b"in" | b"instanceof") && !but.contains(&word)
+            }
             _ => false,
         }
     }
@@ -801,7 +1084,7 @@ impl<'a> Scanner<'a> {
                 }
                 b'$' if self.peek(1) == Some(b'{') => {
                     self.at += 2;
-                    self.open(Kind::Template);
+                    self.open(Kind::Template, Await::Inherits, self.scope());
                     self.last = Last::Operator;
                     return;
                 }
@@ -814,10 +1097,10 @@ impl<'a> Scanner<'a> {
 
 /// Whether the token at `at`, after a value on an earlier line, cannot go
 /// on with that value's expression, so that the line's end ended its
-/// statement. A name or a literal cannot (`in`, `instanceof` and `of`
-/// can), nor can `{`, `!`, `~`, `++`, `--`, `#` or `@`; an operator, `(`,
-/// `[`, `.`, a template and a `/` can.
-fn starts_statement(text: &[u8], at: usize) -> bool {
+/// statement. A name or a literal cannot (`in` and `instanceof` can, and
+/// `of` in a loop's head), nor can `{`, `!`, `~`, `++`, `--`, `#` or `@`;
+/// an operator, `(`, `[`, `.`, a template and a `/` can.
+fn starts_statement(text: &[u8], at: usize, loop_head: bool) -> bool {
     match text.get(at..).unwrap_or_default() {
         [b'+', b'+', ..] | [b'-', b'-', ..] => true,
         [b'!', b'=', ..] => false,
@@ -826,9 +1109,11 @@ fn starts_statement(text: &[u8], at: usize) -> bool {
             ..,
         ]
         | [b'.', b'0'..=b'9', ..] => true,
-        [byte, ..] if starts_name(*byte) => {
-            !matches!(&text[at..word_end(text, at)], b"in" | b"instanceof" | b"of")
-        }
+        [byte, ..] if starts_name(*byte) => match &text[at..word_end(text, at)] {
+            b"in" | b"instanceof" => false,
+            b"of" => !loop_head,
+            _ => true,
+        },
         _ => false,
     }
 }
@@ -917,7 +1202,8 @@ fn is_line_terminator(text: &[u8], at: usize) -> bool {
 }
 
 /// Whether a `/` after the word `name` starts a regular expression: after
-/// a keyword that an expression follows, it does.
+/// a keyword that an expression follows, it does. `let`, `of`, `await` and
+/// `yield` are keywords only in some places, and [`Scanner::word`] tells.
 fn precedes_expression(name: &[u8]) -> bool {
     matches!(
         name,
@@ -925,17 +1211,13 @@ fn precedes_expression(name: &[u8]) -> bool {
             | b"typeof"
             | b"instanceof"
             | b"in"
-            | b"of"
             | b"new"
             | b"delete"
             | b"void"
             | b"throw"
             | b"case"
-            | b"yield"
-            | b"await"
             | b"extends"
             | b"var"
-            | b"let"
             | b"const"
     )
 }
@@ -957,11 +1239,14 @@ fn comment_end(text: &[u8], from: usize) -> usize {
 
 /// The end of the string literal opening at `from`. A string ends at its
 /// line's end if it is not closed; U+2028 and U+2029 are a string's own.
+/// A `\` before a line terminator continues the string on the next line,
+/// CR LF counted as one terminator.
 fn string_end(text: &[u8], from: usize) -> usize {
     let quote = text[from];
     let mut at = from + 1;
     while let Some(&byte) = text.get(at) {
         match byte {
+            b'\\' if text.get(at + 1..at + 3) == Some(&b"\r\n"[..]) => at += 3,
             b'\\' => at += 2,
             b'\n' | b'\r' => return at,
             _ if byte == quote => return at + 1,
@@ -1196,6 +1481,55 @@ mod tests {
         ] {
             assert!(has_module_syntax(source), "{source:?}");
         }
+    }
+
+    #[test]
+    fn a_contextual_word_is_read_by_where_it_stands() {
+        for source in [
+            // An `await` with no operand on its line is a script's name,
+            // which a `/` divides and a line may end before a block.
+            "await / 2, import.meta",
+            "await\n{ await x }",
+            "const f = () => 1\nof(await work())",
+            "var a = b\n/import.meta/g",
+        ] {
+            assert!(has_module_syntax(source), "{source:?}");
+        }
+        for source in [
+            "function* g() { yield /import.meta/.test(\"\") }",
+            "async function f() { await /import.meta/.test(\"\") }",
+            "for (const x\nof /import.meta/g) {}",
+            "let\nx = /import.meta/",
+            "function f() { return\n{} /import.meta/.test(\"\") }",
+            "function f() { return /import.meta/ }",
+            "for (;;) { break\n/import.meta/.test(\"\") }",
+            "l: for (;;) { break l\n/import.meta/.test(\"\") }",
+            "var count\n/import.meta/.test(t);",
+            "let a, b\n/import.meta/.test(t);",
+            "class C extends (class {}) { async m() { await work() } }",
+            "class C extends class {} { async m() { await work() } }",
+            "class C extends function () {} { async m() { await work() } }",
+            "var s = \"abc\\\r\nimport.meta\"",
+            // Outside a declaration and a generator, `let` and `yield` are
+            // names a `/` divides, so the next `/` starts a pattern.
+            "var let = 8; var n = let / /import.meta/.test(\"\")",
+            "var yield = 8; var n = yield / /import.meta/.test(\"\")",
+        ] {
+            assert!(!has_module_syntax(source), "{source:?}");
+        }
+    }
+
+    /// Each `await` asks one bracket what it is, not every bracket around
+    /// it: read bracket by bracket, these would take minutes.
+    #[test]
+    fn a_deep_file_is_read_in_one_pass() {
+        let depth = 50_000;
+        let deep = alloc::format!("{}{}", "[".repeat(depth), "await, ".repeat(depth));
+        assert!(!has_module_syntax(&deep));
+        // In `async (`, each `await` is pending until its `)`; no `=>`
+        // comes, so the `(` is a call's and the `await` the top level's.
+        let pending = alloc::format!("async ({}{}", "[".repeat(depth), "await x, ".repeat(depth));
+        assert!(has_module_syntax(&pending));
     }
 
     #[test]

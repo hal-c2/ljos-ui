@@ -903,6 +903,39 @@ mod tests {
         )
     }
 
+    /// Whether oxc reads `source` as a module, when its reading is one to
+    /// hold the shared rule to: when it parses with no error, both
+    /// unambiguously and as what that reads it as, or when the only error
+    /// is a `for await` at the top level of a program that parses as a
+    /// module, which oxc's unambiguous parse keeps a script
+    /// (`a_top_level_for_await_is_a_module_where_oxc_refuses_a_script`).
+    /// Of a program that is broken otherwise, it says nothing.
+    pub(super) fn oxc_reads(source: &str) -> Option<bool> {
+        let (text, _) = crate::i18n::without_directives(source);
+        let allocator = Allocator::default();
+        let result = Parser::new(&allocator, &text, SourceType::unambiguous()).parse();
+        if result.diagnostics.is_empty() {
+            // The unambiguous parse rewinds a statement it has read once it
+            // meets a module's syntax, and its errors from before can be
+            // lost with it (`function f() { await() }\nimport.meta`, or an
+            // unclosed `{`, read clean). So its reading counts only where
+            // a parse as what it read agrees.
+            let module = result.program.source_type.is_module();
+            let kind = if module {
+                SourceType::mjs()
+            } else {
+                SourceType::script()
+            };
+            return parsed(source, kind).1.then_some(module);
+        }
+        let for_await = result.diagnostics.iter().all(|diagnostic| {
+            diagnostic
+                .message
+                .starts_with("`for await` loops are only allowed")
+        });
+        (for_await && parsed(source, SourceType::mjs()) == (true, true)).then_some(true)
+    }
+
     /// Whether `source` is a valid `kind`, its early errors counted: oxc's
     /// parser leaves some of them, an `await` in an async arrow function's
     /// parameters among them, to its semantic checks.
@@ -1118,6 +1151,48 @@ mod tests {
         "var async = f; async(a = await b)",
         "var async = f; async(await b)",
         "var o = { async: f }; o.async(a = await b)",
+        // A class's heritage is read before its body: a class or a
+        // function there has a body of its own.
+        "class C extends (class {}) { async m() { await work() } }",
+        "class C extends class {} { async m() { await work() } }",
+        "class C extends function () {} { async m() { await work() } }",
+        "class C extends (class extends function () {} {}) { m() { await\nx } }",
+        // `let`, `of`, `yield` and `await` are names where they are read as
+        // names, and a `/` after a name divides.
+        "var let = 8; var n = let / /import.meta/.test(\"\")",
+        "const of = 8; const n = of / import.meta.url.length",
+        "var yield = 8; var n = yield / /import.meta/.test(\"\")",
+        "function* g() { yield /import.meta/.test(\"\") }",
+        "function f() { var await = 8; return await / /import.meta/.test(\"\") }",
+        "async function f() { await /import.meta/.test(\"\") }",
+        "for (let of of /import.meta/g) {}",
+        "let\nx = /import.meta/",
+        // A line after `return`, `break` or `continue` ends the statement,
+        // as it does after a declared name with no initializer.
+        "function f() { return\n{} /import.meta/.test(\"\") }",
+        "function f() { return /import.meta/ }",
+        "for (;;) { break\n/import.meta/.test(\"\") }",
+        "for (;;) { continue\n/import.meta/.test(\"\") }",
+        "l: for (;;) { break l\n/import.meta/.test(\"\") }",
+        "var count\n/import.meta/.test(t);",
+        "let a, b\n/import.meta/.test(t);",
+        "var a = b\n/import.meta/g",
+        // `of` starts a statement on a line of its own.
+        "const f = () => 1\nof(await work())",
+        "for (const x\nof /import.meta/g) {}",
+        // A backslash and the line that ends after it go on with a string.
+        "var s = \"abc\\\r\nimport.meta\"",
+        "var s = 'abc\\\r\nawait x'",
+        // Found by the made programs (`differential`): a declaration nested
+        // in a block is a module's, if a broken one's, a `case`'s `:` ends
+        // an arrow's body, and a prefix `++` is no value: `++let` names.
+        "try { export { a } } catch (e) {}",
+        "do { import d from './m.js' } while (a)",
+        "function f() { export { a } }",
+        "class C { static { export { a } } }",
+        "switch (a) { case () => a: import d from './m.js' }",
+        "switch (a) { case async () => a: await x }",
+        "++let\nlet a\n/export {}/.test(s)",
     ];
 
     /// Programs that are errors both as a script and as a module, so that
@@ -1213,7 +1288,13 @@ mod tests {
             .chain(
                 sources
                     .into_iter()
-                    .filter(|(_, text)| has_module_syntax(text) != parsed_as_module(text))
+                    // A broken file is held to what oxc's parse makes of
+                    // it, but for a top-level `for await`, which oxc keeps a
+                    // script and a module reads.
+                    .filter(|(_, text)| {
+                        has_module_syntax(text)
+                            != oxc_reads(text).unwrap_or_else(|| parsed_as_module(text))
+                    })
                     .map(|(name, text)| format!("{name}: {text:?}")),
             )
             .collect();
@@ -1264,6 +1345,13 @@ mod tests {
         assert!(has_module_syntax(program));
         assert_eq!(parsed(program, SourceType::unambiguous()), (false, false));
         assert_eq!(parsed(program, SourceType::mjs()), (true, true));
+        // The corpus and the made programs exempt that one error alone.
+        assert_eq!(oxc_reads(program), Some(true));
+        assert_eq!(
+            oxc_reads("function f() { for await (const x of xs) {} }"),
+            None
+        );
+        assert_eq!(oxc_reads("for await (const x of xs) {}\nvar 1"), None);
     }
 
     #[test]
