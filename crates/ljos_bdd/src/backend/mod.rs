@@ -317,6 +317,13 @@ pub trait Backend: fmt::Debug {
         false
     }
 
+    /// Whether the application's time is the machine's, as a phone's is:
+    /// a wait then takes as long as it says, and the looks within it take
+    /// time of their own.
+    fn clock_is_real(&self) -> bool {
+        false
+    }
+
     /// Click the control with this accessible role and name, as a hand
     /// would: in its middle, with the pointer moved there first.
     fn click(&mut self, role: &str, name: &str) -> Result<()>;

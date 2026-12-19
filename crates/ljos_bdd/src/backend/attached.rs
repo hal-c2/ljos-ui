@@ -67,6 +67,9 @@ pub(crate) struct Running<P: Reached = Reaped> {
     sent: VecDeque<Instant>,
     /// Where its window's content is, in the layout's pixels.
     pub(super) rect: (i32, i32, i32, i32),
+    /// Whether the way in has closed: a call's error is then the
+    /// application gone, not a tool's answer.
+    went: bool,
 }
 
 impl<P: Reached> Running<P> {
@@ -112,6 +115,7 @@ impl<P: Reached> Running<P> {
             next_id: 0,
             sent: VecDeque::new(),
             rect,
+            went: false,
         })
     }
 
@@ -176,13 +180,24 @@ impl<P: Reached> Running<P> {
             "jsonrpc": "2.0", "id": id, "method": "tools/call",
             "params": {"name": tool, "arguments": arguments},
         });
-        writeln!(self.to_app, "{message}")?;
-        self.to_app.flush()?;
+        let sent = writeln!(self.to_app, "{message}").and_then(|()| self.to_app.flush());
+        if let Err(e) = sent {
+            self.went = true;
+            return Err(e.into());
+        }
         let mut line = String::new();
         loop {
             line.clear();
-            if self.from_app.read_line(&mut line)? == 0 {
-                return Err(BackendError::Failed(self.went_away()));
+            match self.from_app.read_line(&mut line) {
+                Ok(0) => {
+                    self.went = true;
+                    return Err(BackendError::Failed(self.went_away()));
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    self.went = true;
+                    return Err(e.into());
+                }
             }
             let answer: Value = serde_json::from_str(&line)
                 .map_err(|e| BackendError::Failed(format!("the inspector said {line:?}: {e}")))?;
@@ -225,6 +240,12 @@ impl<P: Reached> Running<P> {
                 ..Answer::default()
             });
         }
+    }
+
+    /// Whether the way in has closed, the application with it, as far as
+    /// a call has found.
+    pub(super) fn went(&self) -> bool {
+        self.went
     }
 
     /// Why the way in ended: how `ljos attach` and the process behind it
