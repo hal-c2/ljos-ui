@@ -583,6 +583,10 @@ struct Knob {
 static KNOB: Mutex<RefCell<Option<Knob>>> = Mutex::new(RefCell::new(None));
 /// Detents turned and not yet read, clockwise positive.
 static DETENTS: Mutex<Cell<i32>> = Mutex::new(Cell::new(0));
+/// Whether a detent was turned since the last read. Apart from `DETENTS`
+/// because a detent one way and one back sum to nothing, and the user
+/// who turned them is still there.
+static TURNED: Mutex<Cell<bool>> = Mutex::new(Cell::new(false));
 
 #[handler]
 fn on_knob() {
@@ -597,6 +601,7 @@ fn on_knob() {
         if detents != 0 {
             let pending = DETENTS.borrow(cs);
             pending.set(pending.get() + i32::from(detents));
+            TURNED.borrow(cs).set(true);
             // Only a whole detent wakes the loop: half of one is no news.
             MAILBOX.ready(Source::Buttons);
         }
@@ -612,11 +617,16 @@ struct ButtonSeam<'a> {
 
 impl Buttons for ButtonSeam<'_> {
     fn read(&mut self) -> Option<ButtonEvent> {
-        let detents = critical_section::with(|cs| DETENTS.borrow(cs).replace(0));
+        let (detents, turned) = critical_section::with(|cs| {
+            (DETENTS.borrow(cs).replace(0), TURNED.borrow(cs).replace(false))
+        });
+        if turned {
+            // A turn is the user, whatever it came to: listen for touch
+            // and the press too.
+            self.bus.borrow_mut().wake();
+        }
         if detents != 0 {
             self.turned += detents;
-            // A turn is the user: listen for touch and the press too.
-            self.bus.borrow_mut().wake();
             let turn = detents.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
             return Some(ButtonEvent::Turn(turn));
         }
