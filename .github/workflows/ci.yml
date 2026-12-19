@@ -48,7 +48,7 @@ on:
         description: "Run only what the change since this revision reaches, as a pull request would; empty runs everything"
         default: ""
       only:
-        description: "Run only the jobs of these plan keys, space-separated (phone, tests, ...; scripts/ci_changes.py), and none of the Qt jobs; empty runs what the plan says"
+        description: "Run only these jobs, by the plan keys that turn them on, space-separated (phone, tests, clippy, ...; scripts/ci_changes.py jobs()), and none of the Qt jobs; empty runs what the plan says"
         default: ""
 
 # Main checks (the schedules and a dispatch) run one at a time, and a waiting one gives way to

@@ -40,9 +40,9 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -350,7 +350,10 @@ public final class LjosWebView {
             }
             starting =
                     WebViewCompat.addDocumentStartJavaScript(
-                            web, "if(globalThis.top===globalThis){" + start + "}", Set.of("*"));
+                            web,
+                            "if(globalThis.top===globalThis){" + start + "}",
+                            // Not Set.of: Android has it from API 30, the app runs from 26.
+                            Collections.singleton("*"));
         }
 
         int device(double logical) {
