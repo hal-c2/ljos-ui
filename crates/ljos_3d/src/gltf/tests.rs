@@ -705,6 +705,7 @@ fn skins_that_name_one_accessor_are_held_to_the_budget() {
 fn the_repository_s_models_stay_inside_their_budget() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut read = 0;
+    let mut missing = Vec::new();
     for dir in [
         "features/quick3d/models",
         "bench/quick3d",
@@ -712,7 +713,13 @@ fn the_repository_s_models_stay_inside_their_budget() {
         "examples/smartwatch/assets/watch",
     ] {
         let dir = root.join(dir);
-        for entry in std::fs::read_dir(&dir).unwrap() {
+        // A sparse or renamed checkout may lack one of these; the floor
+        // below still fails when too few models are left to guard.
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            missing.push(dir);
+            continue;
+        };
+        for entry in entries {
             let path = entry.unwrap().path();
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             let model = name.ends_with(".glb") || name.ends_with(".gltf");
@@ -732,7 +739,7 @@ fn the_repository_s_models_stay_inside_their_budget() {
             read += 1;
         }
     }
-    assert!(read >= 20, "{read} models read");
+    assert!(read >= 20, "{read} models read; missing: {missing:?}");
 }
 
 mod fetched {
