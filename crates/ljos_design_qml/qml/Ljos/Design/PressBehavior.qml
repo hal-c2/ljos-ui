@@ -8,7 +8,7 @@ import QtQuick
 Behavior {
     id: root
     property int duration: 100
-    readonly property bool reduced: Qt.styleHints.accessibility !== undefined && Qt.styleHints.accessibility.motionPreference === 1
+    readonly property bool reduced: Application.styleHints.accessibility !== undefined && Application.styleHints.accessibility.motionPreference === 1
     enabled: !reduced
 
     NumberAnimation { duration: root.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] }

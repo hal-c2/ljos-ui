@@ -13,15 +13,15 @@ QtObject {
     enum GlassLook { Clear, Tinted }
 
     // The user asked for less transparency: draw glass as a solid fill.
-    readonly property bool reducedTransparency: Qt.styleHints.accessibility !== undefined && Qt.styleHints.accessibility.reducedTransparency === true
+    readonly property bool reducedTransparency: Application.styleHints.accessibility !== undefined && Application.styleHints.accessibility.reducedTransparency === true
     // The user asked for shapes over colour or for button shapes: outline
     // what would else be told by its fill alone.
-    readonly property bool borders: Qt.styleHints.accessibility !== undefined && (Qt.styleHints.accessibility.showBorders === true || Qt.styleHints.accessibility.differentiateWithoutColor === true)
+    readonly property bool borders: Application.styleHints.accessibility !== undefined && (Application.styleHints.accessibility.showBorders === true || Application.styleHints.accessibility.differentiateWithoutColor === true)
     // The system draws Liquid Glass: macOS 26 or iOS 26 and later.
-    readonly property bool liquidGlass: Qt.styleHints.liquidGlass === true
+    readonly property bool liquidGlass: Application.styleHints.liquidGlass === true
     // Where the Liquid Glass slider stands, from 0 (Clear) to 1 (Tinted).
-    readonly property real glassTint: typeof Qt.styleHints.glassTint === "number" ? Qt.styleHints.glassTint : 0
+    readonly property real glassTint: typeof Application.styleHints.glassTint === "number" ? Application.styleHints.glassTint : 0
     // Clear or Tinted, as Materials.Clear and Materials.Tinted: the end
     // of the slider nearer.
-    readonly property int glassLook: Qt.styleHints.glassLook === 1 ? 1 : 0
+    readonly property int glassLook: Application.styleHints.glassLook === 1 ? 1 : 0
 }

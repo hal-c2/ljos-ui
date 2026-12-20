@@ -11,7 +11,7 @@ QtObject {
     // palette of one every 30° is used.
     property real seedHue: 240
     property bool dark: Application.styleHints.colorScheme === Qt.ColorScheme.Dark
-    property bool highContrast: Qt.styleHints.accessibility !== undefined && Qt.styleHints.accessibility.contrastPreference === 1
+    property bool highContrast: Application.styleHints.accessibility !== undefined && Application.styleHints.accessibility.contrastPreference === 1
 
     // One entry for each seed, a list of the roles below for each variant.
     readonly property var table: [

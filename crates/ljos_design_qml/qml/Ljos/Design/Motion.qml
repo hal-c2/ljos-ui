@@ -6,7 +6,7 @@ import QtQuick
 // how much of the window it moves and how often a user meets it.
 QtObject {
     // The user asked for less motion: move nothing, cross-fade instead.
-    readonly property bool reduced: Qt.styleHints.accessibility !== undefined && Qt.styleHints.accessibility.motionPreference === 1
+    readonly property bool reduced: Application.styleHints.accessibility !== undefined && Application.styleHints.accessibility.motionPreference === 1
 
     // Milliseconds: enterPanel is met now and then, enterPanelFrequent
     // many times a day, enterPanelRare once in a while. A loop's is one cycle.

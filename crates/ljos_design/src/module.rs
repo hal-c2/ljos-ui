@@ -92,25 +92,25 @@ const HEADER: &str = "// Written by ljos_design (crates/ljos_design/src/module.r
                       `ljos design export` writes it again.\n";
 
 /// Reduced motion, read where Qt has it (6.12) and false where it has not.
-const REDUCED: &str = "Qt.styleHints.accessibility !== undefined \
-                       && Qt.styleHints.accessibility.motionPreference === 1";
+const REDUCED: &str = "Application.styleHints.accessibility !== undefined \
+                       && Application.styleHints.accessibility.motionPreference === 1";
 /// The platform's high contrast (Qt 6.10).
-const HIGH_CONTRAST: &str = "Qt.styleHints.accessibility !== undefined \
-                             && Qt.styleHints.accessibility.contrastPreference === 1";
+const HIGH_CONTRAST: &str = "Application.styleHints.accessibility !== undefined \
+                             && Application.styleHints.accessibility.contrastPreference === 1";
 
 /// Reduced transparency (Ljós; Qt has no such member yet, so false there).
-const REDUCED_TRANSPARENCY: &str = "Qt.styleHints.accessibility !== undefined \
-                                    && Qt.styleHints.accessibility.reducedTransparency === true";
+const REDUCED_TRANSPARENCY: &str = "Application.styleHints.accessibility !== undefined \
+                                    && Application.styleHints.accessibility.reducedTransparency === true";
 
 /// Borders: the user asked for them (iOS's button shapes) or for shapes
 /// over colour.
-const BORDERS: &str = "Qt.styleHints.accessibility !== undefined \
-                       && (Qt.styleHints.accessibility.showBorders === true \
-                       || Qt.styleHints.accessibility.differentiateWithoutColor === true)";
+const BORDERS: &str = "Application.styleHints.accessibility !== undefined \
+                       && (Application.styleHints.accessibility.showBorders === true \
+                       || Application.styleHints.accessibility.differentiateWithoutColor === true)";
 
 /// The Liquid Glass slider (Ljós; Qt has no such member, so Clear there).
 const GLASS_TINT: &str =
-    "typeof Qt.styleHints.glassTint === \"number\" ? Qt.styleHints.glassTint : 0";
+    "typeof Application.styleHints.glassTint === \"number\" ? Application.styleHints.glassTint : 0";
 
 fn qmldir() -> String {
     let mut s = format!("module {URI}\n");
@@ -263,12 +263,12 @@ fn materials() -> String {
          // what would else be told by its fill alone.\n    \
          readonly property bool borders: {BORDERS}\n    \
          // The system draws Liquid Glass: macOS 26 or iOS 26 and later.\n    \
-         readonly property bool liquidGlass: Qt.styleHints.liquidGlass === true\n    \
+         readonly property bool liquidGlass: Application.styleHints.liquidGlass === true\n    \
          // Where the Liquid Glass slider stands, from 0 (Clear) to 1 (Tinted).\n    \
          readonly property real glassTint: {GLASS_TINT}\n    \
          // Clear or Tinted, as Materials.Clear and Materials.Tinted: the end\n    \
          // of the slider nearer.\n    \
-         readonly property int glassLook: Qt.styleHints.glassLook === 1 ? 1 : 0"
+         readonly property int glassLook: Application.styleHints.glassLook === 1 ? 1 : 0"
     );
     s.push_str("}\n");
     s
@@ -601,7 +601,7 @@ mod tests {
     #[test]
     fn materials_say_the_glass_settings_and_have_the_looks_of_the_property() {
         let text = materials();
-        // Clear and Tinted are the numbers `Qt.styleHints.glassLook` has.
+        // Clear and Tinted are the numbers `Application.styleHints.glassLook` has.
         assert!(text.contains("enum GlassLook { Clear, Tinted }"));
         for name in ["reducedTransparency", "borders", "liquidGlass"] {
             assert!(

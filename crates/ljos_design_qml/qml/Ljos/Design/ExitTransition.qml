@@ -9,7 +9,7 @@ Transition {
     // The point it scales about: Popup.Top for a menu below its button.
     property int origin: Popup.Center
     property int duration: 200
-    readonly property bool reduced: Qt.styleHints.accessibility !== undefined && Qt.styleHints.accessibility.motionPreference === 1
+    readonly property bool reduced: Application.styleHints.accessibility !== undefined && Application.styleHints.accessibility.motionPreference === 1
 
     PropertyAction { property: "transformOrigin"; value: root.origin }
     NumberAnimation { property: "opacity"; from: 1; to: 0; duration: root.reduced ? Math.min(root.duration, 150) : root.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.165, 0.84, 0.44, 1, 1, 1] }
