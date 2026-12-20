@@ -215,7 +215,8 @@ pub enum Code {
     TsSwitchExhaustive,
     /// The checker: a write to a readonly member or array.
     TsReadonly,
-    /// The checker: an element read by index, which may be past the end.
+    /// The checker: an element read by index, which may be past the end,
+    /// or through an index signature, whose key the object may not have.
     TsIndexUndefined,
     /// The checker: an optional member set to `undefined`.
     TsOptionalExact,

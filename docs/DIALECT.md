@@ -4881,10 +4881,13 @@ How it holds the other rules:
   array, and a model stay writable (Q6).
   A name declared with `const` or `using`, or imported, is not assigned
   or updated, by itself or in a destructuring assignment (§4.22).
-- `ts-index-undefined`: `xs[i]` is `T | undefined`. Where it goes to a
-  place that takes `T` only, or a member of it is read or it is called,
-  the error says it may be past the end. Reading a member of, or calling,
-  any other value that may be `undefined` is `ts-assign-type`.
+- `ts-index-undefined`: `xs[i]` is `T | undefined`, and so is what an
+  index signature reads. Where it goes to a place that takes `T` only, or
+  a member of it is read or it is called, the error says the index may be
+  past the end, or the object may not have the key. Reading a member of,
+  or calling, any other value that may be `undefined` is
+  `ts-assign-type`; `x["a"]` of an optional member `a` is one, and its
+  error says `a` is optional.
 - `ts-optional-exact`: an optional member given a value that may be
   `undefined`, in an object literal or by assignment, unless its type
   says `undefined` itself.
