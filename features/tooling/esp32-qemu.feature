@@ -45,6 +45,11 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
   the program running and takes a picture at each of the first frames, so
   what the program does over time can be seen, and fails when the pictures
   do not change or the core woke more than the alarm asked between them.
+  With `--program smartwatch` the example runs examples/smartwatch
+  instead, compiled ahead of time with no JavaScript engine, on a panel
+  of the watch's own 454 by 454, and the task compares the panel with the
+  desktop's picture of the same watch in CIELAB: at most 3 % of its
+  pixels may differ by more than ΔE 10.
   Anything missing fails the task and names it.
 
   Background:
@@ -208,6 +213,60 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     When the author runs "mise-tasks/esp32/qemu"
     Then the command exits with status 1
     And the command's output mentions "the panel's band 1 at 2,0 is 0 0 0, not red"
+
+  # The watch is told from the bands by its panel line. The desktop's
+  # picture of it is here a 4 by 4 one the stand-in's still panel matches
+  # pixel for pixel: the mark at the top left, then the four bands.
+  Scenario: The smartwatch is built with its feature, and its panel is the desktop's watch
+    Given the file "still":
+      """
+      the watch's second hand is between ticks
+      """
+    And the file "uart":
+      """
+      esp32s3-qemu: boot
+      esp32s3-qemu: heap internal 160 KiB, psram 8192 KiB
+      esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
+      esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
+      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: shown 1 at 412, wakes 0
+      esp32s3-qemu: panel 454x454 rgb565, smartwatch
+      esp32s3-qemu: idle
+      """
+    And a 4 by 4 image file "face.png" of tiles "#000000, #ff0000, #ff0000, #ff0000 / #00ff00, #00ff00, #00ff00, #00ff00 / #0000ff, #0000ff, #0000ff, #0000ff / #ffffff, #ffffff, #ffffff, #ffffff"
+    And the author's environment has "LJOS_ESP_WATCH_PICTURE" set to "{project}/face.png"
+    When the author runs "mise-tasks/esp32/qemu --program smartwatch"
+    Then the command exits with status 0
+    And the command's output mentions "the panel shows the desktop's watch (0.00 % of its pixels differ by more than ΔE 10)"
+    And the file "built.log" mentions "cargo build --release --features smartwatch in esp32s3-qemu on the toolchain esp"
+
+  Scenario: A watch that is not the desktop's fails the run and says how much differs
+    Given the file "dark":
+      """
+      the frame never reached the panel
+      """
+    And the file "uart":
+      """
+      esp32s3-qemu: boot
+      esp32s3-qemu: heap internal 160 KiB, psram 8192 KiB
+      esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
+      esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
+      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: shown 1 at 412, wakes 0
+      esp32s3-qemu: panel 454x454 rgb565, smartwatch
+      esp32s3-qemu: idle
+      """
+    And a 4 by 4 image file "face.png" of tiles "#000000, #ff0000, #ff0000, #ff0000 / #00ff00, #00ff00, #00ff00, #00ff00 / #0000ff, #0000ff, #0000ff, #0000ff / #ffffff, #ffffff, #ffffff, #ffffff"
+    And the author's environment has "LJOS_ESP_WATCH_PICTURE" set to "{project}/face.png"
+    When the author runs "mise-tasks/esp32/qemu --program smartwatch"
+    Then the command exits with status 1
+    And the command's output mentions "15 of the panel's pixels (93.75 %) differ by more than ΔE 10 from the desktop's watch; 3 % may"
+
+  Scenario: A program the example does not have is named before anything is built
+    When the author runs "mise-tasks/esp32/qemu --program clock"
+    Then the command exits with status 1
+    And the command's output mentions "--program clock is neither bands nor smartwatch"
+    And the project has no "built.log"
 
   Scenario: A panic fails the run even when every line was printed before it
     Given the file "uart":

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-#MISE description="Build examples/esp32s3-qemu (Ljós's no_std core on an ESP32-S3) on the esp toolchain, boot it in Espressif's QEMU with 8 MB of octal PSRAM and no window, and check what it prints over UART and shows on QEMU's virtual panel: esp32:qemu [--screenshot <file.ppm>] [--shots <dir> [--count N]]. LJOS_ESP_HOME names an espup install (rustup/, cargo/, export-esp.sh), LJOS_ESP_QEMU Espressif's qemu-system-xtensa, LJOS_ESP_QEMU_TIMEOUT the seconds the boot may take (60; --shots adds a second a picture)"
+#MISE description="Build examples/esp32s3-qemu (Ljós's no_std core on an ESP32-S3) on the esp toolchain, boot it in Espressif's QEMU with 8 MB of octal PSRAM and no window, and check what it prints over UART and shows on QEMU's virtual panel: esp32:qemu [--program bands|smartwatch] [--screenshot <file.ppm>] [--shots <dir> [--count N]]. LJOS_ESP_HOME names an espup install (rustup/, cargo/, export-esp.sh), LJOS_ESP_QEMU Espressif's qemu-system-xtensa, LJOS_ESP_QEMU_TIMEOUT the seconds the boot may take (60; --shots adds a second a picture), LJOS_ESP_WATCH_PICTURE the PNG the smartwatch's panel is compared with (the desktop's, features/tooling/small-devices/smartwatch-0941.png)"
 #MISE dir="{{config_root}}"
+#USAGE flag "--program <name>" help="What the panel shows: bands (four coloured bands and a mark that steps each second), or smartwatch (examples/smartwatch, compiled with no JS engine, at 09:41 on 2026-11-18)" default="bands"
 #USAGE flag "--screenshot <file>" help="Also keep QEMU's picture of the panel there, as PPM (this QEMU's screendump writes no PNG)"
 #USAGE flag "--shots <dir>" help="Keep the program running past idle and take a picture of the panel at each of its first frames, as <dir>/shown-<n>.ppm (and .png when ImageMagick or python3 is there); the pictures must change and the core must not wake more than its timer asks between them"
 #USAGE flag "--count <n>" help="How many frames --shots takes pictures of (4)" default="4"
@@ -10,12 +11,18 @@ set -euo pipefail
 
 # Read before moving to the checkout: a relative --screenshot is where the
 # author typed it.
-usage="usage: mise run esp32:qemu [--screenshot <file.ppm>] [--shots <dir> [--count N]]"
+usage="usage: mise run esp32:qemu [--program bands|smartwatch] [--screenshot <file.ppm>] [--shots <dir> [--count N]]"
+program=bands
 shot=
 shots=
 count=
 while [ $# -gt 0 ]; do
   case "$1" in
+    --program)
+      [ $# -gt 1 ] || die "$usage"
+      program="$2"
+      shift 2
+      ;;
     --screenshot)
       [ $# -gt 1 ] || die "$usage"
       shot="$(from_asked "$2")"
@@ -41,6 +48,18 @@ if [ -n "$count" ]; then
   esac
 fi
 count="${count:-4}"
+# What each program is built with and says it shows.
+case "$program" in
+  bands)
+    features=
+    panel="esp32s3-qemu: panel 480x480 rgb565, 4 bands"
+    ;;
+  smartwatch)
+    features=smartwatch
+    panel="esp32s3-qemu: panel 454x454 rgb565, smartwatch"
+    ;;
+  *) die "$usage: --program $program is neither bands nor smartwatch" ;;
+esac
 cd "$ljos_root"
 
 # Every tool is looked for before anything is built, so a machine without
@@ -51,6 +70,14 @@ if [ -z "$qemu" ]; then
   [ -n "$qemu" ] || die "$(task_name) needs Espressif's qemu-system-xtensa (https://github.com/espressif/qemu/releases, the xtensa-softmmu archive): put it on PATH or set LJOS_ESP_QEMU to it"
 fi
 [ -x "$qemu" ] || die "$(task_name): LJOS_ESP_QEMU=$qemu is not a program; it names Espressif's qemu-system-xtensa"
+# The watch's panel is compared with the desktop's picture of it, which
+# takes reading a PNG and CIELAB: Python's standard library has both.
+if [ "$program" = smartwatch ]; then
+  command -v python3 >/dev/null 2>&1 ||
+    die "$(task_name) --program smartwatch needs python3 to compare the panel with the desktop's picture of the watch"
+  watch_picture="${LJOS_ESP_WATCH_PICTURE:-$ljos_root/features/tooling/small-devices/smartwatch-0941.png}"
+  [ -f "$watch_picture" ] || die "$(task_name): LJOS_ESP_WATCH_PICTURE=$watch_picture is not a file; it names the PNG the watch's panel is compared with"
+fi
 timeout="${LJOS_ESP_QEMU_TIMEOUT:-60}"
 case "$timeout" in
   '' | *[!0-9]*) die "$(task_name): LJOS_ESP_QEMU_TIMEOUT=$timeout is not a whole number of seconds" ;;
@@ -98,7 +125,7 @@ example="$ljos_root/examples/esp32s3-qemu"
 # would otherwise wait for every build of the workspace to finish.
 corner="$(checkout_dir esp32-qemu)"
 mkdir -p "$corner"
-(cd "$example" && CARGO_TARGET_DIR="$corner/target" cargo build --release)
+(cd "$example" && CARGO_TARGET_DIR="$corner/target" cargo build --release ${features:+--features "$features"})
 elf="$corner/target/xtensa-esp32s3-none-elf/release/esp32s3-qemu"
 
 # One directory a run, so two runs at once keep their own UART logs. It is
@@ -223,7 +250,7 @@ for line in \
   "esp32s3-qemu: frame jobs=1 done=1 failed=0 " \
   "esp32s3-qemu: heap high-water " \
   "esp32s3-qemu: shown 1 at " \
-  "esp32s3-qemu: panel 480x480 rgb565, 4 bands" \
+  "$panel" \
   "$last"; do
   case "$transcript" in
     *"$line"*) ;;
@@ -233,9 +260,129 @@ for line in \
 done
 [ -z "$missing" ] || fail "the program did not print:$missing"
 
-# The panel: a P6 picture with four bands, red, green, blue and white from
-# the top, each read in its middle. A channel is on at 192 or more and off
-# at 63 or less, so the RGB565 to RGB888 widening counts either way.
+# The bands: four, red, green, blue and white from the top, each read in
+# its middle. A channel is on at 192 or more and off at 63 or less, so the
+# RGB565 to RGB888 widening counts either way.
+band=0
+check_bands() {
+  for name in red green blue white; do
+    case "$name" in
+      red) want="1 0 0" ;;
+      green) want="0 1 0" ;;
+      blue) want="0 0 1" ;;
+      white) want="1 1 1" ;;
+    esac
+    x=$((width / 2))
+    y=$((height * (2 * band + 1) / 8))
+    # shellcheck disable=SC2046 # od's three numbers, one word each
+    set -- $(od -An -tu1 -j $((header + (y * width + x) * 3)) -N3 "$screen")
+    [ $# -eq 3 ] || fail "the panel's picture ($width x $height) ends before $x,$y"
+    got=
+    for c in "$1" "$2" "$3"; do
+      if [ "$c" -ge 192 ]; then
+        got="$got 1"
+      elif [ "$c" -le 63 ]; then
+        got="$got 0"
+      else
+        got="$got ?"
+      fi
+    done
+    [ "${got# }" = "$want" ] || fail "the panel's band $((band + 1)) at $x,$y is $1 $2 $3, not $name"
+    band=$((band + 1))
+  done
+  shows="its $band bands"
+}
+
+# The watch: the desktop draws the same face at 09:41 on the same day
+# (features/tooling/small-devices/smartwatch-0941.png). They are compared
+# pixel by pixel in CIELAB, as that crate's test compares its own drawing:
+# RGB565 bands a gradient and the baked glyphs' coverage is 4 bits, so a
+# pixel may differ a little and few may differ much. The second hand is a
+# second or so from the desktop's, which is well within the few.
+check_watch() {
+  local verdict
+  verdict="$(python3 -I -c '
+import struct, sys, zlib
+
+def ppm(path):
+    data = open(path, "rb").read()
+    fields, at = [], 0
+    while len(fields) < 4:
+        while data[at:at + 1].isspace(): at += 1
+        end = at
+        while not data[end:end + 1].isspace(): end += 1
+        fields.append(data[at:end]); at = end
+    w, h = int(fields[1]), int(fields[2])
+    px = data[at + 1:at + 1 + w * h * 3]
+    return w, h, [tuple(px[i:i + 3]) for i in range(0, len(px), 3)]
+
+def png(path):
+    data = open(path, "rb").read()
+    at, idat, head = 8, b"", None
+    while at < len(data):
+        n, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + n]
+        if kind == b"IHDR": head = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT": idat += body
+        at += 12 + n
+    w, h, depth, colour, _, _, interlace = head
+    if depth != 8 or interlace or colour not in (0, 2, 4, 6):
+        sys.exit("the reference is not an 8-bit, non-interlaced PNG")
+    bpp = {0: 1, 2: 3, 4: 2, 6: 4}[colour]
+    raw, stride, rows, prev = zlib.decompress(idat), w * bpp, [], bytearray(w * bpp)
+    for y in range(h):
+        kind, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for x in range(stride):
+            a = line[x - bpp] if x >= bpp else 0
+            b = prev[x]
+            c = prev[x - bpp] if x >= bpp else 0
+            if kind == 1: line[x] = (line[x] + a) & 255
+            elif kind == 2: line[x] = (line[x] + b) & 255
+            elif kind == 3: line[x] = (line[x] + (a + b) // 2) & 255
+            elif kind == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        rows.append(line); prev = line
+    grey = colour in (0, 4)
+    return w, h, [(r[i], r[i], r[i]) if grey else (r[i], r[i + 1], r[i + 2]) for r in rows for i in range(0, stride, bpp)]
+
+def lab(rgb):
+    def linear(c):
+        c /= 255.0
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    def f(t):
+        return t ** (1 / 3) if t > 216 / 24389 else (24389 / 27 * t + 16) / 116
+    r, g, b = (linear(c) for c in rgb)
+    x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+    fx, fy, fz = f(x), f(y), f(z)
+    return 116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)
+
+pw, ph, panel = ppm(sys.argv[1])
+rw, rh, reference = png(sys.argv[2])
+if (pw, ph) != (rw, rh):
+    sys.exit(f"the panel is {pw}x{ph} and the desktop picture {rw}x{rh}")
+cache, much = {}, 0
+for p, r in zip(panel, reference):
+    if p == r: continue
+    for c in (p, r):
+        if c not in cache: cache[c] = lab(c)
+    (l1, a1, b1), (l2, a2, b2) = cache[p], cache[r]
+    if ((l1 - l2) ** 2 + (a1 - a2) ** 2 + (b1 - b2) ** 2) ** 0.5 > 10: much += 1
+print(f"{much} {100 * much / len(panel):.2f}")
+' "$screen" "$watch_picture" 2>&1)" || fail "the panel could not be compared with $watch_picture: $verdict"
+  # shellcheck disable=SC2086 # the count and the share, one word each
+  set -- $verdict
+  # The share is printed with two decimals: 3 % is 300 hundredths.
+  [ "$(printf '%s' "$2" | tr -d .)" -le 300 ] ||
+    fail "$1 of the panel's pixels ($2 %) differ by more than ΔE 10 from the desktop's watch; 3 % may"
+  shows="the desktop's watch ($2 % of its pixels differ by more than ΔE 10)"
+}
+
+# The panel's picture: a P6 header, then RGB888 widened from the panel's
+# RGB565.
 [ -s "$screen" ] || fail "QEMU wrote no picture of the panel"
 {
   IFS= read -r magic
@@ -246,32 +393,10 @@ done
 width="${size% *}"
 height="${size#* }"
 header=$((${#magic} + ${#size} + ${#depth} + 3))
-band=0
-for name in red green blue white; do
-  case "$name" in
-    red) want="1 0 0" ;;
-    green) want="0 1 0" ;;
-    blue) want="0 0 1" ;;
-    white) want="1 1 1" ;;
-  esac
-  x=$((width / 2))
-  y=$((height * (2 * band + 1) / 8))
-  # shellcheck disable=SC2046 # od's three numbers, one word each
-  set -- $(od -An -tu1 -j $((header + (y * width + x) * 3)) -N3 "$screen")
-  [ $# -eq 3 ] || fail "the panel's picture ($width x $height) ends before $x,$y"
-  got=
-  for c in "$1" "$2" "$3"; do
-    if [ "$c" -ge 192 ]; then
-      got="$got 1"
-    elif [ "$c" -le 63 ]; then
-      got="$got 0"
-    else
-      got="$got ?"
-    fi
-  done
-  [ "${got# }" = "$want" ] || fail "the panel's band $((band + 1)) at $x,$y is $1 $2 $3, not $name"
-  band=$((band + 1))
-done
+case "$program" in
+  bands) check_bands ;;
+  smartwatch) check_watch ;;
+esac
 
 if [ -n "$shots" ]; then
   # Each frame after the first came from the program's timer: its alarm
@@ -344,4 +469,4 @@ fi
 [ -n "$shots" ] || rm -f "$screen"
 rm -f "$image" "$uart" "$monitor" "$run/monitor.log" "$run/qemu.log"
 rmdir "$run"
-printf '%s: booted in QEMU, printed every line, and the panel shows its %s bands\n' "$(task_name)" "$band"
+printf '%s: booted in QEMU, printed every line, and the panel shows %s\n' "$(task_name)" "$shows"
