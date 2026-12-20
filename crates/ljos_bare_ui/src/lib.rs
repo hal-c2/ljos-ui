@@ -26,6 +26,7 @@ pub mod effect;
 pub mod item;
 pub mod rectangle;
 pub mod scene;
+pub mod shapes;
 pub mod text;
 
 pub use effect::{GlowMemory, MultiEffect};
@@ -72,6 +73,7 @@ pub fn register(engine: &Engine) {
     text::register_text(engine);
     animation::register_animation(engine);
     effect::register_effect(engine);
+    shapes::register_shapes(engine);
 }
 
 /// The painters of the types here, most derived first.
@@ -86,6 +88,11 @@ pub fn kinds() -> Vec<Kind> {
             meta: Rectangle::static_meta(),
             paint: rectangle::paint,
             corners: Some(rectangle::corner_radii),
+        },
+        Kind {
+            meta: shapes::Shape::static_meta(),
+            paint: shapes::paint,
+            corners: None,
         },
     ]
 }
