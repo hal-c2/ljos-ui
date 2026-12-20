@@ -1833,7 +1833,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     let f = self.arena.function(sig);
                     self.apply(f, &call.arguments, call.span)
                 }
-                None => self.loose_args(&call.arguments),
+                None => {
+                    self.loose_args(&call.arguments);
+                    // A class is made with `new`: called, it throws, and
+                    // tsc says so (TS2348).
+                    if let Some(made) = builtins::made_with_new(&mut self.arena, global) {
+                        let name = global.name();
+                        self.report(
+                            Code::TsAssignType,
+                            format!("`{name}` is a class: make one with `new {made}`"),
+                            call.span,
+                        );
+                    }
+                    Ty::ERROR
+                }
             },
             Kind::Unknown => {
                 self.loose_args(&call.arguments);
@@ -2910,9 +2923,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             self.argument(argument, None);
         }
         let given = web::awaited(&mut self.arena, given);
+        // As tsc infers `T`, only the literals written in the argument
+        // widen: `Promise.resolve(s)` of a `s: "idle"` is a
+        // `Promise<"idle">`, of a `"idle"` written there a
+        // `Promise<string>`.
+        let mut written = Vec::new();
+        if !matches!(value, Argument::SpreadElement(_)) {
+            self.fresh(value.to_expression(), &mut written);
+        }
         let value = match wanted {
             Some(ty) if self.takes(ty, given) => ty,
-            _ => self.arena.widen(given),
+            _ => self.arena.widen_parts(given, &written),
         };
         self.arena.intern(Kind::Promise(value))
     }
@@ -2945,27 +2966,22 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             return Ty::ERROR;
         };
         self.most_arguments(1, call);
-        let tuple = written.is_none()
-            && match values {
-                Argument::SpreadElement(_) => false,
-                _ => written_in_place(values.to_expression()),
-            };
+        let in_place = match values {
+            Argument::SpreadElement(_) => None,
+            _ => written_in_place(values.to_expression()),
+        };
+        let tuple = written.is_none() && in_place.is_some();
+        // `[]` is lib's empty tuple, which tsc takes with no type written.
+        // `all` and `allSettled` give it the let-by items any tuple gets
+        // (tsc's `[]` goes to `T[]` of every `T`, and `never[]` would not go
+        // to a mutable one); `race` and `any` give what has no item.
+        let empty = written.is_none() && in_place == Some(true);
         let elem = match written {
-            Some(ty) => {
-                let (wanted, elem) = match *self.arena.kind(ty) {
-                    Kind::Array { elem, .. } => (ty, elem),
-                    _ => {
-                        let promise = self.arena.intern(Kind::Promise(ty));
-                        let item = self.arena.or(ty, promise);
-                        (self.arena.array(item, true), ty)
-                    }
-                };
-                let given = self.argument(values, Some(wanted));
-                if !self.takes(wanted, given) {
-                    let word = self.word(wanted);
-                    self.check_assign("values", wanted, &word, given, values.span());
-                }
-                Some(elem)
+            Some(ty) => Some(self.promise_overload(ty, values)),
+            None if empty => {
+                let none = self.arena.array(Ty::NEVER, true);
+                self.argument(values, Some(none));
+                Some(Ty::NEVER)
             }
             None => {
                 let given = self.argument(values, None);
@@ -2991,30 +3007,77 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.arena.intern(Kind::Promise(made))
     }
 
+    /// The item type a combiner's written type argument `ty` says, by the
+    /// lib overload `values` fits, tried in lib's order as tsc does: the
+    /// whole-array one (`all<T extends readonly unknown[]>(values: T)`)
+    /// where `ty` is an array, then the iterable one
+    /// (`all<T>(values: Iterable<T | PromiseLike<T>>)`). So
+    /// `Promise.all<number[]>([1, 2])` is of numbers, and
+    /// `Promise.all<number[]>([[1, 2]])` and `Promise.all<string>("abc")`
+    /// of what is written. Where neither fits, the first is reported.
+    fn promise_overload(&mut self, ty: Ty, values: &Argument<'a>) -> Ty {
+        let promise = self.arena.intern(Kind::Promise(ty));
+        let item = self.arena.or(ty, promise);
+        let iterable = self.arena.array(item, true);
+        let whole = match *self.arena.kind(ty) {
+            Kind::Array { elem, .. } => Some(elem),
+            _ => None,
+        };
+        let wanted = if whole.is_some() { ty } else { iterable };
+        let given = self.argument(values, Some(wanted));
+        if let Some(elem) = whole
+            && self.takes(ty, given)
+        {
+            return elem;
+        }
+        let fits = match self.iterated(given) {
+            Items::Of(items) => self.takes(item, items),
+            Items::Error => true,
+            Items::Not => false,
+        };
+        if !fits {
+            let word = self.word(wanted);
+            self.check_assign("values", wanted, &word, given, values.span());
+        }
+        match whole {
+            Some(elem) if !fits => elem,
+            _ => ty,
+        }
+    }
+
     /// What the items of `given`, the values a `Promise.all` is given,
-    /// are: an array's elements or a string's characters, which lib's
-    /// `Iterable` takes; None, reported, for anything else.
+    /// are; None, reported, where it is no iterable.
     fn promise_values(&mut self, name: &str, given: Ty, span: Span) -> Option<Ty> {
+        match self.iterated(given) {
+            Items::Of(items) => Some(items),
+            Items::Error => None,
+            Items::Not => {
+                let word = self.word(given);
+                self.report(
+                    Code::TsAssignType,
+                    format!(
+                        "`Promise.{name}` takes an array of promises or values; this gives it {word}"
+                    ),
+                    span,
+                );
+                None
+            }
+        }
+    }
+
+    /// What the items of `given` are, as lib's `Iterable` reads them: an
+    /// array's elements or a string's characters.
+    fn iterated(&mut self, given: Ty) -> Items {
         let mut items = Vec::new();
         for part in self.arena.members(given) {
             match *self.arena.kind(part) {
                 Kind::Array { elem, .. } => items.push(elem),
-                Kind::Error => return None,
+                Kind::Error => return Items::Error,
                 _ if self.arena.is_string(part) => items.push(Ty::STRING),
-                _ => {
-                    let word = self.word(given);
-                    self.report(
-                        Code::TsAssignType,
-                        format!(
-                            "`Promise.{name}` takes an array of promises or values; this gives it {word}"
-                        ),
-                        span,
-                    );
-                    return None;
-                }
+                _ => return Items::Not,
             }
         }
-        Some(self.arena.union(items))
+        Items::Of(self.arena.union(items))
     }
 
     fn callback(&mut self, params: Vec<(&str, Ty, bool)>, ret: Ty) -> Ty {
@@ -6535,15 +6598,26 @@ fn pattern_name<'a>(pattern: &BindingPattern<'a>) -> &'a str {
 }
 
 /// Whether `e` is an array written in place, or one `as const`, which
-/// TypeScript reads as a tuple where a generic's type parameter takes it.
-fn written_in_place(e: &Expression<'_>) -> bool {
+/// TypeScript reads as a tuple where a generic's type parameter takes it;
+/// `Some(true)` where it is `[]`.
+fn written_in_place(e: &Expression<'_>) -> Option<bool> {
     match e.without_parentheses() {
-        Expression::ArrayExpression(_) => true,
+        Expression::ArrayExpression(array) => Some(array.elements.is_empty()),
         Expression::TSAsExpression(e) if is_const(&e.type_annotation) => {
             written_in_place(&e.expression)
         }
-        _ => false,
+        _ => None,
     }
+}
+
+/// What an iterable's items are, as `Checker::iterated` reads them.
+enum Items {
+    /// Of this type.
+    Of(Ty),
+    /// Unknown: a part is a value already reported.
+    Error,
+    /// None: a part is no iterable.
+    Not,
 }
 
 /// `as const`, which asserts nothing the value is not.
