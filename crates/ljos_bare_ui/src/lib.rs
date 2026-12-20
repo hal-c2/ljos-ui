@@ -24,7 +24,10 @@ pub mod anchors;
 pub mod animation;
 pub mod effect;
 pub mod item;
+pub mod layout;
+mod layout_distribute;
 pub mod rectangle;
+pub mod repeater;
 pub mod scene;
 pub mod shapes;
 pub mod text;
@@ -74,6 +77,8 @@ pub fn register(engine: &Engine) {
     animation::register_animation(engine);
     effect::register_effect(engine);
     shapes::register_shapes(engine);
+    layout::register_layout(engine);
+    repeater::register_repeater(engine);
 }
 
 /// The painters of the types here, most derived first.
