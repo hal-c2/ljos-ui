@@ -7,7 +7,8 @@
 # (`SKIPPED: no tsc`), except on CI (`CI` set), where it fails: `deno` on the PATH, or the program
 # `LJOS_TSC` names, is TypeScript.
 # A reported column counts the characters of the line as it is in the file, and a file given here is
-# written with the eight spaces it is indented by: the first visible column is 9.
+# written with the eight spaces it is indented by: the first visible column is 9. One given
+# "without its indentation" starts at its first column, as a file outside a scenario does.
 
 @ljos-only @headless
 Feature: Ljós's API as TypeScript declarations, and its scripts checked by TypeScript
@@ -498,6 +499,58 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       Then TypeScript reports only the lines:
         """
         logic.ts:1:39: error: Cannot find name 'plural'. [TS2304]
+        """
+
+    # Given from its first column, a module's lines are as a file outside a scenario has them:
+    # what TypeScript says past the first line is at the line and column of the text written.
+    Scenario: What TypeScript says of a TypeScript module is at its own line and column
+      Given the file "logic.ts" without its indentation:
+        """ts
+        console.log("logic ran")
+        export const label: string = 42
+        export const answer: number = plural(2, { other: "many" })
+        """
+      And the file "Main.ljos" without its indentation:
+        """ljos
+        import Ljos.Ui
+        import "logic.ts" as Logic
+        Item {
+          width: Logic.answer
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        logic.ts:2:14: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        logic.ts:3:31: error: Cannot find name 'plural'. [TS2304]
+        """
+
+    # A `match` is desugared before TypeScript reads the body: what it says after one is
+    # moved back to the line and column written.
+    Scenario: What TypeScript says of an `.lts` module after a match is at its own line and column
+      Given the file "logic.lts" without its indentation:
+        """ts
+        export function size(thick: boolean): string {
+          const name: string = match (thick) {
+            when true: "thick";
+            when false: "thin";
+          }
+          return name
+        }
+        export const answer: number = plural(2, { other: "many" })
+        """
+      And the file "Main.ljos" without its indentation:
+        """ljos
+        import Ljos.Ui
+        import "logic.lts" as Logic
+        Item {
+          width: Logic.answer
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        logic.lts:8:31: error: Cannot find name 'plural'. [TS2304]
         """
 
     # The only file in Ljós's API is one whose scripts are still JavaScript, which is not given
