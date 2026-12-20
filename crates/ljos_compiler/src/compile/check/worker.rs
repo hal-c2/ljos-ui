@@ -777,10 +777,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     self.uncopied(field.ty, format!("{at}.{}", field.name), depth + 1)
                 })
                 .or_else(|| {
-                    let string = indexed.string.map(|index| (index, "[string]"));
-                    let number = indexed.number.map(|index| (index, "[number]"));
-                    string.into_iter().chain(number).find_map(|(index, key)| {
-                        self.uncopied(index.value, format!("{at}{key}"), depth + 1)
+                    let keyed = [
+                        (indexed.string, "string".to_string()),
+                        (indexed.number, "number".to_string()),
+                        (indexed.symbol, "symbol".to_string()),
+                    ];
+                    let patterns = indexed
+                        .patterns
+                        .iter()
+                        .map(|(pattern, index)| (Some(*index), pattern.to_string()));
+                    keyed.into_iter().chain(patterns).find_map(|(index, key)| {
+                        self.uncopied(index?.value, format!("{at}[{key}]"), depth + 1)
                     })
                 }),
             Kind::Array { elem, .. } => self.uncopied(*elem, format!("{at}[number]"), depth + 1),

@@ -172,7 +172,7 @@ pub(crate) struct Field {
 /// An object type with an index signature: `{ [key: string]: number }`,
 /// `{ a: string; [key: number]: string }`. A number key names a field by
 /// the text JavaScript makes of it (`0x10` is the field `16`).
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub(crate) struct Indexed {
     /// The fields written by name, in the order written.
     pub(crate) fields: Box<[Field]>,
@@ -181,6 +181,11 @@ pub(crate) struct Indexed {
     /// `[key: number]: T`: what a number key, and a field named by a
     /// number, reads.
     pub(crate) number: Option<Index>,
+    /// `[key: symbol]: T`: what a symbol key reads, which no other index
+    /// signature covers.
+    pub(crate) symbol: Option<Index>,
+    /// ``[key: `data-${string}`]: T``: what a key of the pattern reads.
+    pub(crate) patterns: Box<[(Pattern, Index)]>,
 }
 
 /// The value of an index signature, and whether it is written `readonly`.
@@ -190,21 +195,200 @@ pub(crate) struct Index {
     pub(crate) readonly: bool,
 }
 
+/// The key of a template literal type: ``data-${string}`` is the text
+/// `data-` and then any string.
+/// A key an index signature or `Record<K, V>` is written with.
+pub(crate) enum IndexKey {
+    String,
+    Number,
+    Symbol,
+    Pattern(Pattern),
+    /// A member's name: `"a"`, or `0` as `"0"`.
+    Literal(Box<str>),
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Pattern(pub(crate) Box<[Piece]>);
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Piece {
+    Text(Box<str>),
+    /// `${string}`: any text, none too.
+    String,
+    /// `${number}`: text JavaScript reads as a finite number.
+    Number,
+}
+
+impl Pattern {
+    /// Whether the key `name` is of this pattern.
+    pub(crate) fn matches(&self, name: &str) -> bool {
+        fn from(pieces: &[Piece], rest: &str) -> bool {
+            let Some((first, others)) = pieces.split_first() else {
+                return rest.is_empty();
+            };
+            match first {
+                Piece::Text(text) => rest
+                    .strip_prefix(&**text)
+                    .is_some_and(|rest| from(others, rest)),
+                Piece::String => (0..=rest.len())
+                    .filter(|at| rest.is_char_boundary(*at))
+                    .any(|at| from(others, &rest[at..])),
+                Piece::Number => (1..=rest.len())
+                    .filter(|at| rest.is_char_boundary(*at))
+                    .any(|at| is_number_text(&rest[..at]) && from(others, &rest[at..])),
+            }
+        }
+        from(&self.0, name)
+    }
+}
+
+impl std::fmt::Display for Pattern {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("`")?;
+        for piece in &self.0 {
+            match piece {
+                Piece::Text(text) => f.write_str(text)?,
+                Piece::String => f.write_str("${string}")?,
+                Piece::Number => f.write_str("${number}")?,
+            }
+        }
+        f.write_str("`")
+    }
+}
+
+/// Whether JavaScript reads `text` as a finite number (`Number(text)`), as
+/// TypeScript holds a `${number}` to: `1`, `2.5`, `1e3`, `0x10`, not ``
+/// nor `1px`.
+fn is_number_text(text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() {
+        return false;
+    }
+    for (prefix, radix) in [
+        ("0x", 16),
+        ("0X", 16),
+        ("0o", 8),
+        ("0O", 8),
+        ("0b", 2),
+        ("0B", 2),
+    ] {
+        if let Some(digits) = text.strip_prefix(prefix) {
+            return !digits.is_empty() && digits.chars().all(|c| c.is_digit(radix));
+        }
+    }
+    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let (mantissa, exponent) = match unsigned.find(['e', 'E']) {
+        Some(at) => (&unsigned[..at], Some(&unsigned[at + 1..])),
+        None => (unsigned, None),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = |s: &str| s.chars().all(|c| c.is_ascii_digit());
+    let mantissa_ok =
+        (!whole.is_empty() || !fraction.is_empty()) && digits(whole) && digits(fraction);
+    let exponent_ok = exponent.is_none_or(|e| {
+        let e = e.strip_prefix(['+', '-']).unwrap_or(e);
+        !e.is_empty() && digits(e)
+    });
+    mantissa_ok && exponent_ok && text.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
+/// A member's name as TypeScript writes it in an object type: quoted
+/// where it is neither a name, a number nor a symbol (`"data-x"`).
+fn key_text(name: &str) -> std::borrow::Cow<'_, str> {
+    let mut chars = name.chars();
+    let identifier = chars
+        .next()
+        .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
+        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$');
+    if identifier || is_number_name(name) || is_symbol_name(name) {
+        name.into()
+    } else {
+        format!("{name:?}").into()
+    }
+}
+
+/// Whether `name` is the name a member keyed by a symbol has
+/// (`[Symbol.dispose]`).
+pub(crate) fn is_symbol_name(name: &str) -> bool {
+    name.starts_with("[Symbol.")
+}
+
 impl Indexed {
-    /// The index signatures, string first.
+    /// The index signatures: string, number, symbol, then the patterns.
     pub(crate) fn indexes(&self) -> impl Iterator<Item = Index> + '_ {
-        self.string.iter().chain(self.number.iter()).copied()
+        self.string
+            .iter()
+            .chain(self.number.iter())
+            .chain(self.symbol.iter())
+            .copied()
+            .chain(self.patterns.iter().map(|(_, index)| *index))
     }
 
-    /// The index signature a key of the name `name` reads: the number one
-    /// for a name that is a number's text, if there is one, else the
-    /// string one.
+    /// The index signature a key of the name `name` reads: a symbol's only
+    /// the symbol one; a number's the number one, if there is one; else
+    /// the first pattern the key is of, else the string one.
     pub(crate) fn index_of(&self, name: &str) -> Option<Index> {
-        if is_number_name(name) {
-            self.number.or(self.string)
-        } else {
-            self.string
+        if is_symbol_name(name) {
+            return self.symbol;
         }
+        if is_number_name(name)
+            && let Some(number) = self.number
+        {
+            return Some(number);
+        }
+        self.patterns
+            .iter()
+            .find(|(pattern, _)| pattern.matches(name))
+            .map(|(_, index)| *index)
+            .or(self.string)
+    }
+
+    /// Every index signature a key of the name `name` is covered by, as
+    /// what is given for it must go into each (tsc's TS2322).
+    pub(crate) fn indexes_of(&self, name: &str) -> Vec<Index> {
+        if is_symbol_name(name) {
+            return self.symbol.into_iter().collect();
+        }
+        let mut found: Vec<Index> = self.string.into_iter().collect();
+        if is_number_name(name) {
+            found.extend(self.number);
+        }
+        found.extend(
+            self.patterns
+                .iter()
+                .filter(|(pattern, _)| pattern.matches(name))
+                .map(|(_, index)| *index),
+        );
+        found
+    }
+
+    /// Takes on each index signature `other` has that this has not, as an
+    /// interface does its base's.
+    pub(crate) fn inherit(&mut self, other: &Indexed) {
+        self.string = self.string.or(other.string);
+        self.number = self.number.or(other.number);
+        self.symbol = self.symbol.or(other.symbol);
+        let mut patterns = self.patterns.to_vec();
+        for (pattern, index) in other.patterns.iter() {
+            if !patterns.iter().any(|(p, _)| p == pattern) {
+                patterns.push((pattern.clone(), *index));
+            }
+        }
+        self.patterns = patterns.into_boxed_slice();
+    }
+
+    /// Adds the index signature of the keys of `pattern`, in the place of
+    /// one of the same pattern.
+    pub(crate) fn add_pattern(&mut self, pattern: Pattern, index: Index) {
+        let mut patterns = self.patterns.to_vec();
+        patterns.retain(|(p, _)| *p != pattern);
+        patterns.push((pattern, index));
+        self.patterns = patterns.into_boxed_slice();
+    }
+
+    /// Whether it has an index signature.
+    pub(crate) fn has_index(&self) -> bool {
+        self.indexes().next().is_some()
     }
 }
 
@@ -359,6 +543,25 @@ impl Kind {
             _ => None,
         }
     }
+
+    /// The index signature of an object type a key of the name `name`
+    /// reads (`Indexed::index_of`).
+    pub(crate) fn index_of(&self, name: &str) -> Option<Index> {
+        match self {
+            Kind::Indexed(indexed) => indexed.index_of(name),
+            _ => None,
+        }
+    }
+
+    /// An object type's index signatures by key: none of a `Record`.
+    pub(crate) fn keyed(&self) -> Option<&Indexed> {
+        static NONE: std::sync::OnceLock<Indexed> = std::sync::OnceLock::new();
+        match self {
+            Kind::Record(_) => Some(NONE.get_or_init(Indexed::default)),
+            Kind::Indexed(indexed) => Some(indexed),
+            _ => None,
+        }
+    }
 }
 
 /// Every type the checker has made for one file.
@@ -388,6 +591,11 @@ pub(crate) struct Arena {
     /// `() => string`: any object's `toString`, made with the arena for
     /// `Checker::takes`, which makes no type.
     to_string: Ty,
+    /// The name of each interface's type: a type of its own, apart from
+    /// the type `{ … }` of the same members (see `interface`).
+    interfaces: HashMap<Ty, Box<str>>,
+    /// Each interface's type by the object type of its members and its name.
+    declared: HashMap<(Ty, Box<str>), Ty>,
 }
 
 impl Arena {
@@ -402,6 +610,8 @@ impl Arena {
             wanted: Vec::new(),
             array_members: HashMap::new(),
             to_string: Ty::ERROR,
+            interfaces: HashMap::new(),
+            declared: HashMap::new(),
         };
         for kind in [
             Kind::Error,
@@ -535,6 +745,35 @@ impl Arena {
             }
             _ => false,
         }
+    }
+
+    /// The object type `ty` as the interface `name` declares it: a type
+    /// of its own with `ty`'s members, which has no index signature it was
+    /// not given, where TypeScript gives a type written `{ … }` one of what
+    /// its members read. What is not an object type is itself. A type made
+    /// again from its members (widened, mapped) is the type `{ … }`.
+    pub(crate) fn interface(&mut self, ty: Ty, name: &str) -> Ty {
+        if self.kind(ty).shape().is_none() {
+            return ty;
+        }
+        let key = (ty, Box::<str>::from(name));
+        if let Some(found) = self.declared.get(&key) {
+            return *found;
+        }
+        let interface = Ty(self.kinds.len() as u32);
+        let kind = self.kind(ty).clone();
+        let generic = self.generic[ty.0 as usize];
+        self.kinds.push(kind);
+        self.alone.push(interface);
+        self.generic.push(generic);
+        self.interfaces.insert(interface, key.1.clone());
+        self.declared.insert(key, interface);
+        interface
+    }
+
+    /// The name of the interface `ty` is, if it is one.
+    pub(crate) fn interface_name(&self, ty: Ty) -> Option<&str> {
+        self.interfaces.get(&ty).map(|name| &**name)
     }
 
     /// A type parameter not made before: `name`, at `index` of the list it
@@ -827,19 +1066,86 @@ impl Arena {
                 ..f.clone()
             })
             .collect();
-        let string = indexed.string.map(|index| Index {
-            value: map(self, index.value),
+        let mut index = |arena: &mut Arena, index: Index| Index {
+            value: map(arena, index.value),
             ..index
-        });
-        let number = indexed.number.map(|index| Index {
-            value: map(self, index.value),
-            ..index
-        });
+        };
+        let string = indexed.string.map(|i| index(self, i));
+        let number = indexed.number.map(|i| index(self, i));
+        let symbol = indexed.symbol.map(|i| index(self, i));
+        let patterns = indexed
+            .patterns
+            .iter()
+            .map(|(pattern, i)| (pattern.clone(), index(self, *i)))
+            .collect();
         self.intern(Kind::Indexed(Box::new(Indexed {
             fields: fields.into_boxed_slice(),
             string,
             number,
+            symbol,
+            patterns,
         })))
+    }
+
+    /// `ty` as lib's `Readonly<T>` makes it: an array a readonly one, an
+    /// object type's members and index signatures readonly, anything else
+    /// itself.
+    pub(crate) fn readonly(&mut self, ty: Ty) -> Ty {
+        match self.kind(ty).clone() {
+            Kind::Array { elem, .. } => self.array(elem, true),
+            Kind::Union(parts) => {
+                let parts: Vec<Ty> = parts.iter().map(|part| self.readonly(*part)).collect();
+                self.union(parts)
+            }
+            Kind::Record(_) | Kind::Indexed(_) => {
+                let mut members = self.indexed(ty).expect("an object type");
+                let readonly = |index: Index| Index {
+                    readonly: true,
+                    ..index
+                };
+                members.fields = members
+                    .fields
+                    .iter()
+                    .map(|field| Field {
+                        readonly: true,
+                        ..field.clone()
+                    })
+                    .collect();
+                members.string = members.string.map(readonly);
+                members.number = members.number.map(readonly);
+                members.symbol = members.symbol.map(readonly);
+                members.patterns = members
+                    .patterns
+                    .iter()
+                    .map(|(pattern, index)| (pattern.clone(), readonly(*index)))
+                    .collect();
+                self.object(members)
+            }
+            _ => ty,
+        }
+    }
+
+    /// The members of the object type `ty`, its index signatures among
+    /// them: none of what is not an object type.
+    pub(crate) fn indexed(&self, ty: Ty) -> Option<Indexed> {
+        match self.kind(ty) {
+            Kind::Record(fields) => Some(Indexed {
+                fields: fields.clone(),
+                ..Indexed::default()
+            }),
+            Kind::Indexed(indexed) => Some((**indexed).clone()),
+            _ => None,
+        }
+    }
+
+    /// The object type of `members`: a `Record` where it has no index
+    /// signature.
+    pub(crate) fn object(&mut self, members: Indexed) -> Ty {
+        if members.has_index() {
+            self.intern(Kind::Indexed(Box::new(members)))
+        } else {
+            self.intern(Kind::Record(members.fields))
+        }
     }
 
     pub(crate) fn function(&mut self, sig: Sig) -> Ty {
@@ -1103,7 +1409,7 @@ impl Arena {
                         let readonly = if f.readonly { "readonly " } else { "" };
                         format!(
                             "{readonly}{}{optional}: {}",
-                            f.name,
+                            key_text(&f.name),
                             self.display(f.ty, object)
                         )
                     })
@@ -1116,7 +1422,7 @@ impl Arena {
                     let readonly = if f.readonly { "readonly " } else { "" };
                     format!(
                         "{readonly}{}{optional}: {}",
-                        f.name,
+                        key_text(&f.name),
                         self.display(f.ty, object)
                     )
                 };
@@ -1131,6 +1437,13 @@ impl Arena {
                 let mut members: Vec<String> = Vec::new();
                 members.extend(indexed.string.map(|i| index("string", i)));
                 members.extend(indexed.number.map(|i| index("number", i)));
+                members.extend(indexed.symbol.map(|i| index("symbol", i)));
+                members.extend(
+                    indexed
+                        .patterns
+                        .iter()
+                        .map(|(pattern, i)| index(&pattern.to_string(), *i)),
+                );
                 members.extend(indexed.fields.iter().map(field));
                 format!("{{ {} }}", members.join("; "))
             }
