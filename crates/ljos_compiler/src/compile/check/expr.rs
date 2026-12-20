@@ -77,6 +77,44 @@ const SYMBOLS: [(&str, &str, &str); 3] = [
     ),
 ];
 
+/// How an excess property's message names what an object literal is
+/// written for.
+pub(super) enum Said {
+    /// A place by its name: `point`, `nested.a`, `list[0]`.
+    Named(String),
+    /// What a function declares it returns.
+    Returns,
+    /// What `satisfies` names.
+    Satisfies,
+}
+
+impl Said {
+    fn subject(&self) -> String {
+        match self {
+            Said::Named(name) => format!("`{name}` is"),
+            Said::Returns => "this function returns".into(),
+            Said::Satisfies => "this satisfies".into(),
+        }
+    }
+
+    /// What is said of its member `name`; of a member of what a return or
+    /// `satisfies` names, the member's own name.
+    fn member(&self, name: &str) -> Said {
+        match self {
+            Said::Named(path) => Said::Named(format!("{path}.{name}")),
+            _ => Said::Named(name.to_string()),
+        }
+    }
+
+    /// What is said of its element `at` (`[0]`).
+    fn at(&self, at: &str) -> Said {
+        match self {
+            Said::Named(path) => Said::Named(format!("{path}{at}")),
+            _ => Said::Named(at.to_string()),
+        }
+    }
+}
+
 /// What a script may do with a symbol (DIALECT.md §5.1).
 const SYMBOL_RULE: &str = "a script names only `Symbol.customMatcher`, `Symbol.dispose` and `Symbol.asyncDispose`, each as the key of a method in an object literal";
 
@@ -459,13 +497,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 returns: Vec::new(),
                 target: None,
                 asynchronous,
+                written: declared_written.is_some(),
             });
             match body {
                 Body::Expression(expression) => {
                     let given = checker.expr(expression, declared);
                     let given = unwrap(checker, given);
                     if let Some(declared) = declared {
-                        checker.check_return(declared, given, expression.span());
+                        let said = checker.returns_said();
+                        let excess = declared_written.is_some()
+                            && checker.excess(expression, declared, &said);
+                        if !excess {
+                            checker.check_return(declared, given, expression.span());
+                        }
                     }
                     inferred = if widen {
                         checker.arena.widen(given)
@@ -518,6 +562,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         match self.arena.kind(f) {
             Kind::Function(sig) => sig.ret,
             _ => Ty::ERROR,
+        }
+    }
+
+    /// How an excess property of what a function returns is said.
+    fn returns_said(&self) -> Said {
+        match self.fns.last().and_then(|ctx| ctx.target.as_ref()) {
+            Some((name, _)) => Said::Named(name.clone()),
+            None => Said::Returns,
         }
     }
 
@@ -2067,9 +2119,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 None => self.argument(argument, want),
             };
             given_types.push(ty);
-            if let Some(want) = want
-                && !self.takes(want, ty)
-            {
+            if let Some(want) = want {
                 let name = match self.arena.kind(f) {
                     Kind::Function(sig) => sig
                         .params
@@ -2077,8 +2127,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         .map_or_else(|| "rest".to_string(), |p| p.name.to_string()),
                     _ => String::new(),
                 };
-                let wanted = self.word(want);
-                self.check_assign(&name, want, &wanted, ty, argument.span());
+                let excess = match argument.as_expression() {
+                    Some(argument) if read.is_none() => {
+                        self.excess(argument, want, &Said::Named(name.clone()))
+                    }
+                    _ => false,
+                };
+                if !excess && !self.takes(want, ty) {
+                    let wanted = self.word(want);
+                    self.check_assign(&name, want, &wanted, ty, argument.span());
+                }
             }
         }
         (ret, given_types)
@@ -4094,13 +4152,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     } else {
                         place.ty
                     };
-                    self.check_assign(
-                        &place.name,
-                        takes,
-                        &place.word,
-                        given,
-                        assignment.right.span(),
-                    );
+                    let said = Said::Named(place.name.to_string());
+                    if !self.excess(&assignment.right, takes, &said) {
+                        self.check_assign(
+                            &place.name,
+                            takes,
+                            &place.word,
+                            given,
+                            assignment.right.span(),
+                        );
+                    }
                 }
                 if let Some((key, local)) = place.key {
                     // A reset is not held: the property reads as its type
@@ -4382,6 +4443,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 self.own_literal = true;
                 let read = self.tuples_read;
                 let given = self.expr(&satisfies.expression, Some(want));
+                // A member the type does not name is said once, as tsc says
+                // it in place of the type the value does not go into.
+                self.excess(&satisfies.expression, want, &Said::Satisfies);
                 // What the value says of itself where it is wanted so (a
                 // return, a member) is where TypeScript says it too.
                 if self.found.len() + self.module_found.len() == said {
@@ -4638,6 +4702,158 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             [one] => *one,
             _ => want,
         }
+    }
+
+    /// The member an object literal's `property` writes, as a record names
+    /// it; None for a key the checker does not name.
+    fn literal_key(&self, property: &oxc_ast::ast::ObjectProperty<'a>) -> Option<String> {
+        match &property.key {
+            PropertyKey::StaticIdentifier(id) => Some(id.name.to_string()),
+            PropertyKey::StringLiteral(s) => Some(s.value.to_string()),
+            PropertyKey::NumericLiteral(n) => Some(number_key(n.value)),
+            PropertyKey::StaticMemberExpression(m) if property.computed => {
+                let name = self.symbol_member(&m.object, &m.property)?;
+                SYMBOLS
+                    .iter()
+                    .find(|(symbol, ..)| *symbol == name)
+                    .map(|(_, field, _)| (*field).to_string())
+            }
+            _ => None,
+        }
+    }
+
+    /// tsc's excess property check (TS2353): an object literal written
+    /// where `target` is wanted writes no key `target` has no member for,
+    /// as such a key is most likely misspelt. `said` is how the target is
+    /// named: the place's name, or how a return or `satisfies` says it.
+    /// True where it reports one, which is the only thing said of it.
+    pub(super) fn excess(&mut self, e: &Expression<'a>, target: Ty, said: &Said) -> bool {
+        match e {
+            Expression::ParenthesizedExpression(inner) => {
+                self.excess(&inner.expression, target, said)
+            }
+            Expression::ConditionalExpression(conditional) => {
+                let consequent = self.excess(&conditional.consequent, target, said);
+                self.excess(&conditional.alternate, target, said) || consequent
+            }
+            Expression::ArrayExpression(array) => {
+                let target = self.arena.without_undefined(target);
+                let Kind::Array { elem, .. } = *self.arena.kind(target) else {
+                    return false;
+                };
+                let mut found = false;
+                for (at, element) in array.elements.iter().enumerate() {
+                    if let Some(element) = element.as_expression() {
+                        found |= self.excess(element, elem, &said.at(&format!("[{at}]")));
+                    }
+                }
+                found
+            }
+            Expression::ObjectExpression(object) => self.excess_object(object, target, said),
+            _ => false,
+        }
+    }
+
+    /// The members of the union `want` an object literal is by its
+    /// discriminants: each key every member has, which the literal writes
+    /// as a literal, keeps those members that take it, as tsc picks the
+    /// member whose excess keys it says. `want` where that keeps none.
+    fn discriminant(&mut self, want: Ty, object: &oxc_ast::ast::ObjectExpression<'a>) -> Ty {
+        let mut fits = self.arena.members(want);
+        if fits.len() < 2 {
+            return want;
+        }
+        for property in &object.properties {
+            let ObjectPropertyKind::ObjectProperty(property) = property else {
+                continue;
+            };
+            let Some(name) = self.literal_key(property) else {
+                continue;
+            };
+            let literal = match &property.value {
+                Expression::StringLiteral(s) => self.arena.str(s.value.as_str()),
+                Expression::NumericLiteral(n) => self.arena.num(n.value),
+                Expression::BooleanLiteral(b) => self.arena.boolean(b.value),
+                _ => continue,
+            };
+            let fields: Option<Vec<Ty>> = fits
+                .iter()
+                .map(|part| self.record_field(*part, &name).map(|(field, _)| field))
+                .collect();
+            let Some(fields) = fields else { continue };
+            let kept: Vec<Ty> = fits
+                .iter()
+                .zip(fields)
+                .filter(|(_, field)| self.takes(*field, literal))
+                .map(|(part, _)| *part)
+                .collect();
+            if !kept.is_empty() {
+                fits = kept;
+            }
+        }
+        self.arena.union(fits)
+    }
+
+    fn excess_object(
+        &mut self,
+        object: &oxc_ast::ast::ObjectExpression<'a>,
+        target: Ty,
+        said: &Said,
+    ) -> bool {
+        let target = self.arena.without_undefined(target);
+        let target = self.discriminant(target, object);
+        let candidates = self.arena.members(target);
+        // `{}` takes any object, keys and all, as tsc's does.
+        if candidates
+            .iter()
+            .any(|part| matches!(self.arena.kind(*part), Kind::Record(fields) if fields.is_empty()))
+        {
+            return false;
+        }
+        // A part that is no object type (`object`, `unknown`, a class's
+        // instance) takes any key.
+        let shaped = candidates
+            .iter()
+            .all(|part| matches!(self.arena.kind(*part), Kind::Record(_) | Kind::Indexed(_)));
+        if candidates.is_empty() || !shaped {
+            return false;
+        }
+        for property in &object.properties {
+            // A spread's keys are not written here, and tsc lets them by.
+            let ObjectPropertyKind::ObjectProperty(property) = property else {
+                continue;
+            };
+            let Some(name) = self.literal_key(property) else {
+                continue;
+            };
+            // DECISION: a string index signature knows a symbol's key too:
+            // the lenient reading where tsc's is unsure, as the checker
+            // never refuses what tsc takes.
+            let known = candidates.iter().any(|part| {
+                let kind = self.arena.kind(*part);
+                let field = kind
+                    .shape()
+                    .is_some_and(|(fields, ..)| fields.iter().any(|f| *f.name == *name));
+                field
+                    || kind.keyed().is_some_and(|keyed| {
+                        !keyed.indexes_of(&name).is_empty()
+                            || (is_symbol_name(&name) && keyed.string.is_some())
+                    })
+            });
+            if !known {
+                let word = format!("`{}`", self.arena.display(target, &|o| self.obj_name(o)));
+                let message = format!("{} {word}, which has no `{name}`", said.subject());
+                self.report(Code::TsAssignType, message, property.key.span());
+                return true;
+            }
+            if let [one] = candidates.as_slice()
+                && let Some((value, _)) = self.record_field(*one, &name)
+                && self.excess(&property.value, value, &said.member(&name))
+            {
+                return true;
+            }
+        }
+        false
     }
 
     fn record_field(&self, record: Ty, name: &str) -> Option<(Ty, bool)> {
@@ -6537,8 +6753,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     match written {
                         Some(written) => {
                             let name = pattern_name(&declarator.id);
-                            let word = self.word(written);
-                            self.check_assign(name, written, &word, given, init.span());
+                            if !self.excess(init, written, &Said::Named(name.to_string())) {
+                                let word = self.word(written);
+                                self.check_assign(name, written, &word, given, init.span());
+                            }
                             written
                         }
                         None => {
@@ -6785,7 +7003,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         .argument
                         .as_ref()
                         .map_or(statement.span, |argument| argument.span());
-                    self.check_return(declared, given, span);
+                    let written = self.fns.last().is_some_and(|ctx| ctx.written);
+                    let excess = match &statement.argument {
+                        Some(argument) if written => {
+                            let said = self.returns_said();
+                            self.excess(argument, declared, &said)
+                        }
+                        _ => false,
+                    };
+                    if !excess {
+                        self.check_return(declared, given, span);
+                    }
                 }
                 if let Some(ctx) = self.fns.last_mut() {
                     ctx.returns.push(given);
