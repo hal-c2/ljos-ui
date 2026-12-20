@@ -3302,9 +3302,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// which the place then refuses. None where it is read as an array.
     ///
     /// What `satisfies` is given (`own`) keeps its own type, an array, read
-    /// as tsc's tuple only to say it satisfies the object type: it is
-    /// marked `tuple_satisfied`, as the array would meet no `{ 0: number }`
-    /// by its members. `readonly` is `as const`'s.
+    /// as tsc's tuple only to say it satisfies the object type: the two
+    /// are kept in `satisfied_tuples`, as the array would meet no `{ 0:
+    /// number }` by its members. `readonly` is `as const`'s.
     fn array_as_object(
         &mut self,
         array: &oxc_ast::ast::ArrayExpression<'a>,
@@ -3361,7 +3361,6 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             if !own {
                 return Some(object);
             }
-            self.tuple_satisfied = true;
             let elems = match readonly {
                 true => elems,
                 false => elems
@@ -3371,7 +3370,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     .collect(),
             };
             let all = self.arena.union(elems);
-            return Some(self.arena.array(all, readonly));
+            let own = self.arena.array(all, readonly);
+            self.satisfied_tuples.push((object, own));
+            return Some(own);
         }
         // DECISION: as the array arm makes it, a mutable array of what it
         // holds; `[]` is tsc's `never[]`.
@@ -4406,18 +4407,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // length: number }` has no `map` otherwise), where it is
                 // given the type of the place it goes into.
                 self.own_literal = true;
-                let before = std::mem::take(&mut self.tuple_satisfied);
+                self.satisfying += 1;
                 let given = self.expr(&satisfies.expression, Some(want));
-                let tuple = self.tuple_satisfied;
-                self.tuple_satisfied |= before;
                 // What the value says of itself where it is wanted so (a
-                // return, a member) is where TypeScript says it too. An
-                // array read as a tuple to satisfy an object type is no
-                // array to compare by its members.
-                // DECISION: one read so anywhere in the literal lets the
-                // whole by, as its own type does not say which array it was.
-                if !tuple && self.found.len() + self.module_found.len() == said {
+                // return, a member) is where TypeScript says it too.
+                if self.found.len() + self.module_found.len() == said {
                     self.check_satisfies(want, given, satisfies.expression.span());
+                }
+                // The tuples read in it hold for a `satisfies` it is
+                // written in, which compares the array it keeps again.
+                self.satisfying -= 1;
+                if self.satisfying == 0 {
+                    self.satisfied_tuples.clear();
                 }
                 given
             }
@@ -7252,7 +7253,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             return values.iter().all(|&value| self.fits(want, value));
         }
         let wants = self.arena.parts(want).to_vec();
-        if wants.iter().any(|&part| self.compared_by_sig(part, value)) {
+        if wants
+            .iter()
+            .any(|&part| self.compared_by_sig(part, value) || self.by_members(part, value))
+        {
             return wants.into_iter().any(|part| self.fits_part(part, value));
         }
         // `takes` before the parts: a type parameter goes only where the
@@ -7266,6 +7270,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// types: one taking two of another is no second comparison of those
     /// (`(a: F, b: F) => void`, nested, would double the work at each).
     fn fits_part(&mut self, want: Ty, value: Ty) -> bool {
+        if self.satisfied_tuples.contains(&(want, value)) {
+            return true;
+        }
         if self.compared_by_sig(want, value) {
             if let Some(&met) = self.met.get(&(want, value)) {
                 return met;
@@ -7274,6 +7281,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             let met = self.sig_meets(want, value);
             self.met.insert((want, value), met);
             return met;
+        }
+        if self.by_members(want, value) {
+            return self.meets(want, value);
         }
         if self.takes_as(want, value, false) {
             return true;
@@ -7298,6 +7308,29 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             (Kind::Record(_), _) => self.meets(want, value),
             _ => false,
         }
+    }
+
+    /// Whether `meets`, not `takes`, settles whether `value` goes where
+    /// `want` is: an array where an object type is. `takes` lets any of
+    /// the array's methods go where a function is wanted, where `meets`
+    /// holds each to what it takes and gives (`push` gives a number).
+    fn by_members(&self, want: Ty, value: Ty) -> bool {
+        matches!(
+            (self.arena.kind(want), self.arena.kind(value)),
+            (Kind::Record(_), Kind::Array { .. })
+        )
+    }
+
+    /// Whether `given`, an array, goes where `target` is, of which a part
+    /// is an object type: by `meets`, not `takes`, which lets any of the
+    /// array's methods go where a function is wanted. None where `given`
+    /// is no array or `target` no object type, which `takes` settles.
+    pub(super) fn goes_by_members(&mut self, target: Ty, given: Ty) -> Option<bool> {
+        let parts = self.arena.parts(target).to_vec();
+        parts
+            .iter()
+            .any(|&part| self.by_members(part, given))
+            .then(|| self.meets_some(target, given))
     }
 
     /// Whether `sig_meets`, not `takes`, settles whether `value` goes where
@@ -7357,6 +7390,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
         let mut shared = false;
         for field in &fields {
+            // An array may be shorter than a field named by a number: only
+            // an optional one, which its elements go into, is let by.
+            if let Kind::Array { elem, .. } = *self.arena.kind(value)
+                && is_number_name(&field.name)
+            {
+                if !field.optional || !self.fits(field.ty, elem) {
+                    return false;
+                }
+                continue;
+            }
             // A field the value may lack is not one it has, whatever
             // reading it gives (`{ a?: number }` is no `{ a: number |
             // undefined }`).
@@ -7577,10 +7620,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// array by its elements and a method by its parameters either way,
     /// and a readonly member is no matter.
     fn check_satisfies(&mut self, target: Ty, given: Ty, span: Span) {
-        if self.takes_as(target, given, false)
-            || self.names_a_state(target, given)
-            || self.meets_some(target, given)
-        {
+        let taken = match self.goes_by_members(target, given) {
+            Some(met) => met,
+            None => self.takes_as(target, given, false),
+        };
+        if taken || self.names_a_state(target, given) || self.meets_some(target, given) {
             return;
         }
         let (mut want, mut got) = (self.word(target), self.word(given));

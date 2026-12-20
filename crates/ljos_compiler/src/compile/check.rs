@@ -508,10 +508,13 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// its own `never[]`, whatever it is to satisfy, as TypeScript types it.
     /// `expr_of` takes it, so nothing further down sees it.
     own_literal: bool,
-    /// Set where an array `satisfies` was given was read as a tuple to fit
-    /// an object type (`[1] satisfies { 0: number }`): the array it keeps
-    /// would meet none by its members, so `satisfies` reports nothing.
-    tuple_satisfied: bool,
+    /// The object types an array `satisfies` was given was read as a tuple
+    /// to fit (`[1] satisfies { 0: number }`), with the array it keeps,
+    /// which would meet none by its members: `fits` takes each pair as
+    /// fitting until the outermost `satisfies` is checked.
+    satisfied_tuples: Vec<(Ty, Ty)>,
+    /// How many `satisfies` the checker is in.
+    satisfying: u32,
     /// What `takes_in` settled for two functions, object types or arrays
     /// with no type parameter standing for anything: one taking three of
     /// another, nested, would otherwise be compared three times at each
@@ -567,7 +570,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             kept: HashMap::new(),
             met: HashMap::new(),
             own_literal: false,
-            tuple_satisfied: false,
+            satisfied_tuples: Vec::new(),
+            satisfying: 0,
             taken: RefCell::new(HashMap::new()),
         }
     }
@@ -2680,7 +2684,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// `name`, of type `target` said as `word`, is: by the rule that
     /// refuses it.
     fn check_assign(&mut self, name: &str, target: Ty, word: &str, given: Ty, span: Span) {
-        if self.takes(target, given) || self.names_a_state(target, given) {
+        let by_members = self.goes_by_members(target, given);
+        let taken = match by_members {
+            Some(met) => met,
+            None => self.takes(target, given),
+        };
+        if taken || self.names_a_state(target, given) {
             return;
         }
         if let Some(why) = self.index_why(span) {
@@ -2693,7 +2702,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
         let (word, given_word) = self.told_apart(target, word.to_string(), given);
         let word = word.as_str();
-        if self.takes_as(target, given, false) {
+        // An array an object type's members refuse is no matter of
+        // variance, whatever `takes` lets by loosely.
+        if by_members.is_none() && self.takes_as(target, given, false) {
             let functions = matches!(
                 (self.arena.kind(target), self.arena.kind(given)),
                 (Kind::Function(_), Kind::Function(_))
