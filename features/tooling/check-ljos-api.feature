@@ -396,7 +396,7 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
         Show.ljos:5:43: error: `T` extends a string, and is given a number [ts-assign-type]
         Show.ljos:6:34: error: `label` is a string; this gives it a number [ts-assign-type]
-        Show.ljos:8:60: error: `f` is a function or undefined; this gives it a function [ts-assign-type]
+        Show.ljos:8:60: error: `f` is `undefined | ((x: number) => string)`; this gives it `(x: number) => number` [ts-assign-type]
         2 files, 3 errors, 0 warnings
         ljos: 3 errors
         """

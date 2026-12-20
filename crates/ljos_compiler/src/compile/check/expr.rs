@@ -523,13 +523,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             return;
         }
         let target = self.fns.last().and_then(|ctx| ctx.target.clone());
-        let given = self.word(given);
         let message = match target {
-            Some((name, word)) => format!("`{name}` is {word}; this gives it {given}"),
-            None => format!(
-                "this function returns {}; this gives it {given}",
-                self.word(declared)
-            ),
+            Some((name, word)) => {
+                let given = self.word(given);
+                format!("`{name}` is {word}; this gives it {given}")
+            }
+            None => {
+                let (declared, given) = self.told_apart(declared, self.word(declared), given);
+                format!("this function returns {declared}; this gives it {given}")
+            }
         };
         self.report(Code::TsAssignType, message, span);
     }
@@ -1549,7 +1551,24 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.type_member(o, name)
     }
 
+    /// What `name` is on one part of a receiver. A built-in method is the
+    /// function its call takes and gives, so that wherever it goes as a
+    /// value (a field, an argument, a return, a union) it is compared as
+    /// any function is; only those `builtins::loose_value` names stay a
+    /// method.
     fn member_one(&mut self, part: Ty, name: &str) -> Option<Ty> {
+        let found = self.member_of(part, name)?;
+        let Kind::Method(receiver, method) = *self.arena.kind(found) else {
+            return Some(found);
+        };
+        if builtins::loose_value(method) {
+            return Some(found);
+        }
+        let sig = builtins::method_sig(&mut self.arena, receiver, method);
+        Some(sig.map_or(found, |sig| self.arena.function(sig)))
+    }
+
+    fn member_of(&mut self, part: Ty, name: &str) -> Option<Ty> {
         use builtins::Primitive as P;
         match self.arena.kind(part).clone() {
             Kind::Object(o) => self
@@ -1796,6 +1815,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 ty
             }
             Kind::Function(_) => self.apply(callee, &call.arguments, call.span),
+            // The methods typed here are those `builtins::loose_value`
+            // keeps as methods when read; change both together.
             Kind::Method(receiver, Method::Array("map")) => self.map(receiver, call),
             Kind::Method(receiver, Method::Array("reduce")) => self.reduce(receiver, call),
             Kind::Method(receiver, Method::Array("filter")) => self.filter(receiver, call),

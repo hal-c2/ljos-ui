@@ -10,7 +10,7 @@
 //! truthiness. `String.prototype.arg` is Qt's, and takes a string, a
 //! number or a boolean.
 
-use super::ty::{Arena, Global, Kind, Method, Param, Sig, Ty};
+use super::ty::{Arena, Global, Kind, Method, Param, Sig, Ty, Web};
 
 /// The globals a script may name, by name.
 pub(super) fn global(name: &str) -> Option<Global> {
@@ -309,6 +309,30 @@ pub(super) fn map_member(arena: &mut Arena, receiver: Ty, name: &str) -> Option<
     Some(arena.intern(Kind::Method(receiver, Method::Map(found))))
 }
 
+/// Whether a built-in method read as a value stays a method, which goes
+/// wherever a function is wanted, rather than being the function its
+/// signature makes (`Checker::member_one`): those `Checker::call` types
+/// itself, as what they give hangs on a callback's or an argument's type.
+///
+/// DECISION: every other one is the function its call takes and gives,
+/// narrower than TypeScript's lib where the subset types the call so on
+/// purpose (a predicate gives a boolean, `JSON.parse` an unknown value),
+/// as a value of it is refused where the call is.
+pub(super) fn loose_value(method: Method) -> bool {
+    matches!(
+        method,
+        Method::Array("map" | "reduce" | "filter")
+            | Method::Promise(_)
+            | Method::Static(Global::Array, "from" | "of")
+            | Method::Static(Global::Object, "values" | "entries" | "freeze" | "assign")
+            | Method::Static(Global::Promise, _)
+            | Method::Web(
+                Web::DisposableStack | Web::AsyncDisposableStack,
+                "use" | "adopt"
+            )
+    )
+}
+
 /// What calling a built-in method takes and gives, for those whose types
 /// do not hang on a callback's: `map` and `reduce` are the checker's.
 pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Option<Sig> {
@@ -334,8 +358,11 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
             None,
             Ty::NUMBER,
         ),
+        // `isFinite`, `isInteger`, `isNaN` and `isSafeInteger` take any
+        // value, as TypeScript's lib types them: what is no number is
+        // none of those.
         Method::Static(Global::Number, _) => {
-            sig(vec![param("value", Ty::NUMBER)], None, Ty::BOOLEAN)
+            sig(vec![param("value", Ty::UNKNOWN)], None, Ty::BOOLEAN)
         }
         Method::Static(Global::String, _) => sig(vec![], Some(Ty::NUMBER), Ty::STRING),
         Method::Static(Global::Console, _) => sig(vec![], Some(Ty::UNKNOWN), Ty::VOID),
@@ -417,8 +444,9 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                     Ty::STRING,
                 ),
                 "slice" | "substring" => sig(vec![maybe("start"), maybe("end")], None, Ty::STRING),
+                // A new array, `string[]` as lib types it, as `slice`'s is.
                 "split" => {
-                    let parts = arena.array(Ty::STRING, true);
+                    let parts = arena.array(Ty::STRING, false);
                     sig(vec![string("separator"), maybe("limit")], None, parts)
                 }
                 _ => sig(vec![], None, Ty::STRING),
@@ -429,8 +457,13 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                 return None;
             };
             let index = param("index", Ty::NUMBER);
+            // A callback is given the array too, as lib's are.
             let predicate = arena.function(sig(
-                vec![param("value", elem), optional("index", Ty::NUMBER)],
+                vec![
+                    param("value", elem),
+                    optional("index", Ty::NUMBER),
+                    param("array", receiver),
+                ],
                 None,
                 Ty::BOOLEAN,
             ));
@@ -457,7 +490,11 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                 }
                 "forEach" => {
                     let each = arena.function(sig(
-                        vec![param("value", elem), optional("index", Ty::NUMBER)],
+                        vec![
+                            param("value", elem),
+                            optional("index", Ty::NUMBER),
+                            param("array", receiver),
+                        ],
                         None,
                         Ty::VOID,
                     ));
