@@ -21,6 +21,7 @@ use alloc::vec::Vec;
 use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, QtObject, Version};
 
 pub mod anchors;
+pub mod animation;
 pub mod item;
 pub mod rectangle;
 pub mod scene;
@@ -67,6 +68,7 @@ pub fn register(engine: &Engine) {
         ljos_engine::InstantType
     ]));
     text::register_text(engine);
+    animation::register_animation(engine);
 }
 
 /// The painters of the types here, most derived first.
