@@ -1,0 +1,566 @@
+//! `MultiEffect`'s shadow on a device: the glow a face draws around
+//! what it lights, under its source, made again only when the source
+//! changes.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use ljos_bare_ui::Scene;
+use ljos_compiler::{Project, compile_file};
+use ljos_engine::{Color, Engine, MapSource, ObjectId, Value};
+use ljos_front::QtTypeOracle;
+use ljos_render::{NoGlyphs, TileRenderer};
+use ljos_runtime::VirtualClock;
+
+fn load(source: &str) -> (Engine, ObjectId) {
+    let engine = Engine::new();
+    ljos_bare_ui::register(&engine);
+    engine.set_clock(Rc::new(Arc::new(VirtualClock::new())));
+    let mut project = Project::new(QtTypeOracle);
+    project.add_ljos("Main", source);
+    let c = compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
+    assert!(!c.has_errors(), "{:?}", c.diagnostics);
+    let mut files = MapSource::new();
+    files.insert("Main", c.file);
+    engine.set_component_source(files);
+    let root = engine
+        .create_from_url("Main", None, Vec::new())
+        .expect("Main.ljos creates");
+    (engine, root)
+}
+
+/// The panel, drawn in bands of 32 lines as a device draws it.
+struct Panel {
+    w: u16,
+    h: u16,
+    pixels: Vec<u16>,
+}
+
+impl Panel {
+    fn draw(scene: &Scene, w: u16, h: u16) -> Self {
+        let mut renderer = TileRenderer::new(NoGlyphs);
+        let mut pixels = vec![0u16; usize::from(w) * usize::from(h)];
+        for (i, band) in pixels.chunks_mut(usize::from(w) * 32).enumerate() {
+            let top = i as u16 * 32;
+            let rows = (band.len() / usize::from(w)) as u16;
+            scene.draw(&mut renderer, top, rows, band).expect("draws");
+        }
+        Self { w, h, pixels }
+    }
+
+    fn at(&self, x: i32, y: i32) -> u16 {
+        if x < 0 || y < 0 || x >= i32::from(self.w) || y >= i32::from(self.h) {
+            return 0;
+        }
+        self.pixels[y as usize * usize::from(self.w) + x as usize]
+    }
+
+    fn rgb(&self, x: i32, y: i32) -> [u8; 3] {
+        let p = self.at(x, y);
+        let widen = |v: u16, bits: u32| {
+            ((u32::from(v) * 255 + (1 << (bits - 1))) / ((1 << bits) - 1)) as u8
+        };
+        [
+            widen(p >> 11, 5),
+            widen((p >> 5) & 0x3f, 6),
+            widen(p & 0x1f, 5),
+        ]
+    }
+
+    fn green(&self, x: i32, y: i32) -> u8 {
+        self.rgb(x, y)[1]
+    }
+
+    fn rgb8(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.pixels.len() * 3);
+        for y in 0..i32::from(self.h) {
+            for x in 0..i32::from(self.w) {
+                out.extend(self.rgb(x, y));
+            }
+        }
+        out
+    }
+}
+
+fn find(engine: &Engine, root: ObjectId, name: &str) -> ObjectId {
+    let mut stack = vec![root];
+    while let Some(o) = stack.pop() {
+        if engine.read_by_name(o, "objectName").to_js_string().as_str() == name {
+            return o;
+        }
+        stack.extend(engine.children(o));
+    }
+    panic!("no object named {name}")
+}
+
+#[test]
+fn multi_effect_has_the_desktop_defaults_and_pads_its_rect_for_the_shadow() {
+    let (engine, root) = load(
+        r#"
+import Ljos.Ui
+
+Item {
+    width: 100
+    height: 50
+    MultiEffect {
+        objectName: "plain"
+        width: 100
+        height: 50
+    }
+    MultiEffect {
+        objectName: "glow"
+        width: 100
+        height: 50
+        shadowEnabled: true
+        blurMax: 28
+        // Accepted, though a device does not draw them.
+        brightness: 0.2
+        blurEnabled: true
+        blur: 0.5
+        maskEnabled: true
+    }
+}
+"#,
+    );
+    let plain = find(&engine, root, "plain");
+    let read = |o, p: &str| engine.read_by_name(o, p);
+    assert_eq!(read(plain, "blurMax").to_number(), 32.0);
+    assert_eq!(read(plain, "shadowBlur").to_number(), 1.0);
+    assert_eq!(read(plain, "shadowOpacity").to_number(), 1.0);
+    assert_eq!(read(plain, "shadowScale").to_number(), 1.0);
+    assert!(read(plain, "autoPaddingEnabled").to_boolean());
+    assert!(!read(plain, "shadowEnabled").to_boolean());
+    assert_eq!(
+        read(plain, "fragmentShader").to_js_string().as_str(),
+        "multieffect_c0"
+    );
+    let rect = |o| match read(o, "itemRect") {
+        Value::Rect(r) => (r.x, r.y, r.width, r.height),
+        other => panic!("itemRect is {other:?}"),
+    };
+    assert_eq!(rect(plain), (0.0, 0.0, 100.0, 50.0), "nothing to pad for");
+    let glow = find(&engine, root, "glow");
+    assert_eq!(rect(glow), (-28.0, -28.0, 156.0, 106.0));
+    engine
+        .write_by_name(glow, "blurMultiplier", Value::Real(0.5))
+        .expect("blurMultiplier");
+    assert_eq!(rect(glow), (-42.0, -42.0, 184.0, 134.0));
+}
+
+/// A white square, hidden, lit green by an effect that blurs by 8.
+const SQUARE: &str = r##"
+import Ljos.Ui
+
+Rectangle {
+    width: 120
+    height: 80
+    fill: "black"
+    Rectangle {
+        objectName: "other"
+        x: 0
+        y: 0
+        width: 4
+        height: 4
+        fill: "red"
+    }
+    Item {
+        id: lit
+        anchors.fill: parent
+        visible: false
+        Rectangle {
+            objectName: "square"
+            x: 50
+            y: 30
+            width: 20
+            height: 20
+            fill: "white"
+        }
+    }
+    MultiEffect {
+        objectName: "effect"
+        anchors.fill: lit
+        source: lit
+        shadowEnabled: true
+        shadowColor: "#00ff00"
+        shadowBlur: 0.5
+        blurMax: 16
+    }
+}
+"##;
+
+/// The share of a bar `width` wide that a Gaussian of `sigma` lays at
+/// `d` outside its edge.
+fn bar(d: f64, width: f64, sigma: f64) -> f64 {
+    let phi = |x: f64| 0.5 * (1.0 + libm::erf(x / (sigma * std::f64::consts::SQRT_2)));
+    phi(d + width) - phi(d)
+}
+
+#[test]
+fn the_glow_lies_under_a_hidden_source_and_reaches_as_far_as_its_blur() {
+    let (engine, root) = load(SQUARE);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    scene.frame();
+    let panel = Panel::draw(&scene, 120, 80);
+    // The source is drawn by the effect, as it is: white over its glow.
+    assert_eq!(panel.at(60, 40), 0xffff, "the square");
+    assert_eq!(panel.at(50, 30), 0xffff, "its corner, sharp");
+    // To its right, the glow falls off as the desktop's Gaussian does
+    // (σ = R / 2 = 4), and is gone past R = 8.
+    let mut profile = Vec::new();
+    for d in 1..=10 {
+        let g = panel.green(69 + d, 40);
+        let want = 255.0 * bar(f64::from(d) - 0.5, 20.0, 4.0);
+        profile.push((d, g, want.round()));
+        assert!(
+            (f64::from(g) - want).abs() <= 16.0,
+            "{d} px out: {g}, the desktop's kernel gives {want:.0} ({profile:?})"
+        );
+        let [r, _, b] = panel.rgb(69 + d, 40);
+        assert_eq!((r, b), (0, 0), "only the shadow's colour");
+    }
+    println!("glow by distance from the edge (px, ours, desktop's kernel): {profile:?}");
+    assert_eq!(panel.at(69 + 12, 40), 0, "beyond the blur");
+    assert_eq!(panel.at(40, 40), 0, "beyond the blur, left");
+    assert_eq!(
+        panel.at(0, 0) >> 11,
+        0x1f,
+        "what is outside the effect is drawn"
+    );
+}
+
+#[test]
+fn the_glow_is_made_again_only_when_what_the_source_paints_changes() {
+    let (engine, root) = load(SQUARE);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    scene.frame();
+    assert_eq!(scene.glow_memory().made, 1);
+    assert!(scene.frame().is_empty(), "a still scene draws nothing");
+    assert_eq!(scene.glow_memory().made, 1);
+
+    let other = find(&engine, root, "other");
+    engine
+        .write_by_name(other, "x", Value::Real(8.0))
+        .expect("x");
+    assert!(!scene.frame().is_empty());
+    assert_eq!(scene.glow_memory().made, 1, "outside the source");
+
+    // A colour is how the picture is drawn, not what it is.
+    let effect = find(&engine, root, "effect");
+    engine
+        .write_by_name(
+            effect,
+            "shadowColor",
+            Value::Color(Color::from_rgba8(0, 0, 255, 255)),
+        )
+        .expect("shadowColor");
+    let damage = scene.frame();
+    assert!(!damage.is_empty(), "the glow is drawn blue");
+    assert_eq!(scene.glow_memory().made, 1, "not blurred again");
+    let panel = Panel::draw(&scene, 120, 80);
+    assert!(panel.rgb(71, 40)[2] > 0 && panel.rgb(71, 40)[1] == 0);
+
+    let square = find(&engine, root, "square");
+    engine
+        .write_by_name(square, "x", Value::Real(30.0))
+        .expect("x");
+    scene.frame();
+    assert_eq!(scene.glow_memory().made, 2, "the source moved");
+    let panel = Panel::draw(&scene, 120, 80);
+    assert_eq!(panel.at(40, 40), 0xffff, "the square where it went");
+    assert!(panel.rgb(51, 40)[2] > 0, "its glow went with it");
+    assert_eq!(panel.at(65, 40), 0, "none where it was");
+
+    engine
+        .write_by_name(effect, "shadowBlur", Value::Real(1.0))
+        .expect("shadowBlur");
+    scene.frame();
+    assert_eq!(scene.glow_memory().made, 3, "a wider blur");
+
+    // Hidden, the effect draws nothing, its source included.
+    engine
+        .write_by_name(effect, "visible", Value::Bool(false))
+        .expect("visible");
+    scene.frame();
+    let panel = Panel::draw(&scene, 120, 80);
+    assert_eq!(panel.at(40, 40), 0);
+    assert_eq!(scene.glow_memory().made, 3);
+}
+
+const R: f64 = 219.0;
+const SIDE: u16 = 454;
+const HOUR: f64 = 287.066_666_666_666_7;
+const MINUTE: f64 = 204.8;
+const SECOND: f64 = 48.0;
+
+/// A clock face's hour and minute hands, lit by a glow the way a face
+/// with bloom lights them (a hidden source and a shadow of the same
+/// colour), with the second hand and the hub outside it, at 9:34:08.
+fn clock_hands() -> String {
+    format!(
+        r##"
+import Ljos.Ui
+
+Rectangle {{
+    id: face
+    width: {SIDE}
+    height: {SIDE}
+    fill: "#000000"
+    readonly property real cx: width / 2
+    readonly property real cy: height / 2
+    readonly property real r: {R}
+
+    Item {{
+        id: glow
+        anchors.fill: parent
+        property color tint: "#19f0ff"
+        property real spread: 0.5
+        Item {{
+            id: lit
+            anchors.fill: parent
+            visible: false
+            Item {{
+                x: face.cx
+                y: face.cy
+                rotation: {HOUR}
+                Rectangle {{
+                    x: -5
+                    y: -face.r * 0.52
+                    width: 10
+                    height: face.r * 0.52 + 14
+                    radius: 5
+                    fill: "#e6f1ff"
+                }}
+                Rectangle {{
+                    x: -2
+                    y: -face.r * 0.5
+                    width: 4
+                    height: face.r * 0.22
+                    radius: 2
+                    fill: "#19f0ff"
+                }}
+            }}
+            Item {{
+                x: face.cx
+                y: face.cy
+                rotation: {MINUTE}
+                Rectangle {{
+                    x: -3.5
+                    y: -face.r * 0.82
+                    width: 7
+                    height: face.r * 0.82 + 16
+                    radius: 3.5
+                    fill: "#19f0ff"
+                }}
+            }}
+        }}
+        MultiEffect {{
+            anchors.fill: lit
+            source: lit
+            visible: true
+            shadowEnabled: true
+            shadowColor: glow.tint
+            shadowOpacity: 1
+            shadowBlur: glow.spread
+            shadowHorizontalOffset: 0
+            shadowVerticalOffset: 0
+            blurMax: 28
+        }}
+    }}
+    Item {{
+        x: face.cx
+        y: face.cy
+        rotation: {SECOND}
+        Rectangle {{
+            x: -1.25
+            y: -face.r * 0.9
+            width: 2.5
+            height: face.r * 0.9 + 30
+            radius: 1.25
+            fill: "#ff3ddb"
+        }}
+    }}
+    Rectangle {{
+        x: face.cx - 9
+        y: face.cy - 9
+        width: 18
+        height: 18
+        radius: 9
+        fill: "#000000"
+        border.color: "#ff3ddb"
+        border.width: 3
+    }}
+}}
+"##
+    )
+}
+
+/// The desktop's glow across the minute hand in the reference picture of
+/// the face at 9:34:08 (`LJOS_GLOW_REFERENCE`, drawn by the desktop):
+/// green at each distance in pixels from the hand's edge, the mean of both
+/// sides at 90 and 130 pixels from the centre.
+const DESKTOP: [(u32, f64); 7] = [
+    (1, 78.0),
+    (3, 61.0),
+    (5, 47.0),
+    (8, 27.0),
+    (11, 9.0),
+    (14, 2.0),
+    (16, 0.0),
+];
+
+/// Green across the minute hand, `d` pixels from its edge (3.5 from its
+/// axis), the mean of both sides at 90 and 130 pixels out.
+fn across_minute(green: &dyn Fn(i32, i32) -> u8, d: f64) -> f64 {
+    let (s, c) = MINUTE.to_radians().sin_cos();
+    let along = (s, -c);
+    let normal = (c, s);
+    let centre = f64::from(SIDE) / 2.0;
+    let mut sum = 0.0;
+    for t in [90.0, 130.0] {
+        for side in [-1.0, 1.0] {
+            let k = side * (3.5 + d);
+            let x = centre + t * along.0 + k * normal.0;
+            let y = centre + t * along.1 + k * normal.1;
+            sum += f64::from(green(x.round() as i32, y.round() as i32));
+        }
+    }
+    sum / 4.0
+}
+
+/// How far the glow reaches past the hand's edge: the first distance at
+/// which it is all but gone.
+fn reach(green: &dyn Fn(i32, i32) -> u8) -> u32 {
+    (1..40)
+        .find(|&d| across_minute(green, f64::from(d)) <= 2.0)
+        .unwrap_or(40)
+}
+
+fn write_png(path: &std::path::Path, w: u32, h: u32, rgb: &[u8]) {
+    let file = std::fs::File::create(path).expect("the picture's file");
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .and_then(|mut out| out.write_image_data(rgb))
+        .expect("the PNG");
+}
+
+/// The picture at `path`, as RGB.
+fn read_png(path: &std::path::Path) -> (u32, u32, Vec<u8>) {
+    let file = std::fs::File::open(path).expect("the reference");
+    let mut dec = png::Decoder::new(std::io::BufReader::new(file));
+    dec.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = dec.read_info().expect("a PNG");
+    let mut buf = vec![0; reader.output_buffer_size().expect("its size")];
+    let info = reader.next_frame(&mut buf).expect("its pixels");
+    buf.truncate(info.buffer_size());
+    let rgb = match info.color_type {
+        png::ColorType::Rgba => buf
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect(),
+        png::ColorType::Rgb => buf,
+        other => panic!("a reference in {other:?}"),
+    };
+    (info.width, info.height, rgb)
+}
+
+#[test]
+fn a_clock_faces_hands_glow_as_far_as_the_desktops() {
+    let (engine, root) = load(&clock_hands());
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), SIDE, SIDE).expect("scene");
+    scene.frame();
+    let panel = Panel::draw(&scene, SIDE, SIDE);
+    let ours = |x: i32, y: i32| panel.green(x, y);
+
+    let memory = scene.glow_memory();
+    println!(
+        "the hands' glow: a picture of {}x{} px, {} bytes ({} with the one before it), \
+         {} bytes to make it, {} made",
+        memory.largest.0,
+        memory.largest.1,
+        memory.largest.0 * memory.largest.1 * 4,
+        memory.pictures,
+        memory.buffers,
+        memory.made,
+    );
+    assert_eq!(memory.made, 1);
+
+    // The hands themselves, sharp, over their glow.
+    let (s, c) = MINUTE.to_radians().sin_cos();
+    let on_minute = |t: f64| {
+        let centre = f64::from(SIDE) / 2.0;
+        (
+            (centre + t * s).round() as i32,
+            (centre - t * c).round() as i32,
+        )
+    };
+    let (x, y) = on_minute(110.0);
+    let [r, g, b] = panel.rgb(x, y);
+    assert!(
+        r < 40 && g > 230 && b > 240,
+        "the minute hand is cyan: {:?}",
+        [r, g, b]
+    );
+
+    let mut rows = Vec::new();
+    for (d, desktop) in DESKTOP {
+        let mine = across_minute(&ours, f64::from(d));
+        rows.push((d, mine.round(), desktop));
+    }
+    let our_reach = reach(&ours);
+    println!("green across the minute hand (px from its edge, ours, desktop's): {rows:?}");
+    println!("the glow reaches {our_reach} px past the hand's edge; the desktop's 15");
+
+    let out = std::env::var_os("LJOS_GLOW_OUT").map_or_else(
+        || std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("hands-glow.png"),
+        std::path::PathBuf::from,
+    );
+    write_png(&out, u32::from(SIDE), u32::from(SIDE), &panel.rgb8());
+    println!("our picture: {}", out.display());
+
+    // The reference itself, when it is at hand: the same numbers read from
+    // it, and the two side by side.
+    if let Some(path) = std::env::var_os("LJOS_GLOW_REFERENCE") {
+        let (w, h, reference) = read_png(std::path::Path::new(&path));
+        assert_eq!((w, h), (u32::from(SIDE), u32::from(SIDE)));
+        let theirs = |x: i32, y: i32| {
+            if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
+                return 0;
+            }
+            reference[(y as usize * w as usize + x as usize) * 3 + 1]
+        };
+        let read: Vec<_> = DESKTOP
+            .iter()
+            .map(|&(d, _)| (d, across_minute(&theirs, f64::from(d)).round()))
+            .collect();
+        println!(
+            "read from the reference now: {read:?}, reach {}",
+            reach(&theirs)
+        );
+        let mut both = Vec::with_capacity(usize::from(SIDE) * 2 * usize::from(SIDE) * 3);
+        let mine = panel.rgb8();
+        let row = usize::from(SIDE) * 3;
+        for y in 0..usize::from(SIDE) {
+            both.extend_from_slice(&mine[y * row..(y + 1) * row]);
+            both.extend_from_slice(&reference[y * row..(y + 1) * row]);
+        }
+        let side = out.with_file_name("hands-glow-vs-desktop.png");
+        write_png(&side, u32::from(SIDE) * 2, u32::from(SIDE), &both);
+        println!("side by side: {}", side.display());
+    }
+
+    for (d, mine, desktop) in &rows {
+        assert!(
+            (mine - desktop).abs() <= 12.0,
+            "{d} px from the edge: {mine}, the desktop's {desktop} ({rows:?})"
+        );
+    }
+    assert!(
+        (13..=17).contains(&our_reach),
+        "the glow reaches {our_reach} px; the desktop's 15"
+    );
+}
