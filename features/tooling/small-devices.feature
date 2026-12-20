@@ -59,6 +59,21 @@ Feature: A program runs on a small device in the runtime's 256 KB
       Then the program carries no JavaScript engine
       And the property "minutes" of "watch" is 41
 
+    # The face the desktop draws with the JavaScript engine (`ljos render
+    # examples/smartwatch --now 2026-11-18T09:41:00Z`, 1.5 s on its clock),
+    # which the device's build of the watch is held to as well, on QEMU's
+    # panel (esp32-qemu.feature) and in its own crate's test.
+    Scenario: The smartwatch built without the JavaScript engine shows the desktop's face
+      Given the files of the example "smartwatch"
+      And the system clock reads "2026-11-18T09:41:00Z"
+      And the time zone is UTC+00:00
+      And the files are compiled ahead of time
+      And the program is built without the JavaScript engine
+      When "Main.ljos" is loaded
+      And 1500 milliseconds pass
+      Then the program carries no JavaScript engine
+      And the top left of the window looks like the picture "tooling/small-devices/smartwatch-0941.png": at most 3 % of its pixels differ by more than ΔE 10
+
     @backlog
     Scenario: A handler only the JavaScript engine can run is refused where it is written
       Given the file "Main.ljos":
