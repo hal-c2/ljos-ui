@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#MISE description="A typed program with no JS engine runs on the bare-metal host (ljos_bare), built without std, through startup, frames, its timer, a touch and a button; its runtime heap high-water mark must stay under the budget and at its pin"
+#MISE dir="{{config_root}}"
+#USAGE flag "--budget <bytes>" help="The most the runtime-scoped heap may reach, in bytes (default 262144, a device's runtime share)"
+set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
+. "$(dirname "$0")/../_lib/env.sh"
+cd "$ljos_root"
+need_pinned_rust
+
+budget=262144
+if [ "${1:-}" = "--budget" ]; then
+  budget="${2:-}"
+  shift 2 || shift
+fi
+[ $# -eq 0 ] || die "$(task_name): takes only --budget <bytes>, not $*"
+case "$budget" in
+  '' | *[!0-9]*) die "$(task_name): --budget takes a number of bytes, not $budget" ;;
+esac
+
+# The gate is a workspace of its own: in the main one, cargo unifies
+# features across members and turns std on for the engine and the runtime,
+# which is what the gate is there to rule out.
+cargo run --manifest-path crates/ljos_bare/gate/Cargo.toml -- --budget "$budget"

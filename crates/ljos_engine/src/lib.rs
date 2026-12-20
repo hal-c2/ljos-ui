@@ -153,6 +153,7 @@ mod qtqml;
 mod records;
 mod registry;
 mod reset;
+mod runtime_owned;
 mod script_arrays;
 mod script_owned;
 mod shaken;

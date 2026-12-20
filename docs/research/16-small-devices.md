@@ -20,17 +20,16 @@ buffers, the event loop. What the app's objects, strings, models and pictures ta
 counted and reported beside the runtime's, not inside it. A frame buffer is the app's too: a
 480×480 RGB565 frame is 450 KB and lives in PSRAM.
 
-Neither measurement exists yet: the host gate is step E8 and the board's log step E9, and their
-scenarios in `features/tooling/small-devices.feature` are `@backlog`. Nothing in CI holds this
-budget today. The number will be measured two ways:
+The host gate is step E8 (`mise run check:memory`, below) and holds the runtime's heap; the
+board's log is step E9, and its scenarios in `features/tooling/small-devices.feature` are
+`@backlog`. The number is measured two ways:
 
-- **On the host, in CI (E8).** A counting allocator tags each allocation with whose it is (runtime
-  or app) and keeps each side's high-water mark while the smartwatch loads, takes a touch and runs a
-  minute. Statics come from the section sizes of the built program (`.data`, `.bss`). The loop's
-  stack is reserved, not guessed: the run happens on a thread whose stack is the size the board
-  gives its loop, so a run that needs more overflows and fails, and that size is counted whole.
-  The gate adds the runtime's heap high-water mark, its statics and the reserved stack, fails when
-  the sum is over 256 KB, and names the part that went over.
+- **On the host (E8).** A counting allocator tags each allocation with whose it is (runtime or
+  app) and keeps each side's high-water mark while a typed program loads, takes a touch and a press
+  and runs ten seconds of the smartwatch's clock. The plan was to add the program's statics and a reserved loop
+  stack to the heap; the gate holds the heap alone, because a host binary's statics and stack are
+  the host's (std's, the test harness's) and not the device's. The device's own statics are in
+  QEMU's table below, and its stacks are the board's (E9).
 - **On the board (E9).** The same counting allocator wraps the device's heap; stack watermarks come
   from painting each stack and reading how much stayed unpainted. The board logs heap, statics and
   stacks over serial, and their sum against the budget.
@@ -110,24 +109,30 @@ fork of QEMU (`-machine esp32s3`). `mise run esp32:qemu` builds `examples/esp32s
    and charges each allocation to the runtime or the app, by the scope it was made in. It is the
    same allocator step E8's host gate uses, so the two numbers are counted the same way.
 
-The program then fills QEMU's virtual RGB panel, a device of Espressif's QEMU that real chips do
-not have, with four RGB565 bands at 480×480. The task takes the panel's picture with the monitor's
+The program then fills QEMU's virtual RGB panel, a device of Espressif's QEMU that real chips do not
+have, with four RGB565 bands at 480×480, through `ljos_bare`'s host (E8): the panel is its display,
+sixteen lines at a time, and `waiti` its wait. The task takes the panel's picture with the monitor's
 `screendump` (PPM: this QEMU is built without PNG) and reads each band back. `--screenshot <file>`
 keeps the picture. `features/tooling/esp32-qemu.feature` checks the task with stand-ins for the
 toolchain, espflash and QEMU, so CI runs it with none of them.
 
 ### Measured
 
-One run on 2026-12-19 (release profile with debug info, esp toolchain, Espressif's QEMU 9.2):
+Runs on 2026-12-19 (release profile with debug info, esp toolchain, Espressif's QEMU 9.2), before
+and after the program moved onto `ljos_bare`'s host (E8):
 
-| What | Bytes |
-|---|---|
-| App image in the factory partition | 153,024 (3.71 % of 4,128,768) |
-| Flash code (`.text`) / read-only data (`.rodata`) | 87,409 / 14,452 |
-| Internal RAM code (`.rwtext` + `.vectors`) | 6,872 |
-| Statics (`.data` + `.bss`, without the 64 KiB heap) | 2,664 |
-| Heap high-water mark: runtime / app / total | 772 / 1,432 / 2,176 |
-| Heap live at idle | 2,016 in 31 allocations (esp-alloc counts 2,144 used of 65,536) |
+| What | Before (bytes) | On the host (bytes) |
+|---|---|---|
+| App image in the factory partition | 153,024 (3.71 % of 4,128,768) | 157,120 (3.81 %) |
+| Flash code (`.text`) / read-only data (`.rodata`) | 87,409 / 14,452 | 91,505 / 15,340 |
+| Internal RAM code (`.rwtext` + `.vectors`) | 6,872 | 6,872 |
+| Statics (`.data` + `.bss`, without the 64 KiB heap) | 2,664 | 2,748 |
+| Heap high-water mark: runtime / app / total | 772 / 1,432 / 2,176 | 15,972 / 1,432 / 17,376 |
+| Heap live at idle | 2,016 in 31 allocations | 17,376 in 32 allocations |
+
+On the host the runtime's heap holds the band buffer, sixteen lines of 480 RGB565 pixels (15,360
+bytes), where before the program wrote the panel's memory directly; the host itself allocates
+nothing. Its first turn drew one frame of 30 bands, 480 lines.
 
 The heap figures are the counting allocator's, so they compare with E8's host gate as they stand.
 The frame's time (4,305 µs here, 8,134 µs on 2026-12-16) is QEMU's SysTimer, which follows the
@@ -194,6 +199,96 @@ is its damage, a fraction of a millisecond for either on the host.
 The desktop pays for none of this: `mise run bench:size --check` measured the minimal app at
 33,188,456 bytes stripped before the change and 33,189,608 after (+1,152), 11.99 % under its budget
 both times.
+
+## E8: the host for devices with no OS
+
+`crates/ljos_bare` is the host: no_std + alloc, no board and no engine in it. Its seams are traits,
+`Display` (takes a band of lines), `Touch`, `Buttons`, `Timer` (a monotonic clock and one alarm) and
+`Wait` (sleep until an interrupt says something happened). A `Program` is what it runs: the host
+gives it input and the time, asks it for its next deadline and the lines that changed, and has it
+draw those lines a band at a time into one caller-owned buffer. The loop never polls: when nothing
+is due and no input or message is waiting it arms the timer for the program's next deadline and
+waits. Messages from other cores or interrupts come through a bounded `Mailbox`, shaped like
+`UiHandle` (`send` hands the message back when it is full; the host drains it on its own turn).
+Damage is eight fixed line ranges, merged when a ninth arrives, so it never allocates.
+`ljos_bare::testing` has the host fakes (`Bench`): a virtual clock, a display that records what it
+was sent, scripted touch and buttons, and a wait that jumps the clock to the next alarm or input and
+records each wake's cause.
+
+`crates/ljos_bare/tests/host.rs` holds the behaviour against the fakes: an idle program wakes only
+for its one timer or for input, and with nothing scheduled an hour passes in one sleep; a touch and
+a button change what the next frame shows; a frame sends only the lines that changed; a full mailbox
+hands the message back rather than grows. `examples/esp32s3-qemu` runs on it (above), so
+`esp32:qemu` checks the same loop on the chip that the host checks on the fakes.
+
+### The memory gate
+
+`mise run check:memory` builds and runs `crates/ljos_bare/gate`, a workspace of its own so that the
+engine, the runtime and the host are built without `std` (the gate's binary has std for printing and
+the system allocator, as a test has). Its program, `Main.ljos`, is typed throughout and the gate
+links no JS engine: a 480×480 face around the smartwatch's own clock
+(`examples/smartwatch/WallClock.ljos`), whose second hand moves each second the clock reads, a mark
+where the panel is touched and a bar that a button press lengthens. The gate's build compiles both
+files into the pack and their bindings and handlers into Rust, as an app's build does. The rest of
+the watch joins when it runs without JS: it still has expressions only the JS engine runs (`ljos
+check --stats examples/smartwatch` counts them), the `@backlog` scenarios in
+`features/tooling/small-devices.feature`. The gate scripts ten and a half seconds of fake
+time, a tap with a slide and a press, runs `ljos_bare`'s loop over the fakes, and fails when the
+program did not do what was scripted (ten ticks, one press, fifteen frames, no wake without a
+cause), when the runtime's heap high-water mark is over 256 KB, or when it moved more than 1 KiB
+from the number pinned in the gate. What is runtime and what is app follows one rule
+(`ljos_runtime::counting_alloc`): the app is charged for its objects and what they hold; the runtime
+for the program it loaded and the machinery that runs it, the engine, the loaded pack and the
+loader's cache, compiled code's tables and site caches, timers, the painter and every effect or
+watch, the host and its band buffer. The program's start, input and clock run in App scopes, and the
+runtime's work inside them marks itself as the runtime's (`RuntimeWork`), so none of it escapes the
+budget. An object an effect makes (a repeater's delegate) counts as the runtime's, which errs high.
+
+One run on 2026-12-19 (x86_64-unknown-linux-gnu, rustc 1.98.1, debug profile):
+
+| What | Bytes |
+|---|---|
+| Runtime heap high-water mark (pinned) | 125,134 (48 % of 262,144) |
+| App heap high-water mark | 26,952 |
+| Live at idle: runtime / app | 124,902 / 26,228, in 1,705 allocations |
+
+Before the runtime's own work inside the program's App scopes was charged to the runtime, the same
+run counted 116,997 bytes of runtime and 34,453 of app: the loader's cache, compiled code's tables
+and site caches, the painter's effect and the timers the program arms moved 8,137 bytes to the
+runtime's side, and the app's mark fell by 7,501. On that earlier count, the face with a timer of
+its own in place of the smartwatch's clock held 103,805 bytes of runtime and 24,490 of app: the clock's file loaded from the pack, the tables of its compiled code and the
+three `Ljos.Core` types it names (`Object`, `Clock`, `Instant`) add 13,192 to the runtime's side,
+and the clock object with its bindings 9,963 to the app's.
+
+In those 10.5 s the host woke 16 times: 10 for the clock's timer, 5 for touch and button events and once
+at the stretch's end, when the stand-in wait stops the run before a turn; none had nothing to do.
+It drew 15 frames in 55 bands, and sent the display 779 lines of the 7,200 that 15 whole frames
+would be. The numbers are the host's, with 64-bit pointers: an upper bound for the
+chip, whose pointers are half the size. The runtime's live memory at idle is its high-water mark:
+the engine's tables and the loaded program are made once and kept, and a frame allocates nothing
+the runtime keeps.
+
+`ljos_bare` built for `riscv32imac-unknown-none-elf` (release, opt-level `s`, one codegen unit, no
+LTO, as a static library that instantiates a `Host<8>` over the seams as a device would) is 1,636
+bytes of `.text` and 556 of `.rodata` in its own object, and the instantiated loop adds 1,514 and
+315 in the library's: 3,150 and 871 in all, before a linker drops what nothing calls. `mise run
+bench:size --check` weighs the minimal app at 31,792,264 bytes stripped both on `main`'s tree and on
+this step's (4.19 % under the budget): the desktop does not link `ljos_bare` (`cargo tree -p ljos -i
+ljos_bare` finds no path).
+
+### What plugs in next
+
+- **The tile renderer (#1480, landed).** The gate's `Program::draw` fills flat rectangles; with
+  `ljos_render`'s `TileRenderer` it draws the scene into an `Rgb565Target` over the band's pixels,
+  and the gate then measures a renderer's tables too.
+- **The engine's clock without JS (#1483, landed).** The gate's face runs the smartwatch's own
+  `WallClock.ljos`, compiled ahead of time; the whole of `examples/smartwatch` replaces the face
+  when the expressions only JS runs are compiled.
+- **Baked glyphs (#1484, landed).** `ljos_glyphs` becomes the renderer's `GlyphMasks`, so text costs its
+  subset's bitmaps and no font engine.
+- **The board (E9).** Its panel over the RGB interface, touch on I2C and the button implement the
+  same seams; its `Timer` arms SysTimer's alarm and its `Wait` masks interrupts before it checks and
+  `waiti`s, where the QEMU example arms no alarm and waits with interrupts left off.
 
 ## Decisions
 

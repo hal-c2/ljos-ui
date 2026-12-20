@@ -769,17 +769,46 @@ fn nodes_that_weigh_a_mesh_each_their_own_way_are_held_to_the_budget() {
     assert!(asset.warnings[0].contains("budget"), "{:?}", asset.warnings);
 }
 
+// shared.gltf with 1100 skins over 1023 matrices each, all read from
+// repeated.bin's index bytes: 65472 bytes a skin, past the floor were each
+// read on its own. `distinct` gives every skin an accessor of its own.
+fn skinned(distinct: bool) -> Asset {
+    edited("shared.gltf", |j| {
+        let accessors = j["accessors"].as_array_mut().unwrap();
+        let first = accessors.len();
+        for _ in 0..if distinct { 1100 } else { 1 } {
+            accessors.push(json(
+                r#"{"bufferView": 1, "componentType": 5126, "count": 1023, "type": "MAT4"}"#,
+            ));
+        }
+        let skins: Vec<String> = (0..1100)
+            .map(|i| {
+                let a = if distinct { first + i } else { first };
+                format!(r#"{{"joints": [0], "inverseBindMatrices": {a}}}"#)
+            })
+            .collect();
+        j["skins"] = json(&format!("[{}]", skins.join(",")));
+    })
+}
+
 #[test]
-fn skins_that_name_one_accessor_are_held_to_the_budget() {
-    // 1100 skins over 1023 matrices each, all from repeated.bin's index
-    // bytes: 65472 bytes a skin, past the floor.
-    let asset = edited("shared.gltf", |j| {
-        j["accessors"].as_array_mut().unwrap().push(json(
-            r#"{"bufferView": 1, "componentType": 5126, "count": 1023, "type": "MAT4"}"#,
-        ));
-        let skins = vec![r#"{"joints": [0], "inverseBindMatrices": 2}"#; 1100].join(",");
-        j["skins"] = json(&format!("[{skins}]"));
-    });
+fn skins_that_name_one_accessor_share_its_matrices() {
+    let asset = skinned(false);
+    assert!(asset.warnings.is_empty(), "{:?}", asset.warnings);
+    let first = &asset.skins[0].inverse_bind;
+    assert_eq!(first.len(), 1023);
+    assert!(
+        asset
+            .skins
+            .iter()
+            .all(|s| Arc::ptr_eq(&s.inverse_bind, first)),
+        "read once and shared"
+    );
+}
+
+#[test]
+fn skins_that_name_accessors_of_their_own_are_held_to_the_budget() {
+    let asset = skinned(true);
     let matrices: usize = asset
         .skins
         .iter()
@@ -899,14 +928,62 @@ fn a_primitive_s_key_is_counted_with_its_geometry() {
 }
 
 #[test]
-fn images_that_name_one_file_decode_it_once() {
-    // checker.gltf's material with a second image over the same file.
-    let mut json: ::gltf::json::Value =
-        ::gltf::json::deserialize::from_slice(&model("checker.gltf")).unwrap();
-    json["images"] = self::json(r#"[{"uri": "quadrants.png"}, {"uri": "quadrants.png"}]"#);
-    json["textures"] = self::json(r#"[{"source": 0, "sampler": 0}, {"source": 1, "sampler": 0}]"#);
-    json["materials"][0]["emissiveTexture"] = self::json(r#"{"index": 1}"#);
-    let bytes = ::gltf::json::serialize::to_vec(&json).unwrap();
+fn the_models_a_skin_bends_share_its_matrices_however_often_it_is_placed() {
+    // skin.gltf's strip as three primitives, placed twice.
+    let asset = edited("skin.gltf", |j| {
+        let p = j["meshes"][0]["primitives"][0].clone();
+        j["meshes"][0]["primitives"] = ::gltf::json::Value::Array(vec![p; 3]);
+    });
+    assert!(asset.warnings.is_empty(), "{:?}", asset.warnings);
+    let mut scene = Scene::new();
+    let mut models = Vec::new();
+    for _ in 0..2 {
+        let loader = scene.add(None, Node::new(NodeKind::Group));
+        models.extend(asset.add_to(&mut scene, loader).models);
+    }
+    assert_eq!(models.len(), 6);
+    for (_, model) in models {
+        let skin = scene.node(model).unwrap().skin.as_ref().unwrap();
+        assert!(Arc::ptr_eq(
+            &skin.inverse_bind,
+            &asset.skins[0].inverse_bind
+        ));
+    }
+}
+
+// The base colour picture of each of the file's twenty materials (the
+// asset's last is the one a primitive with none takes).
+fn pictures(asset: &Asset) -> Vec<Option<Arc<TextureImage>>> {
+    asset.materials[..20]
+        .iter()
+        .map(|m| m.textures.base_color.as_ref().map(|t| t.image.clone()))
+        .collect()
+}
+
+#[test]
+fn images_that_name_one_view_are_decoded_once() {
+    let asset = load("one-picture.gltf");
+    assert!(asset.warnings.is_empty(), "{:?}", asset.warnings);
+    let pictures = pictures(&asset);
+    let first = pictures[0].as_ref().unwrap();
+    assert_eq!((first.width, first.height), (2048, 2048));
+    assert_eq!(&first.rgba[..4], &[128, 128, 128, 255]);
+    assert!(
+        pictures
+            .iter()
+            .all(|p| p.as_ref().is_some_and(|p| Arc::ptr_eq(p, first))),
+        "decoded once and shared"
+    );
+}
+
+#[test]
+fn images_that_name_one_file_are_fetched_and_decoded_once() {
+    let mut doc: ::gltf::json::Value =
+        ::gltf::json::deserialize::from_slice(&model("one-picture.gltf")).unwrap();
+    doc["images"] = ::gltf::json::Value::Array(vec![json(r#"{"uri": "quadrants.png"}"#); 20]);
+    // A second texture in the first material, over another of those images.
+    doc["materials"][0]["emissiveTexture"] = json(r#"{"index": 1}"#);
+    let bytes = ::gltf::json::serialize::to_vec(&doc).unwrap();
     let mut fetched = Vec::new();
     let asset = parse(&bytes)
         .unwrap()
@@ -916,12 +993,172 @@ fn images_that_name_one_file_decode_it_once() {
         })
         .unwrap();
     assert!(asset.warnings.is_empty(), "{:?}", asset.warnings);
-    assert_eq!(fetched, ["quadrants.png"]);
-    let t = &asset.materials[0].textures;
-    assert!(Arc::ptr_eq(
-        &t.base_color.as_ref().unwrap().image,
-        &t.emissive.as_ref().unwrap().image
+    assert_eq!(fetched, ["picture.bin", "quadrants.png"]);
+    let pictures = pictures(&asset);
+    let first = pictures[0].as_ref().unwrap();
+    assert!(
+        pictures
+            .iter()
+            .all(|p| p.as_ref().is_some_and(|p| Arc::ptr_eq(p, first))),
+        "decoded once and shared"
+    );
+    let emissive = &asset.materials[0].textures.emissive.as_ref().unwrap().image;
+    assert!(
+        Arc::ptr_eq(emissive, first),
+        "a second texture shares it too"
+    );
+}
+
+#[test]
+fn images_that_hold_the_same_data_uri_are_one_picture() {
+    // one-picture.gltf's twenty images, each holding quadrants.png in a
+    // data URI of its own: twenty copies of the same bytes.
+    let uri = format!(
+        "data:image/png;base64,{}",
+        to_base64(&model("quadrants.png"))
+    );
+    let asset = edited("one-picture.gltf", |j| {
+        j["images"] = ::gltf::json::Value::Array(vec![json(&format!(r#"{{"uri": "{uri}"}}"#)); 20]);
+    });
+    assert!(asset.warnings.is_empty(), "{:?}", asset.warnings);
+    let pictures = pictures(&asset);
+    let first = pictures[0].as_ref().unwrap();
+    assert_eq!((first.width, first.height), (8, 8));
+    assert!(
+        pictures
+            .iter()
+            .all(|p| p.as_ref().is_some_and(|p| Arc::ptr_eq(p, first))),
+        "decoded once and shared"
+    );
+}
+
+fn to_base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
+        for i in 0..4 {
+            out.push(if i <= chunk.len() {
+                char::from(ABC[(n >> (18 - 6 * i)) as usize & 63])
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
+#[test]
+fn pictures_that_would_decode_past_their_budget_are_left_out_and_said_once() {
+    // Twenty views over one 2048 by 2048 PNG, each a byte longer than the
+    // last: 16 MiB apiece once decoded, so 16 fit the floor.
+    let asset = load("many-pictures.gltf");
+    let pictures = pictures(&asset);
+    assert!(pictures[..16].iter().all(Option::is_some));
+    assert!(pictures[16..].iter().all(Option::is_none));
+    assert!(!Arc::ptr_eq(
+        pictures[0].as_ref().unwrap(),
+        pictures[1].as_ref().unwrap()
     ));
+    let floor = crate::budget::PIXEL_FLOOR;
+    assert_eq!(
+        asset.warnings,
+        [format!(
+            "image 16, and 3 more parts after it, are left out: its pictures would decode past \
+             their budget of {floor} bytes (256 times the file's size, and never under 256 MiB)"
+        )]
+    );
+}
+
+#[test]
+fn a_mesh_placed_by_many_nodes_is_held_to_the_budget() {
+    // 1000 nodes in a chain, each placing a mesh of 300 primitives over the
+    // same accessors: one geometry, three hundred thousand models.
+    let asset = load("placed.gltf");
+    let mut scene = Scene::new();
+    let loader = scene.add(None, Node::new(NodeKind::Group));
+    let placed = asset.add_to(&mut scene, loader);
+    let floor = crate::budget::FLOOR;
+    let models = placed.models.len();
+    assert!(models * PLACED_MODEL <= floor, "{models} models");
+    assert!(models >= 300, "the first node's models are placed");
+    assert!(models < 300 * 1000);
+    assert_eq!(asset.warnings.len(), 1, "{:?}", asset.warnings);
+    let w = &asset.warnings[0];
+    assert!(
+        w.starts_with("node ") && w.contains("'s 300 models, and ") && w.contains("budget"),
+        "{w}"
+    );
+}
+
+// Empty nodes, each with the children given, held to a placing budget of
+// `fits` nodes as `build` holds a file's, with what it left out.
+fn held_to_placing(children: &[&[usize]], roots: &[usize], fits: usize) -> (Asset, String) {
+    let mut asset = Asset {
+        nodes: children
+            .iter()
+            .map(|c| AssetNode {
+                name: None,
+                transform: Transform::default(),
+                mesh: None,
+                skin: None,
+                children: c.to_vec(),
+            })
+            .collect(),
+        roots: roots.to_vec(),
+        ..Asset::default()
+    };
+    let doc = parse(br#"{"asset":{"version":"2.0"}}"#).unwrap();
+    let mut fetch = |_: &str| -> Result<Vec<u8>, String> { panic!("nothing to fetch") };
+    let mut builder = Builder {
+        doc: &doc.document,
+        buffers: &[],
+        fetch: &mut fetch,
+        images: HashMap::new(),
+        geometries: HashMap::new(),
+        morphed: HashMap::new(),
+        inverse_binds: HashMap::new(),
+        budget: Budget::of(usize::MAX),
+        placing: Budget::of(fits * PLACED_NODE),
+        over: LeftOut::default(),
+        pixels: Budget::of(usize::MAX),
+        pixels_over: LeftOut::default(),
+        warnings: Vec::new(),
+        untold: 0,
+    };
+    builder.hold_placing(&mut asset);
+    let over = builder.over.warning("past it").unwrap_or_default();
+    (asset, over)
+}
+
+#[test]
+fn nodes_past_the_placing_budget_are_cut_from_the_tree_with_all_they_hold() {
+    // Roots 0 and 3; 0 holds 1 and 2, 1 holds 4, 3 holds 5. Placed depth
+    // first that is 0, 1, 4, 2, 3, 5, and three fit: 2 (a child) and 3 (a
+    // root) are past the budget, and 5 goes with 3.
+    let (asset, over) = held_to_placing(&[&[1, 2], &[4], &[], &[5], &[], &[]], &[0, 3], 3);
+    assert_eq!(
+        over,
+        "node 2, and 1 more part after it, are left out: past it"
+    );
+    assert_eq!(asset.roots, [0], "the root past the budget is cut");
+    assert_eq!(asset.nodes[0].children, [1], "the child past it is cut");
+    assert_eq!(asset.nodes[1].children, [4], "a kept node keeps its own");
+    let mut scene = Scene::new();
+    let loader = scene.add(None, Node::new(NodeKind::Group));
+    let placed = asset.add_to(&mut scene, loader);
+    let kept: Vec<usize> = (0..placed.nodes.len())
+        .filter(|&i| placed.nodes[i].is_some())
+        .collect();
+    assert_eq!(kept, [0, 1, 4], "exactly what fit is placed");
+    assert_eq!(
+        scene.added().count(),
+        1 + 3,
+        "the loader's node and the kept"
+    );
 }
 
 #[test]
@@ -947,7 +1184,8 @@ fn the_repository_s_models_stay_inside_their_budget() {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             let model = name.ends_with(".glb") || name.ends_with(".gltf");
             // Made to pass it.
-            if !model || name == "unshared.gltf" {
+            let past = ["unshared.gltf", "many-pictures.gltf", "placed.gltf"];
+            if !model || past.contains(&name.as_str()) {
                 continue;
             }
             let asset = parse(&std::fs::read(&path).unwrap())
