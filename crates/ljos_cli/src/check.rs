@@ -666,7 +666,11 @@ impl Checked {
             self.diagnostics
                 .push(finding.line(&shown_name(label, &finding.file)));
         }
-        analysis.reach.root.is_some().then_some(analysis.reach.files)
+        analysis
+            .reach
+            .root
+            .is_some()
+            .then_some(analysis.reach.files)
     }
 
     /// Counts what of `file` is compiled ahead of time, and gives a line
@@ -710,7 +714,12 @@ impl Checked {
                 at.line, at.column
             ));
         }
-        for script in &file.scripts {
+        // A script compiled whole runs as the file's code calls it.
+        for script in file
+            .scripts
+            .iter()
+            .filter(|s| !generated.scripts.contains(&s.key))
+        {
             let named = if script.path.is_empty() {
                 &script.key
             } else {
@@ -802,11 +811,7 @@ impl Checked {
                 let _ = writeln!(out, "{line}");
             }
         }
-        let _ = writeln!(
-            out,
-            "needs the JavaScript engine  {}",
-            self.needs_js.len()
-        );
+        let _ = writeln!(out, "needs the JavaScript engine  {}", self.needs_js.len());
         out
     }
 
