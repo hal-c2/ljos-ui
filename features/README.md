@@ -449,7 +449,7 @@ setter tries to write `depth` and logs the error it gets.
 | `Then the test results' "/pointer" contains "text"` | a text of the machine-readable report, by JSON pointer, has `text` in it (`@ljos-only`) |
 | `Then the check reports:` + doc string | everything `ljos check` said, in order: one line for each thing it found (`file:line:column: error: ...` or `warning: ...`), its count of files, errors and warnings, and `ljos: N errors` when there are errors (`@ljos-only`) |
 | `Then the check reports the lines:` + doc string | those lines are in what `ljos check` said, one after the other (`@ljos-only`) |
-| `Then TypeScript reports the lines:` + doc string | those lines are among TypeScript's in what `ljos check --tsc` said (`file:line:column: error: ... [TS2322]`), one after the other; a machine without TypeScript passes, as the check said `SKIPPED: no tsc` (`@ljos-only`) |
+| `Then TypeScript reports the lines:` + doc string | those lines are among TypeScript's in what `ljos check --tsc` said (`file:line:column: error: ... [TS2322]`), one after the other; a machine without TypeScript passes, as the check said `SKIPPED: no tsc`, except on CI (`CI` set), where it fails (`@ljos-only`) |
 | `Then TypeScript reports nothing` | no line of what `ljos check --tsc` said is TypeScript's (`@ljos-only`) |
 | `Then the declarations have the line "interface Rectangle extends Item {"` | a line of what `ljos types --dts` wrote is that, its indentation aside (`@ljos-only`) |
 | `Then the declaration of "Rectangle" has the member "fill: string;"` | a line of the interface's declaration is that, its indentation aside (`@ljos-only`) |

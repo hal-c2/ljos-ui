@@ -3,7 +3,7 @@
 use cucumber::{then, when};
 use gherkin::Step;
 
-use crate::backend::testrun::{TestRun, declarations, expected_lines};
+use crate::backend::testrun::{TestReport, TestRun, declarations, expected_lines};
 use crate::value;
 use crate::world::LjosWorld;
 
@@ -190,6 +190,22 @@ fn files_checked_tsc(w: &mut LjosWorld) -> StepResult {
 /// What `ljos check --tsc` says when the machine has no TypeScript.
 const NO_TSC: &str = "SKIPPED: no tsc";
 
+/// Whether the check had no TypeScript to ask. A skip passes, except on
+/// CI, which installs one (scripts/ci-tsc-install.sh): there it would pass
+/// what the scenario is there to catch, as it passed #1508's declarations.
+fn no_typescript(report: &TestReport) -> Result<bool, String> {
+    if !report.lines.iter().any(|l| l == NO_TSC) {
+        return Ok(false);
+    }
+    if std::env::var_os("CI").is_some() {
+        return Err(format!(
+            "no TypeScript on CI: set LJOS_TSC (scripts/ci-tsc-install.sh) or put deno on the PATH; the check says\n{}",
+            report.text()
+        ));
+    }
+    Ok(true)
+}
+
 /// The lines of a report that are TypeScript's: their code is `TS` and a
 /// number.
 fn typescript_lines(lines: &[String]) -> Vec<&String> {
@@ -200,7 +216,7 @@ fn typescript_lines(lines: &[String]) -> Vec<&String> {
 fn typescript_reports_lines(w: &mut LjosWorld, step: &Step) -> StepResult {
     let want = expected_lines(&docstring(step)?);
     w.each_test_report(|report| {
-        if report.lines.iter().any(|l| l == NO_TSC) {
+        if no_typescript(report)? {
             return Ok(());
         }
         let said = typescript_lines(&report.lines);
@@ -224,10 +240,7 @@ fn typescript_reports_nothing(w: &mut LjosWorld) -> StepResult {
     w.each_test_report(|report| {
         // The count says the check ran: a refused command line has no
         // TypeScript in it either.
-        let ran = report
-            .lines
-            .iter()
-            .any(|l| l == NO_TSC || l.contains(" files, "));
+        let ran = no_typescript(report)? || report.lines.iter().any(|l| l.contains(" files, "));
         if ran && typescript_lines(&report.lines).is_empty() {
             Ok(())
         } else {

@@ -32,6 +32,9 @@ runs:
     # The egui_kittest render tests need a wgpu adapter; lavapipe is a software Vulkan.
     # Font discovery links fontconfig on Linux (the test fonts themselves are in the repository),
     # and the audio sink links ALSA. The time-zone scenarios name legacy zones (`EST5EDT`), which
-    # Ubuntu 26.04 keeps out of tzdata.
+    # Ubuntu 26.04 keeps out of tzdata. The tests and scenarios that run TypeScript find it through
+    # `LJOS_TSC`, which the pinned install names: without it they skip (#1508).
     - shell: bash
-      run: scripts/ci-apt-install.sh mesa-vulkan-drivers libfontconfig1-dev libasound2-dev pkg-config tzdata-legacy
+      run: |
+        scripts/ci-apt-install.sh mesa-vulkan-drivers libfontconfig1-dev libasound2-dev pkg-config tzdata-legacy
+        scripts/ci-tsc-install.sh

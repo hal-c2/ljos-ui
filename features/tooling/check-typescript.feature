@@ -4,7 +4,8 @@
 #   https://www.typescriptlang.org/tsconfig/#strict
 # `Ljos.Ui`, its declarations and its checker are Ljós's own: Qt has nothing to compare them with.
 # A scenario that needs TypeScript passes when the machine has none and the check says it skipped it
-# (`SKIPPED: no tsc`): `deno` on the PATH, or the program `LJOS_TSC` names, is TypeScript.
+# (`SKIPPED: no tsc`), except on CI (`CI` set), where it fails: `deno` on the PATH, or the program
+# `LJOS_TSC` names, is TypeScript.
 # A reported column counts the characters of the line as it is in the file, and a file given here is
 # written with the eight spaces it is indented by: the first visible column is 9.
 
