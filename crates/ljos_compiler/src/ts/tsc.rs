@@ -13,15 +13,16 @@ use crate::script::module::CORE_MODULE;
 /// The settings TypeScript checks with: the strict ones of
 /// docs/DIALECT.md §4, and no library but the language's own, with
 /// `using`'s disposables (§4.22) and ES2024's `Promise.withResolvers`
-/// (§4.3). `esnext.promise` is the name every TypeScript since 5.4 knows
-/// it by; a newer one reads it as `es2024.promise` too.
+/// (§4.3), which `es2024.promise` declares. `esnext.promise` is not that
+/// lib under another name: TypeScript 5.9 and 7 read it as the next
+/// edition's `Promise.try` alone, and report `withResolvers` as missing.
 pub const COMPILER_OPTIONS: &str = r#"{
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "noImplicitAny": true,
     "allowImportingTsExtensions": true,
-    "lib": ["es2022", "esnext.disposable", "esnext.promise"]
+    "lib": ["es2022", "esnext.disposable", "es2024.promise"]
   }"#;
 
 /// Where the modules TypeScript reads are, beside the files it checks.

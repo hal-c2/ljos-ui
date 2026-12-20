@@ -3676,10 +3676,11 @@ the call: each gives the type of `value`, `onDispose` takes it, and what
 
 **`--tsc` and `.lts` declarations.** TypeScript checks with the library
 `esnext.disposable` beside `es2022`, which declares `Symbol.dispose`,
-the stacks and `SuppressedError`, and `esnext.promise`, which declares
+the stacks and `SuppressedError`, and `es2024.promise`, which declares
 ES2024's `Promise.withResolvers` (§4.3). A project's own `tsconfig.json` names
 its `lib`: one that reads a module with `using` adds
-`"esnext.disposable"`. A generated declaration keeps a
+`"esnext.disposable"`, and one that calls `Promise.withResolvers` adds
+`"es2024.promise"`. A generated declaration keeps a
 `[Symbol.dispose]()` member as written.
 
 DECISION: `.ljos/tsconfig.base.json` does not set `lib`. A project that
