@@ -24,6 +24,7 @@ mod text;
 mod tier1;
 mod translation_rules;
 mod translator;
+mod tsc_declarations;
 mod tsc_oracle;
 mod tsc_runs;
 mod worker;

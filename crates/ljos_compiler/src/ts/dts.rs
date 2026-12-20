@@ -94,8 +94,9 @@ pub(crate) const PRIMITIVES: &[(&str, &str)] = &[
 /// Names that are a date, which the dialect leaves out.
 pub(crate) const DATES: &[&str] = &["date", "QDateTime", "QDate", "QTime"];
 
-/// Words a declaration cannot be named: a key of an enum so named is
-/// reached through its enum only.
+/// Words a declaration cannot be named. A namespace holds a key or a
+/// singleton's member so named as a static of its type's class instead
+/// ([`Api::write_namespace`]).
 const RESERVED: &[&str] = &[
     "break",
     "case",
@@ -144,6 +145,10 @@ const RESERVED: &[&str] = &[
     "protected",
     "public",
 ];
+
+/// Words a strict script may not declare, as a declaration file is read:
+/// TypeScript 7 rejects `let arguments` with TS1100 (#1508).
+const RESTRICTED: &[&str] = &["arguments", "eval"];
 
 /// The QML name of a primitive, as a TypeScript type.
 pub fn primitive(name: &str) -> Option<&'static str> {
@@ -607,13 +612,16 @@ impl Api {
             Some(p) => format!(" extends {p}"),
             None => String::new(),
         };
-        let head = if generic {
-            let made = base.unwrap_or("unknown");
-            format!("interface {name}<T = {made}>{extends} {{")
+        let params = if generic {
+            format!("<T = {}>", base.unwrap_or("unknown"))
         } else {
-            format!("interface {name}{extends} {{")
+            String::new()
         };
-        let _ = writeln!(out, "\n/** {} */\n{head}", ty.class);
+        let _ = writeln!(
+            out,
+            "\n/** {} */\ninterface {name}{params}{extends} {{",
+            ty.class
+        );
         let inherited = self.inherited(ty);
         let mut seen: BTreeSet<&str> = BTreeSet::new();
         let own: Vec<&'static Type> = [Some(ty), ty.member_extension()]
@@ -674,12 +682,19 @@ impl Api {
             }
         }
         out.push_str("}\n");
-        self.write_namespace(out, ty, name);
+        self.write_namespace(out, ty, name, &params);
     }
 
     /// The type's enums, what a singleton is, and what the type attaches: a
     /// namespace named as the interface is, which TypeScript merges with it.
-    fn write_namespace(&self, out: &mut String, ty: &'static Type, name: &str) {
+    ///
+    /// A namespace's values are declarations, and no declaration may be
+    /// named as a reserved word, nor in a strict script `arguments` or
+    /// `eval`: what it cannot hold is a static of a class named as the
+    /// interface (`Application.arguments`), which TypeScript merges with
+    /// both, so that it is read through the type's name all the same. The
+    /// class has no constructor a script can call, as the type has none.
+    fn write_namespace(&self, out: &mut String, ty: &'static Type, name: &str, params: &str) {
         let enums: Vec<&Enum> = enums_of(ty).collect();
         let own = own_keys(ty);
         let inherited = self.inherited_keys(ty, &own);
@@ -687,6 +702,10 @@ impl Api {
         if enums.is_empty() && inherited.is_empty() && !ty.is_singleton && attached.is_none() {
             return;
         }
+        // The class comes first: TypeScript merges a namespace into a class
+        // declared before it.
+        let start = out.len();
+        let mut statics = Vec::new();
         let _ = writeln!(out, "declare namespace {name} {{");
         for enumeration in &enums {
             let _ = write!(out, "    enum {} {{", enumeration.name);
@@ -709,6 +728,7 @@ impl Api {
         }
         write_own_keys(
             out,
+            &mut statics,
             name,
             enums.iter().map(|enumeration| enumeration.name),
             own.iter()
@@ -719,7 +739,16 @@ impl Api {
         // that it is named once rather than typed again (every item has
         // `Item`'s keys, `Locale` the hundreds of `QLocale`'s).
         for (owner, held) in &inherited {
-            let _ = writeln!(out, "    const {{ {} }}: typeof {owner};", held.join(", "));
+            let (bound, unbound): (Vec<&str>, Vec<&str>) = held.iter().partition(|key| binds(key));
+            if !bound.is_empty() {
+                let _ = writeln!(out, "    const {{ {} }}: typeof {owner};", bound.join(", "));
+            }
+            statics.extend(unbound.into_iter().map(|key| {
+                format!(
+                    "static readonly {}: (typeof {owner})[{key:?}];",
+                    member(key)
+                )
+            }));
         }
         let mut keys: HashSet<&str> = own
             .iter()
@@ -728,7 +757,7 @@ impl Api {
             .chain(enums.iter().map(|enumeration| enumeration.name))
             .collect();
         if ty.is_singleton {
-            self.write_members(out, ty, std::iter::once(ty), &mut keys);
+            self.write_members(out, &mut statics, ty, std::iter::once(ty), &mut keys);
         }
         // `ListView.isCurrentItem`: QML reads what the type attaches to the
         // object a script is in through the type's name. The attached type's
@@ -736,43 +765,70 @@ impl Api {
         if let Some(attached) = attached {
             let parts = std::iter::successors(Some(attached), |part| part.prototype())
                 .filter(|part| std::ptr::eq(*part, attached) || part.prototype().is_some());
-            self.write_members(out, attached, parts, &mut keys);
+            self.write_members(out, &mut statics, attached, parts, &mut keys);
         }
         out.push_str("}\n");
+        if !statics.is_empty() {
+            let mut class =
+                format!("declare class {name}{params} {{\n    private constructor();\n");
+            for declared in &statics {
+                let _ = writeln!(class, "    {declared}");
+            }
+            class.push_str("}\n");
+            out.insert_str(start, &class);
+        }
     }
 
     /// The properties and methods of `parts`, which make up `owner`, as the
     /// values of a namespace: a property a script may not write is a
-    /// `const`. A name in `taken` is declared there already.
+    /// `const`. A name in `taken` is declared there already, and one the
+    /// namespace cannot hold is one of `statics`.
     fn write_members(
         &self,
         out: &mut String,
+        statics: &mut Vec<String>,
         owner: &'static Type,
         parts: impl Iterator<Item = &'static Type> + Clone,
         taken: &mut HashSet<&str>,
     ) {
         for part in parts.clone() {
             for property in &part.properties {
-                if RESERVED.contains(&property.name) || taken.contains(property.name) {
+                if taken.contains(property.name) {
                     continue;
                 }
                 let Some(ts) = self.property_type(property, owner) else {
                     continue;
                 };
                 taken.insert(property.name);
-                let binding = if property.is_readonly { "const" } else { "let" };
-                let _ = writeln!(out, "    {binding} {}: {ts};", property.name);
+                if binds(property.name) {
+                    let binding = if property.is_readonly { "const" } else { "let" };
+                    let _ = writeln!(out, "    {binding} {}: {ts};", property.name);
+                } else {
+                    let readonly = if property.is_readonly {
+                        "readonly "
+                    } else {
+                        ""
+                    };
+                    statics.push(format!("static {readonly}{}: {ts};", member(property.name)));
+                }
             }
         }
         for part in parts {
             for method in &part.methods {
-                if RESERVED.contains(method) || !taken.insert(*method) {
+                if !taken.insert(*method) {
                     continue;
                 }
-                let _ = writeln!(
-                    out,
-                    "    function {method}(...args: readonly unknown[]): unknown;"
-                );
+                if binds(method) {
+                    let _ = writeln!(
+                        out,
+                        "    function {method}(...args: readonly unknown[]): unknown;"
+                    );
+                } else {
+                    statics.push(format!(
+                        "static {}(...args: readonly unknown[]): unknown;",
+                        member(method)
+                    ));
+                }
             }
         }
     }
@@ -1106,9 +1162,11 @@ fn held_keys<'a>(
 
 /// Declares each of `own`, a key and the name of its enum, in the
 /// namespace `name` whose enums are `enums`: `Text.AlignLeft`, as QML
-/// writes a key, as well as `Text.HAlignment.AlignLeft`.
+/// writes a key, as well as `Text.HAlignment.AlignLeft`. A key the
+/// namespace cannot hold is one of `statics`.
 fn write_own_keys<'a>(
     out: &mut String,
+    statics: &mut Vec<String>,
     name: &str,
     enums: impl IntoIterator<Item = &'a str>,
     own: impl IntoIterator<Item = (&'a str, &'a str)>,
@@ -1119,7 +1177,13 @@ fn write_own_keys<'a>(
     // `StandardKey.SequenceFormat` would look for in the enum.
     let hidden = enums.into_iter().any(|enumeration| enumeration == name);
     for (key, enumeration) in own {
-        if hidden {
+        if !binds(key) {
+            // Outside the namespace no enum hides it.
+            statics.push(format!(
+                "static readonly {}: {name}.{enumeration};",
+                member(key)
+            ));
+        } else if hidden {
             let _ = writeln!(out, "    const {key}: {enumeration};");
         } else {
             let _ = writeln!(out, "    const {key}: {name}.{enumeration};");
@@ -1129,7 +1193,7 @@ fn write_own_keys<'a>(
 
 /// The keys `ty`'s namespace declares of its own enums, each with the
 /// first enum that has it. A key named as a property of the type is not
-/// one, nor is a word TypeScript reserves.
+/// one.
 fn own_keys(ty: &'static Type) -> Vec<(&'static str, &'static Enum)> {
     let mut keys = HashSet::new();
     enums_of(ty)
@@ -1140,10 +1204,7 @@ fn own_keys(ty: &'static Type) -> Vec<(&'static str, &'static Enum)> {
                 .map(move |(key, _)| (*key, enumeration))
         })
         .filter(|(key, _)| {
-            !RESERVED.contains(key)
-                && is_word(key)
-                && !ty.properties.iter().any(|p| p.name == *key)
-                && keys.insert(*key)
+            is_word(key) && !ty.properties.iter().any(|p| p.name == *key) && keys.insert(*key)
         })
         .collect()
 }
@@ -1159,6 +1220,11 @@ fn enums_of(ty: &'static Type) -> impl Iterator<Item = &'static Enum> {
             .filter(|e| !ty.enums.iter().any(|own| own.name == e.name))
     });
     ty.enums.iter().chain(extension)
+}
+
+/// Whether a namespace can hold `name` as a value of its own.
+fn binds(name: &str) -> bool {
+    is_word(name) && !RESERVED.contains(&name) && !RESTRICTED.contains(&name)
 }
 
 fn is_word(name: &str) -> bool {
@@ -1361,6 +1427,7 @@ mod tests {
         let mut out = String::new();
         write_own_keys(
             &mut out,
+            &mut Vec::new(),
             "StandardKey",
             ["StandardKey", "SequenceFormat"],
             [("Copy", "StandardKey"), ("NativeText", "SequenceFormat")],
@@ -1373,6 +1440,7 @@ mod tests {
         let mut out = String::new();
         write_own_keys(
             &mut out,
+            &mut Vec::new(),
             "Text",
             ["HAlignment"],
             [("AlignLeft", "HAlignment")],
