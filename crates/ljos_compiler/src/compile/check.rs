@@ -2514,7 +2514,6 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         None
     }
 
-    /// Whether `ty` has a string or number literal among its parts.
     /// `want`, said as `want_word`, and `got` in a message's words, or
     /// both written out as TypeScript writes them where words would not
     /// tell them apart: literal types say nothing in words ("a string" for
@@ -2530,6 +2529,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         (display(want), display(got))
     }
 
+    /// Whether `ty` has a string or number literal among its parts.
     fn has_literal(&self, ty: Ty) -> bool {
         self.arena
             .members(ty)
