@@ -137,6 +137,7 @@ fn writer() -> Option<&'static Writer> {
             std::thread::Builder::new()
                 .name("ljos-stderr".into())
                 .spawn(|| {
+                    crate::runtime_thread();
                     // The writer is in the static once `get_or_init`
                     // returns, before the first line is queued.
                     if let Some(writer) = WRITER.wait() {
