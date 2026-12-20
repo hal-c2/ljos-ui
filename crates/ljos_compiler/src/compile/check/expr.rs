@@ -3717,8 +3717,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // Not strictly: with nothing in it, an array has no element
                 // to hold to a mutable one's variance. What `satisfies` is
                 // given and holds an empty array's own `never[]` keeps it
-                // (`[[]]` is a `never[][]`).
-                let own_empty = own && {
+                // (`[[]]` is a `never[][]`), and the literals the elements
+                // were written with where literals are wanted (`{ tag: "a",
+                // xs: [] }`), as TypeScript does.
+                let kept = own && {
                     let all = self.arena.union(elems.iter().copied());
                     self.holds_empty_array(all)
                 };
@@ -3730,9 +3732,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             .all(|&nest| self.takes_as(elem, nest, false))
                 };
                 if let Some(&(array, _)) = arrays.iter().find(|&&(_, elem)| holds(elem))
-                    && !own_empty
+                    && !kept
                 {
                     return array;
+                }
+                if kept {
+                    let elems = elems
+                        .into_iter()
+                        .map(|elem| self.widen_unwanted(elem, elem_want))
+                        .collect::<Vec<_>>();
+                    let all = self.arena.union(elems);
+                    return self.arena.array(all, false);
                 }
                 // What the literal is, as TypeScript says it: an empty array
                 // too deep for every array is its own depth of `never`.
@@ -3808,10 +3818,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     let field_want = wanted.map(|field| field.0);
                     self.own_literal = own;
                     let ty = self.expr(&property.value, field_want);
-                    let ty = if field_want.is_some() {
-                        ty
-                    } else {
-                        self.arena.widen(ty)
+                    // What `satisfies` is given keeps its own type, which
+                    // is a literal only where one is wanted (`{ n: 1 }`
+                    // satisfying `{ n: number }` has a `number`).
+                    let ty = match field_want {
+                        Some(_) if own => self.widen_unwanted(ty, field_want),
+                        Some(_) => ty,
+                        None => self.arena.widen(ty),
                     };
                     // A member variance alone refuses is said at its value,
                     // and the object then has the type it is given. Not in
@@ -3958,9 +3971,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 self.test(&conditional.test, "`?:`");
                 let mark = self.facts.len();
                 self.facts(&conditional.test, true);
+                // What `satisfies` is given may be either branch.
+                self.own_literal = own;
                 let yes = self.expr(&conditional.consequent, want);
                 self.facts.truncate(mark);
                 self.facts(&conditional.test, false);
+                self.own_literal = own;
                 let no = self.expr(&conditional.alternate, want);
                 self.facts.truncate(mark);
                 self.arena.or(yes, no)
@@ -7406,14 +7422,60 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// Whether `ty` holds an empty array's own `never[]`: is one, an array
     /// of one, an object type with one in a field, or a union with one.
     fn holds_empty_array(&self, ty: Ty) -> bool {
+        self.holds_empty_unseen(ty, &mut std::collections::HashSet::new())
+    }
+
+    /// `holds_empty_array`, of a type not in `seen`. A type seen before
+    /// held none, or the walk would have stopped there: an object type
+    /// naming another twice (`{ a: R; b: R }`, nested) is walked once.
+    fn holds_empty_unseen(&self, ty: Ty, seen: &mut std::collections::HashSet<Ty>) -> bool {
+        if !seen.insert(ty) {
+            return false;
+        }
         self.arena
             .parts(ty)
             .iter()
             .any(|&part| match self.arena.kind(part) {
-                Kind::Array { elem, .. } => *elem == Ty::NEVER || self.holds_empty_array(*elem),
-                Kind::Record(fields) => fields.iter().any(|field| self.holds_empty_array(field.ty)),
+                Kind::Array { elem, .. } => {
+                    *elem == Ty::NEVER || self.holds_empty_unseen(*elem, seen)
+                }
+                Kind::Record(fields) => fields
+                    .iter()
+                    .any(|field| self.holds_empty_unseen(field.ty, seen)),
                 _ => false,
             })
+    }
+
+    /// `ty`, a value written where `want` is, with each literal of a
+    /// primitive widened where `want` has no literal of that primitive, as
+    /// TypeScript keeps a literal only where a literal type of its kind is
+    /// wanted: `"a"` stays `"a"` given `"a" | "b"`, and `true` given
+    /// `boolean`, which is `true | false`, but `1` is a `number` given
+    /// `number`. An object or array is left as it is, its members already
+    /// so where it was written; where nothing is wanted, all widen.
+    fn widen_unwanted(&mut self, ty: Ty, want: Option<Ty>) -> Ty {
+        let Some(want) = want else {
+            return self.arena.widen(ty);
+        };
+        let wanted = self.arena.members(want);
+        let has =
+            |literal: fn(&Kind) -> bool| wanted.iter().any(|&part| literal(self.arena.kind(part)));
+        let (bools, nums, strs) = (
+            has(|k| matches!(k, Kind::Bool(_) | Kind::Boolean)),
+            has(|k| matches!(k, Kind::Num(_))),
+            has(|k| matches!(k, Kind::Str(_))),
+        );
+        let parts: Vec<Ty> = self.arena.parts(ty).to_vec();
+        let parts = parts
+            .into_iter()
+            .map(|part| match self.arena.kind(part) {
+                Kind::Bool(_) if !bools => Ty::BOOLEAN,
+                Kind::Num(_) if !nums => Ty::NUMBER,
+                Kind::Str(_) if !strs => Ty::STRING,
+                _ => part,
+            })
+            .collect::<Vec<_>>();
+        self.arena.union(parts)
     }
 
     /// Whether `member`, a value's own, goes where `want` is by `fits`: a
