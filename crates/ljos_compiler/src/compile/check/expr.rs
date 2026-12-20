@@ -3611,7 +3611,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     _ => Some(self.arena.union(arrays.iter().map(|&(_, elem)| elem))),
                 };
                 let mut elems = Vec::with_capacity(array.elements.len());
+                // What each element is in TypeScript where it holds only
+                // empty arrays (`empty_nest`), which leaves the choice of
+                // the arrays to the others.
+                let mut nests = Vec::with_capacity(array.elements.len());
                 for element in &array.elements {
+                    nests.push(element.as_expression().and_then(|e| self.empty_nest(e)));
                     let ty = match element {
                         ArrayExpressionElement::SpreadElement(spread) => {
                             let ty = self.expr(&spread.argument, want);
@@ -3640,10 +3645,28 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         ),
                     };
                 }
-                let all = self.arena.union(elems);
+                let typed = self.arena.union(
+                    elems
+                        .iter()
+                        .zip(&nests)
+                        .filter(|(_, nest)| nest.is_none())
+                        .map(|(&ty, _)| ty),
+                );
+                let all = self.arena.union(elems.iter().copied());
                 // One of the arrays has to hold every element: what the
-                // union of them holds may still be none of them.
-                if let Some(&(array, _)) = arrays.iter().find(|&&(_, elem)| self.takes(elem, all)) {
+                // union of them holds may still be none of them. An empty
+                // one goes into any of them as deep, so that `[[], ["a"]]`
+                // given `number[][] | string[][]` is a `string[][]`.
+                let holds = |elem: Ty| {
+                    self.takes(elem, typed)
+                        && elems.iter().zip(&nests).all(|(&ty, nest)| match *nest {
+                            None => true,
+                            // Not strictly: with nothing in it, an array has
+                            // no element to hold to a mutable one's variance.
+                            Some(nest) => self.takes(elem, ty) || self.takes_as(elem, nest, false),
+                        })
+                };
+                if let Some(&(array, _)) = arrays.iter().find(|&&(_, elem)| holds(elem)) {
                     return array;
                 }
                 // DECISION: an array literal is a mutable array, as in
@@ -7043,6 +7066,23 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         for argument in arguments {
             self.annot(argument);
         }
+    }
+
+    /// TypeScript's type of an array written empty, or holding only arrays
+    /// written so: `never[]` for `[]`, `never[][]` for `[[]]`, which goes
+    /// into any array at least as deep, as nothing in it could be refused
+    /// there.
+    /// `None` for any other value.
+    fn empty_nest(&mut self, expression: &Expression<'a>) -> Option<Ty> {
+        let Expression::ArrayExpression(array) = expression.without_parentheses() else {
+            return None;
+        };
+        let mut parts = Vec::with_capacity(array.elements.len());
+        for element in &array.elements {
+            parts.push(self.empty_nest(element.as_expression()?)?);
+        }
+        let elem = self.arena.union(parts);
+        Some(self.arena.array(elem, false))
     }
 
     pub(super) fn record(&mut self, members: &[TSSignature<'a>]) -> Ty {
