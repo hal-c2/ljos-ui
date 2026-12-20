@@ -1,24 +1,46 @@
 #!/usr/bin/env bash
-#MISE description="Build examples/esp32s3-qemu (Ljós's no_std core on an ESP32-S3) on the esp toolchain, boot it in Espressif's QEMU with no window, and check what it prints over UART and shows on QEMU's virtual panel: esp32:qemu [--screenshot <file.ppm>]. LJOS_ESP_HOME names an espup install (rustup/, cargo/, export-esp.sh), LJOS_ESP_QEMU Espressif's qemu-system-xtensa, LJOS_ESP_QEMU_TIMEOUT the seconds the boot may take (60)"
+#MISE description="Build examples/esp32s3-qemu (Ljós's no_std core on an ESP32-S3) on the esp toolchain, boot it in Espressif's QEMU with 8 MB of octal PSRAM and no window, and check what it prints over UART and shows on QEMU's virtual panel: esp32:qemu [--screenshot <file.ppm>] [--shots <dir> [--count N]]. LJOS_ESP_HOME names an espup install (rustup/, cargo/, export-esp.sh), LJOS_ESP_QEMU Espressif's qemu-system-xtensa, LJOS_ESP_QEMU_TIMEOUT the seconds the boot may take (60; --shots adds a second a picture)"
 #MISE dir="{{config_root}}"
 #USAGE flag "--screenshot <file>" help="Also keep QEMU's picture of the panel there, as PPM (this QEMU's screendump writes no PNG)"
+#USAGE flag "--shots <dir>" help="Keep the program running past idle and take a picture of the panel at each of its first frames, as <dir>/shown-<n>.ppm (and .png when ImageMagick or python3 is there); the pictures must change and the core must not wake more than its timer asks between them"
+#USAGE flag "--count <n>" help="How many frames --shots takes pictures of (4)" default="4"
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
 . "$(dirname "$0")/../_lib/env.sh"
 
 # Read before moving to the checkout: a relative --screenshot is where the
 # author typed it.
+usage="usage: mise run esp32:qemu [--screenshot <file.ppm>] [--shots <dir> [--count N]]"
 shot=
+shots=
+count=
 while [ $# -gt 0 ]; do
   case "$1" in
     --screenshot)
-      [ $# -gt 1 ] || die "usage: mise run esp32:qemu [--screenshot <file.ppm>]"
+      [ $# -gt 1 ] || die "$usage"
       shot="$(from_asked "$2")"
       shift 2
       ;;
-    *) die "usage: mise run esp32:qemu [--screenshot <file.ppm>]: $1 is not one of its arguments" ;;
+    --shots)
+      [ $# -gt 1 ] || die "$usage"
+      shots="$(from_asked "$2")"
+      shift 2
+      ;;
+    --count)
+      [ $# -gt 1 ] || die "$usage"
+      count="$2"
+      shift 2
+      ;;
+    *) die "$usage: $1 is not one of its arguments" ;;
   esac
 done
+if [ -n "$count" ]; then
+  [ -n "$shots" ] || die "$usage: --count says how many pictures --shots takes, and there is no --shots"
+  case "$count" in
+    '' | *[!0-9]* | 0) die "$usage: --count $count is not a whole number of pictures above 0" ;;
+  esac
+fi
+count="${count:-4}"
 cd "$ljos_root"
 
 # Every tool is looked for before anything is built, so a machine without
@@ -33,6 +55,11 @@ timeout="${LJOS_ESP_QEMU_TIMEOUT:-60}"
 case "$timeout" in
   '' | *[!0-9]*) die "$(task_name): LJOS_ESP_QEMU_TIMEOUT=$timeout is not a whole number of seconds" ;;
 esac
+# The pictures are a second of the program's time apart (its timer ticks
+# once a second), so the wait grows by a second a picture, and one more
+# for the first frame's own.
+limit="$timeout"
+[ -z "$shots" ] || limit=$((timeout + count + 1))
 
 # The esp toolchain (Rust's Xtensa fork) comes from espup, which installs it
 # into rustup's and cargo's homes and writes export-esp.sh for its linker
@@ -87,9 +114,17 @@ monitor="$run/monitor"
 
 : >"$uart"
 mkfifo "$monitor"
+if [ -n "$shots" ]; then
+  mkdir -p "$shots"
+  screen="$shots/shown-1.ppm"
+fi
 # No window and no display: the panel is read back with the monitor's
 # screendump, which is the display refresh that copies the guest's frame.
-"$qemu" -machine esp32s3 -drive "file=$image,if=mtd,format=raw" -display none \
+# The board's PSRAM: 8 MB, octal (ESP32-S3R8), which the program adds to
+# its heap.
+started="$(date +%s%N)"
+"$qemu" -machine esp32s3 -m 8M -global driver=ssi_psram,property=is_octal,value=true \
+  -drive "file=$image,if=mtd,format=raw" -display none \
   -serial "file:$uart" -monitor stdio -no-reboot \
   <"$monitor" >"$run/monitor.log" 2>"$run/qemu.log" &
 pid=$!
@@ -98,10 +133,18 @@ exec 3>"$monitor"
 last="esp32s3-qemu: idle"
 waited=0
 outcome=
+taken=0
 while :; do
+  # Each frame the program says it showed is pictured while it is on the
+  # panel: the next one is a second of its time away.
+  while [ -n "$shots" ] && [ "$taken" -lt "$count" ] &&
+    grep -qF "esp32s3-qemu: shown $((taken + 1)) at " "$uart"; do
+    taken=$((taken + 1))
+    printf 'screendump %s\n' "$shots/shown-$taken.ppm" >&3
+  done
   # Read straight from the file: grep -q leaving a pipe early would fail
   # the pipe under pipefail.
-  if grep -qF "$last" "$uart"; then
+  if grep -qF "$last" "$uart" && { [ -z "$shots" ] || [ "$taken" -ge "$count" ]; }; then
     outcome=idle
     break
   fi
@@ -116,16 +159,25 @@ while :; do
     outcome=ended
     break
   fi
-  if [ "$waited" -ge $((timeout * 5)) ]; then
+  if [ "$waited" -ge $((limit * 5)) ]; then
     outcome=timeout
     break
   fi
   sleep 0.2
   waited=$((waited + 1))
 done
-if [ "$outcome" = idle ]; then
+if [ "$outcome" = idle ] && [ -z "$shots" ]; then
   printf 'screendump %s\n' "$screen" >&3 2>/dev/null || true
 fi
+# What QEMU took of this machine's CPU: a core that sleeps in waiti
+# between frames leaves the emulator idle too.
+cpu=
+if [ -r "/proc/$pid/stat" ]; then
+  # Past the command's name, which may hold spaces: utime and stime are
+  # the 12th and 13th fields after it.
+  cpu="$(sed 's/^.*) //' "/proc/$pid/stat" | awk -v hz="$(getconf CLK_TCK)" '{ printf "%.2f", ($12 + $13) / hz }')" || cpu=
+fi
+ran="$(( ($(date +%s%N) - started) / 1000000 ))"
 printf 'quit\n' >&3 2>/dev/null || true
 exec 3>&-
 waited=0
@@ -151,7 +203,11 @@ fail() {
 
 case "$outcome" in
   ended) fail "QEMU stopped before the program printed \"$last\"" ;;
-  timeout) fail "the program did not print \"$last\" within ${timeout} s (LJOS_ESP_QEMU_TIMEOUT)" ;;
+  timeout)
+    grep -qF "$last" "$uart" ||
+      fail "the program did not print \"$last\" within ${limit} s (LJOS_ESP_QEMU_TIMEOUT)"
+    fail "the program showed $taken of the $count frames asked for within ${limit} s (LJOS_ESP_QEMU_TIMEOUT and a second a frame)"
+    ;;
 esac
 case "$transcript" in
   *PANIC* | *"panicked at"*) fail "the program panicked (above)" ;;
@@ -162,9 +218,11 @@ esac
 missing=
 for line in \
   "esp32s3-qemu: boot" \
+  "esp32s3-qemu: heap internal " \
   "esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9" \
   "esp32s3-qemu: frame jobs=1 done=1 failed=0 " \
   "esp32s3-qemu: heap high-water " \
+  "esp32s3-qemu: shown 1 at " \
   "esp32s3-qemu: panel 480x480 rgb565, 4 bands" \
   "$last"; do
   case "$transcript" in
@@ -215,11 +273,75 @@ for name in red green blue white; do
   band=$((band + 1))
 done
 
+if [ -n "$shots" ]; then
+  # Each frame after the first came from the program's timer: its alarm
+  # wakes the core once, and anything more is something polling.
+  times=
+  woke=0
+  n=1
+  while [ "$n" -le "$count" ]; do
+    [ -s "$shots/shown-$n.ppm" ] || fail "QEMU wrote no picture of the panel for shown $n"
+    # shellcheck disable=SC2046 # the line's two numbers, one word each
+    set -- $(printf '%s\n' "$transcript" | sed -n "s/.*esp32s3-qemu: shown $n at \([0-9]*\), wakes \([0-9]*\).*/\1 \2/p")
+    [ $# -eq 2 ] || fail "the program's line for shown $n does not say \"at <ms>, wakes <n>\""
+    times="$times${times:+, }$1"
+    if [ "$n" -gt 1 ]; then
+      [ "$2" -le 2 ] ||
+        fail "the core woke $2 times between shown $((n - 1)) and shown $n, where the program's timer asks for one wake a frame: something polls"
+      woke=$((woke + $2))
+      cmp -s "$shots/shown-$((n - 1)).ppm" "$shots/shown-$n.ppm" &&
+        fail "shown-$n.ppm is the same picture as shown-$((n - 1)).ppm: the panel did not change between the frames"
+    fi
+    n=$((n + 1))
+  done
+  # The pictures as PNG too, by what this machine has: ImageMagick, or a
+  # few lines of Python with nothing but its standard library.
+  converted=
+  if command -v magick >/dev/null 2>&1; then
+    converted=magick
+  elif command -v convert >/dev/null 2>&1; then
+    converted=convert
+  elif command -v python3 >/dev/null 2>&1; then
+    converted=python3
+  fi
+  n=1
+  while [ -n "$converted" ] && [ "$n" -le "$count" ]; do
+    ppm="$shots/shown-$n.ppm"
+    case "$converted" in
+      magick | convert) "$converted" "$ppm" "${ppm%.ppm}.png" || converted= ;;
+      python3)
+        python3 -I -c '
+import struct, sys, zlib
+data = open(sys.argv[1], "rb").read()
+fields, at = [], 0
+while len(fields) < 4:
+    while data[at:at + 1].isspace(): at += 1
+    end = at
+    while not data[end:end + 1].isspace(): end += 1
+    fields.append(data[at:end]); at = end
+w, h = int(fields[1]), int(fields[2])
+pixels = data[at + 1:at + 1 + w * h * 3]
+rows = b"".join(b"\0" + pixels[y * w * 3:(y + 1) * w * 3] for y in range(h))
+def chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+open(sys.argv[2], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+' "$ppm" "${ppm%.ppm}.png" || converted=
+        ;;
+    esac
+    n=$((n + 1))
+  done
+  as="as PPM"
+  [ -z "$converted" ] || as="as PPM and PNG"
+  printf '%s: %s pictures in %s (shown-1 to shown-%s, %s), shown at %s ms; each differs from the one before, and the core woke %s times for %s frames\n' \
+    "$(task_name)" "$count" "$shots" "$count" "$as" "$times" "$woke" "$((count - 1))"
+  [ -z "$cpu" ] || printf '%s: QEMU used %s s of this machine'\''s CPU in %s ms\n' "$(task_name)" "$cpu" "$ran"
+fi
 if [ -n "$shot" ]; then
   mkdir -p "$(dirname "$shot")"
   cp "$screen" "$shot"
   printf '%s: the panel'\''s picture is in %s\n' "$(task_name)" "$shot"
 fi
-rm -f "$image" "$uart" "$screen" "$monitor" "$run/monitor.log" "$run/qemu.log"
+[ -n "$shots" ] || rm -f "$screen"
+rm -f "$image" "$uart" "$monitor" "$run/monitor.log" "$run/qemu.log"
 rmdir "$run"
 printf '%s: booted in QEMU, printed every line, and the panel shows its %s bands\n' "$(task_name)" "$band"
