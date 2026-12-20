@@ -2373,8 +2373,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 taken
             }
             // A method read as a value is the function it is
-            // (`member_one`): only those `builtins::loose_value` keeps
-            // as methods come here, and they go where any function does.
+            // (`member_one`): only one with no signature to be comes
+            // here, and it goes where any function does.
             (Kind::Function(_), Kind::Method(..)) => true,
             _ => false,
         }

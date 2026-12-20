@@ -1555,20 +1555,40 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// What `name` is on one part of a receiver. A built-in method is the
-    /// function its call takes and gives, so that wherever it goes as a
-    /// value (a field, an argument, a return, a union) it is compared as
-    /// any function is; only those `builtins::loose_value` names stay a
-    /// method.
+    /// function it is as a value (`builtins::value_sig`), so that wherever
+    /// it goes (a field, an argument, a return, a union) it is compared as
+    /// any function is; a call of it is typed by what it is
+    /// (`called_method`).
     fn member_one(&mut self, part: Ty, name: &str) -> Option<Ty> {
         let found = self.member_of(part, name)?;
         let Kind::Method(receiver, method) = *self.arena.kind(found) else {
             return Some(found);
         };
-        if builtins::loose_value(method) {
-            return Some(found);
-        }
-        let sig = builtins::method_sig(&mut self.arena, receiver, method);
+        let sig = builtins::value_sig(&mut self.arena, receiver, method);
         Some(sig.map_or(found, |sig| self.arena.function(sig)))
+    }
+
+    /// The built-in method `object.name` is, where a call of it is typed
+    /// by the checker (`builtins::typed_at_call`) rather than by the
+    /// function it is as a value (`member_one`), which says less of what
+    /// it gives. `member` is what `object.name` was read as: one a fact
+    /// or an error stands for is kept.
+    fn called_method(&mut self, object: Ty, name: &str, member: Ty) -> Option<Ty> {
+        if !matches!(self.arena.kind(member), Kind::Function(_)) {
+            return None;
+        }
+        let parts: Vec<Ty> = self
+            .arena
+            .members(object)
+            .into_iter()
+            .filter(|part| !matches!(*part, Ty::UNDEFINED | Ty::VOID | Ty::NEVER))
+            .collect();
+        let [part] = parts[..] else {
+            return None;
+        };
+        let found = self.member_of(part, name)?;
+        matches!(self.arena.kind(found), Kind::Method(_, method) if builtins::typed_at_call(*method))
+            .then_some(found)
     }
 
     fn member_of(&mut self, part: Ty, name: &str) -> Option<Ty> {
@@ -1898,7 +1918,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let (receiver, callee) = match &call.callee {
             Expression::StaticMemberExpression(m) => {
                 let (object, member) = self.static_member(m, short);
-                (Some((object, m.property.name.as_str())), member)
+                let name = m.property.name.as_str();
+                let member = self.called_method(object, name, member).unwrap_or(member);
+                (Some((object, name)), member)
             }
             // What a name gives is read here, not through `expr`, which
             // lets a generic function's type parameters by: the call says
@@ -1920,8 +1942,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 ty
             }
             Kind::Function(_) => self.apply(callee, &call.arguments, call.span),
-            // The methods typed here are those `builtins::loose_value`
-            // keeps as methods when read; change both together.
+            // The methods typed here are those `builtins::typed_at_call`
+            // names; change both together.
             Kind::Method(receiver, Method::Array("map")) => self.map(receiver, call),
             Kind::Method(receiver, Method::Array("reduce")) => self.reduce(receiver, call),
             Kind::Method(receiver, Method::Array("filter")) => self.filter(receiver, call),
@@ -2225,7 +2247,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.quiet += 1;
         let callee = match &call.callee {
             Expression::Identifier(id) => self.name(id),
-            Expression::StaticMemberExpression(m) => self.static_member(m, &mut false).1,
+            Expression::StaticMemberExpression(m) => {
+                let (object, member) = self.static_member(m, &mut false);
+                let name = m.property.name.as_str();
+                self.called_method(object, name, member).unwrap_or(member)
+            }
             callee => self.expr(callee, None),
         };
         let mut callee = self.written_arguments(callee, call.type_arguments.as_deref());
