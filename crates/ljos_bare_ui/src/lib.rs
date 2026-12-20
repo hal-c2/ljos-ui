@@ -22,11 +22,13 @@ use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, QtObject, Version};
 
 pub mod anchors;
 pub mod animation;
+pub mod effect;
 pub mod item;
 pub mod rectangle;
 pub mod scene;
 pub mod text;
 
+pub use effect::{GlowMemory, MultiEffect};
 pub use item::Item;
 pub use rectangle::{Rectangle, RectangleBorder};
 pub use scene::{Kind, Scene, SceneError};
@@ -69,6 +71,7 @@ pub fn register(engine: &Engine) {
     ]));
     text::register_text(engine);
     animation::register_animation(engine);
+    effect::register_effect(engine);
 }
 
 /// The painters of the types here, most derived first.
