@@ -3671,10 +3671,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         // variance, though the empty one goes into it. An
                         // object type an array meets (`{}`, `{ length:
                         // number }`) takes it too, which `takes` does not
-                        // see.
+                        // see. Where it goes is `want`; `satisfies` keeps it
+                        // a `never[]` (`empty_array`).
                         (Some(want), []) => {
                             let empty = self.arena.array(Ty::NEVER, false);
-                            if self.meets_some(want, empty) || self.takes_as(want, empty, false) {
+                            if self.meets_some(want, empty) {
                                 want
                             } else {
                                 empty
@@ -4329,6 +4330,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let want = self.annot(&satisfies.type_annotation);
                 let said = self.found.len() + self.module_found.len();
                 let given = self.expr(&satisfies.expression, Some(want));
+                // `satisfies` leaves the value its own type, and an empty
+                // array's is `never[]` whatever it is to satisfy (`const a =
+                // [] satisfies { length: number }` has no `map` otherwise),
+                // where it is given the type of the place it goes into.
+                let given = if empty_array(&satisfies.expression) {
+                    self.arena.array(Ty::NEVER, false)
+                } else {
+                    given
+                };
                 // What the value says of itself where it is wanted so (a
                 // return, a member) is where TypeScript says it too.
                 if self.found.len() + self.module_found.len() == said {
@@ -7152,13 +7162,57 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         Some(self.arena.array(elem, false))
     }
 
-    /// Whether `value`, an array, a primitive or a function, meets the
-    /// object type `record`, as TypeScript compares them by their members:
-    /// each field `value` has (an array's `length` and `push`, a number's
-    /// `toFixed`, a function's `length`) takes `value`'s own, each it lacks
-    /// is optional, and a record whose fields are all optional, a weak
-    /// type, shares one with it (TS2559). `takes` settles every other
-    /// value, and a `record` that is no record: `false`.
+    /// Whether `value` goes where `want` is, as TypeScript compares them by
+    /// structure: what `takes` settles, and beside it an array, a primitive,
+    /// a function or an object type where an object type is wanted by its
+    /// members (`meets`), and a function where a function is wanted by
+    /// `sig_meets`. A union goes where each of its parts does (`string |
+    /// number[]` has a numeric `length`), into one of the parts of a union
+    /// wanted.
+    fn fits(&mut self, want: Ty, value: Ty) -> bool {
+        if let Kind::Union(values) = self.arena.kind(value).clone() {
+            return values.iter().all(|&value| self.fits(want, value));
+        }
+        let wants = self.arena.parts(want).to_vec();
+        if wants.iter().any(|&part| self.compared_by_sig(part, value)) {
+            return wants.into_iter().any(|part| self.fits_part(part, value));
+        }
+        // `takes` before the parts: a type parameter goes only where the
+        // union wanted names it.
+        self.takes_as(want, value, false)
+            || wants.into_iter().any(|part| self.fits_part(part, value))
+    }
+
+    /// `fits`, of one part of what is wanted and one of what is given.
+    fn fits_part(&mut self, want: Ty, value: Ty) -> bool {
+        if self.compared_by_sig(want, value) {
+            return self.sig_meets(want, value);
+        }
+        self.takes_as(want, value, false)
+            || (matches!(self.arena.kind(want), Kind::Record(_)) && self.meets(want, value))
+    }
+
+    /// Whether `sig_meets`, not `takes`, settles whether `value` goes where
+    /// `want` is: two functions that declare no type parameters. `takes`
+    /// does not hold a rest parameter to what is wanted (hal-c2/ljos-ui#1521),
+    /// and compares a return with an object type only where it is one.
+    fn compared_by_sig(&self, want: Ty, value: Ty) -> bool {
+        match (self.arena.kind(want), self.arena.kind(value)) {
+            (Kind::Function(t), Kind::Function(s)) => {
+                t.generics.is_empty() && s.generics.is_empty()
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `value`, an array, a primitive, a function or an object
+    /// type, meets the object type `record`, as TypeScript compares them by
+    /// their members: each field `value` has (an array's `length` and
+    /// `push`, a number's `toFixed`, a function's `length`, an object
+    /// type's own) fits `value`'s own, each it lacks is optional, and a
+    /// record whose fields are all optional, a weak type, shares one with
+    /// it (TS2559). `null` and `undefined` meet none, not even `{}`. Every
+    /// other value, and a `record` that is no record: `false`.
     fn meets(&mut self, record: Ty, value: Ty) -> bool {
         if let Some(&met) = self.met.get(&(record, value)) {
             return met;
@@ -7171,12 +7225,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         met
     }
 
-    /// Whether `value` meets one of the object types among `want`'s parts:
-    /// a check of its own, which `meets` compares each pair in once.
+    /// Whether `value` goes where `want` is by `fits`: a check of its own,
+    /// which `meets` compares each pair in once.
     fn meets_some(&mut self, want: Ty, value: Ty) -> bool {
         self.met.clear();
-        let parts = self.arena.parts(want).to_vec();
-        parts.into_iter().any(|part| self.meets(part, value))
+        self.fits(want, value)
     }
 
     /// `meets`, compared afresh.
@@ -7184,11 +7237,27 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let Kind::Record(fields) = self.arena.kind(record).clone() else {
             return false;
         };
+        // Before the fields: an object type with none (`{}`) is met by
+        // every value but these.
+        if matches!(
+            self.arena.kind(value),
+            Kind::Undefined | Kind::Void | Kind::Null
+        ) {
+            return false;
+        }
         let mut shared = false;
         for field in &fields {
             match self.own_member(value, &field.name) {
                 Some(Own::Typed(member)) => {
-                    if !self.member_takes(field.ty, member) {
+                    // An optional field takes `undefined` (TypeScript
+                    // without `exactOptionalPropertyTypes`), as an optional
+                    // one of an object type given is.
+                    let want = if field.optional {
+                        self.arena.or(field.ty, Ty::UNDEFINED)
+                    } else {
+                        field.ty
+                    };
+                    if !self.member_takes(want, member) {
                         return false;
                     }
                     shared = true;
@@ -7233,6 +7302,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 },
                 builtins::FUNCTION_UNTYPED,
             ),
+            Kind::Record(_) => (self.field_of(value, name), &[][..]),
             _ => return None,
         };
         Some(match found {
@@ -7247,10 +7317,23 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         })
     }
 
-    /// Whether `member`, a value's own, goes where `want` is: a built-in
-    /// method by what it takes and gives, which `takes` does not compare
-    /// (hal-c2/ljos-ui#1521), and a primitive or function where an object
-    /// type is wanted by its own members.
+    /// The field `name` of the object type `value`, as `own_member` gives
+    /// it: an optional one may be `undefined`.
+    fn field_of(&mut self, value: Ty, name: &str) -> Option<Ty> {
+        let Kind::Record(fields) = self.arena.kind(value) else {
+            return None;
+        };
+        let field = fields.iter().find(|field| &*field.name == name)?;
+        let (ty, optional) = (field.ty, field.optional);
+        Some(match optional {
+            true => self.arena.or(ty, Ty::UNDEFINED),
+            false => ty,
+        })
+    }
+
+    /// Whether `member`, a value's own, goes where `want` is by `fits`: a
+    /// built-in method by what it takes and gives, which `takes` does not
+    /// compare (hal-c2/ljos-ui#1521).
     fn member_takes(&mut self, want: Ty, member: Ty) -> bool {
         let member = match *self.arena.kind(member) {
             // DECISION: `map`, `reduce` and the rest whose types hang on
@@ -7265,23 +7348,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             _ => member,
         };
-        if self.takes_as(want, member, false) {
-            return true;
-        }
-        let parts = self.arena.parts(want).to_vec();
-        parts.into_iter().any(|part| match self.arena.kind(part) {
-            Kind::Function(_) => self.sig_meets(part, member),
-            _ => self.meets(part, member),
-        })
+        self.fits(want, member)
     }
 
-    /// Whether the function `member`, a value's own method, goes where the
-    /// function `want` is, as `takes` compares two functions, but with what
-    /// it gives held to what `want` gives as `member_takes` holds it: by
-    /// its members where an object type is wanted (`slice` gives a
-    /// `never[]`, which meets `{ length: number }`). `takes` compares a
-    /// return with an object type only where the return is one, and the
-    /// rest of what it lets by is hal-c2/ljos-ui#1521's.
+    /// Whether the function `member` goes where the function `want` is, as
+    /// TypeScript compares a method: each parameter either way, a rest
+    /// parameter against every one wanted past those `member` names and
+    /// the rest wanted (`concat`'s items are no `number`), and what it
+    /// gives by `fits` where `want` gives anything but `void` (`slice`
+    /// gives a `never[]`, which meets `{ length: number }`). Neither
+    /// declares type parameters (`compared_by_sig`).
     fn sig_meets(&mut self, want: Ty, member: Ty) -> bool {
         let (Kind::Function(t), Kind::Function(s)) = (
             self.arena.kind(want).clone(),
@@ -7289,22 +7365,24 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         ) else {
             return false;
         };
-        // A generic one's types hang on what stands for its parameters,
-        // which `takes` settles.
-        if !t.generics.is_empty() || !s.generics.is_empty() {
-            return false;
-        }
         let params = s.params.iter().enumerate().all(|(at, given)| {
             match t.params.get(at).map(|p| p.ty).or(t.rest) {
-                // A method's parameters go either way, as `takes` takes them
-                // loosely.
-                Some(wanted) => {
-                    self.takes_as(given.ty, wanted, false) || self.takes_as(wanted, given.ty, false)
-                }
+                Some(wanted) => self.either_way(given.ty, wanted),
                 None => given.optional,
             }
         });
-        params && (t.ret == Ty::VOID || self.member_takes(t.ret, s.ret))
+        let rest = s.rest.is_none_or(|given| {
+            let past = t.params.iter().skip(s.params.len()).map(|p| p.ty);
+            past.chain(t.rest)
+                .all(|wanted| self.either_way(given, wanted))
+        });
+        params && rest && (t.ret == Ty::VOID || self.fits(t.ret, s.ret))
+    }
+
+    /// Whether a method's parameter of type `given` goes where one of type
+    /// `wanted` is: either way, as TypeScript compares a method's.
+    fn either_way(&mut self, given: Ty, wanted: Ty) -> bool {
+        self.fits(given, wanted) || self.fits(wanted, given)
     }
 
     /// Reports a value written at `span`, of type `given`, said to satisfy
@@ -7476,6 +7554,15 @@ enum Own {
     /// TypeScript's library has it; the checker has no type for it.
     Untyped,
     Missing,
+}
+
+/// Whether `e` is `[]`, in parentheses or not.
+fn empty_array(e: &Expression<'_>) -> bool {
+    match e {
+        Expression::ArrayExpression(array) => array.elements.is_empty(),
+        Expression::ParenthesizedExpression(p) => empty_array(&p.expression),
+        _ => false,
+    }
 }
 
 /// The name a parameter or declarator is written with, for a message.
