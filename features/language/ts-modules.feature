@@ -574,7 +574,10 @@ Feature: TypeScript modules imported by a QML file
 
   # TypeScript gives an empty array `never[]`: it goes where an array, or
   # anything at all (QML's `var` is `unknown`), or an object type an array
-  # meets is wanted, and nowhere else (TS2322).
+  # meets is wanted, and nowhere else (TS2322). An array meets an object
+  # type whose every field is a member of an array that takes the array's
+  # own (`length`, `push`) or is optional; one whose fields are all
+  # optional shares one of them with it (TS2559).
   Scenario: An empty array goes only where something an array meets is wanted
     Given the file "empty.ts" without its indentation:
       """ts
@@ -588,6 +591,15 @@ Feature: TypeScript modules imported by a QML file
       export const some: {} = []
       export const sized: { length: number } = []
       export const none: number[] | undefined = []
+      export const named: { a: number } = []
+      export const weak: { a?: number } = []
+      export const counted: { length: number; a: string } = []
+      export const mapped: { map: number } = []
+      export const indexed: { [k: number]: string } = []
+      export const pushes: { push(x: number): number } = []
+      export const lengthy: { length?: number; a?: string } = []
+      export const textual: { toString(): string } = []
+      export const either: { a: number } | number[] = []
       """
     And the file "Empty.ljos":
       """ljos
@@ -605,8 +617,12 @@ Feature: TypeScript modules imported by a QML file
       empty.ts:2:30: error: `title` is a string; this gives it a never[] [ts-assign-type]
       empty.ts:3:42: error: this function returns a number; this gives it a never[] [ts-assign-type]
       empty.ts:5:41: error: `later` is a number or undefined; this gives it a never[] [ts-assign-type]
-      2 files, 4 errors, 0 warnings
-      ljos: 4 errors
+      empty.ts:11:37: error: `named` is an object; this gives it a never[] [ts-assign-type]
+      empty.ts:12:37: error: `weak` is an object; this gives it a never[] [ts-assign-type]
+      empty.ts:13:55: error: `counted` is an object; this gives it a never[] [ts-assign-type]
+      empty.ts:14:40: error: `mapped` is an object; this gives it a never[] [ts-assign-type]
+      2 files, 8 errors, 0 warnings
+      ljos: 8 errors
       """
 
   Scenario: An object goes where a union of records is wanted by the literal that tells them apart
