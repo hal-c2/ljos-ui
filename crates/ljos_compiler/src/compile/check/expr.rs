@@ -3675,8 +3675,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         (Some(want), []) => {
                             let empty = self.arena.array(Ty::NEVER, false);
                             let parts = self.arena.parts(want).to_vec();
-                            let record =
-                                parts.into_iter().any(|part| self.array_meets(part, empty));
+                            let record = parts.into_iter().any(|part| self.meets(part, empty));
                             if record || self.takes_as(want, empty, false) {
                                 want
                             } else {
@@ -7148,32 +7147,103 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         Some(self.arena.array(elem, false))
     }
 
-    /// Whether `array` meets the object type `record`, as TypeScript
-    /// compares them by their members: each field the array has (`length`,
-    /// `push`) takes the array's own, each it lacks is optional, and a
-    /// record whose fields are all optional, a weak type, shares one with
-    /// it (TS2559). Not a record at all: `false`.
-    fn array_meets(&mut self, record: Ty, array: Ty) -> bool {
+    /// Whether `value`, an array, a primitive or a function, meets the
+    /// object type `record`, as TypeScript compares them by their members:
+    /// each field `value` has (an array's `length` and `push`, a number's
+    /// `toFixed`, a function's `length`) takes `value`'s own, each it lacks
+    /// is optional, and a record whose fields are all optional, a weak
+    /// type, shares one with it (TS2559). `takes` settles every other
+    /// value, and a `record` that is no record: `false`.
+    fn meets(&mut self, record: Ty, value: Ty) -> bool {
         let Kind::Record(fields) = self.arena.kind(record).clone() else {
             return false;
         };
         let mut shared = false;
         for field in &fields {
-            match builtins::array_member(&mut self.arena, array, &field.name) {
-                Some(member) => {
-                    if !self.takes_as(field.ty, member, false) {
+            match self.own_member(value, &field.name) {
+                Some(Own::Typed(member)) => {
+                    if !self.member_takes(field.ty, member) {
                         return false;
                     }
                     shared = true;
                 }
                 // DECISION: let by, as the checker cannot say whether the
-                // array's own goes there; tsc may yet refuse it.
-                None if builtins::ARRAY_UNTYPED.contains(&&*field.name) => shared = true,
-                None if field.optional => {}
+                // value's own goes there; tsc may yet refuse it.
+                Some(Own::Untyped) => shared = true,
+                Some(Own::Missing) if field.optional => {}
+                Some(Own::Missing) => return false,
                 None => return false,
             }
         }
         shared || fields.is_empty()
+    }
+
+    /// What `value.name` is where `meets` compares `value` by its members:
+    /// `None` for a value it does not compare so.
+    fn own_member(&mut self, value: Ty, name: &str) -> Option<Own> {
+        use builtins::Primitive as P;
+        let (found, untyped) = match *self.arena.kind(value) {
+            Kind::Array { .. } => (
+                builtins::array_member(&mut self.arena, value, name),
+                builtins::ARRAY_UNTYPED,
+            ),
+            Kind::String | Kind::Str(_) => (
+                builtins::primitive_member(&mut self.arena, value, P::String, name),
+                builtins::STRING_UNTYPED,
+            ),
+            Kind::Number | Kind::Num(_) => (
+                builtins::primitive_member(&mut self.arena, value, P::Number, name),
+                builtins::NUMBER_UNTYPED,
+            ),
+            Kind::Boolean | Kind::Bool(_) => (
+                builtins::primitive_member(&mut self.arena, value, P::Boolean, name),
+                &[][..],
+            ),
+            Kind::Function(_) | Kind::Method(..) => (
+                match name {
+                    "length" => Some(Ty::NUMBER),
+                    "name" => Some(Ty::STRING),
+                    _ => None,
+                },
+                builtins::FUNCTION_UNTYPED,
+            ),
+            _ => return None,
+        };
+        Some(match found {
+            Some(member) => Own::Typed(member),
+            None if matches!(name, "toString" | "toLocaleString") => {
+                Own::Typed(builtins::to_string(&mut self.arena))
+            }
+            None if untyped.contains(&name) || builtins::OBJECT_UNTYPED.contains(&name) => {
+                Own::Untyped
+            }
+            None => Own::Missing,
+        })
+    }
+
+    /// Whether `member`, a value's own, goes where `want` is: a built-in
+    /// method by what it takes and gives, which `takes` does not compare
+    /// (hal-c2/ljos-ui#1521), and a primitive or function where an object
+    /// type is wanted by its own members.
+    fn member_takes(&mut self, want: Ty, member: Ty) -> bool {
+        let member = match *self.arena.kind(member) {
+            // DECISION: `map`, `reduce` and the rest whose types hang on
+            // their callbacks', which only a call settles, stay methods:
+            // `takes` lets them go wherever a function is wanted, and
+            // nowhere else (`{ map: number }`).
+            Kind::Method(receiver, method) => {
+                match builtins::method_sig(&mut self.arena, receiver, method) {
+                    Some(sig) => self.arena.function(sig),
+                    None => member,
+                }
+            }
+            _ => member,
+        };
+        if self.takes_as(want, member, false) {
+            return true;
+        }
+        let parts = self.arena.parts(want).to_vec();
+        parts.into_iter().any(|part| self.meets(part, member))
     }
 
     pub(super) fn record(&mut self, members: &[TSSignature<'a>]) -> Ty {
@@ -7304,6 +7374,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             );
         }
     }
+}
+
+/// What a value's own member is, as `meets` compares it.
+enum Own {
+    Typed(Ty),
+    /// TypeScript's library has it; the checker has no type for it.
+    Untyped,
+    Missing,
 }
 
 /// The name a parameter or declarator is written with, for a message.

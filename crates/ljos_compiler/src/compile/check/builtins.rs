@@ -284,33 +284,77 @@ pub(super) const ARRAY_WRITE: &[&str] = &[
     "unshift",
 ];
 
-/// The members TypeScript's library gives an array (and every object)
-/// that the checker has no type for: an object type naming one may be one
-/// an array meets, which only the members' types would settle.
+/// The members TypeScript's library gives every object that the checker
+/// has no type for: an object type naming one may be one a value meets,
+/// which only the members' types would settle. Its `toString` and
+/// `toLocaleString` give a string, which the checker says.
+pub(super) const OBJECT_UNTYPED: &[&str] = &[
+    "constructor",
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "valueOf",
+];
+
+/// [`OBJECT_UNTYPED`], of the members TypeScript's library gives an array.
 pub(super) const ARRAY_UNTYPED: &[&str] = &[
     "at",
-    "constructor",
     "entries",
     "findIndex",
     "findLast",
     "findLastIndex",
     "flat",
     "flatMap",
-    "hasOwnProperty",
-    "isPrototypeOf",
     "keys",
     "lastIndexOf",
-    "propertyIsEnumerable",
     "reduceRight",
-    "toLocaleString",
     "toReversed",
     "toSorted",
     "toSpliced",
-    "toString",
-    "valueOf",
     "values",
     "with",
 ];
+
+/// [`OBJECT_UNTYPED`], of a string's.
+pub(super) const STRING_UNTYPED: &[&str] = &[
+    "anchor",
+    "big",
+    "blink",
+    "bold",
+    "fixed",
+    "fontcolor",
+    "fontsize",
+    "isWellFormed",
+    "italics",
+    "link",
+    "match",
+    "matchAll",
+    "search",
+    "small",
+    "strike",
+    "sub",
+    "substr",
+    "sup",
+    "toLocaleLowerCase",
+    "toLocaleUpperCase",
+    "toWellFormed",
+    "trimLeft",
+    "trimRight",
+];
+
+/// [`OBJECT_UNTYPED`], of a number's.
+pub(super) const NUMBER_UNTYPED: &[&str] = &["toExponential"];
+
+/// [`OBJECT_UNTYPED`], of a function's: its `length` and `name` the
+/// checker types.
+pub(super) const FUNCTION_UNTYPED: &[&str] =
+    &["apply", "arguments", "bind", "call", "caller", "prototype"];
+
+/// What `toString` and `toLocaleString` are on any object that has no
+/// other: `() => string`.
+pub(super) fn to_string(arena: &mut Arena) -> Ty {
+    arena.function(sig(vec![], None, Ty::STRING))
+}
 
 /// What `array.name` is.
 pub(super) fn array_member(arena: &mut Arena, receiver: Ty, name: &str) -> Option<Ty> {
