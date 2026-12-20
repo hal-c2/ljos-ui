@@ -37,6 +37,7 @@ pub(super) use javascript::javascript;
 pub(super) use module::{Module, modules};
 pub(super) use worker::{writes_worker, written_modules};
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use ljos_front::{
@@ -497,9 +498,21 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// children, with that item: what a script reads as their `parent`.
     kept: HashMap<usize, usize>,
     /// The object types `meets` compared a value with in the check being
-    /// made, with the verdict: one met again further down, as an object
-    /// type naming another twice meets it, is compared once.
+    /// made, and the functions `fits` compared by their signatures, with
+    /// the verdict: one met again further down, as an object type naming
+    /// another twice meets it, or a function taking two of another, is
+    /// compared once.
     met: HashMap<(Ty, Ty), bool>,
+    /// Set by `satisfies` for the literal it is given, and passed by an
+    /// object or array literal to its own values: an empty array there is
+    /// its own `never[]`, whatever it is to satisfy, as TypeScript types it.
+    /// `expr_of` takes it, so nothing further down sees it.
+    own_literal: bool,
+    /// What `takes_in` settled for two functions, object types or arrays
+    /// with no type parameter standing for anything: one taking three of
+    /// another, nested, would otherwise be compared three times at each
+    /// level (`(a: F, b: F, c: F) => void`).
+    taken: RefCell<HashMap<(Ty, Ty, bool), bool>>,
 }
 
 impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
@@ -549,6 +562,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             listed: 0,
             kept: HashMap::new(),
             met: HashMap::new(),
+            own_literal: false,
+            taken: RefCell::new(HashMap::new()),
         }
     }
 
@@ -2246,6 +2261,28 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// error, which lets by what stands there, where they say nothing
     /// that settles it.
     fn takes_in(&self, target: Ty, source: Ty, strict: bool, put: &mut Vec<(Ty, Ty)>) -> bool {
+        // Only with nothing put: what a type parameter stands for changes
+        // the verdict. One under way is taken as taken, as `meets` takes it.
+        let memo = put.is_empty()
+            && matches!(
+                self.arena.kind(target),
+                Kind::Function(_) | Kind::Record(_) | Kind::Array { .. }
+            );
+        if !memo {
+            return self.takes_fresh(target, source, strict, put);
+        }
+        let key = (target, source, strict);
+        if let Some(&taken) = self.taken.borrow().get(&key) {
+            return taken;
+        }
+        self.taken.borrow_mut().insert(key, true);
+        let taken = self.takes_fresh(target, source, strict, put);
+        self.taken.borrow_mut().insert(key, taken);
+        taken
+    }
+
+    /// `takes_in`, compared afresh.
+    fn takes_fresh(&self, target: Ty, source: Ty, strict: bool, put: &mut Vec<(Ty, Ty)>) -> bool {
         let settled = |ty: Ty| {
             put.iter()
                 .find(|(param, _)| *param == ty)

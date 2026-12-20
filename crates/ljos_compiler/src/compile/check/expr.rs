@@ -3577,6 +3577,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     fn expr_of(&mut self, e: &Expression<'a>, want: Option<Ty>) -> Ty {
+        let own = std::mem::take(&mut self.own_literal);
         // `[1] as const` is a tuple too: tsc's `readonly [1]`.
         let array = match e {
             Expression::ArrayExpression(array) => Some(&**array),
@@ -3588,7 +3589,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             _ => None,
         };
-        if let Some(array) = array
+        // Not what `satisfies` is given, which keeps its own type: an array
+        // there is an array (`[1] satisfies { 0: number }` has a `map`).
+        if !own
+            && let Some(array) = array
             && let Some(want) = want
             && let Some(ty) = self.array_as_object(array, want)
         {
@@ -3614,7 +3618,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Ty::STRING
             }
             Expression::Identifier(id) => self.name(id),
-            Expression::ParenthesizedExpression(p) => self.expr(&p.expression, want),
+            Expression::ParenthesizedExpression(p) => {
+                self.own_literal = own;
+                self.expr(&p.expression, want)
+            }
             Expression::ArrayExpression(array) => {
                 // As TypeScript types an element: where a union is wanted,
                 // by the union of what its arrays hold, so that `[[]]` given
@@ -3652,12 +3659,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             }
                         }
                         ArrayExpressionElement::Elision(_) => Ty::UNDEFINED,
-                        _ => self.expr(element.to_expression(), elem_want),
+                        _ => {
+                            self.own_literal = own;
+                            self.expr(element.to_expression(), elem_want)
+                        }
                     };
                     elems.push(ty);
                 }
                 if elems.is_empty() {
                     return match (want, arrays.as_slice()) {
+                        // What `satisfies` is given keeps its own type.
+                        (Some(_), _) if own => self.arena.array(Ty::NEVER, false),
                         // TypeScript gives it `never[]`, which goes into
                         // any of the arrays; here a mutable array holds only
                         // its own type, so it is the first of them, which
@@ -3672,7 +3684,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         // object type an array meets (`{}`, `{ length:
                         // number }`) takes it too, which `takes` does not
                         // see. Where it goes is `want`; `satisfies` keeps it
-                        // a `never[]` (`empty_array`).
+                        // a `never[]` (`own_literal`).
                         (Some(want), []) => {
                             let empty = self.arena.array(Ty::NEVER, false);
                             if self.meets_some(want, empty) {
@@ -3703,7 +3715,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // wanted array gave it is as deep as that array whatever
                 // was written, so that `[[[]]]` is no `number[][]`.
                 // Not strictly: with nothing in it, an array has no element
-                // to hold to a mutable one's variance.
+                // to hold to a mutable one's variance. What `satisfies` is
+                // given and holds an empty array's own `never[]` keeps it
+                // (`[[]]` is a `never[][]`).
+                let own_empty = own && {
+                    let all = self.arena.union(elems.iter().copied());
+                    self.holds_empty_array(all)
+                };
                 let holds = |elem: Ty| {
                     self.takes(elem, typed)
                         && nests
@@ -3711,7 +3729,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             .flatten()
                             .all(|&nest| self.takes_as(elem, nest, false))
                 };
-                if let Some(&(array, _)) = arrays.iter().find(|&&(_, elem)| holds(elem)) {
+                if let Some(&(array, _)) = arrays.iter().find(|&&(_, elem)| holds(elem))
+                    && !own_empty
+                {
                     return array;
                 }
                 // What the literal is, as TypeScript says it: an empty array
@@ -3786,6 +3806,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     };
                     let wanted = want.and_then(|want| self.record_field(want, name));
                     let field_want = wanted.map(|field| field.0);
+                    self.own_literal = own;
                     let ty = self.expr(&property.value, field_want);
                     let ty = if field_want.is_some() {
                         ty
@@ -3793,10 +3814,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         self.arena.widen(ty)
                     };
                     // A member variance alone refuses is said at its value,
-                    // and the object then has the type it is given.
+                    // and the object then has the type it is given. Not in
+                    // what `satisfies` is given, which goes into no place
+                    // of the type (`check_satisfies`).
                     let ty = match field_want {
                         Some(field_want)
-                            if !self.takes(field_want, ty)
+                            if !own
+                                && !self.takes(field_want, ty)
                                 && self.takes_as(field_want, ty, false) =>
                         {
                             let word = self.word(field_want);
@@ -4329,16 +4353,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Expression::TSSatisfiesExpression(satisfies) => {
                 let want = self.annot(&satisfies.type_annotation);
                 let said = self.found.len() + self.module_found.len();
-                let given = self.expr(&satisfies.expression, Some(want));
                 // `satisfies` leaves the value its own type, and an empty
-                // array's is `never[]` whatever it is to satisfy (`const a =
-                // [] satisfies { length: number }` has no `map` otherwise),
-                // where it is given the type of the place it goes into.
-                let given = if empty_array(&satisfies.expression) {
-                    self.arena.array(Ty::NEVER, false)
-                } else {
-                    given
-                };
+                // array's, at the top or in a literal's member, is `never[]`
+                // whatever it is to satisfy (`const a = [] satisfies {
+                // length: number }` has no `map` otherwise), where it is
+                // given the type of the place it goes into.
+                self.own_literal = true;
+                let given = self.expr(&satisfies.expression, Some(want));
                 // What the value says of itself where it is wanted so (a
                 // return, a member) is where TypeScript says it too.
                 if self.found.len() + self.module_found.len() == said {
@@ -7170,6 +7191,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// number[]` has a numeric `length`), into one of the parts of a union
     /// wanted.
     fn fits(&mut self, want: Ty, value: Ty) -> bool {
+        if want == value {
+            return true;
+        }
         if let Kind::Union(values) = self.arena.kind(value).clone() {
             return values.iter().all(|&value| self.fits(want, value));
         }
@@ -7183,13 +7207,43 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             || wants.into_iter().any(|part| self.fits_part(part, value))
     }
 
-    /// `fits`, of one part of what is wanted and one of what is given.
+    /// `fits`, of one part of what is wanted and one of what is given. Two
+    /// functions are compared once a check, as `meets` compares object
+    /// types: one taking two of another is no second comparison of those
+    /// (`(a: F, b: F) => void`, nested, would double the work at each).
     fn fits_part(&mut self, want: Ty, value: Ty) -> bool {
         if self.compared_by_sig(want, value) {
-            return self.sig_meets(want, value);
+            if let Some(&met) = self.met.get(&(want, value)) {
+                return met;
+            }
+            self.met.insert((want, value), true);
+            let met = self.sig_meets(want, value);
+            self.met.insert((want, value), met);
+            return met;
         }
-        self.takes_as(want, value, false)
-            || (matches!(self.arena.kind(want), Kind::Record(_)) && self.meets(want, value))
+        if self.takes_as(want, value, false) {
+            return true;
+        }
+        match (
+            self.arena.kind(want).clone(),
+            self.arena.kind(value).clone(),
+        ) {
+            // An array by its elements (`[[]]` is a `never[][]`, which
+            // satisfies `{ length: number }[]`); a readonly one goes into
+            // no mutable one.
+            (
+                Kind::Array {
+                    elem: want,
+                    readonly: kept,
+                },
+                Kind::Array {
+                    elem: value,
+                    readonly,
+                },
+            ) => (kept || !readonly) && self.fits(want, value),
+            (Kind::Record(_), _) => self.meets(want, value),
+            _ => false,
+        }
     }
 
     /// Whether `sig_meets`, not `takes`, settles whether `value` goes where
@@ -7211,7 +7265,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// `push`, a number's `toFixed`, a function's `length`, an object
     /// type's own) fits `value`'s own, each it lacks is optional, and a
     /// record whose fields are all optional, a weak type, shares one with
-    /// it (TS2559). `null` and `undefined` meet none, not even `{}`. Every
+    /// it (TS2559), and a field it requires is no optional one of the
+    /// value's. `null`, `undefined` and `unknown` meet none, not even `{}`. Every
     /// other value, and a `record` that is no record: `false`.
     fn meets(&mut self, record: Ty, value: Ty) -> bool {
         if let Some(&met) = self.met.get(&(record, value)) {
@@ -7238,15 +7293,22 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             return false;
         };
         // Before the fields: an object type with none (`{}`) is met by
-        // every value but these.
+        // every value but these, and by no `unknown`, which may be one of
+        // them, as `takes` holds `{}` itself.
         if matches!(
             self.arena.kind(value),
-            Kind::Undefined | Kind::Void | Kind::Null
+            Kind::Undefined | Kind::Void | Kind::Null | Kind::Unknown
         ) {
             return false;
         }
         let mut shared = false;
         for field in &fields {
+            // A field the value may lack is not one it has, whatever
+            // reading it gives (`{ a?: number }` is no `{ a: number |
+            // undefined }`).
+            if !field.optional && self.lacks_maybe(value, &field.name) {
+                return false;
+            }
             match self.own_member(value, &field.name) {
                 Some(Own::Typed(member)) => {
                     // An optional field takes `undefined` (TypeScript
@@ -7331,6 +7393,29 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         })
     }
 
+    /// Whether the object type `value` declares `name` optional.
+    fn lacks_maybe(&self, value: Ty, name: &str) -> bool {
+        match self.arena.kind(value) {
+            Kind::Record(fields) => fields
+                .iter()
+                .any(|field| &*field.name == name && field.optional),
+            _ => false,
+        }
+    }
+
+    /// Whether `ty` holds an empty array's own `never[]`: is one, an array
+    /// of one, an object type with one in a field, or a union with one.
+    fn holds_empty_array(&self, ty: Ty) -> bool {
+        self.arena
+            .parts(ty)
+            .iter()
+            .any(|&part| match self.arena.kind(part) {
+                Kind::Array { elem, .. } => *elem == Ty::NEVER || self.holds_empty_array(*elem),
+                Kind::Record(fields) => fields.iter().any(|field| self.holds_empty_array(field.ty)),
+                _ => false,
+            })
+    }
+
     /// Whether `member`, a value's own, goes where `want` is by `fits`: a
     /// built-in method by what it takes and gives, which `takes` does not
     /// compare (hal-c2/ljos-ui#1521).
@@ -7399,8 +7484,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             return;
         }
         let (mut want, mut got) = (self.word(target), self.word(given));
-        // As `check_assign` says them: written out where words say nothing.
-        if want == got || self.has_literal(target) {
+        // As `check_assign` says them: written out where words say nothing,
+        // where that stays short: a function taking three of another,
+        // nested, is three times as long written out at each level.
+        if (want == got || self.has_literal(target))
+            && self.written_short(target)
+            && self.written_short(given)
+        {
             let display = |ty| format!("`{}`", self.arena.display(ty, &|o| self.obj_name(o)));
             (want, got) = (display(target), display(given));
         }
@@ -7416,6 +7506,43 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             None => format!("this is to satisfy {want}; it is {got}"),
         };
         self.report(Code::TsAssignType, message, span);
+    }
+
+    /// Whether `ty` written out stays within a message's length: no more
+    /// than a few hundred types in it, counted as written, so the count
+    /// stops there however many it would come to.
+    fn written_short(&self, ty: Ty) -> bool {
+        self.written_within(ty, &mut 256)
+    }
+
+    /// `written_short`, of what is left of `budget`.
+    fn written_within(&self, ty: Ty, budget: &mut usize) -> bool {
+        let Some(left) = budget.checked_sub(1) else {
+            return false;
+        };
+        *budget = left;
+        match self.arena.kind(ty) {
+            Kind::Union(parts) => parts.iter().all(|&part| self.written_within(part, budget)),
+            Kind::Record(fields) => fields
+                .iter()
+                .all(|field| self.written_within(field.ty, budget)),
+            Kind::Array { elem: inner, .. } | Kind::Promise(inner) => {
+                self.written_within(*inner, budget)
+            }
+            Kind::Map { key, value } => {
+                self.written_within(*key, budget) && self.written_within(*value, budget)
+            }
+            Kind::Function(sig) => {
+                sig.params
+                    .iter()
+                    .all(|param| self.written_within(param.ty, budget))
+                    && sig
+                        .rest
+                        .is_none_or(|rest| self.written_within(rest, budget))
+                    && self.written_within(sig.ret, budget)
+            }
+            _ => true,
+        }
     }
 
     pub(super) fn record(&mut self, members: &[TSSignature<'a>]) -> Ty {
@@ -7554,15 +7681,6 @@ enum Own {
     /// TypeScript's library has it; the checker has no type for it.
     Untyped,
     Missing,
-}
-
-/// Whether `e` is `[]`, in parentheses or not.
-fn empty_array(e: &Expression<'_>) -> bool {
-    match e {
-        Expression::ArrayExpression(array) => array.elements.is_empty(),
-        Expression::ParenthesizedExpression(p) => empty_array(&p.expression),
-        _ => false,
-    }
 }
 
 /// The name a parameter or declarator is written with, for a message.
