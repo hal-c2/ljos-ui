@@ -572,6 +572,43 @@ Feature: TypeScript modules imported by a QML file
       Pick.ljos:5:47: error: Type 'string' is not assignable to type 'Row'. [TS2322]
       """
 
+  # TypeScript gives an empty array `never[]`: it goes where an array, or
+  # anything at all (QML's `var` is `unknown`), or an object type an array
+  # meets is wanted, and nowhere else (TS2322).
+  Scenario: An empty array goes only where something an array meets is wanted
+    Given the file "empty.ts" without its indentation:
+      """ts
+      export const count: number | undefined = []
+      export const title: string = []
+      export function first(): number { return [] }
+      export let later: number | undefined
+      export function clear(): void { later = [] }
+      export const any: unknown = []
+      export const thing: object = []
+      export const some: {} = []
+      export const sized: { length: number } = []
+      export const none: number[] | undefined = []
+      """
+    And the file "Empty.ljos":
+      """ljos
+      import Ljos.Ui
+      import "empty.ts" as Empty
+      Item {
+        property unknown seen: []
+        property list<string> names: []
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      empty.ts:1:42: error: `count` is a number or undefined; this gives it a never[] [ts-assign-type]
+      empty.ts:2:30: error: `title` is a string; this gives it a never[] [ts-assign-type]
+      empty.ts:3:42: error: this function returns a number; this gives it a never[] [ts-assign-type]
+      empty.ts:5:41: error: `later` is a number or undefined; this gives it a never[] [ts-assign-type]
+      2 files, 4 errors, 0 warnings
+      ljos: 4 errors
+      """
+
   Scenario: An object goes where a union of records is wanted by the literal that tells them apart
     Given the file "feed.ts" without its indentation:
       """ts
