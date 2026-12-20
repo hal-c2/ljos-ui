@@ -461,7 +461,7 @@ fn thread_kind(name: &str, ui: bool) -> &'static str {
     if ui {
         return "engine";
     }
-    let table: [(&str, &str); 22] = [
+    let table: [(&str, &str); 23] = [
         ("ljos-compute", "pool"),
         ("ljos-mcp", "inspector"),
         ("tokio", "tokio"),
@@ -483,6 +483,8 @@ fn thread_kind(name: &str, ui: bool) -> &'static str {
         // executor and blocking pool it runs on.
         ("zbus", "dbus"),
         ("async-io", "dbus"),
+        // The accessibility adapter's, which answers the accessibility bus.
+        ("accesskit", "dbus"),
         ("blocking-", "dbus"),
         ("gdbus", "dbus"),
         // Mesa's drawing threads when the device is the CPU.
@@ -1335,6 +1337,7 @@ mod tests {
         assert_eq!(thread_kind("ljos-worker-12", false), "worker");
         assert_eq!(thread_kind("gdbus", false), "dbus");
         assert_eq!(thread_kind("zbus::Connectio", false), "dbus");
+        assert_eq!(thread_kind("accesskit", false), "dbus");
         assert_eq!(thread_kind("llvmpipe-3", false), "gpu");
         assert_eq!(thread_kind("pipewire", false), "other");
         assert_eq!(thread_kind("gdbus", true), "engine");
