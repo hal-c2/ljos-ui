@@ -735,3 +735,88 @@ Feature: TypeScript modules imported by a QML file
       2 files, 13 errors, 0 warnings
       ljos: 13 errors
       """
+
+  # Checked against TypeScript 5.9 and 7: lib `esnext.promise` holds only `Promise.try`, and
+  # `withResolvers` is `es2024.promise`'s.
+  Scenario: TypeScript reads Promise's ES2024 statics as the checker does
+    Given the file "later.ts":
+      """ts
+      export async function settle(): Promise<number> {
+        const { promise, resolve } = Promise.withResolvers<number>()
+        resolve(1)
+        return await promise
+      }
+      """
+    And the file "Later.ljos":
+      """ljos
+      import Ljos.Ui
+      import "later.ts" as Later
+      Item {
+        function load(): void { Later.settle() }
+      }
+      """
+    When the files are checked with TypeScript
+    Then TypeScript reports nothing
+
+  Scenario: Promise's statics are given what tsc infers their type argument from
+    Given the file "later.ts":
+      """ts
+      const idle: "idle" = "idle"
+      export async function picked(): Promise<number> {
+        const kept = Promise.resolve(idle)
+        const state: Promise<"idle"> = kept
+        const nested: number[][] = await Promise.all<number[]>([[1, 2]])
+        const flat: number[] = await Promise.all<number[]>([1, 2])
+        const letters: string[] = await Promise.all<string>("abc")
+        const none: never[] = await Promise.all([])
+        const settled: PromiseSettledResult<number>[] = await Promise.allSettled([])
+        const fastest: number = await Promise.race([])
+        const first: number = await Promise.any([])
+        return (await state).length + nested.length + flat.length + letters.length + none.length + settled.length + fastest + first
+      }
+      """
+    And the file "Later.ljos":
+      """ljos
+      import Ljos.Ui
+      import "later.ts" as Later
+      Item {
+        function load(): void { Later.picked() }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      2 files, 0 errors, 0 warnings
+      """
+
+  Scenario: A class called without new, and what Promise's statics are not given, is reported
+    Given the file "later.ts":
+      """ts
+      export async function wrong(): Promise<void> {
+        const made = Promise((resolve: (n: number) => void) => resolve(1))
+        const table = Map()
+        const head = Headers()
+        const fresh = Promise.resolve("idle")
+        const narrow: Promise<"idle"> = fresh
+        await Promise.all<number>("123")
+      }
+      """
+    And the file "Later.ljos":
+      """ljos
+      import Ljos.Ui
+      import "later.ts" as Later
+      Item {
+        function load(): void { Later.wrong() }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      later.ts:2:22: error: `Promise` is a class: make one with `new Promise<T>(executor)` [ts-assign-type]
+      later.ts:3:23: error: `Map` is a class: make one with `new Map<K, V>()` [ts-assign-type]
+      later.ts:4:22: error: `Headers` is a class: make one with `new Headers(…)` [ts-assign-type]
+      later.ts:6:41: error: `narrow` is a Promise<"idle">; this gives it a Promise<string> [ts-assign-type]
+      later.ts:7:35: error: `values` is a readonly (number | Promise<number>)[]; this gives it a string [ts-assign-type]
+      2 files, 5 errors, 0 warnings
+      ljos: 5 errors
+      """
