@@ -153,7 +153,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 ("type".into(), text("boolean")),
                 ("const".into(), Literal::Bool(b)),
             ])),
-            Kind::Record(fields) => {
+            kind @ (Kind::Record(_) | Kind::Indexed(_)) => {
+                let (fields, string, number) = kind.shape()?;
                 let mut properties = Vec::new();
                 let mut required = Vec::new();
                 for field in fields.iter() {
@@ -175,7 +176,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 // TypeScript's object types are open, but an argument the
                 // tool never reads is a mistake the agent should hear of.
-                schema.push(("additionalProperties".into(), Literal::Bool(false)));
+                // An index signature reads every other key; JSON's keys are
+                // all strings, so a number index stands for one too.
+                // DECISION: no `propertyNames` pattern for number keys.
+                let rest = match string.or(number) {
+                    Some(index) => self
+                        .schema(index.value, depth + 1)
+                        .unwrap_or(Literal::Bool(true)),
+                    None => Literal::Bool(false),
+                };
+                schema.push(("additionalProperties".into(), rest));
                 Some(Literal::Object(schema))
             }
             Kind::Array { elem, .. } => {

@@ -54,7 +54,7 @@ use ljos_syntax::{
 
 use super::Compiler;
 use crate::{Code, Diagnostic};
-use ty::{Arena, Kind, Param, Sig, Ty, article};
+use ty::{Arena, Kind, Param, Sig, Ty, article, is_number_name};
 
 /// The module of Ljós's items. A `.qml` file that imports it is written
 /// for Ljós, which is `qml-ljos-syntax`; the import makes no file one of
@@ -405,6 +405,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     states: Vec<Ty>,
     /// The element read by index last: what it gives may be undefined.
     indexed: Option<Span>,
+    /// That element, where an index signature gave it: the object may not
+    /// have the key.
+    keyed: Option<Span>,
     /// The name a `match` or `is` pattern is, being typed: one not in
     /// scope there was likely meant to bind the value.
     pattern_name: Option<Span>,
@@ -481,6 +484,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             following: Vec::new(),
             states: Vec::new(),
             indexed: None,
+            keyed: None,
             pattern_name: None,
             arm_want: None,
             call_want: None,
@@ -2235,6 +2239,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 Kind::NonPrimitive,
                 Kind::Object(_)
                 | Kind::Record(_)
+                | Kind::Indexed(_)
                 | Kind::Array { .. }
                 | Kind::Map { .. }
                 | Kind::Function(_)
@@ -2269,6 +2274,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         }
                         None => field.optional,
                     })
+            }
+            (
+                target @ (Kind::Record(_) | Kind::Indexed(_)),
+                source @ (Kind::Record(_) | Kind::Indexed(_)),
+            ) => self.shape_takes(target, source, strict, loose),
+            (target @ (Kind::Record(_) | Kind::Indexed(_)), Kind::Array { elem, readonly }) => {
+                self.array_shape_takes(target, *elem, *readonly, strict, loose)
             }
             (
                 Kind::Array {
@@ -2309,6 +2321,116 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             (Kind::Function(_), Kind::Method(..)) => true,
             _ => false,
         }
+    }
+
+    /// `takes_in` of object types, one of them with an index signature at
+    /// least. A field the target names is the source's, or optional: an
+    /// index signature gives no field (tsc's TS2741). An index signature
+    /// of the target takes each key of the source it covers: each field,
+    /// and what each index signature reads, as tsc gives an object type
+    /// written as `{ … }` an index signature of what its keys read.
+    // DECISION: an interface is such a type too. tsc gives one no index
+    // signature of its own (TS2322 where one goes for `{ [key: string]: T }`),
+    // but an interface and a type `{ … }` are one type in the checker.
+    fn shape_takes(
+        &self,
+        target: &Kind,
+        source: &Kind,
+        strict: bool,
+        loose: &mut Vec<(Ty, Ty)>,
+    ) -> bool {
+        let (Some((tf, ts, tn)), Some((sf, ss, sn))) = (target.shape(), source.shape()) else {
+            return false;
+        };
+        let fields = tf
+            .iter()
+            .all(|field| match sf.iter().find(|s| s.name == field.name) {
+                Some(given) => {
+                    (field.optional || !given.optional)
+                        && (field.readonly || !given.readonly || !strict)
+                        && self.takes_in(field.ty, given.ty, strict, loose)
+                }
+                None => field.optional,
+            });
+        if !fields {
+            return false;
+        }
+        let read = |numbers: bool| {
+            sf.iter()
+                .filter(move |f| !numbers || is_number_name(&f.name))
+                .map(|f| f.ty)
+                .chain(ss.iter().chain(sn.iter()).map(|index| index.value))
+        };
+        if let Some(ts) = ts
+            && !read(false).all(|ty| self.takes_in(ts.value, ty, strict, loose))
+        {
+            return false;
+        }
+        if let Some(tn) = tn
+            && !read(true).all(|ty| self.takes_in(tn.value, ty, strict, loose))
+        {
+            return false;
+        }
+        true
+    }
+
+    /// `takes_in` of an object type where an array of `elem` is given. An
+    /// array has a number index signature, `length` and its methods, and
+    /// no string index signature. Where every field of the target is
+    /// optional, the array must have one of them (tsc's TS2559).
+    fn array_shape_takes(
+        &self,
+        target: &Kind,
+        elem: Ty,
+        readonly: bool,
+        strict: bool,
+        loose: &mut Vec<(Ty, Ty)>,
+    ) -> bool {
+        let Some((fields, string, number)) = target.shape() else {
+            return false;
+        };
+        if string.is_some() {
+            return false;
+        }
+        if let Some(number) = number
+            && !self.takes_in(number.value, elem, strict, loose)
+        {
+            return false;
+        }
+        let method = |name: &str| {
+            builtins::ARRAY_READ.contains(&name)
+                || (!readonly && builtins::ARRAY_WRITE.contains(&name))
+        };
+        let mut shared = number.is_some();
+        for field in fields {
+            let fits = if &*field.name == "length" {
+                shared = true;
+                self.takes_in(field.ty, Ty::NUMBER, strict, loose)
+            } else if method(&field.name) {
+                // A method of the array's is a function, which goes where
+                // one is wanted.
+                shared = true;
+                self.arena.parts(field.ty).iter().any(|part| {
+                    matches!(
+                        self.arena.kind(*part),
+                        Kind::Function(_)
+                            | Kind::Error
+                            | Kind::Unknown
+                            | Kind::NonNullish
+                            | Kind::NonPrimitive
+                    )
+                })
+            } else if is_number_name(&field.name) {
+                // An array may be shorter: only an optional one is let by.
+                field.optional && self.takes_in(field.ty, elem, strict, loose)
+            } else {
+                field.optional
+            };
+            if !fits {
+                return false;
+            }
+        }
+        shared || fields.is_empty()
     }
 
     /// What each type parameter of the generic function `s` stands for
@@ -2412,6 +2534,15 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
 
     /// Reports a value of type `given` going where `name`, of type
     /// `target`, said as `word`, is.
+    /// Why the element read by index at `span` may be undefined.
+    fn index_why(&self, span: Span) -> &'static str {
+        if self.keyed == Some(span) {
+            "the object may not have the key"
+        } else {
+            "an index may be past the end"
+        }
+    }
+
     /// Reports what has no type, and how to give it one.
     pub(super) fn untyped(&mut self, what: &str, fix: &str, span: Span) -> Ty {
         self.report(Code::TsNoAny, format!("`{what}` has no type: {fix}"), span);
@@ -2429,11 +2560,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             let defined = self.arena.without_undefined(given);
             if self.takes(target, defined) {
                 let text = self.text(span);
+                let why = self.index_why(span);
                 self.report(
                     Code::TsIndexUndefined,
-                    format!(
-                        "`{text}` may be undefined, as an index may be past the end: check it first"
-                    ),
+                    format!("`{text}` may be undefined, as {why}: check it first"),
                     span,
                 );
                 return;
@@ -2497,9 +2627,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// first field of the place it does not fill: its name, its type, and
     /// what is given for it, if anything.
     fn field_refused(&self, target: Ty, given: Ty) -> Option<(Box<str>, Ty, Option<Ty>)> {
-        let (Kind::Record(want), Kind::Record(got)) =
-            (self.arena.kind(target), self.arena.kind(given))
-        else {
+        let (Some((want, ..)), Some((got, ..))) = (
+            self.arena.kind(target).shape(),
+            self.arena.kind(given).shape(),
+        ) else {
             return None;
         };
         for field in want.iter() {
