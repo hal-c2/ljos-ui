@@ -1,0 +1,194 @@
+//! `Rectangle`: a filled, optionally rounded and bordered box, as the
+//! desktop's (`ljos_quick`) is, without gradients or dashed borders, which
+//! no program a device runs has asked for yet.
+
+use ljos_engine::{
+    Color, Cx, Engine, EngineError, LjosObject, LjosType, MetaBuilder, MetaObject, ObjectId,
+    PropIndex, Provenance, Value, ljos_impl,
+};
+use ljos_render::kurbo::{Rect, Size};
+use ljos_render::{Border, DisplayListBuilder, DrawOp, Paint, Rgba};
+use ljos_runtime::sync::OnceLock;
+
+use crate::item::{Item, is_unset};
+
+/// `Rectangle` as `QtQuick` names it; `Ljos.Ui` has it as [`face`], with
+/// `color` called `fill`.
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "Rectangle", extends = Item)]
+pub struct Rectangle {
+    #[ljos(base)]
+    pub item: Item,
+    #[ljos(notify)]
+    pub color: Color,
+    #[ljos(notify)]
+    pub radius: f64,
+    // Qt 6.11: a corner's radius is final, `radius` is not.
+    #[ljos(notify, sealed, reset = ljos_engine::Reset::Follow(all_radius))]
+    pub top_left_radius: f64,
+    #[ljos(notify, sealed, reset = ljos_engine::Reset::Follow(all_radius))]
+    pub top_right_radius: f64,
+    #[ljos(notify, sealed, reset = ljos_engine::Reset::Follow(all_radius))]
+    pub bottom_left_radius: f64,
+    #[ljos(notify, sealed, reset = ljos_engine::Reset::Follow(all_radius))]
+    pub bottom_right_radius: f64,
+    #[ljos(group)]
+    pub border: RectangleBorder,
+}
+
+fn all_radius(engine: &Engine, obj: ObjectId, _corner: PropIndex) -> Value {
+    engine.read(obj, Rectangle::RADIUS.index)
+}
+
+impl Default for Rectangle {
+    fn default() -> Self {
+        Self {
+            item: Item::default(),
+            color: Color::WHITE,
+            radius: 0.0,
+            top_left_radius: 0.0,
+            top_right_radius: 0.0,
+            bottom_left_radius: 0.0,
+            bottom_right_radius: 0.0,
+            border: RectangleBorder::default(),
+        }
+    }
+}
+
+#[ljos_impl]
+impl Rectangle {
+    #[ljos(on_complete)]
+    fn completed(cx: &Cx) -> Result<(), EngineError> {
+        // Each corner with no value of its own reads as `radius`. Bound only
+        // when something reads it: painting works it out for itself, so most
+        // rectangles never have the bindings.
+        for &corner in &CORNERS {
+            if is_unset(cx.engine, cx.this, corner) {
+                cx.engine.bind_on_read(cx.this, corner, |e, obj, corner| {
+                    e.bind(obj, corner, move |e| e.read(obj, Rectangle::RADIUS.index))
+                })?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The corners, in the render tree's order (tl, tr, br, bl).
+const CORNERS: [PropIndex; 4] = [
+    Rectangle::TOP_LEFT_RADIUS.index,
+    Rectangle::TOP_RIGHT_RADIUS.index,
+    Rectangle::BOTTOM_RIGHT_RADIUS.index,
+    Rectangle::BOTTOM_LEFT_RADIUS.index,
+];
+
+/// `border` of a `Rectangle`.
+#[derive(Debug, LjosObject)]
+#[ljos(name = "RectangleBorder", uncreatable)]
+pub struct RectangleBorder {
+    #[ljos(notify)]
+    pub width: f64,
+    #[ljos(notify)]
+    pub color: Color,
+}
+
+impl Default for RectangleBorder {
+    fn default() -> Self {
+        Self {
+            width: 1.0,
+            color: Color::BLACK,
+        }
+    }
+}
+
+/// `Ljos.Ui`'s `Rectangle`: the same native under `fill` for `color`, so a
+/// file in Ljós's API and a `QtQuick` one make the same objects.
+pub fn face() -> &'static MetaObject {
+    static META: OnceLock<MetaObject> = OnceLock::new();
+    META.get_or_init(|| {
+        MetaBuilder::new("Rectangle")
+            .module("Ljos.Ui")
+            .face(Rectangle::static_meta())
+            .rename("color", "fill")
+            .build()
+    })
+}
+
+/// `border.width` and `border.color`: leaves of a group, at an index that
+/// holds on every type made from it.
+fn border_props() -> [PropIndex; 2] {
+    static PROPS: OnceLock<[PropIndex; 2]> = OnceLock::new();
+    *PROPS.get_or_init(|| {
+        let m = Rectangle::static_meta();
+        let leaf = |name| {
+            m.property_index(name)
+                .expect("Rectangle has a border group")
+        };
+        [leaf("border.width"), leaf("border.color")]
+    })
+}
+
+/// Engine colour to render colour. An invalid colour paints its channels,
+/// black unless an alpha was set, as on the desktop.
+pub fn to_rgba(c: Color) -> Rgba {
+    let [r, g, b, a] = c.painted().to_rgba_f();
+    Rgba::from_straight(r as f32, g as f32, b as f32, a as f32)
+}
+
+/// A colour property's value, transparent when it holds none.
+pub fn color_of(v: &Value) -> Color {
+    match v {
+        Value::Color(c) => *c,
+        _ => Color::TRANSPARENT,
+    }
+}
+
+/// Paints `obj`, a `Rectangle`, at `size` (tracked: the scene's content
+/// effect for the item calls it).
+pub fn paint(engine: &Engine, obj: ObjectId, size: Size, out: &mut DisplayListBuilder) {
+    let [border_width, border_color] = border_props();
+    let radius = engine.read(obj, Rectangle::RADIUS.index).to_number();
+    let assigned =
+        |p: PropIndex| !matches!(engine.provenance(obj, p), Some(Provenance::Default) | None);
+    let corner = |p: PropIndex| match engine.read_unless_bound_on_read(obj, p) {
+        Some(v) if assigned(p) => v.to_number(),
+        _ => radius,
+    };
+    // Qt clamps a radius to half the shorter side.
+    let half = size.width.min(size.height) / 2.0;
+    let radii = CORNERS.map(|p| corner(p).clamp(0.0, half) as f32);
+    let antialiasing = if assigned(Item::ANTIALIASING.index) {
+        engine.read(obj, Item::ANTIALIASING.index).to_boolean()
+    } else {
+        radii.iter().any(|r| *r > 0.0)
+    };
+    // Qt reads `border.width` as 1 by default but draws no border until the
+    // author assigns its width or colour.
+    let has_border = assigned(border_width) || assigned(border_color);
+    let border = if has_border {
+        let width = engine.read(obj, border_width).to_number();
+        let color = color_of(&engine.read(obj, border_color));
+        (width > 0.0 && color.a > 0).then(|| Border {
+            width: width as f32,
+            paint: Paint::Solid(to_rgba(color)),
+        })
+    } else {
+        None
+    };
+    let fill = Paint::Solid(to_rgba(color_of(&engine.read(obj, Rectangle::COLOR.index))));
+    if border.is_some() || !fill.is_invisible() {
+        out.push(DrawOp::Rect {
+            rect: Rect::from_origin_size((0.0, 0.0), size),
+            radii,
+            fill,
+            border,
+            aa: antialiasing,
+        });
+    }
+}
+
+/// The corner radii `obj`, a `Rectangle`, is drawn with at `size`, for a
+/// clip that keeps what is in it inside its corners.
+pub fn corner_radii(engine: &Engine, obj: ObjectId, size: Size) -> [f32; 4] {
+    let half = size.width.min(size.height) / 2.0;
+    CORNERS.map(|p| engine.read(obj, p).to_number().clamp(0.0, half) as f32)
+}
