@@ -4556,6 +4556,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_bare_ui"
+version = "0.0.0"
+dependencies = [
+ "critical-section",
+ "hashbrown 0.17.1",
+ "libm",
+ "ljos_bare",
+ "ljos_compiler",
+ "ljos_engine",
+ "ljos_front",
+ "ljos_glyphs",
+ "ljos_render",
+ "ljos_runtime",
+ "png",
+ "rustc-hash 2.1.3",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ljos_bdd"
 version = "0.0.0"
 dependencies = [
