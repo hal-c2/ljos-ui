@@ -28,6 +28,12 @@
 //! answer that comes after the inspector stopped waiting does nothing, and
 //! the consent hears `withdrawn` for it too.
 //!
+//! The yes is for the tool as the person was asked about it. One whose
+//! `call`, or anything it is listed with, changed while they decided (even
+//! back again) is not run: the inspector refuses the call, so that the
+//! agent calls again and the person is asked about the tool as it is now.
+//! [`ToolEntry::revision`] is what tells the two apart.
+//!
 //! The types only say what there is. Serving it is the inspector's
 //! (`ljos_dev`), which lists every live tool beside its own and runs a call
 //! through [`call`] on the UI thread. Nothing here listens or polls: a tool
@@ -176,6 +182,7 @@ impl McpTool {
         let (e, me) = (cx.engine, cx.this);
         let table = Table::of(e);
         table.tools.borrow_mut().push(me);
+        table.revise(me);
         table.changed();
         for prop in [
             McpTool::NAME.index,
@@ -184,11 +191,19 @@ impl McpTool {
             McpTool::OUTPUT_SCHEMA.index,
             McpTool::ASKS.index,
         ] {
-            watch(e, me, prop)?;
+            e.watch(me, prop, move |e, _| {
+                let table = Table::of(e);
+                table.revise(me);
+                table.changed();
+            })?;
         }
+        // What it runs is not listed, so the listing stays as it is; but a
+        // person who allowed the old work did not allow the new.
+        e.watch(me, McpTool::CALL.index, move |e, _| Table::of(e).revise(me))?;
         e.connect(me, SignalIndex::DESTROYED, move |e, _| {
             let table = Table::of(e);
             table.tools.borrow_mut().retain(|&t| t != me);
+            table.revisions.borrow_mut().remove(&me);
             table.changed();
             // A call the tool was running has nobody to answer it now.
             let gone: Vec<i32> = table
@@ -341,6 +356,11 @@ struct Table {
     resources: RefCell<Vec<ObjectId>>,
     consents: RefCell<Vec<ObjectId>>,
     generation: Cell<u64>,
+    /// Each live tool's [`ToolEntry::revision`].
+    revisions: RefCell<FxHashMap<ObjectId, u64>>,
+    /// The last revision given, of any tool: one count for all, so a tool
+    /// made where one went (in the same slot) never takes up its number.
+    revised: Cell<u64>,
     driver: RefCell<Option<Rc<Driver>>>,
     next: Cell<i32>,
     pending: RefCell<FxHashMap<i32, Pending>>,
@@ -353,6 +373,14 @@ impl Table {
 
     fn changed(&self) {
         self.generation.set(self.generation.get().wrapping_add(1));
+    }
+
+    /// `tool` is not what it was: what it runs or how it is offered
+    /// changed, or it was just made.
+    fn revise(&self, tool: ObjectId) {
+        let n = self.revised.get().wrapping_add(1);
+        self.revised.set(n);
+        self.revisions.borrow_mut().insert(tool, n);
     }
 
     fn number(&self) -> i32 {
@@ -432,6 +460,11 @@ pub struct ToolEntry {
     pub output_schema: Option<String>,
     /// Whether the person is asked before each call.
     pub asks: bool,
+    /// Moves whenever the tool changes what it runs (`call`) or how it is
+    /// offered (any of the above), even when it changes back. Equal for
+    /// the same object only if it is the tool a person was asked about,
+    /// as it was then.
+    pub revision: u64,
 }
 
 /// A resource as an agent is offered it.
@@ -466,6 +499,12 @@ pub fn tools(e: &Engine) -> Vec<ToolEntry> {
                     input_schema: table.schema(e, e.read(t, McpTool::INPUT_SCHEMA.index)),
                     output_schema: table.schema(e, e.read(t, McpTool::OUTPUT_SCHEMA.index)),
                     asks: e.get(t, McpTool::ASKS).unwrap_or_default(),
+                    revision: table
+                        .revisions
+                        .borrow()
+                        .get(&t)
+                        .copied()
+                        .unwrap_or_default(),
                 })
             })
             .collect()

@@ -246,6 +246,10 @@ pub(crate) fn answer_on_ui(
                     {
                         return;
                     }
+                    if let Err(no_longer) = still_fits(&found, &args) {
+                        let _ = reply.send(Err(no_longer));
+                        return;
+                    }
                     run(engine, changes, &found, tool, &args, reply);
                 }
                 (true, None) => {
@@ -276,9 +280,14 @@ pub(crate) fn answer_on_ui(
                     )));
                 }
                 (true, Some(Consent { id, allowed, .. })) => {
-                    // The yes is for this tool: one that takes its name
-                    // while the person decides is not what they allowed.
-                    let asked = found.object;
+                    // The yes is for this tool as it is when they are
+                    // asked: one that takes its name while the person
+                    // decides, or this one changed, is not what they
+                    // allowed.
+                    let asked = Asked {
+                        object: found.object,
+                        revision: found.revision,
+                    };
                     let request = ljos_quick::mcp::Request {
                         id,
                         tool: &tool,
@@ -302,7 +311,7 @@ pub(crate) fn answer_on_ui(
                                 }
                                 // Found again: the person may have taken
                                 // long enough for it to change or go.
-                                match asked_tool(engine, &tool, asked) {
+                                match asked_tool(engine, &tool, &asked, &args) {
                                     Ok(found) => run(engine, &changes, &found, tool, &args, reply),
                                     Err(not) => {
                                         let _ = reply.send(Err(not));
@@ -367,16 +376,43 @@ fn found_tool(engine: &Engine, tool: &str) -> Result<ljos_quick::mcp::ToolEntry,
         })
 }
 
+/// The tool a person was asked about, as they were shown it.
+#[derive(Clone, Copy, Debug)]
+struct Asked {
+    object: ObjectId,
+    revision: u64,
+}
+
 /// The tool `asked` as it is offered now, if it is still offered as
-/// `tool`. Another tool that took its name is not it: the person allowed
-/// that one, not whatever is called the same now.
+/// `tool`, `args` still fit it, and it has not changed since its person
+/// was asked. Another tool that took its name is not it: the person
+/// allowed that one, not whatever is called the same now. Nor is this one
+/// once it runs something else or is offered as something else, even if
+/// it changed back: an agent saw it go and come again, a tool nobody was
+/// asked about.
 fn asked_tool(
     engine: &Engine,
     tool: &str,
-    asked: ObjectId,
+    asked: &Asked,
+    args: &str,
 ) -> Result<ljos_quick::mcp::ToolEntry, SurfaceError> {
     let tools = ljos_quick::mcp::tools(engine);
-    if let Some(found) = tools.iter().find(|t| t.object == asked && t.name == tool) {
+    if let Some(found) = tools
+        .iter()
+        .find(|t| t.object == asked.object && t.name == tool)
+    {
+        // Before the change is refused: what it takes now is the more
+        // use to an agent, which must call again either way.
+        still_fits(found, args)?;
+        if found.revision != asked.revision {
+            return Err(SurfaceError::new(
+                ErrorCode::ConsentDenied,
+                format!(
+                    "the tool `{tool}` was not called: it changed while its person was \
+                     deciding. Call it again, so they are asked about it as it is now"
+                ),
+            ));
+        }
         return Ok(found.clone());
     }
     if tools.iter().any(|t| t.name == tool) {
@@ -394,7 +430,8 @@ fn asked_tool(
     )))
 }
 
-/// Runs `found`'s call and answers `reply` when it settles.
+/// Runs `found`'s call and answers `reply` when it settles. Its caller has
+/// checked that `args` still fit it.
 fn run(
     engine: &Engine,
     changes: &Arc<ChangeFeed>,
@@ -405,10 +442,6 @@ fn run(
 ) {
     // From the tool found now, not the list last offered: a binding may
     // have changed its schemas since.
-    if let Err(no_longer) = still_fits(found, args) {
-        let _ = reply.send(Err(no_longer));
-        return;
-    }
     let output = output_of(found);
     let changes = changes.clone();
     ljos_quick::mcp::call(
