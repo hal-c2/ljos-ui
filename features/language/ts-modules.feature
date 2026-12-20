@@ -767,6 +767,81 @@ Feature: TypeScript modules imported by a QML file
       ljos: 6 errors
       """
 
+  # A method of the array is held to what each parameter wanted past its
+  # own is, and to the rest wanted, by its rest parameter, either way as
+  # TypeScript holds a method's (`concat` takes arrays, `push` never),
+  # and `pop` and `shift` give `undefined`, which goes into no object
+  # type, not even `{}`.
+  Scenario: An empty array's methods are held to their rest parameters and to what they give
+    Given the file "rest.ts" without its indentation:
+      """ts
+      export const concatNumber: { concat(x: number): { length: number } } = []
+      export const concatArray: { concat(x: never[]): { length: number } } = []
+      export const concatRest: { concat(...x: number[]): { length: number } } = []
+      export const pushRest: { push(...x: string[]): number } = []
+      export const popped: { pop(): {} } = []
+      export const joined: { join(): {} } = []
+      export const shifted: { shift(): { length: number } | undefined } = []
+      """
+    And the file "Rest.ljos":
+      """ljos
+      import Ljos.Ui
+      import "rest.ts" as Rest
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      rest.ts:1:72: error: `concatNumber` is an object; this gives it a never[] [ts-assign-type]
+      rest.ts:3:75: error: `concatRest` is an object; this gives it a never[] [ts-assign-type]
+      rest.ts:5:38: error: `popped` is an object; this gives it a never[] [ts-assign-type]
+      2 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
+
+  # An object type meets one wanted by its fields, each compared as a
+  # value is (`"x"` has a numeric `length`), an optional one as maybe
+  # `undefined`; a union does where each of its parts does. What is said
+  # to satisfy a type keeps its own: `[]` stays a `never[]`.
+  Scenario: A value satisfies an object type by its fields and by every part of its union
+    Given the file "parts.ts" without its indentation:
+      """ts
+      export const nested = { a: "x" } satisfies { a: { length: number } }
+      export const nestedBad = { a: "x" } satisfies { a: { length: string } }
+      export function sized(x: string | number[]): void {
+        x satisfies { length: number }
+      }
+      export function unsized(x: string | number): void {
+        x satisfies { length: number }
+      }
+      export function optional(x: { a?: number }): void {
+        x satisfies { a: number }
+      }
+      export function maybe(x: { a?: number }): void {
+        x satisfies { a?: { toFixed(): string } }
+      }
+      export const kept = [] satisfies { length: number }
+      export const mapped = kept.map((x: number) => x)
+      export const keptArray = [] satisfies number[]
+      keptArray.push(1)
+      """
+    And the file "Parts.ljos":
+      """ljos
+      import Ljos.Ui
+      import "parts.ts" as Parts
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      parts.ts:2:26: error: this is to satisfy `{ a: { length: string } }`; its `a` is a string, not an object [ts-assign-type]
+      parts.ts:7:3: error: this is to satisfy an object; it is a number or a string [ts-assign-type]
+      parts.ts:10:3: error: this is to satisfy `{ a: number }`; it is `{ a?: number }` [ts-assign-type]
+      parts.ts:18:16: error: `rest` is never; this gives it a number [ts-assign-type]
+      2 files, 4 errors, 0 warnings
+      ljos: 4 errors
+      """
+
   Scenario: An object goes where a union of records is wanted by the literal that tells them apart
     Given the file "feed.ts" without its indentation:
       """ts
