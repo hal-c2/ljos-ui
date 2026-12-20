@@ -50,6 +50,8 @@ use ljos_runtime::{
     Scheduler, Time,
 };
 
+// The watch replaces the four bands with the `smartwatch` feature.
+#[cfg_attr(feature = "smartwatch", path = "watch.rs")]
 mod program;
 
 esp_bootloader_esp_idf::esp_app_desc!();
