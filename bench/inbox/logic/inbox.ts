@@ -97,9 +97,18 @@ function make(
     }
 }
 
-// A row of the JSON as the model gives it, checked field by field: a
-// document that is not the fixture shows what it has rather than failing.
-export function decode(r: { readonly [field: string]: unknown }): Issue {
+// A row of the JSON as the model gives it: its fields by name, each of
+// any type until it is checked.
+type Row = { readonly [field: string]: unknown }
+
+function isRow(v: unknown): v is Row {
+    return typeof v === "object" && v !== null && !Array.isArray(v)
+}
+
+// A row of the JSON, checked field by field: a document that is not the
+// fixture shows what it has rather than failing.
+export function decode(row: unknown): Issue {
+    const r: Row = isRow(row) ? row : {}
     return make(
         count(r.id), text(r.title), text(r.author), text(r.avatar), text(r.assignee),
         r.status === "closed" ? "closed" : "open", count(r.priority), words(r.tags),
