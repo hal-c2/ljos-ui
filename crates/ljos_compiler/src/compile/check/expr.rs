@@ -3674,9 +3674,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         // see.
                         (Some(want), []) => {
                             let empty = self.arena.array(Ty::NEVER, false);
-                            let parts = self.arena.parts(want).to_vec();
-                            let record = parts.into_iter().any(|part| self.meets(part, empty));
-                            if record || self.takes_as(want, empty, false) {
+                            if self.meets_some(want, empty) || self.takes_as(want, empty, false) {
                                 want
                             } else {
                                 empty
@@ -4328,8 +4326,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 self.annot(&cast.type_annotation)
             }
             Expression::TSSatisfiesExpression(satisfies) => {
-                let ty = self.annot(&satisfies.type_annotation);
-                self.expr(&satisfies.expression, Some(ty))
+                let want = self.annot(&satisfies.type_annotation);
+                let said = self.found.len() + self.module_found.len();
+                let given = self.expr(&satisfies.expression, Some(want));
+                // What the value says of itself where it is wanted so (a
+                // return, a member) is where TypeScript says it too.
+                if self.found.len() + self.module_found.len() == said {
+                    self.check_satisfies(want, given, satisfies.expression.span());
+                }
+                given
             }
             Expression::TSNonNullExpression(n) => {
                 let ty = self.expr(&n.expression, None);
@@ -7155,6 +7160,27 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// type, shares one with it (TS2559). `takes` settles every other
     /// value, and a `record` that is no record: `false`.
     fn meets(&mut self, record: Ty, value: Ty) -> bool {
+        if let Some(&met) = self.met.get(&(record, value)) {
+            return met;
+        }
+        // One met inside its own comparison is taken as met, as TypeScript
+        // takes a comparison under way: what it is made of settles it.
+        self.met.insert((record, value), true);
+        let met = self.meets_fields(record, value);
+        self.met.insert((record, value), met);
+        met
+    }
+
+    /// Whether `value` meets one of the object types among `want`'s parts:
+    /// a check of its own, which `meets` compares each pair in once.
+    fn meets_some(&mut self, want: Ty, value: Ty) -> bool {
+        self.met.clear();
+        let parts = self.arena.parts(want).to_vec();
+        parts.into_iter().any(|part| self.meets(part, value))
+    }
+
+    /// `meets`, compared afresh.
+    fn meets_fields(&mut self, record: Ty, value: Ty) -> bool {
         let Kind::Record(fields) = self.arena.kind(record).clone() else {
             return false;
         };
@@ -7243,7 +7269,75 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             return true;
         }
         let parts = self.arena.parts(want).to_vec();
-        parts.into_iter().any(|part| self.meets(part, member))
+        parts.into_iter().any(|part| match self.arena.kind(part) {
+            Kind::Function(_) => self.sig_meets(part, member),
+            _ => self.meets(part, member),
+        })
+    }
+
+    /// Whether the function `member`, a value's own method, goes where the
+    /// function `want` is, as `takes` compares two functions, but with what
+    /// it gives held to what `want` gives as `member_takes` holds it: by
+    /// its members where an object type is wanted (`slice` gives a
+    /// `never[]`, which meets `{ length: number }`). `takes` compares a
+    /// return with an object type only where the return is one, and the
+    /// rest of what it lets by is hal-c2/ljos-ui#1521's.
+    fn sig_meets(&mut self, want: Ty, member: Ty) -> bool {
+        let (Kind::Function(t), Kind::Function(s)) = (
+            self.arena.kind(want).clone(),
+            self.arena.kind(member).clone(),
+        ) else {
+            return false;
+        };
+        // A generic one's types hang on what stands for its parameters,
+        // which `takes` settles.
+        if !t.generics.is_empty() || !s.generics.is_empty() {
+            return false;
+        }
+        let params = s.params.iter().enumerate().all(|(at, given)| {
+            match t.params.get(at).map(|p| p.ty).or(t.rest) {
+                // A method's parameters go either way, as `takes` takes them
+                // loosely.
+                Some(wanted) => {
+                    self.takes_as(given.ty, wanted, false) || self.takes_as(wanted, given.ty, false)
+                }
+                None => given.optional,
+            }
+        });
+        params && (t.ret == Ty::VOID || self.member_takes(t.ret, s.ret))
+    }
+
+    /// Reports a value written at `span`, of type `given`, said to satisfy
+    /// `target`, that does not (TypeScript's TS1360). The value keeps its
+    /// own type and goes into no place of `target`'s, so it is held to
+    /// what it is, not to what writing into it could break: a mutable
+    /// array by its elements and a method by its parameters either way,
+    /// and a readonly member is no matter.
+    fn check_satisfies(&mut self, target: Ty, given: Ty, span: Span) {
+        if self.takes_as(target, given, false)
+            || self.names_a_state(target, given)
+            || self.meets_some(target, given)
+        {
+            return;
+        }
+        let (mut want, mut got) = (self.word(target), self.word(given));
+        // As `check_assign` says them: written out where words say nothing.
+        if want == got || self.has_literal(target) {
+            let display = |ty| format!("`{}`", self.arena.display(ty, &|o| self.obj_name(o)));
+            (want, got) = (display(target), display(given));
+        }
+        let message = match self.field_refused(target, given) {
+            Some((field, wanted, Some(found))) => format!(
+                "this is to satisfy {want}; its `{field}` is {}, not {}",
+                self.word(found),
+                self.word(wanted)
+            ),
+            Some((field, _, None)) => {
+                format!("this is to satisfy {want}; it has no `{field}`")
+            }
+            None => format!("this is to satisfy {want}; it is {got}"),
+        };
+        self.report(Code::TsAssignType, message, span);
     }
 
     pub(super) fn record(&mut self, members: &[TSSignature<'a>]) -> Ty {
