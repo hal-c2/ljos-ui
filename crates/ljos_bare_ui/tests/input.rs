@@ -1,0 +1,389 @@
+//! What a device's panel, crown and button read reaches the handlers a
+//! program gives its items, as on the desktop: a tap on a chip presses it,
+//! the button is Escape to the focused item, the crown turns a `Wheel`, a
+//! finger dragged far enough drags.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use ljos_bare::{ButtonEvent, Input, Phase, TouchEvent};
+use ljos_bare_ui::input::{active_focus_item, deliver};
+use ljos_compiler::{Project, compile_file};
+use ljos_engine::{Engine, MapSource, ObjectId, Value};
+use ljos_front::QtTypeOracle;
+use ljos_runtime::VirtualClock;
+
+struct App {
+    engine: Engine,
+    clock: Arc<VirtualClock>,
+    root: ObjectId,
+}
+
+fn load(source: &str) -> App {
+    let engine = Engine::new();
+    ljos_bare_ui::register(&engine);
+    let clock = Arc::new(VirtualClock::new());
+    engine.set_clock(Rc::new(Arc::clone(&clock)));
+    let mut project = Project::new(QtTypeOracle);
+    project.add_ljos("Main", source);
+    let c = compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
+    assert!(!c.has_errors(), "{:?}", c.diagnostics);
+    let mut files = MapSource::new();
+    files.insert("Main", c.file);
+    engine.set_component_source(files);
+    let root = engine
+        .create_from_url("Main", None, Vec::new())
+        .expect("Main.ljos creates");
+    App {
+        engine,
+        clock,
+        root,
+    }
+}
+
+impl App {
+    fn find(&self, name: &str) -> ObjectId {
+        let mut stack = vec![self.root];
+        while let Some(o) = stack.pop() {
+            if self
+                .engine
+                .read_by_name(o, "objectName")
+                .to_js_string()
+                .as_str()
+                == name
+            {
+                return o;
+            }
+            stack.extend(self.engine.children(o));
+        }
+        panic!("no object named {name}")
+    }
+
+    fn read(&self, name: &str, prop: &str) -> Value {
+        self.engine.read_by_name(self.find(name), prop)
+    }
+
+    fn num(&self, name: &str, prop: &str) -> f64 {
+        self.read(name, prop)
+            .as_number()
+            .unwrap_or_else(|| panic!("{name}.{prop} is not a number"))
+    }
+
+    fn touch(&self, phase: Phase, x: u16, y: u16) -> bool {
+        deliver(
+            &self.engine,
+            self.root,
+            Input::Touch(TouchEvent { phase, x, y }),
+        )
+    }
+
+    fn tap(&self, x: u16, y: u16) {
+        self.touch(Phase::Down, x, y);
+        self.touch(Phase::Up, x, y);
+    }
+
+    fn button(&self, e: ButtonEvent) -> bool {
+        deliver(&self.engine, self.root, Input::Button(e))
+    }
+
+    fn wait_ms(&self, ms: u64) {
+        self.clock.advance_ms(ms);
+        self.engine.advance_timers(self.engine.now());
+    }
+}
+
+/// A watch face in small: a chip that counts its presses, a focused root
+/// whose keys and crown are counted, as the smartwatch's `Main` has them.
+const WATCH: &str = r#"
+import Ljos.Ui
+
+Rectangle {
+    id: root
+    objectName: "root"
+    width: 200
+    height: 200
+    focus: true
+
+    property int presses: 0
+    property int doubles: 0
+    property int longs: 0
+    property int lastKey: 0
+    property int notches: 0
+    property bool wheelActive: wheel.active
+
+    Keys.onPressed: (event: KeyEvent) => {
+        root.lastKey = event.key
+        event.accepted = event.key === Key.Escape
+    }
+
+    Wheel {
+        id: wheel
+        onWheel: (event: WheelEvent) => {
+            root.notches += Math.round(-event.angleDelta.y / 120)
+        }
+    }
+
+    Item {
+        id: chip
+        objectName: "chip"
+        x: 20
+        y: 20
+        width: 60
+        height: 40
+
+        signal pressed()
+        onPressed: root.presses += 1
+        property bool down: tap.pressed
+
+        Tap {
+            id: tap
+            objectName: "tap"
+            onTapped: chip.pressed()
+            onDoubleTapped: root.doubles += 1
+            onLongPressed: root.longs += 1
+        }
+    }
+
+    Rectangle {
+        objectName: "cover"
+        x: 120
+        y: 20
+        width: 60
+        height: 40
+        fill: "red"
+    }
+}
+"#;
+
+#[test]
+fn a_tap_on_a_chip_reaches_its_handler() {
+    let app = load(WATCH);
+    assert!(app.touch(Phase::Down, 30, 30), "the chip's Tap heard it");
+    assert_eq!(app.read("chip", "down"), Value::Bool(true));
+    assert!(app.touch(Phase::Up, 30, 30));
+    assert_eq!(app.read("chip", "down"), Value::Bool(false));
+    assert_eq!(app.num("root", "presses"), 1.0);
+    assert_eq!(app.num("tap", "tapCount"), 1.0);
+}
+
+#[test]
+fn a_tap_beside_the_chip_presses_nothing() {
+    let app = load(WATCH);
+    assert!(!app.touch(Phase::Down, 150, 150));
+    app.touch(Phase::Up, 150, 150);
+    // An item over another hides nothing from a Tap it has none of: still
+    // none pressed.
+    app.tap(130, 30);
+    assert_eq!(app.num("root", "presses"), 0.0);
+}
+
+#[test]
+fn a_finger_let_go_off_the_chip_is_no_tap() {
+    let app = load(WATCH);
+    app.touch(Phase::Down, 30, 30);
+    app.touch(Phase::Move, 34, 33);
+    assert_eq!(
+        app.read("chip", "down"),
+        Value::Bool(true),
+        "within the drag distance"
+    );
+    app.touch(Phase::Move, 70, 30);
+    assert_eq!(
+        app.read("chip", "down"),
+        Value::Bool(false),
+        "a drag is no tap"
+    );
+    app.touch(Phase::Up, 70, 30);
+    assert_eq!(app.num("root", "presses"), 0.0);
+}
+
+#[test]
+fn two_quick_taps_are_a_double_tap_and_a_slow_one_is_not() {
+    let app = load(WATCH);
+    app.tap(30, 30);
+    app.wait_ms(200);
+    app.tap(32, 31);
+    assert_eq!(app.num("tap", "tapCount"), 2.0);
+    assert_eq!(app.num("root", "doubles"), 1.0);
+    assert_eq!(app.num("root", "presses"), 2.0, "each tap is a tap");
+    app.wait_ms(500);
+    app.tap(30, 30);
+    assert_eq!(app.num("tap", "tapCount"), 1.0);
+    assert_eq!(app.num("root", "doubles"), 1.0);
+}
+
+#[test]
+fn a_press_held_long_is_a_long_press_and_no_tap() {
+    let app = load(WATCH);
+    app.touch(Phase::Down, 30, 30);
+    app.wait_ms(500);
+    assert_eq!(app.num("root", "longs"), 0.0);
+    app.wait_ms(400);
+    assert_eq!(app.num("root", "longs"), 1.0);
+    assert!(app.num("tap", "timeHeld") >= 0.8);
+    app.touch(Phase::Up, 30, 30);
+    assert_eq!(app.num("root", "presses"), 0.0);
+    assert_eq!(app.num("tap", "timeHeld"), -1.0);
+}
+
+#[test]
+fn the_button_is_escape_to_the_focused_item() {
+    let app = load(WATCH);
+    assert_eq!(active_focus_item(&app.engine, app.root), Some(app.root));
+    assert_eq!(app.read("root", "activeFocus"), Value::Bool(true));
+    assert!(app.button(ButtonEvent::Press(0)), "Escape is accepted");
+    assert_eq!(app.num("root", "lastKey"), f64::from(0x0100_0000));
+    assert!(
+        !app.button(ButtonEvent::Release(0)),
+        "nothing takes the release"
+    );
+}
+
+#[test]
+fn the_crown_turns_the_wheel_a_notch_a_detent() {
+    let app = load(WATCH);
+    assert!(app.button(ButtonEvent::Turn(2)));
+    assert_eq!(
+        app.num("root", "notches"),
+        2.0,
+        "clockwise is down the list"
+    );
+    assert_eq!(app.read("root", "wheelActive"), Value::Bool(true));
+    app.button(ButtonEvent::Turn(-1));
+    assert_eq!(app.num("root", "notches"), 1.0);
+    app.wait_ms(150);
+    assert_eq!(
+        app.read("root", "wheelActive"),
+        Value::Bool(false),
+        "still for 0.1 s"
+    );
+}
+
+const KEYS: &str = r#"
+import Ljos.Ui
+
+Item {
+    id: root
+    objectName: "root"
+    width: 100
+    height: 100
+    property int outer: 0
+    property int inner: 0
+    property int escapes: 0
+    Keys.onPressed: (event: KeyEvent) => {
+        root.outer = event.key
+        event.accepted = true
+    }
+
+    Item {
+        objectName: "field"
+        focus: true
+        width: 50
+        height: 50
+        Keys.onPressed: (event: KeyEvent) => {
+            root.inner = event.key
+            event.accepted = false
+        }
+        Keys.onEscapePressed: root.escapes += 1
+    }
+}
+"#;
+
+#[test]
+fn a_key_the_focused_item_lets_go_reaches_the_item_it_is_in() {
+    let app = load(KEYS);
+    let field = app.find("field");
+    assert_eq!(active_focus_item(&app.engine, app.root), Some(field));
+    assert_eq!(app.read("field", "activeFocus"), Value::Bool(true));
+    assert!(ljos_bare_ui::input::deliver_key(
+        &app.engine,
+        app.root,
+        0x20,
+        true
+    ));
+    assert_eq!(app.num("root", "inner"), 32.0);
+    assert_eq!(app.num("root", "outer"), 32.0, "passed on to the root");
+
+    // Escape has a handler of its own on the field: taken there.
+    app.button(ButtonEvent::Press(0));
+    assert_eq!(app.num("root", "escapes"), 1.0);
+    assert_eq!(app.num("root", "outer"), 32.0, "not passed on");
+}
+
+const SWIPE: &str = r#"
+import Ljos.Ui
+
+Item {
+    id: root
+    width: 200
+    height: 200
+    Item {
+        id: pages
+        objectName: "pages"
+        width: 200
+        height: 200
+        property real dx: 0
+        property int moves: 0
+        property bool dragging: swipe.active
+        Drag {
+            id: swipe
+            objectName: "swipe"
+            onTranslationChanged: {
+                pages.dx = swipe.translation.x
+                pages.moves += 1
+            }
+        }
+        Item {
+            id: button
+            objectName: "button"
+            x: 10
+            y: 10
+            width: 80
+            height: 80
+            property int taps: 0
+            Tap { onTapped: button.taps += 1 }
+        }
+    }
+}
+"#;
+
+#[test]
+fn a_finger_dragged_far_enough_drags_and_is_no_tap() {
+    let app = load(SWIPE);
+    app.touch(Phase::Down, 50, 50);
+    app.touch(Phase::Move, 45, 50);
+    assert_eq!(
+        app.read("pages", "dragging"),
+        Value::Bool(false),
+        "not yet past 10"
+    );
+    app.touch(Phase::Move, 20, 52);
+    assert_eq!(app.read("pages", "dragging"), Value::Bool(true));
+    assert_eq!(app.num("pages", "dx"), -30.0);
+    assert_eq!(
+        app.num("pages", "x"),
+        -30.0,
+        "the target, its parent, moved"
+    );
+    assert_eq!(app.num("pages", "y"), 2.0);
+    app.touch(Phase::Move, 10, 52);
+    assert_eq!(app.num("pages", "dx"), -40.0);
+    assert_eq!(app.num("pages", "moves"), 2.0);
+    app.touch(Phase::Up, 10, 52);
+    assert_eq!(app.read("pages", "dragging"), Value::Bool(false));
+    assert_eq!(app.num("pages", "x"), -40.0, "it stays where it was let go");
+    assert_eq!(app.num("button", "taps"), 0.0, "the drag took the tap");
+    let swipe = app.find("swipe");
+    assert_eq!(
+        app.engine.read_by_name(swipe, "persistentTranslation"),
+        Value::Vector2d(ljos_engine::Vector2d { x: -40.0, y: 2.0 })
+    );
+}
+
+#[test]
+fn a_short_touch_in_a_draggable_page_taps() {
+    let app = load(SWIPE);
+    app.tap(50, 50);
+    assert_eq!(app.num("button", "taps"), 1.0);
+    assert_eq!(app.num("pages", "x"), 0.0);
+}

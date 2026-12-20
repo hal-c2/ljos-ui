@@ -79,6 +79,9 @@ pub fn register(engine: &Engine) {
     shapes::register_shapes(engine);
     layout::register_layout(engine);
     repeater::register_repeater(engine);
+    input::register_input(engine);
+    layout::register_layout(engine);
+    repeater::register_repeater(engine);
 }
 
 /// The painters of the types here, most derived first.
