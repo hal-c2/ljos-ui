@@ -163,6 +163,19 @@ fn sig(params: Vec<Param>, rest: Option<Ty>, ret: Ty) -> Sig {
     }
 }
 
+/// How a class among the globals is made, where it is one `new` makes:
+/// `Promise<T>(executor)`. Called without `new`, it throws.
+pub(super) fn made_with_new(arena: &mut Arena, global: Global) -> Option<String> {
+    match global {
+        Global::Promise => Some("Promise<T>(executor)".into()),
+        Global::Map => Some("Map<K, V>()".into()),
+        Global::Class(class) => {
+            super::web::construct(arena, class).map(|_| format!("{}(…)", class.name()))
+        }
+        _ => None,
+    }
+}
+
 /// What calling a global itself takes and gives: `Number(x)`, `qsTr(…)`.
 pub(super) fn global_call(arena: &mut Arena, global: Global) -> Option<Sig> {
     let primitive = arena.union([Ty::STRING, Ty::NUMBER, Ty::BOOLEAN]);
