@@ -842,6 +842,122 @@ Feature: TypeScript modules imported by a QML file
       ljos: 4 errors
       """
 
+  # What satisfies is given keeps its own empty arrays however deep in
+  # the literal they are (`{ a: [] }`, `[[]]`), as TypeScript types them,
+  # and an array satisfies an array of object types by its elements, a
+  # readonly one no mutable one.
+  Scenario: What satisfies is given keeps its own empty arrays however deep they are
+    Given the file "kept.ts" without its indentation:
+      """ts
+      export const nested = { a: [] } satisfies { a: { length: number } }
+      export const nestedMapped = nested.a.map((x: number) => x)
+      export const nestedArray = { a: [] } satisfies { a: number[] }
+      nestedArray.a.push(1)
+      export const deep = { a: { b: ([]) } } satisfies { a: { b: { length: number } } }
+      export const deepMapped = deep.a.b.map((x: number) => x)
+      export const inArray = [[]] satisfies { length: number }[]
+      export const inArrayKept: never[][] = inArray
+      export const words = ["a"] satisfies string[]
+      export const wordsKept: string[] = words
+      export function fixedIn(x: readonly string[][]): void {
+        x satisfies { length: number }[]
+      }
+      export function fixedRows(x: (readonly string[])[]): void {
+        x satisfies { length: number }[]
+      }
+      """
+    And the file "Kept.ljos":
+      """ljos
+      import Ljos.Ui
+      import "kept.ts" as Kept
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      kept.ts:4:20: error: `rest` is never; this gives it a number [ts-assign-type]
+      kept.ts:12:3: error: this is to satisfy a { length: number }[]; it is a readonly string[][] [ts-assign-type]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
+  # A field the value has may be `unknown`, which goes into no `{}`, and a
+  # field it may lack goes into no required one, whatever reading it gives.
+  Scenario: A value satisfies an object type only by fields it surely has, of types that go there
+    Given the file "fields.ts" without its indentation:
+      """ts
+      export function unknownIn(x: { a: unknown }): void {
+        x satisfies { a: {} }
+      }
+      export function stringIn(x: { a: string }): void {
+        x satisfies { a: {} }
+      }
+      export function optionalIn(x: { a?: number }): void {
+        x satisfies { a: number | undefined }
+      }
+      export function requiredIn(x: { a: number }): void {
+        x satisfies { a?: number | undefined }
+      }
+      """
+    And the file "Fields.ljos":
+      """ljos
+      import Ljos.Ui
+      import "fields.ts" as Fields
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      fields.ts:2:3: error: this is to satisfy `{ a: {  } }`; its `a` is an unknown value, not an object [ts-assign-type]
+      fields.ts:8:3: error: this is to satisfy `{ a: undefined | number }`; it is `{ a?: number }` [ts-assign-type]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
+  # A function type taking three of another, sixteen deep, is compared
+  # once a pair, whether it is the same type, another that goes there, or
+  # one beside a field that does not; and a message that names the field
+  # does not write the functions out.
+  Scenario: Function types nested deep are compared once a pair
+    Given the file "chain.ts" without its indentation:
+      """ts
+      type F0 = () => void; type G0 = (x?: number) => void
+      type F1 = (a: F0, b: F0, c: F0) => void; type G1 = (a: G0, b: G0, c: G0) => void
+      type F2 = (a: F1, b: F1, c: F1) => void; type G2 = (a: G1, b: G1, c: G1) => void
+      type F3 = (a: F2, b: F2, c: F2) => void; type G3 = (a: G2, b: G2, c: G2) => void
+      type F4 = (a: F3, b: F3, c: F3) => void; type G4 = (a: G3, b: G3, c: G3) => void
+      type F5 = (a: F4, b: F4, c: F4) => void; type G5 = (a: G4, b: G4, c: G4) => void
+      type F6 = (a: F5, b: F5, c: F5) => void; type G6 = (a: G5, b: G5, c: G5) => void
+      type F7 = (a: F6, b: F6, c: F6) => void; type G7 = (a: G6, b: G6, c: G6) => void
+      type F8 = (a: F7, b: F7, c: F7) => void; type G8 = (a: G7, b: G7, c: G7) => void
+      type F9 = (a: F8, b: F8, c: F8) => void; type G9 = (a: G8, b: G8, c: G8) => void
+      type F10 = (a: F9, b: F9, c: F9) => void; type G10 = (a: G9, b: G9, c: G9) => void
+      type F11 = (a: F10, b: F10, c: F10) => void; type G11 = (a: G10, b: G10, c: G10) => void
+      type F12 = (a: F11, b: F11, c: F11) => void; type G12 = (a: G11, b: G11, c: G11) => void
+      type F13 = (a: F12, b: F12, c: F12) => void; type G13 = (a: G12, b: G12, c: G12) => void
+      type F14 = (a: F13, b: F13, c: F13) => void; type G14 = (a: G13, b: G13, c: G13) => void
+      type F15 = (a: F14, b: F14, c: F14) => void; type G15 = (a: G14, b: G14, c: G14) => void
+      type F16 = (a: F15, b: F15, c: F15) => void; type G16 = (a: G15, b: G15, c: G15) => void
+      export function same(x: { a: F16; b: string }): void { x satisfies { a: F16; b: { length: number } } }
+      export function other(x: { a: G16; b: string }): void { x satisfies { a: F16; b: { length: number } } }
+      export function unsized(x: { a: G16; b: number }): void { x satisfies { a: F16; b: { length: number } } }
+      export function assigned(g: G16): F16 { return g }
+      export function back(f: F16): G16 { return f }
+      """
+    And the file "Chain.ljos":
+      """ljos
+      import Ljos.Ui
+      import "chain.ts" as Chain
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      chain.ts:20:59: error: this is to satisfy an object; its `b` is a number, not an object [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
   Scenario: An object goes where a union of records is wanted by the literal that tells them apart
     Given the file "feed.ts" without its indentation:
       """ts
