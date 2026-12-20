@@ -5,6 +5,10 @@
 #   https://github.com/esp-rs/espflash (espflash save-image --merge)
 #   https://github.com/esp-rs/espup
 #   https://www.qemu.org/docs/master/system/monitor.html (screendump, quit)
+#   https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-guides/tools/qemu.html#psram (-m, ssi_psram is_octal)
+#   https://docs.esp-rs.org/esp-hal/ (esp_hal::psram, esp_hal::timer::systimer, OneShotTimer)
+#   https://docs.rs/esp-alloc (HeapRegion, MemoryCapability::External)
+#   https://www.espressif.com/sites/default/files/documentation/esp32-s3_technical_reference_manual_en.pdf (SYSTIMER alarms; WAITI)
 #   docs/research/16-small-devices.md
 # `mise-tasks/esp32/qemu` is Ljós's own: Qt has nothing to compare it with.
 # Nothing is compiled or emulated here: "bin/cargo" stands in for the esp
@@ -12,10 +16,13 @@
 # "bin/qemu-system-xtensa" for Espressif's QEMU, first on the PATH the
 # author's commands see, so CI needs none of them. The stand-in cargo and
 # espflash note in "built.log" what they were asked; the stand-in QEMU notes
-# its machine there, writes the file "uart" to the UART file it was given,
-# and answers the monitor's screendump with a 4 by 4 picture of the four
-# bands, or a dark one when the file "dark" exists. The real run is the task
-# itself, on a machine with espup's toolchain and Espressif's QEMU.
+# its machine and PSRAM there, writes the file "uart" to the UART file it
+# was given, and answers the monitor's screendump with a 4 by 4 picture of
+# the four bands, or a dark one when the file "dark" exists. Each picture
+# has a black mark in its left column, a row lower each time, as the
+# example's mark moves down a step a second; with the file "still" it
+# stays put. The real run is the task itself, on a machine with espup's
+# toolchain and Espressif's QEMU.
 
 @ljos-only @headless
 Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual panel
@@ -24,13 +31,21 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
   esp32:qemu` builds examples/esp32s3-qemu for the ESP32-S3 on the esp
   toolchain: ljos_reactive and ljos_runtime without their `std` feature, a
   reactive graph changed by a job the runtime's scheduler runs in one frame,
-  and a counting allocator around the device's heap. The task turns the
-  program into a flash image, boots it in QEMU with no window, and checks
-  what it prints over UART: that it booted, what the graph ended with, the
-  frame, and the heap's high-water mark, the runtime's and the app's apart.
-  The program then fills QEMU's virtual RGB panel with four RGB565 bands;
-  the task takes a picture of the panel through QEMU's monitor and reads
-  each band back. Anything missing fails the task and names it.
+  and a counting allocator around the device's heap: internal SRAM, and
+  the board's 8 MB of octal PSRAM, which QEMU is given too. The task turns
+  the program into a flash image, boots it in QEMU with no window, and
+  checks what it prints over UART: that it booted, both heaps' sizes, what
+  the graph ended with, the frame, and the heap's high-water mark, the
+  runtime's and the app's apart. The program then fills QEMU's virtual RGB
+  panel with four RGB565 bands and a black mark that moves down a step
+  each second, on a SYSTIMER alarm that wakes the core from `waiti`; after
+  each frame it sends, it says `shown <n> at <ms>` and how often the core
+  woke since the frame before. The task takes a picture of the panel
+  through QEMU's monitor and reads each band back. With `--shots` it keeps
+  the program running and takes a picture at each of the first frames, so
+  what the program does over time can be seen, and fails when the pictures
+  do not change or the core woke more than the alarm asked between them.
+  Anything missing fails the task and names it.
 
   Background:
     Given the file "bin/cargo":
@@ -55,39 +70,44 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       """sh
       #!/bin/sh
       root=$(cd "$(dirname "$0")/.." && pwd -P)
-      uart=
+      asked=qemu
       while [ $# -gt 0 ]; do
         case "$1" in
-          -machine) echo "qemu -machine $2" >> "$root/built.log"; shift 2 ;;
+          -machine | -m | -global) asked="$asked $1 $2"; shift 2 ;;
           -serial) uart=${2#file:}; shift 2 ;;
           *) shift ;;
         esac
       done
+      echo "$asked" >> "$root/built.log"
       cat "$root/uart" > "$uart"
-      # The monitor, on standard input.
+      # The monitor, on standard input. Each picture's mark is a row lower.
+      dumps=0
       while read -r command file; do
-        case "$command" in
-          screendump)
-            if [ -f "$root/dark" ]; then
-              r='\000\000\000'; g=$r; b=$r; w=$r
-            else
-              r='\377\000\000'; g='\000\377\000'; b='\000\000\377'; w='\377\377\377'
-            fi
-            { printf 'P6\n4 4\n255\n'; for c in "$r" "$g" "$b" "$w"; do printf "$c$c$c$c"; done; } > "$file"
-            ;;
-          quit) exit 0 ;;
-        esac
+        case "$command" in quit) exit 0 ;; screendump) ;; *) continue ;; esac
+        [ -f "$root/still" ] || dumps=$((dumps + 1))
+        set -- '\377\000\000' '\000\377\000' '\000\000\377' '\377\377\377'
+        [ -f "$root/dark" ] && set -- '\000\000\000' '\000\000\000' '\000\000\000' '\000\000\000'
+        { printf 'P6\n4 4\n255\n'; row=0
+          for c; do
+            if [ "$row" -eq $((dumps % 4)) ]; then printf '\000\000\000'; else printf "$c"; fi
+            printf "$c$c$c"; row=$((row + 1))
+          done; } > "$file"
       done
       """
     And the file "uart":
       """
       ESP-ROM:esp32s3-20210327
       esp32s3-qemu: boot
+      esp32s3-qemu: heap internal 160 KiB, psram 8192 KiB
       esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
       esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
       esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: shown 1 at 412, wakes 0
       esp32s3-qemu: panel 480x480 rgb565, 4 bands
       esp32s3-qemu: idle
+      esp32s3-qemu: shown 2 at 1413, wakes 1
+      esp32s3-qemu: shown 3 at 2412, wakes 1
+      esp32s3-qemu: shown 4 at 3412, wakes 1
       """
     And the author's environment has "PATH" set to "{project}/bin:{PATH}"
     # A failed run is kept for the author to read, here in the project
@@ -106,7 +126,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       """
       cargo build --release in esp32s3-qemu on the toolchain esp
       espflash save-image --chip esp32s3 --merge --flash-size 4mb
-      qemu -machine esp32s3
+      qemu -machine esp32s3 -m 8M -global driver=ssi_psram,property=is_octal,value=true
       """
 
   Scenario: The picture of the panel is kept where the author asks
@@ -115,6 +135,56 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     And the command's output mentions "the panel's picture is in"
     And the command's output mentions "shots/panel.ppm"
     And the file "shots/panel.ppm" mentions "P6"
+
+  Scenario: Pictures are taken as the program's frames are shown, and they change over time
+    When the author runs "mise-tasks/esp32/qemu --shots shots --count 3"
+    Then the command exits with status 0
+    And the file "shots/shown-1.ppm" mentions "P6"
+    And the file "shots/shown-2.ppm" mentions "P6"
+    And the file "shots/shown-3.ppm" mentions "P6"
+    And the project has no "shots/shown-4.ppm"
+    And the command's output mentions "3 pictures in"
+    And the command's output mentions "shown at 412, 1413, 2412 ms"
+    And the command's output mentions "each differs from the one before"
+    And the command's output mentions "the core woke 2 times for 2 frames"
+
+  Scenario: Four pictures are taken when the author names no count
+    When the author runs "mise-tasks/esp32/qemu --shots shots"
+    Then the command exits with status 0
+    And the file "shots/shown-4.ppm" mentions "P6"
+    And the command's output mentions "4 pictures in"
+
+  Scenario: Pictures that do not change fail the run
+    Given the file "still":
+      """
+      the timer never woke the program
+      """
+    When the author runs "mise-tasks/esp32/qemu --shots shots --count 2"
+    Then the command exits with status 1
+    And the command's output mentions "shown-2.ppm is the same picture as shown-1.ppm"
+
+  Scenario: A program that wakes more than its timer asks fails the run
+    Given the file "uart":
+      """
+      esp32s3-qemu: boot
+      esp32s3-qemu: heap internal 160 KiB, psram 8192 KiB
+      esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
+      esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
+      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: shown 1 at 412, wakes 0
+      esp32s3-qemu: panel 480x480 rgb565, 4 bands
+      esp32s3-qemu: idle
+      esp32s3-qemu: shown 2 at 1412, wakes 1000
+      """
+    When the author runs "mise-tasks/esp32/qemu --shots shots --count 2"
+    Then the command exits with status 1
+    And the command's output mentions "the core woke 1000 times between shown 1 and shown 2"
+
+  Scenario: A program that shows fewer frames than asked for fails the run and says how many
+    Given the author's environment has "LJOS_ESP_QEMU_TIMEOUT" set to "1"
+    When the author runs "mise-tasks/esp32/qemu --shots shots --count 6"
+    Then the command exits with status 1
+    And the command's output mentions "showed 4 of the 6 frames asked for"
 
   Scenario: A line the program did not print fails the run and is named
     Given the file "uart":
@@ -146,6 +216,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
       esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
       esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: shown 1 at 412, wakes 0
       esp32s3-qemu: panel 480x480 rgb565, 4 bands
       esp32s3-qemu: idle
       ====================== PANIC ======================
