@@ -26,6 +26,9 @@ fi
 
 dir=${TSC_DIR:-${RUNNER_TEMP:?set RUNNER_TEMP or TSC_DIR}/tsc}
 mkdir -p "$dir"
+# Absolute, as the tests run `ljos` from directories of their own, where a relative `LJOS_TSC`
+# names nothing.
+dir=$(cd "$dir" && pwd)
 tarball="$dir/typescript-linux-x64-${version}.tgz"
 curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output "$tarball" "$url"
 echo "$sha512  $tarball" | sha512sum --check --quiet
