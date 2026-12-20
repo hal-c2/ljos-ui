@@ -220,25 +220,61 @@ pub(crate) enum Piece {
 }
 
 impl Pattern {
-    /// Whether the key `name` is of this pattern.
+    /// Whether the key `name` is of this pattern, as tsc tells: it reads
+    /// the key left to right once, without backtracking. Each hole but the
+    /// last runs to where the text after it is first found, a hole with
+    /// another hole right after it takes one character, and the last takes
+    /// the rest; then each hole's text must be of its type. So
+    /// `"a-b-1"` is not of `` `${string}-${number}` `` (its holes read `a`
+    /// and `b-1`), and a key costs one pass, however the pattern is made.
     pub(crate) fn matches(&self, name: &str) -> bool {
-        fn from(pieces: &[Piece], rest: &str) -> bool {
-            let Some((first, others)) = pieces.split_first() else {
-                return rest.is_empty();
-            };
-            match first {
-                Piece::Text(text) => rest
-                    .strip_prefix(&**text)
-                    .is_some_and(|rest| from(others, rest)),
-                Piece::String => (0..=rest.len())
-                    .filter(|at| rest.is_char_boundary(*at))
-                    .any(|at| from(others, &rest[at..])),
-                Piece::Number => (1..=rest.len())
-                    .filter(|at| rest.is_char_boundary(*at))
-                    .any(|at| is_number_text(&rest[..at]) && from(others, &rest[at..])),
+        // The pattern as tsc keeps a template: texts around its holes,
+        // one more text than holes.
+        let mut texts: Vec<String> = vec![String::new()];
+        let mut holes: Vec<&Piece> = Vec::new();
+        for piece in &self.0 {
+            match piece {
+                Piece::Text(text) => texts.last_mut().expect("one text").push_str(text),
+                hole => {
+                    holes.push(hole);
+                    texts.push(String::new());
+                }
             }
         }
-        from(&self.0, name)
+        let (Some(start), Some(end)) = (texts.first(), texts.last()) else {
+            return false;
+        };
+        if holes.is_empty() {
+            return name == start;
+        }
+        if name.len() < start.len() + end.len() || !name.starts_with(&**start) {
+            return false;
+        }
+        let Some(body) = name.strip_suffix(&**end) else {
+            return false;
+        };
+        let mut at = start.len();
+        let mut read: Vec<&str> = Vec::with_capacity(holes.len());
+        for delimiter in &texts[1..texts.len() - 1] {
+            if delimiter.is_empty() {
+                let Some(next) = body[at..].chars().next() else {
+                    return false;
+                };
+                read.push(&body[at..at + next.len_utf8()]);
+                at += next.len_utf8();
+            } else {
+                let Some(found) = body[at..].find(&**delimiter) else {
+                    return false;
+                };
+                read.push(&body[at..at + found]);
+                at += found + delimiter.len();
+            }
+        }
+        read.push(&body[at..]);
+        holes.iter().zip(read).all(|(hole, text)| match hole {
+            Piece::Number => is_number_text(text),
+            _ => true,
+        })
     }
 }
 
@@ -256,13 +292,18 @@ impl std::fmt::Display for Pattern {
     }
 }
 
-/// Whether JavaScript reads `text` as a finite number (`Number(text)`), as
-/// TypeScript holds a `${number}` to: `1`, `2.5`, `1e3`, `0x10`, not ``
-/// nor `1px`.
+/// Whether JavaScript reads `text` as a finite number (`+text`), as tsc
+/// holds a `${number}` hole to: `1`, `2.5`, `1e3`, `0x10`, ` 42`, not ``
+/// nor `1px` nor `1e400`. `+text` drops the white space around a number,
+/// and reads white space alone as 0.
 fn is_number_text(text: &str) -> bool {
-    let text = text.trim();
     if text.is_empty() {
         return false;
+    }
+    // JavaScript's white space and line ends: U+0085 is none, U+FEFF is.
+    let text = text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}');
+    if text.is_empty() {
+        return true;
     }
     for (prefix, radix) in [
         ("0x", 16),
@@ -273,7 +314,15 @@ fn is_number_text(text: &str) -> bool {
         ("0B", 2),
     ] {
         if let Some(digits) = text.strip_prefix(prefix) {
-            return !digits.is_empty() && digits.chars().all(|c| c.is_digit(radix));
+            return !digits.is_empty()
+                && digits.chars().all(|c| c.is_digit(radix))
+                && digits
+                    .chars()
+                    .filter_map(|c| c.to_digit(radix))
+                    .fold(0.0_f64, |value, digit| {
+                        value * f64::from(radix) + f64::from(digit)
+                    })
+                    .is_finite();
         }
     }
     let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
@@ -1632,5 +1681,96 @@ mod tests {
         wants(&mut arena, "toString");
         assert!(arena.member_of_array(frozen, "toString").is_some());
         assert!(arena.member_of_array(numbers, "toString").is_some());
+    }
+
+    fn pattern(pieces: &[Piece]) -> Pattern {
+        Pattern(pieces.to_vec().into_boxed_slice())
+    }
+
+    fn text(text: &str) -> Piece {
+        Piece::Text(text.into())
+    }
+
+    #[test]
+    fn a_key_is_read_left_to_right_as_tsc_reads_it() {
+        let dashed = pattern(&[Piece::String, text("-"), Piece::Number]);
+        assert!(dashed.matches("a-1"));
+        // tsc's hole runs to the first `-`, which leaves `b-1` to `${number}`.
+        assert!(!dashed.matches("a-b-1"));
+        let adjacent = pattern(&[Piece::String, Piece::String, text("x")]);
+        assert!(adjacent.matches("abx"));
+        // A hole with a hole after it takes one character.
+        assert!(!adjacent.matches("x"));
+        let two = pattern(&[Piece::String, Piece::String, Piece::Number]);
+        assert!(two.matches("ab1"));
+        assert!(!two.matches("a1"));
+        let numbers = pattern(&[Piece::Number, Piece::Number]);
+        assert!(numbers.matches("12.5"));
+        assert!(!numbers.matches("1.5.3"));
+        let wide = pattern(&[Piece::String, Piece::Number]);
+        assert!(wide.matches("\u{1f600}1"));
+        let between = pattern(&[
+            text("a"),
+            Piece::String,
+            text("b"),
+            Piece::String,
+            text("b"),
+        ]);
+        assert!(between.matches("abb"));
+        assert!(between.matches("abxb"));
+        assert!(!between.matches("ab"));
+    }
+
+    /// Backtracking over every split of the key took time exponential in
+    /// the holes; tsc's single pass takes one pass however many there are.
+    #[test]
+    fn many_holes_and_a_long_key_take_one_pass() {
+        let mut pieces = vec![Piece::String; 64];
+        pieces.push(text("!"));
+        let many = pattern(&pieces);
+        let key = "a".repeat(100_000);
+        let started = std::time::Instant::now();
+        assert!(!many.matches(&key));
+        assert!(many.matches(&format!("{key}!")));
+        let numbers = pattern(&vec![Piece::Number; 64]);
+        assert!(!numbers.matches(&"1".repeat(100_000)));
+        assert!(numbers.matches(&"1".repeat(64)));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_number_hole_reads_as_javascript_reads_a_number() {
+        for number in [
+            "1", "2.5", "5.", ".5", "1e3", "-1", "+1", "0x10", "0b101", "0o7",
+        ] {
+            assert!(is_number_text(number), "{number:?} is a number");
+        }
+        // `+text` drops JavaScript's white space and reads it alone as 0.
+        for padded in [" 42", "42 ", " ", "\n", "\u{feff}1", "\u{a0}1\u{3000}"] {
+            assert!(is_number_text(padded), "{padded:?} is a number");
+        }
+        let huge_hex = format!("0x{}", "f".repeat(300));
+        for not in [
+            "",
+            "1px",
+            "1_0",
+            "Infinity",
+            "-Infinity",
+            "1e400",
+            "--0x10",
+            "-0x10",
+            "0x",
+            ".",
+            "\u{85}1",
+            "inf",
+            "NaN",
+            &huge_hex,
+        ] {
+            assert!(!is_number_text(not), "{not:?} is not a number");
+        }
     }
 }

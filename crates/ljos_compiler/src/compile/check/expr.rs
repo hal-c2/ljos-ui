@@ -8211,8 +8211,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 match pieces.as_slice() {
                     [] => keys.push(IndexKey::Literal("".into())),
                     [Piece::Text(text)] => keys.push(IndexKey::Literal(text.clone())),
-                    // `${string}` is any string.
-                    [Piece::String] => keys.push(IndexKey::String),
+                    // `${string}` is any string, and so, as tsc makes
+                    // it, is `${string}${string}`: it holds `""` too.
+                    holes if holes.iter().all(|piece| matches!(piece, Piece::String)) => {
+                        keys.push(IndexKey::String);
+                    }
                     _ => keys.push(IndexKey::Pattern(Pattern(pieces.into_boxed_slice()))),
                 }
             }
