@@ -22,7 +22,9 @@ use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, QtObject, Version};
 
 pub mod anchors;
 pub mod animation;
+pub mod attached;
 pub mod effect;
+pub mod input;
 pub mod item;
 pub mod layout;
 mod layout_distribute;
@@ -80,8 +82,7 @@ pub fn register(engine: &Engine) {
     layout::register_layout(engine);
     repeater::register_repeater(engine);
     input::register_input(engine);
-    layout::register_layout(engine);
-    repeater::register_repeater(engine);
+    attached::register_attached(engine);
 }
 
 /// The painters of the types here, most derived first.
