@@ -508,6 +508,10 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// its own `never[]`, whatever it is to satisfy, as TypeScript types it.
     /// `expr_of` takes it, so nothing further down sees it.
     own_literal: bool,
+    /// Set where an array `satisfies` was given was read as a tuple to fit
+    /// an object type (`[1] satisfies { 0: number }`): the array it keeps
+    /// would meet none by its members, so `satisfies` reports nothing.
+    tuple_satisfied: bool,
     /// What `takes_in` settled for two functions, object types or arrays
     /// with no type parameter standing for anything: one taking three of
     /// another, nested, would otherwise be compared three times at each
@@ -563,6 +567,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             kept: HashMap::new(),
             met: HashMap::new(),
             own_literal: false,
+            tuple_satisfied: false,
             taken: RefCell::new(HashMap::new()),
         }
     }
