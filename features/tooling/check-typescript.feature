@@ -477,6 +477,29 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         logic.ts:1:22: error: Type 'string' is not assignable to type 'number'. [TS2322]
         """
 
+    # Read as what a file imports, a `.ts` module sees that file's prelude, so TypeScript can
+    # say something else of the same line there: `plural` is found, and what it gives is a
+    # string, not a number. What the module's importers read is not the module, which the
+    # runtime runs without their prelude: only what it says of the module alone is said.
+    Scenario: What TypeScript says of a module only as a file's import is not said
+      Given the file "logic.ts":
+        """ts
+        export const answer: number = plural(2, { other: "many" })
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import "logic.ts" as Logic
+        Item {
+          width: Logic.answer
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        logic.ts:1:39: error: Cannot find name 'plural'. [TS2304]
+        """
+
     # The only file in Ljós's API is one whose scripts are still JavaScript, which is not given
     # to TypeScript: the module's body is checked with the runtime's declarations all the same.
     Scenario: A module only a file of JavaScript scripts imports logs to the console, for TypeScript too
