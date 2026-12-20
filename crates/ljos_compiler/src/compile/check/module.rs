@@ -1288,7 +1288,7 @@ fn declared_types<'a>(program: &Program<'a>) -> HashSet<&'a str> {
 }
 
 /// Whether `name` is a global type of the TypeScript library a module is
-/// checked against (`lib: es2022, esnext.disposable, esnext.promise`),
+/// checked against (`lib: es2022, esnext.disposable, es2024.promise`),
 /// which the checker may not model but tsc knows.
 pub(super) fn lib_type(name: &str) -> bool {
     matches!(
