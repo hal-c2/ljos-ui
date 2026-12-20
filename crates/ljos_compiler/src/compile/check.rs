@@ -2596,29 +2596,71 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
 
     /// Whether `target` takes what reads as each of `values` at once, as
     /// tsc reads a key more than one index signature covers: as their
-    /// intersection. One of them it takes will do; else each part of the
-    /// first must go into `target`, but a primitive one another of them
-    /// refuses, which the intersection has not.
-    // DECISION: no intersection type here; this is exact for unions of
-    // primitives and of one object type, and errs to refusing otherwise.
+    /// intersection. One of them it takes will do; else each term of the
+    /// intersection must go into `target`, by any type the term is of.
     fn all_take(&self, target: Ty, values: &[Ty], strict: bool, loose: &mut Vec<(Ty, Ty)>) -> bool {
-        let Some((&first, rest)) = values.split_first() else {
-            return true;
-        };
-        if values
+        values
             .iter()
             .any(|&value| self.takes_in(target, value, strict, loose))
-        {
-            return true;
-        }
-        !rest.is_empty()
-            && self.arena.members(first).into_iter().all(|part| {
-                self.takes_in(target, part, strict, loose)
-                    || (self.arena.is_primitive(part)
-                        && rest
-                            .iter()
-                            .any(|&other| !self.takes_in(other, part, strict, loose)))
+            || self.intersection(values).iter().all(|term| {
+                term.iter()
+                    .any(|&ty| self.takes_in(target, ty, strict, loose))
             })
+    }
+
+    /// What is of each of `values` at once, as a union of terms, each the
+    /// types a value of that term is of together. Each part of a value
+    /// meets each term: where one takes the other, as the narrower; where
+    /// both are primitives neither takes, as nothing (`"a" & "b"`,
+    /// `string & number`); else as both, for which the arena has no type.
+    /// Exact where the parts are primitives, and the same in any order.
+    pub(super) fn intersection(&self, values: &[Ty]) -> Vec<Vec<Ty>> {
+        let Some((&first, rest)) = values.split_first() else {
+            return Vec::new();
+        };
+        let mut terms: Vec<Vec<Ty>> = self
+            .arena
+            .members(first)
+            .into_iter()
+            .map(|part| vec![part])
+            .collect();
+        for &value in rest {
+            let parts = self.arena.members(value);
+            let mut met: Vec<Vec<Ty>> = Vec::new();
+            for term in &terms {
+                for &part in &parts {
+                    if let Some(term) = self.meet_part(term, part)
+                        && !met.contains(&term)
+                    {
+                        met.push(term);
+                    }
+                }
+            }
+            terms = met;
+        }
+        terms
+    }
+
+    /// The term `term` of an intersection where `part` is wanted as well,
+    /// or None where nothing is of both.
+    fn meet_part(&self, term: &[Ty], part: Ty) -> Option<Vec<Ty>> {
+        if term.iter().any(|&ty| self.takes(part, ty)) {
+            return Some(term.to_vec());
+        }
+        let primitive = self.arena.is_primitive(part);
+        if term
+            .iter()
+            .any(|&ty| primitive && self.arena.is_primitive(ty) && !self.takes(ty, part))
+        {
+            return None;
+        }
+        let mut term: Vec<Ty> = term
+            .iter()
+            .copied()
+            .filter(|&ty| !self.takes(ty, part))
+            .collect();
+        term.push(part);
+        Some(term)
     }
 
     /// `takes_in` of an object type where `array`, an array of `elem`, is
@@ -2652,7 +2694,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         };
         let mut shared = number.is_some();
         for field in fields {
-            let fits = if &*field.name == "length" {
+            let fits = if field.named("length") {
                 shared = true;
                 self.takes_in(field.ty, Ty::NUMBER, strict, loose)
             } else if let Some(member) = self.arena.member_of_array(array, &field.name) {
@@ -3045,6 +3087,12 @@ mod tests {
     /// before the report says one a place, as (line, column, the text at
     /// its span, message), in the order of the file.
     fn is_bindings(source: &str) -> Vec<(usize, usize, String, String)> {
+        findings(source, Code::TsIsBinding)
+    }
+
+    /// The findings of `code` in the module `source`, as [`is_bindings`]
+    /// reads them.
+    fn findings(source: &str, code: Code) -> Vec<(usize, usize, String, String)> {
         let mut project = Project::new(QtTypeOracle);
         project.add_script("pick.lts", source);
         let allocator = Allocator::default();
@@ -3060,7 +3108,7 @@ mod tests {
         assert_eq!(modules.len(), 1, "the root reaches the module");
         let mut found: Vec<_> = module_findings(&mut compiler, &modules)
             .into_iter()
-            .filter(|(_, code, _, _)| *code == Code::TsIsBinding)
+            .filter(|(_, found, _, _)| *found == code)
             .map(|(at, _, message, span)| {
                 let module = &modules[at];
                 let span = module.map.span(span);
@@ -3079,6 +3127,96 @@ mod tests {
         // In the order of the file, not of the checker's walk.
         found.sort();
         found
+    }
+
+    /// A key two index signatures cover reads as what both give it, in
+    /// either order they are written: each pairing of strings, numbers,
+    /// literals and unions is held to TypeScript 7.0.2's verdict. Row and
+    /// column are the values of `` `k${string}` `` and `` `k${number}` ``;
+    /// each cell lists the targets (`b` for `"b"`, `s` string, `n`
+    /// number, `B` boolean) a `` `k${number}` `` index may read them as.
+    #[test]
+    fn a_key_two_indexes_cover_reads_as_both_in_either_order() {
+        const VALUES: [&str; 7] = [
+            "string",
+            "number",
+            "\"b\"",
+            "\"b\" | \"c\"",
+            "string | number",
+            "boolean",
+            "true | \"b\"",
+        ];
+        const TARGETS: [(char, &str); 4] = [
+            ('b', "\"b\""),
+            ('s', "string"),
+            ('n', "number"),
+            ('B', "boolean"),
+        ];
+        const TSC: [&str; 7] = [
+            ".s.. bsnB bs.. .s.. .s.. bsnB bs..",
+            "bsnB ..n. bsnB bsnB ..n. bsnB bsnB",
+            "bs.. bsnB bs.. bs.. bs.. bsnB bs..",
+            ".s.. bsnB bs.. .s.. .s.. bsnB bs..",
+            ".s.. ..n. bs.. .s.. .... bsnB bs..",
+            "bsnB bsnB bsnB bsnB bsnB ...B ...B",
+            "bs.. bsnB bs.. bs.. bs.. ...B ....",
+        ];
+        let mut source = String::new();
+        let mut cases = Vec::new();
+        for (row, string) in VALUES.iter().enumerate() {
+            let cells: Vec<&str> = TSC[row].split(' ').collect();
+            for (column, number) in VALUES.iter().enumerate() {
+                for (letter, target) in TARGETS {
+                    for first in [true, false] {
+                        let wide = format!("[key: `k${{string}}`]: {string}");
+                        let narrow = format!("[key: `k${{number}}`]: {number}");
+                        let members = match first {
+                            true => format!("{wide}; {narrow}"),
+                            false => format!("{narrow}; {wide}"),
+                        };
+                        source.push_str(&format!(
+                            "export const f{} = (s: {{ {members} }}): {{ [key: `k${{number}}`]: {target} }} => s\n",
+                            cases.len()
+                        ));
+                        cases.push((
+                            cells[column].contains(letter),
+                            format!("{string} and {number} as {target}, wide first: {first}"),
+                        ));
+                    }
+                }
+            }
+        }
+        source.push_str("export const count: number = 0\n");
+        let refused: std::collections::BTreeSet<usize> = findings(&source, Code::TsAssignType)
+            .into_iter()
+            .map(|(line, ..)| line)
+            .collect();
+        for (at, (takes, case)) in cases.iter().enumerate() {
+            assert_eq!(!refused.contains(&(at + 1)), *takes, "{case}");
+        }
+    }
+
+    /// A `satisfies` around a `satisfies` held the literal within to each
+    /// type twice for each one written: thirty of them were a billion
+    /// checks.
+    #[test]
+    fn a_chain_of_satisfies_is_checked_once_for_each() {
+        let mut literal = String::from("{ a: 1, extra: 2 }");
+        for _ in 0..30 {
+            literal = format!("({literal} satisfies {{ a: number; extra: number }})");
+        }
+        let source = format!(
+            "export const deep: {{ a: number }} = {literal}\nexport const count: number = 0\n"
+        );
+        let started = std::time::Instant::now();
+        let found = findings(&source, Code::TsAssignType);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].2, "extra", "{found:?}");
     }
 
     /// Every integer and floating-point name Qt's tables give a property
