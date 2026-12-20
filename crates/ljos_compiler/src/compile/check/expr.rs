@@ -21,7 +21,10 @@ use oxc_ast_visit::Visit;
 
 use super::module::{Space, bases_first, listed};
 use super::shadow::{Between, Shadows};
-use super::ty::{Field, Global, Guard, Kind, Method, Param, Sig, Ty, Web};
+use super::ty::{
+    Field, Global, Guard, Index, Indexed, Kind, Method, Param, Sig, Ty, Web, is_number_name,
+    number_key,
+};
 use super::{Binding, Checker, Fact, FnCtx, Obj, builtins, primitive, web};
 use crate::Code;
 
@@ -1608,6 +1611,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     field.ty
                 })
             }
+            Kind::Indexed(_) => self.key_of(part, name),
             Kind::Array { .. } => builtins::array_member(&mut self.arena, part, name),
             Kind::Map { .. } => builtins::map_member(&mut self.arena, part, name),
             Kind::Promise(_) => web::promise_member(&mut self.arena, part, name),
@@ -1668,13 +1672,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 if self.script_index(object, &m.expression) {
                     return Ty::ERROR;
                 }
-                let ty = self.index(object, index);
+                let ty = self.index(object, index, m.span);
                 // The desugar reads an item of an array pattern after it
                 // tested the array's length.
                 if self.desugared(m.expression.span().start) {
                     return self.arena.without_undefined(ty);
                 }
                 self.indexed = Some(m.span);
+                self.keyed = self
+                    .arena
+                    .parts(object)
+                    .iter()
+                    .any(|part| matches!(self.arena.kind(*part), Kind::Indexed(_)))
+                    .then_some(m.span);
                 ty
             }
             Expression::CallExpression(call) => self.call(call, short),
@@ -1721,11 +1731,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
         let text = self.text(span);
         if self.indexed == Some(span) {
+            let why = self.index_why(span);
             self.report(
                 Code::TsIndexUndefined,
-                format!(
-                    "`{text}` may be undefined, as an index may be past the end: check it first"
-                ),
+                format!("`{text}` may be undefined, as {why}: check it first"),
                 span,
             );
         } else {
@@ -1738,21 +1747,113 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.arena.without_undefined(value)
     }
 
-    /// `object[index]`.
-    fn index(&mut self, object: Ty, index: Ty) -> Ty {
+    /// `object[index]`, written at `span`.
+    fn index(&mut self, object: Ty, index: Ty, span: Span) -> Ty {
         let parts = self.arena.members(object);
         let mut found = Vec::new();
+        let mut refused = false;
         for part in parts {
             let ty = match *self.arena.kind(part) {
                 Kind::Array { elem, .. } if self.arena.is_number(index) || index == Ty::ERROR => {
                     self.arena.or(elem, Ty::UNDEFINED)
                 }
                 Kind::String | Kind::Str(_) => self.arena.or(Ty::STRING, Ty::UNDEFINED),
+                Kind::Record(_) | Kind::Indexed(_) => match self.keyed_by(part, index) {
+                    Ok(ty) => ty,
+                    // tsc's TS7053 and TS7015: what it reads is `any`.
+                    Err(fix) => {
+                        if !refused {
+                            refused = true;
+                            let text = self.text(span);
+                            self.untyped(text, &fix, span);
+                        }
+                        Ty::ERROR
+                    }
+                },
                 _ => Ty::ERROR,
             };
             found.push(ty);
         }
         self.arena.union(found)
+    }
+
+    /// What the key `name` reads of the object type `part`: its field, or
+    /// what an index signature that covers the key gives, which may be
+    /// missing (as `noUncheckedIndexedAccess` has it). None where neither
+    /// has it.
+    fn key_of(&mut self, part: Ty, name: &str) -> Option<Ty> {
+        let (ty, optional) = {
+            let (fields, string, number) = self.arena.kind(part).shape()?;
+            match fields.iter().find(|field| &*field.name == name) {
+                Some(field) => (field.ty, field.optional),
+                None if is_number_name(name) => (number.or(string)?.value, true),
+                None => (string?.value, true),
+            }
+        };
+        Some(if optional {
+            self.arena.or(ty, Ty::UNDEFINED)
+        } else {
+            ty
+        })
+    }
+
+    /// What the object type `part` read by a key of type `index` gives, or
+    /// why the key reads nothing of it.
+    fn keyed_by(&mut self, part: Ty, index: Ty) -> Result<Ty, String> {
+        let shown = |this: &Self| this.arena.display(part, &|o| this.obj_name(o));
+        let (string, number) = match self.arena.kind(part).shape() {
+            Some((_, string, number)) => (string, number),
+            None => return Ok(Ty::ERROR),
+        };
+        let mut found = Vec::new();
+        for key in self.arena.members(index) {
+            let ty = match self.arena.kind(key).clone() {
+                Kind::Str(name) => self.key_of(part, &name).ok_or_else(|| {
+                    let shown = shown(self);
+                    format!("`{shown}` has no member `{name}`, nor an index signature of its keys")
+                })?,
+                Kind::Num(bits) => {
+                    let name = number_key(f64::from_bits(bits));
+                    self.key_of(part, &name).ok_or_else(|| {
+                        let shown = shown(self);
+                        format!(
+                            "`{shown}` has no member `{name}`, nor an index signature of its keys"
+                        )
+                    })?
+                }
+                Kind::Number | Kind::Enum { .. } | Kind::Key { .. } => {
+                    let index = number.or(string).ok_or_else(|| {
+                        let shown = shown(self);
+                        format!("`{shown}` has no index signature of number keys")
+                    })?;
+                    self.arena.or(index.value, Ty::UNDEFINED)
+                }
+                Kind::String | Kind::Color => {
+                    let index = string.ok_or_else(|| {
+                        let shown = shown(self);
+                        format!("`{shown}` has no index signature of string keys")
+                    })?;
+                    self.arena.or(index.value, Ty::UNDEFINED)
+                }
+                Kind::Unknown
+                | Kind::Undefined
+                | Kind::Void
+                | Kind::Null
+                | Kind::Boolean
+                | Kind::Bool(_)
+                | Kind::Record(_)
+                | Kind::Indexed(_)
+                | Kind::Array { .. }
+                | Kind::Object(_)
+                | Kind::Function(_) => {
+                    let word = self.word(key);
+                    return Err(format!("a key is a string or a number, and this is {word}"));
+                }
+                _ => Ty::ERROR,
+            };
+            found.push(ty);
+        }
+        Ok(self.arena.union(found))
     }
 
     /// The local a path starts at: `Some(Some(id))` for a local,
@@ -2071,6 +2172,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     .collect();
                 Some(self.arena.intern(Kind::Record(fields.into_boxed_slice())))
             }
+            Kind::Indexed(indexed) => Some(self.arena.map_indexed(&indexed, &mut |arena, ty| {
+                if arena.is_generic(ty) {
+                    Ty::UNKNOWN
+                } else {
+                    ty
+                }
+            })),
             Kind::Union(parts) => {
                 let parts: Vec<Ty> = parts.iter().filter_map(|part| self.fixed(*part)).collect();
                 (!parts.is_empty()).then(|| self.arena.union(parts))
@@ -2334,6 +2442,34 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     }
                 }
             }
+            // What each key it covers reads: `T` of `{ [key: string]: T }`
+            // given `{ a: 1 }` is a number.
+            Kind::Indexed(indexed) => {
+                let Some((of, string, number)) = self.arena.kind(given).shape() else {
+                    return;
+                };
+                for field in indexed.fields.iter() {
+                    if let Some(given) = of.iter().find(|f| f.name == field.name) {
+                        self.infer(field.ty, given.ty, found);
+                    }
+                }
+                let read = |numbers: bool| {
+                    of.iter()
+                        .filter(move |f| !numbers || is_number_name(&f.name))
+                        .map(|f| f.ty)
+                        .chain(string.iter().chain(number.iter()).map(|index| index.value))
+                };
+                if let Some(index) = indexed.string {
+                    for given in read(false) {
+                        self.infer(index.value, given, found);
+                    }
+                }
+                if let Some(index) = indexed.number {
+                    for given in read(true) {
+                        self.infer(index.value, given, found);
+                    }
+                }
+            }
             Kind::Function(sig) => {
                 if let Kind::Function(of) = self.arena.kind(given) {
                     for (param, given) in sig.params.iter().zip(of.params.iter()) {
@@ -2542,6 +2678,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         }
                     }
                 }
+                // What each key reads: lib's `values<T>(o: { [s: string]: T })`.
+                Kind::Indexed(indexed) => {
+                    for field in indexed.fields.iter() {
+                        held.push(field.ty);
+                        if field.optional {
+                            held.push(Ty::UNDEFINED);
+                        }
+                    }
+                    held.extend(indexed.indexes().map(|index| index.value));
+                }
                 Kind::Array { elem, .. } => held.push(*elem),
                 _ => held.push(Ty::UNKNOWN),
             }
@@ -2569,6 +2715,25 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         })
                         .collect();
                     self.arena.intern(Kind::Record(fields))
+                }
+                Kind::Indexed(indexed) => {
+                    let readonly = |index: Index| Index {
+                        readonly: true,
+                        ..index
+                    };
+                    let fields = indexed
+                        .fields
+                        .iter()
+                        .map(|field| Field {
+                            readonly: true,
+                            ..field.clone()
+                        })
+                        .collect();
+                    self.arena.intern(Kind::Indexed(Box::new(Indexed {
+                        fields,
+                        string: indexed.string.map(readonly),
+                        number: indexed.number.map(readonly),
+                    })))
                 }
                 _ => part,
             })
@@ -2599,6 +2764,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         writes |= !fields.is_empty();
                         written.extend(fields.iter().map(|field| field.name.clone()));
                     }
+                    // Its keys are not known: it may write any.
+                    Kind::Indexed(indexed) => {
+                        writes = true;
+                        written.extend(indexed.fields.iter().map(|field| field.name.clone()));
+                    }
                     Kind::Array { .. } => writes = true,
                     _ => {}
                 }
@@ -2613,10 +2783,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .iter()
                 .any(|&part| matches!(self.arena.kind(part), Kind::Array { readonly: true, .. }));
         let field = written.into_iter().find(|name| {
-            parts.iter().any(|&part| {
-                matches!(self.arena.kind(part), Kind::Record(fields)
-                    if fields.iter().any(|field| field.name == *name && field.readonly))
-            })
+            parts
+                .iter()
+                .any(|&part| match self.arena.kind(part).shape() {
+                    Some((fields, string, number)) => match fields.iter().find(|f| f.name == *name)
+                    {
+                        Some(field) => field.readonly,
+                        None if is_number_name(name) => {
+                            number.or(string).is_some_and(|i| i.readonly)
+                        }
+                        None => string.is_some_and(|index| index.readonly),
+                    },
+                    None => false,
+                })
         });
         let text = self.text(first.span());
         let message = match field {
@@ -3086,6 +3265,106 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 
+    /// An array written in place where an object type is wanted, and no
+    /// array type is: `{ [key: number]: string } = ["a"]`, `{ 0: number } =
+    /// [1]`. tsc reads it as a tuple there, whose length and elements are
+    /// known: what it is is the object type it fits, else the array it is,
+    /// which the place then refuses. None where it is read as an array.
+    fn array_as_object(
+        &mut self,
+        array: &oxc_ast::ast::ArrayExpression<'a>,
+        want: Ty,
+    ) -> Option<Ty> {
+        let parts = self.arena.members(want);
+        let objects: Vec<Ty> = parts
+            .iter()
+            .copied()
+            .filter(|part| self.arena.kind(*part).shape().is_some())
+            .collect();
+        let as_array = parts.iter().any(|part| {
+            matches!(
+                self.arena.kind(*part),
+                Kind::Array { .. }
+                    | Kind::Error
+                    | Kind::Unknown
+                    | Kind::NonPrimitive
+                    | Kind::NonNullish
+                    | Kind::Param { .. }
+            )
+        });
+        // A spread or a hole leaves its length unknown: it is an array.
+        let tuple = array.elements.iter().all(|element| {
+            !matches!(
+                element,
+                ArrayExpressionElement::SpreadElement(_) | ArrayExpressionElement::Elision(_)
+            )
+        });
+        if objects.is_empty() || as_array || !tuple {
+            return None;
+        }
+        let one = match objects.as_slice() {
+            [one] => Some(*one),
+            _ => None,
+        };
+        let mut elems = Vec::with_capacity(array.elements.len());
+        for (at, element) in array.elements.iter().enumerate() {
+            let elem_want = one.and_then(|one| self.record_field(one, &at.to_string()));
+            elems.push(self.expr(element.to_expression(), elem_want.map(|(ty, _)| ty)));
+        }
+        if let Some(object) = objects
+            .iter()
+            .copied()
+            .find(|o| self.tuple_fits(*o, &elems))
+        {
+            return Some(object);
+        }
+        // DECISION: as the array arm makes it, a mutable array of what it
+        // holds; `[]` is tsc's `never[]`.
+        let all = self.arena.union(elems);
+        let all = self.arena.widen(all);
+        Some(self.arena.array(all, false))
+    }
+
+    /// Whether a tuple of `elems` goes where the object type `object` is:
+    /// it has no string index signature, a number index signature takes
+    /// each element, each field named by a number has its element unless
+    /// it is optional, and `length` takes its length. Where every field is
+    /// optional, the tuple has one of them (tsc's TS2559).
+    fn tuple_fits(&mut self, object: Ty, elems: &[Ty]) -> bool {
+        let length = self.arena.num(elems.len() as f64);
+        let Some((fields, string, number)) = self.arena.kind(object).shape() else {
+            return false;
+        };
+        if string.is_some() {
+            return false;
+        }
+        if let Some(number) = number
+            && !elems.iter().all(|elem| self.takes(number.value, *elem))
+        {
+            return false;
+        }
+        let mut shared = number.is_some() || fields.is_empty();
+        for field in fields {
+            let at = is_number_name(&field.name)
+                .then(|| field.name.parse::<usize>().ok())
+                .flatten()
+                .filter(|at| *at < elems.len());
+            let fits = if &*field.name == "length" {
+                shared = true;
+                self.takes(field.ty, length)
+            } else if let Some(at) = at {
+                shared = true;
+                self.takes(field.ty, elems[at])
+            } else {
+                field.optional
+            };
+            if !fits {
+                return false;
+            }
+        }
+        shared
+    }
+
     /// Whether each `[]` written in `e`, read as `want`, is read where an
     /// array can go, as tsc's `never[]` must be. Only arrays written in
     /// place (`as const` too) are looked into; what they hold otherwise is
@@ -3268,6 +3547,23 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     fn expr_of(&mut self, e: &Expression<'a>, want: Option<Ty>) -> Ty {
+        // `[1] as const` is a tuple too: tsc's `readonly [1]`.
+        let array = match e {
+            Expression::ArrayExpression(array) => Some(&**array),
+            Expression::TSAsExpression(cast) if is_const(&cast.type_annotation) => {
+                match cast.expression.without_parentheses() {
+                    Expression::ArrayExpression(array) => Some(&**array),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        if let Some(array) = array
+            && let Some(want) = want
+            && let Some(ty) = self.array_as_object(array, want)
+        {
+            return ty;
+        }
         match e {
             Expression::BooleanLiteral(b) => self.arena.boolean(b.value),
             Expression::NullLiteral(null) => {
@@ -3354,19 +3650,26 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Expression::ObjectExpression(object) => {
                 let want = want.map(|want| self.discriminated(want, object));
                 let mut fields: Vec<Field> = Vec::with_capacity(object.properties.len());
+                let mut indexes = [None, None];
                 for property in &object.properties {
                     let property = match property {
                         ObjectPropertyKind::ObjectProperty(property) => property,
                         ObjectPropertyKind::SpreadProperty(spread) => {
-                            if !self.spread_into(&mut fields, spread) {
+                            if !self.spread_into(&mut fields, &mut indexes, spread) {
                                 return Ty::ERROR;
                             }
                             continue;
                         }
                     };
+                    let number;
                     let name = match &property.key {
                         PropertyKey::StaticIdentifier(id) => id.name.as_str(),
                         PropertyKey::StringLiteral(s) => s.value.as_str(),
+                        // `{ 0: x }` is the member `"0"`, as JavaScript names it.
+                        PropertyKey::NumericLiteral(n) => {
+                            number = number_key(n.value);
+                            number.as_str()
+                        }
                         PropertyKey::StaticMemberExpression(m)
                             if property.computed
                                 && let Some(name) = self.symbol_member(&m.object, &m.property) =>
@@ -3442,7 +3745,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     .filter(|field| seen.insert(field.name.clone()))
                     .collect();
                 kept.reverse();
-                self.arena.intern(Kind::Record(kept.into_boxed_slice()))
+                match indexes {
+                    [None, None] => self.arena.intern(Kind::Record(kept.into_boxed_slice())),
+                    [string, number] => self.arena.intern(Kind::Indexed(Box::new(Indexed {
+                        fields: kept.into_boxed_slice(),
+                        string,
+                        number,
+                    }))),
+                }
             }
             Expression::UnaryExpression(unary) => {
                 if unary.operator == UnaryOperator::Delete {
@@ -3590,10 +3900,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         {
                             return self.expr(&assignment.right, None);
                         }
-                        let ty = self.index(object, index);
+                        if self.write_key(object, index, m.span) {
+                            return self.expr(&assignment.right, None);
+                        }
+                        let ty = self.index(object, index, m.span);
                         let ty = self.arena.without_undefined(ty);
+                        // Named by what is written, so the value given is
+                        // checked against what the key holds, as tsc does.
                         Some(Place {
-                            name: String::new(),
+                            name: self.text(m.span).to_string(),
                             word: self.word(ty),
                             ty,
                             key: None,
@@ -4035,7 +4350,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// Adds the members `...value` gives to `fields`, as TypeScript does:
     /// a required member replaces one before it, an optional one may leave
     /// it, so it is either type. Whether the spread has a type.
-    fn spread_into(&mut self, fields: &mut Vec<Field>, spread: &SpreadElement<'a>) -> bool {
+    fn spread_into(
+        &mut self,
+        fields: &mut Vec<Field>,
+        indexes: &mut [Option<Index>; 2],
+        spread: &SpreadElement<'a>,
+    ) -> bool {
         let given = self.expr(&spread.argument, None);
         if given == Ty::ERROR {
             return false;
@@ -4043,14 +4363,32 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         // Spreading what may be undefined gives nothing when it is.
         let maybe = self.arena.has_undefined(given);
         let given = self.arena.without_undefined(given);
-        let Kind::Record(spread_fields) = self.arena.kind(given).clone() else {
-            let what = format!("...{}", self.text(spread.argument.span()));
-            self.untyped(
-                &what,
-                "only an object of a `{ … }` type spreads",
-                spread.span,
-            );
-            return false;
+        // An index signature's keys are the copy's too, as are their values.
+        if let Kind::Indexed(indexed) = self.arena.kind(given).clone() {
+            for (into, index) in indexes.iter_mut().zip([indexed.string, indexed.number]) {
+                let Some(index) = index else { continue };
+                let value = match into {
+                    Some(before) => self.arena.or(before.value, index.value),
+                    None => index.value,
+                };
+                *into = Some(Index {
+                    value,
+                    readonly: false,
+                });
+            }
+        }
+        let spread_fields = match self.arena.kind(given).clone() {
+            Kind::Record(fields) => fields,
+            Kind::Indexed(indexed) => indexed.fields,
+            _ => {
+                let what = format!("...{}", self.text(spread.argument.span()));
+                self.untyped(
+                    &what,
+                    "only an object of a `{ … }` type spreads",
+                    spread.span,
+                );
+                return false;
+            }
         };
         for field in spread_fields {
             let optional = field.optional || maybe;
@@ -4124,6 +4462,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .iter()
                 .find(|f| &*f.name == name)
                 .map(|f| (f.ty, f.optional)),
+            // A key no field names is what its index signature reads.
+            Kind::Indexed(indexed) => match indexed.fields.iter().find(|f| &*f.name == name) {
+                Some(f) => Some((f.ty, f.optional)),
+                None => indexed.index_of(name).map(|index| (index.value, false)),
+            },
             _ => None,
         }
     }
@@ -4201,8 +4544,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// declares the member readonly, which is reported.
     fn write_member(&mut self, object: Ty, name: &str, span: Span) -> bool {
         let readonly = self.arena.members(object).into_iter().any(|part| {
-            matches!(self.arena.kind(part), Kind::Record(fields)
-                if fields.iter().any(|field| &*field.name == name && field.readonly))
+            match self.arena.kind(part).shape() {
+                Some((fields, string, _)) => match fields.iter().find(|f| &*f.name == name) {
+                    Some(field) => field.readonly,
+                    None => string.is_some_and(|index| index.readonly),
+                },
+                None => false,
+            }
         });
         if readonly {
             self.report(
@@ -4232,6 +4580,48 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             span,
         );
         true
+    }
+
+    /// A write to the key of type `index` of `object`, written at `span`:
+    /// whether a part of it has the key readonly, by a field or an index
+    /// signature, which is reported (tsc's TS2542).
+    fn write_key(&mut self, object: Ty, index: Ty, span: Span) -> bool {
+        let names: Vec<Option<String>> = self
+            .arena
+            .members(index)
+            .into_iter()
+            .map(|key| match self.arena.kind(key) {
+                Kind::Str(name) => Some(name.to_string()),
+                Kind::Num(bits) => Some(number_key(f64::from_bits(*bits))),
+                _ => None,
+            })
+            .collect();
+        let readonly = self.arena.members(object).into_iter().any(|part| {
+            let Some((fields, string, number)) = self.arena.kind(part).shape() else {
+                return false;
+            };
+            names.iter().any(|name| {
+                let index = match name {
+                    Some(name) => match fields.iter().find(|field| &*field.name == name) {
+                        Some(field) => return field.readonly,
+                        None if is_number_name(name) => number.or(string),
+                        None => string,
+                    },
+                    None if self.arena.is_number(index) => number.or(string),
+                    None => string,
+                };
+                index.is_some_and(|index| index.readonly)
+            })
+        });
+        if readonly {
+            let text = self.text(span);
+            self.report(
+                Code::TsReadonly,
+                format!("`{text}` is readonly: build a new object with the value it should have"),
+                span,
+            );
+        }
+        readonly
     }
 
     /// An optional member given `undefined`, written at `span`.
@@ -4335,12 +4725,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             });
         }
         let ty = self.member(object, name);
-        let exact = match self.arena.kind(object) {
-            Kind::Record(fields) => fields
-                .iter()
-                .find(|field| &*field.name == name && field.optional)
-                .map(|field| field.ty),
-            _ => None,
+        let (ty, exact) = match self.arena.kind(object).shape() {
+            Some((fields, string, _)) => match fields.iter().find(|field| &*field.name == name) {
+                Some(field) => (ty, field.optional.then_some(field.ty)),
+                // What an index signature reads may be missing; what it is
+                // given is its value.
+                None => (string.map_or(ty, |index| index.value), None),
+            },
+            None => (ty, None),
         };
         Some(Place {
             name: name.to_string(),
@@ -4475,6 +4867,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     | Kind::NonPrimitive
                     | Kind::Object(_)
                     | Kind::Record(_)
+                    | Kind::Indexed(_)
                     | Kind::Array { .. }
                     | Kind::Map { .. }
                     | Kind::Promise(_)
@@ -4604,6 +4997,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Kind::Bool(true)
                 | Kind::Object(_)
                 | Kind::Record(_)
+                | Kind::Indexed(_)
                 | Kind::NonPrimitive
                 | Kind::Array { .. }
                 | Kind::Map { .. }
@@ -6649,7 +7043,31 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     pub(super) fn record(&mut self, members: &[TSSignature<'a>]) -> Ty {
         let mut fields = Vec::with_capacity(members.len());
+        let mut string: Option<Index> = None;
+        let mut number: Option<Index> = None;
+        // Where each field is written, for what its index signature says
+        // of it.
+        let mut spans: Vec<Span> = Vec::with_capacity(members.len());
+        let mut number_span = None;
         for member in members {
+            if let TSSignature::TSIndexSignature(signature) = member {
+                let key = &signature.parameter.type_annotation.type_annotation;
+                let index = Index {
+                    value: self.annot(&signature.type_annotation.type_annotation),
+                    readonly: signature.readonly,
+                };
+                match key {
+                    TSType::TSStringKeyword(_) => string = Some(index),
+                    TSType::TSNumberKeyword(_) => {
+                        number = Some(index);
+                        number_span = Some(signature.span);
+                    }
+                    // A key of literals or of a template is a mapped type's,
+                    // which the checker does not type: anything goes there.
+                    _ => return Ty::ERROR,
+                }
+                continue;
+            }
             if let TSSignature::TSMethodSignature(method) = member
                 && let PropertyKey::StaticIdentifier(id) = &method.key
             {
@@ -6664,14 +7082,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     optional: method.optional,
                     readonly: false,
                 });
+                spans.push(method.span);
                 continue;
             }
             let TSSignature::TSPropertySignature(property) = member else {
                 return Ty::ERROR;
             };
-            let name = match &property.key {
-                PropertyKey::StaticIdentifier(id) => id.name.as_str(),
-                PropertyKey::StringLiteral(s) => s.value.as_str(),
+            let name: Box<str> = match &property.key {
+                PropertyKey::StaticIdentifier(id) => id.name.as_str().into(),
+                PropertyKey::StringLiteral(s) => s.value.as_str().into(),
+                // `{ 0: number }` is the field `"0"`, as JavaScript names it.
+                PropertyKey::NumericLiteral(n) => number_key(n.value).into(),
                 _ => return Ty::ERROR,
             };
             let ty = match &property.type_annotation {
@@ -6679,13 +7100,74 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 None => Ty::ERROR,
             };
             fields.push(Field {
-                name: name.into(),
+                name,
                 ty,
                 optional: property.optional,
                 readonly: property.readonly,
             });
+            spans.push(property.span);
         }
-        self.arena.intern(Kind::Record(fields.into_boxed_slice()))
+        if string.is_none() && number.is_none() {
+            return self.arena.intern(Kind::Record(fields.into_boxed_slice()));
+        }
+        // What tsc's TS2411 and TS2413 say: a key reads what its index
+        // signature says, so what is written beside one is of its type.
+        self.index_members_fit(&fields, &spans, string, number, number_span);
+        self.arena.intern(Kind::Indexed(Box::new(Indexed {
+            fields: fields.into_boxed_slice(),
+            string,
+            number,
+        })))
+    }
+
+    /// Reports each member of an object type that its index signature
+    /// does not take (tsc's TS2411), and a number index signature the
+    /// string one does not (TS2413).
+    fn index_members_fit(
+        &mut self,
+        fields: &[Field],
+        spans: &[Span],
+        string: Option<Index>,
+        number: Option<Index>,
+        number_span: Option<Span>,
+    ) {
+        for (field, span) in fields.iter().zip(spans) {
+            let numbered = number.filter(|_| is_number_name(&field.name));
+            for (key, index) in [("number", numbered), ("string", string)] {
+                let Some(index) = index else { continue };
+                if self.takes(index.value, field.ty) {
+                    continue;
+                }
+                let (want, got) = {
+                    let want = self.word(index.value);
+                    self.told_apart(index.value, want, field.ty)
+                };
+                self.report(
+                    Code::TsAssignType,
+                    format!(
+                        "`{}` is {got}, and every {key} key of this object type is {want}",
+                        field.name
+                    ),
+                    *span,
+                );
+                break;
+            }
+        }
+        if let (Some(string), Some(number), Some(span)) = (string, number, number_span)
+            && !self.takes(string.value, number.value)
+        {
+            let (want, got) = {
+                let want = self.word(string.value);
+                self.told_apart(string.value, want, number.value)
+            };
+            self.report(
+                Code::TsAssignType,
+                format!(
+                    "a number key of this object type is {got}, and every string key is {want}: a number key is a string key too"
+                ),
+                span,
+            );
+        }
     }
 }
 

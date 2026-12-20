@@ -696,6 +696,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         let fresh = std::mem::take(&mut self.fresh);
         let nested = std::mem::take(&mut self.nested);
         let indexed = self.indexed.take();
+        let keyed = self.keyed.take();
         let code = if module.broken {
             Code::Syntax
         } else {
@@ -723,6 +724,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         self.fresh = fresh;
         self.nested = nested;
         self.indexed = indexed;
+        self.keyed = keyed;
         self.read[index] = Read::Done(exports);
     }
 

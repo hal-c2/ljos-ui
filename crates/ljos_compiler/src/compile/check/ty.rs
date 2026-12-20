@@ -169,6 +169,65 @@ pub(crate) struct Field {
     pub(crate) readonly: bool,
 }
 
+/// An object type with an index signature: `{ [key: string]: number }`,
+/// `{ a: string; [key: number]: string }`. A number key names a field by
+/// the text JavaScript makes of it (`0x10` is the field `16`).
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Indexed {
+    /// The fields written by name, in the order written.
+    pub(crate) fields: Box<[Field]>,
+    /// `[key: string]: T`: what any key reads.
+    pub(crate) string: Option<Index>,
+    /// `[key: number]: T`: what a number key, and a field named by a
+    /// number, reads.
+    pub(crate) number: Option<Index>,
+}
+
+/// The value of an index signature, and whether it is written `readonly`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Index {
+    pub(crate) value: Ty,
+    pub(crate) readonly: bool,
+}
+
+impl Indexed {
+    /// The index signatures, string first.
+    pub(crate) fn indexes(&self) -> impl Iterator<Item = Index> + '_ {
+        self.string.iter().chain(self.number.iter()).copied()
+    }
+
+    /// The index signature a key of the name `name` reads: the number one
+    /// for a name that is a number's text, if there is one, else the
+    /// string one.
+    pub(crate) fn index_of(&self, name: &str) -> Option<Index> {
+        if is_number_name(name) {
+            self.number.or(self.string)
+        } else {
+            self.string
+        }
+    }
+}
+
+/// Whether `name` is the text JavaScript makes of a number (`0`, `1.5`,
+/// `-1`): a key a number index signature covers.
+pub(crate) fn is_number_name(name: &str) -> bool {
+    name.parse::<f64>()
+        .is_ok_and(|value| number_key(value) == name)
+}
+
+/// The key a number names in an object: `0x10` is `16`, `1.0` is `1`.
+pub(crate) fn number_key(value: f64) -> String {
+    if value.is_nan() {
+        "NaN".into()
+    } else if value.is_infinite() {
+        if value > 0.0 { "Infinity" } else { "-Infinity" }.into()
+    } else if value == 0.0 {
+        "0".into()
+    } else {
+        number_text(value)
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Param {
     pub(crate) name: Box<str>,
@@ -244,6 +303,8 @@ pub(crate) enum Kind {
     Script(Box<str>),
     /// A TypeScript object type. Its fields are in the order written.
     Record(Box<[Field]>),
+    /// A TypeScript object type with an index signature.
+    Indexed(Box<Indexed>),
     Array {
         elem: Ty,
         readonly: bool,
@@ -286,6 +347,18 @@ pub(crate) enum Kind {
         name: Box<str>,
         constraint: Ty,
     },
+}
+
+impl Kind {
+    /// An object type's fields and index signatures: a `Record` is one with
+    /// no index signature.
+    pub(crate) fn shape(&self) -> Option<(&[Field], Option<Index>, Option<Index>)> {
+        match self {
+            Kind::Record(fields) => Some((fields, None, None)),
+            Kind::Indexed(indexed) => Some((&indexed.fields, indexed.string, indexed.number)),
+            _ => None,
+        }
+    }
 }
 
 /// Every type the checker has made for one file.
@@ -353,6 +426,10 @@ impl Arena {
             Kind::Param { .. } => true,
             Kind::Union(parts) => parts.iter().any(of),
             Kind::Record(fields) => fields.iter().any(|f| of(&f.ty)),
+            Kind::Indexed(indexed) => {
+                indexed.fields.iter().any(|f| of(&f.ty))
+                    || indexed.indexes().any(|index| of(&index.value))
+            }
             Kind::Array { elem, .. } => of(elem),
             Kind::Map { key, value } => of(key) || of(value),
             Kind::Promise(value) => of(value),
@@ -478,6 +555,9 @@ impl Arena {
                     .collect();
                 self.intern(Kind::Record(fields.into_boxed_slice()))
             }
+            Kind::Indexed(indexed) => self.map_indexed(&indexed, &mut |arena, ty| {
+                arena.substitute_under(ty, with, bound)
+            }),
             Kind::Array { elem, readonly } => {
                 let elem = self.substitute_under(elem, with, bound);
                 self.array(elem, readonly)
@@ -638,6 +718,36 @@ impl Arena {
         self.intern(Kind::Array { elem, readonly })
     }
 
+    /// `indexed` with the type of each field and each index signature's
+    /// value put through `map`.
+    pub(crate) fn map_indexed(
+        &mut self,
+        indexed: &Indexed,
+        map: &mut dyn FnMut(&mut Arena, Ty) -> Ty,
+    ) -> Ty {
+        let fields: Vec<Field> = indexed
+            .fields
+            .iter()
+            .map(|f| Field {
+                ty: map(self, f.ty),
+                ..f.clone()
+            })
+            .collect();
+        let string = indexed.string.map(|index| Index {
+            value: map(self, index.value),
+            ..index
+        });
+        let number = indexed.number.map(|index| Index {
+            value: map(self, index.value),
+            ..index
+        });
+        self.intern(Kind::Indexed(Box::new(Indexed {
+            fields: fields.into_boxed_slice(),
+            string,
+            number,
+        })))
+    }
+
     pub(crate) fn function(&mut self, sig: Sig) -> Ty {
         self.intern(Kind::Function(Box::new(sig)))
     }
@@ -750,6 +860,10 @@ impl Arena {
                     .collect();
                 self.intern(Kind::Record(fields.into_boxed_slice()))
             }
+            Kind::Indexed(indexed) => {
+                let indexed = (**indexed).clone();
+                self.map_indexed(&indexed, &mut |arena, ty| arena.widen(ty))
+            }
             Kind::Array { elem, readonly } => {
                 let (elem, readonly) = (*elem, *readonly);
                 let elem = self.widen(elem);
@@ -837,6 +951,7 @@ impl Arena {
             Kind::Function(_) | Kind::Method(..) => "function",
             Kind::Object(_)
             | Kind::Record(_)
+            | Kind::Indexed(_)
             | Kind::Array { .. }
             | Kind::Map { .. }
             | Kind::Promise(_)
@@ -900,6 +1015,30 @@ impl Arena {
                     })
                     .collect();
                 format!("{{ {} }}", fields.join("; "))
+            }
+            Kind::Indexed(indexed) => {
+                let field = |f: &Field| {
+                    let optional = if f.optional { "?" } else { "" };
+                    let readonly = if f.readonly { "readonly " } else { "" };
+                    format!(
+                        "{readonly}{}{optional}: {}",
+                        f.name,
+                        self.display(f.ty, object)
+                    )
+                };
+                let index = |key: &str, index: Index| {
+                    let readonly = if index.readonly { "readonly " } else { "" };
+                    format!(
+                        "{readonly}[key: {key}]: {}",
+                        self.display(index.value, object)
+                    )
+                };
+                // As TypeScript writes one: its index signatures first.
+                let mut members: Vec<String> = Vec::new();
+                members.extend(indexed.string.map(|i| index("string", i)));
+                members.extend(indexed.number.map(|i| index("number", i)));
+                members.extend(indexed.fields.iter().map(field));
+                format!("{{ {} }}", members.join("; "))
             }
             Kind::Array { elem, readonly } => {
                 let elem_text = self.display(*elem, object);
@@ -993,7 +1132,7 @@ impl Arena {
                 Kind::Namespace(name) => format!("the namespace {name}"),
                 Kind::Module(key) => format!("the module {key}"),
                 Kind::Script(key) => format!("the JavaScript file {key}"),
-                Kind::Record(_) => "an object".into(),
+                Kind::Record(_) | Kind::Indexed(_) => "an object".into(),
                 Kind::Array { .. } => article(&self.display(*part, object)),
                 Kind::Map { .. } => "a Map".into(),
                 Kind::Promise(_) => article(&self.display(*part, object)),

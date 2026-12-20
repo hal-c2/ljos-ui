@@ -267,7 +267,7 @@ pub(super) fn primitive_member(
     Some(arena.intern(Kind::Method(receiver, Method::Primitive(found))))
 }
 
-const ARRAY_READ: &[&str] = &[
+pub(super) const ARRAY_READ: &[&str] = &[
     "concat", "every", "filter", "find", "forEach", "includes", "indexOf", "join", "map", "reduce",
     "slice", "some",
 ];

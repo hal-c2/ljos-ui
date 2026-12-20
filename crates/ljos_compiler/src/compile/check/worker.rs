@@ -770,6 +770,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Kind::Record(fields) => fields.iter().find_map(|field| {
                 self.uncopied(field.ty, format!("{at}.{}", field.name), depth + 1)
             }),
+            Kind::Indexed(indexed) => indexed
+                .fields
+                .iter()
+                .find_map(|field| {
+                    self.uncopied(field.ty, format!("{at}.{}", field.name), depth + 1)
+                })
+                .or_else(|| {
+                    let string = indexed.string.map(|index| (index, "[string]"));
+                    let number = indexed.number.map(|index| (index, "[number]"));
+                    string.into_iter().chain(number).find_map(|(index, key)| {
+                        self.uncopied(index.value, format!("{at}{key}"), depth + 1)
+                    })
+                }),
             Kind::Array { elem, .. } => self.uncopied(*elem, format!("{at}[number]"), depth + 1),
             Kind::Union(parts) => parts
                 .iter()
