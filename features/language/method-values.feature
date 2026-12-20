@@ -48,7 +48,7 @@ Feature: A built-in method used as a value
       methods.ts:9:42: error: `f` is `(x: number) => string`; this gives it `(...rest: number[]) => number` [ts-assign-type]
       methods.ts:10:49: error: `abs` is `(a: number) => string`; this gives it `(x: number) => number` [ts-assign-type]
       methods.ts:11:62: error: `read` is `(k: number) => undefined | number`; this gives it `(key: string) => undefined | number` [ts-assign-type]
-      methods.ts:12:51: error: `found` is `(x: string) => string`; this gives it `(predicate: (value: number, index?: number, array: number[]) => boolean) => undefined | number` [ts-assign-type]
+      methods.ts:12:51: error: `found` is `(x: string) => string`; this gives it `(predicate: (value: number, index: number, array: number[]) => boolean) => undefined | number` [ts-assign-type]
       2 files, 9 errors, 0 warnings
       ljos: 9 errors
       """
@@ -130,14 +130,98 @@ Feature: A built-in method used as a value
       ljos: 2 errors
       """
 
-  # TypeScript 7 reports TS2322 on `mapped`: lib types `map` as a generic method. The checker types
-  # `map`, `reduce` and `filter` at their calls, by their callbacks, so one read as a value goes where
-  # any function is wanted.
-  Scenario: A method the checker types at its call goes where any function is wanted
+  # TypeScript 7 reports TS2322 on each of these lines. A method whose call the checker types by its
+  # callbacks or arguments (`map`, `filter`, `reduce`, `Array.from`, `Object.values`, a promise's
+  # `then`, `Promise.all`) is, as a value, lib's generic signature: what stands for its type parameters
+  # is what the function type wanted makes of them, and what the subset does not write (`any`,
+  # `Awaited<T>`, a tuple) lets by.
+  Scenario: A method the checker types at its call is held to the function type wanted as lib types it
     Given the file "methods.ts":
       """ts
       const xs: number[] = [1]
+      const p: Promise<number> = Promise.resolve(1)
       export const mapped: (x: string) => string = xs.map
+      export const mapsTo: (cb: (v: number) => string) => number[] = xs.map
+      export const mapsFrom: (cb: (v: string) => string) => string[] = xs.map
+      export const filtered: (x: string) => string = xs.filter
+      export const reduced: (x: string) => string = xs.reduce
+      export const from: (x: number) => number[] = Array.from
+      export const of: (...items: number[]) => string[] = Array.of
+      export const values: (o: { a: number }) => string = Object.values
+      export const entries: (o: { a: number }) => string[] = Object.entries
+      export const assigned: (t: undefined) => string = Object.assign
+      export const then: (f: (v: string) => string) => Promise<string> = p.then
+      export const thenTo: (f: (v: number) => string) => Promise<number> = p.then
+      export const caught: (r: (e: unknown) => string) => Promise<number> = p.catch
+      export const settled: (f: () => void) => Promise<string> = p.finally
+      export const resolved: (x: number) => number = Promise.resolve
+      export const all: (xs: Promise<number>[]) => Promise<string> = Promise.all
+      export const allSettled: (xs: Promise<number>[]) => Promise<number[]> = Promise.allSettled
+      export const withResolvers: () => Promise<number> = Promise.withResolvers
+      """
+    And the file "Methods.ljos":
+      """ljos
+      import Ljos.Ui
+      import "methods.ts" as Methods
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      methods.ts:3:52: error: `mapped` is `(x: string) => string`; this gives it `(callbackfn: (value: number, index: number, array: number[]) => error) => error[]` [ts-assign-type]
+      methods.ts:4:70: error: `mapsTo` is `(cb: (v: number) => string) => number[]`; this gives it `(callbackfn: (value: number, index: number, array: number[]) => string) => string[]` [ts-assign-type]
+      methods.ts:5:72: error: `mapsFrom` is `(cb: (v: string) => string) => string[]`; this gives it `(callbackfn: (value: number, index: number, array: number[]) => string) => string[]` [ts-assign-type]
+      methods.ts:6:54: error: `filtered` is `(x: string) => string`; this gives it `(predicate: (value: number, index: number, array: number[]) => unknown) => number[]` [ts-assign-type]
+      methods.ts:7:53: error: `reduced` is `(x: string) => string`; this gives it `(callbackfn: (previousValue: string, currentValue: number, currentIndex: number, array: number[]) => string, initialValue?: string) => string` [ts-assign-type]
+      methods.ts:8:52: error: `from` is `(x: number) => number[]`; this gives it `(arrayLike: string | readonly error[], mapfn?: (v: error, k: number) => error) => error[]` [ts-assign-type]
+      methods.ts:9:59: error: `of` is `(...rest: number[]) => string[]`; this gives it `(...rest: string[]) => string[]` [ts-assign-type]
+      methods.ts:10:59: error: `values` is `(o: { a: number }) => string`; this gives it `(o: {}) => error[]` [ts-assign-type]
+      methods.ts:11:62: error: `entries` is `(o: { a: number }) => string[]`; this gives it `(o: {}) => error[][]` [ts-assign-type]
+      methods.ts:12:57: error: `assigned` is `(t: undefined) => string`; this gives it `(target: {}, ...rest: error[]) => error` [ts-assign-type]
+      methods.ts:13:74: error: `then` is `(f: (v: string) => string) => Promise<string>`; this gives it `(onfulfilled?: (value: number) => string | Promise<string>, onrejected?: (reason: error) => string | Promise<string>) => Promise<string>` [ts-assign-type]
+      methods.ts:14:76: error: `thenTo` is `(f: (v: number) => string) => Promise<number>`; this gives it `(onfulfilled?: (value: number) => string | Promise<string>, onrejected?: (reason: error) => string | Promise<string>) => Promise<string>` [ts-assign-type]
+      methods.ts:15:77: error: `caught` is `(r: (e: unknown) => string) => Promise<number>`; this gives it `(onrejected?: (reason: error) => string | Promise<string>) => Promise<number | string>` [ts-assign-type]
+      methods.ts:16:66: error: `settled` is `(f: () => void) => Promise<string>`; this gives it `(onfinally?: () => void) => Promise<number>` [ts-assign-type]
+      methods.ts:17:54: error: `resolved` is `(x: number) => number`; this gives it `(value?: error) => Promise<error>` [ts-assign-type]
+      methods.ts:18:70: error: `all` is `(xs: Promise<number>[]) => Promise<string>`; this gives it `(values: error) => Promise<error[]>` [ts-assign-type]
+      methods.ts:19:79: error: `allSettled` is `(xs: Promise<number>[]) => Promise<number[]>`; this gives it `(values: error) => Promise<({ status: "fulfilled"; value: error } | { status: "rejected"; reason: unknown })[]>` [ts-assign-type]
+      methods.ts:20:59: error: `withResolvers` is `() => Promise<number>`; this gives it `() => { promise: Promise<error>; resolve: (value: error) => void; reject: (reason?: unknown) => void }` [ts-assign-type]
+      2 files, 18 errors, 0 warnings
+      ljos: 18 errors
+      """
+
+  # TypeScript 7 reports nothing here: a type parameter is what the function type wanted makes of it,
+  # from its parameters first (`(v: number) => string` makes `map`'s `U` a string), and lib's
+  # `Promise.resolve` and `Object.freeze` give what tsc does not hold to what is wanted of it.
+  # DECISION: one signature stands for lib's overloads, the one that takes what any of them does, so
+  # Ljós also takes two that tsc refuses: `reduce` given no initial value where the callback's first
+  # parameter is not an element (`(cb: (a: string, b: number) => string) => string`), and `filter`
+  # given a predicate that says no guard where a narrower array is wanted
+  # (`(p: (v: number) => boolean) => 1[]`).
+  Scenario: A method the checker types at its call goes where lib's signature fits the function type wanted
+    Given the file "methods.ts":
+      """ts
+      const xs: number[] = [1]
+      const p: Promise<number> = Promise.resolve(1)
+      export const mapsStrings: (cb: (v: number) => string) => string[] = xs.map
+      export const keeps: (p: (v: number) => boolean) => number[] = xs.filter
+      export const narrows: (p: (v: number) => v is 1) => 1[] = xs.filter
+      export const sums: (cb: (a: number, b: number) => number) => number = xs.reduce
+      export const joins: (cb: (a: string, b: number) => string, init: string) => string = xs.reduce
+      export const copies: (xs: number[]) => number[] = Array.from
+      export const chars: (s: string) => string[] = Array.from
+      export const items: (...items: number[]) => number[] = Array.of
+      export const valuesOf: (o: { a: number }) => number[] = Object.values
+      export const frozen: (o: number) => string = Object.freeze
+      export const assigns: (t: { a: number }, s: { b: number }) => { a: number } = Object.assign
+      export const thens: (f: (v: number) => string) => Promise<string> = p.then
+      export const both: (f: (v: number) => number, r: (e: string) => string) => Promise<number | string> = p.then
+      export const catches: (r: (e: string) => number) => Promise<number> = p.catch
+      export const finallys: (f: () => void) => Promise<number> = p.finally
+      export const resolves: (x: number) => Promise<string> = Promise.resolve
+      export const rejects: (r: string) => Promise<number> = Promise.reject
+      export const races: (xs: string[]) => Promise<number> = Promise.race
+      export const allOf: (xs: Promise<number>[]) => Promise<number[]> = Promise.all
       """
     And the file "Methods.ljos":
       """ljos
@@ -149,4 +233,33 @@ Feature: A built-in method used as a value
     Then the check reports:
       """
       2 files, 0 errors, 0 warnings
+      """
+
+  # Checked with lib `esnext.disposable` added, which holds `DisposableStack`: TypeScript 7 reports
+  # TS2322 on `used`, `adopted` and `adoptedFrom` and takes `adopts`. DECISION: what `use` is given
+  # is held to being disposable where it is called, so as a value its `T` extends nothing that
+  # refuses: `(d: number) => number` goes, where tsc refuses it.
+  Scenario: A stack's use and adopt are held to the function type wanted as lib types them
+    Given the file "methods.ts":
+      """ts
+      const stack = new DisposableStack()
+      export const used: (d: number) => string = stack.use
+      export const adopted: (v: number, f: (v: number) => void) => string = stack.adopt
+      export const adoptedFrom: (v: number, f: (v: string) => void) => number = stack.adopt
+      export const adopts: (v: number, f: (v: number) => void) => number = stack.adopt
+      """
+    And the file "Methods.ljos":
+      """ljos
+      import Ljos.Ui
+      import "methods.ts" as Methods
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      methods.ts:2:50: error: `used` is `(d: number) => string`; this gives it `(value: number) => number` [ts-assign-type]
+      methods.ts:3:77: error: `adopted` is `(v: number, f: (v: number) => void) => string`; this gives it `(value: number, onDispose: (value: number) => void) => number` [ts-assign-type]
+      methods.ts:4:81: error: `adoptedFrom` is `(v: number, f: (v: string) => void) => number`; this gives it `(value: number | string, onDispose: (value: number | string) => void) => number | string` [ts-assign-type]
+      2 files, 3 errors, 0 warnings
+      ljos: 3 errors
       """
