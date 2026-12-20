@@ -1277,7 +1277,7 @@ impl LoadedFile {
 
 /// Finds the functions whose body is `return (p.a.b);` with `p` a
 /// parameter.
-fn tier0_table(ir: &CompiledFile) -> Vec<Option<Tier0>> {
+pub(crate) fn tier0_table(ir: &CompiledFile) -> Vec<Option<Tier0>> {
     let mut by_name: HashMap<&str, Tier0> = HashMap::new();
     let src = &ir.js.source;
     let mut lines = src.lines().peekable();

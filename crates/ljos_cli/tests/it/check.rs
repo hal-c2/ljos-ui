@@ -84,6 +84,58 @@ fn stats_gives_coverage_per_file_and_in_total_with_the_reasons() {
 }
 
 #[test]
+fn stats_lists_what_a_run_without_the_javascript_engine_refuses() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "Main.qml",
+        r#"import QtQuick
+import "twice.js" as T
+Item {
+    property real a: 1
+    property real b: a * 2
+    property var parts: "a,b".split(",")
+    property real c: T.twice(a)
+    Card {}
+}
+"#,
+    );
+    write(dir.path(), "Card.qml", CARD);
+    write(dir.path(), "twice.js", "function twice(x) { return x * 2 }\n");
+    // Reached from nothing: a run of `Main` never loads it.
+    write(
+        dir.path(),
+        "Spare.qml",
+        "import QtQuick\nItem { property var p: \"a\".split(\",\") }\n",
+    );
+    let out = ljos(&["check", "--stats", dir.path().to_str().unwrap()]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains("needs the JavaScript engine: "))
+        .collect();
+    // Each at its place, with why neither tier 1 nor AOT code runs it; the
+    // script by its name. `a * 2` runs in tier 1, `Card` needs nothing.
+    assert_eq!(lines.len(), 3, "{text}");
+    assert!(
+        lines[0].starts_with("Main.qml:6:")
+            && lines[0].contains(": binding: tier 1: method call")
+            && lines[0].contains("; ahead of time: "),
+        "{text}"
+    );
+    assert!(lines[1].starts_with("Main.qml:7:"), "{text}");
+    assert!(
+        lines[2].starts_with("Main.qml: needs the JavaScript engine: script ")
+            && lines[2].contains("twice.js"),
+        "{text}"
+    );
+    assert!(!text.contains("Spare.qml:"), "{text}");
+    assert!(text.contains("needs the JavaScript engine  3\n"), "{text}");
+}
+
+#[test]
 fn summary_leaves_the_files_out_and_top_bounds_the_reasons() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "Main.qml", MAIN);

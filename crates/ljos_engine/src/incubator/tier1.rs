@@ -248,6 +248,26 @@ impl Noted {
     }
 }
 
+/// Of each expression of `ir`, whether a load runs it with tier 0 or tier
+/// 1: what a run without the JavaScript engine needs no AOT code for. The
+/// rule [`Engine::refuse_scripts`](crate::Engine) applies, before AOT code,
+/// for a tool that says what a run would refuse (`ljos check --stats`).
+pub fn lowered(ir: &CompiledFile) -> Vec<bool> {
+    let tier0 = crate::loader::tier0_table(ir);
+    ir.exprs
+        .iter()
+        .map(|b| {
+            let by_tier0 = b.kind == ljos_ir::BindingKind::Property
+                && tier0.get(b.js_fn.index()).is_some_and(Option::is_some);
+            by_tier0
+                || b
+                    .tier1
+                    .as_ref()
+                    .is_some_and(|t| Program::new(b, t, ir.exprs.len()).is_some())
+        })
+        .collect()
+}
+
 /// The programs of a file, ready to run.
 pub(crate) struct Programs {
     by_expr: Vec<Option<Program>>,
