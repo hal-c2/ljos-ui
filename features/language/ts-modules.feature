@@ -1110,6 +1110,64 @@ Feature: TypeScript modules imported by a QML file
       ljos: 2 errors
       """
 
+  # tsc 7.0.2 refuses `xs` on lines 2, 3 and 5 (TS2741: property '0' is
+  # missing in type 'number[]'), and nothing else.
+  Scenario: Only an array satisfies is given that is read as a tuple satisfies the object type it fits
+    Given the file "tuples.ts" without its indentation:
+      """ts
+      declare const xs: number[]
+      export const both = [[1], xs] satisfies Array<{ 0: number }>
+      export const first = [xs, [1]] satisfies Array<{ 0: number }>
+      export const pairs = [[1], [2]] satisfies Array<{ 0: number }>
+      export const either = (xs.length > 0 ? [1] : xs) satisfies { 0: number }
+      export const lengths = pairs.map((pair) => pair.length)
+      export const empties = [[], [1]] satisfies { 0?: number[]; 1?: number[] }
+      """
+    And the file "Tuples.ljos":
+      """ljos
+      import Ljos.Ui
+      import "tuples.ts" as Tuples
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      tuples.ts:2:21: error: this is to satisfy a { 0: number }[]; it is a number[][] [ts-assign-type]
+      tuples.ts:3:22: error: this is to satisfy a { 0: number }[]; it is a number[][] [ts-assign-type]
+      tuples.ts:5:23: error: this is to satisfy an object; it is a number[] [ts-assign-type]
+      2 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
+
+  # tsc 7.0.2 refuses lines 2 and 3 (TS2322) and 6 (TS1360), and nothing
+  # else: `map` is generic, its `U` what the callback gives.
+  Scenario: An array's methods go into an object type as the generic functions they are as values
+    Given the file "methods.ts" without its indentation:
+      """ts
+      export const mapped: { map: (f: (x: number) => string) => string[] } = [1, 2]
+      export const wrong: { map: (f: (x: string) => string) => string[] } = [1, 2]
+      export const gives: { map: (f: (x: number) => string) => number[] } = [1, 2]
+      export const kept: { filter: (f: (x: number) => boolean) => number[] } = [1, 2]
+      export const sums: { reduce: (f: (a: number, b: number) => number) => number } = [1, 2]
+      export const said = [1, 2] satisfies { map: (f: (x: number) => string) => number[] }
+      export const fine = [1, 2] satisfies { map: (f: (x: number) => string) => string[] }
+      """
+    And the file "Methods.ljos":
+      """ljos
+      import Ljos.Ui
+      import "methods.ts" as Methods
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      methods.ts:2:71: error: `wrong` is an object; this gives it a number[] [ts-assign-type]
+      methods.ts:3:71: error: `gives` is an object; this gives it a number[] [ts-assign-type]
+      methods.ts:6:21: error: this is to satisfy an object; it is a number[] [ts-assign-type]
+      2 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
+
   Scenario: An object goes where a union of records is wanted by the literal that tells them apart
     Given the file "feed.ts" without its indentation:
       """ts
