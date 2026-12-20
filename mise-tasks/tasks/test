@@ -1842,6 +1842,81 @@ else
   fi
 fi
 
+# --- tasks:smoke names the row that failed -----------------------------------------
+
+# CI's smoke job once failed on a lock file rewritten by a task, after a run
+# whose every row said ok: nothing named the task. A checkout of its own
+# here, a git repository holding a copy of tasks:smoke and what it reads, so
+# what a row changes is that copy. A stand-in mise lists the table's tasks as
+# the copy's and runs check:memory as SMOKE_DOES says; a stand-in shellcheck
+# passes, so the lint is not what fails.
+smoke="$real/smoke"
+mkdir -p "$smoke/mise-tasks/tasks" "$smoke/mise-tasks/_lib" "$smoke/bin"
+cp mise-tasks/tasks/smoke "$smoke/mise-tasks/tasks/smoke"
+cp mise-tasks/_lib/env.sh "$smoke/mise-tasks/_lib/env.sh"
+cp .mcp.json "$smoke/.mcp.json"
+echo lock >"$smoke/Cargo.lock"
+cat >"$smoke/bin/mise" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$1" in
+  tasks)
+    sep=""
+    printf '['
+    sed -n "/<<'EOF_TABLE'/,/^EOF_TABLE\$/p" mise-tasks/tasks/smoke | sed '1d;$d' | cut -d'|' -f1 |
+      while read -r t; do
+        printf '%s{"name":"%s","source":"%s/mise-tasks/%s"}' "$sep" "$t" "$PWD" "$(printf '%s' "$t" | tr : /)"
+        sep=","
+      done
+    printf ']\n'
+    ;;
+  run)
+    [ "$2" = check:memory ] || [ "$3" = check:memory ] || exit 0
+    case "${SMOKE_DOES:-}" in
+      change) echo rewritten >>Cargo.lock ;;
+      fail) echo "check:memory (stand-in) failed" >&2; exit 1 ;;
+    esac
+    ;;
+esac
+SH
+printf '#!/bin/sh\nexit 0\n' >"$smoke/bin/shellcheck"
+chmod +x "$smoke/bin/mise" "$smoke/bin/shellcheck"
+smoke_git() {
+  git -C "$smoke" -c user.name=tasks-test -c user.email=tasks-test@invalid -c commit.gpgsign=false \
+    -c core.hooksPath=/dev/null "$@"
+}
+smoke_run() {
+  (cd "$smoke" && PATH="$smoke/bin:$PATH" usage_list='' usage_dry=false usage_only=check:memory \
+    bash mise-tasks/tasks/smoke 2>&1)
+}
+if ! out="$(smoke_git init -q && smoke_git add -A && smoke_git commit -qm smoke 2>&1)"; then
+  bad "tasks:smoke's test checkout could not be made" "$out"
+else
+  if out="$(SMOKE_DOES=nothing smoke_run)"; then
+    ok "tasks:smoke passes a row that leaves the checkout as it was"
+  else
+    bad "tasks:smoke failed a row that left the checkout as it was" "$out"
+  fi
+  if out="$(SMOKE_DOES=change smoke_run)"; then
+    bad "tasks:smoke passed a row that left the checkout changed" "$out"
+  elif [ "$(tail -n 2 <<<"$out")" != "tasks:smoke: failed (each row's output is above, after its '== tasks:smoke:' line):
+  check:memory (left the checkout changed)" ]; then
+    bad "tasks:smoke failed a row that left the checkout changed, but its last lines do not name it and why" "$out"
+  elif ! grep -qxF " M Cargo.lock" <<<"$out"; then
+    bad "tasks:smoke failed a row that left the checkout changed, but not naming the file" "$out"
+  else
+    ok "tasks:smoke fails a row that leaves the checkout changed, naming it, why and the file in its last lines"
+  fi
+  smoke_git checkout -q -- Cargo.lock
+  if out="$(SMOKE_DOES=fail smoke_run)"; then
+    bad "tasks:smoke passed a row whose task failed" "$out"
+  elif [ "$(tail -n 1 <<<"$out")" != "  check:memory" ]; then
+    bad "tasks:smoke failed a row whose task failed, but its last line does not name it" "$out"
+  else
+    ok "tasks:smoke names a row whose task failed in its last line"
+  fi
+fi
+
 # --- The checkout is as it was ---------------------------------------------------
 
 if [ -s "$guard/refused" ]; then

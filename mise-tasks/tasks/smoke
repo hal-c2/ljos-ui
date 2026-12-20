@@ -124,10 +124,16 @@ tabled="$(table | cut -d'|' -f1 | sort)"
 
 failed=0
 results=""
+# Each row that failed, with why when the table's note says it, for the
+# summary that ends the run: a log cut short above the table still names it.
+failures=""
 record() {
   results="$results$(printf '%-25s %-6s %-6s %-8s %s' "$1" "$2" "$3" "$4" "${5:-}")
 "
-  [ "$3" = ok ] || failed=1
+  [ "$3" = ok ] && return 0
+  failed=1
+  failures="$failures  $1${5:+ ($5)}
+"
 }
 
 for t in $(comm -23 <(printf '%s\n' "$names") <(printf '%s\n' "$tabled")); do
@@ -237,6 +243,22 @@ trap 'rm -rf "$scratch"' EXIT
 # directory by it), so one someone drives from this checkout is left alone.
 export LJOS_CUA_HOME="$scratch/cua"
 
+# A row fails when its task leaves the checkout changed, as CI checks the
+# whole run's: compared row by row, the change is the task's that made it,
+# not an anonymous one after the run. What the checkout held before a row is
+# its own (an author's edits are not a task's), and untracked files count, as
+# in CI's `git status --porcelain`; ignored ones (target/) do not.
+checkout=
+if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  checkout=1
+fi
+checkout_status() {
+  git -C "$root" status --porcelain
+}
+checkout_state() {
+  checkout_status && git -C "$root" diff --binary | git hash-object --stdin
+}
+
 found_only=""
 while IFS='|' read -r task mode args why; do
   [ -z "$only" ] || [ "$only" = "$task" ] || continue
@@ -264,6 +286,10 @@ while IFS='|' read -r task mode args why; do
     note="--dry"
   fi
   echo "== tasks:smoke: $mode $task $args${note:+ ($note)}"
+  if [ -n "$checkout" ]; then
+    status_before="$(checkout_status 2>&1)" || true
+    state_before="$(checkout_state 2>&1)" || true
+  fi
   start="$(date +%s)"
   result=ok
   # ${words[@]+…}: bash 3.2 calls an empty array unset under set -u.
@@ -289,7 +315,19 @@ if answer.get("id") != 1 or "result" not in answer:
       result=FAIL
       ;;
   esac
-  record "$task" "$mode" "$result" "$(($(date +%s) - start))" "$note"
+  seconds="$(($(date +%s) - start))"
+  if [ -n "$checkout" ] && [ "$(checkout_state 2>&1)" != "$state_before" ]; then
+    result=FAIL
+    note="${note:+$note, }left the checkout changed"
+    echo "tasks:smoke: '$task' left the checkout changed:" >&2
+    new="$(comm -13 <(printf '%s\n' "$status_before" | sort) <(checkout_status 2>&1 | sort))"
+    if [ -n "$new" ]; then
+      printf '%s\n' "$new" >&2
+    else
+      echo "  (the contents of files that were already changed: git diff)" >&2
+    fi
+  fi
+  record "$task" "$mode" "$result" "$seconds" "$note"
 done < <(table)
 if [ -n "$only" ] && [ -z "$found_only" ]; then
   die "tasks:smoke: --only '$only' is not in the table"
@@ -298,4 +336,9 @@ fi
 echo
 printf '%-25s %-6s %-6s %-8s %s\n' TASK MODE RESULT SECONDS NOTE
 printf '%s' "$results"
+if [ -n "$failures" ]; then
+  echo
+  echo "tasks:smoke: failed (each row's output is above, after its '== tasks:smoke:' line):"
+  printf '%s' "$failures"
+fi
 exit "$failed"
