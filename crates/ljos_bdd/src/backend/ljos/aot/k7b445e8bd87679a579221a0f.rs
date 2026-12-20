@@ -48,6 +48,7 @@ pub static FILE: rt::File = rt::File {
         Some(e7),
         Some(e8),
     ],
+    scripts: &[],
 };
 
 // WallClock:21:37

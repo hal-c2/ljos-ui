@@ -28,6 +28,7 @@ pub static FILE: rt::File = rt::File {
     signals: &["ping"],
     methods: &[],
     exprs: &[Some(e0), Some(e1)],
+    scripts: &[],
 };
 
 // Scenario:8:19

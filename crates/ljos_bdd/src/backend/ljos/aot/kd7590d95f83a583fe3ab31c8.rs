@@ -19,6 +19,7 @@ pub static FILE: rt::File = rt::File {
         None, // statement: a variable declared in a switch case
         Some(e1),
     ],
+    scripts: &[],
 };
 
 // Scenario:14:27
