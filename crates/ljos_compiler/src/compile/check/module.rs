@@ -973,7 +973,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             Declaration::TSInterfaceDeclaration(interface) => {
                 let own = self.record(&interface.body.body);
                 let ty = self.extended(own, &interface.extends);
-                self.bind(interface.id.name.as_str(), ty, Binding::Type);
+                let name = interface.id.name.as_str();
+                let ty = self.arena.interface(ty, name);
+                self.bind(name, ty, Binding::Type);
             }
             _ => {}
         }
@@ -987,9 +989,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if extends.is_empty() {
             return own;
         }
-        let Kind::Record(own) = self.arena.kind(own).clone() else {
+        let Some(own) = self.arena.indexed(own) else {
             return own;
         };
+        let mut members = own.clone();
         let mut fields: Vec<Field> = Vec::new();
         for heritage in extends {
             let arguments: &[TSType<'a>] = match &heritage.type_arguments {
@@ -1002,18 +1005,20 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             // nothing, and the interface's own members are still held to,
             // as before bases were read. A member only such a base has is
             // then said to be missing where it is read, as it was.
-            let Kind::Record(inherited) = self.arena.kind(base).clone() else {
+            let Some(inherited) = self.arena.indexed(base) else {
                 continue;
             };
-            for field in inherited {
+            for field in &inherited.fields {
                 if !fields.iter().any(|f| f.name == field.name) {
-                    fields.push(field);
+                    fields.push(field.clone());
                 }
             }
+            members.inherit(&inherited);
         }
-        fields.retain(|field| !own.iter().any(|f| f.name == field.name));
-        fields.extend(own);
-        self.arena.intern(Kind::Record(fields.into_boxed_slice()))
+        fields.retain(|field| !own.fields.iter().any(|f| f.name == field.name));
+        fields.extend(own.fields.iter().cloned());
+        members.fields = fields.into_boxed_slice();
+        self.arena.object(members)
     }
 
     /// Walks what an `export` declares. What does not erase is the

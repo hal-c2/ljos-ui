@@ -179,11 +179,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // An index signature reads every other key; JSON's keys are
                 // all strings, so a number index stands for one too.
                 // DECISION: no `propertyNames` pattern for number keys.
+                // DECISION: a template one (`data-${string}`) lets any
+                // other key by, as JSON Schema's `patternProperties` would
+                // need its pattern as a regular expression; a symbol one
+                // stands for no key JSON has.
+                let templated =
+                    matches!(kind, Kind::Indexed(indexed) if !indexed.patterns.is_empty());
                 let rest = match string.or(number) {
                     Some(index) => self
                         .schema(index.value, depth + 1)
                         .unwrap_or(Literal::Bool(true)),
-                    None => Literal::Bool(false),
+                    None => Literal::Bool(templated),
                 };
                 schema.push(("additionalProperties".into(), rest));
                 Some(Literal::Object(schema))

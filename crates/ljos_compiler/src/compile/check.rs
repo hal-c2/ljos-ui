@@ -55,7 +55,7 @@ use ljos_syntax::{
 
 use super::Compiler;
 use crate::{Code, Diagnostic};
-use ty::{Arena, Field, Kind, Param, Sig, Ty, article, is_number_name};
+use ty::{Arena, Field, Kind, Param, Pattern, Sig, Ty, article, is_number_name, is_symbol_name};
 
 /// The module of Ljós's items. A `.qml` file that imports it is written
 /// for Ljós, which is `qml-ljos-syntax`; the import makes no file one of
@@ -2373,9 +2373,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     })
             }
             (
-                target @ (Kind::Record(_) | Kind::Indexed(_)),
-                source @ (Kind::Record(_) | Kind::Indexed(_)),
-            ) => self.shape_takes(target, source, strict, loose),
+                wanted @ (Kind::Record(_) | Kind::Indexed(_)),
+                given @ (Kind::Record(_) | Kind::Indexed(_)),
+            ) => {
+                let interface = arena.interface_name(source).is_some();
+                self.shape_takes(wanted, given, interface, strict, loose)
+            }
             (target @ (Kind::Record(_) | Kind::Indexed(_)), Kind::Array { elem, readonly }) => {
                 self.array_shape_takes(target, source, *elem, *readonly, strict, loose)
             }
@@ -2478,20 +2481,39 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// index signature gives no field (tsc's TS2741). An index signature
     /// of the target takes each key of the source it covers: each field,
     /// and what each index signature reads, as tsc gives an object type
-    /// written as `{ … }` an index signature of what its keys read.
-    // DECISION: an interface is such a type too. tsc gives one no index
-    // signature of its own (TS2322 where one goes for `{ [key: string]: T }`),
-    // but an interface and a type `{ … }` are one type in the checker.
+    /// written as `{ … }` an index signature of what its keys read. An
+    /// `interface` has no index signature it was not given (tsc's TS2322):
+    /// one of the target's needs one of the source's that covers its keys.
     fn shape_takes(
         &self,
         target: &Kind,
         source: &Kind,
+        interface: bool,
         strict: bool,
         loose: &mut Vec<(Ty, Ty)>,
     ) -> bool {
-        let (Some((tf, ts, tn)), Some((sf, ss, sn))) = (target.shape(), source.shape()) else {
+        let (Some((tf, _, _)), Some((sf, _, _))) = (target.shape(), source.shape()) else {
             return false;
         };
+        let (Some(t), Some(s)) = (target.keyed(), source.keyed()) else {
+            return false;
+        };
+        if interface {
+            // What of the source's covers each index signature's keys.
+            let covered = |pattern: Option<&Pattern>| match pattern {
+                Some(pattern) => s.string.is_some() || s.patterns.iter().any(|(p, _)| p == pattern),
+                None => s.string.is_some(),
+            };
+            let bare = (t.string.is_some() && !covered(None))
+                || (t.number.is_some() && s.number.is_none() && !covered(None))
+                || (t.symbol.is_some() && s.symbol.is_none())
+                || t.patterns
+                    .iter()
+                    .any(|(pattern, _)| !covered(Some(pattern)));
+            if bare {
+                return false;
+            }
+        }
         let fields = tf
             .iter()
             .all(|field| match sf.iter().find(|s| s.name == field.name) {
@@ -2505,23 +2527,48 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if !fields {
             return false;
         }
-        let read = |numbers: bool| {
-            sf.iter()
-                .filter(move |f| !numbers || is_number_name(&f.name))
+        // What the source reads at the keys of each index signature of the
+        // target: its fields of those keys and its index signatures that
+        // cover them (a string one covers every key but a symbol).
+        let mut reads = |key: Keys, value: Ty| {
+            let fields = sf.iter().filter(|f| match key {
+                Keys::String => !is_symbol_name(&f.name),
+                Keys::Number => is_number_name(&f.name),
+                Keys::Symbol => is_symbol_name(&f.name),
+                Keys::Pattern(pattern) => pattern.matches(&f.name),
+            });
+            let string = s.string.filter(|_| !matches!(key, Keys::Symbol));
+            let indexes = string.into_iter().chain(match key {
+                Keys::String => s
+                    .number
+                    .into_iter()
+                    .chain(s.patterns.iter().map(|(_, index)| *index))
+                    .collect::<Vec<_>>(),
+                Keys::Number => s.number.into_iter().collect(),
+                Keys::Symbol => s.symbol.into_iter().collect(),
+                Keys::Pattern(pattern) => s
+                    .patterns
+                    .iter()
+                    .filter(|(p, _)| p == pattern)
+                    .map(|(_, index)| *index)
+                    .collect(),
+            });
+            fields
                 .map(|f| f.ty)
-                .chain(ss.iter().chain(sn.iter()).map(|index| index.value))
+                .chain(indexes.map(|index| index.value))
+                .collect::<Vec<_>>()
+                .into_iter()
+                .all(|ty| self.takes_in(value, ty, strict, loose))
         };
-        if let Some(ts) = ts
-            && !read(false).all(|ty| self.takes_in(ts.value, ty, strict, loose))
-        {
-            return false;
-        }
-        if let Some(tn) = tn
-            && !read(true).all(|ty| self.takes_in(tn.value, ty, strict, loose))
-        {
-            return false;
-        }
-        true
+        t.string
+            .is_none_or(|index| reads(Keys::String, index.value))
+            && t.number
+                .is_none_or(|index| reads(Keys::Number, index.value))
+            && t.symbol
+                .is_none_or(|index| reads(Keys::Symbol, index.value))
+            && t.patterns
+                .iter()
+                .all(|(pattern, index)| reads(Keys::Pattern(pattern), index.value))
     }
 
     /// `takes_in` of an object type where `array`, an array of `elem`, is
@@ -2537,10 +2584,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         strict: bool,
         loose: &mut Vec<(Ty, Ty)>,
     ) -> bool {
-        let Some((fields, string, number)) = target.shape() else {
+        let (Some((fields, string, number)), Some(keyed)) = (target.shape(), target.keyed()) else {
             return false;
         };
-        if string.is_some() {
+        // An array has no key a string, symbol or template one wants.
+        if string.is_some() || keyed.symbol.is_some() || !keyed.patterns.is_empty() {
             return false;
         }
         if let Some(number) = number
@@ -2793,6 +2841,20 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             );
             return;
         }
+        if let Some(interface) = self.arena.interface_name(given).map(str::to_owned) {
+            let kind = self.arena.kind(given).clone();
+            let plain = self.arena.intern(kind);
+            if self.takes(target, plain) {
+                self.report(
+                    Code::TsAssignType,
+                    format!(
+                        "`{name}` is {word}; this gives it the interface `{interface}`, which has no index signature: declare it with `type`, or write one in it"
+                    ),
+                    span,
+                );
+                return;
+            }
+        }
         if let Some((field, want, got)) = self.field_refused(target, given) {
             let want_word = self.word(want);
             let message = match got {
@@ -2906,6 +2968,15 @@ fn param(name: &str, ty: Ty) -> Param {
         optional: false,
         written: None,
     }
+}
+
+/// The keys an index signature of a target is for, in `shape_takes`.
+#[derive(Clone, Copy)]
+enum Keys<'p> {
+    String,
+    Number,
+    Symbol,
+    Pattern(&'p Pattern),
 }
 
 #[cfg(test)]
