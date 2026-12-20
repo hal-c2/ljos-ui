@@ -167,6 +167,22 @@ pub(crate) struct Field {
     pub(crate) optional: bool,
     /// Written `readonly`: a script may read it, not write it.
     pub(crate) readonly: bool,
+    /// Keyed by a symbol (`[Symbol.dispose]`), which `name` spells: no
+    /// string key is it, though one may be written as that text.
+    pub(crate) symbol: bool,
+}
+
+impl Field {
+    /// Whether `other` is of the same key: the same name, both a string's
+    /// or both a symbol's.
+    pub(crate) fn same_key(&self, other: &Field) -> bool {
+        self.symbol == other.symbol && self.name == other.name
+    }
+
+    /// Whether this is the member the string key `name` reads.
+    pub(crate) fn named(&self, name: &str) -> bool {
+        !self.symbol && *self.name == *name
+    }
 }
 
 /// An object type with an index signature: `{ [key: string]: number }`,
@@ -228,8 +244,32 @@ impl Pattern {
     /// `"a-b-1"` is not of `` `${string}-${number}` `` (its holes read `a`
     /// and `b-1`), and a key costs one pass, however the pattern is made.
     pub(crate) fn matches(&self, name: &str) -> bool {
-        // The pattern as tsc keeps a template: texts around its holes,
-        // one more text than holes.
+        self.reads(&[name], &[])
+    }
+
+    /// Whether every key of `narrow` is a key of this pattern, as tsc
+    /// relates two templates: it reads `narrow` as it reads a key, a hole
+    /// of `narrow` standing for one character no text is, so a hole of
+    /// this pattern takes what of `narrow` it reads: `${string}` anything,
+    /// `${number}` number text or one `${number}` hole alone.
+    /// `` `data-${string}` `` covers `` `data-${number}` `` and
+    /// `` `data-${number}-x` ``, and `` `${number}` `` covers no
+    /// `` `${string}` ``.
+    pub(crate) fn covers(&self, narrow: &Pattern) -> bool {
+        let (texts, holes) = narrow.split();
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        self.reads(&texts, &holes)
+    }
+
+    /// Whether this is `` `${number}` ``, the keys a number index
+    /// signature reads as tsc sees them.
+    pub(crate) fn is_number(&self) -> bool {
+        matches!(&*self.0, [Piece::Number])
+    }
+
+    /// The pattern as tsc keeps a template: texts around its holes, one
+    /// more text than holes.
+    fn split(&self) -> (Vec<String>, Vec<&Piece>) {
         let mut texts: Vec<String> = vec![String::new()];
         let mut holes: Vec<&Piece> = Vec::new();
         for piece in &self.0 {
@@ -241,40 +281,76 @@ impl Pattern {
                 }
             }
         }
+        (texts, holes)
+    }
+
+    /// tsc's `inferFromLiteralPartsToTemplateLiteral` and the check of
+    /// what each hole read: whether what `source_texts` and `source_holes`
+    /// (a key, or a template) write is of this pattern. A text of this
+    /// pattern is found within one text of the source, never across a
+    /// hole of it.
+    fn reads(&self, source_texts: &[&str], source_holes: &[&Piece]) -> bool {
+        let (texts, holes) = self.split();
         let (Some(start), Some(end)) = (texts.first(), texts.last()) else {
             return false;
         };
+        let last = source_texts.len() - 1;
         if holes.is_empty() {
-            return name == start;
+            return last == 0 && source_texts[0] == start;
         }
-        if name.len() < start.len() + end.len() || !name.starts_with(&**start) {
+        if (last == 0 && source_texts[0].len() < start.len() + end.len())
+            || !source_texts[0].starts_with(&**start)
+        {
             return false;
         }
-        let Some(body) = name.strip_suffix(&**end) else {
+        let Some(rest) = source_texts[last].strip_suffix(&**end) else {
             return false;
         };
-        let mut at = start.len();
-        let mut read: Vec<&str> = Vec::with_capacity(holes.len());
+        let text = |at: usize| if at < last { source_texts[at] } else { rest };
+        // Each read runs from (text, offset) to (text, offset).
+        let mut read: Vec<((usize, usize), (usize, usize))> = Vec::with_capacity(holes.len());
+        let (mut seg, mut at) = (0, start.len());
         for delimiter in &texts[1..texts.len() - 1] {
-            if delimiter.is_empty() {
-                let Some(next) = body[at..].chars().next() else {
-                    return false;
+            if !delimiter.is_empty() {
+                let (mut s, mut from) = (seg, at);
+                let found = loop {
+                    if let Some(found) = text(s).get(from..).and_then(|t| t.find(&**delimiter)) {
+                        break from + found;
+                    }
+                    s += 1;
+                    if s > last {
+                        return false;
+                    }
+                    from = 0;
                 };
-                read.push(&body[at..at + next.len_utf8()]);
+                read.push(((seg, at), (s, found)));
+                (seg, at) = (s, found + delimiter.len());
+            } else if let Some(next) = text(seg).get(at..).and_then(|t| t.chars().next()) {
+                read.push(((seg, at), (seg, at + next.len_utf8())));
                 at += next.len_utf8();
+            } else if seg < last {
+                read.push(((seg, at), (seg + 1, 0)));
+                (seg, at) = (seg + 1, 0);
             } else {
-                let Some(found) = body[at..].find(&**delimiter) else {
-                    return false;
-                };
-                read.push(&body[at..at + found]);
-                at += found + delimiter.len();
+                return false;
             }
         }
-        read.push(&body[at..]);
-        holes.iter().zip(read).all(|(hole, text)| match hole {
-            Piece::Number => is_number_text(text),
-            _ => true,
-        })
+        read.push(((seg, at), (last, text(last).len())));
+        holes
+            .iter()
+            .zip(read)
+            .all(|(hole, ((s0, a0), (s1, a1)))| match hole {
+                Piece::Number if s0 == s1 => is_number_text(&text(s0)[a0..a1]),
+                // A template reads as a number only where it is one
+                // `${number}` hole and no text.
+                Piece::Number => {
+                    s1 == s0 + 1
+                        && a0 == text(s0).len()
+                        && a1 == 0
+                        && matches!(source_holes.get(s0), Some(Piece::Number))
+                }
+                _ => true,
+            })
     }
 }
 
@@ -341,25 +417,20 @@ fn is_number_text(text: &str) -> bool {
     mantissa_ok && exponent_ok && text.parse::<f64>().is_ok_and(f64::is_finite)
 }
 
-/// A member's name as TypeScript writes it in an object type: quoted
+/// A member's key as TypeScript writes it in an object type: quoted
 /// where it is neither a name, a number nor a symbol (`"data-x"`).
-fn key_text(name: &str) -> std::borrow::Cow<'_, str> {
+fn key_text(field: &Field) -> std::borrow::Cow<'_, str> {
+    let name = &*field.name;
     let mut chars = name.chars();
     let identifier = chars
         .next()
         .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
         && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$');
-    if identifier || is_number_name(name) || is_symbol_name(name) {
+    if identifier || is_number_name(name) || field.symbol {
         name.into()
     } else {
         format!("{name:?}").into()
     }
-}
-
-/// Whether `name` is the name a member keyed by a symbol has
-/// (`[Symbol.dispose]`).
-pub(crate) fn is_symbol_name(name: &str) -> bool {
-    name.starts_with("[Symbol.")
 }
 
 impl Indexed {
@@ -373,42 +444,34 @@ impl Indexed {
             .chain(self.patterns.iter().map(|(_, index)| *index))
     }
 
-    /// The index signature a key of the name `name` reads: a symbol's only
-    /// the symbol one; a number's the number one, if there is one; else
-    /// the first pattern the key is of, else the string one.
-    pub(crate) fn index_of(&self, name: &str) -> Option<Index> {
-        if is_symbol_name(name) {
-            return self.symbol;
+    /// The index signatures the string key `name` reads, as tsc's
+    /// `getApplicableIndexInfo` finds them: every one but the string one
+    /// that covers it (the number one for a number's name, each pattern
+    /// it is of), which it reads all at once; else the string one.
+    pub(crate) fn indexes_of(&self, name: &str) -> Vec<Index> {
+        let found: Vec<Index> = self
+            .number
+            .filter(|_| is_number_name(name))
+            .into_iter()
+            .chain(
+                self.patterns
+                    .iter()
+                    .filter(|(pattern, _)| pattern.matches(name))
+                    .map(|(_, index)| *index),
+            )
+            .collect();
+        if found.is_empty() {
+            self.string.into_iter().collect()
+        } else {
+            found
         }
-        if is_number_name(name)
-            && let Some(number) = self.number
-        {
-            return Some(number);
-        }
-        self.patterns
-            .iter()
-            .find(|(pattern, _)| pattern.matches(name))
-            .map(|(_, index)| *index)
-            .or(self.string)
     }
 
-    /// Every index signature a key of the name `name` is covered by, as
-    /// what is given for it must go into each (tsc's TS2322).
-    pub(crate) fn indexes_of(&self, name: &str) -> Vec<Index> {
-        if is_symbol_name(name) {
-            return self.symbol.into_iter().collect();
-        }
-        let mut found: Vec<Index> = self.string.into_iter().collect();
-        if is_number_name(name) {
-            found.extend(self.number);
-        }
-        found.extend(
-            self.patterns
-                .iter()
-                .filter(|(pattern, _)| pattern.matches(name))
-                .map(|(_, index)| *index),
-        );
-        found
+    /// Whether what the string key `name` reads by an index signature is
+    /// readonly, as each one it reads is; None where none covers it.
+    pub(crate) fn index_readonly(&self, name: &str) -> Option<bool> {
+        let found = self.indexes_of(name);
+        (!found.is_empty()).then(|| found.iter().all(|index| index.readonly))
     }
 
     /// Takes on each index signature `other` has that this has not, as an
@@ -593,11 +656,11 @@ impl Kind {
         }
     }
 
-    /// The index signature of an object type a key of the name `name`
-    /// reads (`Indexed::index_of`).
-    pub(crate) fn index_of(&self, name: &str) -> Option<Index> {
+    /// Whether what an object type's index signatures give the string key
+    /// `name` is readonly (`Indexed::index_readonly`).
+    pub(crate) fn index_readonly(&self, name: &str) -> Option<bool> {
         match self {
-            Kind::Indexed(indexed) => indexed.index_of(name),
+            Kind::Indexed(indexed) => indexed.index_readonly(name),
             _ => None,
         }
     }
@@ -1289,6 +1352,11 @@ impl Arena {
     /// The type a literal widens to where a variable may change: `let`, an
     /// inferred return, a field of an object literal.
     pub(crate) fn widen(&mut self, ty: Ty) -> Ty {
+        // An interface's members are declared, never a literal's, and
+        // its name is what keeps it from an index signature.
+        if self.interface_name(ty).is_some() {
+            return ty;
+        }
         match self.kind(ty) {
             Kind::Bool(_) => Ty::BOOLEAN,
             Kind::Num(_) => Ty::NUMBER,
@@ -1458,7 +1526,7 @@ impl Arena {
                         let readonly = if f.readonly { "readonly " } else { "" };
                         format!(
                             "{readonly}{}{optional}: {}",
-                            key_text(&f.name),
+                            key_text(f),
                             self.display(f.ty, object)
                         )
                     })
@@ -1471,7 +1539,7 @@ impl Arena {
                     let readonly = if f.readonly { "readonly " } else { "" };
                     format!(
                         "{readonly}{}{optional}: {}",
-                        key_text(&f.name),
+                        key_text(f),
                         self.display(f.ty, object)
                     )
                 };
@@ -1653,6 +1721,7 @@ mod tests {
             ty: Ty::NUMBER,
             optional: false,
             readonly: false,
+            symbol: false,
         };
         arena.intern(Kind::Record(Box::new([field])));
     }
@@ -1719,6 +1788,26 @@ mod tests {
         assert!(between.matches("abb"));
         assert!(between.matches("abxb"));
         assert!(!between.matches("ab"));
+    }
+
+    /// A pattern covers another where each key of that one is of it, as
+    /// tsc reads a template against a template (checked against tsc 7.0.2).
+    #[test]
+    fn a_pattern_covers_the_patterns_whose_keys_are_of_it() {
+        let data = pattern(&[text("data-"), Piece::String]);
+        let numbered = pattern(&[text("data-"), Piece::Number]);
+        assert!(data.covers(&numbered));
+        assert!(!numbered.covers(&data));
+        assert!(data.covers(&data));
+        let between = pattern(&[text("a-"), Piece::Number, text("-x")]);
+        assert!(pattern(&[text("a-"), Piece::String]).covers(&between));
+        assert!(!pattern(&[text("b-"), Piece::String]).covers(&between));
+        // A `${number}` hole takes a `${number}` hole, and no wider one.
+        let number = pattern(&[Piece::Number]);
+        assert!(number.is_number());
+        assert!(number.covers(&number));
+        assert!(!number.covers(&pattern(&[Piece::String])));
+        assert!(!numbered.is_number());
     }
 
     /// Backtracking over every split of the key took time exponential in

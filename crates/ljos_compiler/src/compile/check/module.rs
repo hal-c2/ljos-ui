@@ -20,16 +20,17 @@ use ljos_syntax::{
     ast::{LjosDocument, LjosImportSource},
     js::{
         BindingPattern, Class, Declaration, ImportDeclaration, ImportDeclarationSpecifier,
-        ImportOrExportKind, Program, Statement, TSEnumDeclaration, TSInterfaceDeclaration,
-        TSInterfaceHeritage, TSNamespaceDeclaration, TSType, TSTypeAliasDeclaration, TSTypeName,
-        TSTypeParameter, VariableDeclarationKind,
+        ImportOrExportKind, Program, PropertyKey, Statement, TSEnumDeclaration,
+        TSInterfaceDeclaration, TSNamespaceDeclaration, TSSignature, TSType,
+        TSTypeAliasDeclaration, TSTypeName, TSTypeParameter, VariableDeclarationKind,
     },
 };
 
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::SourceType;
 
-use super::ty::{Field, Kind, Ty};
+use super::expr::covering;
+use super::ty::{Field, Index, Indexed, Kind, Ty, number_key};
 use super::{Binding, Checker};
 use crate::{
     CONTEXT_DECLARATIONS, Code, Project,
@@ -972,7 +973,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             }
             Declaration::TSInterfaceDeclaration(interface) => {
                 let own = self.record(&interface.body.body);
-                let ty = self.extended(own, &interface.extends);
+                let ty = self.extended(own, interface);
                 let name = interface.id.name.as_str();
                 let ty = self.arena.interface(ty, name);
                 self.bind(name, ty, Binding::Type);
@@ -985,7 +986,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// interface it `extends`, and its own, which take the place of one of
     /// the same name. A base is read as declared, wherever in the scope it
     /// is: `bases_first` binds it before what extends it.
-    fn extended(&mut self, own: Ty, extends: &[TSInterfaceHeritage<'a>]) -> Ty {
+    fn extended(&mut self, own: Ty, interface: &TSInterfaceDeclaration<'a>) -> Ty {
+        let extends = &interface.extends;
         if extends.is_empty() {
             return own;
         }
@@ -994,6 +996,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         };
         let mut members = own.clone();
         let mut fields: Vec<Field> = Vec::new();
+        let mut bases = Vec::new();
         for heritage in extends {
             let arguments: &[TSType<'a>] = match &heritage.type_arguments {
                 Some(arguments) => &arguments.params,
@@ -1009,16 +1012,80 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 continue;
             };
             for field in &inherited.fields {
-                if !fields.iter().any(|f| f.name == field.name) {
+                if !fields.iter().any(|f| f.same_key(field)) {
                     fields.push(field.clone());
                 }
             }
             members.inherit(&inherited);
+            bases.push(inherited);
         }
-        fields.retain(|field| !own.fields.iter().any(|f| f.name == field.name));
+        fields.retain(|field| !own.fields.iter().any(|f| f.same_key(field)));
         fields.extend(own.fields.iter().cloned());
         members.fields = fields.into_boxed_slice();
+        self.inherited_fit(&members, &own, &bases, interface);
         self.arena.object(members)
+    }
+
+    /// tsc's TS2411 where a base is in it: each member of the interface
+    /// `members` is held to each index signature that covers it, where one
+    /// of the two is inherited. Said at its own member, else at its own
+    /// index signature, else at its name, unless one base has both and has
+    /// said so already. Both its own `record` said.
+    fn inherited_fit(
+        &mut self,
+        members: &Indexed,
+        own: &Indexed,
+        bases: &[Indexed],
+        interface: &TSInterfaceDeclaration<'a>,
+    ) {
+        for field in &members.fields {
+            let local = own.fields.iter().any(|f| f.same_key(field));
+            let owned = covering(own, field);
+            let found: Vec<(String, Index)> = covering(members, field)
+                .into_iter()
+                .filter(|(key, _)| !(local && owned.iter().any(|(own, _)| own == key)))
+                .collect();
+            let Some((key, _)) = found
+                .iter()
+                .find(|(_, index)| !self.takes(index.value, field.ty))
+                .cloned()
+            else {
+                continue;
+            };
+            let said = bases.iter().any(|base| {
+                base.fields.iter().any(|f| f.same_key(field))
+                    && covering(base, field).iter().any(|(at, _)| *at == key)
+            });
+            let span = if local {
+                member_span(&interface.body.body, field)
+            } else if owned.iter().any(|(own, _)| *own == key) {
+                self.index_span(&interface.body.body, &key)
+            } else if said {
+                continue;
+            } else {
+                Some(interface.id.span)
+            };
+            let Some(message) = self.misfit(field, found) else {
+                continue;
+            };
+            self.report(
+                Code::TsAssignType,
+                message,
+                span.unwrap_or(interface.id.span),
+            );
+        }
+    }
+
+    /// Where the interface body `body` writes the index signature whose
+    /// key is said as `key` (`string`, `` `data-${string}` ``).
+    fn index_span(&self, body: &[TSSignature<'a>], key: &str) -> Option<Span> {
+        body.iter().find_map(|member| {
+            let TSSignature::TSIndexSignature(index) = member else {
+                return None;
+            };
+            let written = &index.parameter.type_annotation.type_annotation;
+            (self.text(written.span()) == key).then_some(index.span)
+        })
     }
 
     /// Walks what an `export` declares. What does not erase is the
@@ -1469,4 +1536,22 @@ fn imports_values(import: &ImportDeclaration<'_>) -> bool {
                 ImportDeclarationSpecifier::ImportDefaultSpecifier(_)
                 | ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => true,
             })
+}
+
+/// Where the interface body `body` writes the member `field`.
+fn member_span(body: &[TSSignature<'_>], field: &Field) -> Option<Span> {
+    body.iter().find_map(|member| {
+        let (key, span) = match member {
+            TSSignature::TSPropertySignature(property) => (&property.key, property.span),
+            TSSignature::TSMethodSignature(method) => (&method.key, method.span),
+            _ => return None,
+        };
+        let name = match key {
+            PropertyKey::StaticIdentifier(id) => id.name.to_string(),
+            PropertyKey::StringLiteral(s) => s.value.to_string(),
+            PropertyKey::NumericLiteral(n) => number_key(n.value),
+            _ => return None,
+        };
+        (!field.symbol && *name == *field.name).then_some(span)
+    })
 }
