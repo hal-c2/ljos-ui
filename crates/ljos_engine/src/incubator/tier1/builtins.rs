@@ -27,7 +27,7 @@ use crate::{number_to_string, to_int32};
 /// Whether `v` is a receiver the method `f` is the builtin of: JavaScript
 /// finds the method before it evaluates the arguments, and for anything
 /// else finds another one or none.
-pub(super) fn check(f: Builtin, v: &Value) -> bool {
+pub(crate) fn check(f: Builtin, v: &Value) -> bool {
     match f {
         Builtin::Arg | Builtin::ToUpperCase | Builtin::ToLowerCase | Builtin::Trim => {
             matches!(v, Value::String(_))
@@ -38,7 +38,7 @@ pub(super) fn check(f: Builtin, v: &Value) -> bool {
     }
 }
 
-pub(super) fn call(e: &Engine, f: Builtin, args: &[Value]) -> Option<Value> {
+pub(crate) fn call(e: &Engine, f: Builtin, args: &[Value]) -> Option<Value> {
     // An argument that was not passed is `undefined`.
     let num = |i: usize| match args.get(i) {
         Some(v) => ops::number(v),

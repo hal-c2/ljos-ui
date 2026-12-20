@@ -148,6 +148,7 @@ fn register(h: &support::Harness, sites: usize) {
         signals: &[],
         methods: &[],
         exprs: exprs.leak(),
+        scripts: &[],
     }));
     h.engine
         .register_compiled(Box::leak(Box::new([compiled])))

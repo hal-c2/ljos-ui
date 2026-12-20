@@ -47,7 +47,7 @@ pub(super) struct Run<'a> {
 /// What a member of an object is, found while the store is borrowed and
 /// read after.
 #[derive(Clone, Copy)]
-pub(super) enum Member {
+pub(crate) enum Member {
     Read(PropIndex),
     /// The member of a grouped property (`border.width`), which is a
     /// property of the object under both names.
@@ -315,52 +315,7 @@ impl Run<'_> {
 
     /// Mirrors `Engine::arg_js`, for what has a value in a register.
     fn arg(&self, inst: &Instance, arg: &Arg) -> Option<Value> {
-        match arg {
-            Arg::Property { object, name } => {
-                let v = self.e.arg_value(inst, arg);
-                if matches!(v, Some(Value::List(_)))
-                    && let Some(o) = inst.resolve(*object)
-                    && let Ok(p) = self.e.property_index(o, name)
-                    && self.hands_on(o, p)
-                {
-                    return None;
-                }
-                Some(v.map_or(Value::Undefined, |v| normal(self.e, v)))
-            }
-            Arg::Object(_) | Arg::Attached { .. } => Some(
-                self.e
-                    .arg_value(inst, arg)
-                    .map_or(Value::Undefined, |v| normal(self.e, v)),
-            ),
-            Arg::Context {
-                component,
-                name,
-                fallback,
-            } => match self.e.context_arg(inst, *component, name) {
-                Some(v) => Some(normal(self.e, v)),
-                // Without a fallback JavaScript looks at its globals.
-                None => self.arg(inst, fallback.as_deref()?),
-            },
-            Arg::Dynamic(name) => self
-                .e
-                .context_name(inst.context, name)
-                .map(|v| normal(self.e, v)),
-            Arg::MadeIn {
-                writes: Some(_), ..
-            } => None,
-            Arg::MadeIn { name, fallback, .. } => {
-                match self.e.context_id(inst.context, &inst.file.url, name) {
-                    Some(v) => Some(normal(self.e, v)),
-                    None => self.arg(inst, fallback.as_deref()?),
-                }
-            }
-            // Made here if this is the first read.
-            Arg::Singleton(ty) => self
-                .e
-                .singleton_object(ty, Some(inst.context))
-                .map(Value::Object),
-            Arg::Type(_) | Arg::Namespace { .. } | Arg::Holder { .. } | Arg::Core(_) => None,
-        }
+        resolve_arg(self.e, inst, arg, self.b.kind == BindingKind::Function)
     }
 
     /// `Type.Key`: the last key of that name among the type's enums, as
@@ -570,9 +525,58 @@ impl Run<'_> {
     }
 }
 
+/// The value a binding's parameter `arg` has, as its JS function would be
+/// passed it: mirrors `Engine::arg_js`, for what has a value without
+/// JavaScript. `function`: the binding is a function, which may hand on a
+/// `list<T>` property's own list, so one is not read as a copy here.
+pub(crate) fn resolve_arg(e: &Engine, inst: &Instance, arg: &Arg, function: bool) -> Option<Value> {
+    match arg {
+        Arg::Property { object, name } => {
+            let v = e.arg_value(inst, arg);
+            if function
+                && matches!(v, Some(Value::List(_)))
+                && let Some(o) = inst.resolve(*object)
+                && let Ok(p) = e.property_index(o, name)
+                && e.script_list(o, p).is_some()
+            {
+                return None;
+            }
+            Some(v.map_or(Value::Undefined, |v| normal(e, v)))
+        }
+        Arg::Object(_) | Arg::Attached { .. } => Some(
+            e.arg_value(inst, arg)
+                .map_or(Value::Undefined, |v| normal(e, v)),
+        ),
+        Arg::Context {
+            component,
+            name,
+            fallback,
+        } => match e.context_arg(inst, *component, name) {
+            Some(v) => Some(normal(e, v)),
+            // Without a fallback JavaScript looks at its globals.
+            None => resolve_arg(e, inst, fallback.as_deref()?, function),
+        },
+        Arg::Dynamic(name) => e.context_name(inst.context, name).map(|v| normal(e, v)),
+        Arg::MadeIn {
+            writes: Some(_), ..
+        } => None,
+        Arg::MadeIn { name, fallback, .. } => {
+            match e.context_id(inst.context, &inst.file.url, name) {
+                Some(v) => Some(normal(e, v)),
+                None => resolve_arg(e, inst, fallback.as_deref()?, function),
+            }
+        }
+        // Made here if this is the first read.
+        Arg::Singleton(ty) => e
+            .singleton_object(ty, Some(inst.context))
+            .map(Value::Object),
+        Arg::Type(_) | Arg::Namespace { .. } | Arg::Holder { .. } | Arg::Core(_) => None,
+    }
+}
+
 /// What [`Run::member`] finds of `name` on objects of the type `meta`
 /// describes.
-fn member_of(meta: &MetaObject, name: &str, pair: Option<&str>) -> Option<Member> {
+pub(crate) fn member_of(meta: &MetaObject, name: &str, pair: Option<&str>) -> Option<Member> {
     if meta.method_index(name).is_some() || name == "toString" || name == "destroy" {
         return None;
     }
@@ -594,7 +598,7 @@ fn member_of(meta: &MetaObject, name: &str, pair: Option<&str>) -> Option<Member
 
 /// The property a write to the member `name` of objects of the type
 /// `meta` describes goes to.
-fn writable_of(meta: &MetaObject, name: &str) -> Option<PropIndex> {
+pub(crate) fn writable_of(meta: &MetaObject, name: &str) -> Option<PropIndex> {
     if meta.method_index(name).is_some() {
         return None;
     }
@@ -613,7 +617,7 @@ pub(super) fn script_method_of(meta: &MetaObject, name: &str) -> Option<MethodIn
 }
 
 /// `obj[index]` for an array or a string and a number.
-fn element(obj: &Value, index: &Value) -> Option<Value> {
+pub(crate) fn element(obj: &Value, index: &Value) -> Option<Value> {
     let Value::Real(n) = index else {
         // A string index names a member, and may name a method.
         return None;
