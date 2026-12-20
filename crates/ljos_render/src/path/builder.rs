@@ -58,6 +58,11 @@ impl Builder {
         self.path.elements().len()
     }
 
+    /// Nothing has been added to the path yet.
+    pub fn is_empty(&self) -> bool {
+        self.path.elements().is_empty()
+    }
+
     pub fn move_to(&mut self, p: Point) {
         match self.path.elements_mut().last_mut() {
             Some(last @ PathEl::MoveTo(_)) => *last = PathEl::MoveTo(p),
