@@ -157,7 +157,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let (fields, string, number) = kind.shape()?;
                 let mut properties = Vec::new();
                 let mut required = Vec::new();
-                for field in fields.iter() {
+                // A symbol's member has no key JSON can write.
+                for field in fields.iter().filter(|field| !field.symbol) {
                     let ty = self.arena.without_undefined(field.ty);
                     let schema = self
                         .schema(ty, depth + 1)
@@ -182,10 +183,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // DECISION: a template one (`data-${string}`) lets any
                 // other key by, as JSON Schema's `patternProperties` would
                 // need its pattern as a regular expression; a symbol one
-                // stands for no key JSON has.
+                // stands for no key JSON has. A number index beside a
+                // template one is not every other key's either: the one
+                // schema JSON gives them all would refuse a value only the
+                // template's takes.
                 let templated =
                     matches!(kind, Kind::Indexed(indexed) if !indexed.patterns.is_empty());
-                let rest = match string.or(number) {
+                let index = match templated {
+                    true => string,
+                    false => string.or(number),
+                };
+                let rest = match index {
                     Some(index) => self
                         .schema(index.value, depth + 1)
                         .unwrap_or(Literal::Bool(true)),
