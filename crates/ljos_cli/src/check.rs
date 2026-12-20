@@ -231,6 +231,9 @@ pub struct Checked {
     pub expressions: usize,
     /// One line per expression that would run dynamically.
     pub dynamic: Vec<String>,
+    /// One line per expression or script a run without the JavaScript
+    /// engine refuses, of the files the root reaches.
+    pub needs_js: Vec<String>,
 }
 
 impl Check {
@@ -456,6 +459,9 @@ impl Checked {
         // Each file's text as read once here, for the reach pass after:
         // none for a file that did not compile or is generated.
         let mut sources: Vec<Option<String>> = vec![None; results.len()];
+        // What would need the JavaScript engine, by the file it is in, until
+        // the reach pass says which files a run loads.
+        let mut needs_js: Vec<(String, String)> = Vec::new();
         for (file, kept) in results.iter().zip(&mut sources) {
             // A module's Controller is the module's, which is checked as
             // one of the project's files.
@@ -478,7 +484,9 @@ impl Checked {
                     self.coverage
                         .add(&shown_name(label, &file.key), &compiled.file);
                     if self.ahead {
-                        self.compiled_ahead(&name, &compiled.file);
+                        for line in self.compiled_ahead(&name, &compiled.file) {
+                            needs_js.push((file.name(), line));
+                        }
                     }
                     let source = std::fs::read_to_string(dir.join(file.name()));
                     for (uri, stood_in) in stood_in(&compiled.file.imports) {
@@ -565,7 +573,13 @@ impl Checked {
                     .push(format!("{name}:{diagnostic} [{}]", diagnostic.code));
             }
         }
-        self.reach(label, &results, &sources);
+        let reached = self.reach(label, &results, &sources);
+        self.needs_js.extend(
+            needs_js
+                .into_iter()
+                .filter(|(file, _)| reached.as_ref().is_none_or(|r| r.contains(file)))
+                .map(|(_, line)| line),
+        );
         // What the compiler does not say and the run would: a name that is
         // no member of the type it is written on. Where the compiler said
         // it too, the finding, which may name what was meant, stands for
@@ -606,12 +620,15 @@ impl Checked {
     /// the files nothing reaches (docs/research/14-tree-shaking.md §6.1).
     /// `sources` are the files' texts as [`Checked::project`] read them,
     /// one for each of `results`.
+    ///
+    /// Gives the files `Main` reaches, with their extensions: none where
+    /// the project has no `Main` and every file is a root.
     fn reach(
         &mut self,
         label: &str,
         results: &[ljos_compiler::FileResult],
         sources: &[Option<String>],
-    ) {
+    ) -> Option<std::collections::BTreeSet<String>> {
         let mut files = Vec::new();
         // DECISION: a project that does not compile says no file is
         // unreached: an edge from a file with errors may be missing.
@@ -649,22 +666,61 @@ impl Checked {
             self.diagnostics
                 .push(finding.line(&shown_name(label, &finding.file)));
         }
+        analysis.reach.root.is_some().then_some(analysis.reach.files)
     }
 
-    fn compiled_ahead(&mut self, name: &str, file: &ljos_ir::CompiledFile) {
+    /// Counts what of `file` is compiled ahead of time, and gives a line
+    /// for each of its expressions and scripts a run without the
+    /// JavaScript engine refuses, by the rule it refuses them by
+    /// (`Engine::refuse_scripts`): neither tier 0, tier 1 nor AOT code runs
+    /// the expression, and an imported script needs the engine.
+    fn compiled_ahead(&mut self, name: &str, file: &ljos_ir::CompiledFile) -> Vec<String> {
         let generated =
             ljos_compiler::aot::generate(file, &ljos_front::QtTypeOracle, "::ljos::aot");
         self.expressions += generated.outcomes.len();
         self.compiled_ahead += generated.compiled();
-        for (outcome, expr) in generated.outcomes.iter().zip(&file.exprs) {
-            if let ljos_aot::Outcome::Refused(why) = outcome {
-                let at = expr.span;
-                self.dynamic.push(format!(
-                    "{name}:{}:{}: runs dynamically: {why}",
-                    at.line, at.column
-                ));
+        let lowered = ljos_engine::lowered(file);
+        let tiers = ljos_compiler::tier1::analyze(file);
+        let mut needs_js = Vec::new();
+        for (i, (outcome, expr)) in generated.outcomes.iter().zip(&file.exprs).enumerate() {
+            let ljos_aot::Outcome::Refused(why) = outcome else {
+                continue;
+            };
+            let at = expr.span;
+            self.dynamic.push(format!(
+                "{name}:{}:{}: runs dynamically: {why}",
+                at.line, at.column
+            ));
+            if lowered.get(i).copied().unwrap_or(false) {
+                continue;
             }
+            let kind = match expr.kind {
+                ljos_ir::BindingKind::Property => "binding",
+                ljos_ir::BindingKind::Handler => "signal handler",
+                ljos_ir::BindingKind::Function => "function",
+            };
+            // A program tier 1 has that a load still cannot run says so.
+            let tier1 = match tiers.get(i) {
+                Some(ljos_compiler::tier1::Outcome::Tier2(reason)) => reason.to_string(),
+                _ => "its program does not run".to_owned(),
+            };
+            needs_js.push(format!(
+                "{name}:{}:{}: needs the JavaScript engine: {kind}: tier 1: {tier1}; \
+                 ahead of time: {why}",
+                at.line, at.column
+            ));
         }
+        for script in &file.scripts {
+            let named = if script.path.is_empty() {
+                &script.key
+            } else {
+                &script.path
+            };
+            needs_js.push(format!(
+                "{name}: needs the JavaScript engine: script \"{named}\""
+            ));
+        }
+        needs_js
     }
 
     /// The coverage report.
@@ -737,6 +793,20 @@ impl Checked {
                 let _ = writeln!(out, "{line}");
             }
         }
+        // What a run without the JavaScript engine refuses, each at its
+        // place: the list a build for a device works down. A summary keeps
+        // only the count, as it keeps only the totals.
+        let _ = writeln!(out);
+        if per_file {
+            for line in &self.needs_js {
+                let _ = writeln!(out, "{line}");
+            }
+        }
+        let _ = writeln!(
+            out,
+            "needs the JavaScript engine  {}",
+            self.needs_js.len()
+        );
         out
     }
 

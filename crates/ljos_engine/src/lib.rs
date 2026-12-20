@@ -224,7 +224,7 @@ pub use incubator::request::{Allocated, By, Request};
 pub use incubator::singletons::{
     LjosSingleton, ScopedEvent, ScopedSingleton, SingletonScope, WindowScope,
 };
-pub use incubator::tier1::Tier1Stats;
+pub use incubator::tier1::{Tier1Stats, lowered};
 pub use incubator::{CreationHandle, CreationJob, Initial, SharedCreation};
 pub use instantiator::Instantiator;
 pub use introspect::{BindingTier, ObjectReport, PropertyReport, SourcePlace};
