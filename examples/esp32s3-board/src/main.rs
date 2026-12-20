@@ -1,6 +1,7 @@
 //! Ljós on the Elecrow CrowPanel 2.1" rotary display (ESP32-S3R8, ST7701S
 //! 480x480 RGB panel, CST826 touch, PCF8574 expander, EC28 knob): every
-//! `ljos_bare` seam on this board, running the memory gate's program.
+//! `ljos_bare` seam on this board, running the smartwatch
+//! (`examples/smartwatch`) in the middle of the round panel.
 //!
 //! - Display: the LCD_CAM's DPI output streams a 480x480 RGB565 frame from
 //!   PSRAM through a ring of DMA descriptors, frame after frame with no CPU
@@ -67,9 +68,8 @@ use ljos_bare::{
     Band, ButtonEvent, Buttons, Display, Host, Mailbox, Seams, Source, Timer, Touch, TouchEvent,
     Wait,
 };
-use ljos_bare_gate::{Gate, HEIGHT, WALL_CLOCK_ORIGIN_MS, WIDTH};
 use ljos_engine::Engine;
-use ljos_runtime::{Clock, CountingAlloc, Time};
+use ljos_runtime::{AllocTag, Clock, CountingAlloc, Time};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -113,6 +113,16 @@ const HEAP_BYTES: usize = 160 * 1024;
 /// are 960 bytes, so each band starts on a 64-byte cache line of the
 /// frame and its write-back touches only its own lines.
 const BAND_ROWS: usize = 16;
+
+/// The panel: 480 by 480 (BOARD-FACTS, the P021B002 datasheet).
+const WIDTH: u16 = 480;
+const HEIGHT: u16 = 480;
+
+/// 2026-11-18T09:41:00Z, the wall clock's start until the firmware reads
+/// the time from an RTC or the network: with no `std` the engine has none
+/// of its own. It is the moment the desktop's reference picture of the
+/// watch is taken at, so the board's face can be held against it.
+const WALL_CLOCK_ORIGIN_MS: f64 = 1_794_994_860_000.0;
 
 const FRAME_BYTES: usize = WIDTH as usize * HEIGHT as usize * 2;
 /// A DMA descriptor moves at most 4095 bytes; 4032 is the largest multiple
@@ -895,18 +905,17 @@ fn main() -> ! {
     let engine = Engine::new();
     engine.set_clock(Rc::new(SysTimer));
     // The watch's clock reads the wall clock, which an engine with no `std`
-    // has only as a host pins it. The gate's origin stands in until the
-    // firmware reads the time from an RTC or the network.
+    // has only as a host pins it.
     engine.set_wall_clock_origin(Some(WALL_CLOCK_ORIGIN_MS));
     let before = ALLOC.stats();
 
-    // SMARTWATCH SEAM: the program. Until the smartwatch lands this is the
-    // memory gate's `Main.ljos` (crates/ljos_bare/gate), so the device's
-    // heap numbers compare with the gate's. The watch is another
-    // `ljos_bare::Program`, loaded here the same way; nothing else in this
-    // file changes when it does.
-    let mut program = match Gate::load(engine, &ALLOC) {
-        Ok(gate) => gate,
+    // The program: the watch, its own 454 pixels in the middle of the
+    // panel's 480. What it makes is the app's.
+    let loaded = ALLOC.tagged(AllocTag::App, || {
+        ljos_example_smartwatch_device::load(engine, now(), WIDTH, HEIGHT)
+    });
+    let mut program = match loaded {
+        Ok(watch) => watch,
         Err(e) => panic!("esp32s3-board: {e}"),
     };
 
@@ -1001,10 +1010,11 @@ fn main() -> ! {
             bus.samples,
             bus.sampler.is_sampling(),
         );
+        // A band the renderer refused is lines left as they were.
+        let drawn = program.drawn();
         println!(
-            "esp32s3-board: program seconds={} presses={}",
-            program.number("seconds"),
-            program.number("presses"),
+            "esp32s3-board: watch drew {} bands, refused {}",
+            drawn.bands, drawn.refused,
         );
     }
 }
