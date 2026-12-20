@@ -89,6 +89,10 @@ pub struct Item {
     pub focus: bool,
     #[ljos(notify, readonly)]
     pub active_focus: bool,
+    /// Held as written: a device with no Tab key has no chain to move
+    /// along, but a file written for both sets it.
+    #[ljos(notify)]
+    pub active_focus_on_tab: bool,
     #[ljos(group)]
     pub anchors: Anchors,
     #[ljos(notify, readonly)]
@@ -139,6 +143,7 @@ impl Default for Item {
             smooth: true,
             focus: false,
             active_focus: false,
+            active_focus_on_tab: false,
             anchors: Anchors::default(),
             left: LineOf::default(),
             right: LineOf::default(),

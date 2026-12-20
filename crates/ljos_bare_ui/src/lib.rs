@@ -31,6 +31,7 @@ mod layout_distribute;
 pub mod rectangle;
 pub mod repeater;
 pub mod scene;
+pub mod screen;
 pub mod shapes;
 pub mod text;
 
@@ -38,6 +39,7 @@ pub use effect::{GlowMemory, MultiEffect};
 pub use item::Item;
 pub use rectangle::{Rectangle, RectangleBorder};
 pub use scene::{Kind, Scene, SceneError};
+pub use screen::{Drawn, Screen, ScreenError};
 
 /// The hash maps here: `hashbrown`'s, with the hasher `rustc-hash` has
 /// without `std`.
