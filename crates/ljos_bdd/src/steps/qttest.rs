@@ -235,6 +235,26 @@ fn typescript_reports_lines(w: &mut LjosWorld, step: &Step) -> StepResult {
     })
 }
 
+/// Each line once and no other: a run that said a line twice, or one more,
+/// is not what the scenario reads.
+#[then("TypeScript reports only the lines:")]
+fn typescript_reports_only_lines(w: &mut LjosWorld, step: &Step) -> StepResult {
+    let want = expected_lines(&docstring(step)?);
+    w.each_test_report(|report| {
+        if no_typescript(report)? {
+            return Ok(());
+        }
+        if typescript_lines(&report.lines).into_iter().eq(&want) {
+            Ok(())
+        } else {
+            Err(format!(
+                "TypeScript does not report these lines alone; the check says\n{}",
+                report.text()
+            ))
+        }
+    })
+}
+
 #[then("TypeScript reports nothing")]
 fn typescript_reports_nothing(w: &mut LjosWorld) -> StepResult {
     w.each_test_report(|report| {

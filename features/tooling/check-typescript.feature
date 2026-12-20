@@ -409,3 +409,89 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         """
       When the files are checked with TypeScript
       Then TypeScript reports nothing
+
+    # A module's body is checked against what the runtime gives every module and what it
+    # imports, never against a file's prelude: `plural` is a name of every `.ljos` file through
+    # Ljos.Core, but a module imports it from `@ljos/core`, and the runtime binds no bare one.
+    Scenario: A module's body sees no name of the prelude of the file that imports it
+      Given the file "logic.lts":
+        """ts
+        console.log("logic ran")
+        export const label: string = plural(2, { other: "many" })
+        export const answer: number = 42
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import "logic.lts" as Logic
+        Item {
+          width: Logic.answer
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        logic.lts:2:38: error: Cannot find name 'plural'. [TS2304]
+        """
+
+    # A `.ts` module is a module's body as well, read by TypeScript as it is written.
+    Scenario: A TypeScript module sees no name of the prelude of the file that imports it
+      Given the file "logic.ts":
+        """ts
+        console.log("logic ran")
+        export const label: string = plural(2, { other: "many" })
+        export const answer: number = 42
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import "logic.ts" as Logic
+        Item {
+          width: Logic.answer
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        logic.ts:2:38: error: Cannot find name 'plural'. [TS2304]
+        """
+
+    # TypeScript reads a `.ts` module twice, checking it alone and as what a file imports: what
+    # it says of the module is said once.
+    Scenario: What TypeScript says of a module a file imports is said once
+      Given the file "logic.ts":
+        """ts
+        export const answer: number = "many"
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import "logic.ts" as Logic
+        Item {
+          width: Logic.answer
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        logic.ts:1:22: error: Type 'string' is not assignable to type 'number'. [TS2322]
+        """
+
+    # The only file in Ljós's API is one whose scripts are still JavaScript, which is not given
+    # to TypeScript: the module's body is checked with the runtime's declarations all the same.
+    Scenario: A module only a file of JavaScript scripts imports logs to the console, for TypeScript too
+      Given the file "logic.lts":
+        """ts
+        console.log("logic ran")
+        export const answer: number = 42
+        """
+      And the file "Main.ljos":
+        """ljos
+        pragma Scripts: JavaScript; import Ljos.Ui
+        import "logic.lts" as Logic
+        Item {
+          width: Logic.answer
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports nothing
