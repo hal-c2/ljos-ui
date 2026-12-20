@@ -958,6 +958,123 @@ Feature: TypeScript modules imported by a QML file
       ljos: 1 errors
       """
 
+  # What satisfies is given keeps the literals its elements were written
+  # with where literals of their kind are wanted (`"a"` given `"a"`, `true`
+  # given `boolean`), and widens the rest (`1` given `number`), beside an
+  # empty array it keeps a `never[]`.
+  Scenario: What satisfies is given keeps wanted literals beside an empty array
+    Given the file "tagged.ts" without its indentation:
+      """ts
+      export const tagged = [{ tag: "a", xs: [] }] satisfies { tag: "a"; xs: readonly number[] }[]
+      export const counted = [{ n: 1, xs: [] }] satisfies { n: number; xs: number[] }[]
+      export const flags = [{ ok: true, xs: [] }] satisfies { ok: boolean; xs: number[] }[]
+      export function use(): void {
+        for (const row of tagged) {
+          const tag: "a" = row.tag
+          row.xs.push(1)
+        }
+        for (const row of counted) {
+          row.n = 2
+        }
+        for (const row of flags) {
+          row.ok = false
+        }
+      }
+      export const either = [1, []] satisfies (number | number[])[]
+      either.push(2)
+      export const count = { n: 1 } satisfies { n: number }
+      count.n = 2
+      """
+    And the file "Tagged.ljos":
+      """ljos
+      import Ljos.Ui
+      import "tagged.ts" as Tagged
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      tagged.ts:7:17: error: `rest` is never; this gives it a number [ts-assign-type]
+      tagged.ts:13:14: error: `ok` is `true`; this gives it `false` [ts-assign-type]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
+  # Either branch of a conditional is what satisfies is given, so an
+  # empty array there is its own `never[]` too.
+  Scenario: What satisfies is given keeps the empty arrays of either branch
+    Given the file "branches.ts" without its indentation:
+      """ts
+      export function pick(c: boolean): number[] {
+        const a = (c ? [] : []) satisfies { length: number }
+        return a.map((x: number) => x)
+      }
+      export function one(c: boolean): void {
+        const a = (c ? [] : { length: 1 }) satisfies { length: number }
+        a.length
+      }
+      export function neither(c: boolean): void {
+        (c ? [] : 1) satisfies { length: number }
+      }
+      """
+    And the file "Branches.ljos":
+      """ljos
+      import Ljos.Ui
+      import "branches.ts" as Branches
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      branches.ts:10:3: error: this is to satisfy an object; it is a never[] or a number [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  # An object type naming another three times, sixteen deep, is looked
+  # through once for an empty array, which is still found beside it.
+  Scenario: What satisfies is given is looked through once a type for empty arrays
+    Given the file "wide.ts" without its indentation:
+      """ts
+      type R0 = { x: number }
+      type R1 = { a: R0; b: R0; c: R0 }
+      type R2 = { a: R1; b: R1; c: R1 }
+      type R3 = { a: R2; b: R2; c: R2 }
+      type R4 = { a: R3; b: R3; c: R3 }
+      type R5 = { a: R4; b: R4; c: R4 }
+      type R6 = { a: R5; b: R5; c: R5 }
+      type R7 = { a: R6; b: R6; c: R6 }
+      type R8 = { a: R7; b: R7; c: R7 }
+      type R9 = { a: R8; b: R8; c: R8 }
+      type R10 = { a: R9; b: R9; c: R9 }
+      type R11 = { a: R10; b: R10; c: R10 }
+      type R12 = { a: R11; b: R11; c: R11 }
+      type R13 = { a: R12; b: R12; c: R12 }
+      type R14 = { a: R13; b: R13; c: R13 }
+      type R15 = { a: R14; b: R14; c: R14 }
+      type R16 = { a: R15; b: R15; c: R15 }
+      export function same(x: R16): void {
+        [x] satisfies R16[]
+      }
+      export function holding(x: R16): void {
+        const rows = [{ r: x, xs: [] }] satisfies { r: R16; xs: number[] }[]
+        for (const row of rows) { row.xs.push(1) }
+      }
+      """
+    And the file "Wide.ljos":
+      """ljos
+      import Ljos.Ui
+      import "wide.ts" as Wide
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      wide.ts:23:41: error: `rest` is never; this gives it a number [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
   Scenario: An object goes where a union of records is wanted by the literal that tells them apart
     Given the file "feed.ts" without its indentation:
       """ts
