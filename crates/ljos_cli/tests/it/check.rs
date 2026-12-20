@@ -101,7 +101,11 @@ Item {
 "#,
     );
     write(dir.path(), "Card.qml", CARD);
-    write(dir.path(), "twice.js", "function twice(x) { return x * 2 }\n");
+    write(
+        dir.path(),
+        "twice.js",
+        "function twice(x) { return x * 2 }\n",
+    );
     // Reached from nothing: a run of `Main` never loads it.
     write(
         dir.path(),

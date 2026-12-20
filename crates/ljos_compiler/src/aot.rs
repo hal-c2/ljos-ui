@@ -3,15 +3,19 @@
 //!
 //! The runtime never parses JavaScript, and neither does the generator:
 //! this is where the module's text becomes a tree, through the same
-//! unwrapping of each function tier 1 does (`tier1::shape`). What the tree has
-//! no node for (a loop, a closure, an array) is refused here, with the
-//! construct named; the generator refuses what it cannot type.
+//! unwrapping of each function tier 1 does (`tier1::shape`). A script the
+//! file imports is lowered here too, when its top is only functions and
+//! constants. What the tree has no node for (a closure that is not an
+//! arrow, a class, `try`) is refused here, with the construct named; the
+//! generator refuses what it cannot compile.
 
-use ljos_ir::CompiledFile;
-use ljos_ir::aot::{BinaryOp, Body, Code, Expr, Module, Refused, Stmt, UnaryOp};
+use ljos_ir::aot::{BinaryOp, Body, Code, Expr, Module, Refused, ScriptModule, Stmt, UnaryOp};
+use ljos_ir::{CompiledFile, Script};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, AssignmentTarget, BindingPattern, Expression, SimpleAssignmentTarget, Statement,
+    Argument, ArrayExpressionElement, ArrowFunctionBody, ArrowFunctionExpression, AssignmentTarget,
+    BindingPattern, ChainElement, Expression, ForStatementInit, ForStatementLeft, FormalParameters,
+    ObjectPropertyKind, PropertyKey, PropertyKind, SimpleAssignmentTarget, Statement,
     TemplateLiteral, VariableDeclarationKind,
 };
 use oxc_parser::Parser;
@@ -41,6 +45,7 @@ pub fn lower(file: &CompiledFile) -> Module {
         return Module {
             functions: vec![Err(why); file.exprs.len()],
             context: None,
+            scripts: file.scripts.iter().map(script).collect(),
         };
     }
     let module = tier1::Module::of(&parsed.program);
@@ -71,7 +76,138 @@ pub fn lower(file: &CompiledFile) -> Module {
     Module {
         functions,
         context: module.context,
+        scripts: file.scripts.iter().map(script).collect(),
     }
+}
+
+/// A script as its functions and constants. The compiler has wrapped it
+/// (`(function (__ljos_url, __ljos_imports) { …; return { get name() {
+/// return name; }, … }; })`, its TypeScript types blanked out): what is
+/// inside is the script's own top.
+pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, &script.source, SourceType::script()).parse();
+    if let Some(error) = parsed.diagnostics.first() {
+        return Err(refused(
+            "the script does not parse",
+            error.message.to_string(),
+        ));
+    }
+    let wrapper = || refused("script shape", "not the compiler's wrapping");
+    let [Statement::ExpressionStatement(it)] = &parsed.program.body[..] else {
+        return Err(wrapper());
+    };
+    let Expression::FunctionExpression(function) = it.expression.without_parentheses() else {
+        return Err(wrapper());
+    };
+    let body = function.body.as_ref().ok_or_else(wrapper)?;
+    let mut out = ScriptModule {
+        key: script.key.clone(),
+        functions: Vec::new(),
+        consts: Vec::new(),
+        exports: Vec::new(),
+    };
+    let mut returned = false;
+    for s in &body.statements {
+        if returned {
+            return Err(refused("script statement", "code after its return"));
+        }
+        match s {
+            Statement::EmptyStatement(_) => {}
+            Statement::FunctionDeclaration(f) => {
+                let name = f.id.as_ref().ok_or_else(wrapper)?.name.to_string();
+                let lowered = if f.r#async || f.generator {
+                    Err(refused("function", "async or a generator"))
+                } else {
+                    match &f.body {
+                        Some(b) => formals(&f.params).and_then(|formals| {
+                            Ok(Body {
+                                formals,
+                                code: Code::Statements(statements(&b.statements, true)?),
+                            })
+                        }),
+                        None => Err(refused("function shape", "no body")),
+                    }
+                };
+                out.functions.push((name, lowered));
+            }
+            Statement::VariableDeclaration(it) => {
+                if it.kind != VariableDeclarationKind::Const {
+                    // A variable of the script is state every caller shares.
+                    return Err(refused("script statement", "a variable"));
+                }
+                for d in &it.declarations {
+                    let BindingPattern::BindingIdentifier(id) = &d.id else {
+                        return Err(refused("destructuring", ""));
+                    };
+                    let init = d.init.as_ref().ok_or_else(wrapper)?;
+                    out.consts.push((id.name.to_string(), expr(init)));
+                }
+            }
+            Statement::ReturnStatement(it) => {
+                let Some(Expression::ObjectExpression(object)) =
+                    it.argument.as_ref().map(Expression::without_parentheses)
+                else {
+                    return Err(wrapper());
+                };
+                for p in &object.properties {
+                    let ObjectPropertyKind::ObjectProperty(p) = p else {
+                        return Err(wrapper());
+                    };
+                    let name = p.key.static_name().ok_or_else(wrapper)?;
+                    if p.kind != PropertyKind::Get {
+                        return Err(wrapper());
+                    }
+                    out.exports.push(name.to_string());
+                }
+                returned = true;
+            }
+            _ => return Err(refused("script statement", "one that runs")),
+        }
+    }
+    let declared = |name: &String| {
+        out.functions.iter().any(|(n, _)| n == name) || out.consts.iter().any(|(n, _)| n == name)
+    };
+    if let Some(name) = out.exports.iter().find(|n| !declared(n)) {
+        return Err(refused("script export", name.clone()));
+    }
+    Ok(out)
+}
+
+/// The names of a function's parameters: plain names, with no default.
+fn formals(params: &FormalParameters<'_>) -> Result<Vec<String>, Refused> {
+    if params.rest.is_some() {
+        return Err(refused("parameter", "rest"));
+    }
+    params
+        .items
+        .iter()
+        .map(|item| match &item.pattern {
+            BindingPattern::BindingIdentifier(id) if item.initializer.is_none() => {
+                Ok(id.name.to_string())
+            }
+            _ => Err(refused("parameter", "a pattern or a default value")),
+        })
+        .collect()
+}
+
+fn arrow(it: &ArrowFunctionExpression<'_>) -> Result<Expr, Refused> {
+    if it.r#async {
+        return Err(refused("function", "async or a generator"));
+    }
+    let code = match &it.body {
+        ArrowFunctionBody::FunctionBody(body) => {
+            Code::Statements(statements(&body.statements, true)?)
+        }
+        other => match other.as_expression() {
+            Some(e) => Code::Expression(expr(e)?),
+            None => return Err(refused("function shape", "arrow body")),
+        },
+    };
+    Ok(Expr::Arrow(Box::new(Body {
+        formals: formals(&it.params)?,
+        code,
+    })))
 }
 
 fn statements(list: &[Statement<'_>], outermost: bool) -> Result<Vec<Stmt>, Refused> {
@@ -164,14 +300,91 @@ fn statement(s: &Statement<'_>, outermost: bool) -> Result<Option<Stmt>, Refused
                 init: declarator.init.as_ref().map(expr).transpose()?,
             }));
         }
-        Statement::ForStatement(_)
-        | Statement::ForInStatement(_)
-        | Statement::ForOfStatement(_)
-        | Statement::WhileStatement(_)
-        | Statement::DoWhileStatement(_) => return Err(refused("loop", "")),
+        Statement::WhileStatement(it) => {
+            return Ok(Some(Stmt::Loop {
+                init: Vec::new(),
+                test: Some(expr(&it.test)?),
+                update: None,
+                body: block(&it.body)?,
+                after: false,
+            }));
+        }
+        Statement::DoWhileStatement(it) => {
+            return Ok(Some(Stmt::Loop {
+                init: Vec::new(),
+                test: Some(expr(&it.test)?),
+                update: None,
+                body: block(&it.body)?,
+                after: true,
+            }));
+        }
+        Statement::ForStatement(it) => {
+            let init = match &it.init {
+                None => Vec::new(),
+                Some(ForStatementInit::VariableDeclaration(d)) => {
+                    if d.kind == VariableDeclarationKind::Var {
+                        return Err(refused("statement", "var in a loop"));
+                    }
+                    let mut out = Vec::new();
+                    for one in &d.declarations {
+                        let BindingPattern::BindingIdentifier(id) = &one.id else {
+                            return Err(refused("destructuring", ""));
+                        };
+                        out.push(Stmt::Let {
+                            name: id.name.to_string(),
+                            constant: d.kind != VariableDeclarationKind::Let,
+                            init: one.init.as_ref().map(expr).transpose()?,
+                        });
+                    }
+                    out
+                }
+                Some(other) => match other.as_expression() {
+                    Some(e) => vec![Stmt::Expr(expr(e)?)],
+                    None => return Err(refused("statement", "a loop's start")),
+                },
+            };
+            // A `let` of the loop is each pass's own, which only a closure
+            // that outlives its pass could tell; an arrow runs where it is
+            // written (`Expr::Arrow`), so one variable is the same.
+            return Ok(Some(Stmt::Loop {
+                init,
+                test: it.test.as_ref().map(expr).transpose()?,
+                update: it.update.as_ref().map(expr).transpose()?,
+                body: block(&it.body)?,
+                after: false,
+            }));
+        }
+        Statement::ForOfStatement(it) => {
+            if it.r#await {
+                return Err(refused("statement", "for await"));
+            }
+            let ForStatementLeft::VariableDeclaration(d) = &it.left else {
+                return Err(refused("statement", "for of without a declaration"));
+            };
+            if d.kind == VariableDeclarationKind::Var {
+                return Err(refused("statement", "var in a loop"));
+            }
+            let [one] = &d.declarations[..] else {
+                return Err(refused("statement", "more than one name declared at once"));
+            };
+            let BindingPattern::BindingIdentifier(id) = &one.id else {
+                return Err(refused("destructuring", ""));
+            };
+            return Ok(Some(Stmt::ForOf {
+                name: id.name.to_string(),
+                iter: expr(&it.right)?,
+                body: block(&it.body)?,
+            }));
+        }
+        Statement::ForInStatement(_) => return Err(refused("loop", "for in")),
+        Statement::ContinueStatement(it) => {
+            if it.label.is_some() {
+                return Err(refused("statement", "labelled continue"));
+            }
+            return Ok(Some(Stmt::Continue));
+        }
         Statement::TryStatement(_) => "try",
         Statement::ThrowStatement(_) => "throw",
-        Statement::ContinueStatement(_) => "continue",
         Statement::LabeledStatement(_) => "label",
         Statement::FunctionDeclaration(_) => "function declaration",
         Statement::ClassDeclaration(_) => "class",
@@ -204,13 +417,41 @@ fn binary(op: BinaryOperator) -> Result<BinaryOp, Refused> {
         BinaryOperator::ShiftLeft => BinaryOp::Shl,
         BinaryOperator::ShiftRight => BinaryOp::Shr,
         BinaryOperator::ShiftRightZeroFill => BinaryOp::UShr,
-        BinaryOperator::In => return Err(refused("operator", "in")),
+        BinaryOperator::In => return Err(refused("operator", "in, as an operator")),
         BinaryOperator::Instanceof => return Err(refused("operator", "instanceof")),
     })
 }
 
 fn boxed(e: &Expression<'_>) -> Result<Box<Expr>, Refused> {
     expr(e).map(Box::new)
+}
+
+/// The object of a member, marked where the chain stops at it (`a?.`).
+fn base(e: &Expression<'_>, optional: bool) -> Result<Box<Expr>, Refused> {
+    let e = boxed(e)?;
+    Ok(if optional {
+        Box::new(Expr::Optional(e))
+    } else {
+        e
+    })
+}
+
+fn call_expr(it: &oxc_ast::ast::CallExpression<'_>) -> Result<Expr, Refused> {
+    if it.optional {
+        return Err(refused("optional chaining", "a call"));
+    }
+    let mut args = Vec::with_capacity(it.arguments.len());
+    for a in &it.arguments {
+        if let Argument::SpreadElement(_) = a {
+            return Err(refused("spread", ""));
+        }
+        let a = a.as_expression().ok_or_else(|| refused("spread", ""))?;
+        args.push(expr(a)?);
+    }
+    Ok(Expr::Call {
+        callee: boxed(&it.callee)?,
+        args,
+    })
 }
 
 fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
@@ -234,13 +475,24 @@ fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
         },
         Expression::ThisExpression(_) => return Err(refused("this", "")),
         Expression::StaticMemberExpression(it) => {
-            if it.optional {
-                return Err(refused("optional chaining", ""));
-            }
-            Expr::Member(boxed(&it.object)?, it.property.name.to_string())
+            Expr::Member(base(&it.object, it.optional)?, it.property.name.to_string())
         }
-        Expression::ComputedMemberExpression(_) => return Err(refused("element access", "")),
-        Expression::ChainExpression(_) => return Err(refused("optional chaining", "")),
+        Expression::ComputedMemberExpression(it) => {
+            Expr::Index(base(&it.object, it.optional)?, boxed(&it.expression)?)
+        }
+        Expression::ChainExpression(it) => {
+            let inner = match &it.expression {
+                ChainElement::CallExpression(call) => call_expr(call)?,
+                ChainElement::StaticMemberExpression(m) => {
+                    Expr::Member(base(&m.object, m.optional)?, m.property.name.to_string())
+                }
+                ChainElement::ComputedMemberExpression(m) => {
+                    Expr::Index(base(&m.object, m.optional)?, boxed(&m.expression)?)
+                }
+                _ => return Err(refused("optional chaining", "")),
+            };
+            Expr::Chain(Box::new(inner))
+        }
         Expression::UnaryExpression(it) => {
             let op = match it.operator {
                 UnaryOperator::Void => return Err(refused("operator", "void")),
@@ -253,6 +505,9 @@ fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
             };
             Expr::Unary(op, boxed(&it.argument)?)
         }
+        Expression::BinaryExpression(it) if it.operator == BinaryOperator::In => {
+            Expr::In(boxed(&it.left)?, boxed(&it.right)?)
+        }
         Expression::BinaryExpression(it) => {
             Expr::Binary(binary(it.operator)?, boxed(&it.left)?, boxed(&it.right)?)
         }
@@ -260,7 +515,9 @@ fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
             let and = match it.operator {
                 LogicalOperator::And => true,
                 LogicalOperator::Or => false,
-                LogicalOperator::Coalesce => return Err(refused("operator", "??")),
+                LogicalOperator::Coalesce => {
+                    return Ok(Expr::Nullish(boxed(&it.left)?, boxed(&it.right)?));
+                }
             };
             Expr::Logical {
                 and,
@@ -273,23 +530,7 @@ fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
             then: boxed(&it.consequent)?,
             otherwise: boxed(&it.alternate)?,
         },
-        Expression::CallExpression(it) => {
-            if it.optional {
-                return Err(refused("optional chaining", ""));
-            }
-            let mut args = Vec::with_capacity(it.arguments.len());
-            for a in &it.arguments {
-                if let Argument::SpreadElement(_) = a {
-                    return Err(refused("spread", ""));
-                }
-                let a = a.as_expression().ok_or_else(|| refused("spread", ""))?;
-                args.push(expr(a)?);
-            }
-            Expr::Call {
-                callee: boxed(&it.callee)?,
-                args,
-            }
-        }
+        Expression::CallExpression(it) => call_expr(it)?,
         Expression::AssignmentExpression(it) => {
             let op = match it.operator {
                 AssignmentOperator::Assign => None,
@@ -312,8 +553,8 @@ fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
                 AssignmentTarget::StaticMemberExpression(m) => {
                     Expr::Member(boxed(&m.object)?, m.property.name.to_string())
                 }
-                AssignmentTarget::ComputedMemberExpression(_) => {
-                    return Err(refused("element access", ""));
+                AssignmentTarget::ComputedMemberExpression(m) => {
+                    Expr::Index(boxed(&m.object)?, boxed(&m.expression)?)
                 }
                 _ => return Err(refused("destructuring", "")),
             };
@@ -331,8 +572,8 @@ fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
                 SimpleAssignmentTarget::StaticMemberExpression(m) => {
                     Expr::Member(boxed(&m.object)?, m.property.name.to_string())
                 }
-                SimpleAssignmentTarget::ComputedMemberExpression(_) => {
-                    return Err(refused("element access", ""));
+                SimpleAssignmentTarget::ComputedMemberExpression(m) => {
+                    Expr::Index(boxed(&m.object)?, boxed(&m.expression)?)
                 }
                 _ => return Err(refused("assignment", "to an expression")),
             };
@@ -342,12 +583,52 @@ fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
                 target: Box::new(target),
             }
         }
-        Expression::SequenceExpression(_) => return Err(refused("operator", "comma")),
-        Expression::ArrayExpression(_) => return Err(refused("array", "")),
-        Expression::ObjectExpression(_) => return Err(refused("object literal", "")),
-        Expression::FunctionExpression(_) | Expression::ArrowFunctionExpression(_) => {
-            return Err(refused("closure", ""));
+        Expression::SequenceExpression(it) => {
+            Expr::Sequence(it.expressions.iter().map(expr).collect::<Result<_, _>>()?)
         }
+        Expression::ArrayExpression(it) => {
+            let mut items = Vec::with_capacity(it.elements.len());
+            for e in &it.elements {
+                match e {
+                    ArrayExpressionElement::SpreadElement(_) => {
+                        return Err(refused("spread", ""));
+                    }
+                    ArrayExpressionElement::Elision(_) => {
+                        return Err(refused("array", "with a hole"));
+                    }
+                    other => match other.as_expression() {
+                        Some(e) => items.push(expr(e)?),
+                        None => return Err(refused("array", "")),
+                    },
+                }
+            }
+            Expr::Array(items)
+        }
+        Expression::ObjectExpression(it) => {
+            let mut fields: Vec<(String, Expr)> = Vec::with_capacity(it.properties.len());
+            for p in &it.properties {
+                let ObjectPropertyKind::ObjectProperty(p) = p else {
+                    return Err(refused("object literal", "spread"));
+                };
+                if p.kind != PropertyKind::Init || p.method || p.computed {
+                    return Err(refused("object literal", "a method or a computed key"));
+                }
+                let key = match &p.key {
+                    PropertyKey::StaticIdentifier(id) => id.name.to_string(),
+                    PropertyKey::StringLiteral(s) if !s.lone_surrogates => s.value.to_string(),
+                    _ => return Err(refused("object literal", "a key that is not a name")),
+                };
+                // A key written twice keeps its first place and its last
+                // value.
+                if fields.iter().any(|(k, _)| *k == key) || key == "__proto__" {
+                    return Err(refused("object literal", "a key written twice"));
+                }
+                fields.push((key, expr(&p.value)?));
+            }
+            Expr::Object(fields)
+        }
+        Expression::ArrowFunctionExpression(it) => arrow(it)?,
+        Expression::FunctionExpression(_) => return Err(refused("closure", "")),
         Expression::NewExpression(_) => return Err(refused("new", "")),
         Expression::RegExpLiteral(_) => return Err(refused("literal", "a regular expression")),
         Expression::BigIntLiteral(_) => return Err(refused("literal", "a BigInt")),
