@@ -353,14 +353,14 @@ needs a job that installs the toolchain with espup.
 | Image | Flash | of it: .text / .rodata / copied to RAM | Internal SRAM statics | of it: code / .data / .bss | Left for the stack |
 |---|---:|---|---:|---|---:|
 | `esp32s3-qemu` (reactive core, no engine, 64 KiB heap) | 115,697 B | 91,597 / 15,564 / 8,536 | 75,160 B | 6,868 / 1,668 / 66,624 | 266,600 B |
-| `esp32s3-board` (the gate's program on `ljos_engine`, 160 KiB heap) | 1,645,753 B | 1,369,369 / 250,224 / 26,160 | 192,784 B | 11,988 / 14,172 / 166,624 | 148,968 B |
+| `esp32s3-board` (the gate's program on `ljos_engine`, 160 KiB heap) | 1,646,013 B | 1,369,613 / 250,240 / 26,160 | 192,792 B | 11,988 / 14,172 / 166,632 | 148,960 B |
 
 The board's flash is a tenth of its 16 MB. Of the 1,305,941 bytes of code an earlier build had, by crate:
 `ljos_engine` 656,534, `core` 147,964, `alloc` 87,075, `hashbrown` 85,172, `ljos_ir` 52,965,
 `ljos_reactive` 38,770, `ljos_i18n` 32,589, `esp_hal` 25,530, `postcard` 20,523. Some 30 KB
 of it is postcard *serialization* (`ljos_ir::aot::content_key` and what it reaches), which a
 device that only loads a compiled pack should not need; that is the first place to cut. The
-`.bss` is mostly the heap (163,840) and the DMA descriptors (1,380), with 1,404 B of other statics; the PSRAM frame is not in it.
+`.bss` is mostly the heap (163,840) and the DMA descriptors (1,380), with 1,412 B of other statics; the PSRAM frame is not in it.
 
 The heap the program reaches is the gate's, since it is the same program and allocator:
 `mise run check:memory` on the host gives a runtime high-water mark of 125,134 B (budget
