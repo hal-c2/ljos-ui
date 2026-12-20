@@ -284,6 +284,34 @@ pub(super) const ARRAY_WRITE: &[&str] = &[
     "unshift",
 ];
 
+/// The members TypeScript's library gives an array (and every object)
+/// that the checker has no type for: an object type naming one may be one
+/// an array meets, which only the members' types would settle.
+pub(super) const ARRAY_UNTYPED: &[&str] = &[
+    "at",
+    "constructor",
+    "entries",
+    "findIndex",
+    "findLast",
+    "findLastIndex",
+    "flat",
+    "flatMap",
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "keys",
+    "lastIndexOf",
+    "propertyIsEnumerable",
+    "reduceRight",
+    "toLocaleString",
+    "toReversed",
+    "toSorted",
+    "toSpliced",
+    "toString",
+    "valueOf",
+    "values",
+    "with",
+];
+
 /// What `array.name` is.
 pub(super) fn array_member(arena: &mut Arena, receiver: Ty, name: &str) -> Option<Ty> {
     if name == "length" {

@@ -3669,15 +3669,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         // place it goes refuses it (TS2322). Not strictly:
                         // a mutable array of `never` is no `number[]` by
                         // variance, though the empty one goes into it. An
-                        // object type (`{}`, `{ length: number }`) may be
-                        // one an array meets, which `takes` does not see.
+                        // object type an array meets (`{}`, `{ length:
+                        // number }`) takes it too, which `takes` does not
+                        // see.
                         (Some(want), []) => {
                             let empty = self.arena.array(Ty::NEVER, false);
-                            let record = self
-                                .arena
-                                .parts(want)
-                                .iter()
-                                .any(|&part| matches!(self.arena.kind(part), Kind::Record(_)));
+                            let parts = self.arena.parts(want).to_vec();
+                            let record =
+                                parts.into_iter().any(|part| self.array_meets(part, empty));
                             if record || self.takes_as(want, empty, false) {
                                 want
                             } else {
@@ -7147,6 +7146,34 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
         let elem = self.arena.union(parts);
         Some(self.arena.array(elem, false))
+    }
+
+    /// Whether `array` meets the object type `record`, as TypeScript
+    /// compares them by their members: each field the array has (`length`,
+    /// `push`) takes the array's own, each it lacks is optional, and a
+    /// record whose fields are all optional, a weak type, shares one with
+    /// it (TS2559). Not a record at all: `false`.
+    fn array_meets(&mut self, record: Ty, array: Ty) -> bool {
+        let Kind::Record(fields) = self.arena.kind(record).clone() else {
+            return false;
+        };
+        let mut shared = false;
+        for field in &fields {
+            match builtins::array_member(&mut self.arena, array, &field.name) {
+                Some(member) => {
+                    if !self.takes_as(field.ty, member, false) {
+                        return false;
+                    }
+                    shared = true;
+                }
+                // DECISION: let by, as the checker cannot say whether the
+                // array's own goes there; tsc may yet refuse it.
+                None if builtins::ARRAY_UNTYPED.contains(&&*field.name) => shared = true,
+                None if field.optional => {}
+                None => return false,
+            }
+        }
+        shared || fields.is_empty()
     }
 
     pub(super) fn record(&mut self, members: &[TSSignature<'a>]) -> Ty {
