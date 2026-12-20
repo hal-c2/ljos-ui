@@ -508,13 +508,16 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// its own `never[]`, whatever it is to satisfy, as TypeScript types it.
     /// `expr_of` takes it, so nothing further down sees it.
     own_literal: bool,
-    /// The object types an array `satisfies` was given was read as a tuple
-    /// to fit (`[1] satisfies { 0: number }`), with the array it keeps,
-    /// which would meet none by its members: `fits` takes each pair as
-    /// fitting until the outermost `satisfies` is checked.
-    satisfied_tuples: Vec<(Ty, Ty)>,
-    /// How many `satisfies` the checker is in.
-    satisfying: u32,
+    /// How many arrays `satisfies` was given were read as tsc's tuples
+    /// (`array_as_object`), which keep their own array type: `satisfies`
+    /// reads its value again for its check where one was
+    /// (`tuples_as_objects`).
+    tuples_read: u32,
+    /// Set while `satisfies` reads its value again for its check: an array
+    /// read as a tuple is the object type it fits (`[1]` given `{ 0:
+    /// number }`), as where it is assigned, and not the array it keeps,
+    /// which no other array of its type is (`[[1], xs]`).
+    tuples_as_objects: bool,
     /// What `takes_in` settled for two functions, object types or arrays
     /// with no type parameter standing for anything: one taking three of
     /// another, nested, would otherwise be compared three times at each
@@ -570,8 +573,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             kept: HashMap::new(),
             met: HashMap::new(),
             own_literal: false,
-            satisfied_tuples: Vec::new(),
-            satisfying: 0,
+            tuples_read: 0,
+            tuples_as_objects: false,
             taken: RefCell::new(HashMap::new()),
         }
     }
