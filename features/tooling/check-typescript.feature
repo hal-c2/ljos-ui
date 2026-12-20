@@ -89,12 +89,32 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         Pad.ljos:4:33: error: Type 'QtObject' is not assignable to type 'string'. [TS2322]
         """
 
-    # `Timer` is Ljos.Core's, which the file does not import; TypeScript suggests the
-    # declared name nearest the one it cannot find.
+    # A `.ljos` file sees Ljos.Ui, Ljos.Layout and Ljos.Core without importing them, its
+    # prelude, and TypeScript reads it against the declarations of all three: `Timer` is
+    # Ljos.Core's, and what the file reads off one is typed as the checker types it.
+    Scenario: A type of the prelude a file writes is declared for TypeScript too
+      Given the file "Holder.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property Timer held: Timer {}
+          property string every: held.interval
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports the lines:
+        """
+        Holder.ljos:4:34: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        """
+
+    # Without its prelude a file sees only what it imports: `Timer` is Ljos.Core's, which
+    # the file does not import, and TypeScript suggests the declared name nearest the one
+    # it cannot find.
     @no-qt-table
     Scenario: A type a file writes is one of the modules it imports, for TypeScript too
       Given the file "Holder.ljos":
         """ljos
+        pragma Prelude: none
         import Ljos.Ui
         Item {
           property Timer held
@@ -103,7 +123,7 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       When the files are checked with TypeScript
       Then TypeScript reports the lines:
         """
-        Holder.ljos:3:11: error: Cannot find name 'Timer'. Did you mean 'TimerId'? [TS2552]
+        Holder.ljos:4:11: error: Cannot find name 'Timer'. Did you mean 'TimerId'? [TS2552]
         """
 
     # `TextEdit` declares the `HAlignment` of the base it shares with `TextInput` again,

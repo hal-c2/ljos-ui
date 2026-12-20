@@ -106,6 +106,27 @@ pub fn check_dir(dir: &Path, checker: Option<Checker>) -> Result<Outcome, TsErro
     check_project(&project, checker)
 }
 
+/// The modules of Ljós's API the file `key` sees: those it imports and, in
+/// a `.ljos` file that does not say `pragma Prelude: none`, its prelude's,
+/// as the checker finds a type the file writes. Without the prelude's, a
+/// type of `Ljos.Core` a file writes (`property Timer held`) is one the
+/// checker finds and TypeScript would have no declaration of.
+fn modules_seen(project: &Project<QtTypeOracle>, key: &str) -> Vec<&'static str> {
+    let imported = project.source(key).map(dts::modules_of).unwrap_or_default();
+    if !project
+        .front()
+        .summary(key)
+        .is_some_and(ljos_front::project::Summary::prelude)
+    {
+        return imported;
+    }
+    dts::MODULES
+        .iter()
+        .copied()
+        .filter(|uri| imported.contains(uri) || ljos_front::imports::PRELUDE.contains(uri))
+        .collect()
+}
+
 pub fn check_project(
     project: &Project<QtTypeOracle>,
     checker: Option<Checker>,
@@ -174,15 +195,15 @@ pub fn check_project(
         }
         scripts.push(key.to_owned());
     }
-    // A file sees the modules of Ljós's API it imports and no others, so
-    // the files that import the same ones are given to TypeScript together,
-    // with declarations of those alone.
+    // A file sees the modules of Ljós's API it imports and its prelude's, and
+    // no others, so the files that see the same ones are given to TypeScript
+    // together, with declarations of those alone.
     let mut sets: Vec<Set> = Vec::new();
     let mut modules = Vec::new();
     let mut keys: Vec<&str> = project.files().collect();
     keys.sort_unstable();
     for key in keys {
-        let imported = project.source(key).map(dts::modules_of).unwrap_or_default();
+        let imported = modules_seen(project, key);
         if !imported.contains(&dts::API) {
             continue;
         }
