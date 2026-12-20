@@ -5,13 +5,22 @@
 
 use accesskit_atspi_common::{Error as InternalError, PlatformNode, ValueChange};
 use std::time::Duration;
-use zbus::fdo::Error as FdoError;
+use zbus::{Address, connection::Builder, fdo::Error as FdoError};
 
 use crate::atspi::ObjectId;
 
 #[cfg(not(feature = "tokio"))]
-pub(crate) fn block_on<F: std::future::Future>(future: F) -> F::Output {
-    futures_lite::future::block_on(future)
+pub(crate) use crate::reactor::{block_on, builder};
+
+/// A builder for a connection to the bus at `address`.
+#[cfg(feature = "tokio")]
+pub(crate) fn builder<'a>(address: Address) -> zbus::Result<Builder<'a>> {
+    Builder::address(address)
+}
+
+/// A builder for a connection to the session bus.
+pub(crate) fn session_builder<'a>() -> zbus::Result<Builder<'a>> {
+    builder(Address::session()?)
 }
 
 #[cfg(feature = "tokio")]
@@ -38,10 +47,15 @@ pub(crate) const ACTION_SETTLE_TIMEOUT: Duration = Duration::from_millis(500);
 /// removing a node in that time (which takes the write lock) waits for it,
 /// and every call dispatched after that waits behind the writer. The wait
 /// is bounded by [`ACTION_SETTLE_TIMEOUT`] and ends early once the update
-/// that shows the change comes. The timer is async-io's under either
-/// runtime feature: zbus runs the calls on its own async-io executor.
+/// that shows the change comes. Under the async-io feature the timer is
+/// the adapter's own reactor's, so that it wakes the adapter's thread
+/// alone; under tokio it is async-io's: zbus runs the calls on its own
+/// async-io executor.
 pub(crate) async fn settle(change: ValueChange) {
     futures_lite::future::or(change, async {
+        #[cfg(not(feature = "tokio"))]
+        crate::reactor::sleep(ACTION_SETTLE_TIMEOUT).await;
+        #[cfg(feature = "tokio")]
         async_io::Timer::after(ACTION_SETTLE_TIMEOUT).await;
     })
     .await
@@ -67,7 +81,7 @@ pub(crate) fn map_error_from_node(source: &PlatformNode, error: InternalError) -
 
 #[cfg(test)]
 mod tests {
-    use super::{ACTION_SETTLE_TIMEOUT, settle};
+    use super::{ACTION_SETTLE_TIMEOUT, block_on, settle};
     use accesskit::{ActionHandler, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
     use accesskit_atspi_common::{
         Adapter, AdapterCallback, AppContext, Event, FullNodeId, InterfaceSet, WindowBounds,
@@ -126,7 +140,7 @@ mod tests {
         let adapter = adapter();
         let change = the_slider(&adapter).value_change().unwrap();
         let start = Instant::now();
-        futures_lite::future::block_on(settle(change));
+        block_on(settle(change));
         assert!(start.elapsed() >= ACTION_SETTLE_TIMEOUT);
     }
 
@@ -146,7 +160,7 @@ mod tests {
             adapter
         });
         let start = Instant::now();
-        futures_lite::future::block_on(async {
+        block_on(async {
             sent.send(()).unwrap();
             settle(change).await
         });
