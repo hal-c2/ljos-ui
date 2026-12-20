@@ -105,6 +105,60 @@ Feature: What only a module may write
       Then the property "doubled" of "root" is 84
       And the log has no warnings
 
+    Scenario: A script that imports a script waiting on a module runs once it is done
+      Given the file "ready.mjs":
+        """js
+        export const answer = await Promise.resolve(42)
+        """
+      And the file "middle.js":
+        """js
+        .import "ready.mjs" as Ready
+        var answer = Ready.answer
+        """
+      And the file "outer.js":
+        """js
+        .import "middle.js" as Middle
+        var doubled = Middle.answer * 2
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "outer.js" as Outer
+        Item {
+          objectName: "root"
+          property int doubled: Outer.doubled
+        }
+        """
+      Then the property "doubled" of "root" is 84
+      And the log has no warnings
+
+    Scenario: A script whose top level throws once the module it waits on is done is told
+      Given the file "ready.mjs":
+        """js
+        export const answer = await Promise.resolve(42)
+        """
+      And the file "middle.js":
+        """js
+        .import "ready.mjs" as Ready
+        throw new Error("no middle " + Ready.answer)
+        """
+      And the file "outer.js":
+        """js
+        .import "middle.js" as Middle
+        var ran = true
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "outer.js" as Outer
+        Item {
+          objectName: "root"
+          property bool failed: Outer === undefined
+        }
+        """
+      Then the property "failed" of "root" is true
+      And the log has 1 warning matching "middle.js: Error: no middle 42"
+
     Scenario: A `for await` loop at the top level is awaited
       Given the file "sum.mjs":
         """js
