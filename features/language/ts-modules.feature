@@ -551,7 +551,7 @@ Feature: TypeScript modules imported by a QML file
     Then the check reports:
       """
       Pick.ljos:5:39: error: `wrongId.id` is a string; this gives it a number [ts-assign-type]
-      Pick.ljos:6:41: error: `wrongPart.part` is an object; this gives it an object [ts-assign-type]
+      Pick.ljos:6:41: error: `wrongPart.part` is `{ n: number }`; this gives it `{ n: "one" }` [ts-assign-type]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
@@ -658,6 +658,35 @@ Feature: TypeScript modules imported by a QML file
       2 files, 0 errors, 0 warnings
       """
 
+  Scenario: The checker takes Promise's written type arguments and result records
+    Given the file "later.ts":
+      """ts
+      const parts: readonly Promise<number>[] = [Promise.resolve(2), Promise.resolve(3)]
+      export async function count(): Promise<number> {
+        const written: number[] = await Promise.all<number[]>([1, 2])
+        const list: Promise<number>[] = [Promise.resolve(1)]
+        const each: number[] = await Promise.all<Promise<number>[]>(list)
+        const items: number[] = await Promise.all<number>(parts)
+        const ok: PromiseFulfilledResult<number> = { status: "fulfilled", value: 1 }
+        const no: PromiseRejectedResult = { status: "rejected", reason: new Error("no") }
+        const both: PromiseSettledResult<number>[] = [ok, no]
+        return ok.value + written.length + each.length + items.length + both.length
+      }
+      """
+    And the file "Later.ljos":
+      """ljos
+      import Ljos.Ui
+      import "later.ts" as Later
+      Item {
+        function load(): void { Later.count() }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      2 files, 0 errors, 0 warnings
+      """
+
   Scenario: What Promise's statics take and give is checked
     Given the file "later.ts":
       """ts
@@ -671,6 +700,12 @@ Feature: TypeScript modules imported by a QML file
         await Promise.all(parts, parts)
         await Promise.all(3)
         await Promise.resolve<number>()
+        await Promise.resolve<number, string>(1)
+        const list: string[] = await Promise.all<number[]>([1, 2])
+        await Promise.all<number[]>(["a"])
+        const ok: PromiseFulfilledResult<number> = { status: "fulfilled", value: "one" }
+        const no: PromiseRejectedResult = { status: "fulfilled", reason: 1 }
+        const shown: string = ok.value
       }
       """
     And the file "Later.ljos":
@@ -691,6 +726,12 @@ Feature: TypeScript modules imported by a QML file
       later.ts:8:15: error: this call takes 1 arguments, and is given 2 [ts-assign-type]
       later.ts:9:27: error: `Promise.all` takes an array of promises or values; this gives it a number [ts-assign-type]
       later.ts:10:15: error: this call needs 1 arguments, and is given 0 [ts-assign-type]
-      2 files, 7 errors, 0 warnings
-      ljos: 7 errors
+      later.ts:11:30: error: this call takes 1 type argument, and is given 2 [ts-assign-type]
+      later.ts:12:32: error: `list` is a string[]; this gives it a number[] [ts-assign-type]
+      later.ts:13:37: error: `values` is a number[]; this gives it a string[] [ts-assign-type]
+      later.ts:14:52: error: `ok.value` is a number; this gives it a string [ts-assign-type]
+      later.ts:15:43: error: `no.status` is `"rejected"`; this gives it `"fulfilled"` [ts-assign-type]
+      later.ts:16:31: error: `shown` is a string; this gives it a number [ts-assign-type]
+      2 files, 13 errors, 0 warnings
+      ljos: 13 errors
       """
