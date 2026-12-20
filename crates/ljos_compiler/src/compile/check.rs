@@ -368,6 +368,10 @@ struct FnCtx {
     target: Option<(String, String)>,
     /// Whether it is `async`: what it returns is awaited.
     asynchronous: bool,
+    /// Whether `ret` is written on the function, so that an object it
+    /// returns is held to it key by key (tsc's excess property check); a
+    /// return type the function only takes from where it goes is not.
+    written: bool,
 }
 
 /// A member a QML object declares, with its type and, for a property, the
@@ -2047,6 +2051,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         returns: Vec::new(),
                         target: target.map(|(_, words)| words),
                         asynchronous: false,
+                        written: false,
                     });
                     checker.statement(statement);
                     checker.fns.pop();
@@ -2092,6 +2097,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         returns: Vec::new(),
                         target: None,
                         asynchronous: false,
+                        written: false,
                     });
                     match value {
                         LjosBindingValue::Expression(expression) => {
