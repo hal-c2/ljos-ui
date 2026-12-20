@@ -24,6 +24,7 @@ pub mod anchors;
 pub mod item;
 pub mod rectangle;
 pub mod scene;
+pub mod text;
 
 pub use item::Item;
 pub use rectangle::{Rectangle, RectangleBorder};
@@ -65,13 +66,21 @@ pub fn register(engine: &Engine) {
         ljos_engine::ClockType,
         ljos_engine::InstantType
     ]));
+    text::register_text(engine);
 }
 
 /// The painters of the types here, most derived first.
 pub fn kinds() -> Vec<Kind> {
-    vec![Kind {
-        meta: Rectangle::static_meta(),
-        paint: rectangle::paint,
-        corners: Some(rectangle::corner_radii),
-    }]
+    vec![
+        Kind {
+            meta: text::Text::static_meta(),
+            paint: text::paint,
+            corners: None,
+        },
+        Kind {
+            meta: Rectangle::static_meta(),
+            paint: rectangle::paint,
+            corners: Some(rectangle::corner_radii),
+        },
+    ]
 }
