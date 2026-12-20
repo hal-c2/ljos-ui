@@ -15,6 +15,8 @@ use std::{
 
 use gherkin::{GherkinEnv, Scenario, Step};
 
+use crate::typescript::has_typescript;
+
 fn features() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../features")
 }
@@ -133,14 +135,6 @@ fn desugared(files: &[(String, String)]) -> bool {
             || ((name.ends_with(".qml") || name.ends_with(".ts") || name.ends_with(".js"))
                 && ljos_syntax::desugar(text).text != *text)
     })
-}
-
-fn has_typescript() -> bool {
-    if std::env::var_os("LJOS_TSC").is_some_and(|v| !v.is_empty()) {
-        return true;
-    }
-    std::env::var_os("PATH")
-        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("deno").is_file()))
 }
 
 #[test]

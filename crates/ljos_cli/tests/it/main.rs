@@ -20,3 +20,4 @@ mod skills_examples;
 mod smoke;
 mod test;
 mod tsc_accepts;
+mod typescript;
