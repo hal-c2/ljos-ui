@@ -3331,23 +3331,41 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         .filter(|(_, nest)| nest.is_none())
                         .map(|(&ty, _)| ty),
                 );
-                let all = self.arena.union(elems.iter().copied());
                 // One of the arrays has to hold every element: what the
                 // union of them holds may still be none of them. An empty
-                // one goes into any of them as deep, so that `[[], ["a"]]`
-                // given `number[][] | string[][]` is a `string[][]`.
+                // one goes into any of them at least as deep, so that
+                // `[[], ["a"]]` given `number[][] | string[][]` is a
+                // `string[][]`; by its own depth alone, as the type the
+                // wanted array gave it is as deep as that array whatever
+                // was written, so that `[[[]]]` is no `number[][]`.
+                // Not strictly: with nothing in it, an array has no element
+                // to hold to a mutable one's variance.
                 let holds = |elem: Ty| {
                     self.takes(elem, typed)
-                        && elems.iter().zip(&nests).all(|(&ty, nest)| match *nest {
-                            None => true,
-                            // Not strictly: with nothing in it, an array has
-                            // no element to hold to a mutable one's variance.
-                            Some(nest) => self.takes(elem, ty) || self.takes_as(elem, nest, false),
-                        })
+                        && nests
+                            .iter()
+                            .flatten()
+                            .all(|&nest| self.takes_as(elem, nest, false))
                 };
                 if let Some(&(array, _)) = arrays.iter().find(|&&(_, elem)| holds(elem)) {
                     return array;
                 }
+                // What the literal is, as TypeScript says it: an empty array
+                // too deep for every array is its own depth of `never`.
+                let fits = |nest: Ty| {
+                    arrays
+                        .iter()
+                        .any(|&(_, elem)| self.takes_as(elem, nest, false))
+                };
+                let shown: Vec<Ty> = elems
+                    .iter()
+                    .zip(&nests)
+                    .map(|(&ty, nest)| match *nest {
+                        Some(nest) if !fits(nest) => nest,
+                        _ => ty,
+                    })
+                    .collect();
+                let all = self.arena.union(shown);
                 // DECISION: an array literal is a mutable array, as in
                 // TypeScript; one is a readonly one where it goes.
                 let all = self.arena.widen(all);
