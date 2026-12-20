@@ -15,11 +15,13 @@ pub(crate) trait FloatExt: Sized {
     fn exp(self) -> Self;
     fn atan2(self, other: Self) -> Self;
     fn rem_euclid(self, rhs: Self) -> Self;
+    fn sin(self) -> Self;
+    fn cos(self) -> Self;
 }
 
 macro_rules! float_ext {
     ($t:ty, $floor:ident, $ceil:ident, $round:ident, $sqrt:ident, $exp:ident, $atan2:ident,
-     $fabs:ident) => {
+     $fabs:ident, $sin:ident, $cos:ident) => {
         impl FloatExt for $t {
             fn floor(self) -> Self {
                 libm::$floor(self)
@@ -43,9 +45,17 @@ macro_rules! float_ext {
                 let r = self % rhs;
                 if r < 0.0 { r + libm::$fabs(rhs) } else { r }
             }
+            fn sin(self) -> Self {
+                libm::$sin(self)
+            }
+            fn cos(self) -> Self {
+                libm::$cos(self)
+            }
         }
     };
 }
 
-float_ext!(f64, floor, ceil, round, sqrt, exp, atan2, fabs);
-float_ext!(f32, floorf, ceilf, roundf, sqrtf, expf, atan2f, fabsf);
+float_ext!(f64, floor, ceil, round, sqrt, exp, atan2, fabs, sin, cos);
+float_ext!(
+    f32, floorf, ceilf, roundf, sqrtf, expf, atan2f, fabsf, sinf, cosf
+);

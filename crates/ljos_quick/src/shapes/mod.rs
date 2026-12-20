@@ -11,12 +11,10 @@
 //! Behaviour follows the documentation at doc.qt.io and what qml6 does
 //! (`features/shapes/`).
 
-mod builder;
 mod gradient;
 mod path;
 mod shape;
 mod shape_path;
-mod svg;
 
 pub use gradient::{ConicalGradient, LinearGradient, RadialGradient, ShapeGradient};
 pub(crate) use path::geometry as path_geometry;

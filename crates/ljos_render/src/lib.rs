@@ -37,6 +37,7 @@ mod float;
 #[cfg(feature = "std")]
 mod glyph;
 mod image;
+pub mod path;
 #[cfg(feature = "std")]
 mod raster;
 mod rgba;
