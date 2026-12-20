@@ -113,7 +113,13 @@ fn an_encoder_read_between_detents_counts_from_its_resting_levels() {
     assert_eq!(
         turn(
             &mut q,
-            &[(true, true), (false, true), (false, false), (true, false), (true, true)]
+            &[
+                (true, true),
+                (false, true),
+                (false, false),
+                (true, false),
+                (true, true)
+            ]
         ),
         [0, 0, 1, 0, 1]
     );
