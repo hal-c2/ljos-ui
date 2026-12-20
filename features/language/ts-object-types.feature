@@ -1,0 +1,266 @@
+# Sources:
+#   docs/DIALECT.md (§4.4: TypeScript modules)
+#   https://www.typescriptlang.org/docs/handbook/2/objects.html#index-signatures
+#   https://www.typescriptlang.org/docs/handbook/2/objects.html#excess-property-checks
+#   https://www.typescriptlang.org/docs/handbook/utility-types.html
+#   https://www.typescriptlang.org/docs/handbook/2/template-literal-types.html
+#   https://www.typescriptlang.org/tsconfig/#exactOptionalPropertyTypes
+# Qt imports only JavaScript: a `.ts` module is Ljós's own, so there is nothing to compare it with.
+# Each verdict was checked against TypeScript 7.0.2 with Ljós's options (`--strict
+# --noUncheckedIndexedAccess --exactOptionalPropertyTypes`); the comment above a scenario gives
+# TypeScript's codes by line.
+
+@ljos-only @headless
+Feature: Object types in a TypeScript module, as TypeScript checks them
+  An interface names its members and nothing more: unlike a type written as
+  `{ … }`, it has no index signature it was not given. An object written
+  where an object type goes may have only the members that type knows of.
+  `Record`, `Partial`, `Required`, `Readonly`, `Pick`, `Omit`, `Exclude`,
+  `Extract` and `NonNullable` make the types TypeScript's library says. An
+  index signature's key may be a template literal type, `symbol`, or a
+  union of keys.
+
+  Background:
+    Given the file "Use.ljos":
+      """ljos
+      import Ljos.Ui
+      import "objects.ts" as Objects
+      Item {
+        property int count: Objects.count
+      }
+      """
+
+  Rule: An interface has no index signature it was not given
+
+    # TypeScript: TS2322 at 8; the rest is accepted.
+    Scenario: An interface does not go where an index signature is wanted
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface Point { x: number; y: number }
+        type Pair = { x: number; y: number }
+        interface Keyed { [key: string]: number }
+        const point: Point = { x: 1, y: 2 }
+        const pair: Pair = { x: 1, y: 2 }
+        const keyed: Keyed = { x: 1 }
+        export const fromPair: { [key: string]: number } = pair
+        export const fromPoint: { [key: string]: number } = point
+        export const fromKeyed: { [key: string]: number } = keyed
+        export const byNumber: { [key: number]: number } = keyed
+        export const plain: { x: number } = point
+        export const anyObject: object = point
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:8:53: error: `fromPoint` is `{ [key: string]: number }`; this gives it the interface `Point`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    # TypeScript: TS2322 at 9, 10 and 11, TS2345 at 12.
+    Scenario: An interface that extends another, an empty one and one named by an alias have none either
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface Base { a: number }
+        interface Ext extends Base { b: number }
+        interface Empty {}
+        type Alias = Ext
+        function total(values: { [key: string]: number }): number { return values["a"] ?? 0 }
+        const ext: Ext = { a: 1, b: 2 }
+        const alias: Alias = ext
+        const empty: Empty = {}
+        export const fromExt: { [key: string]: number } = ext
+        export const fromAlias: { [key: string]: number } = alias
+        export const fromEmpty: { [key: string]: number } = empty
+        export const count: number = total(ext)
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:9:51: error: `fromExt` is `{ [key: string]: number }`; this gives it the interface `Ext`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
+        objects.ts:10:53: error: `fromAlias` is `{ [key: string]: number }`; this gives it the interface `Ext`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
+        objects.ts:11:53: error: `fromEmpty` is `{ [key: string]: number }`; this gives it the interface `Empty`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
+        objects.ts:12:36: error: `values` is `{ [key: string]: number }`; this gives it the interface `Ext`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+  Rule: An object written where an object type goes has only the members it knows
+
+    # TypeScript: TS2353 at 2, 3, 4, 5 and 6; 7 to 12 are accepted.
+    Scenario: A member the type does not know is refused where the object is written
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const held = { x: 1, y: 2 }
+        export const point: { x: number } = { x: 1, y: 2 }
+        export const byNumber: { [key: number]: string } = { a: "x" }
+        export const maybe: { x?: number } = { y: 1 }
+        export const nested: { a: { x: number } } = { a: { x: 1, q: 2 } }
+        export const list: { x: number }[] = [{ x: 1, r: 2 }]
+        export const fromHeld: { x: number } = held
+        export const keyed: { [key: string]: number } = { a: 1, b: 2 }
+        export const numbered: { [key: number]: string } = { 0: "x", "1": "y" }
+        export const spread: { x: number } = { x: 1, ...{ u: 2 } }
+        export const anything: object = { x: 1 }
+        export const empty: {} = { x: 1 }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:45: error: `point` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:3:54: error: `byNumber` is `{ [key: number]: string }`, which has no `a` [ts-assign-type]
+        objects.ts:4:40: error: `maybe` is `{ x?: number }`, which has no `y` [ts-assign-type]
+        objects.ts:5:58: error: `nested.a` is `{ x: number }`, which has no `q` [ts-assign-type]
+        objects.ts:6:47: error: `list[0]` is `{ x: number }`, which has no `r` [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    # TypeScript: TS2353 at 3, 6, 7, 8, 9 and 11; 10 and 12 are accepted.
+    Scenario: A return, an assignment, an argument and satisfies are checked too, against the union member chosen
+      Given the file "objects.ts" without its indentation:
+        """ts
+        function take(point: { x: number }): number { return point.x }
+        export function make(flag: boolean): { x: number } {
+          return flag ? { x: 1 } : { x: 1, c: 2 }
+        }
+        let place: { x: number } = { x: 0 }
+        export function move(): void { place = { x: 2, y: 3 } }
+        export const given = take({ x: 1, z: 3 })
+        export const checked = { x: 1, s: 2 } satisfies { x: number }
+        export const shape: { kind: "a"; x: number } | { kind: "b"; y: number } = { kind: "a", y: 1 }
+        export const either: { x: number } | { y: number } = { x: 1, y: 2 }
+        export const neither: { x: number } | { y: number } = { x: 1, t: 2 }
+        export const answer: (n: number) => { x: number } = (n) => ({ x: n, w: 1 })
+        export const count: number = place.x + given
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:36: error: this function returns `{ x: number }`, which has no `c` [ts-assign-type]
+        objects.ts:6:48: error: `place` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:7:35: error: `point` is `{ x: number }`, which has no `z` [ts-assign-type]
+        objects.ts:8:32: error: this satisfies `{ x: number }`, which has no `s` [ts-assign-type]
+        objects.ts:9:88: error: `shape` is `{ kind: "a"; x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:11:63: error: `neither` is `{ x: number } | { y: number }`, which has no `t` [ts-assign-type]
+        2 files, 6 errors, 0 warnings
+        ljos: 6 errors
+        """
+
+  Rule: The library's utility types make the object types TypeScript says
+
+    # TypeScript: TS2322 at 1, 3 and 6, TS2741 at 2 and 4; 5, 7 and 8 are accepted.
+    Scenario: A Record has a member for each key, or an index signature
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const counts: Record<string, number> = { a: "x" }
+        export const pair: Record<"a" | "b", number> = { a: 1 }
+        export const byIndex: Record<number, string> = { 0: 1 }
+        export const none: Record<"a", number> = {}
+        const read: Record<string, number> = { a: 1 }
+        export const first: number = read["a"]
+        export const fine: Record<string, { x: number }> = { a: { x: 1 } }
+        export const both: Record<"a" | "b", number> = { a: 1, b: 2 }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:47: error: `counts` is `{ [key: string]: number }`; this gives it `{ a: "x" }` [ts-assign-type]
+        objects.ts:2:48: error: `pair.b` is a number, and this leaves it out [ts-assign-type]
+        objects.ts:3:48: error: `byIndex` is `{ [key: number]: string }`; this gives it `{ 0: 1 }` [ts-assign-type]
+        objects.ts:4:42: error: `none.a` is a number, and this leaves it out [ts-assign-type]
+        objects.ts:6:30: error: `read["a"]` may be undefined, as the object may not have the key: check it first [ts-index-undefined]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    # TypeScript: TS2322 at 2, TS2375 at 4, TS2741 at 5, TS2540 at 8; 3, 6 and 7 are accepted.
+    Scenario: Partial, Required and Readonly change each member's modifiers
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Point = { x: number; y: number }
+        export const part: Partial<Point> = { x: "s" }
+        export const empty: Partial<Point> = {}
+        export const unset: Partial<Point> = { x: undefined }
+        export const whole: Required<{ x?: number; y?: number }> = { x: 1 }
+        export const full: Required<{ x?: number }> = { x: 1 }
+        const frozen: Readonly<Point> = { x: 1, y: 2 }
+        export function move(): void { frozen.x = 2 }
+        export const count: number = frozen.y
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:37: error: `part.x` is a number; this gives it a string [ts-assign-type]
+        objects.ts:4:43: error: `x` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+        objects.ts:5:60: error: `whole.y` is a number, and this leaves it out [ts-assign-type]
+        objects.ts:8:39: error: `x` is readonly: build a new object with the value it should have [ts-readonly]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+    # TypeScript: TS2322 at 2, 5, 6, 7 and 8, TS2353 at 3; 4 and 9 are accepted.
+    Scenario: Pick and Omit keep members by name, and Exclude, Extract and NonNullable filter a union
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Point = { x: number; y: number; z: boolean }
+        export const picked: Pick<Point, "x" | "z"> = { x: 1, z: 2 }
+        export const extra: Pick<Point, "x"> = { x: 1, y: 2 }
+        export const left: Omit<Point, "z"> = { x: 1, y: 2 }
+        export const wrong: Omit<Point, "z"> = { x: "s", y: 2 }
+        export const some: NonNullable<string | undefined> = undefined
+        export const kept: Exclude<"a" | "b", "a"> = "a"
+        export const found: Extract<"a" | "b" | 1, string> = 1
+        export const fine: Exclude<"a" | "b", "a"> = "b"
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:47: error: `picked.z` is a boolean; this gives it a number [ts-assign-type]
+        objects.ts:3:48: error: `extra` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:5:40: error: `wrong.x` is a number; this gives it a string [ts-assign-type]
+        objects.ts:6:54: error: `some` is a string; this gives it undefined [ts-assign-type]
+        objects.ts:7:46: error: `kept` is `"b"`; this gives it `"a"` [ts-assign-type]
+        objects.ts:8:54: error: `found` is `"a" | "b"`; this gives it `1` [ts-assign-type]
+        2 files, 6 errors, 0 warnings
+        ljos: 6 errors
+        """
+
+  Rule: An index signature's key may be a template literal type, symbol, or a union of them
+
+    # TypeScript: TS2322 at 2, 5, 6, 7, 8 and 9, TS2353 at 3, TS2418 at 12; 4, 10 and 11 are accepted.
+    Scenario: A key is checked against the index signatures whose key types it is of
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Data = { [key: `data-${string}`]: string }
+        export const data: Data = { "data-x": 1 }
+        export const other: Data = { other: "y" }
+        const set: Data = { "data-a": "a" }
+        export const read: string = set["data-z"]
+        export const handlers: { x: number; [key: `on${string}`]: () => void } = { x: 1, onHover: 2 }
+        export const ends: { [key: `a${string}b`]: number } = { axb: "s", ab: 1 }
+        export const ids: { [key: number | `id-${number}`]: number } = { 0: 1, "id-1": "x" }
+        export const both: { [key: string | number]: number } = { a: "s" }
+        export const fine: { [key: `id-${number}`]: number } = { "id-1": 1, "id-2.5": 2 }
+        export const marked: { [key: symbol]: number } = { [Symbol.dispose]: 1 }
+        export const wrongMark: { [key: symbol]: number } = { [Symbol.dispose]: "s" }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:27: error: `data` is `{ [key: `data-${string}`]: string }`; this gives it `{ "data-x": 1 }` [ts-assign-type]
+        objects.ts:3:30: error: `other` is `{ [key: `data-${string}`]: string }`, which has no `other` [ts-assign-type]
+        objects.ts:5:29: error: `set["data-z"]` may be undefined, as the object may not have the key: check it first [ts-index-undefined]
+        objects.ts:6:74: error: `handlers` is `{ [key: `on${string}`]: () => void; x: number }`; this gives it `{ x: 1; onHover: 2 }` [ts-assign-type]
+        objects.ts:7:55: error: `ends` is `{ [key: `a${string}b`]: number }`; this gives it `{ axb: "s"; ab: 1 }` [ts-assign-type]
+        objects.ts:8:64: error: `ids` is `{ [key: number]: number; [key: `id-${number}`]: number }`; this gives it `{ 0: 1; "id-1": "x" }` [ts-assign-type]
+        objects.ts:9:57: error: `both` is `{ [key: string]: number; [key: number]: number }`; this gives it `{ a: "s" }` [ts-assign-type]
+        objects.ts:12:53: error: `wrongMark` is `{ [key: symbol]: number }`; this gives it `{ [Symbol.dispose]: "s" }` [ts-assign-type]
+        2 files, 8 errors, 0 warnings
+        ljos: 8 errors
+        """
