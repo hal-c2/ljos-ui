@@ -246,10 +246,20 @@ pub fn check_project(
             findings: Vec::new(),
         });
     }
+    // The bodies go with the first set. When no file is in Ljós's API they
+    // go alone, with the declarations of `Ljos.Ui` all the same: those
+    // declare what the runtime gives every script (`console`, `fetch`),
+    // which a body reads whether or not a file of the project is in the
+    // API. `deno` declares `console` itself, so only a stock `tsc` showed
+    // a body without them refusing `console.log`.
+    if sets.is_empty() && !bodies.is_empty() {
+        let api = Api::of_all(&[dts::API]).ok_or(TsError::NoApi(dts::API))?;
+        let path = scratch.path().join(DECLARATIONS);
+        std::fs::write(&path, api.declarations()).map_err(|source| TsError::Io { path, source })?;
+        bodies.push(DECLARATIONS.to_owned());
+    }
     let mut findings: Vec<Finding> = Vec::new();
     let mut elsewhere: Vec<String> = Vec::new();
-    // The bodies go with the first set, or alone when no QML file is in
-    // Ljós's API: they need no declarations of it.
     let runs = sets.len().max(usize::from(!bodies.is_empty()));
     for set in 0..runs {
         let mut names: Vec<String> = modules
