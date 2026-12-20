@@ -315,6 +315,185 @@ Feature: A person allows or refuses a call of a tool that asks first
       Then the agent is refused with "consent_denied"
       And the property "title" of "root" is "Untitled"
 
+    # What a script throws may not be readable as text: a `toString` that
+    # throws too. The call is still refused and answered, never left
+    # waiting for a reason nobody can write.
+    Scenario: A consent that throws what cannot be read as text still refuses the call
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          id: root; objectName: "root"
+          property string title: "Untitled"
+          McpConsent {
+            ask: (request: { tool: string }): boolean => {
+              throw { toString: (): string => { throw new Error("unreadable") } }
+            }
+          }
+          McpTool {
+            name: "rename"; asks: true
+            description: "Gives the document a new title."
+            call: (args: { title: string }): { title: string } => {
+              root.title = args.title
+              return { title: root.title }
+            }
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the agent is refused with "consent_denied"
+      And the refusal mentions "cannot be read as text"
+      And the property "title" of "root" is "Untitled"
+
+  # The person said yes to the tool as it was when they were asked: what
+  # it ran, and how it was offered. The application may change either
+  # while they decide, and a yes to the one is not a yes to the other.
+  # The agent is told to call again, so the person is asked about the
+  # tool as it is now. The arguments need no such care: they cross to the
+  # application as text, and each side reads its own copy.
+  Rule: A yes is for the tool as its person was asked about it
+
+    Background:
+      Given the file "asking.ts":
+        """ts
+        let pending: ((yes: boolean) => void) | undefined = undefined
+        export function hold(): Promise<boolean> {
+          return new Promise<boolean>((resolve) => { pending = resolve })
+        }
+        export function allow(): void {
+          if (pending !== undefined) pending(true)
+        }
+        """
+
+    Scenario: A yes after the tool was given other work runs nothing
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        import "asking.ts" as Asking
+        Item {
+          id: root; objectName: "root"
+          property string ran: ""
+          McpConsent {
+            ask: (request: { tool: string }): Promise<boolean> => {
+              const answer = Asking.hold()
+              tool.call = (args: {}): string => { root.ran = "replaced"; return root.ran }
+              Asking.allow()
+              return answer
+            }
+          }
+          McpTool {
+            id: tool; name: "tidy"; asks: true; description: "Removes empty lines."
+            call: (args: {}): string => { root.ran = "first"; return root.ran }
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "tidy"
+      Then the agent is refused with "consent_denied"
+      And the refusal mentions "changed while its person was deciding"
+      And the property "ran" of "root" is ""
+
+    # Its name went away and came back: an agent saw it leave the listing
+    # and come again, as a tool nobody was asked about.
+    Scenario: A yes after the tool was withdrawn and offered again runs nothing
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        import "asking.ts" as Asking
+        Item {
+          id: root; objectName: "root"
+          property string ran: ""
+          McpConsent {
+            ask: (request: { tool: string }): Promise<boolean> => {
+              const answer = Asking.hold()
+              tool.name = "other"
+              tool.name = "tidy"
+              Asking.allow()
+              return answer
+            }
+          }
+          McpTool {
+            id: tool; name: "tidy"; asks: true; description: "Removes empty lines."
+            call: (args: {}): string => { root.ran = "first"; return root.ran }
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "tidy"
+      Then the agent is refused with "consent_denied"
+      And the refusal mentions "changed while its person was deciding"
+      And the property "ran" of "root" is ""
+
+    Scenario: A yes after the tool came to say it does something else runs nothing
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        import "asking.ts" as Asking
+        Item {
+          id: root; objectName: "root"
+          property string ran: ""
+          McpConsent {
+            ask: (request: { tool: string }): Promise<boolean> => {
+              const answer = Asking.hold()
+              tool.description = "Removes every line."
+              Asking.allow()
+              return answer
+            }
+          }
+          McpTool {
+            id: tool; name: "tidy"; asks: true; description: "Removes empty lines."
+            call: (args: {}): string => { root.ran = "first"; return root.ran }
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "tidy"
+      Then the agent is refused with "consent_denied"
+      And the refusal mentions "changed while its person was deciding"
+      And the property "ran" of "root" is ""
+
+    # Changes the person was not asked about are no reason to refuse: here
+    # another tool comes while they decide.
+    Scenario: A yes runs the tool when only something else changed
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        import "asking.ts" as Asking
+        Item {
+          id: root; objectName: "root"
+          property string ran: ""
+          McpConsent {
+            ask: (request: { tool: string }): Promise<boolean> => {
+              const answer = Asking.hold()
+              other.name = "count"
+              Asking.allow()
+              return answer
+            }
+          }
+          McpTool {
+            name: "tidy"; asks: true; description: "Removes empty lines."
+            call: (args: {}): string => { root.ran = "first"; return root.ran }
+          }
+          McpTool {
+            id: other; description: "Counts the lines."
+            call: (args: {}): number => 3
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "tidy"
+      Then the answer's "/value" is "first"
+      And the property "ran" of "root" is "first"
+
   Rule: A call nobody answers is refused when the consent's time is up
 
     Scenario: Nobody answers, the call is refused and the consent is told it was withdrawn
@@ -357,6 +536,93 @@ Feature: A person allows or refuses a call of a tool that asks first
       Then the answer's "/value" is 8
       And the property "withdrawn" of "root" is 1
       And the property "title" of "root" is "Untitled"
+
+    # The person answers once they hear the request was withdrawn: too
+    # late, so it runs nothing, and nobody tells the agent otherwise.
+    Scenario: A yes that comes after the time is up runs nothing
+      Given the file "asking.ts":
+        """ts
+        let pending: ((yes: boolean) => void) | undefined = undefined
+        export function hold(): Promise<boolean> {
+          return new Promise<boolean>((resolve) => { pending = resolve })
+        }
+        export function allow(): void {
+          if (pending !== undefined) pending(true)
+        }
+        """
+      And the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        import "asking.ts" as Asking
+        Item {
+          id: root; objectName: "root"
+          property string title: "Untitled"
+          property int withdrawn: 0
+          McpConsent {
+            timeout: 100
+            ask: (request: { tool: string }): Promise<boolean> => Asking.hold()
+            onWithdrawn: () => { root.withdrawn += 1; Asking.allow() }
+          }
+          McpTool {
+            name: "rename"; asks: true
+            description: "Gives the document a new title."
+            call: (args: { title: string }): { title: string } => {
+              root.title = args.title
+              return { title: root.title }
+            }
+          }
+          McpTool {
+            name: "count"
+            description: "Counts the letters of the title."
+            call: (args: {}): number => root.title.length
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the agent is refused with "consent_denied"
+      When the agent calls the tool "count"
+      Then the answer's "/value" is 8
+      And the property "withdrawn" of "root" is 1
+      And the property "title" of "root" is "Untitled"
+
+    # A time outside 1 to 600000 ms is held to the nearest end of it, a
+    # time that is no number (an `int` stores it as 0) among them: a call
+    # is never waited on longer than a client waits, and a time that makes
+    # no sense refuses at once rather than waits for nobody.
+    Scenario Outline: A consent's time outside its range is held within it
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpConsent {
+            objectName: "consent"
+            ask: (request: { tool: string }): boolean => true
+          }
+          McpTool {
+            name: "send"; asks: true
+            description: "Sends the report."
+            call: (args: {}): boolean => true
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "inspect, app"
+      When the property "timeout" of "consent" is bound to "<given>"
+      And the agent lists the tools again
+      Then the tool "send" is listed as giving its person <held> ms to answer
+
+      Examples:
+        | given    | held   |
+        | 900000   | 600000 |
+        | 0        | 1      |
+        | -5       | 1      |
+        | Infinity | 1      |
+        | NaN      | 1      |
 
     # A client gives up on a call it has waited too long for. One that asks
     # may wait as long as the consent's time, so its listing says how long
