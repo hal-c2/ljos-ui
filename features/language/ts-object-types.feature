@@ -230,6 +230,25 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 6 errors
         """
 
+    # TypeScript: TS2322 at 1, 2 and 3 (each type is `never`).
+    Scenario: A filter that leaves nothing of a union is never, which holds no value
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const none: Exclude<"a", "a"> = "a"
+        export const nothing: NonNullable<undefined> = undefined
+        export const gone: Extract<"a" | "b", number> = "a"
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:40: error: `none` is never; this gives it a string [ts-assign-type]
+        objects.ts:2:48: error: `nothing` is never; this gives it undefined [ts-assign-type]
+        objects.ts:3:49: error: `gone` is never; this gives it a string [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
   Rule: An index signature's key may be a template literal type, symbol, or a union of them
 
     # TypeScript: TS2322 at 2, 5, 6, 7, 8 and 9, TS2353 at 3, TS2418 at 12; 4, 10 and 11 are accepted.
@@ -263,4 +282,32 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:12:53: error: `wrongMark` is `{ [key: symbol]: number }`; this gives it `{ [Symbol.dispose]: "s" }` [ts-assign-type]
         2 files, 8 errors, 0 warnings
         ljos: 8 errors
+        """
+
+    # TypeScript reads a key against a template once, left to right: a hole runs to where the text
+    # after it is first found, a hole with another right after it takes one character, and a
+    # `${number}` hole holds what `+text` reads as a finite number, white space around it too.
+    # TypeScript: TS2353 at 3, 5, 6 and 7; 2, 4 and 8 are accepted.
+    Scenario: A key is read against a template once, left to right, as TypeScript reads it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Dashed = { [key: `${string}-${number}`]: number }
+        export const near: Dashed = { "a-1": 1 }
+        export const far: Dashed = { "a-b-1": 1 }
+        export const padded: { [key: `id-${number}`]: number } = { "id- 42": 1 }
+        export const empty: { [key: `id-${number}`]: number } = { "id-": 1 }
+        export const huge: { [key: `id-${number}`]: number } = { "id-1e400": 1 }
+        export const pair: { [key: `${string}${string}x`]: number } = { x: 1 }
+        export const blank: { [key: `${string}${string}`]: number } = { "": 1 }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:30: error: `far` is `{ [key: `${string}-${number}`]: number }`, which has no `a-b-1` [ts-assign-type]
+        objects.ts:5:59: error: `empty` is `{ [key: `id-${number}`]: number }`, which has no `id-` [ts-assign-type]
+        objects.ts:6:58: error: `huge` is `{ [key: `id-${number}`]: number }`, which has no `id-1e400` [ts-assign-type]
+        objects.ts:7:65: error: `pair` is `{ [key: `${string}${string}x`]: number }`, which has no `x` [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
         """
