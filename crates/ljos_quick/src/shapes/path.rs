@@ -18,10 +18,10 @@ use ljos_engine::{
 };
 use ljos_render::kurbo::{Affine, BezPath, Point, Rect, Vec2};
 
-use super::builder::{Builder, bounds_of, lengths, point_at};
-use super::svg::{self, SvgEl};
 use crate::enums::EnumTable;
 use crate::item::{is_unset, is_unset_tracked, num};
+use ljos_render::path::svg::{self, SvgEl};
+use ljos_render::path::{Builder, bounds_of, lengths, point_at};
 
 /// What a `Path` comes to.
 #[derive(Debug, PartialEq)]
