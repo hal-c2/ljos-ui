@@ -2247,6 +2247,16 @@ pub trait Probes: Backend {
         })
     }
 
+    /// Pings the application on the accessibility bus as an assistive
+    /// technology's registry does (`org.freedesktop.DBus.Peer.Ping`), and
+    /// waits for its answer.
+    fn ping_on_a11y_bus(&mut self) -> Result<()> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "pinging the application on the accessibility bus",
+        })
+    }
+
     /// Why the threads that [`Probes::wakes_counted`] names woke, other
     /// than those `skip` names, as far as can be told from outside the
     /// application. Asked only when a check failed.

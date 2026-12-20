@@ -220,6 +220,43 @@ impl BusWatch {
         Ok(self.walk(pid)?.asked)
     }
 
+    /// Pings each connection process `pid` has on the bus
+    /// (`org.freedesktop.DBus.Peer.Ping`), as an assistive technology's
+    /// registry pings the applications it knows of to see they are still
+    /// there, and waits for each answer. Says how many answered.
+    ///
+    /// # Errors
+    /// The bus does not say who its connections are, the process has
+    /// none on it, or one of them did not answer.
+    pub fn ping(&self, pid: u32) -> Result<usize, String> {
+        let names = Names::read(&self.asker)
+            .map_err(|e| format!("the bus at {} does not say its names: {e}", self.address))?;
+        let app: Vec<&str> = names
+            .pids
+            .iter()
+            .filter(|(_, p)| **p == pid)
+            .map(|(n, _)| n.as_str())
+            .collect();
+        if app.is_empty() {
+            return Err(format!(
+                "the application has no connection on the bus at {}",
+                self.address
+            ));
+        }
+        for name in &app {
+            self.asker
+                .call_method(
+                    Some(*name),
+                    "/",
+                    Some("org.freedesktop.DBus.Peer"),
+                    "Ping",
+                    &(),
+                )
+                .map_err(|e| format!("the application's {name} did not answer a ping: {e}"))?;
+        }
+        Ok(app.len())
+    }
+
     /// Goes through what the watch saw, as the application's connections
     /// saw it: per message, what it sent them, and each of their calls.
     fn walk(&self, pid: u32) -> Result<Walk, String> {
