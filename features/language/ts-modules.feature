@@ -892,10 +892,11 @@ Feature: TypeScript modules imported by a QML file
       """
 
   # TypeScript types an array of only empty arrays, `[]` or `[[]]`, as
-  # `never[]` or `never[][]`, which goes into any array as deep: beside a
-  # typed array it does not choose among a wanted union's arrays, wherever
-  # it stands and however deep. What holds a number and a string is still
-  # none of them.
+  # `never[]` or `never[][]`, which goes into any array at least as deep:
+  # beside a typed array it does not choose among a wanted union's arrays,
+  # wherever it stands and however deep. What holds a number and a string
+  # is still none of them, and an empty array nested deeper than the array
+  # wants goes into none of them, whatever its neighbours choose.
   Scenario: An empty array beside a typed one goes into the union's array that takes the typed one
     Given the file "grid.ts" without its indentation:
       """ts
@@ -908,6 +909,13 @@ Feature: TypeScript modules imported by a QML file
       export const loose: unknown[][] | string[][] = [[], [1]]
       export const both: number[][] | string[][] = [[], [], ["a"]]
       export const mixed: number[][] | string[][] = [[], [1], ["a"]]
+      export const deeper: number[][] | number[][][] = [[], [[1]]]
+      export const tooDeep: number[][] | number[][][] = [[], [[[]]]]
+      export const tooDeepFirst: number[][] | number[][][] = [[[[]]], []]
+      export const emptiesTooDeep: number[][] | string[][] = [[], [[]]]
+      export const nested: number[][][] = [[[]], [], [[1]]]
+      export const keptTooDeep: readonly (readonly number[])[] | readonly (readonly number[][])[] = [[], [[[]]]]
+      export const single: number[][] = [[[]]]
       """
     And the file "Grid.ljos":
       """ljos
@@ -919,6 +927,11 @@ Feature: TypeScript modules imported by a QML file
     Then the check reports:
       """
       grid.ts:9:47: error: `mixed` is a number[][] or a string[][]; this gives it a (number[] | string[])[] [ts-assign-type]
-      2 files, 1 errors, 0 warnings
-      ljos: 1 errors
+      grid.ts:11:51: error: `tooDeep` is a number[][] or a number[][][]; this gives it a (number[] | never[][][])[] [ts-assign-type]
+      grid.ts:12:56: error: `tooDeepFirst` is a number[][] or a number[][][]; this gives it a (number[] | never[][][])[] [ts-assign-type]
+      grid.ts:13:56: error: `emptiesTooDeep` is a number[][] or a string[][]; this gives it a (number[] | never[][])[] [ts-assign-type]
+      grid.ts:15:95: error: `keptTooDeep` is a readonly readonly number[][] or a readonly readonly number[][][]; this gives it a (readonly number[] | never[][][])[] [ts-assign-type]
+      grid.ts:16:35: error: `single` is a number[][]; this gives it a never[][][] [ts-assign-type]
+      2 files, 6 errors, 0 warnings
+      ljos: 6 errors
       """
