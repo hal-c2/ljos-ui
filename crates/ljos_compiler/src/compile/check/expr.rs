@@ -3300,10 +3300,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// [1]`. tsc reads it as a tuple there, whose length and elements are
     /// known: what it is is the object type it fits, else the array it is,
     /// which the place then refuses. None where it is read as an array.
+    ///
+    /// What `satisfies` is given (`own`) keeps its own type, an array, read
+    /// as tsc's tuple only to say it satisfies the object type: it is
+    /// marked `tuple_satisfied`, as the array would meet no `{ 0: number }`
+    /// by its members. `readonly` is `as const`'s.
     fn array_as_object(
         &mut self,
         array: &oxc_ast::ast::ArrayExpression<'a>,
         want: Ty,
+        own: bool,
+        readonly: bool,
     ) -> Option<Ty> {
         let parts = self.arena.members(want);
         let objects: Vec<Ty> = parts
@@ -3337,22 +3344,46 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             _ => None,
         };
         let mut elems = Vec::with_capacity(array.elements.len());
+        let mut wants = Vec::with_capacity(array.elements.len());
         for (at, element) in array.elements.iter().enumerate() {
-            let elem_want = one.and_then(|one| self.record_field(one, &at.to_string()));
-            elems.push(self.expr(element.to_expression(), elem_want.map(|(ty, _)| ty)));
+            let elem_want = one
+                .and_then(|one| self.record_field(one, &at.to_string()))
+                .map(|(ty, _)| ty);
+            self.own_literal = own;
+            elems.push(self.expr(element.to_expression(), elem_want));
+            wants.push(elem_want);
         }
         if let Some(object) = objects
             .iter()
             .copied()
             .find(|o| self.tuple_fits(*o, &elems))
         {
-            return Some(object);
+            if !own {
+                return Some(object);
+            }
+            self.tuple_satisfied = true;
+            let elems = match readonly {
+                true => elems,
+                false => elems
+                    .into_iter()
+                    .zip(wants)
+                    .map(|(elem, want)| self.widen_unwanted(elem, want))
+                    .collect(),
+            };
+            let all = self.arena.union(elems);
+            return Some(self.arena.array(all, readonly));
         }
         // DECISION: as the array arm makes it, a mutable array of what it
         // holds; `[]` is tsc's `never[]`.
         let all = self.arena.union(elems);
         let all = self.arena.widen(all);
-        Some(self.arena.array(all, false))
+        let given = self.arena.array(all, false);
+        // A tuple is an array too, which meets an object type by its
+        // members (`toString`), as the array arm's `[]` does.
+        if !own && let Some(object) = objects.iter().copied().find(|&o| self.meets_some(o, given)) {
+            return Some(object);
+        }
+        Some(given)
     }
 
     /// Whether a tuple of `elems` goes where the object type `object` is:
@@ -3589,12 +3620,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             _ => None,
         };
-        // Not what `satisfies` is given, which keeps its own type: an array
-        // there is an array (`[1] satisfies { 0: number }` has a `map`).
-        if !own
-            && let Some(array) = array
+        // What `satisfies` is given keeps its own type: an array there is
+        // an array (`[1] satisfies { 0: number }` has a `map`).
+        if let Some(array) = array
             && let Some(want) = want
-            && let Some(ty) = self.array_as_object(array, want)
+            && let Some(ty) =
+                self.array_as_object(array, want, own, matches!(e, Expression::TSAsExpression(_)))
         {
             return ty;
         }
@@ -4375,10 +4406,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // length: number }` has no `map` otherwise), where it is
                 // given the type of the place it goes into.
                 self.own_literal = true;
+                let before = std::mem::take(&mut self.tuple_satisfied);
                 let given = self.expr(&satisfies.expression, Some(want));
+                let tuple = self.tuple_satisfied;
+                self.tuple_satisfied |= before;
                 // What the value says of itself where it is wanted so (a
-                // return, a member) is where TypeScript says it too.
-                if self.found.len() + self.module_found.len() == said {
+                // return, a member) is where TypeScript says it too. An
+                // array read as a tuple to satisfy an object type is no
+                // array to compare by its members.
+                // DECISION: one read so anywhere in the literal lets the
+                // whole by, as its own type does not say which array it was.
+                if !tuple && self.found.len() + self.module_found.len() == said {
                     self.check_satisfies(want, given, satisfies.expression.span());
                 }
                 given
