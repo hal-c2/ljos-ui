@@ -1032,7 +1032,6 @@ name = "ljos_shader"
 version = "0.0.0"
 dependencies = [
  "naga",
- "serde",
  "serde_json",
  "thiserror",
 ]
