@@ -195,6 +195,21 @@ fn a11y_bus_sent_nothing(w: &mut LjosWorld) -> StepResult {
     })
 }
 
+/// A screen reader's registry pings each application it knows of to see
+/// it is still there, at times of its own: the scenario pings when it
+/// chooses.
+#[when("the accessibility bus pings the application")]
+fn a11y_bus_pings(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.probes()?.ping_on_a11y_bus())
+}
+
+/// The thread the accessibility adapter answers the accessibility bus on.
+/// It wakes for what that bus sends the application (a registry's ping,
+/// a screen reader's question), which is no wake of the application's
+/// own, so a check excuses it only when the bus is seen to have sent the
+/// application something.
+const ANSWERS_THE_A11Y_BUS: &str = "accesskit";
+
 /// The threads a session bus wakes when it sends the application
 /// something: zbus's executor, which reads each connection's socket; the
 /// reactor of async-io, which runs on whichever thread waits on it (the
@@ -221,7 +236,12 @@ fn others_woke(w: &mut LjosWorld, allowed: impl Fn(&str) -> bool + Copy) -> Step
     w.each(|b| {
         let probes = b.probes()?;
         let woke = probes.wakes_counted()?;
-        let woke: Vec<_> = woke.into_iter().filter(|(t, _)| !allowed(t)).collect();
+        let mut woke: Vec<_> = woke.into_iter().filter(|(t, _)| !allowed(t)).collect();
+        if woke.iter().any(|(t, _)| t == ANSWERS_THE_A11Y_BUS)
+            && probes.a11y_bus_sent().is_ok_and(|sent| !sent.is_empty())
+        {
+            woke.retain(|(t, _)| t != ANSWERS_THE_A11Y_BUS);
+        }
         threads_woke(&woke).map_err(|e| {
             let why = probes
                 .wakes_explained(&allowed)

@@ -1153,6 +1153,19 @@ impl Probes for DesktopBackend {
         self.a11y_sent(pid).map_err(BackendError::Failed)
     }
 
+    fn ping_on_a11y_bus(&mut self) -> Result<()> {
+        let pid = self.running()?.app.id();
+        match &self.a11y_bus {
+            Some(Ok(bus)) => bus.ping(pid).map(drop).map_err(BackendError::Failed),
+            Some(Err(why)) => Err(BackendError::Failed(format!(
+                "the accessibility bus is not watched: {why}"
+            ))),
+            None => Err(BackendError::Failed(
+                "the accessibility bus is not watched".to_owned(),
+            )),
+        }
+    }
+
     fn wakes_counted(&mut self) -> Result<Vec<(String, u64)>> {
         let pid = self.running()?.app.id();
         let from = self

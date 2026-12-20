@@ -2,6 +2,7 @@
 #   docs/ARCHITECTURE.md (principle 6: 0 % CPU when idle)
 #   docs/ARCHITECTURE.md §3.2 (threads)
 #   https://github.com/hal-c2/ljos-ui/issues/990 (WorkerScript: isolated script runtimes)
+#   https://github.com/hal-c2/ljos-ui/issues/1505 (a registry's ping is the accessibility adapter's)
 
 # The oracle's threads cannot be read. When a worker's thread wakes is Ljós's own.
 @ljos-only @desktop
@@ -9,7 +10,10 @@ Feature: A worker with nothing to do does not wake
   A worker's thread sleeps until a message comes or it is told to stop.
   Nothing on it runs on a timer: the jobs of its script's promises run right
   after the message that made them, and its heap is measured and collected
-  between messages, not on a clock.
+  between messages, not on a clock. A screen reader's registry may ping the
+  application meanwhile; the accessibility adapter answers on its own
+  thread (features/tooling/desktop-wake-causes.feature), which wakes no
+  worker.
 
   Background:
     Given the file "echo.js":
