@@ -47,6 +47,9 @@ where
 {
     AHEAD.get_or_init(|| {
         let job = move || {
+            // The process's own start, whatever scope a host has open
+            // while this thread runs.
+            ljos_runtime::runtime_thread();
             scripts()
                 .into_iter()
                 .map(|(name, source)| {

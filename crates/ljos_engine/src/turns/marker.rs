@@ -252,7 +252,10 @@ impl Watchdog {
         self.thread.get_or_init(|| {
             std::thread::Builder::new()
                 .name("ljos-turn-watchdog".into())
-                .spawn(move || self.run())
+                .spawn(move || {
+                    ljos_runtime::runtime_thread();
+                    self.run()
+                })
                 .expect("the watchdog thread starts")
                 .thread()
                 .clone()

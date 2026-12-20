@@ -40,7 +40,12 @@
 //! The current tag is one for the whole program: a device with no operating
 //! system runs its loop on one thread, and a host that measures runs the
 //! program the same way. Code on another thread at the same time is charged
-//! to whatever that one thread said last.
+//! to whatever that one thread said last, except on a thread the runtime
+//! started for its own work (compiling scripts ahead, writing the log,
+//! watching turns): that thread says so once ([`runtime_thread`]), and all it
+//! allocates is the runtime's, whatever scope is open while it runs. It runs
+//! whenever the system lets it, so were it charged to the open scope, an App
+//! scope that happened to overlap it would be charged for its work.
 
 use core::alloc::{GlobalAlloc, Layout};
 use core::mem::{align_of, size_of};
@@ -174,7 +179,7 @@ impl<A> CountingAlloc<A> {
     /// The tag a new allocation is charged to now: the runtime's while its
     /// own work runs, the host's scope otherwise.
     pub fn charging(&self) -> AllocTag {
-        if self.runtime_work.load(Ordering::Relaxed) > 0 {
+        if self.runtime_work.load(Ordering::Relaxed) > 0 || on_runtime_thread() {
             AllocTag::Runtime
         } else {
             self.current()
@@ -329,6 +334,38 @@ impl Drop for RuntimeWork {
 pub fn runtime_work<R>(f: impl FnOnce() -> R) -> R {
     let _work = RuntimeWork::begin();
     f()
+}
+
+#[cfg(feature = "std")]
+std::thread_local! {
+    // A constant start and no destructor, so reading it from the allocator
+    // allocates nothing, on any thread and while one ends.
+    static RUNTIME_THREAD: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+/// Says the calling thread is one the runtime started for its own work:
+/// from now until it ends, all it allocates is the runtime's, whatever scope
+/// another thread has open (the module's rule). A thread does not pass it on
+/// to the threads it starts. Nothing without `std`, which has one thread.
+pub fn runtime_thread() {
+    #[cfg(feature = "std")]
+    {
+        // Only fails while the thread ends, when there is nothing left to say.
+        let _ = RUNTIME_THREAD.try_with(|t| t.set(true));
+    }
+}
+
+fn on_runtime_thread() -> bool {
+    #[cfg(feature = "std")]
+    {
+        RUNTIME_THREAD
+            .try_with(core::cell::Cell::get)
+            .unwrap_or(false)
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        false
+    }
 }
 
 // The header in front of an allocation: one word for its tag, or the
@@ -555,6 +592,29 @@ mod tests {
             a.dealloc(r, rl);
         }
         assert_eq!(a.stats().total.live, 0);
+    }
+
+    #[test]
+    fn a_runtime_thread_is_the_runtimes_whatever_scope_is_open() {
+        let a = counting();
+        let app = a.enter(AllocTag::App);
+        let (mine, theirs) = std::thread::scope(|s| {
+            let runtimes = s.spawn(|| {
+                runtime_thread();
+                let (p, pl) = alloc(&a, 4096, 8);
+                // SAFETY: from `alloc` with this layout.
+                unsafe { a.dealloc(p, pl) };
+                a.charging()
+            });
+            // A thread that has not said so is charged to the open scope.
+            let other = s.spawn(|| a.charging()).join().unwrap();
+            (runtimes.join().unwrap(), other)
+        });
+        assert_eq!((mine, theirs), (AllocTag::Runtime, AllocTag::App));
+        assert_eq!(a.charging(), AllocTag::App, "the scope's own thread");
+        drop(app);
+        let s = a.stats();
+        assert_eq!((s.runtime.high_water, s.app.high_water), (4096, 0));
     }
 
     #[test]
