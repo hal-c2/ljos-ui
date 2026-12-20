@@ -6,16 +6,21 @@
 //! `ljos_runtime`'s scheduler runs in one frame, timed by the chip's
 //! SysTimer. It prints over UART what the graph ended with and the heap's
 //! high-water mark, the runtime's and the app's apart, from a counting
-//! allocator around esp-alloc's heap. On QEMU it then runs on the
-//! bare-metal host (`ljos_bare`): the emulator's virtual RGB panel is the
-//! host's display, and the host's first turn draws four RGB565 bands into
-//! it, a band buffer at a time, so a screenshot can show that pixels drawn
-//! from Rust reach a display. Then the host sleeps, and with nothing
-//! scheduled and no input it never wakes. `mise run esp32:qemu` builds it,
-//! boots it and checks all of that.
+//! allocator around esp-alloc's heap: internal SRAM, and the board's PSRAM
+//! for the big allocations. On QEMU it then runs a program (the `program`
+//! module, the one part another program replaces) on the bare-metal host
+//! (`ljos_bare`): the emulator's virtual RGB panel is the host's display,
+//! a SYSTIMER alarm the host's timer, and `waiti` its wait. After each
+//! frame it sends to the panel it says `shown <n> at <ms>` and how often
+//! the core woke since the frame before, so a picture can be taken of each
+//! and the wakes counted. Between frames the core sleeps until the alarm
+//! for the program's next deadline. `mise run esp32:qemu` builds it, boots
+//! it and checks all of that.
 
 #![no_std]
 #![no_main]
+// `rsil` and `waiti`.
+#![feature(asm_experimental_arch)]
 
 extern crate alloc;
 
@@ -23,36 +28,64 @@ use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::alloc::{GlobalAlloc, Layout};
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::time::Duration;
 
+use critical_section::Mutex;
+use esp_alloc::MemoryCapability;
 use esp_backtrace as _;
-use esp_hal::{clock::CpuClock, main, time::Instant};
+use esp_hal::{
+    Blocking,
+    clock::CpuClock,
+    handler, main,
+    psram::{Psram, PsramConfig, PsramMode},
+    time::Instant,
+    timer::{OneShotTimer, systimer::SystemTimer},
+};
 use esp_println::println;
-use ljos_bare::{Band, Host, Input, LineDamage, Mailbox, Program, Seams, Timer, Wait};
+use ljos_bare::{Host, Mailbox, Seams, Timer, Wait};
 use ljos_reactive::{Graph, NodeId};
 use ljos_runtime::{
     AllocTag, Clock, CountingAlloc, FnJob, FrameBudget, JobCx, JobPoll, Lane, ProcIdAllocator,
     Scheduler, Time,
 };
 
+mod program;
+
 esp_bootloader_esp_idf::esp_app_desc!();
 
 /// esp-alloc's heap, as a type the counting allocator can wrap: the heap is
 /// a static, and `GlobalAlloc` is implemented on it, not on a reference.
+///
+/// It has two regions, internal SRAM first, then PSRAM. An allocation of
+/// [`PSRAM_FROM`] bytes or more (a scene, a text layout: big, and touched
+/// less often than the runtime's small records) is asked of PSRAM first;
+/// anything else of SRAM first; each falls back on the other when its
+/// first choice is full. Atomics do not work in PSRAM on the S3
+/// (esp-alloc's `psram_allocator` notes), so a type that holds one must
+/// stay under that size: the runtime's are a few words each.
 struct Heap;
 
-// SAFETY: every call goes straight to esp-alloc's heap, which upholds
-// `GlobalAlloc`'s contract itself.
+/// Where an allocation starts being asked of PSRAM first. The host's band
+/// buffer, a line of a 480-pixel panel 16 times over (15 KiB), stays
+/// below it, in the faster SRAM it is drawn into every frame.
+const PSRAM_FROM: usize = 16 * 1024;
+
+// SAFETY: every call goes to esp-alloc's heap, which upholds
+// `GlobalAlloc`'s contract itself; `alloc_caps` with PSRAM's capability
+// returns memory of that heap or null, and `dealloc` frees from any region.
 unsafe impl GlobalAlloc for Heap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if layout.size() >= PSRAM_FROM {
+            // SAFETY: the caller's contract is `alloc`'s.
+            let ptr =
+                unsafe { esp_alloc::HEAP.alloc_caps(MemoryCapability::External.into(), layout) };
+            if !ptr.is_null() {
+                return ptr;
+            }
+        }
         // SAFETY: the caller's contract is `alloc`'s.
         unsafe { esp_alloc::HEAP.alloc(layout) }
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: the caller's contract is `alloc_zeroed`'s.
-        unsafe { esp_alloc::HEAP.alloc_zeroed(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
@@ -60,25 +93,30 @@ unsafe impl GlobalAlloc for Heap {
         unsafe { esp_alloc::HEAP.dealloc(ptr, layout) }
     }
 
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        // SAFETY: the caller's contract is `realloc`'s.
-        unsafe { esp_alloc::HEAP.realloc(ptr, layout, new_size) }
-    }
+    // `alloc_zeroed` and `realloc` are `GlobalAlloc`'s own, built on the
+    // two above, so a grown buffer lands where its new size belongs.
 }
 
 #[global_allocator]
 static ALLOC: CountingAlloc<Heap> = CountingAlloc::new(Heap);
 
-const HEAP_BYTES: usize = 64 * 1024;
+/// Internal SRAM for the heap: the runtime's 256 KiB budget is statics,
+/// stacks and this, with room left for the app (the board's adapter takes
+/// the same).
+const HEAP_BYTES: usize = 160 * 1024;
 
-/// Lines the host draws at a time: a band buffer of 480 x 16 RGB565
-/// pixels, 15 KiB, where a whole frame would be 450 KiB.
+/// Lines the host draws at a time: a band buffer of 16 lines of the
+/// panel's width, 15 KiB for 480 RGB565 pixels a line, where a whole
+/// frame would be 450 KiB.
 const BAND_ROWS: usize = 16;
 
-/// Nothing here sends the host a message: no interrupt is enabled.
+/// Nothing here sends the host a message: its wakes are the alarm's.
 static MAILBOX: Mailbox<4> = Mailbox::new();
 
-/// The runtime's clock: the SysTimer, which counts from boot.
+// ---- Timer: the SYSTIMER counter, alarm 0 for the program's deadline ----
+
+/// The runtime's clock and the host's timer: the SYSTIMER's counter, which
+/// counts from boot, and its alarm 0 for the program's next deadline.
 struct SysTimer;
 
 fn now() -> Time {
@@ -91,58 +129,122 @@ impl Clock for SysTimer {
     }
 }
 
+/// The deadline the host asked for, and the alarm that ends its wait.
+static DEADLINE: Mutex<Cell<Option<Time>>> = Mutex::new(Cell::new(None));
+static ALARM: Mutex<RefCell<Option<OneShotTimer<'static, Blocking>>>> =
+    Mutex::new(RefCell::new(None));
+
+/// Shorter than this, the deadline may pass while the alarm is being set,
+/// and a comparator set behind the counter waits for it to wrap.
+const MIN_LEG: Duration = Duration::from_micros(50);
+/// Half the comparator's 2^52 ticks at 16 MHz (2^48 µs), so "now plus a
+/// leg" does not wrap in the chip's first four and a half years; a
+/// deadline further off is reached in legs.
+const MAX_LEG: Duration = Duration::from_micros(1 << 47);
+
+/// Sets `alarm` for the next leg towards `at`, or stops it when there is
+/// no deadline or it is due already (the host reads the clock itself).
+fn set_leg(alarm: &mut OneShotTimer<'static, Blocking>, at: Option<Time>) {
+    let leg = at
+        .map(|at| at.saturating_since(now()))
+        .filter(|left| !left.is_zero())
+        .map(|left| left.clamp(MIN_LEG, MAX_LEG));
+    match leg {
+        Some(leg) => alarm
+            .schedule(esp_hal::time::Duration::from_micros(leg.as_micros() as u64))
+            .expect("a leg fits the comparator"),
+        None => alarm.stop(),
+    }
+}
+
 impl Timer for SysTimer {
     fn now(&self) -> Time {
         now()
     }
 
     fn wake_at(&mut self, at: Option<Time>) {
-        // The bands schedule nothing, so no alarm is armed. A board's
-        // adapter arms the SysTimer's alarm here, and its interrupt ends
-        // the wait.
-        assert!(at.is_none(), "this example arms no alarm");
+        critical_section::with(|cs| {
+            DEADLINE.borrow(cs).set(at);
+            if let Some(alarm) = ALARM.borrow_ref_mut(cs).as_mut() {
+                set_leg(alarm, at);
+            }
+        });
     }
 }
 
-/// The core sleeps in `waiti` until an interrupt. With none enabled,
-/// nothing can make `ready` true between its check and the sleep; a
-/// board's adapter masks interrupts around the check instead.
+/// The alarm fired: its interrupt has ended the wait. An alarm that fired
+/// a leg short of a far deadline sets the next leg.
+#[handler]
+fn on_alarm() {
+    critical_section::with(|cs| {
+        if let Some(alarm) = ALARM.borrow_ref_mut(cs).as_mut() {
+            alarm.clear_interrupt();
+            set_leg(alarm, DEADLINE.borrow(cs).get());
+        }
+    });
+}
+
+// ---- Wait: rsil, ask, waiti ----
+
+/// Times the core woke from `waiti` since the last frame was announced.
+static WAKES: Mutex<Cell<u32>> = Mutex::new(Cell::new(0));
+
+/// The core sleeps in `waiti`. `ready` is asked with interrupts masked to
+/// level 5 (where esp-hal's own critical sections mask), and `waiti 0`
+/// unmasks and sleeps in one instruction, so an interrupt that lands
+/// after the question still ends the sleep.
 struct Waiti;
 
 impl Wait for Waiti {
     fn wait(&mut self, ready: &dyn Fn() -> bool) {
-        while !ready() {
-            esp_hal::interrupt::wait_for_interrupt();
+        // The host waits once a turn is done, so the frame it drew, if
+        // any, is on the panel now.
+        announce();
+        loop {
+            let ps: u32;
+            // SAFETY: raises the interrupt level and returns the old PS,
+            // which is written back below on both paths.
+            unsafe { core::arch::asm!("rsil {0}, 5", out(reg) ps) };
+            let go = ready();
+            if !go {
+                // SAFETY: sleeps until an interrupt, with every level
+                // unmasked; the handler runs before the next instruction.
+                unsafe { core::arch::asm!("waiti 0") };
+            }
+            // SAFETY: the PS read by `rsil` above.
+            unsafe { core::arch::asm!("wsr.ps {0}", "rsync", in(reg) ps) };
+            if go {
+                return;
+            }
+            critical_section::with(|cs| {
+                let wakes = WAKES.borrow(cs);
+                wakes.set(wakes.get().saturating_add(1));
+            });
         }
     }
 }
 
-/// Four bands, red, green, blue and white from the top, drawn once.
-struct Stripes {
-    drawn: bool,
-}
+// ---- Shown: what reached the panel, for pictures over time ----
 
-impl Program for Stripes {
-    fn input(&mut self, _now: Time, _input: Input) {}
+/// Frames the panel was sent, and when the last one was.
+static SHOWN: Mutex<Cell<(u32, Option<Time>)>> = Mutex::new(Cell::new((0, None)));
 
-    fn advance(&mut self, _now: Time) {}
-
-    fn next_deadline(&self) -> Option<Time> {
-        None
-    }
-
-    fn damage(&mut self, damage: &mut LineDamage) {
-        if !core::mem::replace(&mut self.drawn, true) {
-            damage.add_all(panel::HEIGHT);
-        }
-    }
-
-    fn draw(&mut self, band: Band, width: u16, pixels: &mut [u16]) {
-        let stripe_rows = panel::HEIGHT / panel::BANDS.len() as u16;
-        for (row, line) in pixels.chunks_exact_mut(usize::from(width)).enumerate() {
-            let y = band.top + row as u16;
-            line.fill(panel::BANDS[usize::from(y / stripe_rows)]);
-        }
+/// Says the frame the panel was last sent, once: its number, when it was
+/// sent (ms on the program's clock), and how often the core woke since the
+/// frame before. A run that takes pictures over time takes one per line.
+fn announce() {
+    let said = critical_section::with(|cs| {
+        let shown = SHOWN.borrow(cs);
+        let (frames, sent) = shown.get();
+        let sent = sent?;
+        shown.set((frames, None));
+        Some((frames, sent, WAKES.borrow(cs).replace(0)))
+    });
+    if let Some((frames, sent, wakes)) = said {
+        println!(
+            "esp32s3-qemu: shown {frames} at {}, wakes {wakes}",
+            sent.as_micros() / 1000
+        );
     }
 }
 
@@ -155,9 +257,34 @@ struct App {
 
 #[main]
 fn main() -> ! {
-    let _peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
+    let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
     esp_alloc::heap_allocator!(size: HEAP_BYTES);
     println!("esp32s3-qemu: boot");
+    // PSRAM: the ESP32-S3R8's 8 MB, octal; esp32:qemu gives QEMU the same.
+    // Kept for the program's life, as its memory is.
+    let psram = Psram::new(
+        peripherals.PSRAM,
+        PsramConfig {
+            mode: PsramMode::OctalSpi,
+            ..Default::default()
+        },
+    );
+    let (psram_start, psram_bytes) = psram.raw_parts();
+    if psram_bytes > 0 {
+        // SAFETY: the mapped PSRAM, which nothing else in the program uses.
+        unsafe {
+            esp_alloc::HEAP.add_region(esp_alloc::HeapRegion::new(
+                psram_start,
+                psram_bytes,
+                MemoryCapability::External.into(),
+            ));
+        }
+    }
+    println!(
+        "esp32s3-qemu: heap internal {} KiB, psram {} KiB",
+        HEAP_BYTES / 1024,
+        psram_bytes / 1024
+    );
 
     let clock = SysTimer;
     // The runtime's own parts, charged to the runtime (the allocator's
@@ -222,8 +349,15 @@ fn main() -> ! {
         report.elapsed.as_micros(),
     );
 
-    // The host's band buffer is the runtime's, like the scheduler.
-    let mut buffer = alloc::vec![0u16; usize::from(panel::WIDTH) * BAND_ROWS];
+    // The program, and the band buffer for its panel's width: the host's,
+    // so the runtime's, like the scheduler.
+    let program::Loaded {
+        mut program,
+        width,
+        height,
+        shows,
+    } = program::load(now());
+    let mut buffer = alloc::vec![0u16; usize::from(width) * BAND_ROWS];
 
     let stats = ALLOC.stats();
     println!(
@@ -234,7 +368,7 @@ fn main() -> ! {
         stats.total.live,
         stats.total.allocations,
         esp_alloc::HEAP.used(),
-        HEAP_BYTES,
+        HEAP_BYTES + psram_bytes,
     );
 
     if !panel::on_qemu() {
@@ -247,7 +381,16 @@ fn main() -> ! {
         }
     }
 
-    let mut display = panel::Panel::new();
+    // SYSTIMER's alarm 0 wakes the core for the program's deadlines.
+    let systimer = SystemTimer::new(peripherals.SYSTIMER);
+    let mut alarm = OneShotTimer::new(systimer.alarm0);
+    alarm.set_interrupt_handler(on_alarm);
+    critical_section::with(|cs| {
+        alarm.listen();
+        ALARM.borrow_ref_mut(cs).replace(alarm);
+    });
+
+    let mut display = panel::Panel::new(width, height);
     let mut timer = SysTimer;
     let mut wait = Waiti;
     let seams = Seams {
@@ -258,21 +401,16 @@ fn main() -> ! {
         buttons: None,
     };
     let mut host = Host::new(seams, &MAILBOX, &mut buffer).expect("a band holds a line");
-    let mut stripes = Stripes { drawn: false };
-    host.turn(&mut stripes);
+    host.turn(&mut program);
+    announce();
     let drawn = host.stats();
-    println!(
-        "esp32s3-qemu: panel {}x{} rgb565, {} bands",
-        panel::WIDTH,
-        panel::HEIGHT,
-        panel::BANDS.len()
-    );
+    println!("esp32s3-qemu: panel {width}x{height} rgb565, {shows}");
     println!(
         "esp32s3-qemu: host frames={} flushes={} lines={}",
         drawn.frames, drawn.bands, drawn.lines
     );
     println!("esp32s3-qemu: idle");
-    host.run(&mut stripes)
+    host.run(&mut program)
 }
 
 /// QEMU's virtual RGB panel (Espressif's `hw/display/esp_rgb.c`): registers
@@ -284,10 +422,10 @@ mod panel {
 
     use ljos_bare::{Band, Display};
 
-    pub const WIDTH: u16 = 480;
-    pub const HEIGHT: u16 = 480;
-    /// Red, green, blue, white, top to bottom, in RGB565.
-    pub const BANDS: [u16; 4] = [0xF800, 0x07E0, 0x001F, 0xFFFF];
+    use super::{SHOWN, now};
+
+    /// The device's frame buffer holds 800x600 pixels of 32 bits.
+    const VRAM_BYTES: usize = 800 * 600 * 4;
 
     // QEMU writes "QEMU" into this APB_CTRL word (SYSCON_DATE_REG - 4) at
     // reset; on the chip it is a reserved word that reads 0. Espressif's
@@ -323,30 +461,43 @@ mod panel {
     /// The panel as the host's display: each band lands in the frame
     /// buffer at its own lines, and the device is asked to copy them.
     pub struct Panel {
+        width: u16,
+        height: u16,
         /// The lines asked for since the device last copied.
         pending: (u16, u16),
     }
 
     impl Panel {
-        pub fn new() -> Self {
-            write(WIN_SIZE, (u32::from(WIDTH) << 16) | u32::from(HEIGHT));
+        /// The panel at the program's size. Its pixels go two to a word,
+        /// so a line must be an even number of them.
+        pub fn new(width: u16, height: u16) -> Self {
+            assert!(
+                width.is_multiple_of(2)
+                    && usize::from(width) * usize::from(height) * 2 <= VRAM_BYTES,
+                "QEMU's panel takes an even width and up to 800x600 32-bit pixels, not {width}x{height}"
+            );
+            write(WIN_SIZE, (u32::from(width) << 16) | u32::from(height));
             write(BPP, 16);
-            Self { pending: (0, 0) }
+            Self {
+                width,
+                height,
+                pending: (0, 0),
+            }
         }
     }
 
     impl Display for Panel {
         fn size(&self) -> (u16, u16) {
-            (WIDTH, HEIGHT)
+            (self.width, self.height)
         }
 
         fn flush(&mut self, band: Band, pixels: &[u16]) {
-            let words_per_row = usize::from(WIDTH) / 2;
+            let words_per_row = usize::from(self.width) / 2;
             let first = usize::from(band.top) * words_per_row;
             // Two little-endian RGB565 pixels a word.
-            for (i, pair) in pixels.chunks_exact(2).enumerate() {
+            for (i, pair) in pixels.as_chunks::<2>().0.iter().enumerate() {
                 let word = u32::from(pair[0]) | (u32::from(pair[1]) << 16);
-                // SAFETY: 480x480x2 bytes is inside the device's 800x600x4,
+                // SAFETY: the panel's pixels fit the frame buffer (`new`),
                 // and the host sends only lines on the panel.
                 unsafe { ptr::write_volatile(VRAM.add(first + i), word) }
             }
@@ -361,7 +512,7 @@ mod panel {
             };
             self.pending = (top, end);
             write(UPDATE_FROM, u32::from(top));
-            write(UPDATE_TO, (u32::from(WIDTH) << 16) | u32::from(end));
+            write(UPDATE_TO, (u32::from(self.width) << 16) | u32::from(end));
             // The device checks the content address against the frame
             // buffer's address space, where it sits at its CPU address, so
             // 0 is refused ("Invalid color content address"); the window's
@@ -370,6 +521,14 @@ mod panel {
             let content = unsafe { VRAM.add(usize::from(top) * words_per_row) };
             write(UPDATE_CONTENT, content as u32);
             write(UPDATE_STATUS, 1);
+            // A frame's bands come one after another before the host
+            // waits; the wait says the frame, once.
+            critical_section::with(|cs| {
+                let shown = SHOWN.borrow(cs);
+                let (frames, sent) = shown.get();
+                let frames = if sent.is_none() { frames + 1 } else { frames };
+                shown.set((frames, Some(now())));
+            });
         }
     }
 }
