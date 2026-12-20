@@ -1,0 +1,230 @@
+# Sources:
+#   docs/DIALECT.md (§4.4: TypeScript modules)
+#   https://www.typescriptlang.org/docs/handbook/2/objects.html#index-signatures
+#   https://www.typescriptlang.org/tsconfig/#noUncheckedIndexedAccess
+#   https://tc39.es/ecma262/2024/#sec-canonicalnumericindexstring (a number key is the string of the number)
+# Qt imports only JavaScript: a `.ts` module is Ljós's own, so there is nothing to compare it with.
+# Each verdict was checked against TypeScript 7.0.2 with Ljós's options (`--strict
+# --noUncheckedIndexedAccess --exactOptionalPropertyTypes`); the comment above a scenario gives
+# TypeScript's codes by line.
+
+@ljos-only @headless
+Feature: Index signatures and number keys in a TypeScript module's object types
+  An object type may say what every key of it reads, `{ [key: string]: T }`
+  for any key and `{ [key: number]: T }` for a number key, and may name a
+  member by a number, `{ 0: T }`. The checker holds a module to those types
+  wherever it holds one to an object type: an object or an array given to
+  one, a read or a write through `x[key]`, and one object type given to
+  another. A read through an index signature may find no such key, so it is
+  `T | undefined`.
+
+  Background:
+    Given the file "Use.ljos":
+      """ljos
+      import Ljos.Ui
+      import "keys.ts" as Keys
+      Item {
+        property int count: Keys.count
+      }
+      """
+
+  # TypeScript: TS2322 at 3 and 8; 1, 2, 4, 5, 6 and 7 are accepted.
+  Scenario: An object given to an index signature or to number keys is checked by key
+    Given the file "keys.ts" without its indentation:
+      """ts
+      export const counts: { [key: string]: number } = { a: 1, b: 2 }
+      export const none: { [key: string]: number } = {}
+      export const named: { [key: string]: number } = { a: "x" }
+      export const byIndex: { [key: number]: string } = { 0: "x", "1": "y" }
+      export const both: { a: number; [key: string]: number } = { a: 1, b: 2 }
+      export const first: { 0: number } = { "0": 1 }
+      export const hex: { 0x10: number } = { 16: 1 }
+      export const wrong: { 0: string } = { 0: 1 }
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:3:49: error: `named` is `{ [key: string]: number }`; this gives it `{ a: "x" }` [ts-assign-type]
+      keys.ts:8:37: error: `wrong.0` is a string; this gives it a number [ts-assign-type]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
+  # TypeScript: TS2322 at 3, 4, 9, 14 and 17, TS2741 at 6, 7 and 13, TS2559 at 15.
+  Scenario: An array given to an index signature or to number keys is checked as one
+    Given the file "keys.ts" without its indentation:
+      """ts
+      export const names: { [key: number]: string } = ["a", "b"]
+      export const empty: { [key: number]: string } = []
+      export const numbers: { [key: number]: string } = [1]
+      export const words: { [key: string]: string } = []
+      export const one: { 0: number } = [1]
+      export const missing: { 0: number } = []
+      export const pair: { 0: number; 1: string } = [1]
+      export const sized: { length: 1; 0: number } = [1]
+      export const short: { length: 2; 0: number } = [1]
+      const list: number[] = [1, 2]
+      export const listed: { [key: number]: number } = list
+      export const counted: { length: number; [key: number]: number } = list
+      export const firstOf: { 0: number } = list
+      export const keyed: { [key: string]: number } = list
+      export const maybe: { 0?: number } = list
+      export const constant: { 0: number } = [1] as const
+      export const constWrong: { 0: string } = [1] as const
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:3:51: error: `numbers` is an object; this gives it a number[] [ts-assign-type]
+      keys.ts:4:49: error: `words` is an object; this gives it a never[] [ts-assign-type]
+      keys.ts:6:39: error: `missing` is an object; this gives it a never[] [ts-assign-type]
+      keys.ts:7:47: error: `pair` is an object; this gives it a number[] [ts-assign-type]
+      keys.ts:9:48: error: `short` is an object; this gives it a number[] [ts-assign-type]
+      keys.ts:13:39: error: `firstOf` is an object; this gives it a number[] [ts-assign-type]
+      keys.ts:14:49: error: `keyed` is an object; this gives it a number[] [ts-assign-type]
+      keys.ts:15:38: error: `maybe` is an object; this gives it a number[] [ts-assign-type]
+      keys.ts:17:42: error: `constWrong` is an object; this gives it a number[] [ts-assign-type]
+      2 files, 9 errors, 0 warnings
+      ljos: 9 errors
+      """
+
+  # TypeScript: TS2322 at 6, 7 and 8 (a read through an index signature may be undefined),
+  # TS7015 at 10, TS7053 at 14 and 15.
+  Scenario: A read through `x[key]` is what the key reads, and may be undefined
+    Given the file "keys.ts" without its indentation:
+      """ts
+      const totals: { [key: string]: number } = { a: 1 }
+      const byIndex: { [key: number]: string } = ["a"]
+      const point: { x: number; 0: string } = { x: 1, 0: "a" }
+      const key: string = "a"
+      export const a: number | undefined = totals["a"]
+      export const b: number = totals["b"]
+      export const c: number = totals.c
+      export const d: string | undefined = totals.d
+      export const e: string | undefined = byIndex[0]
+      export const f: string | undefined = byIndex["x"]
+      export const g: number | undefined = totals[key]
+      export const x: number = point["x"]
+      export const zero: string = point[0]
+      export const y: number = point["y"]
+      export const z: number = point[key]
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:6:26: error: `totals["b"]` may be undefined, as the object may not have the key: check it first [ts-index-undefined]
+      keys.ts:7:26: error: `c` is a number; this gives it a number or undefined [ts-assign-type]
+      keys.ts:8:38: error: `d` is a string or undefined; this gives it a number or undefined [ts-assign-type]
+      keys.ts:10:38: error: `byIndex["x"]` has no type: `{ [key: number]: string }` has no member `x`, nor an index signature of its keys [ts-no-any]
+      keys.ts:14:26: error: `point["y"]` has no type: `{ x: number; 0: string }` has no member `y`, nor an index signature of its keys [ts-no-any]
+      keys.ts:15:26: error: `point[key]` has no type: `{ x: number; 0: string }` has no index signature of string keys [ts-no-any]
+      2 files, 6 errors, 0 warnings
+      ljos: 6 errors
+      """
+
+  # TypeScript: TS2322 at 4, 7 and 12, TS2542 at 9 and 10.
+  Scenario: A write through `x[key]` takes what the key reads, and not through a readonly one
+    Given the file "keys.ts" without its indentation:
+      """ts
+      export function fill(): void {
+        const totals: { [key: string]: number } = {}
+        totals["a"] = 1
+        totals.b = "x"
+        const byIndex: { [key: number]: string } = []
+        byIndex[0] = "a"
+        byIndex[1] = 2
+        const fixed: { readonly [key: string]: number } = { a: 1 }
+        fixed.a = 2
+        fixed["b"] = 2
+        const list: number[] = [1]
+        list[0] = "x"
+      }
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:4:14: error: `b` is a number; this gives it a string [ts-assign-type]
+      keys.ts:7:16: error: `byIndex[1]` is a string; this gives it a number [ts-assign-type]
+      keys.ts:9:9: error: `a` is readonly: build a new object with the value it should have [ts-readonly]
+      keys.ts:10:3: error: `fixed["b"]` is readonly: build a new object with the value it should have [ts-readonly]
+      keys.ts:12:13: error: `list[0]` is a number; this gives it a string [ts-assign-type]
+      2 files, 5 errors, 0 warnings
+      ljos: 5 errors
+      """
+
+  # TypeScript: TS2741 at 4, TS2322 at 7 and 9.
+  Scenario: An object type with an index signature is given to another, and takes one
+    Given the file "keys.ts" without its indentation:
+      """ts
+      type Totals = { [key: string]: number }
+      const totals: Totals = { a: 1 }
+      const pair: { a: number; b: number } = { a: 1, b: 2 }
+      export const named: { a: number } = totals
+      export const maybe: { a?: number } = totals
+      export const wider: { [key: string]: number | string } = totals
+      export const narrower: { [key: string]: string } = totals
+      export const fromPair: Totals = pair
+      export const words: { [key: string]: string } = pair
+      export const byNumber: { [key: number]: number } = totals
+      export const anything: object = totals
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:4:37: error: `named.a` is a number, and this leaves it out [ts-assign-type]
+      keys.ts:7:52: error: `narrower` is `{ [key: string]: string }`; this gives it `{ [key: string]: number }` [ts-assign-type]
+      keys.ts:9:49: error: `words` is `{ [key: string]: string }`; this gives it `{ a: number; b: number }` [ts-assign-type]
+      2 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
+
+  # TypeScript: TS2411 at 1 and 3, TS2413 at 5. A member that may be missing fits an index
+  # signature under `--exactOptionalPropertyTypes`.
+  Scenario: A member that does not fit the object type's index signature is an error
+    Given the file "keys.ts" without its indentation:
+      """ts
+      export type Named = { a: string; [key: string]: number }
+      export type Maybe = { a?: number; [key: string]: number }
+      export type Numbered = { 0: string; [key: number]: number }
+      export type Other = { a: string; [key: number]: number }
+      export type Both = { [key: string]: string; [key: number]: number }
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:1:23: error: `a` is a string, and every string key of this object type is a number [ts-assign-type]
+      keys.ts:3:26: error: `0` is a string, and every number key of this object type is a number [ts-assign-type]
+      keys.ts:5:45: error: a number key of this object type is a number, and every string key is a string: a number key is a string key too [ts-assign-type]
+      2 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
+
+  # TypeScript: TS2322 at 3 and 8, TS2741 at 4.
+  Scenario: A spread, `Object.values` and a generic keep what an index signature reads
+    Given the file "keys.ts" without its indentation:
+      """ts
+      const totals: { [key: string]: number } = { a: 1 }
+      export const copy: { [key: string]: number } = { ...totals }
+      export const words: { [key: string]: string } = { ...totals }
+      export const named: { a: number } = { ...totals }
+      export const values: number[] = Object.values(totals)
+      function valuesOf<T>(of: { [key: string]: T }): T[] { return Object.values(of) }
+      export const read: number[] = valuesOf(totals)
+      export const wrong: string[] = valuesOf({ a: 1 })
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:3:49: error: `words` is `{ [key: string]: string }`; this gives it `{ [key: string]: number }` [ts-assign-type]
+      keys.ts:4:37: error: `named.a` is a number, and this leaves it out [ts-assign-type]
+      keys.ts:8:32: error: `wrong` is a string[]; this gives it a number[] [ts-assign-type]
+      2 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
