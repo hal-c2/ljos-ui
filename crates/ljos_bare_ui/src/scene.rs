@@ -14,7 +14,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use ljos_engine::{Engine, EngineError, MetaObject, ObjectId, Value};
+use ljos_engine::{Engine, EngineError, LjosType, MetaObject, ObjectId, Value};
 use ljos_render::kurbo::{Affine, Rect, Size};
 use ljos_render::{
     ClipSpec, DisplayListBuilder, FrameSnapshot, FrameView, GlyphMasks, NodeId, PixelRect,
@@ -22,6 +22,7 @@ use ljos_render::{
 };
 
 use crate::FxHashMap;
+use crate::effect::{self, Glow, GlowMemory, MaskMaker, MultiEffect};
 use crate::item::{Item, transform_origin};
 
 /// What paints an item of one type: draws `obj` at `size` into its own
@@ -73,6 +74,10 @@ struct State {
     changed: bool,
     last: Option<Arc<FrameSnapshot>>,
     frames: u64,
+    /// The `MultiEffect`s shown, whose shadows are brought up to date
+    /// before a frame is composed.
+    glows: FxHashMap<ObjectId, Glow>,
+    masks: MaskMaker,
 }
 
 /// The scene of one root item on a panel `width` by `height` pixels.
@@ -112,6 +117,8 @@ impl Scene {
             changed: true,
             last: None,
             frames: 0,
+            glows: FxHashMap::default(),
+            masks: MaskMaker::default(),
         }));
         let kinds: Rc<[Kind]> = kinds.into();
         let weak = Rc::downgrade(&state);
@@ -152,6 +159,20 @@ impl Scene {
         &self.kinds
     }
 
+    /// What the shadows of its `MultiEffect`s hold.
+    pub fn glow_memory(&self) -> GlowMemory {
+        let s = self.state.borrow();
+        let mut memory = GlowMemory {
+            buffers: s.masks.bytes(),
+            made: s.masks.made,
+            ..GlowMemory::default()
+        };
+        for glow in s.glows.values() {
+            glow.count(&mut memory);
+        }
+        memory
+    }
+
     /// Composes what changed since the last frame into a new one and says
     /// which pixels look different: none when nothing changed, the whole
     /// panel the first time.
@@ -163,6 +184,17 @@ impl Scene {
         s.changed = false;
         s.frames += 1;
         let frame = s.frames;
+        let State {
+            tree,
+            shown,
+            glows,
+            masks,
+            ..
+        } = &mut *s;
+        for glow in glows.values_mut() {
+            let source = glow.params.source.and_then(|o| shown.get(&o));
+            glow.update(tree, source.map(|o| o.node), masks);
+        }
         let view = Rect::new(0.0, 0.0, f64::from(self.width), f64::from(self.height));
         let now = s.tree.compose(view, frame);
         let (w, h) = (u32::from(self.width), u32::from(self.height));
@@ -230,6 +262,9 @@ fn attach(
     if let Some(kind) = kind {
         effects.push(paint_effect(engine, state, obj, node, kind)?);
     }
+    if engine.untrack(|| engine.inherits(obj, MultiEffect::static_meta())) {
+        effects.push(glow_effect(engine, state, obj, node)?);
+    }
     effects.push(children_effect(engine, state, kinds, obj, node)?);
     if let Some(shown) = state.borrow_mut().shown.get_mut(&obj) {
         shown.effects = effects;
@@ -259,6 +294,7 @@ fn hide(engine: &Engine, state: &Rc<RefCell<State>>, obj: ObjectId) {
         }
     }
     let mut s = state.borrow_mut();
+    s.glows.remove(&obj);
     // Its children's nodes went with it above; what is left is its own.
     let _ = s.tree.remove(shown.node);
     s.changed = true;
@@ -336,6 +372,36 @@ fn paint_effect(
         };
         let mut s = state.borrow_mut();
         s.tree.set_content(node, content);
+        s.changed = true;
+    })
+}
+
+/// What `obj`, a `MultiEffect`, draws: its source over the source's
+/// shadow, under a node of its own that is drawn before the items in it,
+/// as an item's content is. The node stays last among its children, after
+/// the items, whose places [`children_effect`] keeps.
+fn glow_effect(
+    engine: &Engine,
+    state: &Rc<RefCell<State>>,
+    obj: ObjectId,
+    node: NodeId,
+) -> Result<ljos_engine::NodeId, EngineError> {
+    {
+        let mut s = state.borrow_mut();
+        let holder = s.tree.add_child(node);
+        s.tree.set_z(holder, f32::MIN);
+        s.glows.insert(obj, Glow::new(node, holder));
+    }
+    let state: Weak<RefCell<State>> = Rc::downgrade(state);
+    engine.effect_in(obj, move |e| {
+        let params = effect::params(e, obj);
+        let Some(state) = state.upgrade() else {
+            return;
+        };
+        let mut s = state.borrow_mut();
+        if let Some(glow) = s.glows.get_mut(&obj) {
+            glow.params = params;
+        }
         s.changed = true;
     })
 }
