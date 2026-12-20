@@ -673,6 +673,100 @@ Feature: TypeScript modules imported by a QML file
       ljos: 9 errors
       """
 
+  # A member is held to its type however deep the object types it is
+  # wanted as go, and each pair of an object type and a value is compared
+  # once: `toString` meets `R0` and `R1` alike wherever they come again.
+  Scenario: An empty array meets an object type nested in its members' types
+    Given the file "nested.ts" without its indentation:
+      """ts
+      type R0 = {}
+      type R1 = { toString: R0; toLocaleString: R0 }
+      type R2 = { toString: R1; toLocaleString: R1 }
+      type R3 = { toString: R2; toLocaleString: R2 }
+      export const deep: R3 = []
+      type Bad1 = { toString: { length: string }; toLocaleString: R0 }
+      type Bad2 = { toString: Bad1; toLocaleString: Bad1 }
+      export const bad: Bad2 = []
+      """
+    And the file "Nested.ljos":
+      """ljos
+      import Ljos.Ui
+      import "nested.ts" as Nested
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      nested.ts:8:26: error: `bad` is an object; this gives it a never[] [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  # A method of the array goes where a method is wanted by what it takes
+  # and gives, and what it gives meets an object type there as the array
+  # does: `slice` gives a `never[]`, whose `length` is a number.
+  Scenario: An empty array's methods give what meets the object type their place wants
+    Given the file "methods.ts" without its indentation:
+      """ts
+      export const sliced: { slice(): { length: number } } = []
+      export const wrong: { slice(): { length: string } } = []
+      export const arrowed: { slice: () => { length: number } } = []
+      export const param: { slice(start: string): { length: number } } = []
+      export const nested: { concat(): { slice(): { length: number } } } = []
+      """
+    And the file "Methods.ljos":
+      """ljos
+      import Ljos.Ui
+      import "methods.ts" as Methods
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      methods.ts:2:55: error: `wrong` is an object; this gives it a never[] [ts-assign-type]
+      methods.ts:4:68: error: `param` is an object; this gives it a never[] [ts-assign-type]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
+  # `satisfies` holds what it is written after to its type, as a place of
+  # that type would (TS1360), and leaves the value its own type.
+  Scenario: A value satisfies only a type it goes into
+    Given the file "satisfied.ts" without its indentation:
+      """ts
+      export const a = [] satisfies number
+      export const b = [] satisfies number[]
+      export const c = [] satisfies { length: number }
+      export const d = [] satisfies { a: number }
+      export const e = 1 satisfies string
+      export const f = "x" satisfies string
+      export const g = "x" satisfies { length: number }
+      export const h = 1 satisfies number | undefined
+      export const i = { a: 1 } satisfies { a: string }
+      export const j = { a: 1 } satisfies { a: number }
+      export const k = (() => 1) satisfies () => string
+      export const l = [1] satisfies string[]
+      export const m = true satisfies unknown
+      """
+    And the file "Satisfied.ljos":
+      """ljos
+      import Ljos.Ui
+      import "satisfied.ts" as Satisfied
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      satisfied.ts:1:18: error: this is to satisfy a number; it is a never[] [ts-assign-type]
+      satisfied.ts:4:18: error: this is to satisfy an object; it is a never[] [ts-assign-type]
+      satisfied.ts:5:18: error: this is to satisfy a string; it is a number [ts-assign-type]
+      satisfied.ts:9:18: error: this is to satisfy `{ a: string }`; its `a` is a number, not a string [ts-assign-type]
+      satisfied.ts:11:25: error: this function returns a string; this gives it a number [ts-assign-type]
+      satisfied.ts:12:18: error: this is to satisfy a string[]; it is a number[] [ts-assign-type]
+      2 files, 6 errors, 0 warnings
+      ljos: 6 errors
+      """
+
   Scenario: An object goes where a union of records is wanted by the literal that tells them apart
     Given the file "feed.ts" without its indentation:
       """ts
