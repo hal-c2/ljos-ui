@@ -173,7 +173,7 @@ Feature: Files compiled ahead of time
       Item {
           property var items: [1, 2, 3]
           property int size: items.length
-          property int twice: size * 2
+          property int first: { try { return items[0] } catch (e) { return 0 } }
       }
       """
     When the files are checked with statistics
@@ -183,7 +183,7 @@ Feature: Files compiled ahead of time
       """
     And the check reports the lines:
       """
-      Main.qml:4:30: runs dynamically: type: var property items
+      Main.qml:5:31: runs dynamically: statement: try
       """
 
   Scenario: What Ljós.Core gives in place of Qt's members runs in tier 1 as they do

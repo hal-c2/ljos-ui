@@ -50,9 +50,6 @@ Feature: A program runs on a small device in the runtime's 256 KB
       And the property "seconds" of "clock" is 7
       And the program carries no JavaScript engine
 
-    # The rest of the watch still has expressions only the JavaScript
-    # engine runs (`ljos check --stats examples/smartwatch` counts them).
-    @backlog
     Scenario: The smartwatch built without the JavaScript engine runs and keeps time
       Given the files of the example "smartwatch"
       And the system clock reads "2026-11-18T09:41:07Z"
