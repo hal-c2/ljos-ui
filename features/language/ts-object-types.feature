@@ -86,6 +86,25 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 4 errors
         """
 
+    # TypeScript: TS2322 at 4; the rest is accepted.
+    Scenario: An interface stays one where a variable copies it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface Tagged { kind: "a" }
+        const tagged: Tagged = { kind: "a" }
+        let copy = tagged
+        export const keyed: { [key: string]: string } = copy
+        export const kind: "a" = copy.kind
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:49: error: `keyed` is `{ [key: string]: string }`; this gives it the interface `Tagged`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
   Rule: An object written where an object type goes has only the members it knows
 
     # TypeScript: TS2353 at 2, 3, 4, 5 and 6; 7 to 12 are accepted.
@@ -147,6 +166,31 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:11:63: error: `neither` is `{ x: number } | { y: number }`, which has no `t` [ts-assign-type]
         2 files, 6 errors, 0 warnings
         ljos: 6 errors
+        """
+
+    # TypeScript: TS2353 at 3, 4, 5, 6 and 7.
+    Scenario: A generic's parameter, a literal through satisfies and one in a member of a union are checked too
+      Given the file "objects.ts" without its indentation:
+        """ts
+        function place<T>(point: { x: number }, value: T): T { return value }
+        function at<T>(point: { x: T }): T { return point.x }
+        export const placed: number = place({ x: 1, typo: 2 }, 0)
+        export const got: number = at({ x: 1, typo: 2 })
+        export const kept: { x: number } = ({ x: 1, extra: 2 } satisfies { x: number; extra: number })
+        export const once: { x: number } = ({ x: 1, extra: 2 } satisfies { x: number })
+        export const nested: { a: { x: number } } | { b: number } = { a: { x: 1, typo: 2 } }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:45: error: `point` is `{ x: number }`, which has no `typo` [ts-assign-type]
+        objects.ts:4:39: error: `point` is `{ x: 1 }`, which has no `typo` [ts-assign-type]
+        objects.ts:5:45: error: `kept` is `{ x: number }`, which has no `extra` [ts-assign-type]
+        objects.ts:6:45: error: this satisfies `{ x: number }`, which has no `extra` [ts-assign-type]
+        objects.ts:7:74: error: `nested.a` is `{ x: number }`, which has no `typo` [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
         """
 
   Rule: The library's utility types make the object types TypeScript says
@@ -249,6 +293,26 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 3 errors
         """
 
+    # TypeScript: TS2322 at 2 and 3; 4 and 5 are accepted.
+    Scenario: NonNullable of unknown is any value but null and undefined
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Some = NonNullable<unknown>
+        export const none: Some = undefined
+        export const nothing: Some = null
+        export const one: Some = 1
+        export const text: Some = "a"
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:27: error: `none` is an unknown value that is not null or undefined; this gives it undefined [ts-assign-type]
+        objects.ts:3:30: error: `null` is not a value here: a value that may be missing is optional (`?`) [ts-no-null]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
   Rule: An index signature's key may be a template literal type, symbol, or a union of them
 
     # TypeScript: TS2322 at 2, 5, 6, 7, 8 and 9, TS2353 at 3, TS2418 at 12; 4, 10 and 11 are accepted.
@@ -310,4 +374,76 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:7:65: error: `pair` is `{ [key: `${string}${string}x`]: number }`, which has no `x` [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
+        """
+
+    # TypeScript: TS2322 at 8, 10 and 12; 9 and 11 are accepted.
+    Scenario: A key two index signatures cover is both of theirs, and a template covers the templates whose keys are of it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Data = { [key: `data-${string}`]: string }
+        type Numbered = { [key: `data-${number}`]: number }
+        interface Wide { [key: `data-${string}`]: number }
+        type Both = { [key: `data-${string}`]: number; [key: `${string}-x`]: number | string }
+        const data: Data = {}
+        const wide: Wide = {}
+        const both: Both = {}
+        both["data-x"] = "wrong"
+        export const read: number | undefined = both["data-x"]
+        export const fromData: Numbered = data
+        export const fromWide: Numbered = wide
+        export const spelt: Record<string, number> = { "[Symbol.dispose]": "wrong" }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:8:18: error: `both["data-x"]` is a number; this gives it a string [ts-assign-type]
+        objects.ts:10:35: error: `fromData` is `{ [key: `data-${number}`]: number }`; this gives it `{ [key: `data-${string}`]: string }` [ts-assign-type]
+        objects.ts:12:46: error: `spelt` is `{ [key: string]: number }`; this gives it `{ "[Symbol.dispose]": "wrong" }` [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
+    # TypeScript: TS2411 at 2, 4 and 7; 8 and 9 are accepted.
+    Scenario: A member an interface has or inherits is held to each index signature it has or inherits
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface Base { [key: string]: number }
+        interface Derived extends Base { bad: string }
+        interface Named { bad: string }
+        interface Keyed extends Named { [key: string]: number }
+        interface Left { bad: string }
+        interface Right { [key: string]: number }
+        interface Both extends Left, Right {}
+        interface Fine extends Base { good: number }
+        interface Again extends Derived {}
+        export type All = Derived | Keyed | Both | Fine | Again
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:34: error: `bad` is a string, and every string key of this object type is a number [ts-assign-type]
+        objects.ts:4:33: error: `bad` is a string, and every string key of this object type is a number [ts-assign-type]
+        objects.ts:7:11: error: `bad` is a string, and every string key of this object type is a number [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
+    # TypeScript: TS2322 at 2; 4 is accepted.
+    Scenario: A generic is told what each key a template covers reads, and Object.values lists no symbol's member
+      Given the file "objects.ts" without its indentation:
+        """ts
+        function first<T>(values: { [key: `data-${string}`]: T }): T[] { return Object.values(values) }
+        export const firsts: string[] = first({ "data-a": 1 })
+        const mark: { [key: symbol]: string; a: number } = { a: 1 }
+        export const values: number[] = Object.values(mark)
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:33: error: `firsts` is a string[]; this gives it an unknown[] [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
         """
