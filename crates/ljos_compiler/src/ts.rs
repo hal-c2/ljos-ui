@@ -20,6 +20,11 @@ pub use tsc::{Checker, Layout};
 /// The name the declarations are written under, beside the modules.
 pub const DECLARATIONS: &str = "ljos.d.ts";
 
+/// The name the declarations of what the runtime gives every module are
+/// written under, when no file's set has the same: those of `Ljos.Ui`
+/// alone, without the names a `.ljos` file's prelude adds.
+pub const MODULE_DECLARATIONS: &str = "module.d.ts";
+
 /// The directory, beside the modules, the project's TypeScript modules are
 /// written under as they are laid out in the project, so that what one
 /// imports from another is found.
@@ -140,9 +145,10 @@ pub fn check_project(
         .map_err(|source| TsError::Io { path: core, source })?;
     let mut scripts: Vec<String> = Vec::new();
     // Each module is TypeScript's desugared (docs/DIALECT.md §4.21), and
-    // what it says is moved back to the module as written. An `.lts`
-    // module is read twice: its importers read its declaration, as stock
-    // TypeScript reads `.ljos/types/`, and its body is checked on its own.
+    // what it says is moved back to the module as written. A module is
+    // read twice: its body is checked on its own, and its importers read
+    // it, an `.lts` module through its declaration, as stock TypeScript
+    // reads `.ljos/types/`.
     let mut backs: Vec<(String, Back)> = Vec::new();
     let mut layout = Layout::default();
     let mut bodies: Vec<String> = Vec::new();
@@ -169,6 +175,7 @@ pub fn check_project(
         } else {
             write_in(&scratch.path().join(MODULES).join(key), &desugared.text)?;
             layout.modules.push(key.to_owned());
+            bodies.push(format!("{MODULES}/{key}"));
         }
         scripts.push(key.to_owned());
     }
@@ -246,34 +253,52 @@ pub fn check_project(
             findings: Vec::new(),
         });
     }
-    // The bodies go with the first set. When no file is in Ljós's API they
-    // go alone, with the declarations of `Ljos.Ui` all the same: those
-    // declare what the runtime gives every script (`console`, `fetch`),
-    // which a body reads whether or not a file of the project is in the
-    // API. `deno` declares `console` itself, so only a stock `tsc` showed
-    // a body without them refusing `console.log`.
-    if sets.is_empty() && !bodies.is_empty() {
-        let api = Api::of_all(&[dts::API]).ok_or(TsError::NoApi(dts::API))?;
-        let path = scratch.path().join(DECLARATIONS);
-        std::fs::write(&path, api.declarations()).map_err(|source| TsError::Io { path, source })?;
-        bodies.push(DECLARATIONS.to_owned());
+    // The modules' bodies go alone, with the declarations of `Ljos.Ui`:
+    // those declare what the runtime gives every module (`console`,
+    // `fetch`, `controller`). A body is not a file of a set: given with one,
+    // it read the names that set's prelude declares (`plural`, Ljos.Core's),
+    // which a module imports from `@ljos/core` and the runtime does not bind
+    // in it; given with a set none of whose files TypeScript reads, it had
+    // no declarations at all. `deno` declares `console` itself, so only a
+    // stock `tsc` showed a body without them refusing `console.log`.
+    if !bodies.is_empty() {
+        let runtime = [dts::API];
+        let declared = match sets.iter().find(|set| set.modules == runtime) {
+            Some(set) => set.declarations.clone(),
+            None => {
+                let api = Api::of_all(&runtime).ok_or(TsError::NoApi(dts::API))?;
+                let path = scratch.path().join(MODULE_DECLARATIONS);
+                std::fs::write(&path, api.declarations())
+                    .map_err(|source| TsError::Io { path, source })?;
+                MODULE_DECLARATIONS.to_owned()
+            }
+        };
+        bodies.push(declared);
     }
     let mut findings: Vec<Finding> = Vec::new();
     let mut elsewhere: Vec<String> = Vec::new();
-    let runs = sets.len().max(usize::from(!bodies.is_empty()));
-    for set in 0..runs {
-        let mut names: Vec<String> = modules
+    // The bodies first: what TypeScript says of an `.lts` module's
+    // declaration, read in a set's run, is said at its body when the body
+    // has findings of its own.
+    let alone = bodies.clone();
+    let runs = std::iter::once(bodies).chain((0..sets.len()).map(|set| {
+        modules
             .iter()
             .filter(|(_, _, _, s)| *s == set)
             .map(|(name, _, _, _)| name.clone())
-            .collect();
-        if set == 0 {
-            names.extend(bodies.iter().cloned());
-        }
+            .collect()
+    }));
+    for (run, names) in runs.enumerate() {
         if names.is_empty() {
             continue;
         }
         for said in checker.check(scratch.path(), &names, &layout)? {
+            // What a `.ts` module's importers read is the module itself, so
+            // TypeScript says of it again in their run what it said when
+            // the module was checked alone, there without their prelude.
+            if run > 0 && alone.contains(&said.file) {
+                continue;
+            }
             // A module is its own text desugared, line for line, so what
             // TypeScript says of it is at its own lines.
             let module = said
