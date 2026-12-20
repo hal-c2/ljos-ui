@@ -789,6 +789,50 @@ Feature: TypeScript modules imported by a QML file
       2 files, 0 errors, 0 warnings
       """
 
+  # Checked against TypeScript 7: it reports the same two lines. A literal checked with `satisfies`
+  # is still written in place, so it widens; `[] as const` is the empty tuple each combiner takes;
+  # an array of arrays, `[]` among them, goes by lib's iterable overload, since `[]` is no number.
+  Scenario: Promise's statics infer through satisfies, a const empty array and arrays of arrays
+    Given the file "later.ts":
+      """ts
+      const idle: "idle" = "idle"
+      export async function picked(): Promise<number> {
+        const kept: Promise<"idle"> = Promise.resolve(idle)
+        const said = Promise.resolve("idle" satisfies string)
+        const wide: Promise<"idle"> = said
+        let mode = "idle" satisfies string
+        mode = "busy"
+        const none: never[] = await Promise.all([] as const)
+        const settled: PromiseSettledResult<number>[] = await Promise.allSettled([] as const)
+        const fastest: number = await Promise.race([] as const)
+        const first: number = await Promise.any([] as const)
+        const empty: number[][] = await Promise.all<number[]>([[]])
+        const ragged: number[][] = await Promise.all<number[]>([[1, 2], []])
+        const flat: number[] = await Promise.all<number[]>([1, 2])
+        const results: PromiseSettledResult<number[]>[] = await Promise.allSettled<number[]>([[1, 2], []])
+        const quick: number[] = await Promise.race<number[]>([[1, 2], []])
+        const any: number[] = await Promise.any<number[]>([[]])
+        const narrow: number[] = await Promise.all<number[]>([[]])
+        return (await kept).length + (await wide).length + mode.length + none.length + settled.length + fastest + first + empty.length + ragged.length + flat.length + results.length + quick.length + any.length + narrow.length
+      }
+      """
+    And the file "Later.ljos":
+      """ljos
+      import Ljos.Ui
+      import "later.ts" as Later
+      Item {
+        function load(): void { Later.picked() }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      later.ts:5:39: error: `wide` is a Promise<"idle">; this gives it a Promise<string> [ts-assign-type]
+      later.ts:18:34: error: `narrow` is a number[]; this gives it a number[][] [ts-assign-type]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
   Scenario: A class called without new, and what Promise's statics are not given, is reported
     Given the file "later.ts":
       """ts
