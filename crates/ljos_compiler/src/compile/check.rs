@@ -308,6 +308,52 @@ struct Fact<'a> {
     base: Ty,
 }
 
+/// Why what `x[key]` reads may be undefined.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Undefined {
+    /// An index signature covers the key: the object may not have it.
+    Key,
+    /// An array's or a string's index may be past its end.
+    Past,
+    /// The members the key names are optional, said as "`a` is optional".
+    Optional(String),
+}
+
+/// What gave undefined to a read by `x[key]`, part by part.
+#[derive(Default)]
+struct Reads {
+    key: bool,
+    past: bool,
+    optional: Vec<Box<str>>,
+}
+
+impl Reads {
+    fn optional(&mut self, name: &str) {
+        if !self.optional.iter().any(|known| &**known == name) {
+            self.optional.push(name.into());
+        }
+    }
+
+    /// The reason the read is told: `noUncheckedIndexedAccess`'s, where it
+    /// gave undefined to any part, as without it the read would be
+    /// defined there.
+    fn why(self) -> Option<Undefined> {
+        if self.key {
+            return Some(Undefined::Key);
+        }
+        if self.past {
+            return Some(Undefined::Past);
+        }
+        let names: Vec<String> = self.optional.iter().map(|n| format!("`{n}`")).collect();
+        let (last, rest) = names.split_last()?;
+        Some(Undefined::Optional(if rest.is_empty() {
+            format!("{last} is optional")
+        } else {
+            format!("{} and {last} are optional", rest.join(", "))
+        }))
+    }
+}
+
 /// The function whose body is being walked.
 struct FnCtx {
     /// What it is declared, or expected, to return.
@@ -403,11 +449,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     following: Vec<(Key, String)>,
     /// The types `declare_states` gave the file's `state`s.
     states: Vec<Ty>,
-    /// The element read by index last: what it gives may be undefined.
-    indexed: Option<Span>,
-    /// That element, where an index signature gave it: the object may not
-    /// have the key.
-    keyed: Option<Span>,
+    /// The element read by `x[key]` last, and why what it gives may be
+    /// undefined.
+    indexed: Option<(Span, Undefined)>,
     /// The name a `match` or `is` pattern is, being typed: one not in
     /// scope there was likely meant to bind the value.
     pattern_name: Option<Span>,
@@ -484,7 +528,6 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             following: Vec::new(),
             states: Vec::new(),
             indexed: None,
-            keyed: None,
             pattern_name: None,
             arm_want: None,
             call_want: None,
@@ -2532,14 +2575,37 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         self.chain(source).contains(wanted)
     }
 
-    /// Reports a value of type `given` going where `name`, of type
-    /// `target`, said as `word`, is.
-    /// Why the element read by index at `span` may be undefined.
-    fn index_why(&self, span: Span) -> &'static str {
-        if self.keyed == Some(span) {
-            "the object may not have the key"
-        } else {
-            "an index may be past the end"
+    /// Why the element read by `x[key]` at `span` may be undefined, where
+    /// the read says why.
+    fn index_why(&self, span: Span) -> Option<Undefined> {
+        self.indexed
+            .as_ref()
+            .filter(|(at, _)| *at == span)
+            .map(|(_, why)| why.clone())
+    }
+
+    /// Reports `text`, read by `x[key]` and which may be undefined as
+    /// `why` says, where only what it is when it is there is wanted.
+    fn read_undefined(&mut self, text: &str, why: &Undefined, span: Span) {
+        match why {
+            // tsc refuses it without `noUncheckedIndexedAccess` too: it is
+            // any value that may be undefined, as `x.a` is.
+            Undefined::Optional(names) => self.report(
+                Code::TsAssignType,
+                format!("`{text}` may be undefined, as {names}: compare it with `undefined` first"),
+                span,
+            ),
+            Undefined::Key | Undefined::Past => {
+                let why = match why {
+                    Undefined::Key => "the object may not have the key",
+                    _ => "an index may be past the end",
+                };
+                self.report(
+                    Code::TsIndexUndefined,
+                    format!("`{text}` may be undefined, as {why}: check it first"),
+                    span,
+                );
+            }
         }
     }
 
@@ -2556,16 +2622,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if self.takes(target, given) || self.names_a_state(target, given) {
             return;
         }
-        if self.indexed == Some(span) {
+        if let Some(why) = self.index_why(span) {
             let defined = self.arena.without_undefined(given);
             if self.takes(target, defined) {
                 let text = self.text(span);
-                let why = self.index_why(span);
-                self.report(
-                    Code::TsIndexUndefined,
-                    format!("`{text}` may be undefined, as {why}: check it first"),
-                    span,
-                );
+                self.read_undefined(text, &why, span);
                 return;
             }
         }

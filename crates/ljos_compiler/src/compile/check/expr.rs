@@ -25,7 +25,7 @@ use super::ty::{
     Field, Global, Guard, Index, Indexed, Kind, Method, Param, Sig, Ty, Web, is_number_name,
     number_key,
 };
-use super::{Binding, Checker, Fact, FnCtx, Obj, builtins, primitive, web};
+use super::{Binding, Checker, Fact, FnCtx, Obj, Reads, builtins, primitive, web};
 use crate::Code;
 
 /// What a function's body is: statements, or an arrow's expression.
@@ -1592,7 +1592,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     field.ty
                 })
             }
-            Kind::Indexed(_) => self.key_of(part, name),
+            Kind::Indexed(_) => self.key_of(part, name, &mut Reads::default()),
             Kind::Array { .. } => builtins::array_member(&mut self.arena, part, name),
             Kind::Map { .. } => builtins::map_member(&mut self.arena, part, name),
             Kind::Promise(_) => web::promise_member(&mut self.arena, part, name),
@@ -1653,19 +1653,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 if self.script_index(object, &m.expression) {
                     return Ty::ERROR;
                 }
-                let ty = self.index(object, index, m.span);
+                let mut reads = Reads::default();
+                let ty = self.index(object, index, m.span, &mut reads);
                 // The desugar reads an item of an array pattern after it
                 // tested the array's length.
                 if self.desugared(m.expression.span().start) {
                     return self.arena.without_undefined(ty);
                 }
-                self.indexed = Some(m.span);
-                self.keyed = self
-                    .arena
-                    .parts(object)
-                    .iter()
-                    .any(|part| matches!(self.arena.kind(*part), Kind::Indexed(_)))
-                    .then_some(m.span);
+                // A member whose own type says undefined is no reason: it
+                // is told as any value that may be undefined is.
+                self.indexed = reads.why().map(|why| (m.span, why));
                 ty
             }
             Expression::CallExpression(call) => self.call(call, short),
@@ -1711,13 +1708,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             return value;
         }
         let text = self.text(span);
-        if self.indexed == Some(span) {
-            let why = self.index_why(span);
-            self.report(
-                Code::TsIndexUndefined,
-                format!("`{text}` may be undefined, as {why}: check it first"),
-                span,
-            );
+        if let Some(why) = self.index_why(span) {
+            self.read_undefined(text, &why, span);
         } else {
             self.report(
                 Code::TsAssignType,
@@ -1728,18 +1720,23 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.arena.without_undefined(value)
     }
 
-    /// `object[index]`, written at `span`.
-    fn index(&mut self, object: Ty, index: Ty, span: Span) -> Ty {
+    /// `object[index]`, written at `span`; `reads` is told what gave the
+    /// read undefined.
+    fn index(&mut self, object: Ty, index: Ty, span: Span, reads: &mut Reads) -> Ty {
         let parts = self.arena.members(object);
         let mut found = Vec::new();
         let mut refused = false;
         for part in parts {
             let ty = match *self.arena.kind(part) {
                 Kind::Array { elem, .. } if self.arena.is_number(index) || index == Ty::ERROR => {
+                    reads.past = true;
                     self.arena.or(elem, Ty::UNDEFINED)
                 }
-                Kind::String | Kind::Str(_) => self.arena.or(Ty::STRING, Ty::UNDEFINED),
-                Kind::Record(_) | Kind::Indexed(_) => match self.keyed_by(part, index) {
+                Kind::String | Kind::Str(_) => {
+                    reads.past = true;
+                    self.arena.or(Ty::STRING, Ty::UNDEFINED)
+                }
+                Kind::Record(_) | Kind::Indexed(_) => match self.keyed_by(part, index, reads) {
                     Ok(ty) => ty,
                     // tsc's TS7053 and TS7015: what it reads is `any`.
                     Err(fix) => {
@@ -1761,26 +1758,31 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// What the key `name` reads of the object type `part`: its field, or
     /// what an index signature that covers the key gives, which may be
     /// missing (as `noUncheckedIndexedAccess` has it). None where neither
-    /// has it.
-    fn key_of(&mut self, part: Ty, name: &str) -> Option<Ty> {
-        let (ty, optional) = {
-            let (fields, string, number) = self.arena.kind(part).shape()?;
-            match fields.iter().find(|field| &*field.name == name) {
-                Some(field) => (field.ty, field.optional),
-                None if is_number_name(name) => (number.or(string)?.value, true),
-                None => (string?.value, true),
+    /// has it. `reads` is told which of the two gave it undefined.
+    fn key_of(&mut self, part: Ty, name: &str, reads: &mut Reads) -> Option<Ty> {
+        let (fields, string, number) = self.arena.kind(part).shape()?;
+        let ty = match fields.iter().find(|field| &*field.name == name) {
+            Some(field) if field.optional => {
+                reads.optional(name);
+                field.ty
+            }
+            Some(field) => return Some(field.ty),
+            None => {
+                let index = if is_number_name(name) {
+                    number.or(string)?
+                } else {
+                    string?
+                };
+                reads.key = true;
+                index.value
             }
         };
-        Some(if optional {
-            self.arena.or(ty, Ty::UNDEFINED)
-        } else {
-            ty
-        })
+        Some(self.arena.or(ty, Ty::UNDEFINED))
     }
 
     /// What the object type `part` read by a key of type `index` gives, or
     /// why the key reads nothing of it.
-    fn keyed_by(&mut self, part: Ty, index: Ty) -> Result<Ty, String> {
+    fn keyed_by(&mut self, part: Ty, index: Ty, reads: &mut Reads) -> Result<Ty, String> {
         let shown = |this: &Self| this.arena.display(part, &|o| this.obj_name(o));
         let (string, number) = match self.arena.kind(part).shape() {
             Some((_, string, number)) => (string, number),
@@ -1789,13 +1791,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let mut found = Vec::new();
         for key in self.arena.members(index) {
             let ty = match self.arena.kind(key).clone() {
-                Kind::Str(name) => self.key_of(part, &name).ok_or_else(|| {
+                Kind::Str(name) => self.key_of(part, &name, reads).ok_or_else(|| {
                     let shown = shown(self);
                     format!("`{shown}` has no member `{name}`, nor an index signature of its keys")
                 })?,
                 Kind::Num(bits) => {
                     let name = number_key(f64::from_bits(bits));
-                    self.key_of(part, &name).ok_or_else(|| {
+                    self.key_of(part, &name, reads).ok_or_else(|| {
                         let shown = shown(self);
                         format!(
                             "`{shown}` has no member `{name}`, nor an index signature of its keys"
@@ -1807,6 +1809,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         let shown = shown(self);
                         format!("`{shown}` has no index signature of number keys")
                     })?;
+                    reads.key = true;
                     self.arena.or(index.value, Ty::UNDEFINED)
                 }
                 Kind::String | Kind::Color => {
@@ -1814,6 +1817,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         let shown = shown(self);
                         format!("`{shown}` has no index signature of string keys")
                     })?;
+                    reads.key = true;
                     self.arena.or(index.value, Ty::UNDEFINED)
                 }
                 Kind::Unknown
@@ -3862,7 +3866,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         if self.write_key(object, index, m.span) {
                             return self.expr(&assignment.right, None);
                         }
-                        let ty = self.index(object, index, m.span);
+                        let ty = self.index(object, index, m.span, &mut Reads::default());
                         let ty = self.arena.without_undefined(ty);
                         // Named by what is written, so the value given is
                         // checked against what the key holds, as tsc does.
