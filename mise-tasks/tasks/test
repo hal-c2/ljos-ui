@@ -1874,6 +1874,8 @@ case "$1" in
     [ "$2" = check:memory ] || [ "$3" = check:memory ] || exit 0
     case "${SMOKE_DOES:-}" in
       change) echo rewritten >>Cargo.lock ;;
+      rewrite-untracked) echo rewritten >>notes.txt ;;
+      add-in-untracked-dir) echo added >notes/added.txt ;;
       fail) echo "check:memory (stand-in) failed" >&2; exit 1 ;;
     esac
     ;;
@@ -1915,6 +1917,53 @@ else
   else
     ok "tasks:smoke names a row whose task failed in its last line"
   fi
+  # `git status --porcelain` lists an untracked file it already listed the
+  # same after a rewrite, and a directory with nothing tracked in it as
+  # `?? notes/` whatever is added inside: the row is caught by the files'
+  # contents, and named by the file.
+  echo before >"$smoke/notes.txt"
+  if out="$(SMOKE_DOES=rewrite-untracked smoke_run)"; then
+    bad "tasks:smoke passed a row that rewrote an untracked file" "$out"
+  elif ! grep -qxF "?? notes.txt" <<<"$out" ||
+    [ "$(tail -n 1 <<<"$out")" != "  check:memory (left the checkout changed)" ]; then
+    bad "tasks:smoke failed a row that rewrote an untracked file, but not naming the file and the row" "$out"
+  else
+    ok "tasks:smoke fails a row that rewrites an untracked file, naming the file"
+  fi
+  rm -f "$smoke/notes.txt"
+  mkdir "$smoke/notes"
+  echo before >"$smoke/notes/before.txt"
+  if out="$(SMOKE_DOES=add-in-untracked-dir smoke_run)"; then
+    bad "tasks:smoke passed a row that added a file inside an untracked directory" "$out"
+  elif ! grep -qxF "?? notes/added.txt" <<<"$out" ||
+    [ "$(tail -n 1 <<<"$out")" != "  check:memory (left the checkout changed)" ]; then
+    bad "tasks:smoke failed a row that added a file inside an untracked directory, but not naming the file and the row" "$out"
+  else
+    ok "tasks:smoke fails a row that adds a file inside an untracked directory, naming the file"
+  fi
+  rm -f "$smoke/notes/before.txt" "$smoke/notes/added.txt"
+  rmdir "$smoke/notes"
+  # An external diff helper prints the temporary files git hands it, and a
+  # textconv filter may print anything: neither is what the checkout holds,
+  # so an author's edit seen through either is the same before and after.
+  cat >"$smoke/bin/noisy-diff" <<'SH'
+#!/bin/sh
+echo "noisy $$"
+SH
+  chmod +x "$smoke/bin/noisy-diff"
+  echo edited >>"$smoke/Cargo.lock"
+  echo 'Cargo.lock diff=noisy' >"$smoke/.git/info/attributes"
+  smoke_git config diff.external "$smoke/bin/noisy-diff"
+  smoke_git config diff.noisy.textconv "$smoke/bin/noisy-diff"
+  if out="$(SMOKE_DOES=nothing smoke_run)"; then
+    ok "tasks:smoke passes a row that leaves the checkout as it was, an external diff helper and a textconv filter configured"
+  else
+    bad "tasks:smoke failed a row that left the checkout as it was, an external diff helper and a textconv filter configured" "$out"
+  fi
+  smoke_git config --unset diff.external
+  smoke_git config --unset diff.noisy.textconv
+  rm -f "$smoke/.git/info/attributes"
+  smoke_git checkout -q -- Cargo.lock
 fi
 
 # --- The checkout is as it was ---------------------------------------------------

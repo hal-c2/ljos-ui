@@ -252,11 +252,26 @@ checkout=
 if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   checkout=1
 fi
+# Every untracked file on a line of its own, not `?? dir/` for a directory
+# with nothing tracked in it, so a file added inside one shows.
 checkout_status() {
-  git -C "$root" status --porcelain
+  git -C "$root" status --porcelain --untracked-files=all
 }
+# What each untracked file holds, as `?? <path> <hash>`: its status line
+# stays the same when a row rewrites it. As stored, not through a filter.
+checkout_untracked() {
+  local path
+  git -C "$root" ls-files -z --others --exclude-standard |
+    while IFS= read -r -d '' path; do
+      printf '?? %s %s\n' "$path" "$(git -C "$root" hash-object --no-filters -- "$path")"
+    done
+}
+# The tracked files' contents as git holds them: an external diff helper
+# prints the temporary files it was handed and a textconv filter what it
+# likes, so neither is let in.
 checkout_state() {
-  checkout_status && git -C "$root" diff --binary | git hash-object --stdin
+  checkout_status && checkout_untracked &&
+    git -C "$root" diff --binary --no-ext-diff --no-textconv | git hash-object --stdin
 }
 
 found_only=""
@@ -288,6 +303,7 @@ while IFS='|' read -r task mode args why; do
   echo "== tasks:smoke: $mode $task $args${note:+ ($note)}"
   if [ -n "$checkout" ]; then
     status_before="$(checkout_status 2>&1)" || true
+    untracked_before="$(checkout_untracked 2>&1)" || true
     state_before="$(checkout_state 2>&1)" || true
   fi
   start="$(date +%s)"
@@ -320,7 +336,15 @@ if answer.get("id") != 1 or "result" not in answer:
     result=FAIL
     note="${note:+$note, }left the checkout changed"
     echo "tasks:smoke: '$task' left the checkout changed:" >&2
-    new="$(comm -13 <(printf '%s\n' "$status_before" | sort) <(checkout_status 2>&1 | sort))"
+    # A status line the row added, or an untracked file it rewrote, named by
+    # its status line (the hash dropped).
+    new="$(
+      {
+        comm -13 <(printf '%s\n' "$status_before" | sort) <(checkout_status 2>&1 | sort)
+        comm -13 <(printf '%s\n' "$untracked_before" | sort) <(checkout_untracked 2>&1 | sort) |
+          sed 's/ [0-9a-f]*$//'
+      } | sort -u
+    )"
     if [ -n "$new" ]; then
       printf '%s\n' "$new" >&2
     else
