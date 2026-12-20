@@ -13,6 +13,7 @@ mod ljos_files;
 mod messages;
 mod module_imports;
 mod native_returns;
+mod object_types;
 mod oracle;
 mod project;
 mod qt_table_names;
