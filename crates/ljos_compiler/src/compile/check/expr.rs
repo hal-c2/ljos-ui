@@ -7403,7 +7403,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let value = self.annot(value);
                 return web::with_resolvers(&mut self.arena, value);
             }
-            _ => {}
+            _ => {
+                if let Some(ty) = self.utility_type(name, arguments) {
+                    return ty;
+                }
+            }
         }
         self.type_arguments(arguments);
         if let Some(ty) = primitive(name) {
@@ -7443,6 +7447,171 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             );
         }
         Ty::ERROR
+    }
+
+    /// The utility types of TypeScript's library the checker models, as
+    /// the library declares them: `Record`, `Partial`, `Required`,
+    /// `Readonly`, `Pick`, `Omit`, `Exclude`, `Extract` and `NonNullable`.
+    /// None for any other name. A type the checker cannot make of what it
+    /// is given (`Record<K, V>` of a type parameter `K`, `Omit` of an
+    /// object with an index signature) is the error, which lets by.
+    fn utility_type(&mut self, name: &str, arguments: &[TSType<'a>]) -> Option<Ty> {
+        let ty = match (name, arguments) {
+            ("Record", [key, value]) => {
+                let mut keys = Vec::new();
+                let typed = self.index_keys(key, &mut keys);
+                let value = self.annot(value);
+                if !typed {
+                    return Some(Ty::ERROR);
+                }
+                let index = Index {
+                    value,
+                    readonly: false,
+                };
+                let mut indexed = Indexed::default();
+                let mut fields: Vec<Field> = Vec::new();
+                for key in keys {
+                    match key {
+                        IndexKey::String => indexed.string = Some(index),
+                        IndexKey::Number => indexed.number = Some(index),
+                        IndexKey::Symbol => indexed.symbol = Some(index),
+                        IndexKey::Pattern(pattern) => indexed.add_pattern(pattern, index),
+                        IndexKey::Literal(name) => {
+                            if !fields.iter().any(|field| field.name == name) {
+                                fields.push(Field {
+                                    name,
+                                    ty: value,
+                                    optional: false,
+                                    readonly: false,
+                                });
+                            }
+                        }
+                    }
+                }
+                indexed.fields = fields.into_boxed_slice();
+                self.arena.object(indexed)
+            }
+            ("Partial" | "Required", [of]) => {
+                let of = self.annot(of);
+                let optional = name == "Partial";
+                let parts = self.arena.members(of);
+                let mut made = Vec::with_capacity(parts.len());
+                for part in parts {
+                    if matches!(self.arena.kind(part), Kind::Array { .. }) {
+                        return Some(Ty::ERROR);
+                    }
+                    let Some(mut indexed) = self.arena.indexed(part) else {
+                        made.push(part);
+                        continue;
+                    };
+                    let fields = indexed.fields.iter().map(|field| Field {
+                        optional,
+                        ..field.clone()
+                    });
+                    indexed.fields = fields.collect();
+                    // `Partial`'s index signature reads, and takes,
+                    // `undefined` too.
+                    if optional {
+                        let maybe = |arena: &mut Arena, index: &mut Index| {
+                            index.value = arena.or(index.value, Ty::UNDEFINED);
+                        };
+                        for index in [
+                            &mut indexed.string,
+                            &mut indexed.number,
+                            &mut indexed.symbol,
+                        ]
+                        .into_iter()
+                        .flatten()
+                        {
+                            maybe(&mut self.arena, index);
+                        }
+                        let mut patterns = indexed.patterns.to_vec();
+                        for (_, index) in &mut patterns {
+                            maybe(&mut self.arena, index);
+                        }
+                        indexed.patterns = patterns.into_boxed_slice();
+                    }
+                    made.push(self.arena.object(indexed));
+                }
+                self.arena.union(made)
+            }
+            ("Readonly", [of]) => {
+                let of = self.annot(of);
+                self.arena.readonly(of)
+            }
+            ("Pick" | "Omit", [of, keys]) => {
+                let of = self.annot(of);
+                let mut named = Vec::new();
+                let typed = self.index_keys(keys, &mut named);
+                let names: Option<Vec<Box<str>>> = named
+                    .into_iter()
+                    .map(|key| match key {
+                        IndexKey::Literal(name) => Some(name),
+                        _ => None,
+                    })
+                    .collect();
+                let (Some(names), true) = (names, typed) else {
+                    return Some(Ty::ERROR);
+                };
+                let Some(indexed) = self.arena.indexed(of) else {
+                    return Some(Ty::ERROR);
+                };
+                let fields: Option<Vec<Field>> = if name == "Pick" {
+                    names
+                        .iter()
+                        .map(
+                            |name| match indexed.fields.iter().find(|f| f.name == *name) {
+                                Some(field) => Some(field.clone()),
+                                None => indexed.index_of(name).map(|index| Field {
+                                    name: name.clone(),
+                                    ty: index.value,
+                                    optional: false,
+                                    readonly: index.readonly,
+                                }),
+                            },
+                        )
+                        .collect()
+                } else if indexed.has_index() {
+                    // `keyof` of it is the index signature's key, which no
+                    // name takes out.
+                    None
+                } else {
+                    Some(
+                        indexed
+                            .fields
+                            .iter()
+                            .filter(|f| !names.contains(&f.name))
+                            .cloned()
+                            .collect(),
+                    )
+                };
+                let Some(fields) = fields else {
+                    return Some(Ty::ERROR);
+                };
+                self.arena.intern(Kind::Record(fields.into_boxed_slice()))
+            }
+            ("Exclude" | "Extract", [of, by]) => {
+                let (of, by) = (self.annot(of), self.annot(by));
+                let keep = name == "Extract";
+                let parts = self.arena.members(of);
+                let kept: Vec<Ty> = parts
+                    .into_iter()
+                    .filter(|part| self.takes(by, *part) == keep)
+                    .collect();
+                self.arena.union(kept)
+            }
+            ("NonNullable", [of]) => {
+                let of = self.annot(of);
+                let parts = self.arena.members(of);
+                let kept: Vec<Ty> = parts
+                    .into_iter()
+                    .filter(|part| !matches!(self.arena.kind(*part), Kind::Undefined | Kind::Null))
+                    .collect();
+                self.arena.union(kept)
+            }
+            _ => return None,
+        };
+        Some(ty)
     }
 
     /// Reads the type arguments of a generic the checker does not model
