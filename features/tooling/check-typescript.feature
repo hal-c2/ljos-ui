@@ -30,6 +30,14 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       And the declaration of "Text" has the member "align: Text.HAlignment;"
       And the declarations have the line "const AlignLeft: Text.HAlignment;"
 
+    # A namespace's values are declarations, and a strict script may not declare
+    # `arguments`: the singleton's type is a class too, with no constructor, whose statics
+    # are the names its namespace cannot hold.
+    Scenario: A member named as a word a strict script cannot declare is a static of its type
+      When the declarations of Ljós's API are written
+      Then the declarations have the line "declare class Application {"
+      And the declarations have the line "static arguments: readonly unknown[];"
+
   Rule: TypeScript reads a file in Ljós's API as the checker does
 
     Scenario: A script that keeps to the subset is accepted by TypeScript
@@ -313,6 +321,24 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         """
         Rows.ljos:8:38: error: Type 'boolean' is not assignable to type 'string'. [TS2322]
         Rows.ljos:9:36: error: Type 'boolean' is not assignable to type 'string'. [TS2322]
+        """
+
+    # `arguments` and `eval` are names a strict script may not declare (TS1100 in
+    # TypeScript 7), and `default` or `delete` none may: such a member of a singleton is
+    # no value of its namespace. It is still read through the singleton's name, with the
+    # type the table gives it, and TypeScript reads the declarations without an error.
+    Scenario: A singleton's member named as a word a strict script cannot declare is read through its name
+      Given the file "Launcher.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property string first: Application.arguments
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports the lines:
+        """
+        Launcher.ljos:3:34: error: Type 'readonly unknown[]' is not assignable to type 'string'. [TS2322]
         """
 
   Rule: A file in Qt's QML is not given to TypeScript
