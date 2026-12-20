@@ -149,12 +149,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             ty: checker.arena.str(name),
             optional: false,
             readonly: true,
+            symbol: false,
         };
         let field = |name: &str, ty: Ty| Field {
             name: name.into(),
             ty,
             optional: false,
             readonly: true,
+            symbol: false,
         };
         let initial = Kind::Record(Box::new([status(self, "initial")]));
         let pending = Kind::Record(Box::new([status(self, "pending"), field("value", maybe)]));

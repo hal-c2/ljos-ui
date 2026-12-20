@@ -34,6 +34,7 @@ impl<O: TypeOracle> Checker<'_, '_, '_, '_, O> {
             ty,
             optional: false,
             readonly: true,
+            symbol: false,
         };
         let mut parts = Vec::new();
         for status in ["compiling", "ready", "failed"] {
