@@ -573,8 +573,7 @@ Feature: A person allows or refuses a call of a tool that asks first
             }
           }
           McpTool {
-            name: "count"
-            description: "Counts the letters of the title."
+            name: "count"; description: "Counts the letters of the title."
             call: (args: {}): number => root.title.length
           }
         }
