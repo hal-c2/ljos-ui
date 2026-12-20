@@ -625,6 +625,54 @@ Feature: TypeScript modules imported by a QML file
       ljos: 8 errors
       """
 
+  # A member of the empty array is held to its type where an object type
+  # names it, as TypeScript holds it: a method to what it takes and gives
+  # (`push` gives a number, `pop` undefined, `toString` and
+  # `toLocaleString` a string), and an object type wanted of a member to
+  # the members the number or function has (`{ length: {} }`, `{ push:
+  # { length: number } }`, a number's `toFixed`), weak or not (TS2559).
+  Scenario: An empty array's members are held to their types where an object type is wanted
+    Given the file "members.ts" without its indentation:
+      """ts
+      export const pushing: { push(x: string): string } = []
+      export const pushed: { push(x: string): number } = []
+      export const arrow: { push: (x: string) => string } = []
+      export const sizeless: { length: {} } = []
+      export const measured: { push: { length: number } } = []
+      export const titled: { push: { name: string } } = []
+      export const numbered: { push: { name: number } } = []
+      export const worded: { length: string } = []
+      export const fixed: { length: { toFixed(): string } } = []
+      export const unfixed: { length: { toFixed(): number } } = []
+      export const odd: { length: { foo?: string } } = []
+      export const shown: { toString(): number } = []
+      export const local: { toLocaleString(): number } = []
+      export const localized: { toLocaleString(): string } = []
+      export const popped: { pop(): string } = []
+      export const emptied: { pop(): undefined } = []
+      """
+    And the file "Members.ljos":
+      """ljos
+      import Ljos.Ui
+      import "members.ts" as Members
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      members.ts:1:53: error: `pushing` is an object; this gives it a never[] [ts-assign-type]
+      members.ts:3:55: error: `arrow` is an object; this gives it a never[] [ts-assign-type]
+      members.ts:7:53: error: `numbered` is an object; this gives it a never[] [ts-assign-type]
+      members.ts:8:43: error: `worded` is an object; this gives it a never[] [ts-assign-type]
+      members.ts:10:59: error: `unfixed` is an object; this gives it a never[] [ts-assign-type]
+      members.ts:11:50: error: `odd` is an object; this gives it a never[] [ts-assign-type]
+      members.ts:12:46: error: `shown` is an object; this gives it a never[] [ts-assign-type]
+      members.ts:13:52: error: `local` is an object; this gives it a never[] [ts-assign-type]
+      members.ts:15:42: error: `popped` is an object; this gives it a never[] [ts-assign-type]
+      2 files, 9 errors, 0 warnings
+      ljos: 9 errors
+      """
+
   Scenario: An object goes where a union of records is wanted by the literal that tells them apart
     Given the file "feed.ts" without its indentation:
       """ts
