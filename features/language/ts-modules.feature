@@ -890,3 +890,35 @@ Feature: TypeScript modules imported by a QML file
       2 files, 1 errors, 0 warnings
       ljos: 1 errors
       """
+
+  # TypeScript types an array of only empty arrays, `[]` or `[[]]`, as
+  # `never[]` or `never[][]`, which goes into any array as deep: beside a
+  # typed array it does not choose among a wanted union's arrays, wherever
+  # it stands and however deep. What holds a number and a string is still
+  # none of them.
+  Scenario: An empty array beside a typed one goes into the union's array that takes the typed one
+    Given the file "grid.ts" without its indentation:
+      """ts
+      export const g: number[][] | string[][] = [[], ["a"]]
+      export const after: number[][] | string[][] = [["a"], []]
+      export const parens: number[][] | string[][] = [([]), ["a"]]
+      export const deep: number[][][] | string[][][] = [[[]], [["a"]]]
+      export const inner: number[][][] | string[][][] = [[[], ["a"]], []]
+      export const kept: readonly (readonly number[])[] | readonly (readonly string[])[] = [[], ["a"]]
+      export const loose: unknown[][] | string[][] = [[], [1]]
+      export const both: number[][] | string[][] = [[], [], ["a"]]
+      export const mixed: number[][] | string[][] = [[], [1], ["a"]]
+      """
+    And the file "Grid.ljos":
+      """ljos
+      import Ljos.Ui
+      import "grid.ts" as Grid
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      grid.ts:9:47: error: `mixed` is a number[][] or a string[][]; this gives it a (number[] | string[])[] [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
