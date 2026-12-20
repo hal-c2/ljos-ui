@@ -256,7 +256,7 @@ pub(super) fn method_sig(arena: &mut Arena, class: Web, name: &str) -> Option<Si
             let each = arena.function(sig(
                 vec![
                     param("value", Ty::STRING),
-                    optional("name", Ty::STRING),
+                    param("name", Ty::STRING),
                     param("parent", parent),
                 ],
                 Ty::VOID,
@@ -270,15 +270,24 @@ pub(super) fn method_sig(arena: &mut Arena, class: Web, name: &str) -> Option<Si
         }
         (Web::AbortController, "abort") => sig(vec![optional("reason", Ty::UNKNOWN)], Ty::VOID),
         (Web::AbortSignal, "throwIfAborted") => sig(vec![], Ty::VOID),
+        // `use<T extends Disposable | null | undefined>(value: T): T`, as a
+        // value: what it is given is held to being disposable where it is
+        // called (`Checker::stack_hold`), so `T` extends what lets by.
         (Web::DisposableStack | Web::AsyncDisposableStack, "use") => {
-            sig(vec![param("value", Ty::UNKNOWN)], Ty::UNKNOWN)
+            let t = arena.param("T", 0, Ty::ERROR);
+            Sig {
+                generics: Box::new([t]),
+                ..sig(vec![param("value", t)], t)
+            }
         }
+        // `adopt<T>(value: T, onDispose: (value: T) => void): T`.
         (Web::DisposableStack | Web::AsyncDisposableStack, "adopt") => {
-            let on_dispose = on_dispose(arena, class, Ty::UNKNOWN);
-            sig(
-                vec![param("value", Ty::UNKNOWN), param("onDispose", on_dispose)],
-                Ty::UNKNOWN,
-            )
+            let t = arena.param("T", 0, Ty::ERROR);
+            let on_dispose = on_dispose(arena, class, t);
+            Sig {
+                generics: Box::new([t]),
+                ..sig(vec![param("value", t), param("onDispose", on_dispose)], t)
+            }
         }
         (Web::DisposableStack | Web::AsyncDisposableStack, "defer") => {
             let on_dispose = on_dispose(arena, class, Ty::NEVER);

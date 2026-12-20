@@ -309,16 +309,10 @@ pub(super) fn map_member(arena: &mut Arena, receiver: Ty, name: &str) -> Option<
     Some(arena.intern(Kind::Method(receiver, Method::Map(found))))
 }
 
-/// Whether a built-in method read as a value stays a method, which goes
-/// wherever a function is wanted, rather than being the function its
-/// signature makes (`Checker::member_one`): those `Checker::call` types
-/// itself, as what they give hangs on a callback's or an argument's type.
-///
-/// DECISION: every other one is the function its call takes and gives,
-/// narrower than TypeScript's lib where the subset types the call so on
-/// purpose (a predicate gives a boolean, `JSON.parse` an unknown value),
-/// as a value of it is refused where the call is.
-pub(super) fn loose_value(method: Method) -> bool {
+/// Whether `Checker::call` types a call of the built-in method itself, as
+/// what it gives hangs on a callback's or an argument's type: read as a
+/// value it is lib's generic function (`value_sig`), which says less.
+pub(super) fn typed_at_call(method: Method) -> bool {
     matches!(
         method,
         Method::Array("map" | "reduce" | "filter")
@@ -333,8 +327,203 @@ pub(super) fn loose_value(method: Method) -> bool {
     )
 }
 
+/// What a built-in method read as a value is: the function its call
+/// takes and gives (`method_sig`), or for those `Checker::call` types
+/// itself (`typed_at_call`), TypeScript's lib signature, generic as lib's
+/// is, so that it is compared where a function is wanted as any function
+/// is (`Checker::member_one`).
+///
+/// DECISION: one signature stands for lib's overloads, the one that takes
+/// what any of them does; what the subset does not write (`any`,
+/// `Iterable`, tuples, `Readonly<T>`, `Awaited<T>`, `T & U`, a type
+/// parameter's default) is the error, which lets by, so that a value is
+/// never refused where tsc takes it. Where one signature cannot say what
+/// tells the overloads apart (`reduce` given no initial value, `filter`
+/// given a predicate that says no guard), it takes what tsc refuses.
+/// `thisArg` is left out, as `this` is not the subset's.
+pub(super) fn value_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Option<Sig> {
+    if !typed_at_call(method) {
+        return method_sig(arena, receiver, method);
+    }
+    let any = Ty::ERROR;
+    let promise = |arena: &mut Arena, value: Ty| arena.intern(Kind::Promise(value));
+    Some(match method {
+        Method::Array(name) => {
+            let Kind::Array { elem, .. } = *arena.kind(receiver) else {
+                return None;
+            };
+            let each = |arena: &mut Arena, first: Param, ret: Ty| {
+                let index = param("index", Ty::NUMBER);
+                let array = param("array", receiver);
+                arena.function(sig(vec![first, index, array], None, ret))
+            };
+            match name {
+                // `map<U>(callbackfn: (value: T, index: number, array: T[]) => U): U[]`
+                "map" => {
+                    let u = arena.param("U", 0, any);
+                    let callback = each(arena, param("value", elem), u);
+                    let made = arena.array(u, false);
+                    generic(vec![u], vec![param("callbackfn", callback)], None, made)
+                }
+                // `filter<S extends T>(predicate: (…) => value is S): S[]`
+                // and `filter(predicate: (…) => unknown): T[]`.
+                "filter" => {
+                    let s = arena.param("S", 0, elem);
+                    let predicate = each(arena, param("value", elem), Ty::UNKNOWN);
+                    let made = arena.array(s, false);
+                    generic(vec![s], vec![param("predicate", predicate)], None, made)
+                }
+                // `reduce<U>(callbackfn: (previousValue: U, currentValue: T,
+                // currentIndex: number, array: T[]) => U, initialValue: U): U`,
+                // and its overloads of `T` with no initial value.
+                "reduce" => {
+                    let u = arena.param("U", 0, any);
+                    let callback = arena.function(sig(
+                        vec![
+                            param("previousValue", u),
+                            param("currentValue", elem),
+                            param("currentIndex", Ty::NUMBER),
+                            param("array", receiver),
+                        ],
+                        None,
+                        u,
+                    ));
+                    generic(
+                        vec![u],
+                        vec![param("callbackfn", callback), optional("initialValue", u)],
+                        None,
+                        u,
+                    )
+                }
+                _ => return None,
+            }
+        }
+        // What `Checker::array_from` takes: an array or a string.
+        Method::Static(Global::Array, "from") => {
+            let items = arena.array(any, true);
+            let items = arena.or(items, Ty::STRING);
+            let mapfn = arena.function(sig(
+                vec![param("v", any), param("k", Ty::NUMBER)],
+                None,
+                any,
+            ));
+            let made = arena.array(any, false);
+            sig(
+                vec![param("arrayLike", items), optional("mapfn", mapfn)],
+                None,
+                made,
+            )
+        }
+        Method::Static(Global::Array, "of") => {
+            let t = arena.param("T", 0, any);
+            let made = arena.array(t, false);
+            generic(vec![t], vec![], Some(t), made)
+        }
+        Method::Static(Global::Object, "values") => {
+            let made = arena.array(any, false);
+            sig(vec![param("o", Ty::NON_NULLISH)], None, made)
+        }
+        // `[string, T][]`, with no tuples to say it.
+        Method::Static(Global::Object, "entries") => {
+            let entry = arena.array(any, false);
+            let made = arena.array(entry, false);
+            sig(vec![param("o", Ty::NON_NULLISH)], None, made)
+        }
+        // tsc takes lib's `freeze` wherever a function of one parameter or
+        // more is wanted: what `Readonly<T>` makes of `T` is not checked
+        // against what is wanted of it.
+        Method::Static(Global::Object, "freeze") => sig(vec![param("o", any)], None, any),
+        Method::Static(Global::Object, "assign") => {
+            sig(vec![param("target", Ty::NON_NULLISH)], Some(any), any)
+        }
+        Method::Promise(name) => {
+            let Kind::Promise(value) = *arena.kind(receiver) else {
+                return None;
+            };
+            match name {
+                // `then<TResult1 = T, TResult2 = never>(onfulfilled?, onrejected?)`:
+                // one result for both callbacks, as the subset has no
+                // default to give the second.
+                "then" => {
+                    let r = arena.param("TResult", 0, any);
+                    let given = promise(arena, r);
+                    let result = arena.or(r, given);
+                    let onfulfilled =
+                        arena.function(sig(vec![param("value", value)], None, result));
+                    let onrejected = arena.function(sig(vec![param("reason", any)], None, result));
+                    generic(
+                        vec![r],
+                        vec![
+                            optional("onfulfilled", onfulfilled),
+                            optional("onrejected", onrejected),
+                        ],
+                        None,
+                        given,
+                    )
+                }
+                "catch" => {
+                    let r = arena.param("TResult", 0, any);
+                    let given = promise(arena, r);
+                    let result = arena.or(r, given);
+                    let onrejected = arena.function(sig(vec![param("reason", any)], None, result));
+                    let either = arena.or(value, r);
+                    let made = promise(arena, either);
+                    generic(
+                        vec![r],
+                        vec![optional("onrejected", onrejected)],
+                        None,
+                        made,
+                    )
+                }
+                _ => {
+                    let onfinally = arena.function(sig(vec![], None, Ty::VOID));
+                    sig(vec![optional("onfinally", onfinally)], None, receiver)
+                }
+            }
+        }
+        // What each gives is `Awaited<T>` of what it is given, which tsc
+        // does not hold to what is wanted of it: only that it is a promise.
+        Method::Static(Global::Promise, name) => match name {
+            "resolve" | "reject" => {
+                let made = promise(arena, any);
+                let name = if name == "resolve" { "value" } else { "reason" };
+                sig(vec![optional(name, any)], None, made)
+            }
+            "all" => {
+                let values = arena.array(any, false);
+                let made = promise(arena, values);
+                sig(vec![param("values", any)], None, made)
+            }
+            "allSettled" => {
+                let each = super::web::settled(arena, any);
+                let values = arena.array(each, false);
+                let made = promise(arena, values);
+                sig(vec![param("values", any)], None, made)
+            }
+            "withResolvers" => {
+                let made = super::web::with_resolvers(arena, any);
+                sig(vec![], None, made)
+            }
+            _ => {
+                let made = promise(arena, any);
+                sig(vec![param("values", any)], None, made)
+            }
+        },
+        Method::Web(class, name) => return super::web::method_sig(arena, class, name),
+        _ => return None,
+    })
+}
+
+fn generic(generics: Vec<Ty>, params: Vec<Param>, rest: Option<Ty>, ret: Ty) -> Sig {
+    Sig {
+        generics: generics.into_boxed_slice(),
+        ..sig(params, rest, ret)
+    }
+}
+
 /// What calling a built-in method takes and gives, for those whose types
-/// do not hang on a callback's: `map` and `reduce` are the checker's.
+/// do not hang on a callback's: `map` and `reduce` are the checker's
+/// (`typed_at_call`).
 pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Option<Sig> {
     let primitive = arena.union([Ty::STRING, Ty::NUMBER, Ty::BOOLEAN]);
     let maybe_string = arena.or(Ty::STRING, Ty::UNDEFINED);
@@ -396,7 +585,8 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
         }
         Method::Static(..) => return None,
         Method::Web(class, name) => return super::web::method_sig(arena, class, name),
-        // Their types hang on their callbacks': the checker's.
+        // Their types hang on their callbacks': the checker's
+        // (`value_sig` has lib's).
         Method::Promise(_) => return None,
         Method::Primitive(name) => {
             let string = |name: &str| param(name, Ty::STRING);
@@ -461,7 +651,7 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
             let predicate = arena.function(sig(
                 vec![
                     param("value", elem),
-                    optional("index", Ty::NUMBER),
+                    param("index", Ty::NUMBER),
                     param("array", receiver),
                 ],
                 None,
@@ -492,7 +682,7 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                     let each = arena.function(sig(
                         vec![
                             param("value", elem),
-                            optional("index", Ty::NUMBER),
+                            param("index", Ty::NUMBER),
                             param("array", receiver),
                         ],
                         None,
