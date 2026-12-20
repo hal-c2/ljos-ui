@@ -496,6 +496,10 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// The objects written straight inside an item that keeps its
     /// children, with that item: what a script reads as their `parent`.
     kept: HashMap<usize, usize>,
+    /// The object types `meets` compared a value with in the check being
+    /// made, with the verdict: one met again further down, as an object
+    /// type naming another twice meets it, is compared once.
+    met: HashMap<(Ty, Ty), bool>,
 }
 
 impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
@@ -544,6 +548,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             core_macros: Vec::new(),
             listed: 0,
             kept: HashMap::new(),
+            met: HashMap::new(),
         }
     }
 
