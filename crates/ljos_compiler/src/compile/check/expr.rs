@@ -2980,7 +2980,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Some(ty) => Some(self.promise_overload(ty, values)),
             None if empty => {
                 let none = self.arena.array(Ty::NEVER, true);
-                self.argument(values, Some(none));
+                // `as const` reads what it is given with nothing wanted of
+                // it, which would leave this `[]` untyped; the empty
+                // array itself is given what the combiner wants.
+                let mut inner = values.to_expression().without_parentheses();
+                while let Expression::TSAsExpression(cast) = inner
+                    && is_const(&cast.type_annotation)
+                {
+                    inner = cast.expression.without_parentheses();
+                }
+                self.expr(inner, Some(none));
                 Some(Ty::NEVER)
             }
             None => {
@@ -3015,14 +3024,24 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// `Promise.all<number[]>([1, 2])` is of numbers, and
     /// `Promise.all<number[]>([[1, 2]])` and `Promise.all<string>("abc")`
     /// of what is written. Where neither fits, the first is reported.
+    ///
+    /// The whole-array one is read only where its context fits every `[]`
+    /// written in `values`: a `[]` takes whatever it is read as, so
+    /// `Promise.all<number[]>([[]])` read as a `number[]` would make its
+    /// `[]` a number and pick that overload, where tsc's `never[]` is no
+    /// number and goes by the iterable one, to `number[][]`.
     fn promise_overload(&mut self, ty: Ty, values: &Argument<'a>) -> Ty {
         let promise = self.arena.intern(Kind::Promise(ty));
         let item = self.arena.or(ty, promise);
         let iterable = self.arena.array(item, true);
-        let whole = match *self.arena.kind(ty) {
+        let elem = match *self.arena.kind(ty) {
             Kind::Array { elem, .. } => Some(elem),
             _ => None,
         };
+        let whole = elem.filter(|_| match values {
+            Argument::SpreadElement(_) => true,
+            _ => self.empty_fits(values.to_expression(), ty),
+        });
         let wanted = if whole.is_some() { ty } else { iterable };
         let given = self.argument(values, Some(wanted));
         if let Some(elem) = whole
@@ -3036,12 +3055,49 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Items::Not => false,
         };
         if !fits {
-            let word = self.word(wanted);
-            self.check_assign("values", wanted, &word, given, values.span());
+            let first = if elem.is_some() { ty } else { iterable };
+            let word = self.word(first);
+            self.check_assign("values", first, &word, given, values.span());
         }
-        match whole {
+        match elem {
             Some(elem) if !fits => elem,
             _ => ty,
+        }
+    }
+
+    /// Whether each `[]` written in `e`, read as `want`, is read where an
+    /// array can go, as tsc's `never[]` must be. Only arrays written in
+    /// place (`as const` too) are looked into; what they hold otherwise is
+    /// left to the read.
+    fn empty_fits(&self, e: &Expression<'a>, want: Ty) -> bool {
+        match e.without_parentheses() {
+            Expression::TSAsExpression(cast) if is_const(&cast.type_annotation) => {
+                self.empty_fits(&cast.expression, want)
+            }
+            Expression::ArrayExpression(array) if array.elements.is_empty() => {
+                self.arena.members(want).into_iter().any(|part| {
+                    matches!(
+                        self.arena.kind(part),
+                        Kind::Array { .. }
+                            | Kind::Error
+                            | Kind::Unknown
+                            | Kind::NonPrimitive
+                            | Kind::NonNullish
+                            | Kind::Param { .. }
+                    )
+                })
+            }
+            Expression::ArrayExpression(array) => {
+                let Kind::Array { elem, .. } = *self.arena.kind(want) else {
+                    return true;
+                };
+                array.elements.iter().all(|element| match element {
+                    ArrayExpressionElement::SpreadElement(_)
+                    | ArrayExpressionElement::Elision(_) => true,
+                    _ => self.empty_fits(element.to_expression(), elem),
+                })
+            }
+            _ => true,
         }
     }
 
@@ -5926,6 +5982,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     written.push(self.arena.num(value));
                 }
             }
+            // `satisfies` checks the value and keeps its type, fresh too:
+            // tsc widens `Promise.resolve("idle" satisfies string)` and
+            // `let s = "idle" satisfies string` as it does the bare literal.
+            Expression::TSSatisfiesExpression(s) => self.fresh(&s.expression, written),
             Expression::ConditionalExpression(c) => {
                 self.fresh(&c.consequent, written);
                 self.fresh(&c.alternate, written);
