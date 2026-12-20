@@ -864,3 +864,29 @@ Feature: TypeScript modules imported by a QML file
       2 files, 5 errors, 0 warnings
       ljos: 5 errors
       """
+
+  # TypeScript gives an array literal's elements, where a union is wanted,
+  # the union of the element types of the union's arrays: an empty array
+  # one level down is then typed, and `mixed` still has to be one of them.
+  Scenario: An array where a union of arrays is wanted gives its elements the arrays' element type
+    Given the file "grid.ts" without its indentation:
+      """ts
+      export const rows: number[][] | undefined = [[]]
+      export const kept: readonly (readonly number[])[] | undefined = [[]]
+      export const either: number[][] | string[][] = [[]]
+      export const some: ReadonlyArray<number[]> | string = [[1], []]
+      export const mixed: number[] | string[] = [1, "a"]
+      """
+    And the file "Grid.ljos":
+      """ljos
+      import Ljos.Ui
+      import "grid.ts" as Grid
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      grid.ts:5:43: error: `mixed` is a number[] or a string[]; this gives it a (number | string)[] [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """

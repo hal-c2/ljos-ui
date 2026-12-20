@@ -3269,10 +3269,26 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Expression::Identifier(id) => self.name(id),
             Expression::ParenthesizedExpression(p) => self.expr(&p.expression, want),
             Expression::ArrayExpression(array) => {
-                let elem_want = want.and_then(|want| match *self.arena.kind(want) {
-                    Kind::Array { elem, .. } => Some(elem),
-                    _ => None,
-                });
+                // As TypeScript types an element: where a union is wanted,
+                // by the union of what its arrays hold, so that `[[]]` given
+                // `number[][] | undefined` has an inner array of numbers.
+                let arrays: Vec<(Ty, Ty)> = want
+                    .map(|want| {
+                        self.arena
+                            .parts(want)
+                            .iter()
+                            .filter_map(|&part| match *self.arena.kind(part) {
+                                Kind::Array { elem, .. } => Some((part, elem)),
+                                _ => None,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let elem_want = match arrays.as_slice() {
+                    [] => None,
+                    [(_, elem)] => Some(*elem),
+                    _ => Some(self.arena.union(arrays.iter().map(|&(_, elem)| elem))),
+                };
                 let mut elems = Vec::with_capacity(array.elements.len());
                 for element in &array.elements {
                     let ty = match element {
@@ -3289,9 +3305,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     elems.push(ty);
                 }
                 if elems.is_empty() {
-                    return match want {
-                        Some(want) => want,
-                        None => self.untyped(
+                    return match (want, arrays.as_slice()) {
+                        // TypeScript gives it `never[]`, which goes into
+                        // any of the arrays; here a mutable array holds only
+                        // its own type, so it is the first of them, which
+                        // the literal's own array takes too.
+                        (Some(_), [(array, _), ..]) => *array,
+                        (Some(want), []) => want,
+                        (None, _) => self.untyped(
                             "[]",
                             "write the array's type where it goes (`const xs: number[] = []`)",
                             array.span,
@@ -3299,11 +3320,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     };
                 }
                 let all = self.arena.union(elems);
-                if let Some(want) = want
-                    && let Some(elem) = elem_want
-                    && self.takes(elem, all)
-                {
-                    return want;
+                // One of the arrays has to hold every element: what the
+                // union of them holds may still be none of them.
+                if let Some(&(array, _)) = arrays.iter().find(|&&(_, elem)| self.takes(elem, all)) {
+                    return array;
                 }
                 // DECISION: an array literal is a mutable array, as in
                 // TypeScript; one is a readonly one where it goes.
