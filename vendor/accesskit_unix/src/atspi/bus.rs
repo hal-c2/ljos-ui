@@ -7,6 +7,7 @@ use crate::{
     atspi::{ObjectId, cache_path, interfaces::*},
     context::get_or_init_app_context,
     executor::{Executor, Task},
+    util::builder,
 };
 use accesskit_atspi_common::{
     DocumentEvent, FullNodeId, NodeIdOrRoot, ObjectEvent, PlatformNode, PlatformRoot, Property,
@@ -23,7 +24,6 @@ use std::{
 };
 use zbus::{
     Address, Connection, Result,
-    connection::Builder,
     names::{BusName, InterfaceName, MemberName, OwnedUniqueName},
     zvariant::{Str, Value},
 };
@@ -45,7 +45,7 @@ impl Bus {
             _ => BusProxy::new(session_bus).await?.get_address().await?,
         };
         let address: Address = address.as_str().try_into()?;
-        let conn = Builder::address(address)?
+        let conn = builder(address)?
             .internal_executor(false)
             .build()
             .await?;

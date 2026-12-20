@@ -22,6 +22,8 @@ mod adapter;
 mod atspi;
 mod context;
 mod executor;
+#[cfg(not(feature = "tokio"))]
+mod reactor;
 mod util;
 
 pub use adapter::Adapter;

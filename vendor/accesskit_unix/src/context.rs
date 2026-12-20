@@ -21,14 +21,19 @@ use tokio::{
 };
 #[cfg(feature = "tokio")]
 use tokio_stream::{StreamExt, wrappers::UnboundedReceiverStream};
-use zbus::{Connection, connection::Builder, proxy::PropertyChanged};
+use zbus::{Connection, proxy::PropertyChanged};
 
 use crate::{
     adapter::{AdapterState, Callback, Message},
     atspi::{Bus, map_or_ignoring_recoverable_error, zbus_error_is_unrecoverable},
     executor::Executor,
-    util::block_on,
+    util::{block_on, session_builder},
 };
+
+/// The name of the adapter's thread. A named thread tells apart, in a
+/// process's thread list, the wakes that the accessibility bus causes
+/// from those of the thread it would otherwise take its name from.
+const THREAD_NAME: &str = "accesskit";
 
 static APP_CONTEXT: OnceLock<Arc<RwLock<AppContext>>> = OnceLock::new();
 static MESSAGES: OnceLock<Sender<Message>> = OnceLock::new();
@@ -52,10 +57,10 @@ pub(crate) fn get_or_init_messages() -> Sender<Message> {
             #[cfg(feature = "tokio")]
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
 
-            thread::spawn(|| {
+            thread::Builder::new().name(THREAD_NAME.into()).spawn(|| {
                 let executor = Executor::new();
                 block_on(executor.run(async {
-                    if let Ok(session_bus) = Builder::session() {
+                    if let Ok(session_bus) = session_builder() {
                         if let Ok(session_bus) = session_bus.internal_executor(false).build().await
                         {
                             if let Err(error) = run_event_loop(&executor, session_bus, rx).await {
@@ -66,7 +71,7 @@ pub(crate) fn get_or_init_messages() -> Sender<Message> {
                         }
                     }
                 }))
-            });
+            }).expect("failed to spawn the accessibility thread");
 
             tx
         })
