@@ -77,7 +77,7 @@ impl Prim<'_> {
 }
 
 /// `ToNumber` of a primitive.
-pub(super) fn number(v: &Value) -> Option<f64> {
+pub(crate) fn number(v: &Value) -> Option<f64> {
     match v {
         Value::Real(r) => Some(*r),
         other => prim(other).map(Prim::number),
@@ -139,7 +139,7 @@ pub(super) fn numbers(op: BinaryOp, x: f64, y: f64) -> Option<Value> {
     })
 }
 
-pub(super) fn binary(op: BinaryOp, a: &Value, b: &Value) -> Option<Value> {
+pub(crate) fn binary(op: BinaryOp, a: &Value, b: &Value) -> Option<Value> {
     match op {
         BinaryOp::Eq => return equals(a, b, false).map(Value::Bool),
         BinaryOp::Ne => return equals(a, b, false).map(|e| Value::Bool(!e)),
@@ -214,7 +214,7 @@ fn shift(by: Prim<'_>) -> u32 {
     (to_int32(by.number()) as u32) & 31
 }
 
-pub(super) fn unary(op: UnaryOp, v: &Value) -> Option<Value> {
+pub(crate) fn unary(op: UnaryOp, v: &Value) -> Option<Value> {
     Some(match op {
         // Every value has a truth, and none of them runs a script to tell.
         UnaryOp::Not => Value::Bool(!v.to_boolean()),
@@ -253,7 +253,7 @@ fn type_of(v: &Value) -> Option<&'static str> {
 }
 
 /// A template string: its parts, each as a string.
-pub(super) fn concat(parts: &[Value]) -> Option<Value> {
+pub(crate) fn concat(parts: &[Value]) -> Option<Value> {
     let mut out = String::new();
     for part in parts {
         prim(part)?.push_to(&mut out);
@@ -295,7 +295,7 @@ fn kind(v: &Value) -> Kind<'_> {
 }
 
 /// `a == b` (`strict`: `a === b`).
-pub(super) fn equals(a: &Value, b: &Value, strict: bool) -> Option<bool> {
+pub(crate) fn equals(a: &Value, b: &Value, strict: bool) -> Option<bool> {
     let nullish = |p: Prim<'_>| matches!(p, Prim::Undefined | Prim::Null);
     Some(match (kind(a), kind(b)) {
         (Kind::Prim(x), Kind::Prim(y)) => match (x, y) {

@@ -8,9 +8,11 @@
 //! lowers a function to a [`Body`] or says why it cannot, and the generator
 //! types it against the file's declarations.
 //!
-//! The tree is the part of JavaScript a typed QML script is written in:
-//! literals, names, members, calls, the operators, `if`, `switch`, `return`
-//! and local `const`/`let`. Anything else never reaches it.
+//! The tree is the part of JavaScript a typed QML script, and a TypeScript
+//! module of plain functions and constants, is written in: literals, names,
+//! members, calls, the operators, `if`, `switch`, loops, `return`, local
+//! `const`/`let`, arrays, records and arrows. Anything else never reaches
+//! it.
 //!
 //! [`content_key`] is how compiled code is matched to a file: the runtime
 //! uses code compiled for a file only when the file it loaded is the very one
@@ -31,6 +33,24 @@ pub struct Module {
     pub functions: Vec<Result<Body, Refused>>,
     /// The context of the file's own `qsTr`, when the module binds one.
     pub context: Option<String>,
+    /// The file's scripts, by their index in [`CompiledFile::scripts`].
+    pub scripts: Vec<Result<ScriptModule, Refused>>,
+}
+
+/// A script (a `.ts` module, a `.js` file) as the generator reads it: the
+/// functions and constants it declares at its top, and which of them its
+/// object has. A script with anything else at its top (a variable, a
+/// statement that runs) stays with the JavaScript engine whole.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScriptModule {
+    /// [`crate::Script::key`].
+    pub key: String,
+    /// In the order the script declares them.
+    pub functions: Vec<(String, Result<Body, Refused>)>,
+    /// `const name = value`, in order: one may read those before it.
+    pub consts: Vec<(String, Result<Expr, Refused>)>,
+    /// The names the script's object has.
+    pub exports: Vec<String>,
 }
 
 /// Why an expression stays with the dynamic tiers: what a report groups by
@@ -108,6 +128,23 @@ pub enum Stmt {
         name: String,
         init: Expr,
     },
+    /// `while`, `for` and `do`: `init` once, then `test` before each pass
+    /// (after it with `after`, a `do`), `update` at the end of each. `break`
+    /// leaves the innermost loop or `switch`, `continue` goes to `update`.
+    Loop {
+        init: Vec<Stmt>,
+        test: Option<Expr>,
+        update: Option<Expr>,
+        body: Vec<Stmt>,
+        after: bool,
+    },
+    /// `for (const name of iter)`.
+    ForOf {
+        name: String,
+        iter: Expr,
+        body: Vec<Stmt>,
+    },
+    Continue,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -149,6 +186,27 @@ pub enum Expr {
         prefix: bool,
         target: Box<Expr>,
     },
+    // Last, for the same reason as `Stmt::Using`.
+    /// `[a, b]`.
+    Array(Vec<Expr>),
+    /// `{ a: x, b: y }`, the keys as written, in order.
+    Object(Vec<(String, Expr)>),
+    /// `a[i]`.
+    Index(Box<Expr>, Box<Expr>),
+    /// `a ?? b`.
+    Nullish(Box<Expr>, Box<Expr>),
+    /// A chain with `?.` in it: where an [`Expr::Optional`] inside ends it.
+    Chain(Box<Expr>),
+    /// `a` of `a?.`: the chain around it is `undefined` when `a` is `null`
+    /// or `undefined`.
+    Optional(Box<Expr>),
+    /// `(a, b)`: each in turn, the last's value.
+    Sequence(Vec<Expr>),
+    /// `key in a`.
+    In(Box<Expr>, Box<Expr>),
+    /// An arrow function: called where it is written, or handed to an
+    /// array's method.
+    Arrow(Box<Body>),
 }
 
 /// What a file's compiled code is matched by: the whole of the compiled

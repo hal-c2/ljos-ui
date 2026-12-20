@@ -106,6 +106,7 @@ fn register_sites(
         signals: &["ping"],
         methods: &[],
         exprs: Box::leak(exprs.into_boxed_slice()),
+        scripts: &[],
     }));
     h.engine.register_compiled(Box::leak(Box::new([compiled])))
 }
@@ -369,6 +370,7 @@ fn a_write_through_an_alias_is_compared_as_the_script_makes_it() {
         signals: &[],
         methods: &[],
         exprs: Box::leak(exprs.into_boxed_slice()),
+        scripts: &[],
     }));
     h.engine
         .register_compiled(Box::leak(Box::new([compiled])))

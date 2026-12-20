@@ -1032,10 +1032,9 @@ impl HostObjects for EngineHost {
         // method gets a list of it (`Engine::invoke`), and a copy of a
         // plain object where it takes data.
         let meta = engine.meta_of(id);
-        let params = meta
-            .as_ref()
-            .and_then(|m| m.method(MethodIndex(method)))
-            .map_or(&[][..], |m| &m.params[..]);
+        let info = meta.as_ref().and_then(|m| m.method(MethodIndex(method)));
+        let native = info.is_some_and(|m| m.thunk.is_some());
+        let params = info.map_or(&[][..], |m| &m.params[..]);
         let vals: Vec<Value> = args
             .into_iter()
             .enumerate()
@@ -1052,7 +1051,16 @@ impl HostObjects for EngineHost {
         faults.thrown.set(false);
         faults.thrown_message.take();
         faults.propagate.set(true);
+        // To the cross-check of compiled code a native method's call is
+        // one effect, whatever it does inside; a function's are its own.
+        let nested = if native && engine.aot_spying() {
+            engine.aot_spy_call(id, MethodIndex(method), &vals);
+            engine.aot_nested()
+        } else {
+            None
+        };
         let out = engine.invoke(id, MethodIndex(method), &vals);
+        drop(nested);
         faults.propagate.set(false);
         if faults.thrown.take() {
             return Err(match faults.thrown_message.take() {

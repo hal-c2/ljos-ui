@@ -22,8 +22,10 @@
 
 pub use crate::LocalTime;
 pub use crate::atom::Atom;
+pub use crate::incubator::aot::make;
 pub use crate::incubator::aot::{AotStats, Frame, Obj, Prop, Sig};
 pub use crate::value::Value;
+pub use ljos_ir::{BinaryOp, Builtin, UnaryOp};
 
 /// One compiled function: an expression of the file, by
 /// [`ljos_ir::ExprId`].
@@ -61,6 +63,10 @@ pub struct File {
     pub methods: &'static [MethodSite],
     /// By expression: `None` for one that runs dynamically.
     pub exprs: &'static [Option<Code>],
+    /// The scripts the file imports whose every function and constant the
+    /// code has, by [`ljos_ir::Script::key`]: a program with no JavaScript
+    /// engine runs the file without them.
+    pub scripts: &'static [&'static str],
 }
 
 /// A property the code reads or writes, by name: what it is on an object

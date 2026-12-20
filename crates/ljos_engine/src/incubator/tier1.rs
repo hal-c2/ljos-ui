@@ -71,8 +71,13 @@ mod ops;
 mod vm;
 
 pub(crate) use builtins::round;
+pub(crate) use builtins::{call as builtin, check as builtin_takes};
+pub(crate) use ops::{binary, concat, equals, number as to_number, unary};
 pub(crate) use ops::{compare, pow, utf16_len};
-pub(crate) use vm::{field as member_of, record_field};
+pub(crate) use vm::{
+    Member, element, field, field as member_of, member_of as member_named, record_field,
+    resolve_arg, writable_of,
+};
 
 /// What tier 1 has done in one engine.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -260,8 +265,7 @@ pub fn lowered(ir: &CompiledFile) -> Vec<bool> {
             let by_tier0 = b.kind == ljos_ir::BindingKind::Property
                 && tier0.get(b.js_fn.index()).is_some_and(Option::is_some);
             by_tier0
-                || b
-                    .tier1
+                || b.tier1
                     .as_ref()
                     .is_some_and(|t| Program::new(b, t, ir.exprs.len()).is_some())
         })
@@ -1100,6 +1104,33 @@ impl Engine {
             methods.retain(|_, r| r.f.strong_count() > 0);
             st.sweep_at.set((methods.len() * 2).max(64));
         }
+    }
+
+    /// The instance and the expression of the function `m` of `o`, when
+    /// the closure `o` has for it is the one noted when it was installed.
+    pub(crate) fn installed_function(
+        &self,
+        o: ObjectId,
+        m: MethodIndex,
+    ) -> Option<(Rc<Instance>, ExprId)> {
+        let f = {
+            let store = self.inner.store.borrow();
+            store
+                .objects
+                .get(o)?
+                .ext
+                .as_ref()?
+                .methods
+                .iter()
+                .find(|(i, _)| *i == m)
+                .map(|(_, f)| f.clone())?
+        };
+        let methods = self.inner.tier1.methods.borrow();
+        let rec = methods.get(&(o, m))?;
+        if !core::ptr::addr_eq(Weak::as_ptr(&rec.f), Rc::as_ptr(&f)) {
+            return None;
+        }
+        Some((rec.weak.upgrade()?, rec.expr))
     }
 
     /// Whether the function `o` has by `name` is still `expr` of `inst`'s

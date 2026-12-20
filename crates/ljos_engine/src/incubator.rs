@@ -393,7 +393,13 @@ impl Engine {
     /// while it is kept off ([`Engine::set_without_js`]).
     pub(crate) fn refuse_scripts(&self, file: &LoadedFile) -> Result<(), EngineError> {
         use crate::js::NEEDS_JS;
-        if let Some(script) = file.ir.scripts.first() {
+        // A script compiled whole runs as the file's code calls it.
+        if let Some(script) = file
+            .ir
+            .scripts
+            .iter()
+            .find(|s| !self.aot_has_script(file, &s.key))
+        {
             let named = if script.path.is_empty() {
                 &script.key
             } else {

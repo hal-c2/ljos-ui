@@ -45,13 +45,17 @@ use crate::aot::{File, Kind, Stop};
 use crate::atom::Atom;
 use crate::engine::Engine;
 use crate::error::EngineError;
-use crate::ids::{ObjectId, PropIndex, SignalIndex};
+use crate::ids::{MethodIndex, ObjectId, PropIndex, SignalIndex};
 use crate::incubator::Instance;
 use crate::incubator::tier1::{Noted, js_text, normal, same};
 use crate::loader::LoadedFile;
 use crate::meta::{MetaRef, PropertyFlags};
 use crate::types::TypeTag;
 use crate::value::Value;
+
+mod values;
+
+pub use values::make;
 
 /// What compiled code has done in one engine.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -89,11 +93,13 @@ fn env() -> &'static Env {
     })
 }
 
-/// A write or an emit, as the cross-check compares them.
+/// A write, an emit or a native method's call, as the cross-check
+/// compares them.
 #[derive(Clone, Debug)]
 pub(crate) enum Effect {
     Write(ObjectId, PropIndex, Value),
     Emit(ObjectId, SignalIndex, Vec<Value>),
+    Call(ObjectId, MethodIndex, Vec<Value>),
 }
 
 /// The engine's compiled code and its switches.
@@ -222,6 +228,10 @@ pub struct Frame<'a> {
     inst: &'a Instance,
     linked: &'a Linked,
     args: &'a [Value],
+    /// The expression it runs: its parameters are that one's.
+    expr: ExprId,
+    /// How many functions it runs inside, in a dry run.
+    depth: u8,
     /// Whether it has written or emitted.
     effects: Cell<bool>,
     /// A dry run of the cross-check: the effects, held.
@@ -470,9 +480,27 @@ fn observed(e: &Engine, v: Value) -> Value {
     }
 }
 
+/// A JS object as the record compiled code builds for the same literal, so
+/// an object a script made and one compiled code made compare by entries.
+fn as_record(e: &Engine, v: &Value) -> Value {
+    match v {
+        Value::Js(_) => Value::map(
+            e.js_object_entries(v)
+                .into_iter()
+                .map(|(k, v)| (Atom::from(k.as_str()), as_record(e, &v))),
+        ),
+        _ => v.clone(),
+    }
+}
+
 /// Whether two values are the same as a script tells them apart.
 fn exact(e: &Engine, a: &Value, b: &Value) -> bool {
-    same(&observed(e, a.clone()), &observed(e, b.clone()))
+    let (a, b) = match (a, b) {
+        (Value::Map(_), Value::Js(_)) => (a.clone(), as_record(e, b)),
+        (Value::Js(_), Value::Map(_)) => (as_record(e, a), b.clone()),
+        _ => (a.clone(), b.clone()),
+    };
+    same(&observed(e, a), &observed(e, b))
 }
 
 /// Whether the compiled effects are the dynamic run's own, one for one and
@@ -482,6 +510,9 @@ fn alike(e: &Engine, compiled: &[Effect], dynamic: &[Effect]) -> bool {
         (Effect::Write(o, p, v), Effect::Write(q, r, w)) => o == q && p == r && exact(e, v, w),
         (Effect::Emit(o, s, a), Effect::Emit(q, t, b)) => {
             o == q && s == t && a.len() == b.len() && a.iter().zip(b).all(|(x, y)| exact(e, x, y))
+        }
+        (Effect::Call(o, m, a), Effect::Call(q, n, b)) => {
+            o == q && m == n && a.len() == b.len() && a.iter().zip(b).all(|(x, y)| exact(e, x, y))
         }
         _ => false,
     };
@@ -599,6 +630,15 @@ impl Engine {
                 .is_some()
     }
 
+    /// Whether compiled code registered by now has every function and
+    /// constant of the script `key` that `file` imports.
+    pub(crate) fn aot_has_script(&self, file: &LoadedFile, key: &str) -> bool {
+        self.inner.aot.active.get()
+            && self
+                .aot_linked(file)
+                .is_some_and(|l| l.file.scripts.contains(&key))
+    }
+
     fn aot_linked<'f>(&self, file: &'f LoadedFile) -> Option<&'f Linked> {
         file.aot
             .get_or_init(|| {
@@ -621,9 +661,11 @@ impl Engine {
         if !self.inner.aot.active.get() {
             return None;
         }
-        self.aot_linked(&inst.file)?
-            .inlines(expr)
-            .then(|| Noted::new(inst, expr))
+        // A function with code of its own is noted too: a dry run of the
+        // cross-check runs that code where another file's calls it.
+        let linked = self.aot_linked(&inst.file)?;
+        let compiled = linked.file.exprs.get(expr.index()).copied().flatten();
+        (linked.inlines(expr) || compiled.is_some()).then(|| Noted::new(inst, expr))
     }
 
     #[inline]
@@ -650,6 +692,20 @@ impl Engine {
             && let Some(list) = st.spy.borrow_mut().as_mut()
         {
             list.push(Effect::Emit(o, s, args.to_vec()));
+        }
+    }
+
+    /// A call of the native method `m` of `o` by a script: an effect of
+    /// its own to the cross-check, and what it does inside is the
+    /// method's ([`Engine::aot_nested`]).
+    #[inline]
+    pub(crate) fn aot_spy_call(&self, o: ObjectId, m: MethodIndex, args: &[Value]) {
+        let st = &self.inner.aot;
+        if st.spying.get()
+            && st.nest.get() == 0
+            && let Some(list) = st.spy.borrow_mut().as_mut()
+        {
+            list.push(Effect::Call(o, m, args.to_vec()));
         }
     }
 
@@ -795,6 +851,8 @@ impl Engine {
             inst,
             linked,
             args,
+            expr,
+            depth: 0,
             effects: Cell::new(false),
             held: check.then(RefCell::default),
         };
@@ -982,6 +1040,10 @@ impl Engine {
                     .collect();
                 Effect::Emit(*o, *s, args)
             }
+            // The arguments as the method takes them: its thunk converts.
+            Effect::Call(o, m, args) => {
+                Effect::Call(*o, *m, args.iter().map(|a| self.plain(a)).collect())
+            }
         }
     }
 
@@ -1010,6 +1072,13 @@ impl Engine {
                     .and_then(|m| m.signal(*s).map(|i| i.name.to_string()))
                     .unwrap_or_else(|| format!("#{}", s.0));
                 format!("{name}{args:?}")
+            }
+            Effect::Call(o, m, args) => {
+                let name = self
+                    .meta_of(*o)
+                    .and_then(|meta| meta.method(*m).map(|i| i.name.to_string()))
+                    .unwrap_or_else(|| format!("#{}", m.0));
+                format!("a call of {name}{args:?}")
             }
         }
     }
