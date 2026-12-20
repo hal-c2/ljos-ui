@@ -1075,6 +1075,41 @@ Feature: TypeScript modules imported by a QML file
       ljos: 1 errors
       """
 
+  # An array where an object type is to be satisfied is read as tsc's
+  # tuple to satisfy it, a member's too, and keeps its own type, an array
+  # with a `map` and a `push`; a tuple short of a field required is not.
+  Scenario: What satisfies is given is read as a tuple where an object type is wanted
+    Given the file "tuples.ts" without its indentation:
+      """ts
+      type Deep = { toString: { length: number } }
+      export const empty = [] satisfies { length: number }
+      export const mapped = empty.map((x: number) => x)
+      export const one = [1] satisfies { 0: number }
+      export const oneMapped = one.map((x: number) => x)
+      export const words = ["a"] satisfies { 0: string }
+      words.push("b")
+      export const named = [] satisfies Deep
+      export const nested = { xs: [1] } satisfies { xs: { 0: number } }
+      export const firsts: number[] = nested.xs.map((x: number) => x + 1)
+      export const none = [] satisfies { 0: number }
+      export const two = [1, 2] satisfies { 0: number; 2: number }
+      export const fixed = [1] as const satisfies { 0: 1 }
+      """
+    And the file "Tuples.ljos":
+      """ljos
+      import Ljos.Ui
+      import "tuples.ts" as Tuples
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      tuples.ts:11:21: error: this is to satisfy an object; it is a never[] [ts-assign-type]
+      tuples.ts:12:20: error: this is to satisfy an object; it is a number[] [ts-assign-type]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
   Scenario: An object goes where a union of records is wanted by the literal that tells them apart
     Given the file "feed.ts" without its indentation:
       """ts
