@@ -193,6 +193,24 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 5 errors
         """
 
+    # TypeScript: TS2353 at 1 and 3; 2 is accepted.
+    Scenario: A primitive in a union leaves the literal to the object types beside it, and a chain of satisfies is checked once
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const u: { a: number } | string = { a: 1, extra: 2 }
+        export const o: { a: number } | object = { a: 1, extra: 2 }
+        export const deep: { a: number } = (({ a: 1, extra: 2 } satisfies { a: number; extra: number }) satisfies { a: number; extra: number })
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:50: error: `u` is `string | { a: number }`, which has no `extra` [ts-assign-type]
+        objects.ts:3:46: error: `deep` is `{ a: number }`, which has no `extra` [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
   Rule: The library's utility types make the object types TypeScript says
 
     # TypeScript: TS2322 at 1, 3 and 6, TS2741 at 2 and 4; 5, 7 and 8 are accepted.
@@ -404,6 +422,52 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 3 errors
         """
 
+    # TypeScript: TS2322 at 4, 5, 7 and 9; 10 is accepted.
+    Scenario: A key two index signatures cover reads as what both give it, in whichever order they are written
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type T = { [key: `k${number}`]: "b" }
+        type S = { [key: `k${string}`]: string; [key: `k${number}`]: "b" | "c" }
+        type R = { [key: `k${number}`]: "b" | "c"; [key: `k${string}`]: string }
+        export const fromS = (s: S): T => s
+        export const fromR = (r: R): T => r
+        type Data = { [key: `data-${string}`]: string | boolean; [key: `data-${string}-x`]: "a" | boolean }
+        export const fromData = (d: Data): { [key: `data-${string}-x`]: boolean } => d
+        type Meet = { [key: `data-${string}`]: string | number; [key: `${string}-x`]: "a" | boolean }
+        export const meet = (m: Meet): "b" | undefined => m["data-x"]
+        export const met = (m: Meet): "a" | undefined => m["data-x"]
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:35: error: this function returns `{ [key: `k${number}`]: "b" }`; this gives it `{ [key: `k${string}`]: string; [key: `k${number}`]: "b" | "c" }` [ts-assign-type]
+        objects.ts:5:35: error: this function returns `{ [key: `k${number}`]: "b" }`; this gives it `{ [key: `k${number}`]: "b" | "c"; [key: `k${string}`]: string }` [ts-assign-type]
+        objects.ts:7:78: error: this function returns `{ [key: `data-${string}-x`]: boolean }`; this gives it `{ [key: `data-${string}`]: boolean | string; [key: `data-${string}-x`]: boolean | "a" }` [ts-assign-type]
+        objects.ts:9:51: error: this function returns `undefined | "b"`; this gives it `undefined | "a"` [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+    # TypeScript: TS2322 at 2 and 4.
+    Scenario: A symbol's member and a string key spelt like it are two members
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const both = { "[Symbol.dispose]": "text", [Symbol.dispose](): void {} }
+        export const text: number = both["[Symbol.dispose]"]
+        const merged = Object.assign({ "[Symbol.dispose]": "text" }, { [Symbol.dispose](): void {} })
+        export const kept: number = merged["[Symbol.dispose]"]
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:29: error: `text` is a number; this gives it a string [ts-assign-type]
+        objects.ts:4:29: error: `kept` is a number; this gives it a string [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     # TypeScript: TS2411 at 2, 4 and 7; 8 and 9 are accepted.
     Scenario: A member an interface has or inherits is held to each index signature it has or inherits
       Given the file "objects.ts" without its indentation:
@@ -443,7 +507,29 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:33: error: `firsts` is a string[]; this gives it an unknown[] [ts-assign-type]
+        objects.ts:2:33: error: `firsts` is a string[]; this gives it a number[] [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
+        """
+
+    # TypeScript: TS2322 at 6 and 7; 5 is accepted.
+    Scenario: A generic is told what a string index reads where a number or template key is wanted
+      Given the file "objects.ts" without its indentation:
+        """ts
+        function first<T>(values: { [key: string]: T }): T[] { return Object.values(values) }
+        function read<T>(o: { [key: number]: T }): T[] { return Object.values(o) }
+        function readData<T>(o: { [key: `data-${string}`]: T }): T[] { return Object.values(o) }
+        const strings: { [key: string]: number } = {}
+        export const firsts: number[] = first({ a: 1 })
+        export const a: string[] = read(strings)
+        export const b: string[] = readData(strings)
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:6:28: error: `a` is a string[]; this gives it a number[] [ts-assign-type]
+        objects.ts:7:28: error: `b` is a string[]; this gives it a number[] [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
         """

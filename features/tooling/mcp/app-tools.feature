@@ -133,6 +133,30 @@ Feature: An application offers its own tools and resources to agents
         }
         """
 
+    Scenario: Keys a number index and a template index read are both let by
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "mark"
+            description: "Marks the selection."
+            call: (args: { id: string; [at: number]: number; [key: `data-${string}`]: string }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      Then the tool "mark" takes:
+        """json
+        {
+          "type": "object",
+          "properties": {"id": {"type": "string"}},
+          "required": ["id"],
+          "additionalProperties": true
+        }
+        """
+
     Scenario: A tool that gives one of several records gives it as it is
       Given the QML:
         """ljos
