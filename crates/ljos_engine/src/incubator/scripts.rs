@@ -572,6 +572,9 @@ impl Engine {
     ) -> Option<(JsRef, Option<JsRef>)> {
         let imports = ljos_js::rquickjs::Array::new(s.ctx().clone()).ok()?;
         // An import that awaits and is not done: this one runs after it.
+        // Told by what the import is, not by how it was made: a script that
+        // is not a library is a promise too when something it imports, however
+        // far down, awaits, and its importer must wait for it all the same.
         let mut waits = false;
         chain.push(script.key.clone());
         for (index, import) in script.imports.iter().enumerate() {
@@ -580,21 +583,24 @@ impl Engine {
                 _ if chain.contains(&import.key) => None,
                 Some(inner) if inner.library => {
                     match self.made_script(s, all, inner, &|| at.clone(), None) {
-                        Some(Made::Object(object)) => Some(object),
-                        Some(Made::Waiting(promise, _)) => {
-                            waits = true;
-                            Some(promise)
-                        }
+                        Some(Made::Object(object) | Made::Waiting(object, _)) => Some(object),
                         None => None,
                     }
                 }
-                Some(inner) => self
-                    .evaluate_script(s, all, inner, &at, owner, chain)
-                    .map(|(object, _)| object),
+                Some(inner) => {
+                    self.evaluate_script(s, all, inner, &at, owner, chain)
+                        .map(|(object, _)| {
+                            // Its own copy, held by no table: what its top level
+                            // throws once it runs is told by it, as a library's is.
+                            let _ = self.module_wait(s, &object, &inner.key);
+                            object
+                        })
+                }
                 None => None,
             };
             match made.map(|held| s.restore(&held)) {
                 Some(Ok(object)) => {
+                    waits |= object.is_promise();
                     let _ = imports.set(index, object);
                 }
                 _ => self.log(
