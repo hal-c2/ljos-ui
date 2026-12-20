@@ -125,6 +125,41 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       ljos: 6 errors
       """
 
+  # TypeScript: TS2322 at 6, 9, 10, 11, 12 and 13, TS2532 at 7. Without
+  # `--noUncheckedIndexedAccess` only 11 and 13 are accepted: an optional member is undefined
+  # where it is missing whatever the flag says.
+  Scenario: A read through `x[key]` of an optional member says the member is optional
+    Given the file "keys.ts" without its indentation:
+      """ts
+      const options: { a?: number; b: number } = { b: 1 }
+      const counts: { a?: number; [key: string]: number } = {}
+      const holder: { m: number | undefined } = { m: undefined }
+      const list: number[] = [1]
+      const pick: "a" | "b" = "a"
+      export const a: number = options["a"]
+      export const fixed: string = options["a"].toFixed()
+      export const b: number = options["b"]
+      export const picked: number = options[pick]
+      export const field: number = counts["a"]
+      export const other: number = counts["z"]
+      export const m: number = holder["m"]
+      export const first: number = list[0]
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:6:26: error: `options["a"]` may be undefined, as `a` is optional: compare it with `undefined` first [ts-assign-type]
+      keys.ts:7:30: error: `options["a"]` may be undefined, as `a` is optional: compare it with `undefined` first [ts-assign-type]
+      keys.ts:9:31: error: `options[pick]` may be undefined, as `a` is optional: compare it with `undefined` first [ts-assign-type]
+      keys.ts:10:30: error: `counts["a"]` may be undefined, as `a` is optional: compare it with `undefined` first [ts-assign-type]
+      keys.ts:11:30: error: `counts["z"]` may be undefined, as the object may not have the key: check it first [ts-index-undefined]
+      keys.ts:12:26: error: `m` is a number; this gives it a number or undefined [ts-assign-type]
+      keys.ts:13:30: error: `list[0]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
+      2 files, 7 errors, 0 warnings
+      ljos: 7 errors
+      """
+
   # TypeScript: TS2322 at 4, 7 and 12, TS2542 at 9 and 10.
   Scenario: A write through `x[key]` takes what the key reads, and not through a readonly one
     Given the file "keys.ts" without its indentation:
