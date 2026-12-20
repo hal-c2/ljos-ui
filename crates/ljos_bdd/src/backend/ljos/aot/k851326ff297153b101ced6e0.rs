@@ -12,4 +12,5 @@ pub static FILE: rt::File = rt::File {
     signals: &[],
     methods: &[],
     exprs: &[],
+    scripts: &[],
 };

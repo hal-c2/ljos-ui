@@ -28,6 +28,7 @@ pub static FILE: rt::File = rt::File {
     signals: &[],
     methods: &[],
     exprs: &[Some(e0), Some(e1)],
+    scripts: &[],
 };
 
 // Scenario:5:31

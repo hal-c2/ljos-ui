@@ -10,6 +10,7 @@
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -22,6 +23,7 @@ mod k0087e7a0194da8d339dac0b2;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -34,6 +36,33 @@ mod k08d2739626fde44fbecc375b;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k0c74df793f71b04d7ef5b27c;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k0c7a9cdb23edc542b36afeb2;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -46,6 +75,20 @@ mod k11098e446dd46be18a8e3f60;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k159c3100e6fd74b934228b58;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -58,6 +101,85 @@ mod k1d16485c5e3c8d3c71de00ae;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k21b4c74959d3cb45f357c6e7;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k2308998a30555499e9c1d13e;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k245adcfbf85fff9484713e3f;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k2a9b641a7be8db91b17ce413;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k31485ec281d44237f8678cc3;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k329dbf452f876932b06c6f10;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -70,6 +192,7 @@ mod k34f8765ebc66c54bca4ed36e;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -82,6 +205,20 @@ mod k43bbbfa490c3c26358f08779;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k44d766589477b85faec217cc;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -94,6 +231,7 @@ mod k4a2c77901a734335ef1e2a4a;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -106,6 +244,7 @@ mod k4eb4e003dd3339fc360e877d;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -118,6 +257,7 @@ mod k5056c78ea0103b240af5c381;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -130,6 +270,72 @@ mod k5894b9244833845638866e19;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k58a01bc6868ba8fcae11d142;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k5c6959c44a3cb08256125a99;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k675100f9051a805a79470868;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k67f87c728b60fe24fbe386d6;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k72d9b30894cb4b14735aa431;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -142,6 +348,20 @@ mod k730c13db124985a4021ae763;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k76ec8ef7e3651ad15095323f;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -154,6 +374,7 @@ mod k7813b305ff9c4dced8c5b393;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -166,6 +387,7 @@ mod k7b445e8bd87679a579221a0f;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -178,6 +400,72 @@ mod k7be3d6bfa2be39e8710d49ad;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k7fbb7d232526bb0f3033175c;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k8000ee1dd22be7d6d040993f;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k80d10da1fd01435936161982;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k838efb54f23f451380212515;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k83a269b5b3fcf871975453aa;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -190,6 +478,20 @@ mod k851326ff297153b101ced6e0;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k8b1dec0c78d576f5713ebe79;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -202,6 +504,7 @@ mod k994504b727b470c0e43317df;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -214,6 +517,45 @@ mod k99e906f239155eb430d66df4;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod kac4260a3055d36ba66475a33;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod kb4ec8d025d2602767899f98a;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -226,6 +568,46 @@ mod kba46b1cf4b194b092ed68e81;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod kcb26cdd35d2a02cd5ac50e25;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod kd15b021df63d218895ab9651;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod kd4310b558f43d74800a5cda9;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -238,6 +620,45 @@ mod kd7590d95f83a583fe3ab31c8;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod kd85cbb9854a565cd55d5a270;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod ke4fbb1fc749e40659cdc004d;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
@@ -250,33 +671,91 @@ mod kf4ab27258c829a58f6158020;
     unused_assignments,
     unreachable_code,
     unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod kf700d88a63412c827b6a7995;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
     unused_parens,
     unused_braces,
     clippy::all,
     clippy::pedantic
 )]
 mod kfc9266d86bfcf2041eccd1df;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod kfda0881c8d2d71b82937b63c;
 
 pub(in crate::backend) static COMPILED: &[&ljos_engine::aot::File] = &[
     &k0087e7a0194da8d339dac0b2::FILE,
     &k08d2739626fde44fbecc375b::FILE,
+    &k0c74df793f71b04d7ef5b27c::FILE,
+    &k0c7a9cdb23edc542b36afeb2::FILE,
     &k11098e446dd46be18a8e3f60::FILE,
+    &k159c3100e6fd74b934228b58::FILE,
     &k1d16485c5e3c8d3c71de00ae::FILE,
+    &k21b4c74959d3cb45f357c6e7::FILE,
+    &k2308998a30555499e9c1d13e::FILE,
+    &k245adcfbf85fff9484713e3f::FILE,
+    &k2a9b641a7be8db91b17ce413::FILE,
+    &k31485ec281d44237f8678cc3::FILE,
+    &k329dbf452f876932b06c6f10::FILE,
     &k34f8765ebc66c54bca4ed36e::FILE,
     &k43bbbfa490c3c26358f08779::FILE,
+    &k44d766589477b85faec217cc::FILE,
     &k4a2c77901a734335ef1e2a4a::FILE,
     &k4eb4e003dd3339fc360e877d::FILE,
     &k5056c78ea0103b240af5c381::FILE,
     &k5894b9244833845638866e19::FILE,
+    &k58a01bc6868ba8fcae11d142::FILE,
+    &k5c6959c44a3cb08256125a99::FILE,
+    &k675100f9051a805a79470868::FILE,
+    &k67f87c728b60fe24fbe386d6::FILE,
+    &k72d9b30894cb4b14735aa431::FILE,
     &k730c13db124985a4021ae763::FILE,
+    &k76ec8ef7e3651ad15095323f::FILE,
     &k7813b305ff9c4dced8c5b393::FILE,
     &k7b445e8bd87679a579221a0f::FILE,
     &k7be3d6bfa2be39e8710d49ad::FILE,
+    &k7fbb7d232526bb0f3033175c::FILE,
+    &k8000ee1dd22be7d6d040993f::FILE,
+    &k80d10da1fd01435936161982::FILE,
+    &k838efb54f23f451380212515::FILE,
+    &k83a269b5b3fcf871975453aa::FILE,
     &k851326ff297153b101ced6e0::FILE,
+    &k8b1dec0c78d576f5713ebe79::FILE,
     &k994504b727b470c0e43317df::FILE,
     &k99e906f239155eb430d66df4::FILE,
+    &kac4260a3055d36ba66475a33::FILE,
+    &kb4ec8d025d2602767899f98a::FILE,
     &kba46b1cf4b194b092ed68e81::FILE,
+    &kcb26cdd35d2a02cd5ac50e25::FILE,
+    &kd15b021df63d218895ab9651::FILE,
+    &kd4310b558f43d74800a5cda9::FILE,
     &kd7590d95f83a583fe3ab31c8::FILE,
+    &kd85cbb9854a565cd55d5a270::FILE,
+    &ke4fbb1fc749e40659cdc004d::FILE,
     &kf4ab27258c829a58f6158020::FILE,
+    &kf700d88a63412c827b6a7995::FILE,
     &kfc9266d86bfcf2041eccd1df::FILE,
+    &kfda0881c8d2d71b82937b63c::FILE,
 ];

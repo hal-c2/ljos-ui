@@ -15,10 +15,8 @@ pub static FILE: rt::File = rt::File {
     }],
     signals: &[],
     methods: &[],
-    exprs: &[
-        Some(e0),
-        None, // assignment: to a member of a value
-    ],
+    exprs: &[Some(e0), Some(e1)],
+    scripts: &[],
 };
 
 // Level:4:19
@@ -30,4 +28,36 @@ fn e0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     } else {
         rt::Atom::from("Combo.qml")
     }));
+}
+
+// Level:5:21
+fn e1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
+    let p0 = f.param(0)?;
+    if rt::make::truthy(&{
+        let l2 = {
+            let l1 = p0.clone();
+            f.get(&l1, "depth")?
+        };
+        let l3 = rt::Value::Real(0.0_f64);
+        f.bin(rt::BinaryOp::Gt, &l2, &l3)?
+    }) {
+        let _ = {
+            let l8 = {
+                let l4 = p0.clone();
+                f.get(&l4, "item")?
+            };
+            let l9 = {
+                let l6 = {
+                    let l5 = p0.clone();
+                    f.get(&l5, "depth")?
+                };
+                let l7 = rt::Value::Real(1.0_f64);
+                f.bin(rt::BinaryOp::Sub, &l6, &l7)?
+            };
+            f.put(&l8, "depth", l9.clone())?;
+            l9
+        };
+    } else {
+    }
+    Ok(rt::Value::Undefined)
 }

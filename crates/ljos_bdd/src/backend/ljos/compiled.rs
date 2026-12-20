@@ -112,7 +112,7 @@ fn index(dir: &Path) -> Result<()> {
         let _ = writeln!(
             out,
             "#[allow(\n    unused_mut,\n    unused_variables,\n    unused_assignments,\n    \
-             unreachable_code,\n    unused_labels,\n    unused_parens,\n    unused_braces,\n    \
+             unreachable_code,\n    unused_labels,\n    dead_code,\n    unused_parens,\n    unused_braces,\n    \
              clippy::all,\n    clippy::pedantic\n)]\nmod {m};"
         );
     }
