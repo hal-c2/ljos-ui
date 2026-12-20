@@ -2439,20 +2439,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 return;
             }
         }
-        let mut given_word = self.word(given);
-        // Literal types say nothing in words: "a string" for `"todo"` and
-        // `"todo" | "doing"` alike. They are written out instead, as
-        // TypeScript writes them, and so is what a place of literals is
-        // given.
-        let written;
-        let word = if given_word == word || self.has_literal(target) {
-            let display = |ty| format!("`{}`", self.arena.display(ty, &|o| self.obj_name(o)));
-            given_word = display(given);
-            written = display(target);
-            written.as_str()
-        } else {
-            word
-        };
+        let (word, given_word) = self.told_apart(target, word.to_string(), given);
+        let word = word.as_str();
         if self.takes_as(target, given, false) {
             let functions = matches!(
                 (self.arena.kind(target), self.arena.kind(given)),
@@ -2487,13 +2475,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             return;
         }
         if let Some((field, want, got)) = self.field_refused(target, given) {
-            let want = self.word(want);
+            let want_word = self.word(want);
             let message = match got {
-                Some(got) => format!(
-                    "`{name}.{field}` is {want}; this gives it {}",
-                    self.word(got)
-                ),
-                None => format!("`{name}.{field}` is {want}, and this leaves it out"),
+                Some(got) => {
+                    let (want, got) = self.told_apart(want, want_word, got);
+                    format!("`{name}.{field}` is {want}; this gives it {got}")
+                }
+                None => format!("`{name}.{field}` is {want_word}, and this leaves it out"),
             };
             self.report(Code::TsAssignType, message, span);
             return;
@@ -2527,6 +2515,21 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     }
 
     /// Whether `ty` has a string or number literal among its parts.
+    /// `want`, said as `want_word`, and `got` in a message's words, or
+    /// both written out as TypeScript writes them where words would not
+    /// tell them apart: literal types say nothing in words ("a string" for
+    /// `"todo"` and `"todo" | "doing"` alike), nor do two objects, so a
+    /// place of literals, and one whose words are the given value's, is
+    /// written out with what it is given.
+    fn told_apart(&self, want: Ty, want_word: String, got: Ty) -> (String, String) {
+        let got_word = self.word(got);
+        if got_word != want_word && !self.has_literal(want) {
+            return (want_word, got_word);
+        }
+        let display = |ty| format!("`{}`", self.arena.display(ty, &|o| self.obj_name(o)));
+        (display(want), display(got))
+    }
+
     fn has_literal(&self, ty: Ty) -> bool {
         self.arena
             .members(ty)
