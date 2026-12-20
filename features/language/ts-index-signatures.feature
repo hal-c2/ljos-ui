@@ -240,6 +240,34 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       ljos: 3 errors
       """
 
+  # TypeScript: TS2345 at Rows.ljos 4, where a model's row, declared `unknown`, is given to an
+  # object type with an index signature; at 5 a guard has narrowed it first. Ljós casts nothing
+  # (decoders.feature), so a guard is how such a row gets there.
+  Scenario: An unknown value is given to an index signature once a guard has narrowed it
+    Given the file "keys.ts" without its indentation:
+      """ts
+      export type Row = { readonly [field: string]: unknown }
+      export function isRow(v: unknown): v is Row { return typeof v === "object" && v !== null }
+      export function size(row: Row): number { return row.n === 1 ? 1 : 0 }
+      export const count: number = 0
+      """
+    And the file "Rows.ljos":
+      """ljos
+      import Ljos.Ui
+      import "keys.ts" as Keys
+      Item {
+        function plain(row: unknown): number { return Keys.size(row) }
+        function guarded(row: unknown): number { return Keys.isRow(row) ? Keys.size(row) : 0 }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Rows.ljos:4:65: error: `row` is an object; this gives it an unknown value [ts-assign-type]
+      3 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
   # TypeScript: TS2322 at 3 and 8, TS2741 at 4.
   Scenario: A spread, `Object.values` and a generic keep what an index signature reads
     Given the file "keys.ts" without its indentation:
