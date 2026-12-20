@@ -3,15 +3,14 @@
 
 use crate::oracle;
 
-use ljos_compiler::{Diagnostic, Project, Severity, compile_file};
+use ljos_compiler::{Diagnostic, Project, Severity, check_modules};
 use oracle::Runtime;
 
+/// The errors the checker finds in the module `key`.
 fn errors(project: &Project<Runtime>, key: &str) -> Vec<Diagnostic> {
-    let said = match compile_file(project, key) {
-        Ok(compiled) => compiled.diagnostics,
-        Err(diagnostics) => diagnostics,
-    };
-    said.into_iter()
+    check_modules(project, &[key.to_string()])
+        .into_iter()
+        .flat_map(|module| module.diagnostics)
         .filter(|d| d.severity == Severity::Error)
         .collect()
 }
@@ -37,8 +36,7 @@ fn a_member_met_again_is_compared_once() {
     ));
     let mut project = Project::new(Runtime::new());
     project.add_script("nested.ts", &source);
-    project.add_ljos("Main", "import \"nested.ts\" as Nested\nItem { }\n");
-    let said = errors(&project, "Main");
+    let said = errors(&project, "nested.ts");
     assert_eq!(said.len(), 1, "only `bad` is refused: {said:#?}");
     assert!(
         said[0].message.starts_with("`bad` is an object"),
