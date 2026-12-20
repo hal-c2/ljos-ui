@@ -250,9 +250,15 @@ pub(super) fn method_sig(arena: &mut Arena, class: Web, name: &str) -> Option<Si
             sig(vec![name_param(), param("value", Ty::STRING)], Ty::VOID)
         }
         (Web::Headers, "delete") => sig(vec![name_param()], Ty::VOID),
+        // Given the headers too, as lib's callback is.
         (Web::Headers, "forEach") => {
+            let parent = web(arena, Web::Headers);
             let each = arena.function(sig(
-                vec![param("value", Ty::STRING), optional("name", Ty::STRING)],
+                vec![
+                    param("value", Ty::STRING),
+                    optional("name", Ty::STRING),
+                    param("parent", parent),
+                ],
                 Ty::VOID,
             ));
             sig(vec![param("callback", each)], Ty::VOID)

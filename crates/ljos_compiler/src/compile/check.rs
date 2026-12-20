@@ -2301,11 +2301,25 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         None => given.optional,
                     }
                 });
+                // A rest parameter is given what each one wanted past the
+                // given's own is, and what the wanted rest is: `push`'s
+                // `...items: number[]` is no `(x: string) => …`.
+                let rest_ok = params_ok
+                    && s.rest.is_none_or(|given| {
+                        let past = t.params.iter().skip(s.params.len()).map(|p| p.ty);
+                        past.chain(t.rest).all(|wanted| {
+                            self.takes_in(given, wanted, strict, loose)
+                                || (!strict && self.takes_in(wanted, given, strict, loose))
+                        })
+                    });
                 let taken =
-                    params_ok && (t.ret == Ty::VOID || self.takes_in(t.ret, s.ret, strict, loose));
+                    rest_ok && (t.ret == Ty::VOID || self.takes_in(t.ret, s.ret, strict, loose));
                 loose.truncate(depth);
                 taken
             }
+            // A method read as a value is the function it is
+            // (`member_one`): only those `builtins::loose_value` keeps
+            // as methods come here, and they go where any function does.
             (Kind::Function(_), Kind::Method(..)) => true,
             _ => false,
         }
@@ -2522,7 +2536,15 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// written out with what it is given.
     fn told_apart(&self, want: Ty, want_word: String, got: Ty) -> (String, String) {
         let got_word = self.word(got);
-        if got_word != want_word && !self.has_literal(want) {
+        // "a string or a function" said to "a function" tells nothing
+        // apart either.
+        let alike = got_word == want_word
+            || self
+                .arena
+                .members(want)
+                .into_iter()
+                .any(|part| self.word(part) == got_word);
+        if !alike && !self.has_literal(want) {
             return (want_word, got_word);
         }
         let display = |ty| format!("`{}`", self.arena.display(ty, &|o| self.obj_name(o)));

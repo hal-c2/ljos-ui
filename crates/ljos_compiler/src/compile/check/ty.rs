@@ -873,9 +873,14 @@ impl Arena {
             Kind::NonNullish => "{}".into(),
             Kind::Num(bits) => number_text(f64::from_bits(*bits)),
             Kind::Str(s) => format!("\"{s}\""),
+            // `string | (() => number)`: unwrapped, the union would be the
+            // function's result.
             Kind::Union(parts) => parts
                 .iter()
-                .map(|p| self.display(*p, object))
+                .map(|p| match self.kind(*p) {
+                    Kind::Function(_) => format!("({})", self.display(*p, object)),
+                    _ => self.display(*p, object),
+                })
                 .collect::<Vec<_>>()
                 .join(" | "),
             Kind::Object(o) | Kind::Type(o) => object(*o),
