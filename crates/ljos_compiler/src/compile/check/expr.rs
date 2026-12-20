@@ -3663,7 +3663,27 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         // its own type, so it is the first of them, which
                         // the literal's own array takes too.
                         (Some(_), [(array, _), ..]) => *array,
-                        (Some(want), []) => want,
+                        // TypeScript's `never[]` goes only where an array,
+                        // or anything (`unknown`, QML's `var`, `object`),
+                        // is wanted; elsewhere it is given as it is, so the
+                        // place it goes refuses it (TS2322). Not strictly:
+                        // a mutable array of `never` is no `number[]` by
+                        // variance, though the empty one goes into it. An
+                        // object type (`{}`, `{ length: number }`) may be
+                        // one an array meets, which `takes` does not see.
+                        (Some(want), []) => {
+                            let empty = self.arena.array(Ty::NEVER, false);
+                            let record = self
+                                .arena
+                                .parts(want)
+                                .iter()
+                                .any(|&part| matches!(self.arena.kind(part), Kind::Record(_)));
+                            if record || self.takes_as(want, empty, false) {
+                                want
+                            } else {
+                                empty
+                            }
+                        }
                         (None, _) => self.untyped(
                             "[]",
                             "write the array's type where it goes (`const xs: number[] = []`)",
