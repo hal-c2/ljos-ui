@@ -386,3 +386,25 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         """
       When the files are checked with TypeScript
       Then TypeScript reports nothing
+
+  Rule: A module's body is TypeScript, whatever file reads it
+
+    # The runtime gives every script `console`, and a module's body reads it whether or not
+    # a file of the project is in Ljós's API: here the only file that imports the module is
+    # Qt's QML.
+    Scenario: A module only a file in Qt's QML imports logs to the console, for TypeScript too
+      Given the file "logic.lts":
+        """ts
+        console.log("logic ran")
+        export const answer: number = 42
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "logic.lts" as Logic
+        Item {
+          width: Logic.answer
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports nothing
