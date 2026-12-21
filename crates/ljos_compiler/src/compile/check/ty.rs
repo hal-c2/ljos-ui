@@ -596,21 +596,71 @@ impl Tuple {
         (!rest).then_some(self.elems.len())
     }
 
+    /// Where its rest element is, if it has one: the places before it are
+    /// counted from the start, those after it from the end.
+    fn rest(&self) -> Option<usize> {
+        self.elems.iter().position(|elem| elem.place == Place::Rest)
+    }
+
     /// What it may hold at `at`, and whether it may be missing there: None
     /// where no element of it is.
     pub(crate) fn at(&self, at: usize) -> Option<(Vec<Ty>, bool)> {
-        let rest = self.elems.iter().position(|elem| elem.place == Place::Rest);
-        match rest {
+        match self.rest() {
             // Each element after a rest is counted from the end, so an
-            // index past the rest's start may be any of them.
+            // index past the rest's start may be any of them. It is there
+            // while it is short of every place but the rest
+            // (`[number, ...string[], boolean]` has a second).
             Some(start) if at >= start => Some((
                 self.elems[start..].iter().map(|elem| elem.ty).collect(),
-                true,
+                at + 1 >= self.elems.len(),
             )),
             _ => self
                 .elems
                 .get(at)
                 .map(|elem| (vec![elem.ty], elem.place != Place::Required)),
+        }
+    }
+
+    /// Its member named by the index `at`, and whether it is optional:
+    /// only a place before a rest is one, as TypeScript gives a tuple a
+    /// member for each place it counts from the start
+    /// (`[number, ...string[]]` has no `1`).
+    pub(crate) fn member(&self, at: usize) -> Option<(Ty, bool)> {
+        self.elems
+            .get(at)
+            .filter(|_| self.rest().is_none_or(|start| at < start))
+            .map(|elem| (elem.ty, elem.place != Place::Required))
+    }
+
+    /// The place that the element at `at` of `given` elements goes into,
+    /// as TypeScript lines up two tuples: those before its rest from the
+    /// start, those after it from the end, and the rest takes what is
+    /// left between them.
+    pub(crate) fn place_of(&self, at: usize, given: usize) -> Option<Elem> {
+        let Some(start) = self.rest() else {
+            return self.elems.get(at).copied();
+        };
+        let end = self.elems.len() - start - 1;
+        let from_end = given.checked_sub(at + 1)?;
+        let place = match (at < start, from_end < end) {
+            (true, _) => at,
+            (false, true) => self.elems.len() - 1 - from_end,
+            (false, false) => start,
+        };
+        self.elems.get(place).copied()
+    }
+
+    /// Whether a tuple of `given`'s places has as many elements as this
+    /// one needs and no more than it takes, each place where its own
+    /// goes being left to `place_of`.
+    pub(crate) fn holds_count(&self, given: &Tuple) -> bool {
+        if given.required() < self.required() {
+            return false;
+        }
+        match (self.most(), given.most()) {
+            (Some(_), None) => false,
+            (Some(most), Some(count)) => count <= most,
+            (None, _) => true,
         }
     }
 }

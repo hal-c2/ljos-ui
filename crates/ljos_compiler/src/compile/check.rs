@@ -3007,27 +3007,16 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// an optional one only where that may be missing, and a mutable one
     /// held to its own types as a mutable array is (`ts-variance`).
     fn tuple_takes(&self, t: &Tuple, s: &Tuple, strict: bool, loose: &mut Vec<(Ty, Ty)>) -> bool {
-        if (!t.readonly && s.readonly) || s.required() < t.required() {
+        if (!t.readonly && s.readonly) || !t.holds_count(s) {
             return false;
         }
-        match (t.most(), s.most()) {
-            (Some(_), None) => return false,
-            (Some(most), Some(given)) if given > most => return false,
-            _ => {}
-        }
-        let held = |at: usize, given: Ty, given_may_lack: bool, loose: &mut Vec<(Ty, Ty)>| {
-            let Some((wanted, may_lack)) = t.at(at) else {
+        s.elems.iter().enumerate().all(|(at, elem)| {
+            let Some(want) = t.place_of(at, s.elems.len()) else {
                 return false;
             };
-            (may_lack || !given_may_lack)
-                && wanted.iter().any(|&want| {
-                    self.takes_in(want, given, strict, loose)
-                        && (t.readonly || !strict || self.takes_in(given, want, strict, loose))
-                })
-        };
-        s.elems.iter().enumerate().all(|(at, elem)| {
-            let may_lack = elem.place != ty::Place::Required;
-            held(at, elem.ty, may_lack, loose)
+            (want.place != ty::Place::Required || elem.place == ty::Place::Required)
+                && self.takes_in(want.ty, elem.ty, strict, loose)
+                && (t.readonly || !strict || self.takes_in(elem.ty, want.ty, strict, loose))
         })
     }
 

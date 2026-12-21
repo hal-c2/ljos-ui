@@ -3834,11 +3834,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         });
         let fits = fitting.is_some();
         let wanted = fitting.or(tuples.first())?.clone();
+        // Without a spread its length is known, so a place after the
+        // wanted tuple's rest is counted from its end.
+        let length = (count == array.elements.len()).then_some(count);
         let mut elems: Vec<Elem> = Vec::with_capacity(array.elements.len());
         for element in &array.elements {
-            let place_want = match elems.iter().any(|elem| elem.place == Slot::Rest) {
-                true => None,
-                false => wanted
+            let place_want = match (elems.iter().any(|elem| elem.place == Slot::Rest), length) {
+                (true, _) => None,
+                (false, Some(length)) => wanted.place_of(elems.len(), length).map(|elem| elem.ty),
+                (false, None) => wanted
                     .at(elems.len())
                     .map(|(wants, _)| self.arena.union(wants)),
             };
@@ -7584,13 +7588,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         .take(from)
                         .all(|elem| elem.place != Slot::Rest);
                     // What is left after the elements named: the places
-                    // past them, or any of its elements past a rest.
-                    let left = match before_rest {
-                        true => {
+                    // past them, or any of the rest and the places after
+                    // it, where the names reach past the rest's start.
+                    let left = match (before_rest, tuple.at(from)) {
+                        (true, _) => {
                             let elems = tuple.elems.iter().skip(from).copied().collect();
                             self.arena.tuple(elems, false)
                         }
-                        false => self.arena.array(tuple.elem, false),
+                        (false, Some((held, _))) => {
+                            let held = self.arena.union(held);
+                            self.arena.array(held, false)
+                        }
+                        (false, None) => self.arena.array(tuple.elem, false),
                     };
                     self.bind_pattern(&rest.argument, left, binding);
                 }
@@ -8987,8 +8996,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 (length, false, readonly)
             } else if is_number_name(name) {
                 match (&tuple, name.parse::<usize>()) {
-                    (Some(tuple), Ok(at)) => match tuple.at(at) {
-                        Some((held, may_lack)) => (self.arena.union(held), may_lack, readonly),
+                    (Some(tuple), Ok(at)) => match tuple.member(at) {
+                        Some((held, may_lack)) => (held, may_lack, readonly),
                         None => return Ty::ERROR,
                     },
                     // The number index signature's, which `Pick` makes a
@@ -9161,20 +9170,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// one at its place, and one that may be missing only where that one
     /// may be.
     fn tuple_fits_part(&mut self, want: &Tuple, value: &Tuple) -> bool {
-        if (!want.readonly && value.readonly) || value.required() < want.required() {
+        if (!want.readonly && value.readonly) || !want.holds_count(value) {
             return false;
         }
-        match (want.most(), value.most()) {
-            (Some(_), None) => return false,
-            (Some(most), Some(given)) if given > most => return false,
-            _ => {}
-        }
         value.elems.iter().enumerate().all(|(at, elem)| {
-            let Some((wanted, may_lack)) = want.at(at) else {
+            let Some(wanted) = want.place_of(at, value.elems.len()) else {
                 return false;
             };
-            let wanted = self.arena.union(wanted);
-            (may_lack || elem.place == Slot::Required) && self.fits(wanted, elem.ty)
+            (wanted.place != Slot::Required || elem.place == Slot::Required)
+                && self.fits(wanted.ty, elem.ty)
         })
     }
 
@@ -9273,19 +9277,22 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             _ => None,
         };
         for field in &fields {
-            // A tuple has what it holds at each of its places: a place it
-            // may lack goes only into an optional field.
+            // A tuple has a member for each place before its rest: an
+            // optional one goes only into an optional field.
             if let Some(tuple) = &tuple
                 && !field.symbol
                 && is_number_name(&field.name)
             {
-                let held = field.name.parse::<usize>().ok().and_then(|at| tuple.at(at));
+                let held = field
+                    .name
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|at| tuple.member(at));
                 match held {
                     Some((held, may_lack)) => {
                         if may_lack && !field.optional {
                             return false;
                         }
-                        let held = self.arena.union(held);
                         if !self.fits(field.ty, held) {
                             return false;
                         }
