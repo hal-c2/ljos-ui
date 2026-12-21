@@ -20,8 +20,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use ljos_engine::{
-    Atom, Engine, LjosList, LjosObject, LjosType, MetaRef, ObjectId, Point, PropIndex, QtObject,
-    Value, WriteKind,
+    Atom, Engine, EngineError, LjosList, LjosObject, LjosType, MetaRef, ObjectId, Point, PropIndex,
+    QtObject, Value, WriteKind,
 };
 
 use super::driver;
@@ -194,15 +194,15 @@ pub(crate) fn start(
     item: ObjectId,
     index: i32,
     destination: [f64; 2],
-    place: &dyn Fn(PropIndex, f64),
-) -> [bool; 2] {
-    let place_all = || {
-        place(Item::X.index, destination[0]);
-        place(Item::Y.index, destination[1]);
+    place: &dyn Fn(PropIndex, f64) -> Result<(), EngineError>,
+) -> Result<[bool; 2], EngineError> {
+    let place_all = || -> Result<[bool; 2], EngineError> {
+        place(Item::X.index, destination[0])?;
+        place(Item::Y.index, destination[1])?;
+        Ok([false; 2])
     };
     let Some(t) = transition.filter(|t| e.is_alive(*t) && is_a::<Transition>(e, *t)) else {
-        place_all();
-        return [false; 2];
+        return place_all();
     };
     let enabled = e
         .untrack(|| e.read(t, Transition::ENABLED.index))
@@ -213,8 +213,7 @@ pub(crate) fn start(
         Vec::new()
     };
     if anims.is_empty() {
-        place_all();
-        return [false; 2];
+        return place_all();
     }
     tell(e, t, item, index, destination);
     let mut list: Vec<Change> = [0, 1]
@@ -251,11 +250,11 @@ pub(crate) fn start(
     ];
     for axis in [0, 1] {
         if !going[axis] {
-            place(axis_prop(axis), destination[axis]);
+            place(axis_prop(axis), destination[axis])?;
         }
     }
     driver::start_timeline(e, item, timeline, None);
-    going
+    Ok(going)
 }
 
 /// Ends the run a transition has on `item`, where it is.

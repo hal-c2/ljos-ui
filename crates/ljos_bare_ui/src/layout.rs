@@ -28,11 +28,14 @@
 //! effect reads and lays the box out untracked: the same inputs, the same
 //! work, run when one of them changes.
 //!
+//! - `populate`, `add` and `move` run for the children as a positioner's
+//!   do ([`crate::positioner`]).
+//!
 //! Left out, as no program a device runs asks for them yet: `Box`
 //! (`direction`), `Pages`, Qt's `RowLayout` and the rest of
-//! `QtQuick.Layouts`, `LayoutItemProxy`, the `populate`/`add`/
-//! `move` transitions and `LayoutMirroring` (a row runs right to left by
-//! its `layoutDirection` only). A file that names one fails to load.
+//! `QtQuick.Layouts`, `LayoutItemProxy` and `LayoutMirroring` (a row runs
+//! right to left by its `layoutDirection` only). A file that names one
+//! fails to load.
 
 use alloc::rc::Rc;
 use alloc::vec;
@@ -243,6 +246,29 @@ pub struct Arrangement {
     /// it asks for, instead of leaving it at the end.
     #[ljos(notify)]
     pub spread: bool,
+    /// The transitions it runs for its children, as a positioner's:
+    /// `populate` for those it has when it is first laid out, `add` for one
+    /// that joins later (made, or made visible), `move` for one it places
+    /// somewhere else.
+    #[ljos(notify)]
+    pub populate: Option<ObjectId>,
+    #[ljos(notify)]
+    pub add: Option<ObjectId>,
+    #[ljos(notify, rename = "move")]
+    pub move_transition: Option<ObjectId>,
+}
+
+/// `[populate, add, move]` of an arrangement, or `None` when it has none.
+fn transitions(e: &Engine, obj: ObjectId) -> Option<crate::positioner::Transitions> {
+    crate::positioner::transitions(
+        e,
+        obj,
+        [
+            Arrangement::POPULATE.index,
+            Arrangement::ADD.index,
+            Arrangement::MOVE_TRANSITION.index,
+        ],
+    )
 }
 
 #[ljos_impl]
@@ -408,6 +434,13 @@ pub fn register_layout(engine: &Engine) {
     engine.register_module(
         ljos_engine::module!("Ljos.Layout" 1.0 => [Row, Column, Grid, crate::flow::Flow, Layout]),
     );
+    // The desktop's `Flow` is `QtQuick`'s, and its `Positioner` with it.
+    engine.register_type(
+        "QtQuick",
+        ljos_engine::Version::new(2, 0),
+        MetaRef::Static(crate::flow::Flow::static_meta()),
+    );
+    crate::positioner::register(engine, crate::flow::is_flow);
     engine.on_attached_created_of::<LayoutAttached>(|e, item, _att| {
         if is_layout(e, item)
             && let Ok(hints) = state(e, item, |s| s.hints)
@@ -1215,8 +1248,12 @@ fn arrange(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     let Some((plan, placed)) = work else {
         return Ok(());
     };
-    e.batch(|| -> Result<(), EngineError> {
-        for (c, g) in placed.iter().filter(|(c, _)| e.is_alive(*c)) {
+    let mut pass = crate::positioner::begin_pass(e, obj, transitions(e, obj));
+    let done = e.batch(|| -> Result<(), EngineError> {
+        // A child that is gone takes no place in the index a transition
+        // reads, as it takes none in a positioner's.
+        let live = placed.iter().filter(|(c, _)| e.is_alive(*c));
+        for (i, (c, g)) in live.enumerate() {
             let gives = given_to(e, *c)
                 .filter(|g| g.by == obj)
                 .map_or([false; 2], |g| g.at.map(|v| !v.is_nan()));
@@ -1228,11 +1265,14 @@ fn arrange(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
                     write_placed(e, *c, p, Value::Real(*v))?;
                 }
             }
-            write_placed(e, *c, Item::X.index, Value::Real(g[0]))?;
-            write_placed(e, *c, Item::Y.index, Value::Real(g[1]))?;
+            crate::positioner::place_at(e, pass.as_mut(), *c, i, [g[0], g[1]], &|p, v| {
+                write_placed(e, *c, p, Value::Real(v))
+            })?;
         }
         Ok(())
-    })?;
+    });
+    crate::positioner::end_pass(e, obj, pass, |id| placed.iter().any(|(c, _)| *c == id));
+    done?;
     for c in plan.cells.iter().filter(|c| c.layout) {
         if e.is_alive(c.item) {
             arrange(e, c.item)?;
@@ -1531,9 +1571,10 @@ fn line(
     )?;
     show_own_minimum(e, obj, &hints)?;
     let sides = [Item::WIDTH.index, Item::HEIGHT.index];
-    e.batch(|| -> Result<(), EngineError> {
+    let mut pass = crate::positioner::begin_pass(e, obj, transitions(e, obj));
+    let done = e.batch(|| -> Result<(), EngineError> {
         let mut at = 0.0;
-        for ((c, s), given) in shown.iter().zip(&sizes).zip(&given) {
+        for (i, ((c, s), given)) in shown.iter().zip(&sizes).zip(&given).enumerate() {
             let mut p = [0.0; 2];
             p[main] = if rtl { room - at - s[main] } else { at } + lead[main];
             p[cross] = lead[cross];
@@ -1545,10 +1586,13 @@ fn line(
                     write_placed(e, *c, *prop, Value::Real(v))?;
                 }
             }
-            write_placed(e, *c, Item::X.index, Value::Real(p[0]))?;
-            write_placed(e, *c, Item::Y.index, Value::Real(p[1]))?;
+            crate::positioner::place_at(e, pass.as_mut(), *c, i, p, &|prop, v| {
+                write_placed(e, *c, prop, Value::Real(v))
+            })?;
         }
         Ok(())
-    })?;
+    });
+    crate::positioner::end_pass(e, obj, pass, |id| shown.contains(&id));
+    done?;
     Ok(changed)
 }

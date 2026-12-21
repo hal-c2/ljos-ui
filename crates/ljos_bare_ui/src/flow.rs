@@ -13,13 +13,16 @@
 //! - A child whose own `visible` is false, or with no width or height,
 //!   takes no room. A positioner never sizes a child; it takes its implicit
 //!   size from what it placed.
+//! - `populate`, `add` and `move` run for the children it places, and the
+//!   attached `Positioner` tells each child where it stands
+//!   ([`crate::positioner`]). `QtQuick` has the same `Flow`, as on the
+//!   desktop, so a file that asks for `Positioner` finds both.
 //!
 //! The desktop lays a positioner out in its scene's polish pass; the
 //! device's scene has none, so a Flow follows its inputs with an effect of
 //! its own, as a `Row` does ([`crate::layout`]).
 //!
-//! Left out, as for the device's `Row` and `Column`: the `populate`, `add`
-//! and `move` transitions, the attached `Positioner`, `LayoutMirroring`,
+//! Left out, as for the device's `Row` and `Column`: `LayoutMirroring`,
 //! and the warning (and giving up) for a child anchored inside a Flow.
 
 use alloc::vec::Vec;
@@ -32,6 +35,7 @@ use ljos_engine::{
 use crate::EnumTable;
 use crate::item::{Item, is_unset, num, size_follows_implicit};
 use crate::layout::flow;
+use crate::positioner;
 
 /// `Qt.RightToLeft`.
 const RIGHT_TO_LEFT: i32 = 1;
@@ -63,6 +67,15 @@ pub struct Flow {
     pub top_padding: f64,
     #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub bottom_padding: f64,
+    /// The transitions it runs for its children: `populate` for those it
+    /// has when it is first laid out, `add` for one that joins later (made,
+    /// or made visible), `move` for one it places somewhere else.
+    #[ljos(notify)]
+    pub populate: Option<ObjectId>,
+    #[ljos(notify)]
+    pub add: Option<ObjectId>,
+    #[ljos(notify, rename = "move")]
+    pub move_transition: Option<ObjectId>,
 }
 
 fn flow_enums() -> EnumTable {
@@ -284,17 +297,38 @@ fn run(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
         } else {
             0.0
         };
-        for k in &placed {
+        let transitions = positioner::transitions(
+            e,
+            obj,
+            [
+                Flow::POPULATE.index,
+                Flow::ADD.index,
+                Flow::MOVE_TRANSITION.index,
+            ],
+        );
+        let mut pass = positioner::begin_pass(e, obj, transitions);
+        let done = placed.iter().enumerate().try_for_each(|(i, k)| {
             let x = if rtl {
                 width - pad[2] - k.x - k.w
             } else {
                 pad[0] + k.x
             };
-            write(e, k.id, Item::X.index, x, WriteKind::Layout)?;
-            write(e, k.id, Item::Y.index, pad[1] + k.y, WriteKind::Layout)?;
-        }
-        Ok(())
+            positioner::place_at(e, pass.as_mut(), k.id, i, [x, pad[1] + k.y], &|p, v| {
+                write(e, k.id, p, v, WriteKind::Layout)
+            })
+        });
+        positioner::end_pass(e, obj, pass, |id| placed.iter().any(|k| k.id == id));
+        done?;
+        let ids: Vec<ObjectId> = placed.iter().map(|k| k.id).collect();
+        positioner::set_placed(e, obj, &ids);
+        positioner::tell(e, &children(e, obj), &ids)
     })
+}
+
+/// Whether `obj` is a `Flow`, whose children the attached `Positioner`
+/// tells.
+pub(crate) fn is_flow(e: &Engine, obj: ObjectId) -> bool {
+    e.inherits(obj, Flow::static_meta())
 }
 
 #[cfg(test)]

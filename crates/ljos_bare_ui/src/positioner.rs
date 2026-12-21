@@ -28,6 +28,7 @@ use ljos_engine::{
 
 use crate::FxHashMap;
 use crate::animation::transition;
+use crate::item::Item;
 
 /// `Positioner` (QtQuick), attached only.
 #[derive(Debug, Default, LjosObject)]
@@ -106,7 +107,7 @@ fn memory(e: &Engine) -> Rc<Memory> {
 
 /// Takes out what `obj` remembers of its moves, for a pass to work with
 /// while its transitions run; [`put_moves`] puts it back.
-pub(crate) fn take_moves(e: &Engine, obj: ObjectId) -> Moves {
+fn take_moves(e: &Engine, obj: ObjectId) -> Moves {
     let m = memory(e);
     let mut of = m.of.borrow_mut();
     of.get_mut(&obj)
@@ -115,7 +116,7 @@ pub(crate) fn take_moves(e: &Engine, obj: ObjectId) -> Moves {
 }
 
 /// Puts back the moves [`take_moves`] took out, after the pass.
-pub(crate) fn put_moves(e: &Engine, obj: ObjectId, moves: Moves) {
+fn put_moves(e: &Engine, obj: ObjectId, moves: Moves) {
     with_kept(e, obj, |k| k.moves = moves);
 }
 
@@ -145,7 +146,7 @@ fn with_kept(e: &Engine, obj: ObjectId, f: impl FnOnce(&mut Kept)) {
 /// it does not move were given to `place`. False when no transition is
 /// for it, and the pass places it itself.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn arrive_at(
+fn arrive_at(
     e: &Engine,
     mem: &mut Moves,
     [populate, add, moved]: &Transitions,
@@ -153,12 +154,12 @@ pub(crate) fn arrive_at(
     index: usize,
     dest: [f64; 2],
     differs: impl Fn([f64; 2]) -> bool,
-    place: &dyn Fn(PropIndex, f64),
-) -> bool {
+    place: &dyn Fn(PropIndex, f64) -> Result<(), EngineError>,
+) -> Result<bool, EngineError> {
     let before = mem.at.insert(item, dest);
     if transition::is_moving(e, item) {
         if mem.going.get(&item) == Some(&dest) {
-            return true;
+            return Ok(true);
         }
         transition::forget(e, item);
         mem.going.remove(&item);
@@ -172,13 +173,63 @@ pub(crate) fn arrive_at(
             Some(_) => None,
         }
     };
-    let Some(t) = t else { return false };
+    let Some(t) = t else { return Ok(false) };
     let index = i32::try_from(index).unwrap_or(i32::MAX);
-    let going = transition::start(e, Some(t), item, index, dest, place);
+    let going = transition::start(e, Some(t), item, index, dest, place)?;
     if going.iter().any(|g| *g) {
         mem.going.insert(item, dest);
     }
-    true
+    Ok(true)
+}
+
+/// A pass of `obj` that has `transitions`: what it remembers, taken out
+/// for the pass ([`end_pass`] puts it back). `None` for one without
+/// transitions, which places its children without keeping where.
+pub(crate) fn begin_pass(
+    e: &Engine,
+    obj: ObjectId,
+    transitions: Option<Transitions>,
+) -> Option<(Moves, Transitions)> {
+    transitions.map(|ts| (take_moves(e, obj), ts))
+}
+
+/// Ends a pass [`begin_pass`] began, which placed what `kept` says.
+pub(crate) fn end_pass(
+    e: &Engine,
+    obj: ObjectId,
+    pass: Option<(Moves, Transitions)>,
+    kept: impl Fn(ObjectId) -> bool,
+) {
+    if let Some((mut moves, _)) = pass {
+        moves.placed(kept);
+        put_moves(e, obj, moves);
+    }
+}
+
+/// Puts `c`, the `index`th child a pass places, at `at`: through the
+/// transition that is for it, if there is one, and else as `place` does.
+pub(crate) fn place_at(
+    e: &Engine,
+    pass: Option<&mut (Moves, Transitions)>,
+    c: ObjectId,
+    index: usize,
+    at: [f64; 2],
+    place: &dyn Fn(PropIndex, f64) -> Result<(), EngineError>,
+) -> Result<(), EngineError> {
+    if let Some((mem, ts)) = pass
+        && arrive_at(e, mem, ts, c, index, at, |was| was != at, place)?
+    {
+        return Ok(());
+    }
+    place(Item::X.index, at[0])?;
+    place(Item::Y.index, at[1])
+}
+
+/// `[populate, add, move]` as `obj` has them at `props`, or `None` when it
+/// has none: most have none.
+pub(crate) fn transitions(e: &Engine, obj: ObjectId, props: [PropIndex; 3]) -> Option<Transitions> {
+    let all = props.map(|p| e.untrack(|| e.read(obj, p)).as_object());
+    all.iter().any(Option::is_some).then_some(all)
 }
 
 fn attacher() -> MetaRef {
