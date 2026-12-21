@@ -790,7 +790,11 @@ fn a_shorter_route_passes_the_key_on_from_an_item_a_longer_one_reached() {
         true
     ));
     assert_eq!(app.num("root", "d"), 1.0, "d took it");
-    assert_eq!(app.num("root", "c"), 1.0, "c heard it once, at the long route's end");
+    assert_eq!(
+        app.num("root", "c"),
+        1.0,
+        "c heard it once, at the long route's end"
+    );
 }
 
 /// A `Wheel` its sibling turns off while the turn is under way does not

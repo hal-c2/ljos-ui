@@ -1128,8 +1128,13 @@ fn files_match(held: &[String], listed: &[&str]) -> bool {
 
 // `*` matches any part of a single name, never a `/`.
 fn path_matches(pattern: &str, path: &str) -> bool {
-    let (pattern, path): (Vec<&str>, Vec<&str>) = (pattern.split('/').collect(), path.split('/').collect());
-    pattern.len() == path.len() && pattern.iter().zip(&path).all(|(p, n)| name_matches(p.as_bytes(), n.as_bytes()))
+    let (pattern, path): (Vec<&str>, Vec<&str>) =
+        (pattern.split('/').collect(), path.split('/').collect());
+    pattern.len() == path.len()
+        && pattern
+            .iter()
+            .zip(&path)
+            .all(|(p, n)| name_matches(p.as_bytes(), n.as_bytes()))
 }
 
 fn name_matches(pattern: &[u8], name: &[u8]) -> bool {
@@ -1630,7 +1635,11 @@ impl Slot {
             }
         }
         held.sort();
-        let listed: Vec<&str> = doc.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let listed: Vec<&str> = doc
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
         if files_match(&held, &listed) {
             Ok(())
         } else {
@@ -2524,11 +2533,20 @@ mod tests {
     fn a_listed_star_stands_for_part_of_one_name_and_each_line_for_one_file() {
         let held = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
         let two = held(&["run-a/shown-1.ppm", "run-b/shown-1.ppm"]);
-        assert!(files_match(&two, &["run-*/shown-1.ppm", "run-*/shown-1.ppm"]));
+        assert!(files_match(
+            &two,
+            &["run-*/shown-1.ppm", "run-*/shown-1.ppm"]
+        ));
         // One line does not stand for two files, nor `*` for a directory.
         assert!(!files_match(&two, &["run-*/shown-1.ppm"]));
-        assert!(!files_match(&held(&["run-a/x/shown-1.ppm"]), &["run-*/shown-1.ppm"]));
-        assert!(!files_match(&held(&["shown-1.ppm"]), &["run-*/shown-1.ppm"]));
+        assert!(!files_match(
+            &held(&["run-a/x/shown-1.ppm"]),
+            &["run-*/shown-1.ppm"]
+        ));
+        assert!(!files_match(
+            &held(&["shown-1.ppm"]),
+            &["run-*/shown-1.ppm"]
+        ));
         assert!(files_match(&held(&["shown-2.ppm"]), &["shown-2.ppm"]));
         assert!(!files_match(&held(&["shown-2.ppm"]), &["shown-1.ppm"]));
     }
