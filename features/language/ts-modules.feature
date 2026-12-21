@@ -1168,6 +1168,54 @@ Feature: TypeScript modules imported by a QML file
       ljos: 3 errors
       """
 
+  # tsc 7.0.2 refuses lines 8 (TS2345), 9 to 12, 15 and 17 (TS2322) and 14
+  # (TS2741), and nothing else: an array goes into an object type by its
+  # members wherever one is wanted, an argument's, a field's, an element's
+  # or a return's as an assignment's, each method held to what it takes
+  # and gives, `toString` and `at` as well.
+  Scenario: An array goes into an object type by its members in a call, a field, an element and a return
+    Given the file "members.ts" without its indentation:
+      """ts
+      type Push = { push(x: number): number }
+      type Named = { toString(): string; at(i: number): number | undefined }
+      export const words: string[] = ["a"]
+      export const xs: number[] = [1]
+      export const kept: readonly number[] = [1]
+      function pushes(o: Push): void { o.push(1) }
+      pushes(xs)
+      pushes(words)
+      export const held: { p: Push } = { p: words }
+      export const each: Push[] = [xs, words]
+      export function made(): Push { return words }
+      export const later: () => Push = () => words
+      export const named: { p: Named } = { p: xs }
+      export const none: { p: Push } = { p: kept }
+      export const joined: { p: { concat(x: string): number[] } } = { p: xs }
+      export const maps: Array<{ map: (f: (x: number) => string) => string[] }> = [xs]
+      export const wrong: Array<{ map: (f: (x: string) => string) => string[] }> = [xs]
+      """
+    And the file "Members.ljos":
+      """ljos
+      import Ljos.Ui
+      import "members.ts" as Members
+      Item {}
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      members.ts:8:8: error: `o` is an object; this gives it a string[] [ts-assign-type]
+      members.ts:9:34: error: `held.p` is an object; this gives it a string[] [ts-assign-type]
+      members.ts:10:29: error: `each` is a { push: (x: number) => number }[]; this gives it a (string[] | number[])[] [ts-assign-type]
+      members.ts:11:39: error: this function returns an object; this gives it a string[] [ts-assign-type]
+      members.ts:12:34: error: `later` is `() => { push: (x: number) => number }`; this gives it `() => string[]` [ts-assign-type]
+      members.ts:12:40: error: this function returns an object; this gives it a string[] [ts-assign-type]
+      members.ts:14:34: error: `none.p` is an object; this gives it a readonly number[] [ts-assign-type]
+      members.ts:15:63: error: `joined.p` is an object; this gives it a number[] [ts-assign-type]
+      members.ts:17:78: error: `wrong` is a { map: (f: (x: string) => string) => string[] }[]; this gives it a number[][] [ts-assign-type]
+      2 files, 9 errors, 0 warnings
+      ljos: 9 errors
+      """
+
   Scenario: An object goes where a union of records is wanted by the literal that tells them apart
     Given the file "feed.ts" without its indentation:
       """ts
