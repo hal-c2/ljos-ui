@@ -193,7 +193,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // own name. A key near one is then held to the string index,
                 // or with none refused, as tsc holds one that is no key of
                 // the index; the few keys the pattern leaves out that are of
-                // it (a number of more than 15 digits) are held the same way.
+                // it (a number name of more than 15 significant digits, or one
+                // under 1e-307) are held the same way.
                 let anything = || Literal::Object(Vec::new());
                 let string_value = string.map(|index| self.schema(index.value, depth + 1));
                 let mut patterns: Vec<(String, Literal)> = Vec::new();
@@ -276,16 +277,30 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 /// Keys a number index signature reads, as a regular expression: texts
 /// JavaScript makes of a number (`is_number_name`), and only those, so a
 /// key that only looks like one (`-0`, `1e+5`, `01`) is held to what else
-/// it is. It finds every one of at most 7 significant digits, every
-/// integer of at most 15 and every one written with an exponent of at most
-/// 15, between 1e-307 and 1e308. A longer one it leaves to what else the
-/// key is: which longer texts JavaScript writes, a regular expression
-/// cannot say.
+/// it is. It finds every one of at most 15 significant digits from 1e-307
+/// up to 1e308, each in the layout JavaScript writes it in: a double holds
+/// 15 decimal digits, so every such text is one JavaScript writes of the
+/// number it reads as. A longer one it leaves to what else the key is:
+/// which longer texts JavaScript writes, a regular expression cannot say.
 const NUMBER_KEY: &str = concat!(
     r"^(?:0|NaN|-?Infinity|-?(?:",
     r"[1-9][0-9]{0,14}(?:0{1,6})?",
-    r"|[1-9][0-9]{0,6}\.[0-9]{0,6}[1-9]",
-    r"|0\.0{0,5}[1-9](?:[0-9]{0,8}[1-9])?",
+    r"|[1-9](?:\.[0-9]{0,13}",
+    r"|[0-9]\.[0-9]{0,12}",
+    r"|[0-9]{2}\.[0-9]{0,11}",
+    r"|[0-9]{3}\.[0-9]{0,10}",
+    r"|[0-9]{4}\.[0-9]{0,9}",
+    r"|[0-9]{5}\.[0-9]{0,8}",
+    r"|[0-9]{6}\.[0-9]{0,7}",
+    r"|[0-9]{7}\.[0-9]{0,6}",
+    r"|[0-9]{8}\.[0-9]{0,5}",
+    r"|[0-9]{9}\.[0-9]{0,4}",
+    r"|[0-9]{10}\.[0-9]{0,3}",
+    r"|[0-9]{11}\.[0-9]{0,2}",
+    r"|[0-9]{12}\.[0-9]{0,1}",
+    r"|[0-9]{13}\.",
+    r")[1-9]",
+    r"|0\.0{0,5}[1-9](?:[0-9]{0,13}[1-9])?",
     r"|[1-9](?:\.[0-9]{0,13}[1-9])?e(?:",
     r"\+(?:2[1-9]|[3-9][0-9]|[12][0-9]{2}|30[0-7])",
     r"|-(?:[7-9]|[1-9][0-9]|[12][0-9]{2}|30[0-7])",
@@ -317,8 +332,7 @@ mod tests {
     /// A number index's pattern finds only keys JavaScript writes of a
     /// number (`is_number_name`, tsc's numeric name), so a key that only
     /// looks like one is left to the string index; and it finds every one
-    /// of at most 7 significant digits, every integer of at most 15 and
-    /// every one written with an exponent of at most 15.
+    /// of at most 15 significant digits from 1e-307 up to 1e308.
     #[test]
     fn a_number_index_pattern_finds_only_number_names() {
         let pattern = regex::Regex::new(NUMBER_KEY).expect("a regular expression");
@@ -344,10 +358,7 @@ mod tests {
             for value in [value, -value] {
                 let name = number_key(value);
                 let normal = value.abs() >= 1e-307 && value.abs() < 1e308;
-                let sure = significant(&name) <= 7
-                    || (significant(&name) <= 15 && !name.contains('.') && !name.contains('e'))
-                    || (significant(&name) <= 15 && name.contains('e'));
-                if normal && sure {
+                if normal && significant(&name) <= 15 {
                     assert!(pattern.is_match(&name), "{name:?} is a number's name");
                 }
                 let near = [
@@ -362,6 +373,16 @@ mod tests {
                     format!("{mantissa}{}", "0".repeat((next() % 12) as usize)),
                     format!("0.{}{mantissa}", "0".repeat((next() % 8) as usize)),
                     format!("{}.{}", &mantissa[..1], &mantissa[1..]),
+                    {
+                        let at = 1 + (next() as usize) % mantissa.len();
+                        let (whole, part) = mantissa.split_at(at);
+                        format!("{whole}.{}", part.trim_end_matches('0'))
+                    },
+                    {
+                        let at = 1 + (next() as usize) % mantissa.len();
+                        let (whole, part) = mantissa.split_at(at);
+                        format!("0.{}{whole}{part}", "0".repeat(at % 7))
+                    },
                 ];
                 for key in near {
                     if pattern.is_match(&key) {
@@ -386,7 +407,18 @@ mod tests {
         ] {
             assert!(pattern.is_match(name), "{name:?} is found");
         }
-        for name in ["1e+21", "-2.5e-30", "100000000000000000000", "0.000001"] {
+        for name in [
+            "1e+21",
+            "-2.5e-30",
+            "100000000000000000000",
+            "0.000001",
+            "1.23456789",
+            "12345678.1234567",
+            "1234567890123.45",
+            "-99999999999999.9",
+            "0.000123456789012345",
+            "1.23456789012345e-7",
+        ] {
             assert!(pattern.is_match(name), "{name:?} is found");
         }
         for not in [
@@ -402,6 +434,8 @@ mod tests {
             "1.",
             "x",
             "12345678901234567890",
+            "1000000000000000000000",
+            "0.0000001",
             "1e+400",
             "5e-324",
         ] {
