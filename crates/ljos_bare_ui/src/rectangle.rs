@@ -159,7 +159,9 @@ pub fn paint(engine: &Engine, obj: ObjectId, size: Size, out: &mut DisplayListBu
     let antialiasing = if assigned(Item::ANTIALIASING.index) {
         engine.read(obj, Item::ANTIALIASING.index).to_boolean()
     } else {
-        radii.iter().any(|r| *r > 0.0)
+        // `radius` counts though every corner is given as 0, as on the
+        // desktop.
+        radius > 0.0 || radii.iter().any(|r| *r > 0.0)
     };
     // Qt reads `border.width` as 1 by default but draws no border until the
     // author assigns its width or colour.

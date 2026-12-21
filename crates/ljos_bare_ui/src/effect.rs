@@ -261,6 +261,14 @@ impl Default for Params {
     }
 }
 
+impl Params {
+    /// Whether there is a shadow to see, as on the desktop: a shadow
+    /// scaled to nothing or flipped by a negative (or NaN) scale is none.
+    pub(crate) fn shows(&self) -> bool {
+        self.shadow && self.opacity > 0.0 && !self.color.is_transparent() && self.scale > 0.0
+    }
+}
+
 /// Reads `obj`'s shadow.
 pub(crate) fn params(e: &Engine, obj: ObjectId) -> Params {
     let num = |p: ljos_engine::PropIndex| e.read(obj, p).to_number();
@@ -350,8 +358,7 @@ impl Glow {
         };
         let copy = *self.copy.get_or_insert_with(|| tree.add_child(self.holder));
         self.stale |= copy_root(tree, source, copy, self.holder, self.params.size);
-        let want =
-            self.params.shadow && self.params.opacity > 0.0 && !self.params.color.is_transparent();
+        let want = self.params.shows();
         let mut made = false;
         if want && (self.stale || self.made_at != Some(self.params.radius)) {
             // The picture before last is no longer drawn by any frame, so
@@ -388,7 +395,7 @@ impl Glow {
             return;
         }
         self.drawn = Some((p, map));
-        let shown = p.shadow && p.opacity > 0.0 && !p.color.is_transparent();
+        let shown = p.shows();
         let content = match (&self.picture, shown) {
             (Some((image, area)), true) => {
                 let centre = Vec2::new(p.size.width / 2.0, p.size.height / 2.0);

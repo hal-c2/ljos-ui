@@ -10,9 +10,12 @@
 //!   press goes on to the items beneath, as in Qt.
 //! - A `Drag` takes the pointer once it has gone further than its
 //!   `dragThreshold` along an axis; a move further than the system's
-//!   drag distance is no tap. A tap let go where its target is taps
-//!   (twice within 400 ms and 10 px is a double tap); a press held for
-//!   `longPressThreshold` seconds is a long press and no tap.
+//!   drag distance is no tap. A tap let go taps (twice within 400 ms and
+//!   10 px is a double tap), wherever it is let go under the default
+//!   `DragThreshold`; `WithinBounds` and `ReleaseWithinBounds` tap only
+//!   when let go over the target, and `WithinBounds` lets go once the
+//!   pointer leaves it. A press held for `longPressThreshold` seconds is a
+//!   long press and no tap.
 //! - The crown is a wheel turned over the middle of the screen: a detent
 //!   is a notch of 120 eighths of a degree, clockwise read as the wheel
 //!   turned down, which a desktop's wheel calls +1 notch.
@@ -620,7 +623,7 @@ struct State {
     dragging: Cell<Option<Dragging>>,
     last_taps: RefCell<Vec<LastTap>>,
     /// The `Wheel` that is active, and the timer that ends it.
-    wheel: Cell<Option<(ObjectId, TimerId)>>,
+    wheel: Cell<Option<(ObjectId, Option<TimerId>)>>,
     focus: Cell<Option<ObjectId>>,
 }
 
@@ -826,8 +829,16 @@ fn arm_long_press(engine: &Engine, h: ObjectId) -> Option<TimerId> {
     if seconds.is_nan() || seconds <= 0.0 {
         return None;
     }
-    let at = engine.now() + Duration::from_secs_f64(seconds);
-    Some(engine.call_at(at, move |e| long_press(e, h, seconds)))
+    // Longer than a `Duration` holds, `Infinity` too: never long.
+    let wait = seconds_from_now(seconds)?;
+    Some(engine.call_at(engine.now() + wait, move |e| long_press(e, h, seconds)))
+}
+
+/// `seconds` a script gave as a wait, or `None` where no wait that long
+/// can be armed: a script's number is any double, and a wait past what a
+/// `Duration` holds would panic, which a device cannot recover from.
+fn seconds_from_now(seconds: f64) -> Option<Duration> {
+    Duration::try_from_secs_f64(seconds).ok()
 }
 
 fn long_press(engine: &Engine, h: ObjectId, seconds: f64) {
@@ -849,6 +860,44 @@ fn long_press(engine: &Engine, h: ObjectId, seconds: f64) {
     }
 }
 
+fn policy(engine: &Engine, h: ObjectId) -> i32 {
+    engine.read_number(h, TapHandler::GESTURE_POLICY.index) as i32
+}
+
+/// Whether `pos`, in the scene, is over the item `h` taps for.
+fn over_target(engine: &Engine, h: ObjectId, pos: Point) -> bool {
+    target_of(engine, h)
+        .is_some_and(|item| inside(engine, item, scene_transform(engine, item).inverse() * pos))
+}
+
+/// A `WithinBounds` tap lets go of the press once it leaves its target.
+fn leave_out_of_bounds(engine: &Engine, pos: Point) {
+    let st = state(engine);
+    let gone: Vec<Held> = {
+        let mut taps = st.taps.borrow_mut();
+        let (out, kept): (Vec<Held>, Vec<Held>) =
+            core::mem::take(&mut *taps).into_iter().partition(|t| {
+                engine.is_alive(t.h)
+                    && policy(engine, t.h) == gesture_policy::WITHIN_BOUNDS
+                    && !over_target(engine, t.h, pos)
+            });
+        *taps = kept;
+        out
+    };
+    for t in gone {
+        let_go(engine, &t);
+    }
+}
+
+/// The tap `t` let go of the press without tapping.
+fn let_go(engine: &Engine, t: &Held) {
+    if let Some(timer) = t.timer {
+        engine.cancel_call(timer);
+    }
+    put(engine, t.h, TapHandler::PRESSED.index, Value::Bool(false));
+    put(engine, t.h, TapHandler::TIME_HELD.index, Value::Real(-1.0));
+}
+
 fn moved(engine: &Engine, pos: Point) -> bool {
     let st = state(engine);
     let Some(press) = st.press.get() else {
@@ -859,6 +908,7 @@ fn moved(engine: &Engine, pos: Point) -> bool {
         drag_move(engine, &drag, press, d);
         return true;
     }
+    leave_out_of_bounds(engine, pos);
     let mut handled = false;
     let candidates: Vec<ObjectId> = st.drags.borrow().clone();
     for h in candidates {
@@ -985,11 +1035,7 @@ fn end_drag(engine: &Engine) {
 fn cancel_taps(engine: &Engine) {
     let taps = core::mem::take(&mut *state(engine).taps.borrow_mut());
     for t in taps {
-        if let Some(timer) = t.timer {
-            engine.cancel_call(timer);
-        }
-        put(engine, t.h, TapHandler::PRESSED.index, Value::Bool(false));
-        put(engine, t.h, TapHandler::TIME_HELD.index, Value::Real(-1.0));
+        let_go(engine, &t);
     }
 }
 
@@ -1018,11 +1064,12 @@ fn release(engine: &Engine, pos: Point) -> bool {
         if !engine.is_alive(t.h) {
             continue;
         }
-        let at = target_of(engine, t.h);
+        // As on the desktop: the default policy only watches the press, so
+        // where it is let go does not matter; the others hold it and tap
+        // only over their target.
         let tapped = !t.long
-            && at.is_some_and(|item| {
-                inside(engine, item, scene_transform(engine, item).inverse() * pos)
-            });
+            && (policy(engine, t.h) == gesture_policy::DRAG_THRESHOLD
+                || over_target(engine, t.h, pos));
         if tapped {
             tap(engine, t.h, pos);
         }
@@ -1136,7 +1183,9 @@ fn wheel(engine: &Engine, h: ObjectId, local: Point, angle: IntPoint) {
 fn stay_active(engine: &Engine, h: ObjectId) {
     let st = state(engine);
     if let Some((old, timer)) = st.wheel.take() {
-        engine.cancel_call(timer);
+        if let Some(timer) = timer {
+            engine.cancel_call(timer);
+        }
         if old != h {
             put(
                 engine,
@@ -1150,14 +1199,20 @@ fn stay_active(engine: &Engine, h: ObjectId) {
     let seconds = engine
         .read_number(h, WheelHandler::ACTIVE_TIMEOUT.index)
         .max(0.0);
-    let timer = engine.call_at(engine.now() + Duration::from_secs_f64(seconds), move |e| {
+    // A timeout past what can be armed never ends: the handler stays
+    // active until another handler's turn.
+    let Some(wait) = seconds_from_now(seconds) else {
+        st.wheel.set(Some((h, None)));
+        return;
+    };
+    let timer = engine.call_at(engine.now() + wait, move |e| {
         let st = state(e);
         if st.wheel.get().is_some_and(|(o, _)| o == h) {
             st.wheel.set(None);
         }
         put(e, h, PointerHandler::ACTIVE.index, Value::Bool(false));
     });
-    st.wheel.set(Some((h, timer)));
+    st.wheel.set(Some((h, Some(timer))));
 }
 
 // ------------------------------------------------------------ keys and focus

@@ -98,11 +98,9 @@ impl DelegateHost for Host {
         if !is_item(e, object) {
             return;
         }
+        // Leaving the lists it is in is `sync_parent`'s.
         let _ = e.batch(|| -> Result<(), EngineError> {
-            if let Some(parent) = e.untrack(|| e.visual_parent(object)) {
-                for p in [Item::CHILDREN.index, Item::DATA.index] {
-                    e.list_remove(parent, p, object)?;
-                }
+            if e.untrack(|| e.visual_parent(object)).is_some() {
                 e.set_visual_parent(object, None)?;
             }
             sync_parent(e, object, None)
@@ -128,16 +126,17 @@ impl DelegateHost for Host {
 }
 
 /// Makes `object` a child of `parent` right before `anchor`, in the lists
-/// a scene and a layout read and among the visual children. The device's
-/// items keep their lists by hand (`item.rs`), so this does it here.
+/// a scene and a layout read and among the visual children. A reparent
+/// appends to the lists (`item.rs`'s `sync_parent`), so a place among them
+/// is made here.
 fn place(
     e: &Engine,
     object: ObjectId,
     parent: ObjectId,
     anchor: ObjectId,
 ) -> Result<(), EngineError> {
-    let old = e.untrack(|| e.visual_parent(object));
-    if old == Some(parent) {
+    let old = e.with(object, |i: &Item| i.synced_parent)?;
+    if old == Some(parent) && e.untrack(|| e.visual_parent(object)) == Some(parent) {
         return place_before(e, parent, &[object], anchor);
     }
     if let Some(old) = old.filter(|o| e.is_alive(*o) && is_item(e, *o)) {
@@ -150,6 +149,9 @@ fn place(
             e.list_push(parent, p, object)?;
         }
     }
+    // The lists are in step already, which is what this records: the
+    // reparent below then has nothing to add.
+    e.with_mut(object, |i: &mut Item| i.synced_parent = Some(parent))?;
     e.set_visual_parent_before(object, parent, anchor)?;
     sync_parent(e, object, Some(parent))
 }

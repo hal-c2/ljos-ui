@@ -142,3 +142,93 @@ fn find(engine: &Engine, root: ObjectId, name: &str) -> ObjectId {
     }
     panic!("no object named {name}")
 }
+
+fn listed(engine: &Engine, obj: ObjectId, list: &str) -> Vec<ObjectId> {
+    match engine.read_by_name(obj, list) {
+        Value::List(l) => l.iter().filter_map(Value::as_object).collect(),
+        other => panic!("{list} is {other:?}"),
+    }
+}
+
+const TWO_BOXES: &str = r#"
+import Ljos.Ui
+
+Rectangle {
+    width: 64
+    height: 48
+    fill: "white"
+    Item { objectName: "left"; width: 32; height: 48
+        Rectangle { objectName: "dot"; width: 4; height: 4; fill: "red" }
+    }
+    Item { objectName: "right"; x: 32; width: 32; height: 48 }
+}
+"#;
+
+/// As on the desktop: `parent` assigned moves the item out of the old
+/// parent's `children` and `data` and into the new one's, once.
+#[test]
+fn an_item_given_another_parent_leaves_the_old_ones_lists_for_the_new_ones() {
+    let (engine, root) = load(TWO_BOXES);
+    let (left, right, dot) = (
+        find(&engine, root, "left"),
+        find(&engine, root, "right"),
+        find(&engine, root, "dot"),
+    );
+    assert_eq!(listed(&engine, left, "children"), [dot]);
+    assert_eq!(listed(&engine, left, "data"), [dot]);
+    engine
+        .write_by_name(dot, "parent", Value::Object(right))
+        .expect("parent");
+    assert_eq!(engine.visual_parent(dot), Some(right));
+    for list in ["children", "data"] {
+        assert!(listed(&engine, left, list).is_empty(), "left's {list}");
+        assert_eq!(listed(&engine, right, list), [dot], "right's {list}");
+    }
+    engine
+        .write_by_name(dot, "parent", Value::Null)
+        .expect("parent");
+    assert!(listed(&engine, right, "children").is_empty());
+}
+
+/// A rectangle half a pixel off the grid: its left edge is a half-covered
+/// column when it is anti-aliased.
+fn edge(antialiasing: &str) -> u16 {
+    let source = format!(
+        r#"
+import Ljos.Ui
+
+Rectangle {{
+    width: 64
+    height: 48
+    fill: "black"
+    Rectangle {{
+        x: 10.5; y: 8; width: 20; height: 20
+        fill: "white"
+        radius: 6
+        topLeftRadius: 0; topRightRadius: 0; bottomLeftRadius: 0; bottomRightRadius: 0
+        {antialiasing}
+    }}
+}}
+"#
+    );
+    let (engine, root) = load(&source);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), W, H).expect("scene");
+    scene.frame();
+    at(&draw(&scene), 10, 18)
+}
+
+/// As on the desktop, `radius` turns anti-aliasing on by default though
+/// every corner is given as square.
+#[test]
+fn a_radius_anti_aliases_by_default_though_every_corner_is_square() {
+    let soft = edge("");
+    assert!(
+        soft != 0 && soft != WHITE,
+        "a half-covered edge: {soft:#06x}"
+    );
+    let hard = edge("antialiasing: false");
+    assert!(
+        hard == 0 || hard == WHITE,
+        "no blend when turned off: {hard:#06x}"
+    );
+}

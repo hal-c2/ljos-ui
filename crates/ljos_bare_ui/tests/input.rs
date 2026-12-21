@@ -118,6 +118,7 @@ Rectangle {
 
     Wheel {
         id: wheel
+        objectName: "wheel"
         onWheel: (event: WheelEvent) => {
             root.notches += Math.round(-event.angleDelta.y / 120)
         }
@@ -386,4 +387,59 @@ fn a_short_touch_in_a_draggable_page_taps() {
     app.tap(50, 50);
     assert_eq!(app.num("button", "taps"), 1.0);
     assert_eq!(app.num("pages", "x"), 0.0);
+}
+
+/// Where a finger lifts just past the chip's edge, within the drag
+/// distance: by the desktop's rules the default policy taps, the two that
+/// keep a tap within bounds do not, and `WithinBounds` lets go of the
+/// press as soon as the finger leaves.
+#[test]
+fn a_tap_let_go_just_off_its_target_taps_unless_its_policy_keeps_it_within_bounds() {
+    for (policy, name, taps, held) in [
+        (0, "DragThreshold", 1.0, true),
+        (1, "WithinBounds", 0.0, false),
+        (2, "ReleaseWithinBounds", 0.0, true),
+    ] {
+        let app = load(WATCH);
+        app.engine
+            .write_by_name(app.find("tap"), "gesturePolicy", Value::Int(policy))
+            .expect("gesturePolicy");
+        app.touch(Phase::Down, 76, 56);
+        // 7 px on, 3 px past the chip's right edge at 80.
+        app.touch(Phase::Move, 83, 58);
+        assert_eq!(app.read("chip", "down"), Value::Bool(held), "{name}");
+        app.touch(Phase::Up, 83, 58);
+        assert_eq!(app.num("root", "presses"), taps, "{name}");
+        assert_eq!(app.read("chip", "down"), Value::Bool(false), "{name}");
+    }
+}
+
+/// A script's number is any double: a wait too long to arm is no panic
+/// on a device, but a wait that never ends.
+#[test]
+fn a_long_press_or_crown_timeout_too_long_to_arm_never_ends() {
+    for seconds in [f64::INFINITY, 1e30] {
+        let app = load(WATCH);
+        app.engine
+            .write_by_name(app.find("tap"), "longPressThreshold", Value::Real(seconds))
+            .expect("longPressThreshold");
+        app.engine
+            .write_by_name(app.find("wheel"), "activeTimeout", Value::Real(seconds))
+            .expect("activeTimeout");
+        app.touch(Phase::Down, 30, 30);
+        app.wait_ms(60_000);
+        assert_eq!(app.num("root", "longs"), 0.0, "{seconds}");
+        app.touch(Phase::Up, 30, 30);
+        assert_eq!(app.num("root", "presses"), 1.0, "{seconds}: a tap");
+        app.button(ButtonEvent::Turn(1));
+        app.wait_ms(60_000);
+        assert_eq!(
+            app.read("root", "wheelActive"),
+            Value::Bool(true),
+            "{seconds}"
+        );
+        // The next turn moves the one timeout on, as before.
+        app.button(ButtonEvent::Turn(1));
+        assert_eq!(app.num("root", "notches"), 2.0, "{seconds}");
+    }
 }
