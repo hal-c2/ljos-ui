@@ -817,3 +817,69 @@ fn an_effect_hidden_inside_a_source_makes_no_shadow() {
         assert_eq!(scene.glow_memory().made, 1, "{hidden}: shown again");
     }
 }
+
+/// A glow inside an item whose layer fills a path, the item hidden: the
+/// glow is drawn only in the layer's picture.
+fn glow_in_a_layer(width: f64) -> String {
+    format!(
+        r##"
+import Ljos.Ui
+Rectangle {{
+    width: 120; height: 80; fill: "black"
+    Item {{
+        id: tile
+        width: 60; height: 40; visible: false
+        layer.enabled: true
+        Rectangle {{ id: lit; objectName: "lit"; x: 15; y: 10; width: {width}; height: 20; fill: "#e05030" }}
+        MultiEffect {{
+            anchors.fill: lit
+            source: lit
+            shadowEnabled: true; shadowColor: "#40c0f0"; shadowBlur: 0.6
+            shadowHorizontalOffset: 0; shadowVerticalOffset: 0; blurMax: 16
+        }}
+    }}
+    Shape {{
+        anchors.fill: parent
+        ShapePath {{
+            strokeWidth: -1; fillColor: "red"; fillItem: tile
+            PathRectangle {{ width: 120; height: 80 }}
+        }}
+    }}
+}}
+"##
+    )
+}
+
+#[test]
+fn a_glow_in_a_layer_is_brought_up_to_date_before_the_picture_is_taken() {
+    let (engine, root) = load(&glow_in_a_layer(30.0));
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    scene.frame();
+    let first = Panel::draw(&scene, 120, 80);
+    assert!(
+        first.rgb(48, 20)[2] > 0,
+        "the glow is in the picture from the first frame: {:?}",
+        first.rgb(48, 20)
+    );
+
+    let lit = find(&engine, root, "lit");
+    engine
+        .write_by_name(lit, "width", Value::Real(20.0))
+        .expect("width");
+    scene.frame();
+    let changed = Panel::draw(&scene, 120, 80);
+
+    // One frame after the change, what a scene that started so draws.
+    let (fresh_engine, fresh_root) = load(&glow_in_a_layer(20.0));
+    let fresh =
+        Scene::new(&fresh_engine, fresh_root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    fresh.frame();
+    let want = Panel::draw(&fresh, 120, 80);
+    let apart = changed
+        .pixels
+        .iter()
+        .zip(&want.pixels)
+        .filter(|(a, b)| a != b)
+        .count();
+    assert_eq!(apart, 0, "pixels apart from a fresh scene's");
+}

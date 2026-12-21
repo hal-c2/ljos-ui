@@ -10,11 +10,17 @@
 //! and what the items in it paint: the item's own place, opacity and
 //! visibility are not in it. Nothing is drawn for an item nobody samples,
 //! and the item itself is drawn in the scene as it is without a layer.
+//!
+//! What samples a picture is given it as the desktop's `SourcePaint` gives
+//! it: cut to `layer.sourceRect`, sized to `layer.textureSize` (smoothly or
+//! to the nearest pixel, by `layer.smooth`), mirrored by
+//! `layer.textureMirroring` and repeated by `layer.wrapMode`. One that is
+//! not `layer.live` keeps the picture it was first given.
 
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use ljos_engine::{Engine, LjosType, ObjectId};
+use ljos_engine::{Engine, LjosType, ObjectId, Value};
 use ljos_render::ImageHandle;
 
 use crate::FxHashMap;
@@ -24,7 +30,14 @@ use crate::item::{Item, LayerProps};
 /// wanted and not taken yet.
 #[derive(Debug, Default)]
 pub struct Layers {
-    pictures: RefCell<FxHashMap<ObjectId, Option<ImageHandle>>>,
+    pictures: RefCell<FxHashMap<ObjectId, Option<Taken>>>,
+}
+
+/// A picture as the scene took it, and the last one given out of it.
+#[derive(Debug)]
+struct Taken {
+    picture: ImageHandle,
+    given: Option<(How, Option<ImageHandle>)>,
 }
 
 impl Layers {
@@ -37,7 +50,19 @@ impl Layers {
 
     /// Keeps `image` as `item`'s picture.
     pub(crate) fn put(&self, item: ObjectId, image: Option<ImageHandle>) {
-        self.pictures.borrow_mut().insert(item, image);
+        let taken = image.map(|picture| Taken {
+            picture,
+            given: None,
+        });
+        self.pictures.borrow_mut().insert(item, taken);
+    }
+
+    /// Whether `item` has a picture.
+    pub(crate) fn has(&self, item: ObjectId) -> bool {
+        self.pictures
+            .borrow()
+            .get(&item)
+            .is_some_and(Option::is_some)
     }
 
     /// Lets `item`'s picture go, and with it the wish for one, until a
@@ -52,9 +77,96 @@ impl Layers {
             .borrow()
             .values()
             .flatten()
-            .map(ImageHandle::byte_len)
+            .map(|t| {
+                let given = match &t.given {
+                    Some((_, Some(g))) if g.id() != t.picture.id() => g.byte_len(),
+                    _ => 0,
+                };
+                t.picture.byte_len() + given
+            })
             .sum()
     }
+}
+
+/// How a layer's picture is given to what samples it: the desktop's
+/// `SourcePaint::read_layer`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct How {
+    /// `sourceRect`, when it has an area: x, y, width, height.
+    rect: Option<[f64; 4]>,
+    /// `textureSize` in pixels, when both sides are one or more.
+    size: Option<(u32, u32)>,
+    smooth: bool,
+    wrap: [bool; 2],
+    flip: [bool; 2],
+}
+
+impl How {
+    /// How `item`'s layer says (tracked).
+    fn read(engine: &Engine, item: ObjectId) -> Self {
+        let props = LayerProps::get();
+        let rect = match engine.read(item, props.source_rect) {
+            Value::Rect(r) if r.width > 0.0 && r.height > 0.0 => {
+                Some([r.x, r.y, r.width, r.height])
+            }
+            _ => None,
+        };
+        let size = match engine.read(item, props.texture_size) {
+            Value::Size(s) if s.width >= 1.0 && s.height >= 1.0 => {
+                Some((libm::round(s.width) as u32, libm::round(s.height) as u32))
+            }
+            _ => None,
+        };
+        let wrap = engine.read(item, props.wrap_mode).to_number() as i32;
+        let mirror = engine.read(item, props.texture_mirroring).to_number() as i32;
+        Self {
+            rect,
+            size,
+            smooth: engine.read(item, props.smooth).to_boolean(),
+            wrap: [wrap & 1 != 0, wrap & 2 != 0],
+            flip: [mirror & 1 != 0, mirror & 2 == 0],
+        }
+    }
+
+    /// `picture`, a pixel to a logical pixel, cut, sized and mirrored.
+    fn give(&self, picture: &ImageHandle) -> Option<ImageHandle> {
+        let cut = match self.rect {
+            Some([x, y, w, h]) => {
+                let at = |v: f64| libm::round(v.max(0.0)) as u32;
+                picture.cropped(at(x), at(y), at(w), at(h))?
+            }
+            None => picture.clone(),
+        };
+        let sized = match self.size {
+            Some((w, h)) if (w, h) != (cut.width(), cut.height()) => {
+                if self.smooth {
+                    cut.resized(w, h)?
+                } else {
+                    nearest(&cut, w, h)?
+                }
+            }
+            _ => cut,
+        };
+        Some(sized.flipped(self.flip[0], self.flip[1]))
+    }
+}
+
+/// `p` sized to `w` by `h`, each pixel the one nearest its centre: what an
+/// unsmoothed texture of that size shows.
+fn nearest(p: &ImageHandle, w: u32, h: u32) -> Option<ImageHandle> {
+    let (sw, sh) = (p.width(), p.height());
+    if sw == 0 || sh == 0 || w == 0 || h == 0 {
+        return None;
+    }
+    let mut data = Vec::with_capacity(w as usize * h as usize * 4);
+    for y in 0..h {
+        let sy = ((f64::from(y) + 0.5) * f64::from(sh) / f64::from(h)) as u32;
+        for x in 0..w {
+            let sx = ((f64::from(x) + 0.5) * f64::from(sw) / f64::from(w)) as u32;
+            data.extend_from_slice(&p.pixel(sx.min(sw - 1), sy.min(sh - 1)));
+        }
+    }
+    ImageHandle::from_premultiplied(w, h, data).ok()
 }
 
 /// What an item gives a reader that samples it.
@@ -62,10 +174,16 @@ impl Layers {
 pub(crate) enum Texture {
     /// Not a picture: its layer is not enabled, or it is no item.
     None,
-    /// A picture the scene has not taken yet.
+    /// A picture the scene has not taken yet, or one that is cut to
+    /// nothing.
     Pending,
-    /// The picture, and whether it is sampled smoothly.
-    Picture(ImageHandle, bool),
+    /// The picture as it is sampled.
+    Picture {
+        image: ImageHandle,
+        smooth: bool,
+        /// Whether it repeats across and down.
+        repeat: [bool; 2],
+    },
 }
 
 /// What `item` gives a reader that samples it (tracked), asking the scene
@@ -74,15 +192,33 @@ pub(crate) fn texture(engine: &Engine, item: ObjectId) -> Texture {
     if !engine.is_alive(item) || !engine.untrack(|| engine.inherits(item, Item::static_meta())) {
         return Texture::None;
     }
-    let props = LayerProps::get();
-    if !engine.read(item, props.enabled).to_boolean() {
+    if !engine.read(item, LayerProps::get().enabled).to_boolean() {
         return Texture::None;
     }
-    let smooth = engine.read(item, props.smooth).to_boolean();
+    // Followed, though the picture does not depend on it: a layer made
+    // live again paints what sampled it again, and so the scene takes the
+    // picture the item paints by now.
+    let _ = engine.read(item, LayerProps::get().live);
+    let how = How::read(engine, item);
     let layers = engine.extension::<Layers>();
     let mut pictures = layers.pictures.borrow_mut();
-    match pictures.entry(item).or_insert(None) {
-        Some(image) => Texture::Picture(image.clone(), smooth),
+    let Some(taken) = pictures.entry(item).or_insert(None) else {
+        return Texture::Pending;
+    };
+    let image = match &taken.given {
+        Some((given, image)) if *given == how => image.clone(),
+        _ => {
+            let image = how.give(&taken.picture);
+            taken.given = Some((how, image.clone()));
+            image
+        }
+    };
+    match image {
+        Some(image) => Texture::Picture {
+            image,
+            smooth: how.smooth,
+            repeat: how.wrap,
+        },
         None => Texture::Pending,
     }
 }
@@ -91,4 +227,10 @@ pub(crate) fn texture(engine: &Engine, item: ObjectId) -> Texture {
 pub(crate) fn enabled(engine: &Engine, item: ObjectId) -> bool {
     engine.is_alive(item)
         && engine.untrack(|| engine.read(item, LayerProps::get().enabled).to_boolean())
+}
+
+/// Whether `item`'s layer takes a new picture when what it paints
+/// changes, read without following it.
+pub(crate) fn live(engine: &Engine, item: ObjectId) -> bool {
+    engine.untrack(|| engine.read(item, LayerProps::get().live).to_boolean())
 }

@@ -1,18 +1,17 @@
 //! `Item`, the base of every visual type, with its `anchors` and `layer`
 //! groups and anchor lines, as `ljos_quick` has them on the desktop: the
 //! same names, defaults and rules, so a file runs the same on both. What a
-//! device has no use for (focus chains, states, palettes, a layer's effect
-//! and how its picture is cut and sized) is left out; a file that names it
-//! fails to load rather than drawing something else.
+//! device has no use for (focus chains, states, palettes) is left out; a
+//! file that names it fails to load rather than drawing something else.
 
 use alloc::format;
 use alloc::rc::{Rc, Weak};
 use alloc::vec;
 
 use ljos_engine::{
-    ConvertError, Cx, Engine, EngineError, EnumValue, LjosList, LjosObject, LjosType, LjosValue,
-    LogLevel, ObjectFlags, ObjectId, PropIndex, QtObject, Reset, TypeTag, Value, WriteKind,
-    ljos_impl,
+    Atom, ConvertError, Cx, Engine, EngineError, EnumValue, LjosList, LjosObject, LjosType,
+    LjosValue, LogLevel, ObjectFlags, ObjectId, PropIndex, QtObject, Rect, Reset, Size, TypeTag,
+    Value, WriteKind, ljos_impl,
 };
 use ljos_runtime::sync::OnceLock;
 
@@ -188,8 +187,12 @@ fn item_enums() -> crate::EnumTable {
 /// The `layer` group of [`Item`]: an item whose layer is enabled is a
 /// picture what samples one can take, a `ShapePath.fillItem` or a
 /// `MultiEffect.maskSource` ([`crate::layer`]). It draws as it would
-/// without one.
-#[derive(Debug, Default, LjosObject)]
+/// without one. The picture is cut to `sourceRect`, sized to
+/// `textureSize`, mirrored by `textureMirroring`, repeated by `wrapMode`
+/// and kept as first taken when not `live`, as on the desktop; `effect`,
+/// `samplerName`, `format`, `samples` and `mipmap` are kept and do nothing
+/// there either.
+#[derive(Debug, LjosObject)]
 #[ljos(name = "ItemLayer", uncreatable)]
 pub struct ItemLayer {
     #[ljos(notify)]
@@ -198,13 +201,65 @@ pub struct ItemLayer {
     /// pixel to a pixel. Off, as in Qt.
     #[ljos(notify)]
     pub smooth: bool,
+    #[ljos(notify)]
+    pub mipmap: bool,
+    /// `ShaderEffectSource.WrapMode`'s numbers: 1 repeats across, 2 down.
+    #[ljos(notify)]
+    pub wrap_mode: i32,
+    /// `ShaderEffectSource.TextureMirroring`'s numbers: 1 mirrors across,
+    /// 2 (the default) down, which leaves the picture as it is drawn.
+    #[ljos(notify)]
+    pub texture_mirroring: i32,
+    #[ljos(notify)]
+    pub sampler_name: Atom,
+    #[ljos(notify)]
+    pub format: i32,
+    #[ljos(notify)]
+    pub samples: i32,
+    #[ljos(notify)]
+    pub live: bool,
+    #[ljos(notify)]
+    pub effect: Option<ObjectId>,
+    #[ljos(notify)]
+    pub texture_size: Size,
+    #[ljos(notify)]
+    pub source_rect: Rect,
 }
 
-/// Flattened indices of the `layer.*` leaves on `Item`.
+impl Default for ItemLayer {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            smooth: false,
+            mipmap: false,
+            wrap_mode: 0,
+            texture_mirroring: 2,
+            // Every item has a layer: one shared name, not one per item.
+            sampler_name: Atom::intern("source"),
+            format: 1,
+            samples: 0,
+            live: true,
+            effect: None,
+            texture_size: Size {
+                width: -1.0,
+                height: -1.0,
+            },
+            source_rect: Rect::default(),
+        }
+    }
+}
+
+/// Flattened indices of the `layer.*` leaves on `Item` that how a picture
+/// is taken reads.
 #[derive(Debug)]
 pub struct LayerProps {
     pub enabled: PropIndex,
     pub smooth: PropIndex,
+    pub wrap_mode: PropIndex,
+    pub texture_mirroring: PropIndex,
+    pub live: PropIndex,
+    pub texture_size: PropIndex,
+    pub source_rect: PropIndex,
 }
 
 impl LayerProps {
@@ -219,6 +274,11 @@ impl LayerProps {
             LayerProps {
                 enabled: p("enabled"),
                 smooth: p("smooth"),
+                wrap_mode: p("wrapMode"),
+                texture_mirroring: p("textureMirroring"),
+                live: p("live"),
+                texture_size: p("textureSize"),
+                source_rect: p("sourceRect"),
             }
         })
     }

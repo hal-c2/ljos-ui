@@ -305,11 +305,15 @@ fn fill_of(engine: &Engine, obj: ObjectId) -> Option<(FillRule, Brush)> {
             Texture::None => {}
             // Drawn once the scene has its picture, before the frame.
             Texture::Pending => return None,
-            Texture::Picture(image, smooth) => {
+            Texture::Picture {
+                image,
+                smooth,
+                repeat,
+            } => {
                 let brush = ImageBrush {
                     image,
                     transform: fill_transform(engine, obj),
-                    repeat: [false; 2],
+                    repeat,
                     smooth,
                     opacity: 1.0,
                 };

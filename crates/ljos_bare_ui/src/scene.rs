@@ -198,7 +198,12 @@ impl Scene {
     /// `renderer`, the one that draws the panel, with its glyphs. Its
     /// background is put back.
     pub fn frame_with<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) -> Vec<PixelRect> {
+        // The glows first, so a layer's picture has those in it as this
+        // frame draws them; then again, for what paints again with a new
+        // picture.
+        self.update_glows(renderer);
         self.take_layers(renderer);
+        self.update_glows(renderer);
         let mut s = self.state.borrow_mut();
         if !s.changed {
             return Vec::new();
@@ -206,21 +211,6 @@ impl Scene {
         s.changed = false;
         s.frames += 1;
         let frame = s.frames;
-        let State {
-            tree,
-            shown,
-            glows,
-            masks,
-            ..
-        } = &mut *s;
-        for (obj, needed) in glow_order(tree, shown, glows) {
-            let Some(glow) = glows.get_mut(&obj) else {
-                continue;
-            };
-            let node = |o: Option<ObjectId>| o.and_then(|o| shown.get(&o)).map(|s| s.node);
-            let (source, mask) = (node(glow.params.source), node(glow.params.mask_source));
-            glow.update(tree, source, mask, masks, renderer, needed);
-        }
         let view = Rect::new(0.0, 0.0, f64::from(self.width), f64::from(self.height));
         let now = s.tree.compose(view, frame);
         let (w, h) = (u32::from(self.width), u32::from(self.height));
@@ -230,6 +220,44 @@ impl Scene {
         };
         s.last = Some(now);
         damage
+    }
+
+    /// Brings each glow's shadow up to date with what it draws, those a
+    /// glow draws first.
+    fn update_glows<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) {
+        let sampled: Vec<ObjectId> = match self.engine.upgrade() {
+            Some(engine) => engine
+                .extension::<Layers>()
+                .wanted()
+                .into_iter()
+                .filter(|item| layer::enabled(&engine, *item))
+                .collect(),
+            None => Vec::new(),
+        };
+        let mut s = self.state.borrow_mut();
+        if !s.changed || s.glows.is_empty() {
+            return;
+        }
+        let State {
+            tree,
+            shown,
+            glows,
+            masks,
+            ..
+        } = &mut *s;
+        let sampled: Vec<NodeId> = sampled
+            .iter()
+            .filter_map(|item| shown.get(item))
+            .map(|s| s.node)
+            .collect();
+        for (obj, needed) in glow_order(tree, shown, glows, &sampled) {
+            let Some(glow) = glows.get_mut(&obj) else {
+                continue;
+            };
+            let node = |o: Option<ObjectId>| o.and_then(|o| shown.get(&o)).map(|s| s.node);
+            let (source, mask) = (node(glow.params.source), node(glow.params.mask_source));
+            glow.update(tree, source, mask, masks, renderer, needed);
+        }
     }
 
     /// Takes the pictures of the layers something samples whose items
@@ -267,6 +295,11 @@ impl Scene {
                     if let Some(copy) = copies.remove(&item) {
                         let _ = tree.remove(copy);
                     }
+                    continue;
+                }
+                // Not live: the first picture stays, whatever the item
+                // paints since.
+                if layers.has(item) && !layer::live(&engine, item) {
                     continue;
                 }
                 let Some(node) = shown.get(&item).map(|s| s.node) else {
@@ -476,6 +509,7 @@ fn glow_order(
     tree: &RenderTree,
     shown: &FxHashMap<ObjectId, Shown>,
     glows: &FxHashMap<ObjectId, Glow>,
+    sampled: &[NodeId],
 ) -> Vec<(ObjectId, bool)> {
     let mut ids: Vec<ObjectId> = glows.keys().copied().collect();
     ids.sort_unstable();
@@ -498,8 +532,11 @@ fn glow_order(
     for i in 0..ids.len() {
         place(i, &feeds, &mut mark, &mut order);
     }
+    // A glow in a layer something samples is in its picture, shown or not.
     let mut needed: Vec<bool> = (0..ids.len())
-        .map(|i| effect::shows(tree, node(i)))
+        .map(|i| {
+            effect::shows(tree, node(i)) || sampled.iter().any(|&l| drawn_within(tree, node(i), l))
+        })
         .collect();
     // Those that draw others are last in `order`: whether each is needed
     // is known before what it draws is.

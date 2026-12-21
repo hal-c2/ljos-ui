@@ -13,13 +13,15 @@ use ljos_render::{NoGlyphs, TileRenderer};
 use ljos_runtime::VirtualClock;
 
 fn load(main: &str) -> (Engine, ObjectId) {
+    load_as("Main.ljos", main)
+}
+
+fn load_as(file: &str, main: &str) -> (Engine, ObjectId) {
     let engine = Engine::new();
     ljos_bare_ui::register(&engine);
     engine.set_clock(Rc::new(Arc::new(VirtualClock::new())));
     let mut project = Project::new(QtTypeOracle);
-    project
-        .add_file("Main.ljos", main)
-        .expect("a component file");
+    project.add_file(file, main).expect("a component file");
     let c = compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
     assert!(!c.has_errors(), "{:?}", c.diagnostics);
     let mut files = MapSource::new();
@@ -194,4 +196,145 @@ fn an_item_without_a_layer_leaves_the_fill_colour() {
     let px = draw(&scene, 60, 40);
     assert!(is(px[5 * 60 + 5], RED), "{:?}", rgb(px[5 * 60 + 5]));
     assert!(is(px[30 * 60 + 50], RED), "{:?}", rgb(px[30 * 60 + 50]));
+}
+
+const GREEN: [u8; 3] = [0x30, 0xe0, 0x50];
+
+/// A tile of 20 by 20, blue, with a yellow quarter at its top left and a
+/// green one at its bottom right, whose layer is given `layer`, filling a
+/// path of 60 by 40. In QML, where a string gives a rect or a size.
+fn quartered(layer: &str) -> String {
+    format!(
+        r##"
+import QtQuick
+import QtQuick.Shapes
+Rectangle {{
+    width: 60; height: 40; color: "black"
+    Rectangle {{
+        id: tile
+        objectName: "tile"
+        width: 20; height: 20; color: "#3060e0"; visible: false
+        layer.enabled: true{layer}
+        Rectangle {{ objectName: "corner"; width: 10; height: 10; color: "#f0c020" }}
+        Rectangle {{ x: 10; y: 10; width: 10; height: 10; color: "#30e050" }}
+    }}
+    Shape {{
+        anchors.fill: parent
+        ShapePath {{
+            strokeWidth: -1; fillColor: "red"; fillItem: tile
+            PathRectangle {{ width: 60; height: 40 }}
+        }}
+    }}
+}}
+"##
+    )
+}
+
+fn filled(layer: &str) -> impl Fn(usize, usize) -> [u8; 3] {
+    let (engine, root) = load_as("Main.qml", &quartered(layer));
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+    scene.frame();
+    let px = draw(&scene, 60, 40);
+    move |x, y| rgb(px[y * 60 + x])
+}
+
+#[track_caller]
+fn sees(at: &impl Fn(usize, usize) -> [u8; 3], cases: &[(usize, usize, [u8; 3])]) {
+    for &(x, y, ink) in cases {
+        let got = at(x, y);
+        assert!(
+            got.iter().zip(ink).all(|(a, b)| a.abs_diff(b) <= 8),
+            "at {x},{y}: {got:?}, want {ink:?}"
+        );
+    }
+}
+
+#[test]
+fn a_layers_source_rect_cuts_its_picture() {
+    // From 5,5: a quarter of each colour, 5 by 5.
+    let at = filled("; layer.sourceRect: \"5,5,10x10\"");
+    sees(
+        &at,
+        &[(2, 2, YELLOW), (7, 2, BLUE), (2, 7, BLUE), (7, 7, GREEN)],
+    );
+    // And no further: past it the edges carry on.
+    sees(&at, &[(15, 15, GREEN), (2, 15, BLUE)]);
+}
+
+#[test]
+fn a_layers_source_rect_of_nothing_is_the_whole_item() {
+    let at = filled("; layer.sourceRect: \"5,5,0x10\"");
+    sees(&at, &[(5, 5, YELLOW), (15, 15, GREEN), (15, 5, BLUE)]);
+}
+
+#[test]
+fn a_layers_texture_size_is_the_size_its_picture_is_taken_at() {
+    // Half the size, nearest: each quarter is 5 by 5.
+    let at = filled("; layer.textureSize: \"10x10\"");
+    sees(
+        &at,
+        &[(2, 2, YELLOW), (7, 2, BLUE), (7, 7, GREEN), (15, 15, GREEN)],
+    );
+}
+
+#[test]
+fn a_layers_wrap_mode_repeats_its_picture() {
+    let at = filled("; layer.wrapMode: 3");
+    sees(&at, &[(25, 5, YELLOW), (5, 25, YELLOW), (35, 35, GREEN)]);
+    // Repeated across only: down the picture's bottom row carries on.
+    let at = filled("; layer.wrapMode: 1");
+    sees(&at, &[(25, 5, YELLOW), (5, 25, BLUE), (35, 25, GREEN)]);
+}
+
+#[test]
+fn a_layers_texture_mirroring_turns_its_picture_over() {
+    // Mirrored neither way: the texture's own rows, bottom up.
+    let at = filled("; layer.textureMirroring: 0");
+    sees(&at, &[(5, 5, BLUE), (5, 15, YELLOW), (15, 5, GREEN)]);
+    // Mirrored across, and so both ways.
+    let at = filled("; layer.textureMirroring: 1");
+    sees(&at, &[(5, 5, GREEN), (15, 15, YELLOW)]);
+    // Up and down, which is the picture as it is drawn.
+    let at = filled("; layer.textureMirroring: 2");
+    sees(&at, &[(5, 5, YELLOW), (15, 15, GREEN)]);
+}
+
+#[test]
+fn a_layer_that_is_not_live_keeps_its_first_picture() {
+    let (engine, root) = load_as("Main.qml", &quartered("; layer.live: false"));
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+    scene.frame();
+    let made = scene.glow_memory().made;
+    let corner = find(&engine, root, "corner");
+    engine
+        .write_by_name(corner, "color", Value::from("red"))
+        .expect("color");
+    scene.frame();
+    assert_eq!(scene.glow_memory().made, made, "no picture taken");
+    let px = draw(&scene, 60, 40);
+    assert!(is(px[5 * 60 + 5], YELLOW), "{:?}", rgb(px[5 * 60 + 5]));
+    // Live again, it is taken again.
+    let tile = find(&engine, root, "tile");
+    engine
+        .write_by_name(tile, "layer.live", Value::Bool(true))
+        .expect("layer.live");
+    scene.frame();
+    let px = draw(&scene, 60, 40);
+    assert!(is(px[5 * 60 + 5], RED), "{:?}", rgb(px[5 * 60 + 5]));
+}
+
+#[test]
+fn a_layer_has_the_desktops_defaults() {
+    let (engine, root) = load_as("Main.qml", &quartered(""));
+    let tile = find(&engine, root, "tile");
+    let read = |p: &str| engine.read_by_name(tile, &format!("layer.{p}"));
+    assert_eq!(read("wrapMode").to_number(), 0.0);
+    assert_eq!(read("textureMirroring").to_number(), 2.0);
+    assert_eq!(read("format").to_number(), 1.0);
+    assert_eq!(read("samples").to_number(), 0.0);
+    assert!(read("live").to_boolean());
+    assert!(!read("mipmap").to_boolean());
+    assert!(!read("smooth").to_boolean());
+    assert_eq!(read("samplerName").to_js_string().as_str(), "source");
+    assert!(read("effect").is_null());
 }
