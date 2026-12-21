@@ -20,7 +20,8 @@
 # was given, and answers the monitor's screendump with a 4 by 4 picture of
 # the four bands, or a dark one when the file "dark" exists, or one 5 wide
 # with each line padded to 16 bytes, as QEMU pads them, when the file
-# "padded" exists. Each picture has a black mark in its left column, a
+# "padded" exists, or one whose size line gives a single number when the
+# file "one-sided" exists. Each picture has a black mark in its left column, a
 # row lower each time, as the example's mark moves down a step a second;
 # with the file "still" it stays put. The real run is the task itself, on
 # a machine with espup's toolchain and Espressif's QEMU.
@@ -93,7 +94,8 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
         set -- '\377\000\000' '\000\377\000' '\000\000\377' '\377\377\377'
         [ -f "$root/dark" ] && set -- '\000\000\000' '\000\000\000' '\000\000\000' '\000\000\000'
         width=4; pad=; [ -f "$root/padded" ] && { width=5; pad='\000'; }
-        { printf 'P6\n%s 4\n255\n' "$width"; row=0
+        size="$width 4"; [ -f "$root/one-sided" ] && size=4
+        { printf 'P6\n%s\n255\n' "$size"; row=0
           for c; do
             if [ "$row" -eq $((dumps % 4)) ]; then printf '\000\000\000'; else printf "$c"; fi
             printf "$c$c$c"; [ -z "$pad" ] || printf "$c$pad"; row=$((row + 1))
@@ -154,6 +156,17 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     Then the command exits with status 0
     And the command's output mentions "the panel shows its 4 bands"
     And the file "shots/panel.ppm" mentions "P6"
+
+  # A size line of one number would be read as both sides, and the
+  # picture compared at a size it does not have.
+  Scenario: A picture whose size line is not a width and a height fails the run and says so
+    Given the file "one-sided":
+      """
+      the panel's picture says only 4
+      """
+    When the author runs "mise-tasks/esp32/qemu"
+    Then the command exits with status 1
+    And the command's output mentions "size line is \"4\", not a width and a height"
 
   Scenario: Pictures are taken as the program's frames are shown, and they change over time
     When the author runs "mise-tasks/esp32/qemu --shots shots --count 3"

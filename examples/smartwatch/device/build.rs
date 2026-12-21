@@ -114,6 +114,22 @@ fn main() {
         }
     }
     let glyphs = bake(&request).unwrap_or_else(|e| panic!("the glyphs bake: {e}"));
+    // The device links no font: what the bake leaves out or draws from
+    // another font than asked is what the device shows where the desktop
+    // shows the real glyph, so it is said here, where it can still be
+    // fixed, and not found on the panel.
+    for d in &glyphs.report.diagnostics {
+        match d.severity {
+            Severity::Error => panic!("the glyphs bake: {}", d.message),
+            _ => println!("cargo::warning=the glyphs bake: {}", d.message),
+        }
+    }
+    assert!(
+        glyphs.report.unbaked.is_empty(),
+        "the watch shows characters no font draws, which the device would show as \
+         the replacement glyph: {:?}",
+        glyphs.report.unbaked
+    );
 
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets it"));
     let write = |name: &str, bytes: &[u8]| {

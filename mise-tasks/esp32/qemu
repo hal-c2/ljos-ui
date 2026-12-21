@@ -381,6 +381,25 @@ print(f"{much} {100 * much / len(panel):.2f}")
   shows="the desktop's watch ($2 % of its pixels differ by more than ΔE 10)"
 }
 
+# A picture's size line, "<width> <height>", into width and height (the
+# caller's, locals or not). Anything else is named rather than read as
+# something it is not: a single number would be taken for both sides, and
+# a word or a leading zero would stop the arithmetic with bash's message.
+ppm_size() {
+  local line="$1" what="$2" w h side
+  case "$line" in
+    *' '*) w="${line%% *}" h="${line#* }" ;;
+    *) fail "$what's size line is \"$line\", not a width and a height" ;;
+  esac
+  for side in "$w" "$h"; do
+    case "$side" in
+      '' | *[!0-9]* | 0*) fail "$what's size line is \"$line\", not a width and a height" ;;
+    esac
+  done
+  width="$w"
+  height="$h"
+}
+
 # QEMU pads each line of its picture to a multiple of four bytes and its
 # header does not say so: a line of 454 pixels is 1364 bytes, not 1362.
 # Read where the header puts them, the lines start further on each line
@@ -396,8 +415,7 @@ unpad() {
       IFS= read -r depth
     } <"$file"
     [ "$magic" = P6 ] || continue
-    width="${size% *}"
-    height="${size#* }"
+    ppm_size "$size" "$file"
     header=$((${#magic} + ${#size} + ${#depth} + 3))
     bytes="$(wc -c <"$file")"
     [ "$bytes" -gt $((header + width * height * 3)) ] || continue
@@ -432,8 +450,7 @@ fi
   IFS= read -r depth
 } <"$screen"
 [ "$magic" = P6 ] || fail "the panel's picture is not a binary PPM (P6): it starts with \"$magic\""
-width="${size% *}"
-height="${size#* }"
+ppm_size "$size" "the panel's picture"
 header=$((${#magic} + ${#size} + ${#depth} + 3))
 case "$program" in
   bands) check_bands ;;

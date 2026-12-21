@@ -14,7 +14,12 @@
 //! baked glyphs) is run on the same clock for as long and drawn in bands,
 //! as a panel draws, and the two are compared pixel by pixel in CIELAB:
 //! RGB565 bands a gradient and the bake's coverage is 4 bits, so a pixel
-//! may differ a little; few may differ much.
+//! may differ a little. An edge may also fall a pixel over, so a pixel
+//! counts as drawn when the other picture has its colour within a pixel
+//! of it, both ways: what the desktop draws and the device misses, and
+//! what the device draws that the desktop does not. Few of the face's own
+//! pixels may be either, so a hand or a label that goes missing, moves or
+//! changes colour fails, however small it is beside the panel.
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -39,8 +44,14 @@ const BAND_ROWS: u16 = 32;
 
 /// A pixel differs much past this (CIE76): plainly another colour.
 const MUCH: f64 = 10.0;
-/// The share of pixels that may differ much.
-const MAY_DIFFER: f64 = 0.03;
+/// The share of the face's pixels (those not the background's colour in
+/// the desktop's picture) that may have no match within a pixel in the
+/// other picture. Held to the face and not the panel: the panel is mostly
+/// background, which would hide a thin hand.
+const MAY_MISS: f64 = 0.005;
+/// At 09:41:01 the second hand is 6° past 12 and this long from the
+/// middle, as the desktop's picture shows it.
+const SECOND_HAND: (f64, f64) = (6.0, 200.0);
 
 /// A 2.1" round panel's side, larger than the face.
 const BOARD: u16 = 480;
@@ -157,9 +168,72 @@ fn lab([r, g, b]: [u8; 3]) -> [f64; 3] {
     [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
 }
 
-fn delta_e(a: [u8; 3], b: [u8; 3]) -> f64 {
-    let (a, b) = (lab(a), lab(b));
+fn delta_e(a: [f64; 3], b: [f64; 3]) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// How far the device's picture is from the desktop's.
+#[derive(Debug)]
+struct Difference {
+    /// The desktop's pixels not the background's colour: the face.
+    face: usize,
+    /// The desktop's pixels with no pixel of their colour within a pixel
+    /// in the device's picture.
+    missed: usize,
+    /// The device's pixels with no pixel of their colour within a pixel in
+    /// the desktop's.
+    added: usize,
+}
+
+impl Difference {
+    fn of(device: &[u16], reference: &[[u8; 3]]) -> Self {
+        let device: Vec<[f64; 3]> = device.iter().map(|&p| lab(rgb(p))).collect();
+        let reference: Vec<[f64; 3]> = reference.iter().map(|&p| lab(p)).collect();
+        // The corner is outside the round face: the background.
+        let background = reference[0];
+        Self {
+            face: reference
+                .iter()
+                .filter(|&&p| delta_e(p, background) > MUCH)
+                .count(),
+            missed: unmatched(&reference, &device),
+            added: unmatched(&device, &reference),
+        }
+    }
+
+    fn share(&self) -> f64 {
+        (self.missed + self.added) as f64 / self.face as f64
+    }
+}
+
+/// `a`'s pixels with no pixel of their colour within a pixel in `b`.
+fn unmatched(a: &[[f64; 3]], b: &[[f64; 3]]) -> usize {
+    let (w, h) = (usize::from(WIDTH), usize::from(HEIGHT));
+    (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let near = (y.saturating_sub(1)..=(y + 1).min(h - 1)).flat_map(|ny| {
+                (x.saturating_sub(1)..=(x + 1).min(w - 1)).map(move |nx| ny * w + nx)
+            });
+            let mut near = near;
+            near.all(|n| delta_e(a[y * w + x], b[n]) > MUCH)
+        })
+        .count()
+}
+
+fn reference() -> Vec<[u8; 3]> {
+    read_png(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../features/tooling/small-devices/smartwatch-0941.png"),
+    )
+}
+
+/// The device's face at 09:41, as `ljos render` takes the desktop's.
+fn face_at_0941() -> Vec<u16> {
+    let mut watch = Watch::start();
+    watch.run(SETTLE_MS);
+    let _ = watch.damage();
+    watch.draw()
 }
 
 fn read_png(path: &Path) -> Vec<[u8; 3]> {
@@ -211,33 +285,59 @@ fn keep_sized(name: &str, pixels: &[u16], width: u16, height: u16) {
 
 #[test]
 fn the_face_is_the_desktops() {
-    let mut watch = Watch::start();
-    watch.run(SETTLE_MS);
-    let _ = watch.damage();
-    let device = watch.draw();
+    let device = face_at_0941();
     keep("device-0941.png", &device);
-
-    let reference = read_png(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../features/tooling/small-devices/smartwatch-0941.png"),
-    );
-    let much = device
-        .iter()
-        .zip(&reference)
-        .filter(|&(&d, &r)| delta_e(rgb(d), r) > MUCH)
-        .count();
-    let share = much as f64 / device.len() as f64;
-    eprintln!(
-        "{much} pixels ({:.2} %) differ by more than ΔE {MUCH}",
-        share * 100.0
-    );
+    let d = Difference::of(&device, &reference());
+    eprintln!("{d:?}: {:.2} % of the face", d.share() * 100.0);
     assert!(
-        share <= MAY_DIFFER,
-        "{much} pixels ({:.2} %) differ by more than ΔE {MUCH} from the desktop's face; \
-         {:.0} % may",
-        share * 100.0,
-        MAY_DIFFER * 100.0
+        d.share() <= MAY_MISS,
+        "{d:?}: {:.2} % of the face's pixels differ by more than ΔE {MUCH} from the \
+         desktop's within a pixel; {:.1} % may",
+        d.share() * 100.0,
+        MAY_MISS * 100.0
     );
+}
+
+/// The comparison is fine enough to see the thinnest hand go: the device's
+/// face with its second hand painted over is not the desktop's.
+#[test]
+fn a_face_missing_its_second_hand_is_not_the_desktops() {
+    let mut device = face_at_0941();
+    let (w, h) = (usize::from(WIDTH), usize::from(HEIGHT));
+    let middle = (w as f64 / 2.0, h as f64 / 2.0);
+    let (angle, length) = SECOND_HAND;
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let tip = (middle.0 + length * sin, middle.1 - length * cos);
+    let background = device[0];
+    let mut painted = 0;
+    for y in 0..h {
+        for x in 0..w {
+            let p = (x as f64 + 0.5, y as f64 + 0.5);
+            if near_segment(p, middle, tip) <= 2.5 && device[y * w + x] != background {
+                device[y * w + x] = background;
+                painted += 1;
+            }
+        }
+    }
+    keep("device-0941-no-second-hand.png", &device);
+    // Fewer pixels than the panel's 3 %, which a share of the whole panel
+    // let through.
+    assert!(
+        (100..usize::from(WIDTH) * usize::from(HEIGHT) * 3 / 100).contains(&painted),
+        "the hand covered {painted} pixels"
+    );
+    let d = Difference::of(&device, &reference());
+    assert!(
+        d.share() > MAY_MISS,
+        "{d:?}: the face without its second hand passes as the desktop's"
+    );
+}
+
+/// How far `p` is from the segment `a`–`b`.
+fn near_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    ((p.0 - a.0 - t * dx).powi(2) + (p.1 - a.1 - t * dy).powi(2)).sqrt()
 }
 
 #[test]

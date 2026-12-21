@@ -144,6 +144,9 @@ fn place(
             e.list_remove(old, p, object)?;
         }
     }
+    // Out of the old lists: a failed insert below must not leave the cache
+    // naming them, or the next sync would not put the item anywhere.
+    e.with_mut(object, |i: &mut Item| i.synced_parent = None)?;
     for p in [Item::CHILDREN.index, Item::DATA.index] {
         if !e.list_insert_before(parent, p, object, anchor)? {
             e.list_push(parent, p, object)?;

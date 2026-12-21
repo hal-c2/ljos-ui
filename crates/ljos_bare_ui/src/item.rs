@@ -651,21 +651,24 @@ pub fn sync_parent(
     if !engine.is_alive(child) || !is_item(engine, child) {
         return Ok(());
     }
-    let old = engine.with_mut(child, |i: &mut Item| {
-        core::mem::replace(&mut i.synced_parent, parent)
-    })?;
+    let old = engine.with(child, |i: &Item| i.synced_parent)?;
     engine.batch(|| {
         if old != parent {
+            // `synced_parent` is written after each step that succeeds, never
+            // ahead of it: a step that fails leaves it naming the lists the
+            // item is really in, so the next sync redoes what was not done.
             if let Some(o) = old.filter(|o| engine.is_alive(*o) && is_item(engine, *o)) {
                 engine.list_remove(o, Item::CHILDREN.index, child)?;
                 engine.list_remove(o, Item::DATA.index, child)?;
             }
+            engine.with_mut(child, |i: &mut Item| i.synced_parent = None)?;
             // `synced_parent` says whose lists the item is in, so it is not
             // in these: no look through them, which would make adding a
             // child cost more the more children there are.
-            if let Some(p) = parent.filter(|p| is_item(engine, *p)) {
+            if let Some(p) = parent.filter(|p| engine.is_alive(*p) && is_item(engine, *p)) {
                 engine.list_push(p, Item::CHILDREN.index, child)?;
                 engine.list_push(p, Item::DATA.index, child)?;
+                engine.with_mut(child, |i: &mut Item| i.synced_parent = Some(p))?;
             }
         }
         let cur = engine.untrack(|| engine.read(child, Item::PARENT.index));
