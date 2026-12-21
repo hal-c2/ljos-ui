@@ -132,6 +132,43 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
         ljos: 4 errors
         """
 
+    # TypeScript: TS2322 at 4, 7, 14, 15 and 19; the others are accepted.
+    Scenario: A rest before the last elements counts them from the end
+      Given the file "objects.ts" without its indentation:
+        """ts
+        declare const ends: [number, ...string[], boolean]
+        export const first: number = ends[0]
+        export const second: string | boolean = ends[1]
+        export const third: string | boolean = ends[2]
+        const [, two, three, ...left] = ends
+        export const fromTwo: string | boolean = two
+        export const fromThree: string | boolean = three
+        export const rest: (string | boolean)[] = left
+        declare const lead: [...string[], number]
+        export const last: string | number = lead[0]
+        declare const pair: [string, number]
+        declare const open: [string, ...number[]]
+        declare const longer: [string, number, ...number[], boolean]
+        export const short: [string, ...number[], boolean] = pair
+        export const unended: [string, ...number[], boolean] = open
+        export const longest: [string, ...number[], boolean] = longer
+        export const empty: [string, ...number[], boolean] = ["a", true]
+        export const between: [string, ...number[], boolean] = ["a", 1, 2, true]
+        export const wrong: [string, ...number[], boolean] = ["a", 1, true, true]
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:40: error: `ends[2]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
+        objects.ts:7:44: error: `fromThree` is a boolean or a string; this gives it a boolean or a string or undefined [ts-assign-type]
+        objects.ts:14:54: error: `short` is a [string, ...number[], boolean]; this gives it a [string, number] [ts-assign-type]
+        objects.ts:15:56: error: `unended` is a [string, ...number[], boolean]; this gives it a [string, ...number[]] [ts-assign-type]
+        objects.ts:19:54: error: `wrong` is a [string, ...number[], boolean]; this gives it a [string, number, boolean, boolean] [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
   Rule: A tuple goes where an array of its elements, or an object of its members, is wanted
 
     # TypeScript: TS2741 at 3, TS2322 at 5; 2, 4, 6 and 7 are accepted.
@@ -152,6 +189,26 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
         """
         objects.ts:3:37: error: `third` is an object; this gives it a [number, string] [ts-assign-type]
         objects.ts:5:31: error: `nums` is a number[]; this gives it a [number, string] [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+    # TypeScript: TS2741 at 3, TS2559 at 4; 5 is accepted.
+    Scenario: A tuple has a member only for each place before its rest
+      Given the file "objects.ts" without its indentation:
+        """ts
+        declare const ends: [number, ...string[], boolean]
+        declare const open: [number, ...string[]]
+        export const named: { 1: string | boolean } = ends
+        export const maybe: { 1?: string } = open
+        export const lead: { 0: number, 1?: string } = open
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:47: error: `named` is an object; this gives it a [number, ...string[], boolean] [ts-assign-type]
+        objects.ts:4:38: error: `maybe` is an object; this gives it a [number, ...string[]] [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
