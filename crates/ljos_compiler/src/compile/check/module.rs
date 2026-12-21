@@ -30,7 +30,7 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_span::SourceType;
 
 use super::expr::covering;
-use super::ty::{Field, Index, Indexed, Keys, Kind, Ty, number_key};
+use super::ty::{Field, Index, IndexKey, Indexed, Keys, Kind, Ty, number_key};
 use super::{Binding, Checker};
 use crate::{
     CONTEXT_DECLARATIONS, Code, Project,
@@ -1264,14 +1264,30 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     }
 
     /// Where the interface body `body` writes the index signature whose
-    /// key is said as `key` (`string`, `` `data-${string}` ``).
-    fn index_span(&self, body: &[TSSignature<'a>], key: &str) -> Option<Span> {
+    /// key is said as `key` (`string`, `` `data-${string}` ``), by the keys
+    /// it reads as: an alias or a union of keys is the signature of each.
+    fn index_span(&mut self, body: &[TSSignature<'a>], key: &str) -> Option<Span> {
         body.iter().find_map(|member| {
             let TSSignature::TSIndexSignature(index) = member else {
                 return None;
             };
             let written = &index.parameter.type_annotation.type_annotation;
-            (self.text(written.span()) == key).then_some(index.span)
+            let mut keys = Vec::new();
+            // Read once more only to be named, so said nothing of again.
+            self.quiet += 1;
+            let typed = self.index_keys(written, &mut keys);
+            self.quiet -= 1;
+            let named = keys.iter().any(|keys| {
+                let name = match keys {
+                    IndexKey::String => Keys::String.name(),
+                    IndexKey::Number => Keys::Number.name(),
+                    IndexKey::Symbol => Keys::Symbol.name(),
+                    IndexKey::Pattern(pattern) => Keys::Pattern(pattern).name(),
+                    IndexKey::Literal(_) | IndexKey::Numeral(_) => return false,
+                };
+                name == key
+            });
+            (named || (!typed && self.text(written.span()) == key)).then_some(index.span)
         })
     }
 

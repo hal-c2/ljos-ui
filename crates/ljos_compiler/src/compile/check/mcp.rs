@@ -186,28 +186,79 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // by each that covers it; every other key to what the string
                 // index takes, and with none it is no argument. A symbol
                 // index stands for no key JSON has.
+                let anything = || Literal::Object(Vec::new());
+                let string_value = string.map(|index| self.schema(index.value, depth + 1));
                 let mut patterns: Vec<(String, Literal)> = Vec::new();
                 if let Some(number) = number {
                     let value = self
                         .schema(number.value, depth + 1)
-                        .unwrap_or_else(|| Literal::Object(Vec::new()));
+                        .unwrap_or_else(anything);
                     patterns.push((NUMBER_KEY.into(), value));
                 }
                 if let Kind::Indexed(indexed) = &kind {
-                    for (pattern, index) in indexed.patterns.iter() {
-                        let value = self
-                            .schema(index.value, depth + 1)
-                            .unwrap_or_else(|| Literal::Object(Vec::new()));
-                        patterns.push((pattern.regex(), value));
+                    let values: Vec<Literal> = indexed
+                        .patterns
+                        .iter()
+                        .map(|(_, index)| {
+                            self.schema(index.value, depth + 1).unwrap_or_else(anything)
+                        })
+                        .collect();
+                    for (at, (pattern, _)) in indexed.patterns.iter().enumerate() {
+                        let value = values[at].clone();
+                        let full = pattern.regex();
+                        let Some(sure) = pattern.sure_regex() else {
+                            patterns.push((full, value));
+                            continue;
+                        };
+                        // A key the full expression finds and the sure one
+                        // does not may be no key of the template, and is
+                        // then held to what else it is: the string index,
+                        // another index, or a member of its name, which its
+                        // property holds.
+                        let member = fields.iter().any(|field| {
+                            !field.symbol
+                                && !pattern.matches(&field.name)
+                                && pattern.has_texts(&field.name)
+                        });
+                        let mut otherwise: Vec<Literal> = Vec::new();
+                        match &string_value {
+                            Some(Some(value)) => otherwise.push(value.clone()),
+                            Some(None) => otherwise.push(anything()),
+                            None => {}
+                        }
+                        if let Some((_, value)) =
+                            patterns.first().filter(|(key, _)| key == NUMBER_KEY)
+                        {
+                            otherwise.push(value.clone());
+                        }
+                        otherwise.extend(
+                            values
+                                .iter()
+                                .enumerate()
+                                .filter(|&(other, _)| other != at)
+                                .map(|(_, value)| value.clone()),
+                        );
+                        if member {
+                            otherwise.push(anything());
+                        }
+                        if otherwise.is_empty() {
+                            patterns.push((full, value));
+                            continue;
+                        }
+                        patterns.push((sure, value.clone()));
+                        let mut options = vec![value];
+                        options.extend(otherwise);
+                        patterns.push((
+                            full,
+                            Literal::Object(vec![("anyOf".into(), Literal::List(options))]),
+                        ));
                     }
                 }
                 if !patterns.is_empty() {
                     schema.push(("patternProperties".into(), Literal::Object(patterns)));
                 }
-                let rest = match string {
-                    Some(index) => self
-                        .schema(index.value, depth + 1)
-                        .unwrap_or(Literal::Bool(true)),
+                let rest = match string_value {
+                    Some(value) => value.unwrap_or(Literal::Bool(true)),
                     None => Literal::Bool(false),
                 };
                 schema.push(("additionalProperties".into(), rest));

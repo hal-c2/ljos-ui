@@ -2491,26 +2491,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         .arena
                         .kind(part)
                         .keyed()
-                        .map(|keyed| {
-                            let mut found: Vec<Ty> = keyed
-                                .number
-                                .filter(|_| pattern.is_number())
-                                .into_iter()
-                                .chain(
-                                    keyed
-                                        .patterns
-                                        .iter()
-                                        .filter(|(wide, _)| wide.covers(&pattern))
-                                        .map(|(_, index)| *index),
-                                )
-                                .map(|index| index.value)
-                                .collect();
-                            if found.is_empty() {
-                                found.extend(keyed.string.map(|index| index.value));
-                            }
-                            found
-                        })
-                        .unwrap_or_default();
+                        .map(|keyed| keyed.pattern_indexes(&pattern))
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|index| index.value)
+                        .collect();
                     let value = self.meet(&values).ok_or_else(|| {
                         let shown = shown(self);
                         format!("`{shown}` has no index signature of the keys of {pattern}")
@@ -4792,7 +4777,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     .map(|quasi| quasi.value.cooked.as_ref().map(|text| text.as_str()))
                     .collect();
                 match texts {
-                    Some(texts) if templated => self.templated(&texts, holes, true),
+                    Some(texts) if templated => self.templated(&texts, holes, true, t.span),
                     _ => Ty::STRING,
                 }
             }
@@ -5267,6 +5252,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     self.expr(&assignment.right, None);
                     return self.name(id);
                 }
+                // The further index signatures a computed key writes into.
+                let mut also: Vec<Ty> = Vec::new();
                 let place = match &assignment.left {
                     AssignmentTarget::AssignmentTargetIdentifier(id) => self.place_name(id),
                     AssignmentTarget::StaticMemberExpression(m) => {
@@ -5300,6 +5287,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         if self.write_key(object, index, m.span) {
                             return self.expr(&assignment.right, None);
                         }
+                        also = self.index_writes(object, index);
                         let key = m.expression.span();
                         let ty = self.index(object, index, m.span, key, &mut Reads::default());
                         let ty = self.arena.without_undefined(ty);
@@ -5362,6 +5350,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         place.ty
                     };
                     let said = Said::Named(place.name.to_string());
+                    let before = self.reported();
                     if !self.excess(&assignment.right, takes, given, &said)
                         && !self.elaborate(&assignment.right, takes, given, &said)
                     {
@@ -5373,6 +5362,21 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             given,
                             assignment.right.span(),
                             assignment.left.span(),
+                        );
+                    }
+                    // A key more than one index signature covers is written
+                    // as each of them at once; the first it fails is said.
+                    for value in also {
+                        if self.reported() != before {
+                            break;
+                        }
+                        let word = self.word(value);
+                        self.check_assign(
+                            &place.name,
+                            value,
+                            &word,
+                            given,
+                            assignment.right.span(),
                         );
                     }
                 }
@@ -6895,35 +6899,83 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         true
     }
 
+    /// The value of each index signature a write by a key of type `index`
+    /// to `object` goes into, where the key has more than one: tsc writes
+    /// such a key as their intersection, of which the place is read as one
+    /// term.
+    fn index_writes(&self, object: Ty, index: Ty) -> Vec<Ty> {
+        let mut values: Vec<Ty> = Vec::new();
+        for part in self.arena.members(object) {
+            let kind = self.arena.kind(part);
+            let (Some((fields, ..)), Some(keyed)) = (kind.shape(), kind.keyed()) else {
+                continue;
+            };
+            for key in self.arena.members(index) {
+                let named = |name: &str| fields.iter().any(|field| field.named(name));
+                let indexes = match self.arena.kind(key) {
+                    Kind::Str(name) if !named(name) => keyed.indexes_of(name),
+                    Kind::Num(bits) => {
+                        let name = number_key(f64::from_bits(*bits));
+                        if named(&name) {
+                            continue;
+                        }
+                        keyed.indexes_of(&name)
+                    }
+                    Kind::Template(pattern) => keyed.pattern_indexes(pattern),
+                    _ => continue,
+                };
+                if indexes.len() > 1 {
+                    for index in indexes {
+                        if !values.contains(&index.value) {
+                            values.push(index.value);
+                        }
+                    }
+                }
+            }
+        }
+        values
+    }
+
     /// A write to the key of type `index` of `object`, written at `span`:
     /// whether a part of it has the key readonly, by a field or an index
     /// signature, which is reported (tsc's TS2542).
     fn write_key(&mut self, object: Ty, index: Ty, span: Span) -> bool {
-        let names: Vec<Option<String>> = self
-            .arena
-            .members(index)
-            .into_iter()
-            .map(|key| match self.arena.kind(key) {
-                Kind::Str(name) => Some(name.to_string()),
-                Kind::Num(bits) => Some(number_key(f64::from_bits(*bits))),
-                _ => None,
-            })
-            .collect();
+        let keys = self.arena.members(index);
+        let number = self.arena.is_number(index);
         let readonly = self.arena.members(object).into_iter().any(|part| {
             let kind = self.arena.kind(part);
-            let Some((fields, string, number)) = kind.shape() else {
+            let Some((fields, string, number_index)) = kind.shape() else {
                 return false;
             };
-            names.iter().any(|name| {
-                let index = match name {
-                    Some(name) => match fields.iter().find(|field| field.named(name)) {
+            keys.iter().any(|key| {
+                // A key reads each index signature that covers it at once
+                // (tsc's `getApplicableIndexInfos`), so it is readonly only
+                // where each of them is.
+                let indexes: Vec<Index> = match self.arena.kind(*key) {
+                    Kind::Str(name) => match fields.iter().find(|field| field.named(name)) {
                         Some(field) => return field.readonly,
                         None => return kind.index_readonly(name) == Some(true),
                     },
-                    None if self.arena.is_number(index) => number.or(string),
-                    None => string,
+                    Kind::Num(bits) => {
+                        let name = number_key(f64::from_bits(*bits));
+                        match fields.iter().find(|field| field.named(&name)) {
+                            Some(field) => return field.readonly,
+                            None => return kind.index_readonly(&name) == Some(true),
+                        }
+                    }
+                    Kind::Template(pattern) => kind
+                        .keyed()
+                        .map(|keyed| keyed.pattern_indexes(pattern))
+                        .unwrap_or_default(),
+                    Kind::Symbol => kind
+                        .keyed()
+                        .and_then(|keyed| keyed.symbol)
+                        .into_iter()
+                        .collect(),
+                    _ if number => number_index.or(string).into_iter().collect(),
+                    _ => string.into_iter().collect(),
                 };
-                index.is_some_and(|index| index.readonly)
+                !indexes.is_empty() && indexes.iter().all(|index| index.readonly)
             })
         });
         if readonly {
@@ -8942,13 +8994,24 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// The literal types `e` gives that are written in it, which a variable
     /// widens (TypeScript's fresh literal types), into `written`: a
-    /// literal (`-1` and `+1` too), either side of `?:` or a logical operator, or a
-    /// `const` given one. An object or array literal has widened its
-    /// members already, and a template or other unary operator gives no
-    /// literal.
+    /// literal (`-1` and `+1` too) or a template of no hole, either side of
+    /// `?:` or a logical operator, or a `const` given one. An object or
+    /// array literal has widened its members already, and a template of a
+    /// hole or other unary operator gives no literal.
     fn fresh(&mut self, e: &Expression<'a>, written: &mut Vec<Ty>) {
         match e.without_parentheses() {
             Expression::StringLiteral(s) => written.push(self.arena.str(s.value.as_str())),
+            // A template of no hole is the string it writes, fresh as a
+            // string literal is: tsc widens `let s = `a``.
+            Expression::TemplateLiteral(t) if t.expressions.is_empty() => {
+                if let Some(text) = t
+                    .quasis
+                    .first()
+                    .and_then(|quasi| quasi.value.cooked.as_ref())
+                {
+                    written.push(self.arena.str(text.as_str()));
+                }
+            }
             Expression::NumericLiteral(n) => written.push(self.arena.num(n.value)),
             Expression::BooleanLiteral(b) => written.push(self.arena.boolean(b.value)),
             Expression::UnaryExpression(u) => {
@@ -9490,7 +9553,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     .map(|quasi| quasi.value.cooked.as_ref().map(|text| text.as_str()))
                     .collect();
                 match texts {
-                    Some(texts) => self.templated(&texts, holes, false),
+                    Some(texts) => self.templated(&texts, holes, false, template.span),
                     None => Ty::ERROR,
                 }
             }
@@ -9546,7 +9609,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         .map(|quasi| quasi.value.cooked.as_ref().map(|text| text.as_str()))
                         .collect();
                     match texts {
-                        Some(texts) => self.templated(&texts, Vec::new(), false),
+                        Some(texts) => self.templated(&texts, Vec::new(), false, template.span),
                         None => Ty::ERROR,
                     }
                 }
@@ -10851,7 +10914,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let (bools, nums, strs) = (
             has(|k| matches!(k, Kind::Bool(_) | Kind::Boolean)),
             has(|k| matches!(k, Kind::Num(_))),
-            has(|k| matches!(k, Kind::Str(_))),
+            // A template wants the strings of it, as tsc keeps a literal
+            // where a template literal type is wanted.
+            has(|k| matches!(k, Kind::Str(_) | Kind::Template(_))),
         );
         let parts: Vec<Ty> = self.arena.parts(ty).to_vec();
         let parts = parts
@@ -10964,11 +11029,25 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             (want, got) = (display(target), display(given));
         }
         let message = match self.field_refused(target, checked) {
-            Some((field, wanted, Some(found))) => format!(
-                "this is to satisfy {want}; its `{field}` is {}, not {}",
-                self.word(found),
-                self.word(wanted)
-            ),
+            Some((field, wanted, Some(found))) => {
+                // A literal is what fails where a literal or a template is
+                // wanted, so it is said as itself, as `check_assign` does.
+                let exact = self.has_literal(wanted)
+                    || self
+                        .arena
+                        .members(wanted)
+                        .into_iter()
+                        .any(|part| matches!(self.arena.kind(part), Kind::Template(_)));
+                let found = if exact && self.has_literal(found) && self.written_short(found) {
+                    format!("`{}`", self.arena.display(found, &|o| self.obj_name(o)))
+                } else {
+                    self.word(found)
+                };
+                format!(
+                    "this is to satisfy {want}; its `{field}` is {found}, not {}",
+                    self.word(wanted)
+                )
+            }
             Some((field, _, None)) => {
                 format!("this is to satisfy {want}; it has no `{field}`")
             }
@@ -11100,11 +11179,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// its members (`` `${"a" | "b"}-x` `` is `"a-x" | "b-x"`), and none
     /// for `never`. A value's hole of a type no template takes is any
     /// string; a type's is said, as tsc's TS2322, and lets the template by.
-    // DECISION: a template of more patterns than `MOST_PATTERNS` lets by,
-    // where tsc says it is too complex past 100 000.
-    fn templated(&mut self, texts: &[&str], holes: Vec<Hole>, lenient: bool) -> Ty {
-        const MOST_PATTERNS: usize = 1000;
+    /// A hole of a type parameter is let by where its constraint holds only
+    /// what a hole takes, as a parameter is elsewhere. A type of more than
+    /// `MOST_PATTERNS` patterns is said at `span`, as tsc's TS2590; a
+    /// value's is a string.
+    fn templated(&mut self, texts: &[&str], holes: Vec<Hole>, lenient: bool, span: Span) -> Ty {
+        // tsc's limit on a union a template makes.
+        const MOST_PATTERNS: usize = 100_000;
         let mut patterns: Vec<Vec<Piece>> = vec![vec![Piece::Text(texts[0].into())]];
+        // How many patterns it makes, once past the limit.
+        let mut past: Option<usize> = None;
         // tsc says each hole that does not fit, so one does not stop the rest.
         let mut misfit = false;
         for (hole, text) in holes.into_iter().zip(&texts[1..]) {
@@ -11136,6 +11220,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             Kind::Null => options.push(written("null")),
                             Kind::Never if !lenient => {}
                             _ if lenient => options.push(vec![Piece::String]),
+                            Kind::Param { .. } if self.hole_param(part, 0) => return Ty::ERROR,
                             _ => {
                                 let word = self.word(ty);
                                 self.report(
@@ -11156,8 +11241,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             if misfit {
                 continue;
             }
-            if patterns.len() * options.len() > MOST_PATTERNS {
-                return if lenient { Ty::STRING } else { Ty::ERROR };
+            let made = past.unwrap_or(patterns.len()).saturating_mul(options.len());
+            if past.is_some() || made > MOST_PATTERNS {
+                past = Some(made);
+                continue;
             }
             patterns = patterns
                 .iter()
@@ -11174,11 +11261,58 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if misfit {
             return Ty::ERROR;
         }
+        if let Some(made) = past {
+            if lenient {
+                return Ty::STRING;
+            }
+            self.report(
+                Code::TsForbidden,
+                format!(
+                    "this template makes {made} types, more than the {MOST_PATTERNS} TypeScript \
+                     makes a union of: write `string`, or a template of fewer holes"
+                ),
+                span,
+            );
+            return Ty::ERROR;
+        }
         let types: Vec<Ty> = patterns
             .into_iter()
             .map(|pieces| self.arena.template(pieces))
             .collect();
         self.arena.union(types)
+    }
+
+    /// Whether the type parameter `param` holds only what a template's
+    /// hole takes, by its constraint: `T extends string` and
+    /// `T extends number | boolean` do, an unconstrained one (`unknown`)
+    /// and `T extends object` do not.
+    fn hole_param(&self, param: Ty, depth: u32) -> bool {
+        let Kind::Param { constraint, .. } = self.arena.kind(param) else {
+            return false;
+        };
+        depth < 16
+            && self
+                .arena
+                .members(*constraint)
+                .iter()
+                .all(|&part| match self.arena.kind(part) {
+                    Kind::String
+                    | Kind::Color
+                    | Kind::Number
+                    | Kind::Enum { .. }
+                    | Kind::Key { .. }
+                    | Kind::Boolean
+                    | Kind::Bool(_)
+                    | Kind::Num(_)
+                    | Kind::Str(_)
+                    | Kind::Template(_)
+                    | Kind::Undefined
+                    | Kind::Void
+                    | Kind::Null
+                    | Kind::Never => true,
+                    Kind::Param { .. } => self.hole_param(part, depth + 1),
+                    _ => false,
+                })
     }
 
     /// The member a computed key of an object type names: a well-known
