@@ -40,6 +40,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 
 use critical_section::Mutex;
+use esp_alloc::MemoryCapability;
 use esp_backtrace as _;
 use esp_hal::{
     Blocking,
@@ -74,19 +75,41 @@ use ljos_runtime::{AllocTag, Clock, CountingAlloc, Time};
 esp_bootloader_esp_idf::esp_app_desc!();
 
 /// esp-alloc's heap, as a type the counting allocator can wrap.
+///
+/// It has two regions, internal SRAM first, then the PSRAM the frame
+/// leaves. An allocation of [`PSRAM_FROM`] bytes or more (a scene, a text
+/// layout, the engine's tables: big, and touched less often than the
+/// runtime's small records) is asked of PSRAM first; anything else of SRAM
+/// first; each falls back on the other when its first choice is full. The
+/// smartwatch holds megabytes once loaded (6.9 MB in QEMU), which the SRAM
+/// alone cannot. Atomics do not work in PSRAM on the S3 (esp-alloc's
+/// `psram_allocator` notes), so a type that holds one must stay under that
+/// size (the runtime's are a few words each) and the SRAM must not run out:
+/// once it does, small allocations land in PSRAM too. QEMU's PSRAM keeps
+/// atomics, so only the board can say whether the watch stays clear of
+/// that. The QEMU example's heap is the same.
 struct Heap;
 
-// SAFETY: every call goes straight to esp-alloc's heap, which upholds
-// `GlobalAlloc`'s contract itself.
+/// Where an allocation starts being asked of PSRAM first. The host's band
+/// buffer (15 KiB) stays below it, in the faster SRAM it is drawn into
+/// every frame.
+const PSRAM_FROM: usize = 16 * 1024;
+
+// SAFETY: every call goes to esp-alloc's heap, which upholds
+// `GlobalAlloc`'s contract itself; `alloc_caps` with PSRAM's capability
+// returns memory of that heap or null, and `dealloc` frees from any region.
 unsafe impl GlobalAlloc for Heap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if layout.size() >= PSRAM_FROM {
+            // SAFETY: the caller's contract is `alloc`'s.
+            let ptr =
+                unsafe { esp_alloc::HEAP.alloc_caps(MemoryCapability::External.into(), layout) };
+            if !ptr.is_null() {
+                return ptr;
+            }
+        }
         // SAFETY: the caller's contract is `alloc`'s.
         unsafe { esp_alloc::HEAP.alloc(layout) }
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: the caller's contract is `alloc_zeroed`'s.
-        unsafe { esp_alloc::HEAP.alloc_zeroed(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
@@ -94,19 +117,16 @@ unsafe impl GlobalAlloc for Heap {
         unsafe { esp_alloc::HEAP.dealloc(ptr, layout) }
     }
 
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        // SAFETY: the caller's contract is `realloc`'s.
-        unsafe { esp_alloc::HEAP.realloc(ptr, layout, new_size) }
-    }
+    // `alloc_zeroed` and `realloc` are `GlobalAlloc`'s own, built on the
+    // two above, so a grown buffer lands where its new size belongs.
 }
 
 #[global_allocator]
 static ALLOC: CountingAlloc<Heap> = CountingAlloc::new(Heap);
 
-/// The heap, all in internal SRAM: the runtime's 256 KB budget with room
-/// for the app. PSRAM holds the frame and nothing else, since atomics do
-/// not work in PSRAM on the S3 (esp-alloc's `psram_allocator` notes) and
-/// the heap cannot tell which allocations hold one.
+/// Internal SRAM for the heap: the runtime's 256 KB budget with room for
+/// the app. The PSRAM the frame leaves is the heap's second region
+/// ([`Heap`]).
 const HEAP_BYTES: usize = 160 * 1024;
 
 /// Lines the host draws at a time: 480 x 16 RGB565, 15 KiB. A band's rows
@@ -746,7 +766,23 @@ fn main() -> ! {
     // of the frame outlives this line (`Frame`'s doc).
     // SAFETY: as above.
     unsafe { core::ptr::write_bytes(frame_ptr, 0, FRAME_BYTES) };
-    println!("esp32s3-board: psram {psram_len} B, frame {FRAME_BYTES} B at {frame_ptr:p}");
+    // The rest of PSRAM is the heap's, for what is big ([`Heap`]).
+    let heap_offset = (frame_offset + FRAME_BYTES).next_multiple_of(64);
+    let psram_heap = psram_len.saturating_sub(heap_offset);
+    if psram_heap > 0 {
+        // SAFETY: the mapped PSRAM past the frame, which nothing else in
+        // the program uses.
+        unsafe {
+            esp_alloc::HEAP.add_region(esp_alloc::HeapRegion::new(
+                psram_start.add(heap_offset),
+                psram_heap,
+                MemoryCapability::External.into(),
+            ));
+        }
+    }
+    println!(
+        "esp32s3-board: psram {psram_len} B, frame {FRAME_BYTES} B at {frame_ptr:p}, heap {psram_heap} B"
+    );
 
     // The I2C bus: the expander, then touch.
     let mut i2c = I2c::new(
@@ -983,7 +1019,7 @@ fn main() -> ! {
         let loop_stats = host.stats();
         let bus = bus.borrow();
         println!(
-            "esp32s3-board: {} s: heap high-water {} B (runtime {} B, app {} B), live {} B in {} allocations; esp-alloc used {} B of {HEAP_BYTES} B",
+            "esp32s3-board: {} s: heap high-water {} B (runtime {} B, app {} B), live {} B in {} allocations; esp-alloc used {} B of {} B",
             at.as_micros() / 1_000_000,
             heap.total.high_water,
             heap.runtime.high_water,
@@ -991,6 +1027,7 @@ fn main() -> ! {
             heap.total.live,
             heap.total.allocations,
             esp_alloc::HEAP.used(),
+            HEAP_BYTES + psram_heap,
         );
         println!(
             "esp32s3-board: stack {} B never used of {} B painted",
