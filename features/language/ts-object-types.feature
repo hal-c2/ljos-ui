@@ -1371,6 +1371,43 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 4 errors
         """
 
+    # TypeScript: TS2430 at 3, 4, 5 and 12, TS2413 at 7; 9 and 14 are accepted. An interface is
+    # held to each base it extends: what it reads by a key of each index signature of a base fits
+    # that signature, whether it is its own or another base's, readonly or not. Where it reads
+    # more than one, as `S` does an `ab${string}` key, it reads them all at once. tsc says no
+    # TS2413 where one base has both signatures, and this is what holds them. Said at its name.
+    Scenario: An interface's index signature fits each base it extends that has its key
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface A { [key: number]: string }
+        interface B { [key: string]: number; [key: number]: number }
+        interface C extends A, B {}
+        interface D extends B, A {}
+        interface Own extends A { readonly [key: number]: boolean }
+        interface P { [key: `a${string}`]: "p" }
+        interface Q extends P { [key: `ab${string}`]: "q" }
+        interface R { [key: `ab${string}`]: "p" | "r" }
+        interface S extends Q, R {}
+        interface Counted { [key: symbol]: number }
+        interface Named { [key: symbol]: string }
+        interface V extends Counted, Named {}
+        interface Text { [key: string]: string }
+        interface Fine extends A, Text {}
+        export type All = C | D | Own | S | V | Fine
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:11: error: a number key of `C` is a string, and every number key of `B`, which it extends, is a number [ts-assign-type]
+        objects.ts:4:11: error: a number key of `D` is a number, and every number key of `A`, which it extends, is a string [ts-assign-type]
+        objects.ts:5:11: error: a number key of `Own` is a boolean, and every number key of `A`, which it extends, is a string [ts-assign-type]
+        objects.ts:7:25: error: a `ab${string}` key of this object type is `"q"`, and every `a${string}` key is `"p"`: a `ab${string}` key is a `a${string}` key too [ts-assign-type]
+        objects.ts:12:11: error: a symbol key of `V` is a number, and every symbol key of `Named`, which it extends, is a string [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
     # TypeScript: TS2413 at 5, and twice at 7, once for each template of the union. An index
     # signature written with an alias or a union of keys is said where it is written, one finding
     # at a place, tsc's first.
