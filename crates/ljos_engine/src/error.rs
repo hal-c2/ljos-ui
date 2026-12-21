@@ -62,6 +62,18 @@ pub enum EngineError {
         name: String,
         hint: String,
     },
+    /// A type of a module written in a library file that did not load:
+    /// the module no longer has the type, and `cause` is why, so the
+    /// reader is told the file's own error and not only that the type is
+    /// missing.
+    #[error("type \"{name}\" is not in module \"{uri}\": {}", not_loaded(.file, .cause))]
+    TypeNotLoaded {
+        uri: String,
+        name: String,
+        /// Where the library says the file is.
+        file: String,
+        cause: alloc::boxed::Box<EngineError>,
+    },
     /// `bind` and override writes on a property that has no reactive node
     /// cannot happen; this reports graph misuse that slipped through.
     #[error(transparent)]
@@ -186,5 +198,16 @@ impl From<String> for EngineError {
 impl From<&str> for EngineError {
     fn from(s: &str) -> Self {
         EngineError::Invoke(s.to_owned())
+    }
+}
+
+/// That the library file `file` did not load, and why. A cause that
+/// already starts with the file (`file:3:5: …`) is not given it twice.
+pub(crate) fn not_loaded(file: &str, cause: &EngineError) -> String {
+    let cause = cause.to_string();
+    if cause.starts_with(file) {
+        alloc::format!("its file did not load: {cause}")
+    } else {
+        alloc::format!("its file {file} did not load: {cause}")
     }
 }

@@ -1880,8 +1880,12 @@ impl Engine {
     /// when [`Engine::register_type_hint`] named it. A file's type may be
     /// looked for in another module than the one the hint names (`QtQuick`
     /// sees `QtQml`'s), so a name no hint has with this module takes the
-    /// first hint of that name.
+    /// first hint of that name. A type whose library file did not load is
+    /// missing for that reason, which is the error.
     pub(crate) fn unknown_type(&self, uri: &str, name: &str) -> EngineError {
+        if let Some(not_loaded) = self.type_not_loaded(uri, name) {
+            return not_loaded;
+        }
         let hints = self.extension::<TypeHints>();
         let hints = hints.0.borrow();
         let hint = hints
