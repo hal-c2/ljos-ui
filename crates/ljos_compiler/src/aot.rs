@@ -30,6 +30,16 @@ fn refused(kind: &str, detail: impl Into<String>) -> Refused {
     Refused::new(kind, detail)
 }
 
+/// A name the code declares or assigns. `undefined`, `NaN` and `Infinity`
+/// are read as the values they name wherever they appear, so code that
+/// makes one a name of its own would read the wrong thing.
+fn local(name: &str) -> Result<String, Refused> {
+    match name {
+        "undefined" | "NaN" | "Infinity" => Err(refused("name", format!("`{name}` declared"))),
+        name => Ok(name.to_string()),
+    }
+}
+
 impl From<Reason> for Refused {
     fn from(reason: Reason) -> Self {
         Refused::new(reason.kind, reason.detail)
@@ -68,7 +78,11 @@ pub fn lower(file: &CompiledFile) -> Module {
                 tier1::Body::Expression(e) => Code::Expression(expr(e)?),
             };
             Ok(Body {
-                formals: shape.formals.iter().map(|f| f.to_string()).collect(),
+                formals: shape
+                    .formals
+                    .iter()
+                    .map(|f| local(f))
+                    .collect::<Result<_, _>>()?,
                 code,
             })
         })
@@ -115,7 +129,7 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
         match s {
             Statement::EmptyStatement(_) => {}
             Statement::FunctionDeclaration(f) => {
-                let name = f.id.as_ref().ok_or_else(wrapper)?.name.to_string();
+                let name = local(&f.id.as_ref().ok_or_else(wrapper)?.name)?;
                 let lowered = if f.r#async || f.generator {
                     Err(refused("function", "async or a generator"))
                 } else {
@@ -141,7 +155,7 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
                         return Err(refused("destructuring", ""));
                     };
                     let init = d.init.as_ref().ok_or_else(wrapper)?;
-                    out.consts.push((id.name.to_string(), expr(init)));
+                    out.consts.push((local(&id.name)?, expr(init)));
                 }
             }
             Statement::ReturnStatement(it) => {
@@ -157,6 +171,14 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
                     let name = p.key.static_name().ok_or_else(wrapper)?;
                     if p.kind != PropertyKind::Get {
                         return Err(wrapper());
+                    }
+                    // `export { a as b }` is `get b() { return a; }`: a name
+                    // exported as another is not one the code has under it.
+                    if returned_name(&p.value).as_deref() != Some(&*name) {
+                        return Err(refused(
+                            "script export",
+                            format!("`{name}`, exported under a name it is not declared as"),
+                        ));
                     }
                     out.exports.push(name.to_string());
                 }
@@ -174,6 +196,20 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
     Ok(out)
 }
 
+/// The name a getter returns, when its body is `return name;` alone.
+fn returned_name(getter: &Expression<'_>) -> Option<String> {
+    let Expression::FunctionExpression(f) = getter else {
+        return None;
+    };
+    let [Statement::ReturnStatement(r)] = &f.body.as_ref()?.statements[..] else {
+        return None;
+    };
+    match r.argument.as_ref()?.without_parentheses() {
+        Expression::Identifier(id) => Some(id.name.to_string()),
+        _ => None,
+    }
+}
+
 /// The names of a function's parameters: plain names, with no default.
 fn formals(params: &FormalParameters<'_>) -> Result<Vec<String>, Refused> {
     if params.rest.is_some() {
@@ -183,9 +219,7 @@ fn formals(params: &FormalParameters<'_>) -> Result<Vec<String>, Refused> {
         .items
         .iter()
         .map(|item| match &item.pattern {
-            BindingPattern::BindingIdentifier(id) if item.initializer.is_none() => {
-                Ok(id.name.to_string())
-            }
+            BindingPattern::BindingIdentifier(id) if item.initializer.is_none() => local(&id.name),
             _ => Err(refused("parameter", "a pattern or a default value")),
         })
         .collect()
@@ -290,12 +324,12 @@ fn statement(s: &Statement<'_>, outermost: bool) -> Result<Option<Stmt>, Refused
                     return Err(refused("statement", "using without a value"));
                 };
                 return Ok(Some(Stmt::Using {
-                    name: id.name.to_string(),
+                    name: local(&id.name)?,
                     init: expr(init)?,
                 }));
             }
             return Ok(Some(Stmt::Let {
-                name: id.name.to_string(),
+                name: local(&id.name)?,
                 constant,
                 init: declarator.init.as_ref().map(expr).transpose()?,
             }));
@@ -331,7 +365,7 @@ fn statement(s: &Statement<'_>, outermost: bool) -> Result<Option<Stmt>, Refused
                             return Err(refused("destructuring", ""));
                         };
                         out.push(Stmt::Let {
-                            name: id.name.to_string(),
+                            name: local(&id.name)?,
                             constant: d.kind != VariableDeclarationKind::Let,
                             init: one.init.as_ref().map(expr).transpose()?,
                         });
@@ -371,7 +405,7 @@ fn statement(s: &Statement<'_>, outermost: bool) -> Result<Option<Stmt>, Refused
                 return Err(refused("destructuring", ""));
             };
             return Ok(Some(Stmt::ForOf {
-                name: id.name.to_string(),
+                name: local(&id.name)?,
                 iter: expr(&it.right)?,
                 body: block(&it.body)?,
             }));
@@ -549,7 +583,7 @@ fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
                 _ => return Err(refused("operator", "a logical assignment")),
             };
             let target = match &it.left {
-                AssignmentTarget::AssignmentTargetIdentifier(id) => Expr::Name(id.name.to_string()),
+                AssignmentTarget::AssignmentTargetIdentifier(id) => Expr::Name(local(&id.name)?),
                 AssignmentTarget::StaticMemberExpression(m) => {
                     Expr::Member(boxed(&m.object)?, m.property.name.to_string())
                 }
@@ -567,7 +601,7 @@ fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
         Expression::UpdateExpression(it) => {
             let target = match &it.argument {
                 SimpleAssignmentTarget::AssignmentTargetIdentifier(id) => {
-                    Expr::Name(id.name.to_string())
+                    Expr::Name(local(&id.name)?)
                 }
                 SimpleAssignmentTarget::StaticMemberExpression(m) => {
                     Expr::Member(boxed(&m.object)?, m.property.name.to_string())
