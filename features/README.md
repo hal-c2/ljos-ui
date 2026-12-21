@@ -374,7 +374,7 @@ setter tries to write `depth` and logs the error it gets.
 | `Then the property "p" of "o" is within T of N` | numeric, give or take `T` (values an easing curve computes) |
 | `Then the scenario has taken less than N seconds of real time` | the machine's time since the scenario began (its backends' start and every step so far), not the application's, which stands still while a step works: for work whose cost must stay in proportion to its size, with `N` far above what it takes, so a slow machine passes and only work that grows out of hand fails |
 | `Then setting the property "p" of "o" to V is rejected` | the application refuses the assignment |
-| `Then loading "X.qml" is rejected` | the file does not load (syntax error, unknown type) |
+| `Then loading "X.qml" is rejected` / `And the message mentions "text"` | the file does not load (syntax error, unknown type); what each backend said mentions the text |
 | `Then the object "o" exists` / `does not exist` | lookup by `objectName` |
 | `Then the log has a warning matching "regex"` | some warning matches |
 | `Then the log has N warnings matching "regex"` | exactly that many warnings match |
