@@ -852,6 +852,51 @@ Feature: Decoders: what is unknown is narrowed before it is used
         ljos: 2 errors
         """
 
+    # TypeScript: TS7016 at 1:35, 2:43, 3:50, 4:32 and 5:24, each import and re-export's specifier,
+    # once however many names it picks; nothing at 6, where what each gives is `any`.
+    Scenario: An import or re-export of a JavaScript file is said once, at the file, naming what it reads
+      Given the file "other.js":
+        """js
+        function add(a, b) { return a + b }
+        """
+      And the file "third.js":
+        """js
+        function add(a, b) { return a + b }
+        """
+      And the file "none.js":
+        """js
+        var unit = "cm"
+        """
+      And the file "steps.ts":
+        """ts
+        import { add, unit } from "./util.js"
+        import more, { add as plus } from "./other.js"
+        export { add as sum, unit as size } from "./util.js"
+        import * as Third from "./third.js"
+        import {} from "./none.js"
+        export const one: number = Third.add(1, 2) + add(1, 2) + plus(1, 2)
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "steps.ts" as Steps
+        Item {
+          property real total: Steps.one
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        steps.ts:1:35: error: `add` and `unit` of util.js have no type: util.js has no declarations; write util.d.ts beside it, declaring `add` and `unit` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
+        steps.ts:2:16: error: a module gives its names, not a default: import them by name (`import { name } from`) [ts-forbidden]
+        steps.ts:2:43: error: `default` and `add` of other.js have no type: other.js has no declarations; write other.d.ts beside it, declaring `default` and `add` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
+        steps.ts:3:50: error: `add` and `unit` of util.js have no type: util.js has no declarations; write util.d.ts beside it, declaring `add` and `unit` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
+        steps.ts:4:32: error: `Third` of third.js has no type: third.js has no declarations; write third.d.ts beside it, declaring what `Third` reads (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
+        steps.ts:5:24: error: none.js has no type: none.js has no declarations; write none.d.ts beside it, declaring what it exports (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
+        2 files, 6 errors, 0 warnings
+        ljos: 6 errors
+        """
+
     Scenario: TypeScript reads the declarations of a JavaScript file as the checker does
       Given the file "Show.ljos":
         """ljos
