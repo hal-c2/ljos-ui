@@ -180,24 +180,28 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // An index signature reads every other key; JSON's keys are
                 // all strings, so a number index stands for one too.
                 // DECISION: no `propertyNames` pattern for number keys.
-                // DECISION: a template one (`data-${string}`) lets any
-                // other key by, as JSON Schema's `patternProperties` would
-                // need its pattern as a regular expression; a symbol one
-                // stands for no key JSON has. A number index beside a
-                // template one is not every other key's either: the one
-                // schema JSON gives them all would refuse a value only the
-                // template's takes.
-                let templated =
-                    matches!(kind, Kind::Indexed(indexed) if !indexed.patterns.is_empty());
-                let index = match templated {
-                    true => string,
-                    false => string.or(number),
+                // DECISION: a template one (`data-${string}`) has no
+                // `patternProperties` here, as that needs its pattern as a
+                // regular expression (#1538); a symbol one stands for no key
+                // JSON has. With no string index, every other key is then
+                // held to what one of the number and template indexes
+                // takes: never a value TypeScript lets by refused, and a
+                // number key's value still checked where the template's
+                // values do not take it.
+                let index = match &kind {
+                    Kind::Indexed(indexed) if string.is_none() && !indexed.patterns.is_empty() => {
+                        let values: Vec<Ty> = number
+                            .iter()
+                            .chain(indexed.patterns.iter().map(|(_, index)| index))
+                            .map(|index| index.value)
+                            .collect();
+                        Some(self.arena.union(values))
+                    }
+                    _ => string.or(number).map(|index| index.value),
                 };
                 let rest = match index {
-                    Some(index) => self
-                        .schema(index.value, depth + 1)
-                        .unwrap_or(Literal::Bool(true)),
-                    None => Literal::Bool(templated),
+                    Some(value) => self.schema(value, depth + 1).unwrap_or(Literal::Bool(true)),
+                    None => Literal::Bool(false),
                 };
                 schema.push(("additionalProperties".into(), rest));
                 Some(Literal::Object(schema))
