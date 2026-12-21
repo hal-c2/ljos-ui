@@ -114,6 +114,10 @@ pub struct Item {
     /// binding when the size is given.
     #[ljos(skip)]
     pub(crate) follows_implicit: [Weak<()>; 2],
+    /// The visual parent `children`/`data` and `parent` were last brought
+    /// in step with, so a reparent knows which parent's lists to leave.
+    #[ljos(skip)]
+    pub(crate) synced_parent: Option<ObjectId>,
 }
 
 impl Default for Item {
@@ -153,6 +157,7 @@ impl Default for Item {
             vertical_center: LineOf::default(),
             baseline_line: LineOf::default(),
             follows_implicit: [Weak::new(), Weak::new()],
+            synced_parent: None,
         }
     }
 }
@@ -646,7 +651,23 @@ pub fn sync_parent(
     if !engine.is_alive(child) || !is_item(engine, child) {
         return Ok(());
     }
+    let old = engine.with_mut(child, |i: &mut Item| {
+        core::mem::replace(&mut i.synced_parent, parent)
+    })?;
     engine.batch(|| {
+        if old != parent {
+            if let Some(o) = old.filter(|o| engine.is_alive(*o) && is_item(engine, *o)) {
+                engine.list_remove(o, Item::CHILDREN.index, child)?;
+                engine.list_remove(o, Item::DATA.index, child)?;
+            }
+            // `synced_parent` says whose lists the item is in, so it is not
+            // in these: no look through them, which would make adding a
+            // child cost more the more children there are.
+            if let Some(p) = parent.filter(|p| is_item(engine, *p)) {
+                engine.list_push(p, Item::CHILDREN.index, child)?;
+                engine.list_push(p, Item::DATA.index, child)?;
+            }
+        }
         let cur = engine.untrack(|| engine.read(child, Item::PARENT.index));
         let bound =
             engine.provenance(child, Item::PARENT.index) == Some(ljos_engine::Provenance::Bound);
@@ -667,13 +688,13 @@ pub fn sync_parent(
 fn item_data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     let e = cx.engine;
     if is_item(e, child) {
-        e.list_push(cx.this, Item::CHILDREN.index, child)?;
+        // `children` and `data` are `sync_parent`'s to keep.
         e.set_visual_parent(child, Some(cx.this))?;
-        sync_parent(e, child, Some(cx.this))?;
+        sync_parent(e, child, Some(cx.this))
     } else {
         e.list_push(cx.this, Item::RESOURCES.index, child)?;
+        e.list_push(cx.this, Item::DATA.index, child)
     }
-    e.list_push(cx.this, Item::DATA.index, child)
 }
 
 /// Reads a number property of an item.

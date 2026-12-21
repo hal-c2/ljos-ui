@@ -564,3 +564,24 @@ fn a_clock_faces_hands_glow_as_far_as_the_desktops() {
         "the glow reaches {our_reach} px; the desktop's 15"
     );
 }
+
+/// As on the desktop, a shadow scaled to nothing, or flipped, is none:
+/// no picture is made and only the source is drawn.
+#[test]
+fn a_shadow_scaled_to_nothing_or_below_is_not_drawn() {
+    for scale in [0.0, -1.0] {
+        let (engine, root) = load(SQUARE);
+        let effect = find(&engine, root, "effect");
+        engine
+            .write_by_name(effect, "shadowScale", Value::Real(scale))
+            .expect("shadowScale");
+        let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+        scene.frame();
+        assert_eq!(scene.glow_memory().made, 0, "{scale}");
+        let panel = Panel::draw(&scene, 120, 80);
+        assert_eq!(panel.at(60, 40), 0xffff, "{scale}: the square");
+        for (x, y) in [(71, 40), (48, 40), (60, 51), (60, 29)] {
+            assert_eq!(panel.green(x, y), 0, "{scale}: no glow at {x},{y}");
+        }
+    }
+}
