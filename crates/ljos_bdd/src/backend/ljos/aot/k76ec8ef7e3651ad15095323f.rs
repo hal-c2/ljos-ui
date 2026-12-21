@@ -412,15 +412,17 @@ fn e17(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e18(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        let l4 = {
-            let l3 = rt::Value::Real(1.0_f64);
-            f.unary(rt::UnaryOp::Neg, &l3)?
+        let l6 = {
+            let l5 = rt::Value::Real(1.0_f64);
+            f.unary(rt::UnaryOp::Neg, &l5)?
         };
-        f.call(&l2, "turnCrown", &[l4], false)?
+        let l4 = f.call(&l1, "turnCrown", &[l6], false)?;
+        f.still(l3)?;
+        l4
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)
@@ -645,12 +647,14 @@ fn e24(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e25(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        let l3 = rt::Value::Real(1.0_f64);
-        f.call(&l2, "turnCrown", &[l3], false)?
+        let l5 = rt::Value::Real(1.0_f64);
+        let l4 = f.call(&l1, "turnCrown", &[l5], false)?;
+        f.still(l3)?;
+        l4
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)
@@ -799,11 +803,13 @@ fn e34(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e35(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        f.call(&l2, "cancelTimer", &[], false)?
+        let l4 = f.call(&l1, "cancelTimer", &[], false)?;
+        f.still(l3)?;
+        l4
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)
@@ -927,11 +933,13 @@ fn e39(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e40(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        f.call(&l2, "startTimer", &[], false)?
+        let l4 = f.call(&l1, "startTimer", &[], false)?;
+        f.still(l3)?;
+        l4
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)
@@ -968,11 +976,13 @@ fn e42(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e43(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        f.call(&l2, "pauseTimer", &[], false)?
+        let l4 = f.call(&l1, "pauseTimer", &[], false)?;
+        f.still(l3)?;
+        l4
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)
@@ -1012,11 +1022,13 @@ fn e46(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e47(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        f.call(&l2, "cancelTimer", &[], false)?
+        let l4 = f.call(&l1, "cancelTimer", &[], false)?;
+        f.still(l3)?;
+        l4
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)

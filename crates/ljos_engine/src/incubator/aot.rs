@@ -69,6 +69,11 @@ const TURNS_A_LOOK: u32 = 256;
 /// several times slower.
 const SLICE: Duration = Duration::from_millis(if cfg!(debug_assertions) { 800 } else { 100 });
 
+/// How deep compiled code runs inside its own calls, a function that calls
+/// itself, before the rest is not its own: each level is a native frame,
+/// and a small device's stack is a few of a script's levels.
+const MAX_CALLS: u32 = 32;
+
 /// What compiled code has done in one engine.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AotStats {
@@ -134,6 +139,24 @@ pub(crate) struct State {
     /// binding the cross-check looks at.
     field_reads: RefCell<Vec<(ObjectId, PropIndex)>>,
     reading: Cell<Option<Reader>>,
+    /// Runs of compiled code under way, one inside another's call.
+    calls: Cell<u32>,
+}
+
+/// One run of compiled code under way, for as long as it is.
+struct Calls<'a>(&'a Cell<u32>);
+
+impl<'a> Calls<'a> {
+    fn enter(c: &'a Cell<u32>) -> Self {
+        c.set(c.get() + 1);
+        Calls(c)
+    }
+}
+
+impl Drop for Calls<'_> {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() - 1);
+    }
 }
 
 impl Default for State {
@@ -153,6 +176,7 @@ impl Default for State {
             nest: Cell::new(0),
             field_reads: RefCell::default(),
             reading: Cell::new(None),
+            calls: Cell::new(0),
         }
     }
 }
@@ -223,6 +247,11 @@ fn cached<T: Copy>(
 /// An object of the file, found for the code.
 #[derive(Clone, Copy, Debug)]
 pub struct Obj(ObjectId);
+
+/// What [`Frame::look`] read: a QML property's declared list, read as a
+/// copy, with how much the code had made when it was.
+#[derive(Clone, Copy, Debug)]
+pub struct Look(Option<u32>);
 
 /// A property of an object, checked to be of the kind the code takes it
 /// to be.
@@ -314,6 +343,9 @@ impl Frame<'_> {
     /// What a read of `p` on `o` gives after an effect this run held:
     /// `None` reads the object. The cross-check cannot compare it; a run
     /// ahead reads its own held write, coerced as the write would be.
+    /// After a held emit or call it reads nothing: the handlers that would
+    /// have run may have written anything, and a run ahead that reads the
+    /// world as it was before them may wait for good on what they change.
     fn held_read(&self, o: ObjectId, p: PropIndex) -> Result<Option<Value>, Stop> {
         let Some(held) = &self.held else {
             return Ok(None);
@@ -324,10 +356,15 @@ impl Frame<'_> {
         if self.checking {
             return Err(Stop::Inconclusive);
         }
-        let last = held.borrow().iter().rev().find_map(|e| match e {
+        let held = held.borrow();
+        if held.iter().any(|e| !matches!(e, Effect::Write(..))) {
+            return Err(Stop::Inconclusive);
+        }
+        let last = held.iter().rev().find_map(|e| match e {
             Effect::Write(q, r, v) if *q == o && *r == p => Some(v.clone()),
             _ => None,
         });
+        drop(held);
         let Some(v) = last else {
             return Ok(None);
         };
@@ -854,6 +891,19 @@ impl Engine {
         self.js_dispatch_slice().unwrap_or(SLICE)
     }
 
+    /// Compiled code that throws `msg`: to the script that called it, which
+    /// may catch it, or said.
+    fn aot_throw(&self, msg: String, propagate: bool) {
+        if propagate {
+            let faults = &self.inner.faults;
+            faults.thrown.set(true);
+            faults.thrown_message.replace(Some(msg));
+            self.note_thrown_through(self.running_origin());
+        } else {
+            self.warn(msg);
+        }
+    }
+
     /// Compiled code of `inst` at `line`:`column` cut off: reported as an
     /// interrupted script is.
     fn aot_interrupted(&self, inst: &Instance, line: u32, column: u32) {
@@ -974,6 +1024,23 @@ impl Engine {
         }
         let b = inst.file.ir.expr(expr);
         let handler = b.kind == BindingKind::Handler;
+        if st.calls.get() >= MAX_CALLS {
+            // QuickJS guards its own stack, deeper than this one goes.
+            if !self.without_js() {
+                return None;
+            }
+            st.count(|s| s.thrown += 1);
+            let msg = format!(
+                "{}:{}:{}: compiled code ran {MAX_CALLS} calls deep, inside its own: \
+                 called again, it throws as a script past its stack does",
+                inst.url(),
+                b.span.line,
+                b.span.column
+            );
+            self.aot_throw(msg, propagate);
+            return Some(None);
+        }
+        let _calls = Calls::enter(&st.calls);
         let new_frame = |held: bool| Frame {
             e: self,
             inst,
@@ -1003,6 +1070,10 @@ impl Engine {
                 // throws makes what it made before it threw, as a script
                 // does, and throws again.
                 Ok(_) | Err(Stop::Inconclusive | Stop::Thrown) => code(&new_frame(false)),
+                // A write it held fired no handler and moved no binding, so
+                // what it read after it may never change while it waits:
+                // the real run, with them made, is the one to cut off.
+                Err(Stop::Interrupted) if held => code(&new_frame(false)),
                 Err(stop) => Err(stop),
             };
             return match done {
@@ -1023,25 +1094,21 @@ impl Engine {
                 }
                 Err(Stop::Thrown) => {
                     st.count(|s| s.thrown += 1);
-                    // The run ahead got past where this one stopped: what
-                    // it read changed between the two, as an effect of
-                    // this one's (a handler of what it emitted) or of time.
-                    let msg = format!(
-                        "{}:{}:{}: compiled code stopped after a write or an emit, \
-                         where its run with them held went on",
-                        inst.url(),
-                        b.span.line,
-                        b.span.column
-                    );
-                    if propagate {
-                        // As a script that throws: the caller's to catch.
-                        let faults = &self.inner.faults;
-                        faults.thrown.set(true);
-                        faults.thrown_message.replace(Some(msg));
-                        self.note_thrown_through(self.running_origin());
-                    } else {
-                        self.warn(msg);
-                    }
+                    // What a function it called threw, said where it was
+                    // thrown; or the run ahead got past where this one
+                    // stopped: what it read changed between the two, as an
+                    // effect of this one's (a handler of what it emitted)
+                    // or of time.
+                    let msg = self.inner.faults.thrown_message.take().unwrap_or_else(|| {
+                        format!(
+                            "{}:{}:{}: compiled code stopped after a write or an emit, \
+                             where its run with them held went on",
+                            inst.url(),
+                            b.span.line,
+                            b.span.column
+                        )
+                    });
+                    self.aot_throw(msg, propagate);
                     Some(None)
                 }
             };

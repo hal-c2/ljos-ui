@@ -16,7 +16,7 @@ use core::cell::{Cell, RefCell};
 use ljos_ir::{Arg, BindingKind};
 use ljos_ir::{BinaryOp, Builtin, UnaryOp};
 
-use super::{Effect, Frame, Obj, Prop, Sig};
+use super::{Effect, Frame, Look, Obj, Prop, Sig};
 use crate::aot::Stop;
 use crate::atom::Atom;
 use crate::error::EngineError;
@@ -118,6 +118,38 @@ impl Frame<'_> {
             self.handed.borrow_mut().push(got.clone());
         }
         Ok(got)
+    }
+
+    /// `v.name` where the code looks into what it reads while it goes on
+    /// running (`for (… of v.name)`, `v.name[key]`, `v.name.map(…)`):
+    /// read as [`peek`] reads it, with what [`still`] needs to tell
+    /// whether the copy of a list a QML property declares could since have
+    /// been told from the property's own.
+    ///
+    /// [`peek`]: Frame::peek
+    /// [`still`]: Frame::still
+    pub fn look(&self, v: &Value, name: &str) -> Result<(Value, Look), Stop> {
+        let got = self.get_as(v, name, true)?;
+        let look = match (v, &got) {
+            (Value::Object(o), Value::List(_)) if self.declared_list(*o, name) => {
+                Look(Some(self.writes.get()))
+            }
+            _ => Look(None),
+        };
+        Ok((got, look))
+    }
+
+    /// Where code that [`look`]ed into a declared list goes on: the
+    /// script's own list is that property's, which a write made since,
+    /// or a handler or function run since, may have changed. The code is
+    /// then the script's.
+    ///
+    /// [`look`]: Frame::look
+    pub fn still(&self, look: Look) -> Result<(), Stop> {
+        match look.0 {
+            Some(writes) if writes != self.writes.get() => Err(self.stop()),
+            _ => Ok(()),
+        }
     }
 
     fn declared_list(&self, o: ObjectId, name: &str) -> bool {

@@ -30,7 +30,7 @@
 pub use crate::LocalTime;
 pub use crate::atom::Atom;
 pub use crate::incubator::aot::make;
-pub use crate::incubator::aot::{AotStats, Frame, Obj, Prop, Sig};
+pub use crate::incubator::aot::{AotStats, Frame, Look, Obj, Prop, Sig};
 pub use crate::value::Value;
 pub use ljos_ir::{BinaryOp, Builtin, UnaryOp};
 

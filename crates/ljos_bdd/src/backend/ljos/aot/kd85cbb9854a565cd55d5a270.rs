@@ -368,19 +368,23 @@ fn e17(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         f.get(&l2, "stopwatchRunning")?
     }) {
         {
-            let l4 = {
-                let l3 = p0.clone();
-                f.peek(&l3, "watch")?
+            let (l3, l5) = {
+                let l4 = p0.clone();
+                f.look(&l4, "watch")?
             };
-            f.call(&l4, "lap", &[], false)?
+            let l6 = f.call(&l3, "lap", &[], false)?;
+            f.still(l5)?;
+            l6
         }
     } else {
         {
-            let l6 = {
-                let l5 = p0.clone();
-                f.peek(&l5, "watch")?
+            let (l7, l9) = {
+                let l8 = p0.clone();
+                f.look(&l8, "watch")?
             };
-            f.call(&l6, "resetStopwatch", &[], false)?
+            let l10 = f.call(&l7, "resetStopwatch", &[], false)?;
+            f.still(l9)?;
+            l10
         }
     };
     return Ok(rt::Value::Undefined);
@@ -489,19 +493,23 @@ fn e22(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         f.get(&l2, "stopwatchRunning")?
     }) {
         {
-            let l4 = {
-                let l3 = p0.clone();
-                f.peek(&l3, "watch")?
+            let (l3, l5) = {
+                let l4 = p0.clone();
+                f.look(&l4, "watch")?
             };
-            f.call(&l4, "stopStopwatch", &[], false)?
+            let l6 = f.call(&l3, "stopStopwatch", &[], false)?;
+            f.still(l5)?;
+            l6
         }
     } else {
         {
-            let l6 = {
-                let l5 = p0.clone();
-                f.peek(&l5, "watch")?
+            let (l7, l9) = {
+                let l8 = p0.clone();
+                f.look(&l8, "watch")?
             };
-            f.call(&l6, "startStopwatch", &[], false)?
+            let l10 = f.call(&l7, "startStopwatch", &[], false)?;
+            f.still(l9)?;
+            l10
         }
     };
     return Ok(rt::Value::Undefined);

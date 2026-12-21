@@ -377,6 +377,111 @@ fn compiled_code_that_spins_is_cut_off_and_reported_as_a_script_that_spins() {
     assert_eq!(h.num(root, "count"), 0.0);
 }
 
+const WALKED: &str = r#"import QtQuick
+Item {
+    id: root
+    property int count: 0
+    property list<real> history: [1, 2, 3]
+    function walk() { for (const x of root.history) root.count = root.count + x }
+}
+"#;
+
+/// `walk()` as `ljos_aot` writes it, its writes made in the loop or, with
+/// `after`, once the loop is done.
+fn walk_writing(f: &Frame<'_>, after: bool) -> Result<Value, Stop> {
+    let root = f.param(0)?;
+    let (history, look) = f.look(&root, "history")?;
+    let mut total = 0.0;
+    for x in f.items(&history)? {
+        f.tick()?;
+        f.still(look)?;
+        total += f.number(&x)?;
+        if !after {
+            f.put(&root, "count", Value::Real(total))?;
+        }
+    }
+    f.still(look)?;
+    if after {
+        f.put(&root, "count", Value::Real(total))?;
+    }
+    Ok(Value::Undefined)
+}
+
+fn without_js_walk(code: Code) -> (Harness, ObjectId) {
+    let h = engine();
+    h.engine
+        .set_without_js()
+        .expect("nothing has started QuickJS yet");
+    h.files(&[("Main", WALKED)]);
+    register_sites(&h, "Main", &[], &[(6, code)]).unwrap();
+    let root = made(&h);
+    h.engine.invoke_by_name(root, "walk", &[]).unwrap();
+    (h, root)
+}
+
+// The script's loop reads the property's own list on each pass, which a
+// write made in it may have changed: a loop over the copy that writes is
+// the script's, and one that only reads runs compiled.
+#[test]
+fn a_loop_over_a_declared_list_that_writes_as_it_goes_is_left_to_the_script() {
+    let (h, root) = without_js_walk(|f| walk_writing(f, false));
+    let warnings = h.warnings();
+    assert_eq!(h.num(root, "count"), 0.0, "{warnings:?}");
+    assert_eq!(h.engine.aot_stats().fallbacks, 1, "{warnings:?}");
+    let (h, root) = without_js_walk(|f| walk_writing(f, true));
+    let warnings = h.warnings();
+    assert_eq!(h.num(root, "count"), 6.0, "{warnings:?}");
+    assert_eq!(h.engine.aot_stats().fallbacks, 0, "{warnings:?}");
+}
+
+const WAITER: &str = r#"import QtQuick
+Item {
+    id: root
+    property bool running: true
+    signal ping(int n)
+    onPing: running = false
+    function stop() { ping(0); while (running) {} }
+}
+"#;
+
+static WAITER_PROPS: &[PropSite] = &[PropSite {
+    name: "running",
+    kind: Kind::Bool,
+    write: false,
+}];
+
+/// `stop()`: it waits for what the handler of its own emit writes.
+fn waits_on_its_handler(f: &Frame<'_>) -> Result<Value, Stop> {
+    let o = f.object(0, 0)?;
+    let ping = f.signal(o, 0)?;
+    f.emit(o, ping, &[Value::Real(0.0)])?;
+    let running = f.prop(o, 0)?;
+    while f.bool(o, running)? {
+        f.tick()?;
+    }
+    Ok(Value::Undefined)
+}
+
+// Held, the emit ran no handler: the run ahead stops at the read after it
+// rather than wait on a `running` nothing it holds will change, and the
+// real run, whose handler clears it, returns.
+#[test]
+fn compiled_code_that_waits_on_the_handler_of_its_own_emit_returns() {
+    let h = engine();
+    h.engine.set_aot_check(false);
+    h.files(&[("Main", WAITER)]);
+    register_sites(&h, "Main", WAITER_PROPS, &[(7, waits_on_its_handler)]).unwrap();
+    let root = made(&h);
+    h.engine
+        .set_js_dispatch_budget(Duration::from_millis(5), Duration::from_millis(20))
+        .unwrap();
+    h.engine.invoke_by_name(root, "stop", &[]).unwrap();
+    let stats = h.engine.aot_stats();
+    assert_eq!((stats.runs, stats.thrown), (1, 0), "{stats:?}");
+    assert_eq!(h.get(root, "running"), Value::Bool(false));
+    assert!(h.engine.faults().is_empty(), "{:?}", h.engine.faults());
+}
+
 thread_local! {
     static SIGNS: Cell<[bool; 4]> = const { Cell::new([false; 4]) };
     static FOUND: Cell<Option<Result<bool, Stop>>> = const { Cell::new(None) };
@@ -941,4 +1046,42 @@ fn a_declared_list_handed_back_or_written_around_is_left_to_the_script() {
             "{warnings:?}"
         );
     }
+}
+
+const RECUR: &str = r#"import QtQuick
+Item {
+    id: root
+    property int deepest: 0
+    function recur(n) { root.deepest = n; return root.recur(n + 1) }
+}
+"#;
+
+/// `recur(n)`, calling itself for good.
+fn recurs(f: &Frame<'_>) -> Result<Value, Stop> {
+    let root = f.param(0)?;
+    let n = f.number(&f.argv(0))?;
+    f.put(&root, "deepest", Value::Real(n))?;
+    f.call(&root, "recur", &[Value::Real(n + 1.0)], true)
+}
+
+// Each call of its own is a native frame: deep enough, the next throws as
+// a script past its stack throws, and every call it is inside throws on.
+#[test]
+fn compiled_code_that_calls_itself_for_good_throws_before_the_stack_runs_out() {
+    let h = engine();
+    h.engine
+        .set_without_js()
+        .expect("nothing has started QuickJS yet");
+    h.files(&[("Main", RECUR)]);
+    register_sites(&h, "Main", &[], &[(5, recurs)]).unwrap();
+    let root = made(&h);
+    let _ = h.engine.invoke_by_name(root, "recur", &[Value::Real(0.0)]);
+    let warnings = h.warnings();
+    assert_eq!(h.num(root, "deepest"), 31.0, "{warnings:?}");
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("Main.qml:5:") && w.contains("32 calls deep")),
+        "{warnings:?}"
+    );
 }

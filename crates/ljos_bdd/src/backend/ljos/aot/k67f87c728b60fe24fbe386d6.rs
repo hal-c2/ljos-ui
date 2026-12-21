@@ -435,36 +435,38 @@ fn e24(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e25(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     return Ok({
-        let l12 = {
-            let l8 = {
-                let l6 = rt::make::text("");
-                let l7 = {
-                    let l2 = {
-                        let l1 = p0.clone();
-                        f.peek(&l1, "watch")?
+        let l14 = {
+            let l10 = {
+                let l8 = rt::make::text("");
+                let l9 = {
+                    let (l1, l3) = {
+                        let l2 = p0.clone();
+                        f.look(&l2, "watch")?
                     };
-                    let l5 = {
-                        let l4 = {
-                            let l3 = p0.clone();
-                            f.peek(&l3, "watch")?
+                    let l7 = {
+                        let l6 = {
+                            let l5 = p0.clone();
+                            f.peek(&l5, "watch")?
                         };
-                        f.get(&l4, "weekday")?
+                        f.get(&l6, "weekday")?
                     };
-                    f.call(&l2, "weekdayName", &[l5], true)?
+                    let l4 = f.call(&l1, "weekdayName", &[l7], true)?;
+                    f.still(l3)?;
+                    l4
                 };
-                f.bin(rt::BinaryOp::Add, &l6, &l7)?
+                f.bin(rt::BinaryOp::Add, &l8, &l9)?
             };
-            let l9 = rt::make::text(" ");
-            f.bin(rt::BinaryOp::Add, &l8, &l9)?
+            let l11 = rt::make::text(" ");
+            f.bin(rt::BinaryOp::Add, &l10, &l11)?
         };
-        let l13 = {
-            let l11 = {
-                let l10 = p0.clone();
-                f.peek(&l10, "watch")?
+        let l15 = {
+            let l13 = {
+                let l12 = p0.clone();
+                f.peek(&l12, "watch")?
             };
-            f.get(&l11, "day")?
+            f.get(&l13, "day")?
         };
-        f.bin(rt::BinaryOp::Add, &l12, &l13)?
+        f.bin(rt::BinaryOp::Add, &l14, &l15)?
     });
     Ok(rt::Value::Undefined)
 }
@@ -594,57 +596,61 @@ fn e34(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e35(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     return Ok({
-        let l21 = {
-            let l14 = {
-                let l12 = {
-                    let l8 = {
-                        let l6 = rt::make::text("");
-                        let l7 = {
-                            let l2 = {
-                                let l1 = p0.clone();
-                                f.peek(&l1, "watch")?
+        let l25 = {
+            let l16 = {
+                let l14 = {
+                    let l10 = {
+                        let l8 = rt::make::text("");
+                        let l9 = {
+                            let (l1, l3) = {
+                                let l2 = p0.clone();
+                                f.look(&l2, "watch")?
                             };
-                            let l5 = {
-                                let l4 = {
-                                    let l3 = p0.clone();
-                                    f.peek(&l3, "watch")?
+                            let l7 = {
+                                let l6 = {
+                                    let l5 = p0.clone();
+                                    f.peek(&l5, "watch")?
                                 };
-                                f.get(&l4, "weekday")?
+                                f.get(&l6, "weekday")?
                             };
-                            f.call(&l2, "weekdayName", &[l5], true)?
+                            let l4 = f.call(&l1, "weekdayName", &[l7], true)?;
+                            f.still(l3)?;
+                            l4
                         };
-                        f.bin(rt::BinaryOp::Add, &l6, &l7)?
+                        f.bin(rt::BinaryOp::Add, &l8, &l9)?
                     };
-                    let l9 = rt::make::text(" ");
-                    f.bin(rt::BinaryOp::Add, &l8, &l9)?
+                    let l11 = rt::make::text(" ");
+                    f.bin(rt::BinaryOp::Add, &l10, &l11)?
                 };
-                let l13 = {
-                    let l11 = {
-                        let l10 = p0.clone();
-                        f.peek(&l10, "watch")?
+                let l15 = {
+                    let l13 = {
+                        let l12 = p0.clone();
+                        f.peek(&l12, "watch")?
                     };
-                    f.get(&l11, "day")?
+                    f.get(&l13, "day")?
                 };
-                f.bin(rt::BinaryOp::Add, &l12, &l13)?
+                f.bin(rt::BinaryOp::Add, &l14, &l15)?
             };
-            let l15 = rt::make::text(" ");
-            f.bin(rt::BinaryOp::Add, &l14, &l15)?
+            let l17 = rt::make::text(" ");
+            f.bin(rt::BinaryOp::Add, &l16, &l17)?
         };
-        let l22 = {
-            let l17 = {
-                let l16 = p0.clone();
-                f.peek(&l16, "watch")?
+        let l26 = {
+            let (l18, l20) = {
+                let l19 = p0.clone();
+                f.look(&l19, "watch")?
             };
-            let l20 = {
-                let l19 = {
-                    let l18 = p0.clone();
-                    f.peek(&l18, "watch")?
+            let l24 = {
+                let l23 = {
+                    let l22 = p0.clone();
+                    f.peek(&l22, "watch")?
                 };
-                f.get(&l19, "month")?
+                f.get(&l23, "month")?
             };
-            f.call(&l17, "monthName", &[l20], true)?
+            let l21 = f.call(&l18, "monthName", &[l24], true)?;
+            f.still(l20)?;
+            l21
         };
-        f.bin(rt::BinaryOp::Add, &l21, &l22)?
+        f.bin(rt::BinaryOp::Add, &l25, &l26)?
     });
     Ok(rt::Value::Undefined)
 }

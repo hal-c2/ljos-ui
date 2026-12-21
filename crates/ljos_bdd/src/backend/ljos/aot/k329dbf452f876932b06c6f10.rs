@@ -783,15 +783,17 @@ fn e44(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e45(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        let l4 = {
-            let l3 = rt::Value::Real(1.0_f64);
-            f.unary(rt::UnaryOp::Neg, &l3)?
+        let l6 = {
+            let l5 = rt::Value::Real(1.0_f64);
+            f.unary(rt::UnaryOp::Neg, &l5)?
         };
-        f.call(&l2, "skip", &[l4], false)?
+        let l4 = f.call(&l1, "skip", &[l6], false)?;
+        f.still(l3)?;
+        l4
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)
@@ -881,19 +883,23 @@ fn e50(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         f.get(&l2, "playing")?
     }) {
         {
-            let l4 = {
-                let l3 = p0.clone();
-                f.peek(&l3, "watch")?
+            let (l3, l5) = {
+                let l4 = p0.clone();
+                f.look(&l4, "watch")?
             };
-            f.call(&l4, "pause", &[], false)?
+            let l6 = f.call(&l3, "pause", &[], false)?;
+            f.still(l5)?;
+            l6
         }
     } else {
         {
-            let l6 = {
-                let l5 = p0.clone();
-                f.peek(&l5, "watch")?
+            let (l7, l9) = {
+                let l8 = p0.clone();
+                f.look(&l8, "watch")?
             };
-            f.call(&l6, "play", &[], false)?
+            let l10 = f.call(&l7, "play", &[], false)?;
+            f.still(l9)?;
+            l10
         }
     };
     return Ok(rt::Value::Undefined);
@@ -914,12 +920,14 @@ fn e51(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e52(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        let l3 = rt::Value::Real(1.0_f64);
-        f.call(&l2, "skip", &[l3], false)?
+        let l5 = rt::Value::Real(1.0_f64);
+        let l4 = f.call(&l1, "skip", &[l5], false)?;
+        f.still(l3)?;
+        l4
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)
