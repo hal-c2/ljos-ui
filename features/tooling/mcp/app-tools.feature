@@ -154,7 +154,7 @@ Feature: An application offers its own tools and resources to agents
           "properties": {"id": {"type": "string"}},
           "required": ["id"],
           "patternProperties": {
-            "^(?:0|NaN|-?Infinity|-?(?:[1-9][0-9]{0,14}(?:0{1,6})?|[1-9][0-9]{0,6}\\.[0-9]{0,6}[1-9]|0\\.0{0,5}[1-9](?:[0-9]{0,8}[1-9])?|[1-9](?:\\.[0-9]{0,13}[1-9])?e(?:\\+(?:2[1-9]|[3-9][0-9]|[12][0-9]{2}|30[0-7])|-(?:[7-9]|[1-9][0-9]|[12][0-9]{2}|30[0-7]))))$": {"type": "number"},
+            "^(?:0|NaN|-?Infinity|-?(?:[1-9][0-9]{0,14}(?:0{1,6})?|[1-9](?:\\.[0-9]{0,13}|[0-9]\\.[0-9]{0,12}|[0-9]{2}\\.[0-9]{0,11}|[0-9]{3}\\.[0-9]{0,10}|[0-9]{4}\\.[0-9]{0,9}|[0-9]{5}\\.[0-9]{0,8}|[0-9]{6}\\.[0-9]{0,7}|[0-9]{7}\\.[0-9]{0,6}|[0-9]{8}\\.[0-9]{0,5}|[0-9]{9}\\.[0-9]{0,4}|[0-9]{10}\\.[0-9]{0,3}|[0-9]{11}\\.[0-9]{0,2}|[0-9]{12}\\.[0-9]{0,1}|[0-9]{13}\\.)[1-9]|0\\.0{0,5}[1-9](?:[0-9]{0,13}[1-9])?|[1-9](?:\\.[0-9]{0,13}[1-9])?e(?:\\+(?:2[1-9]|[3-9][0-9]|[12][0-9]{2}|30[0-7])|-(?:[7-9]|[1-9][0-9]|[12][0-9]{2}|30[0-7]))))$": {"type": "number"},
             "^data-": {"type": "string"}
           },
           "additionalProperties": false
@@ -163,6 +163,11 @@ Feature: An application offers its own tools and resources to agents
       When the agent calls the tool "mark" with:
         """json
         {"id": "a", "3": 1, "data-x": "on"}
+        """
+      Then the answer's "/value" is null
+      When the agent calls the tool "mark" with:
+        """json
+        {"id": "a", "1.23456789": 1, "-0.000123456789012345": 2}
         """
       Then the answer's "/value" is null
       When the agent calls the tool "mark" with:
