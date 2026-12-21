@@ -75,7 +75,10 @@ fn main() {
             continue;
         }
         let module = module_of(&r.key);
-        let generated = ljos_compiler::aot::generate(file, &QtTypeOracle, "ljos_engine::aot");
+        // The engine has no JS: the scripts' text and the translatable
+        // strings' list would be decoded into the heap and never read.
+        let (generated, file) =
+            ljos_compiler::aot::generate_stripped(file, &QtTypeOracle, "ljos_engine::aot");
         // The generated code is a build's, not ours to lint. A script's
         // functions are generated in each file that imports it, and a file
         // calls only some of them, hence `dead_code`.
@@ -90,9 +93,9 @@ fn main() {
         let _ = write!(tables, "&{module}::FILE, ");
         if is_design {
             design_keys.push(r.key.clone());
-            design_files.insert(&r.key, (*file).clone());
+            design_files.insert(&r.key, file);
         } else {
-            app_files.insert(&r.key, (*file).clone());
+            app_files.insert(&r.key, file);
         }
     }
     let _ = writeln!(

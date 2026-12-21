@@ -728,6 +728,30 @@ pub fn generate<O: ljos_front::TypeOracle>(
     generate_without(file, oracle, rt, &[])
 }
 
+/// [`generate`] for an engine without JS: the Rust is made from `file`
+/// and matched to `file` with its scripts' text dropped
+/// ([`CompiledFile::strip_script_text`]), which is the file to ship
+/// beside it, returned with it. Shipped whole, the text would be decoded
+/// into the device's heap and never read there.
+pub fn generate_stripped<O: ljos_front::TypeOracle>(
+    file: &CompiledFile,
+    oracle: &O,
+    rt: &str,
+) -> (ljos_aot::Generated, CompiledFile) {
+    let mut stripped = file.clone();
+    stripped.strip_script_text();
+    let module = lower(file);
+    let generated = ljos_aot::generate_without(
+        file,
+        &module,
+        ljos_ir::aot::content_key(&stripped),
+        &OracleTypes(oracle),
+        rt,
+        &[],
+    );
+    (generated, stripped)
+}
+
 /// [`generate`], with no Rust for the expressions `left_out` marks, by
 /// index: those of a component a shaken build left out
 /// ([`ljos_aot::generate_without`]).

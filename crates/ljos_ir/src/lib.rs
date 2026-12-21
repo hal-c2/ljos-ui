@@ -253,6 +253,20 @@ impl CompiledFile {
         self.docs = Docs::default();
     }
 
+    /// Drops the text an engine without JS never reads, for a build whose
+    /// compiled code runs the file: each script's text, which that code
+    /// runs in its place, and the strings the file marks for translation,
+    /// which only a catalogue's tools list. The module's text stays: the
+    /// engine reads it when the file loads ([`JsModule::source`]). The
+    /// file's [`aot::content_key`] is another, so its compiled code is made
+    /// for the file as stripped (`ljos_compiler::aot::generate_stripped`).
+    pub fn strip_script_text(&mut self) {
+        for script in &mut self.scripts {
+            script.source = String::new();
+        }
+        self.translations = Vec::new();
+    }
+
     pub fn to_bytes(&self) -> Result<Vec<u8>, Error> {
         Ok(postcard::to_allocvec(self)?)
     }
