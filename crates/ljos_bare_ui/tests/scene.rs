@@ -190,6 +190,30 @@ fn an_item_given_another_parent_leaves_the_old_ones_lists_for_the_new_ones() {
     assert!(listed(&engine, right, "children").is_empty());
 }
 
+/// A reparent to a parent that is gone takes the item out of the old
+/// lists and puts it in none, and says so: the next reparent, to the old
+/// parent too, puts it back once.
+#[test]
+fn an_item_given_a_parent_that_is_gone_is_in_no_lists_until_given_one_again() {
+    let (engine, root) = load(TWO_BOXES);
+    let (left, right, dot) = (
+        find(&engine, root, "left"),
+        find(&engine, root, "right"),
+        find(&engine, root, "dot"),
+    );
+    assert!(engine.destroy_now(right));
+    ljos_bare_ui::item::sync_parent(&engine, dot, Some(right)).expect("syncs");
+    for list in ["children", "data"] {
+        assert!(listed(&engine, left, list).is_empty(), "left's {list}");
+    }
+    for _ in 0..2 {
+        ljos_bare_ui::item::sync_parent(&engine, dot, Some(left)).expect("syncs");
+        for list in ["children", "data"] {
+            assert_eq!(listed(&engine, left, list), [dot], "left's {list}");
+        }
+    }
+}
+
 /// A rectangle half a pixel off the grid: its left edge is a half-covered
 /// column when it is anti-aliased.
 fn edge(antialiasing: &str) -> u16 {
