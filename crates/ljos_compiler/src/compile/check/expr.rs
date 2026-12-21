@@ -490,7 +490,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         // hint, and the place it goes says what it does not take, once.
         let elaborated = matches!(body, Body::Expression(_))
             && params.items.iter().all(|p| p.type_annotation.is_none())
-            && params.rest.as_ref().is_none_or(|rest| rest.type_annotation.is_none());
+            && params
+                .rest
+                .as_ref()
+                .is_none_or(|rest| rest.type_annotation.is_none());
         let declared = declared_written.or(contextual.filter(|_| elaborated || !widen));
         let soft = contextual.filter(|_| declared.is_none());
         let hint = hint.or(soft);
