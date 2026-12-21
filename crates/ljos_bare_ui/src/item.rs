@@ -46,9 +46,9 @@ pub struct Item {
     pub y: f64,
     #[ljos(notify)]
     pub z: f64,
-    #[ljos(notify, not_nan, reset = SIZE_RESET)]
+    #[ljos(notify, not_nan, reset = SIZE_RESET, change = crate::anchors::size_changed)]
     pub width: f64,
-    #[ljos(notify, not_nan, reset = SIZE_RESET)]
+    #[ljos(notify, not_nan, reset = SIZE_RESET, change = crate::anchors::size_changed)]
     pub height: f64,
     #[ljos(notify)]
     pub implicit_width: f64,

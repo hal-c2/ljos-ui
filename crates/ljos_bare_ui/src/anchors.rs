@@ -60,6 +60,52 @@ struct Followed {
     waiting: RefCell<FxHashMap<ObjectId, Vec<ObjectId>>>,
 }
 
+/// How many items the anchors follow or hold for their parent. For tests
+/// and tools: a program that makes and destroys items holds it steady.
+pub fn followed(engine: &Engine) -> usize {
+    let followed = engine.extension::<Followed>();
+    let waiting: usize = followed.waiting.borrow().values().map(Vec::len).sum();
+    followed.items.borrow().len() + waiting
+}
+
+/// [`Engine::on_destroyed`]: a destroyed item is followed no more, and
+/// nothing waits for it; its effect went with it. Kept, the two maps would
+/// grow for as long as a device runs a program that makes and destroys
+/// anchored items, as the desktop's `anchors::destroyed` keeps them from.
+pub(crate) fn destroyed(engine: &Engine, gone: &[ObjectId]) {
+    let followed = engine.extension::<Followed>();
+    let mut items = followed.items.borrow_mut();
+    let mut waiting = followed.waiting.borrow_mut();
+    for o in gone {
+        items.remove(o);
+        waiting.remove(o);
+    }
+    if !waiting.is_empty() {
+        for children in waiting.values_mut() {
+            children.retain(|c| !gone.contains(c));
+        }
+        waiting.retain(|_, children| !children.is_empty());
+    }
+}
+
+/// `width` or `height` of `cx.this` was written (its change hook): where
+/// its anchors read it (`anchors.right` places it by its width), they
+/// settle now, before the item's own change handler runs, as on the
+/// desktop. The handler reads the `x` the new width gives, not the old.
+pub(crate) fn size_changed(cx: &Cx<'_>, _: PropIndex) {
+    let engine = cx.engine;
+    let effect = engine
+        .extension::<Followed>()
+        .items
+        .borrow()
+        .get(&cx.this)
+        .copied()
+        .flatten();
+    if let Some(effect) = effect {
+        engine.graph().run_if_due(effect);
+    }
+}
+
 /// `obj` completed: its anchors are followed from now.
 pub(crate) fn completed(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     let followed = engine.extension::<Followed>();
