@@ -322,7 +322,7 @@ fn run(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
         positioner::end_pass(e, obj, pass, |id| placed.iter().any(|k| k.id == id));
         done?;
         let ids: Vec<ObjectId> = placed.iter().map(|k| k.id).collect();
-        positioner::set_placed(e, obj, &ids);
+        positioner::set_placed(e, obj, &ids, is_flow)?;
         positioner::tell(e, &children(e, obj), &ids)
     })
 }

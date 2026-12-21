@@ -71,17 +71,27 @@ pub(crate) struct Moves {
     at: FxHashMap<ObjectId, [f64; 2]>,
     /// The first pass was done.
     populated: bool,
-    /// Children a transition is moving, and the place it takes them to.
-    going: FxHashMap<ObjectId, [f64; 2]>,
+    /// Children a transition is moving, the place it takes them to, and
+    /// the run, which ends when the child leaves.
+    going: FxHashMap<ObjectId, ([f64; 2], transition::RunRef)>,
 }
 
 impl Moves {
-    /// A pass placed `kept` and nothing else: the first is done, and a
-    /// child that left is new when it comes back.
-    pub(crate) fn placed(&mut self, kept: impl Fn(ObjectId) -> bool) {
+    /// A pass of `obj` placed `kept` and nothing else: the first is done,
+    /// and a child that left is new when it comes back. The run of one
+    /// that left for another parent ends where it is, so that it writes
+    /// nothing over where the new parent puts it; a run that parent began
+    /// since is its own, and goes on.
+    pub(crate) fn placed(&mut self, e: &Engine, obj: ObjectId, kept: impl Fn(ObjectId) -> bool) {
         self.populated = true;
         self.at.retain(|id, _| kept(*id));
-        self.going.retain(|id, _| kept(*id));
+        self.going.retain(|id, (_, run)| {
+            let keep = kept(*id);
+            if !keep && e.untrack(|| e.visual_parent(*id)) != Some(obj) {
+                run.forget();
+            }
+            keep
+        });
     }
 }
 
@@ -120,12 +130,42 @@ fn put_moves(e: &Engine, obj: ObjectId, moves: Moves) {
     with_kept(e, obj, |k| k.moves = moves);
 }
 
-/// Keeps `placed` as the children `obj`'s last pass placed, in order.
-pub(crate) fn set_placed(e: &Engine, obj: ObjectId, placed: &[ObjectId]) {
+/// Keeps `placed` as the children `obj`'s last pass placed, in order. A
+/// child placed before that left for a parent that is no positioner (as
+/// `is_positioner` says) is told it is not placed; one that left for a
+/// positioner is told by that one.
+pub(crate) fn set_placed(
+    e: &Engine,
+    obj: ObjectId,
+    placed: &[ObjectId],
+    is_positioner: fn(&Engine, ObjectId) -> bool,
+) -> Result<(), EngineError> {
+    let mut left = Vec::new();
     with_kept(e, obj, |k| {
+        left.extend(
+            k.placed
+                .iter()
+                .copied()
+                .filter(|c| e.untrack(|| e.visual_parent(*c)) != Some(obj)),
+        );
         k.placed.clear();
         k.placed.extend_from_slice(placed);
     });
+    let att = attacher();
+    for c in left {
+        if !e.is_alive(c) {
+            continue;
+        }
+        if e.untrack(|| e.visual_parent(c))
+            .is_some_and(|p| is_positioner(e, p))
+        {
+            continue;
+        }
+        if let Some(a) = e.existing_attached_object(c, &att) {
+            tell_one(e, a, None, 0)?;
+        }
+    }
+    Ok(())
 }
 
 fn with_kept(e: &Engine, obj: ObjectId, f: impl FnOnce(&mut Kept)) {
@@ -158,7 +198,7 @@ fn arrive_at(
 ) -> Result<bool, EngineError> {
     let before = mem.at.insert(item, dest);
     if transition::is_moving(e, item) {
-        if mem.going.get(&item) == Some(&dest) {
+        if mem.going.get(&item).is_some_and(|(to, _)| *to == dest) {
             return Ok(true);
         }
         transition::forget(e, item);
@@ -178,8 +218,8 @@ fn arrive_at(
     transition::start(e, Some(t), item, index, dest, place)?;
     // A run that moves neither axis (an `add` that fades in) is left to
     // finish too, by a pass that places the child where it was.
-    if transition::is_moving(e, item) {
-        mem.going.insert(item, dest);
+    if let Some(run) = transition::run_of(e, item) {
+        mem.going.insert(item, (dest, run));
     }
     Ok(true)
 }
@@ -203,7 +243,7 @@ pub(crate) fn end_pass(
     kept: impl Fn(ObjectId) -> bool,
 ) {
     if let Some((mut moves, _)) = pass {
-        moves.placed(kept);
+        moves.placed(e, obj, kept);
         put_moves(e, obj, moves);
     }
 }

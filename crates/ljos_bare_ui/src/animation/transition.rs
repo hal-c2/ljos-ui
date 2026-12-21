@@ -25,6 +25,7 @@ use ljos_engine::{
 };
 
 use super::driver;
+pub(crate) use super::driver::RunRef;
 use super::timeline::{Change, Timed};
 use super::types::is_a;
 use crate::item::Item;
@@ -260,6 +261,12 @@ pub(crate) fn start(
 /// Ends the run a transition has on `item`, where it is.
 pub(crate) fn forget(e: &Engine, item: ObjectId) {
     driver::forget_driven(e, item);
+}
+
+/// The transition's run under way on `item`, for what started it to end
+/// it later and leave alone one started since.
+pub(crate) fn run_of(e: &Engine, item: ObjectId) -> Option<RunRef> {
+    driver::run_of(e, item)
 }
 
 /// Whether a transition's run is under way on `item`.

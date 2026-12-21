@@ -463,16 +463,18 @@ differ by more than ΔE 10.
   its nodes that says when to draw it again. A layer cut to a `sourceRect`, taken at a
   `textureSize` or mirrored keeps a second picture beside it, of the size it is given, made again
   only when the first is or those properties change. A layer that is not `live` keeps its first
-  picture and its copy is not compared again. The picture stays until the layer is disabled or
-  its item goes, as an enabled layer's texture does on the desktop, though nothing samples it any
-  more. A `textureSize` past what the device can hold leaves the reader its fill colour. A
+  picture and its copy is not compared again. The picture and its copy go when the last path that
+  fills with it fills with something else or is destroyed, though the layer stays enabled, and
+  come back when one asks again. A `textureSize` past what the device can hold leaves the reader its fill colour. A
   `MultiEffect`'s `maskSource` is not one of these pictures: the effect draws the mask's coverage
   itself, one byte a pixel, at the mask's own size.
 - **A Row, Column or Grid remembers only when it has transitions.** One with `populate`, `add`
   or `move` keeps where it put each child, an entry a child in a map of the engine's, and one
   more for each child a transition is moving; one without keeps nothing and places its children
   at once. A Flow always keeps where it put each child, as the desktop's does, so one given a
-  `move` later moves what it had placed.
+  `move` later moves what it had placed. A child that leaves for another parent takes nothing of
+  its old one along: the run moving it ends where it is (unless its new parent began one of its
+  own), and a Flow's `Positioner` tells it it is not placed, unless another Flow places it.
 
 The smartwatch's glowing hands now hold a quarter of the memory they held. The watch uses no other
 part of this.

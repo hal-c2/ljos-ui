@@ -339,3 +339,101 @@ Row {
     near(app.at("b"), [0.0, 0.0], "b moved");
     near(app.at("c"), [24.0, 0.0], "c moved");
 }
+
+/// `kind` moving `b` over 200 ms, beside a Column without transitions.
+fn leaving(kind: &str, more: &str, other: &str) -> String {
+    format!(
+        r##"
+import Ljos.Ui
+import Ljos.Layout
+Item {{
+  {kind} {{
+    spacing: 4{more}
+    move: Transition {{ NumberAnimation {{ properties: "x,y"; duration: 200 }} }}
+    Rectangle {{ objectName: "a"; width: 20; height: 20 }}
+    Rectangle {{ objectName: "b"; width: 20; height: 20 }}
+  }}
+  {other}
+}}
+"##
+    )
+}
+
+#[test]
+fn a_child_that_leaves_mid_move_stays_where_its_new_parent_puts_it() {
+    let column = r#"Column { objectName: "other"; y: 100; spacing: 4; Rectangle { width: 20; height: 30 } }"#;
+    for (kind, more, _) in KINDS {
+        let app = load("Main.ljos", &leaving(kind, more, column));
+        app.run_to(50);
+        app.set("a", "width", Value::Real(0.0));
+        app.run_to(150);
+        let other = app.find("other");
+        app.set("b", "parent", Value::Object(other));
+        near(app.at("b"), [0.0, 34.0], &format!("{kind} b in the column"));
+        app.run_to(500);
+        near(app.at("b"), [0.0, 34.0], &format!("{kind} b stays there"));
+    }
+}
+
+#[test]
+fn a_run_its_new_parent_begins_goes_on_when_the_child_leaves() {
+    let row = r#"Row {
+    objectName: "other"; y: 100
+    add: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200 } }
+  }"#;
+    for (kind, more, _) in KINDS {
+        let app = load("Main.ljos", &leaving(kind, more, row));
+        app.run_to(50);
+        app.set("a", "width", Value::Real(0.0));
+        app.run_to(150);
+        let other = app.find("other");
+        app.set("b", "parent", Value::Object(other));
+        app.run_to(250);
+        let fading = app.number("b", "opacity");
+        assert!(
+            (fading - 0.5).abs() <= 0.1,
+            "{kind} b fades in in its new row: {fading}"
+        );
+        app.run_to(500);
+        assert_eq!(app.number("b", "opacity"), 1.0, "{kind} b shown");
+        near(app.at("b"), [0.0, 0.0], &format!("{kind} b in the row"));
+    }
+}
+
+#[test]
+fn a_child_that_leaves_a_flow_is_told_it_is_not_placed() {
+    let app = load(
+        "Main.qml",
+        r#"
+import QtQuick
+Item {
+  Flow {
+    width: 50; spacing: 4
+    Item { objectName: "a"; width: 20; height: 20 }
+    Item { objectName: "b"; width: 20; height: 20; property int index: Positioner.index; property bool first: Positioner.isFirstItem; property bool last: Positioner.isLastItem }
+    Item { objectName: "c"; width: 20; height: 20; property int index: Positioner.index; property bool first: Positioner.isFirstItem; property bool last: Positioner.isLastItem }
+  }
+  Item { objectName: "away" }
+  Flow { objectName: "other"; width: 50; Item { width: 20; height: 20 } }
+}
+"#,
+    );
+    let told = |name: &str| {
+        let o = app.find(name);
+        let e = &app.engine;
+        (
+            e.read_by_name(o, "index").to_number(),
+            e.read_by_name(o, "first").to_boolean(),
+            e.read_by_name(o, "last").to_boolean(),
+        )
+    };
+    assert_eq!(told("c"), (2.0, false, true));
+    let away = app.find("away");
+    app.set("c", "parent", Value::Object(away));
+    assert_eq!(told("c"), (-1.0, false, false), "c is not placed");
+    assert_eq!(told("b"), (1.0, false, true), "b comes last now");
+    // One that goes to another Flow is told its place there.
+    let other = app.find("other");
+    app.set("b", "parent", Value::Object(other));
+    assert_eq!(told("b"), (1.0, false, true), "b in the other Flow");
+}

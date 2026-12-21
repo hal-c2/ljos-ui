@@ -6,7 +6,7 @@
 //! the last (a program sets it, [`set_frame_interval`]); when nothing runs
 //! it is `None`, so a still program is woken only by its timers.
 
-use alloc::rc::Rc;
+use alloc::rc::{Rc, Weak};
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
@@ -479,6 +479,32 @@ pub(crate) fn forget_driven(engine: &Engine, anim: ObjectId) -> bool {
             true
         }
         _ => false,
+    }
+}
+
+/// One run as it was when it was asked for: what started it can end it
+/// later, and leave alone a run started on the same key since.
+#[derive(Debug)]
+pub(crate) struct RunRef(Weak<Run>);
+
+/// The run under way on `key`, to end later with [`RunRef::forget`].
+pub(crate) fn run_of(engine: &Engine, key: ObjectId) -> Option<RunRef> {
+    driver(engine)
+        .find(key)
+        .map(|run| RunRef(Rc::downgrade(&run)))
+}
+
+impl RunRef {
+    /// Ends the run where it is, unless it ended already. True when it was
+    /// under way.
+    pub(crate) fn forget(&self) -> bool {
+        match self.0.upgrade() {
+            Some(run) if !run.gone.get() => {
+                run.gone.set(true);
+                true
+            }
+            _ => false,
+        }
     }
 }
 
