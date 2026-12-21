@@ -436,138 +436,58 @@ const SPACE: &str = r"\t\n\x0B\f\r \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u
 /// `pattern`, an ECMA-262 regular expression read with the `u` flag, as
 /// JSON Schema 2020-12 (§6.4) has a pattern read, written as the `regex`
 /// crate reads the same strings; `None` for one the flag refuses (`\x{41}`,
-/// `\a`, a lone `}`), which is no pattern. The crate's `\d`, `\w`, `\s` and
-/// `\b` are Unicode's and its `.` stops only at `\n`, where ECMAScript's are
-/// ASCII and its line ends; in a class `[` is itself and `&&`, `--` and `~~`
-/// are no operators. What the crate cannot read, a lookaround or a back
+/// `\a`, a lone `}`, `[\d-a]`, `[z-a]`), which is no pattern. The crate's
+/// `\d`, `\w`, `\s` and `\b` are Unicode's and its `.` stops only at `\n`,
+/// where ECMAScript's are ASCII and its line ends. A class is read item by
+/// item as the flag reads it, so its `[`, `&&`, `--` and `~~` are no
+/// operators, and every character a class or an escape names is written by
+/// its code point. What the crate cannot read, a lookaround or a back
 /// reference, is left for it to refuse.
 #[cfg(any(feature = "server", feature = "inspect"))]
 fn ecma(pattern: &str) -> Option<String> {
-    const WORD: &str = "0-9A-Za-z_";
     let mut out = String::with_capacity(pattern.len() + 16);
     let mut chars = pattern.chars().peekable();
-    let mut class = false;
-    // The source character before this one in a class, for `--`.
-    let mut last = None;
     // Whether what is before is something a count repeats, which the flag
     // wants (`^*` and `a**` it refuses), and whether it is a count, which a
     // `?` makes lazy.
     let mut repeats = false;
     let mut counted = false;
     while let Some(c) = chars.next() {
-        if !class {
-            if matches!(c, '*' | '+' | '?' | '{') {
-                if c == '?' && counted {
-                    counted = false;
-                    out.push('?');
-                    continue;
-                }
-                if !repeats {
-                    return None;
-                }
-                repeats = false;
-                counted = true;
-            } else {
+        if matches!(c, '*' | '+' | '?' | '{') {
+            if c == '?' && counted {
                 counted = false;
-                repeats = !matches!(c, '^' | '$' | '|' | '(')
-                    && !(c == '\\' && matches!(chars.peek(), Some('b' | 'B')));
+                out.push('?');
+                continue;
             }
+            if !repeats {
+                return None;
+            }
+            repeats = false;
+            counted = true;
+        } else {
+            counted = false;
+            repeats = !matches!(c, '^' | '$' | '|' | '(')
+                && !(c == '\\' && matches!(chars.peek(), Some('b' | 'B')));
         }
-        match (class, c) {
-            (_, '\\') => {
-                let escaped = chars.next()?;
-                let digit = chars.peek().is_some_and(char::is_ascii_digit);
-                let spelled = match (class, escaped) {
-                    (false, 'd') => "[0-9]".to_owned(),
-                    (false, 'D') => "[^0-9]".to_owned(),
-                    (false, 'w') => format!("[{WORD}]"),
-                    (false, 'W') => format!("[^{WORD}]"),
-                    (false, 's') => format!("[{SPACE}]"),
-                    (false, 'S') => format!("[^{SPACE}]"),
-                    (false, 'b') => r"(?-u:\b)".to_owned(),
-                    (false, 'B') => r"(?-u:\B)".to_owned(),
-                    (true, 'd') => "0-9".to_owned(),
-                    (true, 'w') => WORD.to_owned(),
-                    (true, 's') => SPACE.to_owned(),
-                    (true, 'D') => "[^0-9]".to_owned(),
-                    (true, 'W') => format!("[^{WORD}]"),
-                    (true, 'S') => format!("[^{SPACE}]"),
-                    (true, 'b') => r"\x08".to_owned(),
-                    (_, '0') if !digit => r"\x00".to_owned(),
-                    // The flag lets a character be escaped for itself only
-                    // where it is one of the syntax's, or `/`, or `-` in a
-                    // class.
-                    (
-                        _,
-                        '^' | '$' | '\\' | '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{'
-                        | '}' | '|',
-                    ) => format!("\\{escaped}"),
-                    (_, '/') => "/".to_owned(),
-                    (true, '-') => r"\-".to_owned(),
-                    (_, 'f' | 'n' | 'r' | 't' | 'v') => format!("\\{escaped}"),
-                    (_, 'c') => {
-                        let letter = chars.next_if(char::is_ascii_alphabetic)?;
-                        format!(r"\x{:02X}", u32::from(letter) % 32)
+        match c {
+            '\\' => match chars.next()? {
+                'b' => out.push_str(r"(?-u:\b)"),
+                'B' => out.push_str(r"(?-u:\B)"),
+                escaped => match atom(escaped, &mut chars, false)? {
+                    Atom::Char(found) => push_char(&mut out, found),
+                    Atom::Set(set) => {
+                        out.push('[');
+                        out.push_str(&set);
+                        out.push(']');
                     }
-                    (_, 'x') => format!(r"\x{}", hex(&mut chars, 2)?),
-                    (_, 'u') if chars.next_if_eq(&'{').is_some() => {
-                        let digits: String =
-                            std::iter::from_fn(|| chars.next_if(char::is_ascii_hexdigit)).collect();
-                        chars.next_if_eq(&'}')?;
-                        let point = u32::from_str_radix(&digits, 16).ok()?;
-                        char::from_u32(point)?;
-                        format!(r"\x{{{point:X}}}")
-                    }
-                    (_, 'u') => format!(r"\u{}", hex(&mut chars, 4)?),
-                    (_, 'p' | 'P') => {
-                        chars.next_if_eq(&'{')?;
-                        let name: String = std::iter::from_fn(|| {
-                            chars.next_if(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '=')
-                        })
-                        .collect();
-                        chars.next_if_eq(&'}')?;
-                        if name.is_empty() {
-                            return None;
-                        }
-                        format!("\\{escaped}{{{name}}}")
-                    }
-                    // An identity escape of a letter, `\k` and a back
-                    // reference, which the crate cannot read either.
-                    _ => return None,
-                };
-                out.push_str(&spelled);
-                last = (class && escaped != '-').then_some(escaped);
-                continue;
-            }
-            (false, '.') => out.push_str(r"[^\n\r\u2028\u2029]"),
-            (false, '[') => {
-                let negated = chars.next_if_eq(&'^').is_some();
-                if chars.next_if_eq(&']').is_some() {
-                    // `[]` holds nothing and `[^]` everything.
-                    out.push_str(if negated {
-                        r"[\x00-\x{10FFFF}]"
-                    } else {
-                        r"[a&&b]"
-                    });
-                } else {
-                    out.push_str(if negated { "[^" } else { "[" });
-                    class = true;
-                    last = None;
-                }
-                continue;
-            }
-            (true, ']') => {
-                out.push(']');
-                class = false;
-            }
-            (true, '[' | '&' | '~') => {
-                out.push('\\');
-                out.push(c);
-            }
+                },
+            },
+            '.' => out.push_str(r"[^\n\r\x{2028}\x{2029}]"),
+            '[' => class(&mut chars, &mut out)?,
             // A bracket or brace that closes nothing, or a brace that is
             // no count, the flag refuses.
-            (false, ']' | '}') => return None,
-            (false, '{') => {
+            ']' | '}' => return None,
+            '{' => {
                 let low: String =
                     std::iter::from_fn(|| chars.next_if(char::is_ascii_digit)).collect();
                 if low.is_empty() {
@@ -583,7 +503,7 @@ fn ecma(pattern: &str) -> Option<String> {
                 out.push('}');
             }
             // A group is one the flag reads: `(?:`, a name, or a look.
-            (false, '(') if chars.peek() == Some(&'?') => {
+            '(' if chars.peek() == Some(&'?') => {
                 chars.next();
                 let next = chars.peek().copied()?;
                 if !matches!(next, ':' | '<' | '=' | '!') {
@@ -591,22 +511,172 @@ fn ecma(pattern: &str) -> Option<String> {
                 }
                 out.push_str("(?");
             }
-            // A `-` after a range's `-` is that range's end.
-            (true, '-') if last == Some('-') => out.push_str(r"\-"),
             _ => out.push(c),
         }
-        last = class.then_some(c);
     }
     Some(out)
 }
 
-/// The next `count` characters of `chars`, if each is a hex digit.
 #[cfg(any(feature = "server", feature = "inspect"))]
-fn hex(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, count: usize) -> Option<String> {
+type Chars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
+
+/// What an escape stands for: one character, or a set of them written as
+/// the inside of a class.
+#[cfg(any(feature = "server", feature = "inspect"))]
+enum Atom {
+    Char(char),
+    Set(String),
+}
+
+/// What `\` and `escaped` stand for, in a class or out of one, taking what
+/// else the escape reads from `chars`; `None` for an escape the `u` flag
+/// refuses.
+#[cfg(any(feature = "server", feature = "inspect"))]
+fn atom(escaped: char, chars: &mut Chars<'_>, class: bool) -> Option<Atom> {
+    const WORD: &str = "0-9A-Za-z_";
+    let found = match escaped {
+        'd' => return Some(Atom::Set("0-9".to_owned())),
+        'w' => return Some(Atom::Set(WORD.to_owned())),
+        's' => return Some(Atom::Set(SPACE.to_owned())),
+        'D' => return Some(Atom::Set("[^0-9]".to_owned())),
+        'W' => return Some(Atom::Set(format!("[^{WORD}]"))),
+        'S' => return Some(Atom::Set(format!("[^{SPACE}]"))),
+        'p' | 'P' => {
+            chars.next_if_eq(&'{')?;
+            let name: String = std::iter::from_fn(|| {
+                chars.next_if(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '=')
+            })
+            .collect();
+            chars.next_if_eq(&'}')?;
+            if name.is_empty() {
+                return None;
+            }
+            return Some(Atom::Set(format!("\\{escaped}{{{name}}}")));
+        }
+        '0' if !chars.peek().is_some_and(char::is_ascii_digit) => '\0',
+        // The flag lets a character be escaped for itself only where it is
+        // one of the syntax's, or `/`, or `-` in a class.
+        '^' | '$' | '\\' | '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|'
+        | '/' => escaped,
+        '-' if class => '-',
+        'b' if class => '\x08',
+        'f' => '\x0C',
+        'n' => '\n',
+        'r' => '\r',
+        't' => '\t',
+        'v' => '\x0B',
+        'c' => char::from_u32(u32::from(chars.next_if(char::is_ascii_alphabetic)?) % 32)?,
+        'x' => char::from_u32(hex(chars, 2)?)?,
+        'u' if chars.next_if_eq(&'{').is_some() => {
+            let digits: String =
+                std::iter::from_fn(|| chars.next_if(char::is_ascii_hexdigit)).collect();
+            chars.next_if_eq(&'}')?;
+            char::from_u32(u32::from_str_radix(&digits, 16).ok()?)?
+        }
+        'u' => {
+            let unit = hex(chars, 4)?;
+            // A high surrogate's escape with a low one's straight after is
+            // one code point, as the flag reads the pair.
+            let mut ahead = chars.clone();
+            if (0xD800..0xDC00).contains(&unit)
+                && ahead.next() == Some('\\')
+                && ahead.next() == Some('u')
+                && let Some(low) = hex(&mut ahead, 4).filter(|low| (0xDC00..0xE000).contains(low))
+            {
+                *chars = ahead;
+                return char::from_u32(0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00))
+                    .map(Atom::Char);
+            }
+            // DECISION: a lone surrogate, which the flag reads as itself,
+            // is refused. No text a tool is given holds one (it is UTF-8),
+            // and the crate has no way to say it.
+            char::from_u32(unit)?
+        }
+        // An identity escape of a letter, `\k` and a back reference, which
+        // the crate cannot read either.
+        _ => return None,
+    };
+    Some(Atom::Char(found))
+}
+
+/// A class's inside after its `[`, through its `]`, written to `out`;
+/// `None` for one the `u` flag refuses: one never closed, a range with a set
+/// at an end (`[\d-a]`, `[a-\w]`), or one whose ends are out of order
+/// (`[z-a]`).
+#[cfg(any(feature = "server", feature = "inspect"))]
+fn class(chars: &mut Chars<'_>, out: &mut String) -> Option<()> {
+    let negated = chars.next_if_eq(&'^').is_some();
+    if chars.next_if_eq(&']').is_some() {
+        // `[]` holds nothing and `[^]` everything.
+        out.push_str(if negated {
+            r"[\x00-\x{10FFFF}]"
+        } else {
+            r"[a&&b]"
+        });
+        return Some(());
+    }
+    out.push_str(if negated { "[^" } else { "[" });
+    // An item with a `-` after it that is not the class's last character
+    // starts a range; after a range the class starts over, so `[a-z-0]`
+    // holds `-` and `0` beside `a` to `z`.
+    while let Some(first) = item(chars)? {
+        let mut ahead = chars.clone();
+        if ahead.next() == Some('-') && !matches!(ahead.peek(), None | Some(']')) {
+            chars.next();
+            let (Atom::Char(low), Some(Atom::Char(high))) = (first, item(chars)?) else {
+                return None;
+            };
+            if low > high {
+                return None;
+            }
+            push_char(out, low);
+            out.push('-');
+            push_char(out, high);
+        } else {
+            match first {
+                Atom::Char(found) => push_char(out, found),
+                Atom::Set(set) => out.push_str(&set),
+            }
+        }
+    }
+    out.push(']');
+    Some(())
+}
+
+/// The next item of a class: `Some(None)` at its `]`, and `None` where the
+/// pattern ends first or an escape is one the flag refuses.
+#[cfg(any(feature = "server", feature = "inspect"))]
+fn item(chars: &mut Chars<'_>) -> Option<Option<Atom>> {
+    match chars.next()? {
+        ']' => Some(None),
+        '\\' => {
+            let escaped = chars.next()?;
+            atom(escaped, chars, true).map(Some)
+        }
+        found => Some(Some(Atom::Char(found))),
+    }
+}
+
+/// `found` as the crate reads one character anywhere: by its code point,
+/// so no character a class holds is one of the crate's operators.
+#[cfg(any(feature = "server", feature = "inspect"))]
+fn push_char(out: &mut String, found: char) {
+    use std::fmt::Write as _;
+    let _ = write!(out, r"\x{{{:X}}}", u32::from(found));
+}
+
+/// The next `count` characters of `chars` as a number, if each is a hex
+/// digit.
+#[cfg(any(feature = "server", feature = "inspect"))]
+fn hex(chars: &mut Chars<'_>, count: usize) -> Option<u32> {
     let digits: String = (0..count)
         .map_while(|_| chars.next_if(char::is_ascii_hexdigit))
         .collect();
-    (digits.len() == count).then_some(digits)
+    if digits.len() == count {
+        u32::from_str_radix(&digits, 16).ok()
+    } else {
+        None
+    }
 }
 
 #[cfg(not(any(feature = "server", feature = "inspect")))]
@@ -984,6 +1054,66 @@ mod tests {
             "(?i)a",
         ] {
             assert_eq!(reads(unread, "a"), None, "{unread:?} is no `u` pattern");
+        }
+    }
+
+    /// A class reads as the `u` flag reads it: a `-` between two characters
+    /// is a range, which a set (`\d`, `\p{L}`) cannot end and which runs
+    /// up, and a `-` anywhere else is itself. Each line was checked with
+    /// node's `new RegExp(p, "u")`.
+    #[cfg(any(feature = "server", feature = "inspect"))]
+    #[test]
+    fn a_class_reads_as_the_u_flag_reads_it() {
+        let reads = |pattern: &str, text: &str| matches(&format!("^(?:{pattern})$"), text);
+        for (pattern, text, found) in [
+            (r"[\d-]", "-", true),
+            (r"[-\d]", "-", true),
+            (r"[\d-]", "5", true),
+            (r"[\w-]", "-", true),
+            (r"[a-z-0]", "-", true),
+            (r"[a-z-0]", "0", true),
+            (r"[a-z-0]", "1", false),
+            (r"[--0]", "/", true),
+            (r"[a-]", "-", true),
+            (r"[-a]", "-", true),
+            (r"[a-a]", "a", true),
+            (r"[\b]", "\u{8}", true),
+            (r"[\x41-\x43]", "B", true),
+            (r"[\u0041-\u{43}]", "C", true),
+            (r"[\u{61}-\x62]", "b", true),
+            (r"[\cA-\cC]", "\u{2}", true),
+            (r"[\--\/]", ".", true),
+            (r"[\--\/]", " ", false),
+            (r"[\uD83D\uDE00]", "\u{1F600}", true),
+            (r"[\uD83D\uDE00-\u{1F601}]", "\u{1F601}", true),
+            (r"\uD83D\uDE00", "\u{1F600}", true),
+            (r"[[]", "[", true),
+            (r"[a&&b]", "&", true),
+            (r"[^\d]", "a", true),
+            (r"[^\d]", "5", false),
+            (r"[\D]", "a", true),
+            (r"[.]", "x", false),
+            (r"[$^]", "^", true),
+            (r"[\0]", "\u{0}", true),
+        ] {
+            assert_eq!(reads(pattern, text), Some(found), "{pattern:?} of {text:?}");
+        }
+        for unread in [
+            r"[\d-a]",
+            r"[a-\d]",
+            r"[\w-z]",
+            r"[\s-_]",
+            r"[\D-a]",
+            r"[\d-\w]",
+            r"[\d-\d]",
+            r"[\p{L}-z]",
+            r"[a-\P{L}]",
+            r"[z-a]",
+            r"[\x7a-\x61]",
+            r"[a",
+            r"[\d",
+        ] {
+            assert_eq!(reads(unread, "-"), None, "{unread:?} is no `u` pattern");
         }
     }
 
