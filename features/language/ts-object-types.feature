@@ -193,22 +193,51 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 5 errors
         """
 
-    # TypeScript: TS2353 at 1 and 3; 2 is accepted.
-    Scenario: A primitive in a union leaves the literal to the object types beside it, and a chain of satisfies is checked once
+    # TypeScript: TS2353 at 1; 2 is accepted.
+    Scenario: A primitive in a union leaves the literal to the object types beside it
       Given the file "objects.ts" without its indentation:
         """ts
         export const u: { a: number } | string = { a: 1, extra: 2 }
         export const o: { a: number } | object = { a: 1, extra: 2 }
-        export const deep: { a: number } = (({ a: 1, extra: 2 } satisfies { a: number; extra: number }) satisfies { a: number; extra: number })
         export const count: number = 0
         """
       When the files are checked
       Then the check reports:
         """
         objects.ts:1:50: error: `u` is `string | { a: number }`, which has no `extra` [ts-assign-type]
-        objects.ts:3:46: error: `deep` is `{ a: number }`, which has no `extra` [ts-assign-type]
-        2 files, 2 errors, 0 warnings
-        ljos: 2 errors
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    # TypeScript: TS2353 at 1, once.
+    Scenario: A chain of satisfies is checked once
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const deep: { a: number } = (({ a: 1, extra: 2 } satisfies { a: number; extra: number }) satisfies { a: number; extra: number })
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:46: error: `deep` is `{ a: number }`, which has no `extra` [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    # TypeScript: TS2353 at 1; 2 is accepted.
+    Scenario: Each element of a literal array is held to what every array of a union of arrays holds
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const values: { x: number }[] | { y: number }[] = [{ x: 1, typo: 2 }]
+        export const fine: { x: number }[] | { y: number }[] = [{ x: 1 }]
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:67: error: `values[0]` is `{ x: number } | { y: number }`, which has no `typo` [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
         """
 
     # TypeScript: TS2322 at 1, 2, 3, 5, 7 and 8, TS2353 at 4 and 9.
@@ -294,6 +323,25 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 4 errors
         """
 
+    # TypeScript: TS2322 at 1, TS2339 at 4; 2 and 3 are accepted.
+    Scenario: Partial and Required of an array change what its elements may be
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const kept: Required<(number | undefined)[]> = [1, undefined]
+        export const loose: Partial<number[]> = [1, undefined]
+        export const fixed: Required<readonly number[]> = [1]
+        export function grow(): void { fixed.push(2) }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:55: error: `kept` is a number[]; this gives it a (undefined | number)[] [ts-assign-type]
+        objects.ts:4:38: error: `push` changes the array, and it is a readonly number[]: build a new one [ts-readonly]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     # TypeScript: TS2322 at 2, 5, 6, 7 and 8, TS2353 at 3; 4 and 9 are accepted.
     Scenario: Pick and Omit keep members by name, and Exclude, Extract and NonNullable filter a union
       Given the file "objects.ts" without its indentation:
@@ -320,6 +368,47 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:8:54: error: `found` is `"a" | "b"`; this gives it `1` [ts-assign-type]
         2 files, 6 errors, 0 warnings
         ljos: 6 errors
+        """
+
+    # TypeScript: TS2322 at 2 and 6, TS2540 at 4; 3 is accepted.
+    Scenario: Pick of a union gives each key what any member of the union gives it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Shape = { kind: "a"; x?: number; readonly y: string } | { kind: "b"; x: string; y: string }
+        export const wrong: Pick<Shape, "x" | "y"> = { x: true, y: "" }
+        export const some: Pick<Shape, "x" | "y"> = { y: "" }
+        export function move(): void { some.y = "b" }
+        type Mixed = { [key: string]: number } | { a: string }
+        export const either: Pick<Mixed, "a"> = { a: true }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:46: error: `wrong.x` is a number or a string; this gives it a boolean [ts-assign-type]
+        objects.ts:4:37: error: `y` is readonly: build a new object with the value it should have [ts-readonly]
+        objects.ts:6:41: error: `either.a` is a number or a string; this gives it a boolean [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
+    # TypeScript: TS2322 at 2 and 4; 1 and 3 are accepted.
+    Scenario: Exclude and Extract read a boolean as `true | false`
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const yes: Extract<boolean, true> = true
+        export const no: Exclude<boolean, true> = true
+        export const fine: Exclude<boolean, true> = false
+        export const mixed: Extract<boolean | "s", true | "s"> = false
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:43: error: `no` is `false`; this gives it `true` [ts-assign-type]
+        objects.ts:4:58: error: `mixed` is `true | "s"`; this gives it `false` [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
         """
 
     # TypeScript: TS2322 at 1, 2 and 3 (each type is `never`).

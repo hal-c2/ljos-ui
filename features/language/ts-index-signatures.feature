@@ -291,3 +291,43 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       2 files, 3 errors, 0 warnings
       ljos: 3 errors
       """
+
+  # TypeScript: TS2322 at 4; 5, 6 and 7 are accepted.
+  Scenario: An object of spreads keeps an index signature only where each spread has one of its key, and none beside its own members
+    Given the file "keys.ts" without its indentation:
+      """ts
+      const dict: { [key: string]: number } = {}
+      const nums: { [key: number]: string } = {}
+      const mixed = { ...dict, bad: "x" }
+      export const result: { [key: string]: number } = mixed
+      export const both: { [key: string]: number } = { ...dict, ...nums }
+      export const copied: { [key: string]: number } = { ...dict }
+      export const twice: { [key: number]: string } = { ...nums, ...nums }
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:4:50: error: `result` is `{ [key: string]: number }`; this gives it `{ bad: string }` [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  # TypeScript: 4, 5 and 7 are accepted.
+  Scenario: A generic reads a number or template key from a string index signature only where no other index signature reads it
+    Given the file "keys.ts" without its indentation:
+      """ts
+      function first<T>(o: { [key: number]: T }): T[] { return Object.values(o) }
+      function data<T>(o: { [key: `${number}`]: T }): T[] { return Object.values(o) }
+      const both: { [key: number]: number; [key: string]: string | number } = {}
+      export const inferred: number[] = first(both)
+      export const numbered: number[] = data(both)
+      const words: { [key: string]: string } = {}
+      export const read: string[] = first(words)
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      2 files, 0 errors, 0 warnings
+      """

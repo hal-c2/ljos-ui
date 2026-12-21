@@ -133,7 +133,7 @@ Feature: An application offers its own tools and resources to agents
         }
         """
 
-    Scenario: Keys a number index and a template index read are both let by
+    Scenario: A key a number index or a template index reads is held to what either takes
       Given the QML:
         """ljos
         import Ljos.Mcp
@@ -153,9 +153,15 @@ Feature: An application offers its own tools and resources to agents
           "type": "object",
           "properties": {"id": {"type": "string"}},
           "required": ["id"],
-          "additionalProperties": true
+          "additionalProperties": {"anyOf": [{"type": "number"}, {"type": "string"}]}
         }
         """
+      When the agent calls the tool "mark" with:
+        """json
+        {"id": "a", "3": true}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "/3"
 
     Scenario: A tool that gives one of several records gives it as it is
       Given the QML:
