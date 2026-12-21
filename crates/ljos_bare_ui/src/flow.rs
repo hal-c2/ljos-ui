@@ -306,7 +306,9 @@ fn run(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
                 Flow::MOVE_TRANSITION.index,
             ],
         );
-        let mut pass = positioner::begin_pass(e, obj, transitions);
+        // A Flow keeps where it put each child, transitions or not, as the
+        // desktop's does: one given a `move` later moves what it had placed.
+        let mut pass = positioner::begin_pass(e, obj, Some(transitions.unwrap_or_default()));
         let done = placed.iter().enumerate().try_for_each(|(i, k)| {
             let x = if rtl {
                 width - pad[2] - k.x - k.w

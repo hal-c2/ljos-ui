@@ -40,3 +40,22 @@ Feature: Positioner transitions and anchored children
       """
     When 200 milliseconds pass
     Then the property "y" of "b" is 0
+
+  Scenario: A child that fades in finishes though its positioner places it again where it is
+    Given the QML:
+      """qml
+      import QtQuick
+      Flow {
+        objectName: "flow"
+        width: 100; spacing: 4
+        add: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200 } }
+        Rectangle { width: 20; height: 20 }
+        Rectangle { objectName: "late"; width: 0; height: 20 }
+      }
+      """
+    When 50 milliseconds pass
+    And the property "width" of "late" is set to 20
+    And 50 milliseconds pass
+    And the property "width" of "flow" is set to 110
+    And 300 milliseconds pass
+    Then the property "opacity" of "late" is 1

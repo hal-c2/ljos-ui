@@ -1260,16 +1260,10 @@ pub(crate) fn arrive_at(
         indexes: vec![index as i32],
         items: vec![item],
     });
-    let going = crate::views::view_transition::start(
-        engine,
-        obj,
-        Some(t),
-        item,
-        index as i32,
-        dest,
-        targets,
-    );
-    if going.iter().any(|g| *g) {
+    crate::views::view_transition::start(engine, obj, Some(t), item, index as i32, dest, targets);
+    // A run that moves neither axis (an `add` that fades in) is left to
+    // finish too, by a pass that places the child where it was.
+    if crate::animation::driver::has_run(engine, item) {
         mem.going.insert(item, dest);
     }
     // Written by `start` for the axes that are not moving.

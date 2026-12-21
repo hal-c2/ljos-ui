@@ -51,6 +51,12 @@ fn load(file: &str, source: &str) -> App {
 impl App {
     /// The frames up to `ms` after [`T0`], 16 ms apart, as a host steps.
     fn run_to(&self, ms: u64) {
+        // A run begun outside a frame takes its start from the next one;
+        // a frame now, where the load or the change was, makes the times
+        // below the transitions' own.
+        let now = Time::from_millis(T0 + self.ran.get());
+        self.clock.set(now);
+        animation::step(&self.engine, now);
         while self.ran.get() < ms {
             self.ran.set((self.ran.get() + 16).min(ms));
             let now = Time::from_millis(T0 + self.ran.get());
@@ -235,4 +241,101 @@ Flow {
     app.set("none", "width", Value::Real(20.0));
     assert_eq!(told("none"), (1.0, false, false));
     assert_eq!(told("c"), (3.0, false, true));
+}
+
+#[test]
+fn a_fade_in_finishes_though_its_flow_places_it_again_where_it_is() {
+    let app = load(
+        "Main.qml",
+        r#"
+import QtQuick
+Flow {
+  width: 100; spacing: 4
+  add: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200 } }
+  Item { objectName: "a"; width: 20; height: 20 }
+  Item { objectName: "late"; width: 0; height: 20 }
+}
+"#,
+    );
+    app.run_to(50);
+    app.set("late", "width", Value::Real(20.0));
+    app.run_to(100);
+    // A pass for the Flow's own width, which leaves late where it is.
+    app.engine
+        .write_by_name(app.root, "width", Value::Real(110.0))
+        .expect("width");
+    app.run_to(400);
+    assert_eq!(app.number("late", "opacity"), 1.0, "late faded in");
+}
+
+#[test]
+fn a_flow_given_a_move_later_moves_what_it_placed_before() {
+    let app = load(
+        "Main.qml",
+        r#"
+import QtQuick
+Flow {
+  width: 100; spacing: 4
+  property Transition later: Transition { NumberAnimation { properties: "x,y"; duration: 200 } }
+  Item { objectName: "a"; width: 20; height: 20 }
+  Item { objectName: "b"; width: 20; height: 20 }
+}
+"#,
+    );
+    near(app.at("b"), [24.0, 0.0], "b placed at once");
+    let later = app.engine.read_by_name(app.root, "later");
+    app.engine
+        .write_by_name(app.root, "move", later)
+        .expect("move");
+    app.set("a", "width", Value::Real(0.0));
+    app.run_to(100);
+    near(app.at("b"), [12.0, 0.0], "b moving, not populated");
+}
+
+#[test]
+fn a_transition_with_no_loops_leaves_its_child_to_be_placed() {
+    let app = load(
+        "Main.ljos",
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Row {
+  spacing: 4
+  populate: Transition { NumberAnimation { properties: "x"; from: 0; duration: 200; loops: 0 } }
+  Rectangle { objectName: "a"; width: 20; height: 20 }
+  Rectangle { objectName: "b"; width: 20; height: 20 }
+}
+"#,
+    );
+    app.run_to(300);
+    near(app.at("b"), [24.0, 0.0], "b placed");
+}
+
+#[test]
+fn a_delayed_run_moves_the_child_it_was_started_for() {
+    let app = load(
+        "Main.qml",
+        r#"
+import QtQuick
+Row {
+  spacing: 4
+  move: Transition {
+    SequentialAnimation {
+      PauseAnimation { duration: 50 }
+      NumberAnimation { target: ViewTransition.item; property: "x"; duration: 100 }
+    }
+  }
+  Item { objectName: "a"; width: 20; height: 20 }
+  Item { objectName: "b"; width: 20; height: 20 }
+  Item { objectName: "c"; width: 20; height: 20 }
+}
+"#,
+    );
+    app.run_to(10);
+    // b and c move at once; by the end of the pause the attached item
+    // names c, the last one started.
+    app.set("a", "width", Value::Real(0.0));
+    app.run_to(300);
+    near(app.at("b"), [0.0, 0.0], "b moved");
+    near(app.at("c"), [24.0, 0.0], "c moved");
 }

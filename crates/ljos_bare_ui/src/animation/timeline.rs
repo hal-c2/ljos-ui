@@ -79,6 +79,10 @@ struct PropNode {
     /// In a transition: what changed, which it moves where it names
     /// nothing else.
     changes: Option<Rc<[Change]>>,
+    /// The properties it names, found once as its run is made: a
+    /// transition that reserves an axis moves that axis, though `target`
+    /// names another child by the time a delay is over.
+    named: Vec<(ObjectId, PropIndex)>,
     /// The properties it moves and the way each goes, made when the node
     /// first begins (so a later child of a sequence starts from where the
     /// one before left it).
@@ -183,6 +187,11 @@ impl Timed {
 
     /// Every property it moves, as `(object, property)`.
     pub(crate) fn moved(&self, engine: &Engine, out: &mut Vec<(ObjectId, PropIndex)>) {
+        // `loops: 0` runs nothing: what it names is placed as it would be
+        // without it.
+        if self.loops == 0 {
+            return;
+        }
         match &self.node {
             Node::Prop(p) => out.extend(p.resolve(engine)),
             Node::Pause => {}
@@ -381,7 +390,7 @@ fn build(engine: &Engine, anim: ObjectId, env: Env<'_>) -> Option<Timed> {
             Kind::Any
         };
         let given = |v: Value| (!matches!(v, Value::Undefined)).then_some(v);
-        let node = PropNode {
+        let mut node = PropNode {
             anim,
             kind,
             curve: curve_of(engine, anim),
@@ -389,9 +398,11 @@ fn build(engine: &Engine, anim: ObjectId, env: Env<'_>) -> Option<Timed> {
             to: given(read(PropertyAnimation::TO.index)),
             defaults: env.defaults.cloned(),
             changes: env.changes.cloned(),
+            named: Vec::new(),
             targets: Vec::new(),
             begun: false,
         };
+        node.named = node.resolve_now(engine);
         let ms = read(PropertyAnimation::DURATION.index).to_number();
         (Node::Prop(node), micros_of_ms(ms as i32))
     } else {
@@ -481,9 +492,15 @@ impl Node {
 }
 
 impl PropNode {
+    /// The properties it names ([`PropNode::resolve_now`] as the run was
+    /// made).
+    fn resolve(&self, _engine: &Engine) -> Vec<(ObjectId, PropIndex)> {
+        self.named.clone()
+    }
+
     /// The properties it names, or the default one: `target` and
     /// `targets`, each with `property` and `properties`.
-    fn resolve(&self, engine: &Engine) -> Vec<(ObjectId, PropIndex)> {
+    fn resolve_now(&self, engine: &Engine) -> Vec<(ObjectId, PropIndex)> {
         let anim = self.anim;
         engine.untrack(|| {
             let mut objects: Vec<ObjectId> = Vec::new();

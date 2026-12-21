@@ -175,8 +175,10 @@ fn arrive_at(
     };
     let Some(t) = t else { return Ok(false) };
     let index = i32::try_from(index).unwrap_or(i32::MAX);
-    let going = transition::start(e, Some(t), item, index, dest, place)?;
-    if going.iter().any(|g| *g) {
+    transition::start(e, Some(t), item, index, dest, place)?;
+    // A run that moves neither axis (an `add` that fades in) is left to
+    // finish too, by a pass that places the child where it was.
+    if transition::is_moving(e, item) {
         mem.going.insert(item, dest);
     }
     Ok(true)
