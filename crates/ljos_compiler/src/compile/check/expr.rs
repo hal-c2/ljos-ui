@@ -5370,18 +5370,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         );
                     }
                     // A key more than one index signature covers is written
-                    // as each of them at once; the first it fails is said.
+                    // as each of them at once; the first it fails is said,
+                    // at the target as the one above is.
                     for value in also {
                         if self.reported() != before {
                             break;
                         }
                         let word = self.word(value);
-                        self.check_assign(
+                        self.check_assign_at(
                             &place.name,
                             value,
                             &word,
                             given,
                             assignment.right.span(),
+                            assignment.left.span(),
                         );
                     }
                 }
