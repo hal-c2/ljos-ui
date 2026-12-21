@@ -137,6 +137,34 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         ljos: 5 errors
         """
 
+    # TypeScript (`--lib es2024,esnext.disposable`): TS2322 at 3, 4, 7 and 8, TS2339 at 9; 5 is accepted.
+    # Ljós says 7 at the name it gives the member, where tsc says the `y` inside it.
+    Scenario: typeof reads a member of a value, and an object literal's symbol member is in its type
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const both = { a: 1, [Symbol.dispose](): void {} }
+        type B = typeof both
+        export const five: B = 5
+        export const kept: Omit<typeof both, "a"> = 5
+        export const same: Omit<typeof both, "a"> = { [Symbol.dispose](): void {} }
+        const deep = { x: { y: "a" } }
+        export const d: typeof deep.x = { y: 1 }
+        export const d2: typeof deep.x.y = 5
+        export const missing: typeof deep.z = 1
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:14: error: `five` is `{ a: number; [Symbol.dispose]: () => void }`; this gives it a number [ts-assign-type]
+        objects.ts:4:14: error: `kept` is `{ [Symbol.dispose]: () => void }`; this gives it a number [ts-assign-type]
+        objects.ts:7:14: error: `d.y` is a string; this gives it a number [ts-assign-type]
+        objects.ts:8:14: error: `d2` is a string; this gives it a number [ts-assign-type]
+        objects.ts:9:35: error: `z` has no type: `{ x: { y: string } }` has no member of that name [ts-no-any]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
     # TypeScript (`--lib es2024,dom`): TS2322 at 2 and 3; 1 is accepted.
     Scenario: InstanceType and ConstructorParameters read a web class
       Given the file "objects.ts" without its indentation:
@@ -303,4 +331,30 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         objects.ts:5:14: error: `indexed` is `{ [key: number]: string; charAt: (n: number) => number }`; this gives it a string [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
+        """
+
+  Rule: A library type over a call's type parameter is the type a call puts in its place
+
+    # TypeScript: TS2322 at 4, TS2741 at 5 and 7; 3, 6 and 8 are accepted.
+    Scenario: Record of a type parameter is the record of the keys a call gives it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        declare function rec<K extends string>(k: K, v: number): Record<K, number>
+        declare function each<K extends string>(ks: K[], v: string): Record<K, string>
+        export const r1: Record<"a", number> = rec("a", 1)
+        export const r2: Record<"a", string> = rec("a", 1)
+        export const r3: Record<"a" | "b", string> = each(["a"], "x")
+        export const r4: Record<"a" | "b", string> = each(["a", "b"], "x")
+        export const r5: { a: number } = rec("b", 1)
+        export const n: number = rec("a", 1).a
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:14: error: `r2.a` is a string; this gives it a number [ts-assign-type]
+        objects.ts:5:14: error: `r3.b` is a string, and this leaves it out [ts-assign-type]
+        objects.ts:7:14: error: `r5.a` is a number, and this leaves it out [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
         """
