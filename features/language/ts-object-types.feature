@@ -1036,10 +1036,10 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:5:31: error: `marked` is `{ [key: symbol]: number }`; this gives it `{ [Symbol.dispose]: () => void }` [ts-assign-type]
-        objects.ts:6:29: error: `data` is `{ [key: symbol]: number; [key: `data-${string}`]: number }`; this gives it `{ "data-a": "s" }` [ts-assign-type]
-        objects.ts:7:29: error: `both` is `{ [key: symbol]: number; [key: `data-${string}`]: number }`; this gives it `{ [Symbol.dispose]: () => void; "data-b": 1 }` [ts-assign-type]
-        objects.ts:10:29: error: `named` is `{ [key: `data-${string}`]: string; [key: `id-${number}`]: string }`; this gives it `{ "data-x": "a"; "id-1": 2 }` [ts-assign-type]
+        objects.ts:5:14: error: `marked` is `Marked`; this gives it `{ [Symbol.dispose]: () => void }` [ts-assign-type]
+        objects.ts:6:14: error: `data` is `{ [key: symbol]: number; [key: `data-${string}`]: number }`; this gives it `{ "data-a": "s" }` [ts-assign-type]
+        objects.ts:7:14: error: `both` is `{ [key: symbol]: number; [key: `data-${string}`]: number }`; this gives it `{ [Symbol.dispose]: () => void; "data-b": 1 }` [ts-assign-type]
+        objects.ts:10:14: error: `named` is `{ [key: `data-${string}`]: string; [key: `id-${number}`]: string }`; this gives it `{ "data-x": "a"; "id-1": 2 }` [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
@@ -1164,12 +1164,12 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:4:27: error: `word` is a string of `data-${string}`; this gives it a string [ts-assign-type]
-        objects.ts:7:26: error: `notId` is a string of `id-${number}`; this gives it a string [ts-assign-type]
-        objects.ts:8:36: error: `number` is a string of `${number}`; this gives it a number [ts-assign-type]
-        objects.ts:10:41: error: `narrow` is a string of `data-${number}`; this gives it a string of `data-${string}` [ts-assign-type]
+        objects.ts:4:14: error: `word` is a string of `data-${string}`; this gives it a string [ts-assign-type]
+        objects.ts:7:14: error: `notId` is a string of `id-${number}`; this gives it a string [ts-assign-type]
+        objects.ts:8:14: error: `number` is a string of `${number}`; this gives it a number [ts-assign-type]
+        objects.ts:10:14: error: `narrow` is a string of `data-${number}`; this gives it a string of `data-${string}` [ts-assign-type]
         objects.ts:12:67: error: `big` is `{ [key: `${bigint}`]: number }`, which has no `1.5` [ts-assign-type]
-        objects.ts:13:26: error: `off` is a string of `data-${string}`; this gives it a string of `x-data-${string}` [ts-assign-type]
+        objects.ts:13:14: error: `off` is a string of `data-${string}`; this gives it a string of `x-data-${string}` [ts-assign-type]
         objects.ts:16:47: error: `euro` is `{ [key: `${bigint}`]: number }`, which has no `€` [ts-assign-type]
         2 files, 7 errors, 0 warnings
         ljos: 7 errors
@@ -1200,9 +1200,9 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:2:14: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is an object [ts-assign-type]
         objects.ts:3:13: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is an unknown value [ts-assign-type]
         objects.ts:4:13: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is a string[] [ts-assign-type]
-        objects.ts:5:13: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is an object [ts-assign-type]
+        objects.ts:5:13: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is `{ x: number }` [ts-assign-type]
         objects.ts:6:13: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is a symbol or a string [ts-assign-type]
-        objects.ts:9:21: error: `g` is never; this gives it a string [ts-assign-type]
+        objects.ts:9:14: error: `g` is never; this gives it a string [ts-assign-type]
         2 files, 7 errors, 0 warnings
         ljos: 7 errors
         """
@@ -1288,7 +1288,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:6:27: error: `bad` is never; this gives it a string [ts-assign-type]
+        objects.ts:6:14: error: `bad` is never; this gives it a string [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -1306,7 +1306,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:20: error: this is to satisfy `{ id: `id-${number}` }`; its `id` is `"id-x"`, not a string of `id-${number}` [ts-assign-type]
+        objects.ts:2:35: error: this is to satisfy `{ id: `id-${number}` }`; its `id` is `"id-x"`, not a string of `id-${number}` [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -1420,11 +1420,11 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:35: error: `number` is an object; this gives it a number [ts-assign-type]
-        objects.ts:3:34: error: `empty.[Symbol.dispose]` is a function, and this leaves it out [ts-assign-type]
-        objects.ts:5:31: error: `closer.[Symbol.asyncDispose]` is a function, and this leaves it out [ts-assign-type]
-        objects.ts:7:34: error: `wrong.[Symbol.dispose]` is a function; this gives it a string [ts-assign-type]
-        objects.ts:9:27: error: `kept.[Symbol.dispose]` is a function, and this leaves it out [ts-assign-type]
+        objects.ts:2:14: error: `number` is `{ [Symbol.dispose]: () => void }`; this gives it a number [ts-assign-type]
+        objects.ts:3:14: error: `empty.[Symbol.dispose]` is a function, and this leaves it out [ts-assign-type]
+        objects.ts:5:14: error: `closer.[Symbol.asyncDispose]` is a function, and this leaves it out [ts-assign-type]
+        objects.ts:7:14: error: `wrong.[Symbol.dispose]` is a function; this gives it a string [ts-assign-type]
+        objects.ts:9:14: error: `kept.[Symbol.dispose]` is a function, and this leaves it out [ts-assign-type]
         2 files, 5 errors, 0 warnings
         ljos: 5 errors
         """
