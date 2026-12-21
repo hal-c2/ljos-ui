@@ -152,6 +152,7 @@
 mod assets;
 mod catalogs;
 mod fonts;
+mod js_engine;
 mod shake;
 mod styles;
 
@@ -167,10 +168,11 @@ use ljos_front::project::ControlsStyle;
 
 pub use self::catalogs::Catalogues;
 pub use self::fonts::Fonts;
+pub use self::js_engine::JsEngine;
 pub use self::shake::{Crate, Registration, Shake};
 pub use self::styles::{Carried, STYLE_PACK, STYLES_PACK, Style};
 pub use crate::compile::{CompileError, EngineOracle, EngineType, NativeTypeError};
-use crate::compile::{OnError, compile_styled_with_oracle};
+use crate::compile::{OnError, compile_styled, compile_styled_with_oracle};
 use crate::types::WRITE_VAR;
 
 /// Why a build script's compile wrote no pack.
@@ -1648,6 +1650,25 @@ impl Options {
             EngineOracle::from_engine(engine),
             self.controls_style(dirs),
             OnError::Fail,
+        )?)
+    }
+
+    /// [`compile_against`](Self::compile_against), printing no
+    /// diagnostic: for a tool that has printed them from
+    /// [`compile_source`](Self::compile_source) already, and compiles
+    /// again as the program's build does (to tell whether its program
+    /// needs the JS engine, [`js_engine`](Self::js_engine)).
+    pub fn compile_against_quietly(
+        &self,
+        dirs: &[&Path],
+        engine: &Engine,
+    ) -> Result<MapSource, BuildError> {
+        Ok(compile_styled(
+            dirs,
+            EngineOracle::from_engine(engine),
+            self.controls_style(dirs),
+            OnError::Fail,
+            false,
         )?)
     }
 

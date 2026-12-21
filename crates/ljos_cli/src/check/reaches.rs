@@ -30,7 +30,12 @@
 //! catalogues`. Last, with `--subset-font`, what it does to those fonts:
 //! `subsets fonts/icons.ttf (14 of 2234 glyphs)`, `keeps fonts/emoji.ttf
 //! whole (it has colour glyphs)`, `subsets no fonts`, or `keeps every
-//! font whole` for a build that does not shake.
+//! font whole` for a build that does not shake. Then whether its program
+//! needs the JS engine (features/tooling/no-js-engine.feature): `runs
+//! without the JS engine` when every file it carries is lowered and
+//! imports no script, else `needs the JS engine: Main.qml:4:11: binding`,
+//! the first place a program without it refuses (and how many more), or
+//! why it cannot tell.
 //! With `--kept FILE` it writes what the program would keep there, as the
 //! build's `kept.json`, for `ljos update --for` (§7, S9): compiled against
 //! the toolkit's modules as the build compiles, linking what the QML needs
@@ -194,21 +199,27 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
             outln!("{}", fonts.line());
         }
     }
+    // Against the engine, as the program's build and `ljos update`
+    // compile: a file's tiers, which say whether its program needs the JS
+    // engine, are the engine's types', and a kept set read from Qt's table
+    // alone keys the toolkit's own types under other modules, and refuses
+    // updates the program takes. The report above stays on the table, and
+    // has said the compiler's diagnostics.
+    let dirs = [dir.as_path()];
+    let options = if check.kept.is_some() && check.sources {
+        options.with_sources()
+    } else {
+        options
+    };
+    let source = options
+        .compile_against_quietly(&dirs, &engine)
+        .with_context(|| format!("{} does not compile", dir.display()))?;
+    let reach = options.reach(&source, &dirs, &oracle);
+    outln!(
+        "{}",
+        options.js_engine(&source, &engine, &reach, &oracle).line()
+    );
     if let Some(kept) = &check.kept {
-        // Against the engine, as the program's build and `ljos update`
-        // compile: a kept set read from Qt's table alone keys the
-        // toolkit's own types under other modules, and refuses updates
-        // the program takes. The report above stays on the table.
-        let options = if check.sources {
-            options.with_sources()
-        } else {
-            options
-        };
-        let dirs = [dir.as_path()];
-        let source = options
-            .compile_against(&dirs, &engine)
-            .with_context(|| format!("{} does not compile", dir.display()))?;
-        let reach = options.reach(&source, &dirs, &oracle);
         // What the bundle turns on: what the QML needs and what `--with`
         // names. Recorded, or the kept set takes an update needing any
         // dependency, which the program then refuses.

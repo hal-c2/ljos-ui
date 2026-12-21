@@ -66,7 +66,8 @@ ljos_front = { path = "../ljos_front", optional = true }
 # a crate of its own so that a set's `compiler` module links it alone.
 ljos_oracle = { path = "../ljos_oracle", optional = true }
 # Only with `dev-qml`, for the component source `qml_dirs` hands the
-# engine (`texts.rs`): the compiled files and bytecode it passes on.
+# engine (`texts.rs`): the compiled files and bytecode it passes on; and
+# with `build`, which reads a compiled file's tiers (`build::JsEngine`).
 ljos_ir = { path = "../ljos_ir", optional = true }
 # Only with `build`: the bindings and handlers compiled to Rust
 # (`build::compile_dirs_to_rust`).
@@ -236,7 +237,7 @@ dev-qml = ["js", "standard", "shader-compile", "dep:ljos_compiler", "dep:ljos_fr
 # The build script's Engine knows every type a program may make, so its
 # QML is checked against them: the workers are on with it. It compiles
 # each shader source the pack carries into the `.ljsh` beside it.
-build = ["dep:ljos_compiler", "dep:ljos_front", "dep:ljos_aot", "dep:ljos_oracle", "ljos_oracle/dump", "ljos_i18n/po", "ljos_i18n/ts", "worker", "dep:ljos_shader"]
+build = ["dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "dep:ljos_aot", "dep:ljos_oracle", "ljos_oracle/dump", "ljos_i18n/po", "ljos_i18n/ts", "worker", "dep:ljos_shader"]
 # PDF documents in an Image, a page at a time, and the module QtQuick.Pdf
 # (hayro, with a rasteriser and font readers of its own). Off by default:
 # without it a PDF source is an unsupported format and the module is not
