@@ -322,6 +322,8 @@ impl Rig {
             .map_err(|e| e.to_string())?;
         // As `Rig::command` runs `ljos`: no display, no session bus.
         let mut command = Command::new(bin);
+        // Before what the scenario gives it, which it keeps.
+        super::suite_task::as_the_author(&mut command, &self.runner);
         command
             .arg(file)
             .args(["Main", log.arg()])

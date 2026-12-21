@@ -195,6 +195,20 @@ fn author_env_unset(w: &mut LjosWorld, name: String) -> StepResult {
     author.set_env(files, &name, None)
 }
 
+// What `mise run features:changed` gives the suite, said so that the
+// scenario sees it however the suite was started (CI runs it without mise).
+#[given(regex = r#"^the scenarios are run by the mise task "([^"]+)", started in "([^"]+)"$"#)]
+fn suite_run_by_mise_task(w: &mut LjosWorld, task: String, dir: String) -> StepResult {
+    let (author, files) = w.author();
+    author.run_by_mise_task(files, &task, &dir)
+}
+
+#[given(regex = r#"^that task was given "([^"]*)" for its argument "([^"]+)"$"#)]
+fn suite_task_given(w: &mut LjosWorld, value: String, name: String) -> StepResult {
+    let (author, files) = w.author();
+    author.suite_task_given(files, &name, &value)
+}
+
 #[given(regex = r#"^the project is a git checkout with the linked worktree "([^"]+)"$"#)]
 fn project_git_checkout(w: &mut LjosWorld, worktree: String) -> StepResult {
     let (author, files) = w.author();

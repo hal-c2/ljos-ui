@@ -37,7 +37,6 @@ Feature: A program shares one runtime and loads a module when a file imports it
         import QtQuick
         Item {}
         """
-      And the author's environment has no "MISE_ORIGINAL_CWD"
       When the author runs "mise-tasks/bundle . --dry --out app"
       Then the command exits with status 0
       And the command's output mentions "--profile small"
