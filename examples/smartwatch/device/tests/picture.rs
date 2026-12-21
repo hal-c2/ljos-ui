@@ -24,12 +24,13 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use critical_section as _;
 use ljos_bare::{Band, LineDamage, Program};
 use ljos_engine::Engine;
 use ljos_example_smartwatch_device::{HEIGHT, WIDTH, load};
-use ljos_runtime::{Time, VirtualClock};
+use ljos_runtime::{MAX_TIMER_SLACK, Time, VirtualClock};
 
 /// 2026-11-18T09:41:00Z, the desktop picture's `--now`.
 const WALL_CLOCK_MS: f64 = 1_794_994_860_000.0;
@@ -351,9 +352,39 @@ fn time_moves_the_hands_and_nothing_else_wakes_the_watch() {
     let _ = watch.damage();
     let before = watch.draw();
 
-    // The face ticks: it asks to be woken, and not every frame.
-    let wake = watch.screen.next_deadline().expect("a ticking face wakes");
-    assert!(wake > watch.now(), "the next wake is ahead");
+    // The face ticks: each second the hand swings and the heart thumps,
+    // for under half of it, and then the face asks for no frame until the
+    // next tick. A face that drew or woke every frame never gets there.
+    let mut rest = None;
+    for _ in 0..1000 / FRAME_MS {
+        let wake = watch.screen.next_deadline().expect("a ticking face wakes");
+        let ahead = wake.saturating_since(watch.now());
+        if ahead > Duration::from_millis(2 * FRAME_MS) {
+            rest = Some((wake, ahead));
+            break;
+        }
+        watch.run(FRAME_MS);
+    }
+    let (wake, ahead) = rest.expect("within a second the face stops asking for frames");
+    assert!(
+        ahead <= Duration::from_secs(1),
+        "the face sleeps {ahead:?}, past the second's tick"
+    );
+    let _ = watch.damage();
+    // Every frame up to the tick changes nothing and moves the wake no
+    // nearer. The wake is the tick's latest, its slack past the tick itself
+    // so wakes can be shared; a frame inside the slack may run it.
+    let short = u64::try_from((ahead - MAX_TIMER_SLACK).as_millis()).expect("under a second") - 1;
+    watch.run(short);
+    assert!(
+        watch.damage().is_empty(),
+        "the frames before the tick drew nothing"
+    );
+    assert_eq!(
+        watch.screen.next_deadline(),
+        Some(wake),
+        "the frames before the tick left the wake where it was"
+    );
 
     watch.run(60_000);
     let damage = watch.damage();
