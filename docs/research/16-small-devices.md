@@ -434,7 +434,12 @@ statics and 132,376 B left for the stack. The baked glyphs are some 700 KB of it
 
 `ljos_bare_ui` now draws what it used to leave out: shape gradients and `fillItem`, `Grid` and
 `Flow`, a `Drag`'s axes, limits and snapping, a glow around text, and the rest of `MultiEffect`
-(blur, brightness, contrast, saturation, colorization and a mask). Each one has a scenario in
+(blur, brightness, contrast, saturation, colorization and a mask). It also has a `Rectangle`'s
+`gradient`, the rest of an item's `layer` (`sourceRect`, `textureSize`, `wrapMode`,
+`textureMirroring`, `live`, and `mipmap`, `format`, `samples`, `effect` and `samplerName`, kept
+and unused as on the desktop), the `populate`, `add` and `move` transitions of `Row`, `Column`,
+`Grid` and `Flow`, a `Flow`'s `Positioner` and a glow inside a sampled layer brought up to date
+before the layer's picture is taken (#1592). Each one has a scenario in
 `features/tooling/small-devices.feature` held to the desktop's picture by the step
 `Then a device draws the window as the desktop does`. That step compiles the scenario's files once,
 runs them on the device's engine without JavaScript on the same virtual time and input, draws them
@@ -452,11 +457,16 @@ differ by more than ΔE 10.
   precision), and shows that picture in place of the source. The picture is made again only when what
   the source paints changes. An effect with only a shadow still draws the live source and pays only
   for the A8 glow.
-- **A layer is a picture only when something samples it.** `Item` has a `layer` group of two bools
-  (`enabled`, `smooth`). An item whose layer is enabled costs nothing until a `ShapePath.fillItem`
-  samples it. Then the scene keeps one RGBA picture of the item's
-  box, w × h × 4 bytes (1,600 for the 20×20 tile in `tests/fill.rs`), and a hidden copy of its nodes
-  that says when to draw it again. A `MultiEffect`'s `maskSource` is not one of these pictures: the
+- **A layer is a picture only when something samples it.** An item whose layer is enabled costs
+  nothing until a `ShapePath.fillItem` samples it. Then the scene keeps one RGBA picture of the
+  item's box, w × h × 4 bytes (1,600 for the 20×20 tile in `tests/fill.rs`), and a hidden copy of
+  its nodes that says when to draw it again. A layer cut to a `sourceRect`, taken at a
+  `textureSize` or mirrored keeps a second picture beside it, of the size it is given, made again
+  only when the first is or those properties change. A layer that is not `live` keeps its first
+  picture and its copy is not compared again.
+- **A positioner remembers only when it has transitions.** One with `populate`, `add` or `move`
+  keeps where it put each child, an entry a child in a map of the engine's, and one more for each
+  child a transition is moving; one without keeps nothing and places its children at once. A `MultiEffect`'s `maskSource` is not one of these pictures: the
   effect draws the mask's coverage itself, one byte a pixel, at the mask's own size.
 
 The smartwatch's glowing hands now hold a quarter of the memory they held. The watch uses no other
