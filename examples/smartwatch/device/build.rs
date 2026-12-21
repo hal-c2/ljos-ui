@@ -76,11 +76,14 @@ fn main() {
         }
         let module = module_of(&r.key);
         let generated = ljos_compiler::aot::generate(file, &QtTypeOracle, "ljos_engine::aot");
-        // The generated code is a build's, not ours to lint.
+        // The generated code is a build's, not ours to lint. A script's
+        // functions are generated in each file that imports it, and a file
+        // calls only some of them, hence `dead_code`.
         let _ = writeln!(
             rust,
             "#[allow(unused_mut, unused_variables, unused_assignments, unreachable_code, \
-             unused_labels, unused_parens, unused_braces, clippy::all, clippy::pedantic)]\n\
+             unused_labels, dead_code, unused_parens, unused_braces, clippy::all, \
+             clippy::pedantic)]\n\
              mod {module} {{\n{}\n}}",
             generated.rust
         );

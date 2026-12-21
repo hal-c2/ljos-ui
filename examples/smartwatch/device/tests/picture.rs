@@ -66,6 +66,9 @@ impl Watch {
         let engine = Engine::new();
         engine.set_clock(Rc::new(clock.clone()));
         engine.set_wall_clock_origin(Some(WALL_CLOCK_MS));
+        // The desktop's picture is UTC's (`TZ=UTC`); left to the host's
+        // zone the hour hand would be wherever this machine is.
+        engine.set_utc_offset(Some(0));
         let screen =
             load(engine, Time::from_millis(T0_MS), width, height).expect("the watch loads");
         Self {
@@ -224,6 +227,10 @@ fn the_face_is_the_desktops() {
         .filter(|&(&d, &r)| delta_e(rgb(d), r) > MUCH)
         .count();
     let share = much as f64 / device.len() as f64;
+    eprintln!(
+        "{much} pixels ({:.2} %) differ by more than ΔE {MUCH}",
+        share * 100.0
+    );
     assert!(
         share <= MAY_DIFFER,
         "{much} pixels ({:.2} %) differ by more than ΔE {MUCH} from the desktop's face; \
