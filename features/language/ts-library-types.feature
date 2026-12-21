@@ -137,7 +137,7 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         ljos: 5 errors
         """
 
-    # TypeScript (`--lib es2024,esnext.disposable`): TS2322 at 3, 4, 7 and 8, TS2339 at 9; 5 is accepted.
+    # TypeScript (`--lib es2024,esnext.disposable`): TS2322 at 3, 4, 7, 8, 11 and 14, TS2339 at 9; 5 and 13 are accepted.
     # Ljós says 7 at the name it gives the member, where tsc says the `y` inside it.
     Scenario: typeof reads a member of a value, and an object literal's symbol member is in its type
       Given the file "objects.ts" without its indentation:
@@ -151,6 +151,11 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         export const d: typeof deep.x = { y: 1 }
         export const d2: typeof deep.x.y = 5
         export const missing: typeof deep.z = 1
+        const n = 1
+        export const s: typeof n = "x"
+        let m = 1
+        export const t: typeof m = 2
+        export const t2: typeof m = "x"
         export const count: number = 0
         """
       When the files are checked
@@ -161,8 +166,10 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         objects.ts:7:14: error: `d.y` is a string; this gives it a number [ts-assign-type]
         objects.ts:8:14: error: `d2` is a string; this gives it a number [ts-assign-type]
         objects.ts:9:35: error: `z` has no type: `{ x: { y: string } }` has no member of that name [ts-no-any]
-        2 files, 5 errors, 0 warnings
-        ljos: 5 errors
+        objects.ts:11:14: error: `s` is `1`; this gives it `"x"` [ts-assign-type]
+        objects.ts:14:14: error: `t2` is a number; this gives it a string [ts-assign-type]
+        2 files, 7 errors, 0 warnings
+        ljos: 7 errors
         """
 
     # TypeScript (`--lib es2024,dom`): TS2322 at 2 and 3; 1 is accepted.
