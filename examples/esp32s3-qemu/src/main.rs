@@ -139,7 +139,7 @@ static ALARM: Mutex<RefCell<Option<OneShotTimer<'static, Blocking>>>> =
 /// Shorter than this, the deadline may pass while the alarm is being set,
 /// and a comparator set behind the counter waits for it to wrap.
 const MIN_LEG: Duration = Duration::from_micros(50);
-/// Half the comparator's 2^52 ticks at 16 MHz (2^48 µs), so "now plus a
+/// Half the comparator's 2^52 ticks at 16 MHz (2^47 µs), so "now plus a
 /// leg" does not wrap in the chip's first four and a half years; a
 /// deadline further off is reached in legs.
 const MAX_LEG: Duration = Duration::from_micros(1 << 47);
