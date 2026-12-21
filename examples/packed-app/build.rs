@@ -160,6 +160,12 @@ fn main() {
         .registering(CRATES)
         .loading(LOADED)
         .linking_cargo_features();
+    // `js`, its one default feature, links the JS engine: its kept set
+    // says whether it does, and a program built without it refuses an
+    // update that needs it (features/tooling/no-js-engine.feature).
+    if std::env::var_os("CARGO_FEATURE_JS").is_none() {
+        options = options.without_js();
+    }
     // The inspector is an author's tool, and an author's tools read them.
     let docs = std::env::var("LJOS_APP_DOCS").unwrap_or_default();
     options = match docs.as_str() {

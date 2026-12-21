@@ -422,6 +422,9 @@ impl<M> App<M> {
     pub fn update(mut self, installed: &[u8], pack: impl AsRef<std::path::Path>) -> Self {
         let pack = pack.as_ref();
         let checked = crate::update::Installed::from_binary(installed)
+            // The program, not its build script, knows it links the JS
+            // engine.
+            .map(|installed| installed.linking_js(cfg!(feature = "js")))
             .map_err(crate::update::Refused::Installed)
             .and_then(|installed| {
                 let bytes = std::fs::read(pack)
@@ -487,6 +490,9 @@ impl<M> App<M> {
         let built_with = "running the pack the program was built with";
         let dir = slots.dir.clone();
         match update::Installed::from_binary(installed)
+            // The program, not its build script, knows it links the JS
+            // engine.
+            .map(|installed| installed.linking_js(cfg!(feature = "js")))
             .map_err(update::Refused::Installed)
             .map_err(|refused| refused.to_string())
             .and_then(|installed| {

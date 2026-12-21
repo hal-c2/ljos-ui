@@ -87,8 +87,20 @@ pub const LEGACY_WANTS: &str = "qrc:/ljos/update.json";
 /// time.
 pub const KEPT_FILE: &str = "kept.json";
 
-/// The format of [`Installed`] and [`Wants`] this version writes.
+/// The format of [`Wants`] this version writes.
 const FORMAT: u32 = 1;
+
+/// The format of [`Installed`] this version writes. Format 2 records the
+/// JS engine among the dependencies it links ([`JS`]); a kept set of
+/// format 1 never said, and is read as one of a program that links it,
+/// which took every update that needed it.
+const KEPT_FORMAT: u32 = 2;
+
+/// The JS engine (QuickJS) among a program's [`needs`](Installed::needs)
+/// and an update's ([`Wants::needs`]), as `ljos`'s feature names it: a
+/// program built without it refuses a file with a binding, handler or
+/// function lowered to neither tier, or one that imports a script.
+pub const JS: &str = "js";
 
 /// What a program was built with: what it kept of the toolkit's modules,
 /// and the choices of its build an update is built with too. A build
@@ -139,8 +151,8 @@ pub struct Installed {
     /// or none when it carries every one.
     pub style_files: Option<BTreeSet<String>>,
     /// The dependencies of the runtime it links, as `ljos`'s features
-    /// name them (`network`), or none when its build did not say: then
-    /// none is checked.
+    /// name them (`network`, and [`JS`] for the JS engine), or none when
+    /// its build did not say: then none is checked.
     pub needs: Option<BTreeSet<String>>,
     /// The ed25519 public key, as 64 lower-case hex digits, the updates
     /// it takes are signed with (`ljos update --sign`), or none when it
@@ -151,7 +163,7 @@ pub struct Installed {
 impl Default for Installed {
     fn default() -> Self {
         Self {
-            format: FORMAT,
+            format: KEPT_FORMAT,
             ir: IR,
             pack: PACK,
             ljos: RELEASE.to_owned(),
@@ -194,8 +206,14 @@ pub struct Wants {
     /// The style files its controls are drawn with.
     pub style_files: BTreeSet<String>,
     /// The dependencies of the runtime it needs, as `ljos`'s features name
-    /// them.
+    /// them, [`JS`] among them when a file of it needs the JS engine.
     pub needs: BTreeSet<String>,
+    /// Where its files need the JS engine, as `ljos check --reaches` says
+    /// it (`Main.qml:3:5: binding`, `Main.qml: script "logic.js"`), for
+    /// the tool that makes the update to say so. Never in the pack: a
+    /// program refuses it for [`JS`] in [`needs`](Self::needs).
+    #[serde(skip)]
+    pub js_places: Vec<String>,
 }
 
 impl Default for Wants {
@@ -209,6 +227,7 @@ impl Default for Wants {
             types: BTreeMap::new(),
             style_files: BTreeSet::new(),
             needs: BTreeSet::new(),
+            js_places: Vec::new(),
         }
     }
 }
@@ -279,7 +298,45 @@ impl Installed {
 
     /// From [`to_json`](Self::to_json)'s text.
     pub fn from_json(text: &str) -> Result<Self, ReadError> {
-        serde_json::from_str(text).map_err(|e| ReadError::Json(e.to_string()))
+        serde_json::from_str::<Self>(text)
+            .map(Self::of_its_format)
+            .map_err(|e| ReadError::Json(e.to_string()))
+    }
+
+    /// Whether its program checks an update's need of the JS engine
+    /// ([`JS`]). One whose kept set is of format 1 does not record the
+    /// engine among what it links, so it refuses an update that names it,
+    /// though it links it: an update made for it does not name it.
+    pub fn records_js(&self) -> bool {
+        self.format >= KEPT_FORMAT
+    }
+
+    /// As the program that reads it links the JS engine (`links`, its
+    /// `ljos`'s `js` feature): the program knows, whatever its build
+    /// script said ([`JS`]), so an update a file of which it could not run
+    /// is refused whole, and the program runs the pack it was built with.
+    /// One that says nothing of its needs checks none, the engine included.
+    #[must_use]
+    pub fn linking_js(mut self, links: bool) -> Self {
+        if let Some(needs) = &mut self.needs {
+            if links {
+                needs.insert(JS.to_owned());
+            } else {
+                needs.remove(JS);
+            }
+        }
+        self
+    }
+
+    /// As this version reads it: a kept set of format 1, which did not
+    /// record the JS engine, is one of a program that links it.
+    pub(crate) fn of_its_format(mut self) -> Self {
+        if self.format < KEPT_FORMAT
+            && let Some(needs) = &mut self.needs
+        {
+            needs.insert(JS.to_owned());
+        }
+        self
     }
 
     /// The kept set of a file given for a program: the [`KEPT_FILE`] its
@@ -384,6 +441,9 @@ impl Installed {
         }
         if let Some(linked) = &self.needs {
             missing.needs = wants.needs.difference(linked).cloned().collect();
+            if missing.needs.contains(JS) {
+                missing.js_places = wants.js_places.clone();
+            }
         }
         if missing.is_empty() {
             Ok(())
@@ -459,8 +519,12 @@ pub struct Missing {
     /// program does not carry.
     pub style_files: BTreeSet<String>,
     /// The dependencies the update needs that the program is built
-    /// without, as `ljos`'s features name them.
+    /// without, as `ljos`'s features name them ([`JS`] for the JS engine).
     pub needs: BTreeSet<String>,
+    /// Where the update's files need the JS engine, when the program is
+    /// built without it and the tool that made the update said
+    /// ([`Wants::js_places`]).
+    pub js_places: Vec<String>,
 }
 
 impl Missing {
@@ -482,9 +546,18 @@ impl Missing {
             flags.extend(names.iter().map(|name| format!("--keep {module}.{name}")));
         }
         flags.extend(self.style_files.iter().map(|file| format!("--keep {file}")));
-        if !self.needs.is_empty() {
-            let needs: Vec<&str> = self.needs.iter().map(String::as_str).collect();
+        // The bundle keeps the JS engine with `--js`, not `--with`.
+        let needs: Vec<&str> = self
+            .needs
+            .iter()
+            .map(String::as_str)
+            .filter(|need| *need != JS)
+            .collect();
+        if !needs.is_empty() {
             flags.push(format!("--with {}", needs.join(",")));
+        }
+        if self.needs.contains(JS) {
+            flags.push("--js".to_owned());
         }
         flags.join(" ")
     }
@@ -532,8 +605,21 @@ impl fmt::Display for Missing {
         what.extend(
             self.needs
                 .iter()
+                .filter(|need| *need != JS)
                 .map(|need| format!("the dependency {need}")),
         );
+        if self.needs.contains(JS) {
+            // Where, as `ljos check --reaches` says it: the first place
+            // the program would refuse, and how many more.
+            what.push(match self.js_places.split_first() {
+                None => "the JS engine".to_owned(),
+                Some((first, [])) => format!("the JS engine ({first})"),
+                Some((first, [_])) => format!("the JS engine ({first}, and 1 more place)"),
+                Some((first, rest)) => {
+                    format!("the JS engine ({first}, and {} more places)", rest.len())
+                }
+            });
+        }
         if !what.is_empty() {
             write!(
                 f,
@@ -827,6 +913,107 @@ mod tests {
             ..Wants::default()
         };
         assert_eq!(installed.takes(&with), Ok(()));
+    }
+
+    /// An update that needs the JS engine, at `places`.
+    fn needing_js(places: &[&str]) -> Wants {
+        Wants {
+            needs: BTreeSet::from([JS.to_owned()]),
+            js_places: places.iter().map(|&place| place.to_owned()).collect(),
+            ..Wants::default()
+        }
+    }
+
+    #[test]
+    fn a_program_built_without_the_js_engine_refuses_an_update_that_needs_it_saying_where() {
+        let without = Installed {
+            needs: Some(BTreeSet::from(["regex".to_owned()])),
+            ..Installed::default()
+        };
+        let missing = without
+            .takes(&needing_js(&[
+                "Main.qml:3:3: binding",
+                "Main.qml:4:3: binding",
+            ]))
+            .unwrap_err();
+        assert_eq!(missing.needs, BTreeSet::from([JS.to_owned()]));
+        let said = missing.to_string();
+        assert!(
+            said.contains("the JS engine (Main.qml:3:3: binding, and 1 more place)"),
+            "{said}"
+        );
+        assert!(!said.contains("the dependency js"), "{said}");
+        assert_eq!(missing.flags(), "--js");
+        // The program says it without the places, which its pack does not
+        // carry.
+        let at_runtime = without.takes(&needing_js(&[])).unwrap_err();
+        assert!(
+            at_runtime.to_string().contains("the JS engine;"),
+            "{at_runtime}"
+        );
+        let with = Installed {
+            needs: Some(BTreeSet::from([JS.to_owned()])),
+            ..Installed::default()
+        };
+        assert_eq!(with.takes(&needing_js(&["Main.qml:3:3: binding"])), Ok(()));
+    }
+
+    #[test]
+    fn a_kept_set_from_before_the_js_engine_was_recorded_takes_an_update_that_needs_it() {
+        let before = Installed {
+            format: 1,
+            needs: Some(BTreeSet::new()),
+            ..Installed::default()
+        };
+        for read in [
+            Installed::from_json(&before.to_json()).unwrap(),
+            Installed::read(&before.to_binary()).unwrap(),
+        ] {
+            assert_eq!(read.takes(&needing_js(&[])), Ok(()));
+            // Its program does not check the engine: an update made for
+            // it does not name it.
+            assert!(!read.records_js());
+        }
+        assert!(Installed::default().records_js());
+        // One that says nothing of its needs checks none, the engine
+        // included.
+        let unsaid = Installed {
+            format: 1,
+            ..Installed::default()
+        };
+        assert_eq!(Installed::from_json(&unsaid.to_json()).unwrap().needs, None);
+    }
+
+    #[test]
+    fn a_program_says_itself_whether_it_links_the_js_engine() {
+        // Its build script said it links the engine, but it was built
+        // without: it refuses an update that needs it.
+        let said_with = Installed {
+            needs: Some(BTreeSet::from([JS.to_owned(), "regex".to_owned()])),
+            ..Installed::default()
+        };
+        let missing = said_with
+            .clone()
+            .linking_js(false)
+            .takes(&needing_js(&[]))
+            .unwrap_err();
+        assert_eq!(missing.needs, BTreeSet::from([JS.to_owned()]));
+        assert_eq!(
+            said_with.clone().linking_js(true).needs,
+            said_with.needs,
+            "the other needs stay"
+        );
+        // Said without, but it links the engine: it takes the update.
+        let said_without = Installed {
+            needs: Some(BTreeSet::new()),
+            ..Installed::default()
+        };
+        assert_eq!(
+            said_without.linking_js(true).takes(&needing_js(&[])),
+            Ok(())
+        );
+        // One that says nothing of its needs checks none.
+        assert_eq!(Installed::default().linking_js(false).needs, None);
     }
 
     #[test]

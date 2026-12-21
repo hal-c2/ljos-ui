@@ -187,8 +187,12 @@ pub struct Check {
     /// With `--kept`: what else the program is built with, as the
     /// bundle's `--with` (comma-separated, may be given again). The
     /// dependencies among them (`network`, `regex`, `markdown`, …) are
-    /// recorded as linked, so an update that needs one fits; the rest
-    /// (opt-in modules) change nothing here.
+    /// recorded as linked, so an update that needs one fits; `js` keeps
+    /// the JS engine, as the bundle's `--js`, and so does `user-qml`
+    /// (without either, or `--sources`, the program is recorded without
+    /// the engine when every file it carries is lowered, as the bundle
+    /// builds it, and refuses an update that needs it); the rest (opt-in
+    /// modules) change nothing here.
     #[arg(long, requires = "kept", value_delimiter = ',', value_name = "PARTS")]
     with: Vec<String>,
     /// With `--kept`: the program carries its sources, as one that links

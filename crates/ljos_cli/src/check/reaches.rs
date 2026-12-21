@@ -40,12 +40,16 @@
 //! build's `kept.json`, for `ljos update --for` (§7, S9): compiled against
 //! the toolkit's modules as the build compiles, linking what the QML needs
 //! and what `--with` names, and with `--sources` carrying its sources.
+//! It records the program without the JS engine when the line above says
+//! it runs without it, as the bundle builds it, unless `--sources`,
+//! `--with user-qml` or `--with js` keeps the engine: an update that needs
+//! it is then refused (features/tooling/no-js-engine.feature).
 
 use std::collections::BTreeSet;
 
 use anyhow::{Context as _, bail};
 use ljos::build::reach::DynamicKind;
-use ljos::build::{Carried, CarriedFiles, EngineOracle, Need, Options, Shake};
+use ljos::build::{Carried, CarriedFiles, EngineOracle, JsEngine, Need, Options, Shake};
 use ljos_engine::ComponentSource as _;
 use ljos_ir::ImportSource;
 
@@ -215,10 +219,8 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
         .compile_against_quietly(&dirs, &engine)
         .with_context(|| format!("{} does not compile", dir.display()))?;
     let reach = options.reach(&source, &dirs, &oracle);
-    outln!(
-        "{}",
-        options.js_engine(&source, &engine, &reach, &oracle).line()
-    );
+    let js = options.js_engine(&source, &engine, &reach, &oracle);
+    outln!("{}", js.line());
     if let Some(kept) = &check.kept {
         // What the bundle turns on: what the QML needs and what `--with`
         // names. Recorded, or the kept set takes an update needing any
@@ -235,7 +237,23 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
             Some(key) => options.with_update_key(&crate::update::public_key(key)?)?,
             None => options,
         };
-        let installed = options.linking(linked).installed(&engine, &reach, &oracle);
+        // As the bundle decides: without the JS engine when every file it
+        // carries is lowered, unless its users change it (it carries its
+        // sources, or `--with user-qml`: a user's edit may need it) or
+        // `--with js` keeps it, as the bundle's `--js`.
+        let options = options.linking(linked);
+        let options = if js == JsEngine::Without
+            && !check.sources
+            && !check
+                .with
+                .iter()
+                .any(|part| part == "js" || part == "user-qml")
+        {
+            options.without_js()
+        } else {
+            options
+        };
+        let installed = options.installed(&engine, &reach, &oracle);
         std::fs::write(kept, installed.to_json())
             .with_context(|| format!("cannot write {}", kept.display()))?;
     }

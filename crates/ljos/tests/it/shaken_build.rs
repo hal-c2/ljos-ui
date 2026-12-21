@@ -485,7 +485,15 @@ fn a_shaken_build_says_what_it_kept_in_its_program_and_beside_its_pack() {
     );
     assert!(!kept.left_out["QtQuick"].contains("Canvas"), "{kept:?}");
     assert!(kept.modules.contains("QtQuick"), "{kept:?}");
-    assert_eq!(kept.needs, Some(BTreeSet::from(["regex".to_owned()])));
+    // The JS engine among them: a build script that does not say
+    // otherwise links it (`without_js`).
+    assert_eq!(
+        kept.needs,
+        Some(BTreeSet::from([
+            ljos::update::JS.to_owned(),
+            "regex".to_owned()
+        ]))
+    );
     assert_eq!(kept.keep, ["QtQuick.Canvas"]);
     // The program carries the same set, where `ljos update` finds it.
     assert!(
@@ -521,6 +529,82 @@ fn an_update_reaching_a_type_the_program_left_out_is_refused_and_not_written() {
         "{missing}"
     );
     assert!(!pack.exists());
+}
+
+/// A program all of whose QML is lowered, built without the JS engine,
+/// and an update with a binding only the engine runs (a regular
+/// expression), at line 3.
+fn without_the_js_engine(dir: &Path, update: &Path, out: &Path) -> ljos::build::Installed {
+    write(
+        dir,
+        "Main.qml",
+        "import QtQuick\nItem {\n  width: 10\n  height: width * 2\n}\n",
+    );
+    write(
+        update,
+        "Main.qml",
+        "import QtQuick\nItem {\n  visible: /^a+$/.test(\"aaa\")\n}\n",
+    );
+    let options = Options::new()
+        .without_sources()
+        .with_shake(Shake::Types)
+        .linking(Vec::<Need>::new())
+        .without_js();
+    built(options, dir, out).unwrap();
+    kept_beside(out)
+}
+
+#[test]
+fn an_update_that_needs_the_js_engine_is_refused_for_a_program_built_without_it() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let update = tempfile::tempdir().unwrap();
+    let kept = without_the_js_engine(dir.path(), update.path(), out.path());
+    assert_eq!(kept.needs, Some(BTreeSet::new()), "{kept:?}");
+    let pack = out.path().join("update.pack");
+
+    let refused =
+        Options::for_installed(&kept).write_update(&[update.path()], |_| {}, &kept, &pack);
+
+    let Err(BuildError::Refused(missing)) = refused else {
+        panic!("an update that needs the JS engine was made for a program without it: {refused:?}");
+    };
+    assert_eq!(missing.needs, BTreeSet::from([ljos::update::JS.to_owned()]));
+    let [place] = missing.js_places.as_slice() else {
+        panic!("{missing:?}");
+    };
+    assert!(
+        place.starts_with("Main.qml:3:") && place.ends_with(": binding"),
+        "{place}"
+    );
+    assert!(
+        missing.to_string().contains("the JS engine (Main.qml:3:"),
+        "{missing}"
+    );
+    assert!(!pack.exists());
+}
+
+#[test]
+fn an_update_for_a_kept_set_that_does_not_record_the_js_engine_does_not_name_it() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let update = tempfile::tempdir().unwrap();
+    let kept = without_the_js_engine(dir.path(), update.path(), out.path());
+    // As a program built before the engine was recorded wrote it: its
+    // runtime takes no update that names the engine, which it links.
+    let mut before = kept.clone();
+    before.format = 1;
+    let before = ljos::build::Installed::from_json(&before.to_json()).unwrap();
+    assert!(!before.records_js());
+    let pack = out.path().join("update.pack");
+
+    let wants = Options::for_installed(&before)
+        .write_update(&[update.path()], |_| {}, &before, &pack)
+        .unwrap();
+
+    assert!(!wants.needs.contains(ljos::update::JS), "{wants:?}");
+    // The program of that format, which never records the engine, takes it.
+    let mut program = before.clone();
+    program.needs.as_mut().unwrap().remove(ljos::update::JS);
+    ljos::update::check(&program, &std::fs::read(&pack).unwrap()).unwrap();
 }
 
 #[test]
