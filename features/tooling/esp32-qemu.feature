@@ -15,13 +15,16 @@
 # toolchain's cargo, "bin/espflash" for espflash and
 # "bin/qemu-system-xtensa" for Espressif's QEMU, first on the PATH the
 # author's commands see, so CI needs none of them. The stand-in cargo and
-# espflash note in "built.log" what they were asked; the stand-in QEMU notes
+# espflash note in "built.log" what they were asked, espflash with the
+# target its ELF came from; the stand-in QEMU notes
 # its machine and PSRAM there, writes the file "uart" to the UART file it
 # was given, and answers the monitor's screendump with a 4 by 4 picture of
 # the four bands, or a dark one when the file "dark" exists, or one 5 wide
 # with each line padded to 16 bytes, as QEMU pads them, when the file
 # "padded" exists, or one whose size line gives a single number when the
-# file "one-sided" exists. Each picture has a black mark in its left column, a
+# file "one-sided" exists, or one cut short after two lines when the file
+# "short" exists; with the file "once" it answers only the first
+# screendump. Each picture has a black mark in its left column, a
 # row lower each time, as the example's mark moves down a step a second;
 # with the file "still" it stays put. The real run is the task itself, on
 # a machine with espup's toolchain and Espressif's QEMU.
@@ -69,7 +72,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       #!/bin/sh
       root=$(cd "$(dirname "$0")/.." && pwd -P)
       # The ELF and the image are paths under the build's target.
-      echo "espflash $1 $2 $3 $4 $5 $6" >> "$root/built.log"
+      echo "espflash $1 $2 $3 $4 $5 $6 from $(basename "$(dirname "$(dirname "$(dirname "$7")")")")" >> "$root/built.log"
       for image; do :; done
       echo "a flash image" > "$image"
       """
@@ -78,18 +81,16 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       #!/bin/sh
       root=$(cd "$(dirname "$0")/.." && pwd -P)
       asked=qemu
-      while [ $# -gt 0 ]; do
-        case "$1" in
+      while [ $# -gt 0 ]; do case "$1" in
           -machine | -m | -global) asked="$asked $1 $2"; shift 2 ;;
-          -serial) uart=${2#file:}; shift 2 ;;
-          *) shift ;;
-        esac
-      done
+          -serial) uart=${2#file:}; shift 2 ;; *) shift ;;
+        esac; done
       echo "$asked" >> "$root/built.log"; cat "$root/uart" > "$uart"
       # The monitor, on standard input. Each picture's mark is a row lower.
-      dumps=0
+      dumps=0 answered=0
       while read -r command file; do
         case "$command" in quit) exit 0 ;; screendump) ;; *) continue ;; esac
+        [ -f "$root/once" ] && [ "$answered" = 1 ] && continue; answered=1
         [ -f "$root/still" ] || dumps=$((dumps + 1))
         set -- '\377\000\000' '\000\377\000' '\000\000\377' '\377\377\377'
         [ -f "$root/dark" ] && set -- '\000\000\000' '\000\000\000' '\000\000\000' '\000\000\000'
@@ -99,6 +100,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
           for c; do
             if [ "$row" -eq $((dumps % 4)) ]; then printf '\000\000\000'; else printf "$c"; fi
             printf "$c$c$c"; [ -z "$pad" ] || printf "$c$pad"; row=$((row + 1))
+            [ -f "$root/short" ] && [ "$row" -ge 2 ] && break
           done; } > "$file"
       done
       """
@@ -133,7 +135,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     And the file "built.log" is:
       """
       cargo build --release in esp32s3-qemu on the toolchain esp
-      espflash save-image --chip esp32s3 --merge --flash-size 4mb
+      espflash save-image --chip esp32s3 --merge --flash-size 4mb from target-bands
       qemu -machine esp32s3 -m 8M -global driver=ssi_psram,property=is_octal,value=true
       """
 
@@ -266,6 +268,9 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     Then the command exits with status 0
     And the command's output mentions "the panel shows the desktop's watch (0.00 % of its pixels differ by more than ΔE 10)"
     And the file "built.log" mentions "cargo build --release --features smartwatch in esp32s3-qemu on the toolchain esp"
+    # Both programs make the same ELF: a build of its own keeps a run of
+    # one from flashing the other's.
+    And the file "built.log" mentions "espflash save-image --chip esp32s3 --merge --flash-size 4mb from target-smartwatch"
 
   Scenario: A watch that is not the desktop's fails the run and says how much differs
     Given the file "dark":
@@ -288,6 +293,90 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     When the author runs "mise-tasks/esp32/qemu --program smartwatch"
     Then the command exits with status 1
     And the command's output mentions "15 of the panel's pixels (93.75 %) differ by more than ΔE 10 from the desktop's watch; 3 % may"
+
+  # A picture cut short would be compared over the part there is, and a
+  # panel QEMU drew a part of pass for the whole.
+  Scenario: A watch's picture cut short fails the run and says how much of it there is
+    Given the file "short":
+      """
+      QEMU wrote two of the panel's four lines
+      """
+    And the file "still":
+      """
+      the watch's second hand is between ticks
+      """
+    And the file "uart":
+      """
+      esp32s3-qemu: boot
+      esp32s3-qemu: heap internal 160 KiB, psram 8192 KiB
+      esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
+      esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
+      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: shown 1 at 412, wakes 0
+      esp32s3-qemu: panel 454x454 rgb565, smartwatch
+      esp32s3-qemu: idle
+      """
+    And a 4 by 4 image file "face.png" of tiles "#000000, #ff0000, #ff0000, #ff0000 / #00ff00, #00ff00, #00ff00, #00ff00 / #0000ff, #0000ff, #0000ff, #0000ff / #ffffff, #ffffff, #ffffff, #ffffff"
+    And the author's environment has "LJOS_ESP_WATCH_PICTURE" set to "{project}/face.png"
+    When the author runs "mise-tasks/esp32/qemu --program smartwatch"
+    Then the command exits with status 1
+    And the command's output mentions "the panel's picture holds 8 of its 4x4 pixels"
+
+  Scenario: A picture of the bands cut short is not kept as the panel
+    Given the file "short":
+      """
+      QEMU wrote two of the panel's four lines
+      """
+    When the author runs "mise-tasks/esp32/qemu --screenshot shots/panel.ppm"
+    Then the command exits with status 1
+    And the command's output mentions "the panel's picture holds 8 of its 4x4 pixels"
+    And the project has no "shots/panel.ppm"
+
+  # The pictures go to the author's directory once they passed: one this
+  # run's QEMU did not write is not one an earlier run left there.
+  Scenario: A picture an earlier run left is not taken for one this run did not write
+    Given the file "once":
+      """
+      QEMU answers the first screendump only
+      """
+    And the file "shots/shown-2.ppm":
+      """
+      P6
+      4 4
+      255
+      an earlier run's picture
+      """
+    When the author runs "mise-tasks/esp32/qemu --shots shots --count 2"
+    Then the command exits with status 1
+    And the command's output mentions "QEMU wrote no picture of the panel for shown 2"
+    And the file "shots/shown-2.ppm" mentions "an earlier run's picture"
+
+  # GNU date's %N is a literal N on macOS and the BSDs.
+  Scenario: The run is timed where date has no nanoseconds
+    Given the file "bin/date":
+      """sh
+      #!/bin/sh
+      echo 1765000000N
+      """
+    When the author runs "mise-tasks/esp32/qemu --shots shots --count 2"
+    Then the command exits with status 0
+    And the command's output mentions "2 pictures in"
+
+  Scenario Outline: A count or a timeout that is not a plain whole number is named before anything is built
+    Given the author's environment has "LJOS_ESP_QEMU_TIMEOUT" set to "<timeout>"
+    When the author runs "mise-tasks/esp32/qemu --shots shots --count <count>"
+    Then the command exits with status 1
+    And the command's output mentions "<named>"
+    And the project has no "built.log"
+
+    # bash reads 010 as 8 and stops at 08; test reads both as decimal.
+    Examples:
+      | timeout | count | named                                                                                     |
+      | 60      | 0     | --count 0 is not a whole number of pictures above 0, written without leading zeros        |
+      | 60      | 08    | --count 08 is not a whole number of pictures above 0, written without leading zeros       |
+      | 60      | 010   | --count 010 is not a whole number of pictures above 0, written without leading zeros      |
+      | 010     | 2     | LJOS_ESP_QEMU_TIMEOUT=010 is not a whole number of seconds, written without leading zeros |
+      | 1x      | 2     | LJOS_ESP_QEMU_TIMEOUT=1x is not a whole number of seconds, written without leading zeros  |
 
   Scenario: A program the example does not have is named before anything is built
     When the author runs "mise-tasks/esp32/qemu --program clock"
