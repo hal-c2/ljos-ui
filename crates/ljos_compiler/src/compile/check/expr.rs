@@ -2585,6 +2585,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             )
         };
         let mut types: Vec<Option<Ty>> = vec![None; arguments.len()];
+        // Array literals whose elements' literals said what a type
+        // parameter is (`literal_elements`).
+        let mut literal = Vec::new();
         // Generic functions given by name, made what their parameter is
         // once the other arguments say it.
         let mut named: Vec<(usize, Ty)> = Vec::new();
@@ -2626,7 +2629,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 param,
             ) {
                 (Some(Expression::ArrayExpression(array)), Some(param)) if want.is_none() => {
-                    self.literal_elements(array, param).unwrap_or(ty)
+                    match self.literal_elements(array, param) {
+                        Some(kept) => {
+                            literal.push(at);
+                            kept
+                        }
+                        None => ty,
+                    }
                 }
                 _ => ty,
             };
@@ -2671,6 +2680,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             });
         }
         let f = self.instantiate_with(f, &types, false);
+        // Such an array is then what it is written for, as any array
+        // literal is: `["a", "b"]` goes into the `("a" | "b" | "c")[]` the
+        // call makes of `T[]`, and is read quietly, as it has been read.
+        for at in literal {
+            if let Some((want, _)) = self.sig_param(f, at) {
+                self.quiet += 1;
+                types[at] = Some(self.argument(&arguments[at], Some(want)));
+                self.quiet -= 1;
+            }
+        }
         let types = types
             .into_iter()
             .map(|ty| ty.unwrap_or(Ty::ERROR))
