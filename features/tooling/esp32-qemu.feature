@@ -18,11 +18,12 @@
 # espflash note in "built.log" what they were asked; the stand-in QEMU notes
 # its machine and PSRAM there, writes the file "uart" to the UART file it
 # was given, and answers the monitor's screendump with a 4 by 4 picture of
-# the four bands, or a dark one when the file "dark" exists. Each picture
-# has a black mark in its left column, a row lower each time, as the
-# example's mark moves down a step a second; with the file "still" it
-# stays put. The real run is the task itself, on a machine with espup's
-# toolchain and Espressif's QEMU.
+# the four bands, or a dark one when the file "dark" exists, or one 5 wide
+# with each line padded to 16 bytes, as QEMU pads them, when the file
+# "padded" exists. Each picture has a black mark in its left column, a
+# row lower each time, as the example's mark moves down a step a second;
+# with the file "still" it stays put. The real run is the task itself, on
+# a machine with espup's toolchain and Espressif's QEMU.
 
 @ljos-only @headless
 Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual panel
@@ -83,8 +84,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
           *) shift ;;
         esac
       done
-      echo "$asked" >> "$root/built.log"
-      cat "$root/uart" > "$uart"
+      echo "$asked" >> "$root/built.log"; cat "$root/uart" > "$uart"
       # The monitor, on standard input. Each picture's mark is a row lower.
       dumps=0
       while read -r command file; do
@@ -92,10 +92,11 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
         [ -f "$root/still" ] || dumps=$((dumps + 1))
         set -- '\377\000\000' '\000\377\000' '\000\000\377' '\377\377\377'
         [ -f "$root/dark" ] && set -- '\000\000\000' '\000\000\000' '\000\000\000' '\000\000\000'
-        { printf 'P6\n4 4\n255\n'; row=0
+        width=4; pad=; [ -f "$root/padded" ] && { width=5; pad='\000'; }
+        { printf 'P6\n%s 4\n255\n' "$width"; row=0
           for c; do
             if [ "$row" -eq $((dumps % 4)) ]; then printf '\000\000\000'; else printf "$c"; fi
-            printf "$c$c$c"; row=$((row + 1))
+            printf "$c$c$c"; [ -z "$pad" ] || printf "$c$pad"; row=$((row + 1))
           done; } > "$file"
       done
       """
@@ -139,6 +140,19 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     Then the command exits with status 0
     And the command's output mentions "the panel's picture is in"
     And the command's output mentions "shots/panel.ppm"
+    And the file "shots/panel.ppm" mentions "P6"
+
+  # QEMU's picture does not say its lines are padded: a line read where the
+  # header puts it starts a byte or two early each line down, and its
+  # colours turn with it.
+  Scenario: A picture whose lines QEMU padded is read line by line, and kept without the padding
+    Given the file "padded":
+      """
+      the panel's lines are not a multiple of four bytes
+      """
+    When the author runs "mise-tasks/esp32/qemu --screenshot shots/panel.ppm"
+    Then the command exits with status 0
+    And the command's output mentions "the panel shows its 4 bands"
     And the file "shots/panel.ppm" mentions "P6"
 
   Scenario: Pictures are taken as the program's frames are shown, and they change over time
