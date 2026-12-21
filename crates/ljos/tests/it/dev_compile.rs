@@ -273,7 +273,7 @@ fn a_module_with_an_error_is_said_once_and_refuses_each_file_that_reaches_it() {
             format!("{}:{}", d.line, d.column)
         })
         .collect();
-    assert_eq!(in_module, ["1:8", "2:30"], "{:?}", found.diagnostics);
+    assert_eq!(in_module, ["1:8", "2:14"], "{:?}", found.diagnostics);
 
     let failures: Vec<(&str, &str)> = found.source.failures().collect();
     assert_eq!(failures.len(), 2, "{failures:?}");
