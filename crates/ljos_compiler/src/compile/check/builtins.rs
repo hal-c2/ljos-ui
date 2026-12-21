@@ -315,6 +315,16 @@ pub(super) const ARRAY_UNTYPED: &[&str] = &[
     "with",
 ];
 
+/// Whether `name` is a member every array has that the checker gives no
+/// type: [`ARRAY_UNTYPED`] and [`OBJECT_UNTYPED`], and the `toString` and
+/// `toLocaleString` of an array of a type parameter, which has no members
+/// made (`array_members`).
+pub(super) fn untyped_array_member(name: &str) -> bool {
+    ARRAY_UNTYPED.contains(&name)
+        || OBJECT_UNTYPED.contains(&name)
+        || matches!(name, "toString" | "toLocaleString")
+}
+
 /// [`OBJECT_UNTYPED`], of a string's.
 pub(super) const STRING_UNTYPED: &[&str] = &[
     "anchor",
@@ -369,6 +379,26 @@ pub(super) fn array_member(arena: &mut Arena, receiver: Ty, name: &str) -> Optio
         .chain(if readonly { &[][..] } else { ARRAY_WRITE }.iter())
         .find(|known| **known == name)?;
     Some(arena.intern(Kind::Method(receiver, Method::Array(found))))
+}
+
+/// Each method of the array `receiver` (a readonly one's, where it is
+/// readonly), and its `toString` and `toLocaleString`, as the function it
+/// is as a value (`value_sig`): what `Checker::meets` holds each to where
+/// an object type is wanted.
+pub(super) fn array_members(arena: &mut Arena, receiver: Ty) -> Box<[(&'static str, Ty)]> {
+    let Kind::Array { readonly, .. } = *arena.kind(receiver) else {
+        return Box::default();
+    };
+    let writes = if readonly { &[][..] } else { ARRAY_WRITE };
+    let mut members = Vec::with_capacity(ARRAY_READ.len() + writes.len() + 2);
+    for &name in ARRAY_READ.iter().chain(writes) {
+        if let Some(sig) = value_sig(arena, receiver, Method::Array(name)) {
+            members.push((name, arena.function(sig)));
+        }
+    }
+    let to_string = to_string(arena);
+    members.extend([("toString", to_string), ("toLocaleString", to_string)]);
+    members.into_boxed_slice()
 }
 
 const MAP_METHODS: &[&str] = &["clear", "delete", "get", "has", "set"];
