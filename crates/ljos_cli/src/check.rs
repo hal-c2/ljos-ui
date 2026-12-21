@@ -714,11 +714,14 @@ impl Checked {
                 at.line, at.column
             ));
         }
-        // A script compiled whole runs as the file's code calls it.
+        // A script compiled whole runs as the file's code calls it. One
+        // imported two ways is listed once a spelling, and is one script.
+        let mut named_once = std::collections::HashSet::new();
         for script in file
             .scripts
             .iter()
             .filter(|s| !generated.scripts.contains(&s.key))
+            .filter(|s| named_once.insert(s.key.as_str()))
         {
             let named = if script.path.is_empty() {
                 &script.key

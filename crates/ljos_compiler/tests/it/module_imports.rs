@@ -385,6 +385,55 @@ fn a_script_written_two_ways_is_found_by_either() {
 }
 
 #[test]
+fn a_script_written_two_ways_is_compiled_ahead_of_time_once() {
+    let mut project = Project::new(Runtime::new());
+    project.add_script(
+        "logic.ts",
+        "export const total: number = 3\nexport function twice(x: number): number { return x * 2 }\n",
+    );
+    project.add_ljos(
+        "Main",
+        "import * as Logic from \"./logic.ts\"\nimport * as Same from \"./sub/../logic.ts\"\n\
+         Item {\n    width: Logic.total + Same.twice(Same.total)\n}\n",
+    );
+    let compiled = compiled(&project, "Main");
+    let generated =
+        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+    // Listed once a spelling, it is one script: its code is made once,
+    // both spellings call that, and the file names it whole once.
+    assert_eq!(generated.scripts, ["logic.ts"], "{}", generated.rust);
+    assert!(generated.rust.contains("fn s0_c0("), "{}", generated.rust);
+    assert!(!generated.rust.contains("fn s1_"), "{}", generated.rust);
+    assert!(!generated.rust.contains("s1_"), "{}", generated.rust);
+}
+
+#[test]
+fn a_method_compiled_code_does_not_run_is_refused_ahead_of_time() {
+    // Compiled, `.split()` would stop on every string it meets: counted
+    // as compiled code, run dynamically each time.
+    let mut project = Project::new(Runtime::new());
+    project.add_ljos(
+        "Main",
+        "Item {\n    property var parts: \"a,b\".split(\",\")\n    \
+         property var picked: [1, 2, 3].slice(1).join(\"-\")\n}\n",
+    );
+    let compiled = compiled(&project, "Main");
+    let generated =
+        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+    let refused: Vec<String> = generated
+        .outcomes
+        .iter()
+        .filter_map(|o| match o {
+            ljos_aot::Outcome::Refused(why) => Some(why.to_string()),
+            ljos_aot::Outcome::Compiled => None,
+        })
+        .collect();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains(".split()"), "{refused:?}");
+    assert_eq!(generated.compiled(), 1, "{refused:?}");
+}
+
+#[test]
 fn a_script_writes_the_root_context_as_context_d_ts_declares_it() {
     // As a module's declarations are (DIALECT.md): a `const` or a
     // `function` is not rebound, and a `let` or a `var` takes only its
@@ -455,4 +504,99 @@ fn a_destructuring_write_of_the_root_context_is_held_to_its_declaration() {
     let said = diagnostics(&project, "Main");
     let found: Vec<(Code, u32)> = said.iter().map(|d| (d.code, d.span.line)).collect();
     assert_eq!(found, [(Code::TsReadonly, 3)], "{said:#?}");
+}
+
+fn refusals(generated: &ljos_aot::Generated) -> Vec<String> {
+    generated
+        .outcomes
+        .iter()
+        .filter_map(|o| match o {
+            ljos_aot::Outcome::Refused(why) => Some(why.to_string()),
+            ljos_aot::Outcome::Compiled => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_name_exported_as_another_is_refused_ahead_of_time() {
+    // `export { a as b }` is a getter `b` returning `a`: compiled as `b`,
+    // it would read the other constant.
+    let mut project = Project::new(Runtime::new());
+    project.add_script(
+        "logic.ts",
+        "const a: number = 1\nconst b: number = 2\nexport { a as b }\nexport const c: number = b\n",
+    );
+    project.add_ljos(
+        "Main",
+        "import * as Logic from \"./logic.ts\"\nItem {\n    width: Logic.b\n}\n",
+    );
+    let compiled = compiled(&project, "Main");
+    let generated =
+        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+    assert!(generated.scripts.is_empty(), "{}", generated.rust);
+    assert_eq!(generated.compiled(), 0, "{:?}", refusals(&generated));
+}
+
+#[test]
+fn a_name_that_hides_undefined_nan_or_infinity_is_refused_ahead_of_time() {
+    // Read where it is declared, each of the three is the value it names
+    // to the code: a parameter of that name would never be read.
+    let mut project = Project::new(Runtime::new());
+    project.add_ljos(
+        "Main",
+        "Item {\n    function pick(NaN) { return NaN }\n    \
+         function off() { let Infinity = 1; return Infinity }\n    \
+         function plain(x) { return x }\n}\n",
+    );
+    let compiled = compiled(&project, "Main");
+    let generated =
+        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+    let refused = refusals(&generated);
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    assert!(
+        refused.iter().any(|r| r.contains("`NaN` declared")),
+        "{refused:?}"
+    );
+    assert!(
+        refused.iter().any(|r| r.contains("`Infinity` declared")),
+        "{refused:?}"
+    );
+    assert_eq!(generated.compiled(), 1, "{refused:?}");
+}
+
+#[test]
+fn an_array_a_script_holds_is_read_by_the_script_where_javascript_runs() {
+    // Made again where compiled code reads it, an array is the script's
+    // own only where no JavaScript can have changed that one.
+    let mut project = Project::new(Runtime::new());
+    project.add_script(
+        "logic.ts",
+        "export const names: string[] = [\"a\", \"b\"]\nexport const two: number = 2\n",
+    );
+    project.add_ljos(
+        "Main",
+        "import * as Logic from \"./logic.ts\"\nItem {\n    width: Logic.names.length * Logic.two\n}\n",
+    );
+    let compiled = compiled(&project, "Main");
+    let generated =
+        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+    assert_eq!(generated.scripts, ["logic.ts"], "{}", generated.rust);
+    let body = |name: &str| {
+        let rust = &generated.rust;
+        let at = rust
+            .find(name)
+            .unwrap_or_else(|| panic!("{name} compiled: {rust}"));
+        let end = rust[at..].find("\n}\n").map_or(rust.len(), |n| at + n);
+        &rust[at..end]
+    };
+    assert!(
+        body("fn s0_c0(").contains("f.shared()?"),
+        "{}",
+        generated.rust
+    );
+    assert!(
+        !body("fn s0_c1(").contains("f.shared()?"),
+        "{}",
+        generated.rust
+    );
 }

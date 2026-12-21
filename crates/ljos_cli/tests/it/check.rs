@@ -135,8 +135,48 @@ Item {
             && lines[2].contains("twice.js"),
         "{text}"
     );
-    assert!(!text.contains("Spare.qml:"), "{text}");
+    // Its own code still runs dynamically and is listed as such; only a run
+    // of `Main` decides what the engine is needed for.
+    assert!(
+        text.contains("Spare.qml:2:24: runs dynamically: "),
+        "{text}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.starts_with("Spare.qml")),
+        "{text}"
+    );
     assert!(text.contains("needs the JavaScript engine  3\n"), "{text}");
+}
+
+#[test]
+fn a_script_imported_two_ways_needs_the_javascript_engine_once() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "Main.qml",
+        r#"import QtQuick
+import "twice.js" as T
+import "./twice.js" as U
+Item {
+    property real a: 1
+    property real c: T.twice(a) + U.twice(a)
+}
+"#,
+    );
+    write(
+        dir.path(),
+        "twice.js",
+        "function twice(x) { return x * 2 }\n",
+    );
+    let out = ljos(&["check", "--stats", dir.path().to_str().unwrap()]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let scripts = text
+        .lines()
+        .filter(|line| line.contains("needs the JavaScript engine: script "))
+        .count();
+    assert_eq!(scripts, 1, "{text}");
 }
 
 #[test]

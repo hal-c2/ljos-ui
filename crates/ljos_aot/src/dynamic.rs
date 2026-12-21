@@ -26,6 +26,9 @@ pub(crate) struct Scripts {
     /// name, and its index.
     fns: Vec<HashMap<String, usize>>,
     consts: Vec<HashMap<String, usize>>,
+    /// By script, the index whose code it calls: its own, or for a script
+    /// imported again under another spelling, the first import's.
+    at: Vec<usize>,
     /// The keys of the scripts whose every function and constant has code.
     pub(crate) whole: Vec<String>,
     pub(crate) rust: String,
@@ -41,11 +44,24 @@ enum Item {
 /// Generates the code of every function and constant of the file's
 /// scripts that can have it.
 pub(crate) fn scripts(file: &CompiledFile, module: &Module) -> Scripts {
-    let mut fns = Vec::with_capacity(module.scripts.len());
-    let mut consts = Vec::with_capacity(module.scripts.len());
+    let mut fns: Vec<HashMap<String, usize>> = Vec::with_capacity(module.scripts.len());
+    let mut consts: Vec<HashMap<String, usize>> = Vec::with_capacity(module.scripts.len());
+    let mut at = Vec::with_capacity(module.scripts.len());
     let mut whole = Vec::new();
     let mut rust = String::new();
     for (i, script) in module.scripts.iter().enumerate() {
+        // One script imported two ways (`import * as L` and `import { a }`,
+        // or two spellings of its path) is listed once a spelling: its code
+        // is generated once and each spelling calls it.
+        let key = file.scripts.get(i).map(|s| s.key.as_str());
+        let first = (0..i).find(|&k| file.scripts.get(k).map(|s| s.key.as_str()) == key);
+        if let Some(k) = first {
+            fns.push(fns[k].clone());
+            consts.push(consts[k].clone());
+            at.push(at[k]);
+            continue;
+        }
+        at.push(i);
         let Ok(script) = script else {
             fns.push(HashMap::new());
             consts.push(HashMap::new());
@@ -105,7 +121,7 @@ pub(crate) fn scripts(file: &CompiledFile, module: &Module) -> Scripts {
         let code = loop {
             let mut code = String::new();
             let mut lost = Vec::new();
-            let table = Callable::of(script, &can);
+            let table = Callable::of(script, &can, i);
             for item in sorted(&can) {
                 let made = match item {
                     Item::Fn(j) => {
@@ -134,19 +150,18 @@ pub(crate) fn scripts(file: &CompiledFile, module: &Module) -> Scripts {
             }
         };
         rust.push_str(&code);
-        let table = Callable::of(script, &can);
+        let table = Callable::of(script, &can, i);
         let all = script.functions.len() + script.consts.len();
         if can.len() == all {
             whole.push(script.key.clone());
         }
-        // The file's own table names each script once, by its index.
-        let _ = file;
         fns.push(table.fns);
         consts.push(table.consts);
     }
     Scripts {
         fns,
         consts,
+        at,
         whole,
         rust,
     }
@@ -179,11 +194,14 @@ fn reaches(edges: &HashMap<Item, Vec<Item>>, from: Item, to: Item) -> bool {
 struct Callable {
     fns: HashMap<String, usize>,
     consts: HashMap<String, usize>,
+    /// The script index the code is generated under.
+    at: usize,
 }
 
 impl Callable {
-    fn of(script: &ljos_ir::aot::ScriptModule, can: &HashSet<Item>) -> Callable {
+    fn of(script: &ljos_ir::aot::ScriptModule, can: &HashSet<Item>, at: usize) -> Callable {
         Callable {
+            at,
             fns: script
                 .functions
                 .iter()
@@ -219,9 +237,11 @@ pub(crate) fn expression(
         .fns
         .iter()
         .zip(&scripts.consts)
-        .map(|(f, c)| Callable {
+        .zip(&scripts.at)
+        .map(|((f, c), &at)| Callable {
             fns: f.clone(),
             consts: c.clone(),
+            at,
         })
         .collect();
     let mut gen_ = Dyn {
@@ -378,15 +398,22 @@ impl<'p> Dyn<'p> {
     }
 
     /// A constant, made again where it is read: what it is made of is
-    /// pure, so each one made is the one the script has, but for which
-    /// array or record it is, which the code never compares.
+    /// pure, so each one made is the one the script has. An array or a
+    /// record made again is another one each time, which compiled code
+    /// cannot change or compare; but where JavaScript runs, the script's
+    /// own one may have been changed there, so the read is the script's.
     fn script_const(&mut self, i: usize, j: usize, init: &'p Expr) -> Result<String, Refused> {
         if !pure(init) {
             return Err(no("script constant", "made by a call"));
         }
+        let shared = if makes_object(init) {
+            "f.shared()?;\n"
+        } else {
+            ""
+        };
         let e = self.expr(init, true)?;
         Ok(format!(
-            "\nfn s{i}_c{j}(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {{\nOk({e})\n}}\n"
+            "\nfn s{i}_c{j}(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {{\n{shared}Ok({e})\n}}\n"
         ))
     }
 
@@ -566,7 +593,9 @@ impl<'p> Dyn<'p> {
                     Some(t) => Some(self.expr(t, true)?),
                     None => None,
                 };
-                let _ = writeln!(out, "{l}: loop {{");
+                // A loop the code cannot see the end of may spin: it gets a
+                // script's time ([`rt::Frame::tick`]).
+                let _ = writeln!(out, "{l}: loop {{\nf.tick()?;");
                 if let (false, Some(t)) = (after, &test) {
                     let _ = writeln!(out, "if !rt::make::truthy(&{t}) {{ break {l}; }}");
                 }
@@ -592,7 +621,7 @@ impl<'p> Dyn<'p> {
                 if self.visible(name) {
                     return Err(no("statement", "a variable that shadows a name"));
                 }
-                let iter = self.expr(iter, true)?;
+                let iter = self.looked_into(iter)?;
                 let (l, b) = (self.label("l"), self.label("b"));
                 let (item, rust) = (self.local(), self.local());
                 let _ = writeln!(
@@ -708,7 +737,7 @@ impl<'p> Dyn<'p> {
             Expr::Name(name) => self.name(name)?,
             Expr::Member(base, name) => self.member(base, name)?,
             Expr::Index(base, index) => {
-                let b = self.base(base)?;
+                let b = self.looked_into(base)?;
                 let i = self.expr(index, true)?;
                 let (x, y) = (self.local(), self.local());
                 format!("{{ let {x} = {b}; let {y} = {i}; f.index(&{x}, &{y})? }}")
@@ -873,12 +902,30 @@ impl<'p> Dyn<'p> {
     }
 
     fn member(&mut self, base: &'p Expr, name: &str) -> Result<String, Refused> {
+        self.member_as(base, name, "get")
+    }
+
+    /// What `e` is, where the code only looks into it (`e.length`, `e[i]`,
+    /// `for (… of e)`, `e.indexOf(…)`): a list a QML property declares is
+    /// read as a copy there, as nothing can tell it from the list itself.
+    fn looked_into(&mut self, e: &'p Expr) -> Result<String, Refused> {
+        match e {
+            Expr::Member(base, name) => self.member_as(base, name, "peek"),
+            _ => self.base(e),
+        }
+    }
+
+    /// `base.name`, read with the frame's `read` (`get` or `peek`).
+    fn member_as(&mut self, base: &'p Expr, name: &str, read: &str) -> Result<String, Refused> {
         if let Some(n) = self.enum_key(base, name) {
             return Ok(format!("rt::Value::Real({})", number(n as f64)));
         }
         if let Expr::Name(b) = base {
             if let Some(i) = self.namespace(b) {
-                let Some(j) = self.table(i).and_then(|t| t.consts.get(name)).copied() else {
+                let Some((i, j)) = self
+                    .table(i)
+                    .and_then(|t| Some((t.at, *t.consts.get(name)?)))
+                else {
                     return Err(no("script member", format!("{b}.{name}")));
                 };
                 return Ok(format!("s{i}_c{j}(f)?"));
@@ -909,9 +956,9 @@ impl<'p> Dyn<'p> {
             let x = self.local();
             return Ok(format!("{{ let {x} = {object}; f.get(&{x}, {name:?})? }}"));
         }
-        let b = self.base(base)?;
+        let b = self.looked_into(base)?;
         let x = self.local();
-        Ok(format!("{{ let {x} = {b}; f.get(&{x}, {name:?})? }}"))
+        Ok(format!("{{ let {x} = {b}; f.{read}(&{x}, {name:?})? }}"))
     }
 
     /// `__ljos_vt(object, "name")` and `__ljos_vl(now, put)`, what the
@@ -1095,7 +1142,10 @@ impl<'p> Dyn<'p> {
                 }
             }
             if let Some(i) = self.namespace(b) {
-                let Some(j) = self.table(i).and_then(|t| t.fns.get(method)).copied() else {
+                let Some((i, j)) = self
+                    .table(i)
+                    .and_then(|t| Some((t.at, *t.fns.get(method)?)))
+                else {
                     return Err(no("script function", format!("{b}.{method}")));
                 };
                 let (lets, names) = self.args(args)?;
@@ -1136,6 +1186,14 @@ impl<'p> Dyn<'p> {
                 format!(".{method}() of an array not made here"),
             ));
         }
+        // Counted as compiled, such a call would stop on every value it
+        // meets and run dynamically each time, unseen by `--stats`.
+        if JS_METHODS.contains(&method) && !RUN_METHODS.contains(&method) {
+            return Err(no(
+                "method call",
+                format!(".{method}(), which compiled code does not have"),
+            ));
+        }
         if let Some(object) = self.value_at(base)? {
             let (lets, names) = self.args(args)?;
             let x = self.local();
@@ -1143,7 +1201,7 @@ impl<'p> Dyn<'p> {
                 "{{ let {x} = {object}; {lets}f.call(&{x}, {method:?}, &[{names}], {used})? }}"
             ));
         }
-        let r = self.base(base)?;
+        let r = self.looked_into(base)?;
         let x = self.local();
         let (lets, names) = self.args(args)?;
         // A binding may call what it likes, as its script would: what the
@@ -1199,7 +1257,7 @@ impl<'p> Dyn<'p> {
         if body.formals.len() > 2 {
             return Err(no("closure", format!("{method} with the array itself")));
         }
-        let r = self.base(base)?;
+        let r = self.looked_into(base)?;
         let (l, a) = (self.label("l"), self.label("a"));
         let (out, k, item, v) = (self.local(), self.local(), self.local(), self.local());
         // The arrow sees the names around it, and no loop or switch.
@@ -1374,6 +1432,103 @@ impl<'p> Dyn<'p> {
     }
 }
 
+/// The methods `rt::Frame::call` runs on a value that is not an object:
+/// an array's that change nothing, and a string's or a number's that are
+/// builtins. Kept with the runtime's `list_method` and `method_builtin`.
+const RUN_METHODS: &[&str] = &[
+    "indexOf",
+    "includes",
+    "slice",
+    "concat",
+    "join",
+    "toFixed",
+    "toString",
+    "toUpperCase",
+    "toLowerCase",
+    "trim",
+    "arg",
+];
+
+/// The methods of the standard's strings, numbers, arrays, objects and
+/// functions (ECMA-262). A call of one of these names is on such a value
+/// far more often than on an object's method of the same name, so one the
+/// runtime does not run is refused rather than counted as compiled.
+const JS_METHODS: &[&str] = &[
+    // String.prototype
+    "at",
+    "charAt",
+    "charCodeAt",
+    "codePointAt",
+    "concat",
+    "endsWith",
+    "includes",
+    "indexOf",
+    "isWellFormed",
+    "lastIndexOf",
+    "localeCompare",
+    "match",
+    "matchAll",
+    "normalize",
+    "padEnd",
+    "padStart",
+    "repeat",
+    "replace",
+    "replaceAll",
+    "search",
+    "slice",
+    "split",
+    "startsWith",
+    "substr",
+    "substring",
+    "toLocaleLowerCase",
+    "toLocaleUpperCase",
+    "toLowerCase",
+    "toUpperCase",
+    "toWellFormed",
+    "trim",
+    "trimEnd",
+    "trimStart",
+    "trimLeft",
+    "trimRight",
+    // Array.prototype, but what changes the array (refused above)
+    "entries",
+    "every",
+    "filter",
+    "find",
+    "findIndex",
+    "findLast",
+    "findLastIndex",
+    "flat",
+    "flatMap",
+    "forEach",
+    "join",
+    "keys",
+    "map",
+    "reduce",
+    "reduceRight",
+    "some",
+    "toReversed",
+    "toSorted",
+    "toSpliced",
+    "values",
+    "with",
+    // Number.prototype
+    "toExponential",
+    "toFixed",
+    "toPrecision",
+    // Object.prototype
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "toLocaleString",
+    "toString",
+    "valueOf",
+    // Function.prototype
+    "apply",
+    "bind",
+    "call",
+];
+
 fn math(name: &str) -> Option<&'static str> {
     Some(match name {
         "abs" => "MathAbs",
@@ -1449,6 +1604,29 @@ fn pure(e: &Expr) -> bool {
                 && args.iter().all(pure)
         }
         Expr::Assign { .. } | Expr::Update { .. } | Expr::Arrow(_) => false,
+    }
+}
+
+/// Whether a pure expression makes an array or a record anywhere in it.
+fn makes_object(e: &Expr) -> bool {
+    match e {
+        Expr::Array(_) | Expr::Object(_) | Expr::Arrow(_) => true,
+        Expr::Member(b, _) | Expr::Unary(_, b) | Expr::Chain(b) | Expr::Optional(b) => {
+            makes_object(b)
+        }
+        Expr::Binary(_, a, b)
+        | Expr::Index(a, b)
+        | Expr::Nullish(a, b)
+        | Expr::In(a, b)
+        | Expr::Logical { a, b, .. } => makes_object(a) || makes_object(b),
+        Expr::Conditional {
+            test,
+            then,
+            otherwise,
+        } => makes_object(test) || makes_object(then) || makes_object(otherwise),
+        Expr::Sequence(items) => items.iter().any(makes_object),
+        Expr::Call { args, .. } => args.iter().any(makes_object),
+        _ => false,
     }
 }
 
