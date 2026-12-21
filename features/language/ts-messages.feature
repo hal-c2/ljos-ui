@@ -14,10 +14,15 @@ Feature: A checker message names the types as TypeScript writes them, where Type
   A message about a value that does not go where it is put writes each
   type as TypeScript does: an object type by its members, `{}` when it has
   none, an interface by its name, an array of readonly arrays with its
-  parentheses, and `undefined` last in a union. Where the types are objects,
+  parentheses, and a union's parts in TypeScript's order, type parameters
+  before object types and `undefined` last. Where the types are objects,
   it names the member that differs. It is said where TypeScript says it: at
   the name a declaration gives, at `return`, at the place an assignment
-  writes and at the `satisfies` keyword.
+  writes and at the `satisfies` keyword; at each member's key, each
+  element and an arrow's body where an object, an array or an arrow is
+  written out; where a call's arguments are missing or past the last; at
+  a readonly member's name; at a predicate's type; and at what is read
+  where it may have no members.
 
   Background:
     Given the file "Messages.ljos":
@@ -127,6 +132,162 @@ Feature: A checker message names the types as TypeScript writes them, where Type
       """
       messages.ts:2:3: error: `b` is a number; this gives it a string [ts-assign-type]
       messages.ts:4:23: error: this is to satisfy a string; it is a number [ts-assign-type]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
+  # TypeScript: TS2322 at 1:50, 2:43, 3:49, 4:52, 5:49 and 5:57.
+  Scenario: Each member and element that does not fit is said at its key, its element or an arrow's body
+    Given the file "messages.ts" without its indentation:
+      """ts
+      export const point: { a: number; b: string } = { a: "x", b: "y" }
+      export const keyed: { "b-c": string } = { ["b-c"]: 1 }
+      export const pick: (n: number) => string = n => n
+      export const rows: { [k: number]: string } = ["a", 1]
+      export const both: { a: number; b: number } = { a: "x", b: "y" }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      messages.ts:1:50: error: `point.a` is a number; this gives it a string [ts-assign-type]
+      messages.ts:2:43: error: `keyed.b-c` is a string; this gives it a number [ts-assign-type]
+      messages.ts:3:49: error: this function returns a string; this gives it a number [ts-assign-type]
+      messages.ts:4:52: error: `rows[1]` is a string; this gives it a number [ts-assign-type]
+      messages.ts:5:49: error: `both.a` is a number; this gives it a string [ts-assign-type]
+      messages.ts:5:57: error: `both.b` is a number; this gives it a string [ts-assign-type]
+      2 files, 6 errors, 0 warnings
+      ljos: 6 errors
+      """
+
+  # TypeScript: TS2554 at 3:20 and 4:31; TS2558 at 5:27.
+  Scenario: A call given too few or too many arguments is said where they are missing or past the last
+    Given the file "messages.ts" without its indentation:
+      """ts
+      function two(a: number, b: number): number { return a + b }
+      function same<T>(x: T): T { return x }
+      export const few = two(1)
+      export const many = two(1, 2, 3)
+      export const typed = same<number, string>(1)
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      messages.ts:3:20: error: this call needs 2 arguments, and is given 1 [ts-assign-type]
+      messages.ts:4:31: error: this call takes 2 arguments, and is given 3 [ts-assign-type]
+      messages.ts:5:27: error: this call takes 1 type arguments, and is given 2 [ts-assign-type]
+      2 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
+
+  # TypeScript: TS2540 at 3:5; TS2542 at 4:3 and 5:3.
+  Scenario: A readonly member is said at its name, and a readonly index signature at what is written
+    Given the file "messages.ts" without its indentation:
+      """ts
+      interface Fixed { readonly a: number }
+      export function set(f: Fixed, r: { readonly [k: string]: number }): void {
+        f.a = 1
+        r["x"] = 1
+        r.y = 2
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      messages.ts:3:5: error: `a` is readonly: build a new object with the value it should have [ts-readonly]
+      messages.ts:4:3: error: `r["x"]` is readonly: build a new object with the value it should have [ts-readonly]
+      messages.ts:5:3: error: `y` is readonly: build a new object with the value it should have [ts-readonly]
+      2 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
+
+  # TypeScript: TS2677 at 1:41; TS18046 at 3:10; TS18048 at 3:21.
+  Scenario: A predicate is said at the type it narrows to, and a read of what may not have members at what is read
+    Given the file "messages.ts" without its indentation:
+      """ts
+      export function isText(x: number): x is string { return typeof x === "number" }
+      export function read(x: unknown, y: { a: number } | undefined): number {
+        return x.length + y.a
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      messages.ts:1:41: error: `x is string` narrows `x`, a number, to what it cannot be: a string [ts-assign-type]
+      messages.ts:3:10: error: `length` has no type: `x` is unknown: narrow it first (`typeof x === "object" && x !== null && "length" in x`), or decode it with a type guard [ts-no-any]
+      messages.ts:3:21: error: `y` may be undefined: compare it with `undefined` first [ts-assign-type]
+      2 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
+
+  # TypeScript: TS2375 at 4:9, 7:36 and 10:3; TS2412 at 5:3; TS2379 at 6:8.
+  Scenario: An optional member set to undefined is said where the object goes
+    Given the file "messages.ts" without its indentation:
+      """ts
+      interface Opt { a?: number }
+      function take(o: Opt): void { void o }
+      export function exact(n: number | undefined, o: Opt): Opt {
+        const named: Opt = { a: n }
+        o.a = n
+        take({ a: n })
+        const nested: { inner: Opt } = { inner: { a: n } }
+        void named
+        void nested
+        return { a: n }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      messages.ts:4:9: error: `a` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+      messages.ts:5:3: error: `a` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+      messages.ts:6:8: error: `a` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+      messages.ts:7:36: error: `a` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+      messages.ts:10:3: error: `a` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+      2 files, 5 errors, 0 warnings
+      ljos: 5 errors
+      """
+
+  # TypeScript: TS7015 at 2:13; TS2322 at 5:9.
+  Scenario: A text key of what has only number keys is said at the key, and an index past the end at the name
+    Given the file "messages.ts" without its indentation:
+      """ts
+      export function keyed(xs: { [i: number]: string }, k: string): string | undefined {
+        return xs[k]
+      }
+      export function first(xs: string[]): string {
+        const x: string = xs[0]
+        return x
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      messages.ts:2:13: error: `xs[k]` has no type: `{ [key: number]: string }` has no index signature of string keys [ts-no-any]
+      messages.ts:5:9: error: `xs[0]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
+  # TypeScript: TS2322 at 3:9 and 4:9, naming `1 | object | T | U | Named | (() => void) | undefined`
+  # and `number | "a" | "b" | boolean | T | string[] | Named | { a: number; } | undefined`.
+  Scenario: A union is written as TypeScript writes it, type parameters before object types
+    Given the file "messages.ts" without its indentation:
+      """ts
+      interface Named { n: number }
+      export function order<T, U>(t: T, u: U): void {
+        const v: undefined | U | object | T | Named | (() => void) | 1 = "c"
+        const w: undefined | T | { a: number } | Named | boolean | 2 | 1 | "b" | "a" | string[] | number = "c"
+        void v
+        void w
+        void t
+        void u
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      messages.ts:3:9: error: `v` is `1 | object | T | U | Named | (() => void) | undefined`; this gives it `"c"` [ts-assign-type]
+      messages.ts:4:9: error: `w` is `number | "a" | "b" | boolean | T | string[] | Named | { a: number } | undefined`; this gives it `"c"` [ts-assign-type]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """

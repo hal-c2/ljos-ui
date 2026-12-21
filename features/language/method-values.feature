@@ -42,8 +42,8 @@ Feature: A built-in method used as a value
       """
       methods.ts:3:20: error: `pushed` is `(x: string) => string`; this gives it `(...rest: number[]) => number` [ts-assign-type]
       methods.ts:4:20: error: `upper` is `() => number`; this gives it `() => string` [ts-assign-type]
-      methods.ts:5:20: error: `field.f` is `() => number`; this gives it `() => string` [ts-assign-type]
-      methods.ts:6:20: error: `either` is `string | (() => number)`; this gives it `() => string` [ts-assign-type]
+      methods.ts:5:47: error: `field.f` is `() => number`; this gives it `() => string` [ts-assign-type]
+      methods.ts:6:54: error: `either` is `string | (() => number)`; this gives it `() => string` [ts-assign-type]
       methods.ts:7:47: error: this function returns `() => number`; this gives it `() => string` [ts-assign-type]
       methods.ts:9:42: error: `f` is `(x: number) => string`; this gives it `(...rest: number[]) => number` [ts-assign-type]
       methods.ts:10:20: error: `abs` is `(a: number) => string`; this gives it `(x: number) => number` [ts-assign-type]
@@ -98,8 +98,8 @@ Feature: A built-in method used as a value
     When the files are checked
     Then the check reports:
       """
-      methods.ts:2:20: error: `wider` is `(x: number | string) => number`; this gives it `(...rest: number[]) => number`, and a function must take everything its place may be given [ts-variance]
-      methods.ts:3:69: error: `f` is `(x: number | string) => number`; this gives it `(...rest: number[]) => number`, and a function must take everything its place may be given [ts-variance]
+      methods.ts:2:20: error: `wider` is `(x: string | number) => number`; this gives it `(...rest: number[]) => number`, and a function must take everything its place may be given [ts-variance]
+      methods.ts:3:69: error: `f` is `(x: string | number) => number`; this gives it `(...rest: number[]) => number`, and a function must take everything its place may be given [ts-variance]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
@@ -180,7 +180,7 @@ Feature: A built-in method used as a value
       methods.ts:12:20: error: `assigned` is `(t: undefined) => string`; this gives it `(target: {}, ...rest: error[]) => error` [ts-assign-type]
       methods.ts:13:20: error: `then` is `(f: (v: string) => string) => Promise<string>`; this gives it `(onfulfilled?: (value: number) => string | Promise<string>, onrejected?: (reason: error) => string | Promise<string>) => Promise<string>` [ts-assign-type]
       methods.ts:14:20: error: `thenTo` is `(f: (v: number) => string) => Promise<number>`; this gives it `(onfulfilled?: (value: number) => string | Promise<string>, onrejected?: (reason: error) => string | Promise<string>) => Promise<string>` [ts-assign-type]
-      methods.ts:15:20: error: `caught` is `(r: (e: unknown) => string) => Promise<number>`; this gives it `(onrejected?: (reason: error) => string | Promise<string>) => Promise<number | string>` [ts-assign-type]
+      methods.ts:15:20: error: `caught` is `(r: (e: unknown) => string) => Promise<number>`; this gives it `(onrejected?: (reason: error) => string | Promise<string>) => Promise<string | number>` [ts-assign-type]
       methods.ts:16:20: error: `settled` is `(f: () => void) => Promise<string>`; this gives it `(onfinally?: () => void) => Promise<number>` [ts-assign-type]
       methods.ts:17:20: error: `resolved` is `(x: number) => number`; this gives it `(value?: error) => Promise<error>` [ts-assign-type]
       methods.ts:18:20: error: `all` is `(xs: Promise<number>[]) => Promise<string>`; this gives it `(values: error) => Promise<error[]>` [ts-assign-type]
@@ -259,7 +259,7 @@ Feature: A built-in method used as a value
       """
       methods.ts:2:20: error: `used` is `(d: number) => string`; this gives it `(value: number) => number` [ts-assign-type]
       methods.ts:3:20: error: `adopted` is `(v: number, f: (v: number) => void) => string`; this gives it `(value: number, onDispose: (value: number) => void) => number` [ts-assign-type]
-      methods.ts:4:20: error: `adoptedFrom` is `(v: number, f: (v: string) => void) => number`; this gives it `(value: number | string, onDispose: (value: number | string) => void) => number | string` [ts-assign-type]
+      methods.ts:4:20: error: `adoptedFrom` is `(v: number, f: (v: string) => void) => number`; this gives it `(value: string | number, onDispose: (value: string | number) => void) => string | number` [ts-assign-type]
       2 files, 3 errors, 0 warnings
       ljos: 3 errors
       """

@@ -364,9 +364,10 @@ Feature: A Worker runs a typed module on a thread of its own
       Then the check reports:
         """
         Main.ljos:6:49: error: `total` has no type: `{ readonly sorted: readonly number[]; readonly handled: number }` has no member of that name [ts-no-any]
-        Main.ljos:8:48: error: `message.items` is a readonly number[]; this gives it a string[] [ts-assign-type]
-        2 files, 2 errors, 0 warnings
-        ljos: 2 errors
+        Main.ljos:8:58: error: `message.items[0]` is a number; this gives it a string [ts-assign-type]
+        Main.ljos:8:63: error: `message.items[1]` is a number; this gives it a string [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
         """
 
     Scenario: A module whose messages cannot be copied is an error
@@ -472,10 +473,11 @@ Feature: A Worker runs a typed module on a thread of its own
       Then the check reports:
         """
         Main.ljos:5:68: error: `total` has no type: `{ readonly sorted: readonly number[] }` has no member of that name [ts-no-any]
-        Main.ljos:6:48: error: `message.items` is a readonly number[]; this gives it a string[] [ts-assign-type]
-        Main.ljos:7:52: error: `message.items` is a readonly number[]; this gives it a boolean[] [ts-assign-type]
-        4 files, 3 errors, 0 warnings
-        ljos: 3 errors
+        Main.ljos:6:58: error: `message.items[0]` is a number; this gives it a string [ts-assign-type]
+        Main.ljos:6:63: error: `message.items[1]` is a number; this gives it a string [ts-assign-type]
+        Main.ljos:7:62: error: `message.items[0]` is a number; this gives it a boolean [ts-assign-type]
+        4 files, 4 errors, 0 warnings
+        ljos: 4 errors
         """
 
     Scenario: An onMessage that declares no parameter is sent anything that can be copied

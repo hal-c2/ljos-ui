@@ -282,7 +282,7 @@ Feature: fetch: a script asks the network and awaits the reply
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:11:29: error: `activity` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "activity" in given`), or decode it with a type guard [ts-no-any]
+        Main.ljos:11:23: error: `activity` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "activity" in given`), or decode it with a type guard [ts-no-any]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """

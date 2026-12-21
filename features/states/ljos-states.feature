@@ -327,7 +327,7 @@ Feature: States in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Button.ljos:8:29: error: `state` is `"" | "on"`; this gives it `"on" | "of"` [ts-assign-type]
+        Button.ljos:8:29: error: `state` is `"" | "on"`; this gives it `"of" | "on"` [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
