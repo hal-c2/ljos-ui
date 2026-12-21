@@ -349,3 +349,35 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
+
+    # TypeScript: TS2322 at 2, 3, 6 and 9; TS2741 at 10; 4, 7, 12 and 13
+    # are accepted.
+    Scenario: A tuple or an array in an object's member has the members it has on its own
+      Given the file "objects.ts" without its indentation:
+        """ts
+        declare const ends: { p: [number, ...string[], boolean] }
+        export const second: { p: { 1: string | boolean } } = ends
+        export const maybe: { p: { 1?: string | boolean } } = ends
+        export const first: { p: { 0: number } } = ends
+        declare const short: { p: [number, string?] }
+        export const kept: { p: { 1: string } } = short
+        export const open: { p: { 1?: string | undefined } } = short
+        declare const rest: { p: [number, ...string[]] }
+        export const past: { p: { 1: string } } = rest
+        export const read: { 1: string | boolean } = ends.p
+        declare const names: string[]
+        export const counted: { 1?: number; length: number } = names
+        export const inside: { p: { 1?: number; length: number } } = { p: names }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:14: error: `second.p` is `{ 1: boolean | string }`; this gives it a [number, ...string[], boolean] [ts-assign-type]
+        objects.ts:3:14: error: `maybe.p` is `{ 1?: boolean | string }`; this gives it a [number, ...string[], boolean] [ts-assign-type]
+        objects.ts:6:14: error: `kept.p` is `{ 1: string }`; this gives it a [number, string?] [ts-assign-type]
+        objects.ts:9:14: error: `past.p` is `{ 1: string }`; this gives it a [number, ...string[]] [ts-assign-type]
+        objects.ts:10:14: error: `read` is `{ 1: boolean | string }`; this gives it a [number, ...string[], boolean] [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
