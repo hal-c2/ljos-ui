@@ -463,6 +463,19 @@ impl<'p> Dyn<'p> {
             .map(|(i, p)| (i, &p.arg))
     }
 
+    /// Whether `base` is one of the file's objects: an id, a singleton or
+    /// what a type attaches, never a string, a number or an array.
+    fn an_object(&self, base: &Expr) -> bool {
+        let Expr::Name(b) = base else {
+            return false;
+        };
+        self.lookup(b).is_none()
+            && matches!(
+                self.param_of(b),
+                Some((_, Arg::Object(_) | Arg::Singleton(_) | Arg::Attached { .. }))
+            )
+    }
+
     /// Whether a name is the code's own: a local or a parameter.
     fn visible(&self, name: &str) -> bool {
         self.lookup(name).is_some() || self.param_of(name).is_some() || self.sibling(name)
@@ -624,9 +637,12 @@ impl<'p> Dyn<'p> {
                 let iter = self.looked_into(iter)?;
                 let (l, b) = (self.label("l"), self.label("b"));
                 let (item, rust) = (self.local(), self.local());
+                // Each pass is a loop's turn, as a `while`'s is: a long
+                // list, or a body that calls what spins, gets a script's
+                // time, `continue` or not.
                 let _ = writeln!(
                     out,
-                    "{l}: for {item} in f.items(&{iter})? {{\nlet mut {rust} = {item};"
+                    "{l}: for {item} in f.items(&{iter})? {{\nf.tick()?;\nlet mut {rust} = {item};"
                 );
                 self.scopes.push(HashMap::new());
                 self.declare(name, rust, false);
@@ -915,7 +931,7 @@ impl<'p> Dyn<'p> {
         }
     }
 
-    /// `base.name`, read with the frame's `read` (`get` or `peek`).
+    /// `base.name`, read with the frame's `read` (`get`, `peek` or `hand`).
     fn member_as(&mut self, base: &'p Expr, name: &str, read: &str) -> Result<String, Refused> {
         if let Some(n) = self.enum_key(base, name) {
             return Ok(format!("rt::Value::Real({})", number(n as f64)));
@@ -1025,6 +1041,37 @@ impl<'p> Dyn<'p> {
             names.push(x);
         }
         Ok((lets, names.join(", ")))
+    }
+
+    /// A call of a script module's function `s{i}_f{j}`. A member handed
+    /// to it is read with the frame's `hand`: a list a QML property
+    /// declares goes in as a copy, which the function cannot tell from the
+    /// property's own list as long as nothing is written while it runs and
+    /// the copy does not come back out of it. The frame checks both when
+    /// the call is done and leaves the call to the script when either
+    /// happened.
+    fn script_call(&mut self, i: usize, j: usize, args: &'p [Expr]) -> Result<String, Refused> {
+        if !args.iter().any(|a| matches!(a, Expr::Member(..))) {
+            let (lets, names) = self.args(args)?;
+            return Ok(format!("{{ {lets}s{i}_f{j}(f, &[{names}])? }}"));
+        }
+        let mark = self.local();
+        let mut lets = String::new();
+        let mut names = Vec::with_capacity(args.len());
+        for a in args {
+            let a = match a {
+                Expr::Member(base, name) => self.member_as(base, name, "hand")?,
+                a => self.expr(a, true)?,
+            };
+            let x = self.local();
+            let _ = write!(lets, "let {x} = {a}; ");
+            names.push(x);
+        }
+        let back = self.local();
+        let names = names.join(", ");
+        Ok(format!(
+            "{{ let {mark} = f.mark(); {lets}let {back} = s{i}_f{j}(f, &[{names}])?; f.handed_back({mark}, {back})? }}"
+        ))
     }
 
     fn builtin(
@@ -1148,8 +1195,7 @@ impl<'p> Dyn<'p> {
                 else {
                     return Err(no("script function", format!("{b}.{method}")));
                 };
-                let (lets, names) = self.args(args)?;
-                return Ok(format!("{{ {lets}s{i}_f{j}(f, &[{names}])? }}"));
+                return self.script_call(i, j, args);
             }
             if method == "push"
                 && self.fresh.contains(b.as_str())
@@ -1188,7 +1234,8 @@ impl<'p> Dyn<'p> {
         }
         // Counted as compiled, such a call would stop on every value it
         // meets and run dynamically each time, unseen by `--stats`.
-        if JS_METHODS.contains(&method) && !RUN_METHODS.contains(&method) {
+        // An object's own method is its own, whatever its name.
+        if JS_METHODS.contains(&method) && !RUN_METHODS.contains(&method) && !self.an_object(base) {
             return Err(no(
                 "method call",
                 format!(".{method}(), which compiled code does not have"),
@@ -1295,7 +1342,7 @@ impl<'p> Dyn<'p> {
         let x = self.local();
         Ok(Some(format!(
             "{l}: {{ let {x} = {r}; let mut {out} = {start}; \
-             for ({k}, {item}) in f.items(&{x})?.into_iter().enumerate() {{\n{code}let {v} = {got};\n{each}\n}} {end} }}"
+             for ({k}, {item}) in f.items(&{x})?.into_iter().enumerate() {{\nf.tick()?;\n{code}let {v} = {got};\n{each}\n}} {end} }}"
         )))
     }
 
@@ -1433,8 +1480,10 @@ impl<'p> Dyn<'p> {
 }
 
 /// The methods `rt::Frame::call` runs on a value that is not an object:
-/// an array's that change nothing, and a string's or a number's that are
-/// builtins. Kept with the runtime's `list_method` and `method_builtin`.
+/// an array's that change nothing (a string runs `slice`, `indexOf`,
+/// `includes` and `concat` as well), and a string's or a number's that are
+/// builtins. Kept with the runtime's `list_method`, `text_method` and
+/// `method_builtin`.
 const RUN_METHODS: &[&str] = &[
     "indexOf",
     "includes",

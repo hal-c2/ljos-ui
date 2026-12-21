@@ -82,21 +82,23 @@ fn e0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l3 = {
-            let l2 = {
-                let l1 = p1.clone();
-                f.peek(&l1, "watch")?
+        let l1 = f.mark();
+        let l4 = {
+            let l3 = {
+                let l2 = p1.clone();
+                f.peek(&l2, "watch")?
             };
-            f.get(&l2, "hours")?
+            f.hand(&l3, "hours")?
         };
-        let l6 = {
-            let l5 = {
-                let l4 = p1.clone();
-                f.peek(&l4, "watch")?
+        let l7 = {
+            let l6 = {
+                let l5 = p1.clone();
+                f.peek(&l5, "watch")?
             };
-            f.get(&l5, "minutes")?
+            f.hand(&l6, "minutes")?
         };
-        s0_f7(f, &[l3, l6])?
+        let l8 = s0_f7(f, &[l4, l7])?;
+        f.handed_back(l1, l8)?
     });
     Ok(rt::Value::Undefined)
 }
@@ -420,21 +422,23 @@ fn e22(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e23(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l3 = {
-            let l2 = {
-                let l1 = p1.clone();
-                f.peek(&l1, "watch")?
+        let l1 = f.mark();
+        let l4 = {
+            let l3 = {
+                let l2 = p1.clone();
+                f.peek(&l2, "watch")?
             };
-            f.get(&l2, "hours")?
+            f.hand(&l3, "hours")?
         };
-        let l6 = {
-            let l5 = {
-                let l4 = p1.clone();
-                f.peek(&l4, "watch")?
+        let l7 = {
+            let l6 = {
+                let l5 = p1.clone();
+                f.peek(&l5, "watch")?
             };
-            f.get(&l5, "minutes")?
+            f.hand(&l6, "minutes")?
         };
-        s0_f7(f, &[l3, l6])?
+        let l8 = s0_f7(f, &[l4, l7])?;
+        f.handed_back(l1, l8)?
     });
     Ok(rt::Value::Undefined)
 }
@@ -476,14 +480,16 @@ fn e26(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e27(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l3 = {
-            let l2 = {
-                let l1 = p1.clone();
-                f.peek(&l1, "watch")?
+        let l1 = f.mark();
+        let l4 = {
+            let l3 = {
+                let l2 = p1.clone();
+                f.peek(&l2, "watch")?
             };
-            f.get(&l2, "seconds")?
+            f.hand(&l3, "seconds")?
         };
-        s0_f8(f, &[l3])?
+        let l5 = s0_f8(f, &[l4])?;
+        f.handed_back(l1, l5)?
     });
     Ok(rt::Value::Undefined)
 }

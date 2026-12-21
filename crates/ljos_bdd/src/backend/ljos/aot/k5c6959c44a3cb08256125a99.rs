@@ -204,30 +204,32 @@ fn e7(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l9 = p0.clone();
         f.call(&l9, "touch", &[], false)?
     };
-    let mut l15 = {
-        let l11 = {
-            let l10 = p0.clone();
-            f.get(&l10, "page")?
+    let mut l17 = {
+        let l10 = f.mark();
+        let l12 = {
+            let l11 = p0.clone();
+            f.hand(&l11, "page")?
         };
-        let l14 = {
-            let l12 = l1.clone();
-            let l13 = l2.clone();
-            s0_f0(f, &[l12, l13])?
+        let l15 = {
+            let l13 = l1.clone();
+            let l14 = l2.clone();
+            s0_f0(f, &[l13, l14])?
         };
-        s0_f1(f, &[l11, l14])?
+        let l16 = s0_f1(f, &[l12, l15])?;
+        f.handed_back(l10, l16)?
     };
     if rt::make::truthy(&{
-        let l17 = l15.clone();
-        let l18 = {
-            let l16 = p0.clone();
-            f.get(&l16, "page")?
+        let l19 = l17.clone();
+        let l20 = {
+            let l18 = p0.clone();
+            f.get(&l18, "page")?
         };
-        f.bin(rt::BinaryOp::StrictNe, &l17, &l18)?
+        f.bin(rt::BinaryOp::StrictNe, &l19, &l20)?
     }) {
         let _ = {
-            let l19 = p0.clone();
-            let l20 = l15.clone();
-            f.call(&l19, "show", &[l20], false)?
+            let l21 = p0.clone();
+            let l22 = l17.clone();
+            f.call(&l21, "show", &[l22], false)?
         };
     } else {
     }
@@ -243,14 +245,16 @@ fn e8(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     };
     let _ = {
         let l2 = p0.clone();
-        let l5 = {
-            let l4 = {
-                let l3 = p0.clone();
-                f.get(&l3, "page")?
+        let l7 = {
+            let l3 = f.mark();
+            let l5 = {
+                let l4 = p0.clone();
+                f.hand(&l4, "page")?
             };
-            s0_f2(f, &[l4])?
+            let l6 = s0_f2(f, &[l5])?;
+            f.handed_back(l3, l6)?
         };
-        f.call(&l2, "show", &[l5], false)?
+        f.call(&l2, "show", &[l7], false)?
     };
     Ok(rt::Value::Undefined)
 }
@@ -708,11 +712,13 @@ fn e14(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e15(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l2 = {
-            let l1 = p1.clone();
-            f.get(&l1, "gone")?
+        let l1 = f.mark();
+        let l3 = {
+            let l2 = p1.clone();
+            f.hand(&l2, "gone")?
         };
-        s3_f0(f, &[l2])?
+        let l4 = s3_f0(f, &[l3])?;
+        f.handed_back(l1, l4)?
     });
     Ok(rt::Value::Undefined)
 }
@@ -734,11 +740,13 @@ fn e16(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e17(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l2 = {
-            let l1 = p1.clone();
-            f.get(&l1, "opened")?
+        let l1 = f.mark();
+        let l3 = {
+            let l2 = p1.clone();
+            f.hand(&l2, "opened")?
         };
-        s3_f1(f, &[l2])?
+        let l4 = s3_f1(f, &[l3])?;
+        f.handed_back(l1, l4)?
     });
     Ok(rt::Value::Undefined)
 }
@@ -832,6 +840,7 @@ fn e20(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l10 = s3_c0(f)?;
             let mut l4 = rt::make::list([]);
             for (l5, l6) in f.items(&l10)?.into_iter().enumerate() {
+                f.tick()?;
                 let mut l8 = l6.clone();
                 let l7 = {
                     let l9 = l8.clone();
@@ -1060,29 +1069,31 @@ fn e25(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e26(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l2 = {
-            let l1 = p1.clone();
-            f.get(&l1, "steps")?
+        let l1 = f.mark();
+        let l3 = {
+            let l2 = p1.clone();
+            f.hand(&l2, "steps")?
         };
-        let l8 = {
-            let l6 = {
-                let l3 = p1.clone();
-                f.get(&l3, "exerciseBanked")?
-            };
-            let l7 = if rt::make::truthy(&{
+        let l9 = {
+            let l7 = {
                 let l4 = p1.clone();
-                f.get(&l4, "inWorkout")?
+                f.get(&l4, "exerciseBanked")?
+            };
+            let l8 = if rt::make::truthy(&{
+                let l5 = p1.clone();
+                f.get(&l5, "inWorkout")?
             }) {
                 {
-                    let l5 = p1.clone();
-                    f.get(&l5, "workoutSeconds")?
+                    let l6 = p1.clone();
+                    f.get(&l6, "workoutSeconds")?
                 }
             } else {
                 rt::Value::Real(0.0_f64)
             };
-            f.bin(rt::BinaryOp::Add, &l6, &l7)?
+            f.bin(rt::BinaryOp::Add, &l7, &l8)?
         };
-        s1_f3(f, &[l2, l8])?
+        let l10 = s1_f3(f, &[l3, l9])?;
+        f.handed_back(l1, l10)?
     });
     Ok(rt::Value::Undefined)
 }
@@ -1109,69 +1120,73 @@ fn e27(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         l7
     };
     let _ = {
-        let l17 = p0.clone();
-        let l18 = {
-            let l10 = {
-                let l9 = p0.clone();
-                f.get(&l9, "samples")?
+        let l19 = p0.clone();
+        let l20 = {
+            let l9 = f.mark();
+            let l11 = {
+                let l10 = p0.clone();
+                f.hand(&l10, "samples")?
             };
-            let l14 = {
-                let l12 = {
-                    let l11 = p0.clone();
-                    f.get(&l11, "workout")?
+            let l15 = {
+                let l13 = {
+                    let l12 = p0.clone();
+                    f.get(&l12, "workout")?
                 };
-                let l13 = rt::make::text("running");
-                f.bin(rt::BinaryOp::StrictEq, &l12, &l13)?
+                let l14 = rt::make::text("running");
+                f.bin(rt::BinaryOp::StrictEq, &l13, &l14)?
             };
-            let l16 = {
-                let l15 = p0.clone();
-                f.get(&l15, "workoutSeconds")?
+            let l17 = {
+                let l16 = p0.clone();
+                f.hand(&l16, "workoutSeconds")?
             };
-            s1_f0(f, &[l10, l14, l16])?
+            let l18 = s1_f0(f, &[l11, l15, l17])?;
+            f.handed_back(l9, l18)?
         };
-        f.put(&l17, "bpm", l18.clone())?;
-        l18
+        f.put(&l19, "bpm", l20.clone())?;
+        l20
     };
     let _ = {
-        let l26 = p0.clone();
-        let l27 = {
-            let l21 = {
-                let l20 = p0.clone();
-                f.get(&l20, "history")?
+        let l30 = p0.clone();
+        let l31 = {
+            let l22 = f.mark();
+            let l24 = {
+                let l23 = p0.clone();
+                f.hand(&l23, "history")?
             };
-            let l23 = {
-                let l22 = p0.clone();
-                f.get(&l22, "bpm")?
+            let l26 = {
+                let l25 = p0.clone();
+                f.hand(&l25, "bpm")?
             };
-            let l25 = {
-                let l24 = p0.clone();
-                f.get(&l24, "historyKeep")?
+            let l28 = {
+                let l27 = p0.clone();
+                f.hand(&l27, "historyKeep")?
             };
-            s1_f1(f, &[l21, l23, l25])?
+            let l29 = s1_f1(f, &[l24, l26, l28])?;
+            f.handed_back(l22, l29)?
         };
-        f.put(&l26, "history", l27.clone())?;
-        l27
+        f.put(&l30, "history", l31.clone())?;
+        l31
     };
     if rt::make::truthy(&{
-        let l30 = {
-            let l29 = p0.clone();
-            f.get(&l29, "workout")?
+        let l34 = {
+            let l33 = p0.clone();
+            f.get(&l33, "workout")?
         };
-        let l31 = rt::make::text("running");
-        f.bin(rt::BinaryOp::StrictEq, &l30, &l31)?
+        let l35 = rt::make::text("running");
+        f.bin(rt::BinaryOp::StrictEq, &l34, &l35)?
     }) {
         let _ = {
-            let l35 = p0.clone();
-            let l36 = {
-                let l33 = {
-                    let l32 = p0.clone();
-                    f.get(&l32, "steps")?
+            let l39 = p0.clone();
+            let l40 = {
+                let l37 = {
+                    let l36 = p0.clone();
+                    f.get(&l36, "steps")?
                 };
-                let l34 = rt::Value::Real(3.0_f64);
-                f.bin(rt::BinaryOp::Add, &l33, &l34)?
+                let l38 = rt::Value::Real(3.0_f64);
+                f.bin(rt::BinaryOp::Add, &l37, &l38)?
             };
-            f.put(&l35, "steps", l36.clone())?;
-            l36
+            f.put(&l39, "steps", l40.clone())?;
+            l40
         };
     } else {
     }
@@ -1679,11 +1694,13 @@ fn e43(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e44(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l2 = {
-            let l1 = p1.clone();
-            f.get(&l1, "track")?
+        let l1 = f.mark();
+        let l3 = {
+            let l2 = p1.clone();
+            f.hand(&l2, "track")?
         };
-        s2_f0(f, &[l2])?
+        let l4 = s2_f0(f, &[l3])?;
+        f.handed_back(l1, l4)?
     });
     Ok(rt::Value::Undefined)
 }
@@ -3690,6 +3707,7 @@ fn s3_f0(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
     let mut l1 = args.get(0).cloned().unwrap_or(rt::Value::Undefined);
     let mut l2 = rt::make::list([]);
     'l3: for l5 in f.items(&s3_c0(f)?)? {
+        f.tick()?;
         let mut l6 = l5;
         'b4: {
             if rt::make::truthy(&{
@@ -3722,6 +3740,7 @@ fn s3_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
         let l12 = s3_c0(f)?;
         let mut l4 = rt::make::list([]);
         for (l5, l6) in f.items(&l12)?.into_iter().enumerate() {
+            f.tick()?;
             let mut l8 = l6.clone();
             let l7 = {
                 let l10 = {

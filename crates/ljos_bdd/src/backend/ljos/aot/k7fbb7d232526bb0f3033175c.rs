@@ -724,23 +724,25 @@ fn e43(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e44(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l2 = {
-            let l1 = p1.clone();
-            f.get(&l1, "width")?
+        let l1 = f.mark();
+        let l3 = {
+            let l2 = p1.clone();
+            f.hand(&l2, "width")?
         };
-        let l4 = {
-            let l3 = p1.clone();
-            f.get(&l3, "height")?
+        let l5 = {
+            let l4 = p1.clone();
+            f.hand(&l4, "height")?
         };
-        let l6 = {
-            let l5 = p1.clone();
-            f.get(&l5, "round")?
+        let l7 = {
+            let l6 = p1.clone();
+            f.hand(&l6, "round")?
         };
-        let l8 = {
-            let l7 = p1.clone();
-            f.get(&l7, "corner")?
+        let l9 = {
+            let l8 = p1.clone();
+            f.hand(&l8, "corner")?
         };
-        s0_f3(f, &[l2, l4, l6, l8])?
+        let l10 = s0_f3(f, &[l3, l5, l7, l9])?;
+        f.handed_back(l1, l10)?
     });
     Ok(rt::Value::Undefined)
 }

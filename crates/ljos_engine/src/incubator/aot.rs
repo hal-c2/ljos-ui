@@ -246,6 +246,12 @@ pub struct Frame<'a> {
     depth: u8,
     /// Whether it has written or emitted.
     effects: Cell<bool>,
+    /// How many writes, emits and calls it has made: a call that hands a
+    /// declared list on is the script's when any was made while it ran.
+    writes: Cell<u32>,
+    /// The copies of declared lists handed to the script function running
+    /// now ([`Frame::hand`]).
+    handed: RefCell<Vec<Value>>,
     /// A run with its effects held: the cross-check's dry run, or the run
     /// ahead of a real one ([`Engine::aot_eval`]).
     held: Option<RefCell<Vec<Effect>>>,
@@ -269,6 +275,12 @@ impl core::fmt::Debug for Frame<'_> {
 }
 
 impl Frame<'_> {
+    /// It has written, emitted or called something that may have.
+    fn made(&self) {
+        self.effects.set(true);
+        self.writes.set(self.writes.get().wrapping_add(1));
+    }
+
     fn stop(&self) -> Stop {
         match (self.effects.get(), self.held.is_some(), self.checking) {
             (false, _, _) => Stop::Fallback,
@@ -444,7 +456,7 @@ impl Frame<'_> {
     pub fn set(&self, o: Obj, p: Prop, v: Value) -> Result<(), Stop> {
         if let Some(held) = &self.held {
             held.borrow_mut().push(Effect::Write(o.0, p.0, v));
-            self.effects.set(true);
+            self.made();
             return Ok(());
         }
         self.e.note_written(o.0);
@@ -459,7 +471,7 @@ impl Frame<'_> {
         if self.e.inner.reload.tracking.get() {
             self.e.reload_note_assigned(o.0, p.0);
         }
-        self.effects.set(true);
+        self.made();
         Ok(())
     }
 
@@ -468,7 +480,7 @@ impl Frame<'_> {
         if let Some(held) = &self.held {
             held.borrow_mut()
                 .push(Effect::Emit(o.0, s.0, args.to_vec()));
-            self.effects.set(true);
+            self.made();
             return Ok(());
         }
         self.e.aot_spy_emit(o.0, s.0, args);
@@ -478,7 +490,7 @@ impl Frame<'_> {
         // The handlers may have run, and that is an effect, also when
         // one of them failed.
         let stop = self.stop();
-        self.effects.set(true);
+        self.made();
         match done {
             Ok(()) => Ok(()),
             Err(EngineError::DeadObject(_)) => Err(stop),
@@ -970,6 +982,8 @@ impl Engine {
             expr,
             depth: 0,
             effects: Cell::new(false),
+            writes: Cell::new(0),
+            handed: RefCell::default(),
             held: held.then(RefCell::default),
             checking: check,
             turns: Cell::new(0),

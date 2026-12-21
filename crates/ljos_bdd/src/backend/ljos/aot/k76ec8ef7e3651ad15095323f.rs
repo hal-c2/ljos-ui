@@ -437,11 +437,13 @@ fn e19(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             rt::make::text("00:00")
         } else {
             {
-                let l3 = {
-                    let l2 = p0.clone();
-                    f.get(&l2, "remaining")?
+                let l2 = f.mark();
+                let l4 = {
+                    let l3 = p0.clone();
+                    f.hand(&l3, "remaining")?
                 };
-                s0_f5(f, &[l3])?
+                let l5 = s0_f5(f, &[l4])?;
+                f.handed_back(l2, l5)?
             }
         },
     );

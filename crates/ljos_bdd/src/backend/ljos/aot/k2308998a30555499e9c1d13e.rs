@@ -72,11 +72,13 @@ fn e3(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e4(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l2 = {
-            let l1 = p1.clone();
-            f.get(&l1, "glyph")?
+        let l1 = f.mark();
+        let l3 = {
+            let l2 = p1.clone();
+            f.hand(&l2, "glyph")?
         };
-        s0_f0(f, &[l2])?
+        let l4 = s0_f0(f, &[l3])?;
+        f.handed_back(l1, l4)?
     });
     Ok(rt::Value::Undefined)
 }

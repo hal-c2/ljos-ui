@@ -888,6 +888,7 @@ fn s0_f0(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
     let mut l1 = args.get(0).cloned().unwrap_or(rt::Value::Undefined);
     let mut l2 = rt::make::list([]);
     'l3: for l5 in f.items(&s0_c0(f)?)? {
+        f.tick()?;
         let mut l6 = l5;
         'b4: {
             if rt::make::truthy(&{
@@ -920,6 +921,7 @@ fn s0_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
         let l12 = s0_c0(f)?;
         let mut l4 = rt::make::list([]);
         for (l5, l6) in f.items(&l12)?.into_iter().enumerate() {
+            f.tick()?;
             let mut l8 = l6.clone();
             let l7 = {
                 let l10 = {

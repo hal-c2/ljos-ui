@@ -122,27 +122,29 @@ fn e4(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             ])
         } else {
             {
-                let l5 = {
-                    let l3 = {
-                        let l2 = p0.clone();
-                        f.get(&l2, "index")?
+                let l2 = f.mark();
+                let l6 = {
+                    let l4 = {
+                        let l3 = p0.clone();
+                        f.get(&l3, "index")?
                     };
-                    let l4 = rt::Value::Real(0.5_f64);
-                    f.bin(rt::BinaryOp::Add, &l3, &l4)?
+                    let l5 = rt::Value::Real(0.5_f64);
+                    f.bin(rt::BinaryOp::Add, &l4, &l5)?
                 };
-                let l9 = {
-                    let l7 = {
-                        let l6 = s0_c0(f)?;
-                        f.get(&l6, "length")?
+                let l10 = {
+                    let l8 = {
+                        let l7 = s0_c0(f)?;
+                        f.get(&l7, "length")?
                     };
-                    let l8 = rt::Value::Real(1.0_f64);
-                    f.bin(rt::BinaryOp::Sub, &l7, &l8)?
+                    let l9 = rt::Value::Real(1.0_f64);
+                    f.bin(rt::BinaryOp::Sub, &l8, &l9)?
                 };
-                let l11 = {
-                    let l10 = p3.clone();
-                    f.get(&l10, "spread")?
+                let l12 = {
+                    let l11 = p3.clone();
+                    f.hand(&l11, "spread")?
                 };
-                s1_f2(f, &[l5, l9, l11])?
+                let l13 = s1_f2(f, &[l6, l10, l12])?;
+                f.handed_back(l2, l13)?
             }
         },
     );

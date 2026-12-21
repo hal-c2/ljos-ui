@@ -331,6 +331,88 @@ Feature: Code the compiler cannot type is compiled ahead of time too
       And the property "first" of "root" is 4
       And the program carries no JavaScript engine
 
+    # A `list<real>` handed to a function is the property's own list to
+    # the script, so where JavaScript runs, compiled code leaves the
+    # function to it, whole. Without it, the list is a value like any
+    # other and the function runs compiled.
+    Scenario: A declared list handed to a module's function gives what the script gives without the JavaScript engine
+      Given the file "health.ts":
+        """ts
+        export function push(history: readonly number[], value: number, keep: number): number[] {
+            const next: number[] = []
+            for (let i = Math.max(0, history.length - keep + 1); i < history.length; i++) {
+                next.push(history[i] ?? value)
+            }
+            next.push(value)
+            return next
+        }
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import "health.ts" as Health
+        Item {
+            id: root
+            objectName: "root"
+            property int samples: 0
+            property int bpm: 60
+            property list<real> history: [60, 61, 62]
+            function sample() {
+                root.samples = root.samples + 1
+                root.bpm = root.bpm + root.samples
+                root.history = Health.push(root.history, root.bpm, 3)
+            }
+        }
+        """
+      And the files are compiled ahead of time
+      And the program is built without the JavaScript engine
+      When "Main.ljos" is loaded
+      And the method "sample" of "root" is called
+      And the method "sample" of "root" is called
+      Then the property "samples" of "root" is 2
+      And the property "bpm" of "root" is 63
+      And the property "history" of "root" is [62, 61, 63]
+      And the log has no warning matching "compiled code and the dynamic tiers differ"
+
+    Scenario: A declared list handed to a module's function gives what the script gives under the cross-check
+      Given the file "health.ts":
+        """ts
+        export function push(history: readonly number[], value: number, keep: number): number[] {
+            const next: number[] = []
+            for (let i = Math.max(0, history.length - keep + 1); i < history.length; i++) {
+                next.push(history[i] ?? value)
+            }
+            next.push(value)
+            return next
+        }
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import "health.ts" as Health
+        Item {
+            id: root
+            objectName: "root"
+            property int samples: 0
+            property int bpm: 60
+            property list<real> history: [60, 61, 62]
+            function sample() {
+                root.samples = root.samples + 1
+                root.bpm = root.bpm + root.samples
+                root.history = Health.push(root.history, root.bpm, 3)
+            }
+        }
+        """
+      And the files are compiled ahead of time
+      And the compiled code cross-check is on
+      When "Main.ljos" is loaded
+      And the method "sample" of "root" is called
+      And the method "sample" of "root" is called
+      Then the property "samples" of "root" is 2
+      And the property "bpm" of "root" is 63
+      And the property "history" of "root" is [62, 61, 63]
+      And the log has no warning matching "compiled code and the dynamic tiers differ"
+
     Scenario: A compiled loop that never ends is cut off as a script's would be
       Given the file "Main.ljos":
         """ljos

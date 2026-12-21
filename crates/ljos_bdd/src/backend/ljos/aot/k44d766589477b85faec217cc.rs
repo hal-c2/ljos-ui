@@ -451,31 +451,33 @@ fn e29(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     let p2 = f.param(2)?;
     return Ok({
-        let l3 = {
-            let l2 = {
-                let l1 = p1.clone();
-                f.peek(&l1, "watch")?
+        let l1 = f.mark();
+        let l4 = {
+            let l3 = {
+                let l2 = p1.clone();
+                f.peek(&l2, "watch")?
             };
-            f.get(&l2, "history")?
+            f.hand(&l3, "history")?
         };
-        let l5 = {
-            let l4 = p2.clone();
-            f.get(&l4, "width")?
+        let l6 = {
+            let l5 = p2.clone();
+            f.hand(&l5, "width")?
         };
-        let l7 = {
-            let l6 = p2.clone();
-            f.get(&l6, "height")?
+        let l8 = {
+            let l7 = p2.clone();
+            f.hand(&l7, "height")?
         };
-        let l8 = rt::Value::Real(40.0_f64);
-        let l9 = rt::Value::Real(180.0_f64);
-        let l12 = {
-            let l11 = {
-                let l10 = p1.clone();
-                f.peek(&l10, "watch")?
+        let l9 = rt::Value::Real(40.0_f64);
+        let l10 = rt::Value::Real(180.0_f64);
+        let l13 = {
+            let l12 = {
+                let l11 = p1.clone();
+                f.peek(&l11, "watch")?
             };
-            f.get(&l11, "historyKeep")?
+            f.hand(&l12, "historyKeep")?
         };
-        s0_f2(f, &[l3, l5, l7, l8, l9, l12])?
+        let l14 = s0_f2(f, &[l4, l6, l8, l9, l10, l13])?;
+        f.handed_back(l1, l14)?
     });
     Ok(rt::Value::Undefined)
 }

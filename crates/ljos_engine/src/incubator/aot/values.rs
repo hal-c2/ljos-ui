@@ -102,6 +102,57 @@ impl Frame<'_> {
         self.get_as(v, name, true)
     }
 
+    /// `v.name` handed to a script module's function: read as [`peek`]
+    /// reads it, and a list a QML property declares is noted, so that
+    /// [`handed_back`] can tell whether the copy could have been told from
+    /// the property's own list.
+    ///
+    /// [`peek`]: Frame::peek
+    /// [`handed_back`]: Frame::handed_back
+    pub fn hand(&self, v: &Value, name: &str) -> Result<Value, Stop> {
+        let got = self.get_as(v, name, true)?;
+        if let (Value::Object(o), Value::List(_)) = (v, &got)
+            && self.binding().kind == BindingKind::Function
+            && self.declared_list(*o, name)
+        {
+            self.handed.borrow_mut().push(got.clone());
+        }
+        Ok(got)
+    }
+
+    fn declared_list(&self, o: ObjectId, name: &str) -> bool {
+        let member = {
+            let store = self.e.inner.store.borrow();
+            store
+                .objects
+                .get(o)
+                .and_then(|h| member_named(&h.meta, name, None))
+        };
+        matches!(member, Some(Member::Read(p) | Member::Leaf(p)) if self.e.script_list(o, p).is_some())
+    }
+
+    /// Where a call that may hand declared lists on starts: what has been
+    /// made, and what has been handed, so far.
+    pub fn mark(&self) -> (u32, usize) {
+        (self.writes.get(), self.handed.borrow().len())
+    }
+
+    /// What a script module's function gave, called since `mark`. A list
+    /// handed to it went in as a copy; the script would have handed the
+    /// property's own list, which a write made while it ran changes and
+    /// which, given back, is that list and no copy. Either way the call is
+    /// the script's.
+    pub fn handed_back(&self, (writes, at): (u32, usize), back: Value) -> Result<Value, Stop> {
+        let handed: Vec<Value> = self.handed.borrow_mut().drain(at..).collect();
+        if handed.is_empty() {
+            return Ok(back);
+        }
+        if self.writes.get() != writes || handed.iter().any(|h| shares(&back, h)) {
+            return Err(self.stop());
+        }
+        Ok(back)
+    }
+
     fn get_as(&self, v: &Value, name: &str, peek: bool) -> Result<Value, Stop> {
         match v {
             Value::Object(o) => Ok(normal(self.e, self.member(*o, name, peek)?)),
@@ -325,6 +376,9 @@ impl Frame<'_> {
         match recv {
             Value::Object(o) => self.call_on(*o, name, args, used),
             Value::List(items) => list_method(items, name, args).ok_or_else(|| self.stop()),
+            Value::String(s) if TEXT_METHODS.contains(&name) => {
+                text_method(s.as_str(), name, args).ok_or_else(|| self.stop())
+            }
             other => {
                 let f = method_builtin(name)
                     .filter(|f| builtin_takes(*f, other))
@@ -376,7 +430,7 @@ impl Frame<'_> {
                 if let Some(held) = &self.held {
                     held.borrow_mut().push(Effect::Call(o, m, args.to_vec()));
                 }
-                self.effects.set(true);
+                self.made();
                 Ok(Value::Undefined)
             }
             Callee::Script(_) if args.iter().any(holds_signed_zero) => Err(self.stop()),
@@ -417,11 +471,11 @@ impl Frame<'_> {
         let thrown = faults.thrown.take();
         match done {
             Ok(v) if !thrown => {
-                self.effects.set(true);
+                self.made();
                 Ok(normal(self.e, v))
             }
             _ => {
-                self.effects.set(true);
+                self.made();
                 Err(self.stop())
             }
         }
@@ -454,6 +508,8 @@ impl Frame<'_> {
             expr,
             depth: self.depth + 1,
             effects: Cell::new(self.effects.get()),
+            writes: Cell::new(self.writes.get()),
+            handed: RefCell::default(),
             held: held.map(RefCell::new),
             checking: self.checking,
             // One clock for the whole run: a function's loops spend its time.
@@ -467,12 +523,38 @@ impl Frame<'_> {
             *mine.borrow_mut() = theirs.into_inner();
         }
         self.effects.set(inner.effects.get());
+        self.writes.set(inner.writes.get());
         match done {
             Ok(v) => Ok(v),
             // It did nothing more than this run had.
             Err(Stop::Fallback) => Err(self.stop()),
             Err(stop) => Err(stop),
         }
+    }
+}
+
+/// Whether `v` holds, anywhere inside it, a list or a record `handed`
+/// holds or is: what the code made of a copy is not that copy.
+fn shares(v: &Value, handed: &Value) -> bool {
+    let inside = |v: &Value| match v {
+        Value::List(items) => items.iter().any(|i| shares(i, handed)),
+        Value::Map(fields) => fields.iter().any(|(_, f)| shares(f, handed)),
+        _ => false,
+    };
+    same(v, handed) || inside(v)
+}
+
+/// Whether `v` is `handed` or one of the lists and records inside it.
+fn same(v: &Value, handed: &Value) -> bool {
+    let this = match (v, handed) {
+        (Value::List(a), Value::List(b)) => Arc::ptr_eq(a, b),
+        (Value::Map(a), Value::Map(b)) => Arc::ptr_eq(a, b),
+        _ => false,
+    };
+    this || match handed {
+        Value::List(items) => items.iter().any(|h| same(v, h)),
+        Value::Map(fields) => fields.iter().any(|(_, h)| same(v, h)),
+        _ => false,
     }
 }
 
@@ -487,6 +569,76 @@ fn method_builtin(name: &str) -> Option<Builtin> {
         "arg" => Builtin::Arg,
         _ => return None,
     })
+}
+
+/// The methods a string has of those an array runs in [`list_method`].
+const TEXT_METHODS: &[&str] = &["slice", "indexOf", "includes", "concat"];
+
+/// [`TEXT_METHODS`] on a string, counted in the UTF-16 code units the
+/// standard counts in. `None` where the answer is not known here (an
+/// argument that is not a string or a number, half of a surrogate pair,
+/// which no Rust string holds): the script gives it.
+fn text_method(s: &str, name: &str, args: &[Value]) -> Option<Value> {
+    let units: Vec<u16> = s.encode_utf16().collect();
+    let len = units.len() as f64;
+    // `ToIntegerOrInfinity` of an argument; `None` inside: not given.
+    let int = |v: Option<&Value>| -> Option<Option<f64>> {
+        match v {
+            None | Some(Value::Undefined) => Some(None),
+            Some(Value::Real(n)) if n.is_nan() => Some(Some(0.0)),
+            Some(Value::Real(n)) => Some(Some(libm::trunc(*n))),
+            Some(_) => None,
+        }
+    };
+    match name {
+        "slice" => {
+            // From the end when negative, clamped to the text.
+            let at = |n: Option<f64>, usual: usize| match n {
+                None => usual,
+                Some(n) if n < 0.0 => (len + n).max(0.0) as usize,
+                Some(n) => n.min(len) as usize,
+            };
+            let start = at(int(args.first())?, 0);
+            let end = at(int(args.get(1))?, units.len());
+            let part = units.get(start..end.max(start)).unwrap_or(&[]);
+            let part = alloc::string::String::from_utf16(part).ok()?;
+            Some(Value::String(Atom::intern(&part)))
+        }
+        "indexOf" | "includes" => {
+            let Some(Value::String(want)) = args.first() else {
+                return None;
+            };
+            let want: Vec<u16> = want.as_str().encode_utf16().collect();
+            // Unlike an array's, a string's start is clamped, never taken
+            // from the end.
+            let from = int(args.get(1))?.map_or(0, |n| n.clamp(0.0, len) as usize);
+            let found = if want.is_empty() {
+                Some(from)
+            } else {
+                units[from..]
+                    .windows(want.len())
+                    .position(|w| w == want.as_slice())
+                    .map(|i| i + from)
+            };
+            Some(if name == "includes" {
+                Value::Bool(found.is_some())
+            } else {
+                Value::Real(found.map_or(-1.0, |i| i as f64))
+            })
+        }
+        "concat" => {
+            let mut out = alloc::string::String::from(s);
+            for a in args {
+                // Another value's text is the script's to make.
+                let Value::String(more) = a else {
+                    return None;
+                };
+                out.push_str(more.as_str());
+            }
+            Some(Value::String(Atom::intern(&out)))
+        }
+        _ => None,
+    }
 }
 
 /// The methods of an array that make a new value and change nothing.
