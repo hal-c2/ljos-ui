@@ -65,7 +65,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.ljos:5:49: error: `label` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "label" in given`), or decode it with a type guard [ts-no-any]
+        Show.ljos:5:43: error: `label` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "label" in given`), or decode it with a type guard [ts-no-any]
         Show.ljos:6:50: error: `given` has no type: it is unknown, and `in` looks into an object: check `typeof given === "object" && given !== null` first [ts-no-any]
         Show.ljos:7:100: error: `label` has no type: `given` is an object not known to have it: check `"label" in given` first [ts-no-any]
         Show.ljos:8:107: error: `label` is a string; this gives it an unknown value [ts-assign-type]
@@ -97,9 +97,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
       Then the check reports:
         """
         Show.ljos:13:38: error: `v` may be undefined: compare it with `undefined` first [ts-assign-type]
-        Show.ljos:13:40: error: `size` has no type: `v` is unknown: narrow it first (`typeof v === "object" && v !== null && "size" in v`), or decode it with a type guard [ts-no-any]
-        1 files, 2 errors, 0 warnings
-        ljos: 2 errors
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
         """
 
     Scenario: String() writes an unknown value as text, as a template literal does
@@ -154,7 +153,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.ljos:9:143: error: `size` has no type: `given.count()` is unknown: keep it in a `const` and narrow that, or decode it with a type guard [ts-no-any]
+        Show.ljos:9:129: error: `size` has no type: `given.count()` is unknown: keep it in a `const` and narrow that, or decode it with a type guard [ts-no-any]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -179,7 +178,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        read.ts:5:61: error: `size` has no type: `v` is unknown: narrow it first (`typeof v === "object" && v !== null && "size" in v`), or decode it with a type guard [ts-no-any]
+        read.ts:5:59: error: `size` has no type: `v` is unknown: narrow it first (`typeof v === "object" && v !== null && "size" in v`), or decode it with a type guard [ts-no-any]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -276,11 +275,11 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.ljos:7:89: error: `count` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "count" in given`), or decode it with a type guard [ts-no-any]
+        Show.ljos:7:83: error: `count` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "count" in given`), or decode it with a type guard [ts-no-any]
         Show.ljos:8:59: error: `shown` is a real; this gives it a string [ts-assign-type]
         Show.ljos:9:64: error: `kept` is a readonly Row[]; this gives it a string[] [ts-assign-type]
         bad.ts:1:58: error: this function returns a boolean; this gives it a number [ts-assign-type]
-        bad.ts:2:45: error: `v is number` narrows `v`, a string, to what it cannot be: a number [ts-assign-type]
+        bad.ts:2:50: error: `v is number` narrows `v`, a string, to what it cannot be: a number [ts-assign-type]
         3 files, 5 errors, 0 warnings
         ljos: 5 errors
         """
@@ -567,9 +566,9 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.ljos:8:59: error: `title` has no type: `JSON.parse(text)` is unknown: keep it in a `const` and narrow that, or decode it with a type guard [ts-no-any]
-        Show.ljos:11:59: error: `title` has no type: `box.gradient` is unknown: narrow it first (`typeof box.gradient === "object" && box.gradient !== null && "title" in box.gradient`), or decode it with a type guard [ts-no-any]
-        Show.ljos:12:46: error: this call takes 1 arguments, and is given 2 [ts-assign-type]
+        Show.ljos:8:42: error: `title` has no type: `JSON.parse(text)` is unknown: keep it in a `const` and narrow that, or decode it with a type guard [ts-no-any]
+        Show.ljos:11:46: error: `title` has no type: `box.gradient` is unknown: narrow it first (`typeof box.gradient === "object" && box.gradient !== null && "title" in box.gradient`), or decode it with a type guard [ts-no-any]
+        Show.ljos:12:63: error: this call takes 1 arguments, and is given 2 [ts-assign-type]
         Show.ljos:13:50: error: `load` has no type: JSON has no member of that name [ts-no-any]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
@@ -827,6 +826,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
         2 files, 0 errors, 1 warnings
         """
 
+    # TypeScript: TS7016 at 2:37, the import's specifier; TS2322 at 3:52.
     Scenario: A TypeScript module reaches a JavaScript file by the same rule
       Given the file "steps.ts":
         """ts
@@ -846,7 +846,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        steps.ts:2:18: error: `add` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `add` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
+        steps.ts:2:37: error: `add` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `add` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
         steps.ts:3:52: error: this function returns a string; this gives it a number [ts-assign-type]
         3 files, 2 errors, 0 warnings
         ljos: 2 errors

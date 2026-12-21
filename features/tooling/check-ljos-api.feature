@@ -643,7 +643,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:5:34: error: `label` is a string; this gives it a number or a string [ts-assign-type]
+        Gauge.ljos:5:34: error: `label` is a string; this gives it a string or a number [ts-assign-type]
         Gauge.ljos:6:40: error: `*` needs numbers, and this is a string [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
@@ -766,7 +766,7 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
         Gauge.ljos:5:37: error: `missing` has no type: it is not in scope [ts-no-any]
         Gauge.ljos:5:61: error: `size` has no type: a string has no member of that name [ts-no-any]
-        Gauge.ljos:5:81: error: `size` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "size" in given`), or decode it with a type guard [ts-no-any]
+        Gauge.ljos:5:75: error: `size` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "size" in given`), or decode it with a type guard [ts-no-any]
         1 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
@@ -835,7 +835,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:6:56: error: `value` is a boolean or a number or an object or undefined; this gives it a string [ts-assign-type]
+        Gauge.ljos:6:56: error: `value` is a number or a boolean or an object or undefined; this gives it a string [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -1351,7 +1351,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:8:68: error: `s` is `"doing"`; this gives it `"todo" | "doing"` [ts-assign-type]
+        Gauge.ljos:8:68: error: `s` is `"doing"`; this gives it `"doing" | "todo"` [ts-assign-type]
         Gauge.ljos:8:106: error: `s` is `"todo"`; this gives it `"done"` [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
@@ -1408,8 +1408,8 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:11:23: error: `s` is `"todo" | "doing" | "done"`; this gives it `string` [ts-assign-type]
-        Gauge.ljos:12:23: error: `s` is `"todo" | "doing" | "done"`; this gives it `string` [ts-assign-type]
+        Gauge.ljos:11:23: error: `s` is `"doing" | "done" | "todo"`; this gives it `string` [ts-assign-type]
+        Gauge.ljos:12:23: error: `s` is `"doing" | "done" | "todo"`; this gives it `string` [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -1477,8 +1477,8 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:4:65: error: `xs[0]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
-        Gauge.ljos:4:90: error: `xs[1]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
+        Gauge.ljos:4:57: error: `xs[0]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
+        Gauge.ljos:4:78: error: `xs[1]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -1542,8 +1542,8 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:3:96: error: `name` is optional: leave it out rather than set it to undefined [ts-optional-exact]
-        Gauge.ljos:3:149: error: `name` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+        Gauge.ljos:3:65: error: `name` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+        Gauge.ljos:3:140: error: `name` is optional: leave it out rather than set it to undefined [ts-optional-exact]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -1573,8 +1573,8 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:3:58: error: `both` is a (number | string)[]; this gives it a number[], and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
-        Gauge.ljos:3:145: error: `f` is `(x: number | string) => void`; this gives it `(x: number) => void`, and a function must take everything its place may be given [ts-variance]
+        Gauge.ljos:3:58: error: `both` is a (string | number)[]; this gives it a number[], and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
+        Gauge.ljos:3:145: error: `f` is `(x: string | number) => void`; this gives it `(x: number) => void`, and a function must take everything its place may be given [ts-variance]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """

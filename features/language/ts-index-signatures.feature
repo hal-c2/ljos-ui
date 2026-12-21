@@ -45,8 +45,8 @@ Feature: Index signatures and number keys in a TypeScript module's object types
     When the files are checked
     Then the check reports:
       """
-      keys.ts:3:14: error: `named` is `{ [key: string]: number }`; this gives it `{ a: "x" }` [ts-assign-type]
-      keys.ts:8:14: error: `wrong.0` is a string; this gives it a number [ts-assign-type]
+      keys.ts:3:51: error: `named.a` is a number; this gives it a string [ts-assign-type]
+      keys.ts:8:39: error: `wrong.0` is a string; this gives it a number [ts-assign-type]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
@@ -77,7 +77,7 @@ Feature: Index signatures and number keys in a TypeScript module's object types
     When the files are checked
     Then the check reports:
       """
-      keys.ts:3:14: error: `numbers` is `{ [key: number]: string }`; this gives it a number[] [ts-assign-type]
+      keys.ts:3:52: error: `numbers[0]` is a string; this gives it a number [ts-assign-type]
       keys.ts:4:14: error: `words` is `{ [key: string]: string }`; this gives it a never[] [ts-assign-type]
       keys.ts:6:14: error: `missing` is `{ 0: number }`; this gives it a never[] [ts-assign-type]
       keys.ts:7:14: error: `pair` is `{ 0: number; 1: string }`; this gives it a number[] [ts-assign-type]
@@ -85,7 +85,7 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       keys.ts:13:14: error: `firstOf` is `{ 0: number }`; this gives it a number[] [ts-assign-type]
       keys.ts:14:14: error: `keyed` is `{ [key: string]: number }`; this gives it a number[] [ts-assign-type]
       keys.ts:15:14: error: `maybe` is `{ 0?: number }`; this gives it a number[] [ts-assign-type]
-      keys.ts:17:14: error: `constWrong` is `{ 0: string }`; this gives it a number[] [ts-assign-type]
+      keys.ts:17:43: error: `constWrong[0]` is a string; this gives it a number [ts-assign-type]
       2 files, 9 errors, 0 warnings
       ljos: 9 errors
       """
@@ -115,10 +115,10 @@ Feature: Index signatures and number keys in a TypeScript module's object types
     When the files are checked
     Then the check reports:
       """
-      keys.ts:6:26: error: `totals["b"]` may be undefined, as the object may not have the key: check it first [ts-index-undefined]
+      keys.ts:6:14: error: `totals["b"]` may be undefined, as the object may not have the key: check it first [ts-index-undefined]
       keys.ts:7:14: error: `c` is a number; this gives it a number or undefined [ts-assign-type]
       keys.ts:8:14: error: `d` is a string or undefined; this gives it a number or undefined [ts-assign-type]
-      keys.ts:10:38: error: `byIndex["x"]` has no type: `{ [key: number]: string }` has no member `x`, nor an index signature of its keys [ts-no-any]
+      keys.ts:10:46: error: `byIndex["x"]` has no type: `{ [key: number]: string }` has no member `x`, nor an index signature of its keys [ts-no-any]
       keys.ts:14:26: error: `point["y"]` has no type: `{ x: number; 0: string }` has no member `y`, nor an index signature of its keys [ts-no-any]
       keys.ts:15:26: error: `point[key]` has no type: `{ x: number; 0: string }` has no index signature of string keys [ts-no-any]
       2 files, 6 errors, 0 warnings
@@ -149,13 +149,13 @@ Feature: Index signatures and number keys in a TypeScript module's object types
     When the files are checked
     Then the check reports:
       """
-      keys.ts:6:26: error: `options["a"]` may be undefined, as `a` is optional: compare it with `undefined` first [ts-assign-type]
+      keys.ts:6:14: error: `options["a"]` may be undefined, as `a` is optional: compare it with `undefined` first [ts-assign-type]
       keys.ts:7:30: error: `options["a"]` may be undefined, as `a` is optional: compare it with `undefined` first [ts-assign-type]
-      keys.ts:9:31: error: `options[pick]` may be undefined, as `a` is optional: compare it with `undefined` first [ts-assign-type]
-      keys.ts:10:30: error: `counts["a"]` may be undefined, as `a` is optional: compare it with `undefined` first [ts-assign-type]
-      keys.ts:11:30: error: `counts["z"]` may be undefined, as the object may not have the key: check it first [ts-index-undefined]
+      keys.ts:9:14: error: `options[pick]` may be undefined, as `a` is optional: compare it with `undefined` first [ts-assign-type]
+      keys.ts:10:14: error: `counts["a"]` may be undefined, as `a` is optional: compare it with `undefined` first [ts-assign-type]
+      keys.ts:11:14: error: `counts["z"]` may be undefined, as the object may not have the key: check it first [ts-index-undefined]
       keys.ts:12:14: error: `m` is a number; this gives it a number or undefined [ts-assign-type]
-      keys.ts:13:30: error: `list[0]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
+      keys.ts:13:14: error: `list[0]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
       2 files, 7 errors, 0 warnings
       ljos: 7 errors
       """
@@ -184,7 +184,7 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       """
       keys.ts:4:3: error: `b` is a number; this gives it a string [ts-assign-type]
       keys.ts:7:3: error: `byIndex[1]` is a string; this gives it a number [ts-assign-type]
-      keys.ts:9:9: error: `a` is readonly: build a new object with the value it should have [ts-readonly]
+      keys.ts:9:3: error: `a` is readonly: build a new object with the value it should have [ts-readonly]
       keys.ts:10:3: error: `fixed["b"]` is readonly: build a new object with the value it should have [ts-readonly]
       keys.ts:12:3: error: `list[0]` is a number; this gives it a string [ts-assign-type]
       2 files, 5 errors, 0 warnings
