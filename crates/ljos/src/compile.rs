@@ -302,9 +302,25 @@ pub(crate) fn compile_styled_with_oracle<O: TypeOracle>(
     style: Option<ljos_front::project::ControlsStyle>,
     on_error: OnError,
 ) -> Result<MapSource, CompileError> {
+    compile_styled(dirs, oracle, style, on_error, true)
+}
+
+/// [`compile_styled_with_oracle`], printing its diagnostics only when
+/// `say`: a second compile of files whose diagnostics were printed once
+/// does not print them again.
+#[cfg(feature = "build")]
+pub(crate) fn compile_styled<O: TypeOracle>(
+    dirs: &[&Path],
+    oracle: O,
+    style: Option<ljos_front::project::ControlsStyle>,
+    on_error: OnError,
+    say: bool,
+) -> Result<MapSource, CompileError> {
     let compiled = compiled_of(ljos_compiler::compile_roots_styled(dirs, oracle, style)?);
-    for d in &compiled.diagnostics {
-        eprintln!("{d}");
+    if say {
+        for d in &compiled.diagnostics {
+            eprintln!("{d}");
+        }
     }
     checked_source(dirs, compiled, on_error)
 }
