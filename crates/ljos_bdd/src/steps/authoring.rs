@@ -286,6 +286,19 @@ fn project_dir_is_link(w: &mut LjosWorld, dir: String, to: String) -> StepResult
     author.make_dir_link(files, &dir, &to)
 }
 
+// A command's output under a name it made for itself, listed with `*`.
+#[then(regex = r#"^the project's files under "([^"]+)" ending in "([^"]+)" are:$"#)]
+fn project_files_under_are(
+    w: &mut LjosWorld,
+    dir: String,
+    ending: String,
+    step: &Step,
+) -> StepResult {
+    let want = author_doc(step)?;
+    let (author, files) = w.author();
+    author.files_under_are(files, &dir, &ending, &want)
+}
+
 #[then(regex = r#"^the project's directory "([^"]+)" holds no file$"#)]
 fn project_dir_holds_no_file(w: &mut LjosWorld, dir: String) -> StepResult {
     let (author, files) = w.author();
