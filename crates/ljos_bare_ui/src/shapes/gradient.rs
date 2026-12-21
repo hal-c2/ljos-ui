@@ -12,7 +12,8 @@
 //!
 //! The tile renderer paints all three kinds, and each spread, itself
 //! (`Brush::Gradient`); what is here is only what QML wrote and the brush
-//! it comes to. A Rectangle's `gradient` is not on a device yet.
+//! it comes to. A Rectangle's `gradient` is painted from the same stops
+//! ([`crate::rectangle_gradient`]).
 
 use alloc::sync::Arc;
 use alloc::vec;

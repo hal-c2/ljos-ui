@@ -1,5 +1,6 @@
 //! `Rectangle`: a filled, optionally rounded and bordered box, as the
-//! desktop's (`ljos_quick`) is, without gradients or dashed borders, which
+//! desktop's (`ljos_quick`) is, filled with its `gradient` when it has one
+//! ([`crate::rectangle_gradient`]). Ljós's dashed border is left out, which
 //! no program a device runs has asked for yet.
 
 use ljos_engine::{
@@ -34,6 +35,11 @@ pub struct Rectangle {
     pub bottom_right_radius: f64,
     #[ljos(group)]
     pub border: RectangleBorder,
+    /// A `Gradient` to fill the rectangle with instead of `color`, or
+    /// nothing. Qt has it as a script value without a change signal: it
+    /// reads `undefined` until it is assigned, and `null` after `null`.
+    #[ljos(reset, write = crate::rectangle_gradient::written)]
+    pub gradient: Value,
 }
 
 fn all_radius(engine: &Engine, obj: ObjectId, _corner: PropIndex) -> Value {
@@ -51,6 +57,7 @@ impl Default for Rectangle {
             bottom_left_radius: 0.0,
             bottom_right_radius: 0.0,
             border: RectangleBorder::default(),
+            gradient: Value::Undefined,
         }
     }
 }
@@ -69,6 +76,14 @@ impl Rectangle {
                 })?;
             }
         }
+        // What is not a gradient is refused when it is assigned, as Qt
+        // does, and not each time the rectangle is painted: what was given
+        // before now, here, and later writes by the property's filter.
+        crate::rectangle_gradient::refuse_what_is_none(
+            cx.engine,
+            cx.this,
+            Rectangle::GRADIENT.index,
+        );
         Ok(())
     }
 }
@@ -183,10 +198,15 @@ pub fn paint(engine: &Engine, obj: ObjectId, size: Size, out: &mut DisplayListBu
     } else {
         None
     };
-    let fill = Paint::Solid(to_rgba(color_of(&engine.read(obj, Rectangle::COLOR.index))));
+    let rect = Rect::from_origin_size((0.0, 0.0), size);
+    let gradient = engine.read(obj, Rectangle::GRADIENT.index);
+    // Over the whole rectangle, border included, as on the desktop.
+    let fill = crate::rectangle_gradient::paint(engine, &gradient, rect).unwrap_or_else(|| {
+        Paint::Solid(to_rgba(color_of(&engine.read(obj, Rectangle::COLOR.index))))
+    });
     if border.is_some() || !fill.is_invisible() {
         out.push(DrawOp::Rect {
-            rect: Rect::from_origin_size((0.0, 0.0), size),
+            rect,
             radii,
             fill,
             border,

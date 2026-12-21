@@ -33,6 +33,7 @@ mod layout_distribute;
 mod layout_place;
 pub mod positioner;
 pub mod rectangle;
+mod rectangle_gradient;
 pub mod repeater;
 pub mod scene;
 pub mod screen;
