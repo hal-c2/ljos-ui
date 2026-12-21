@@ -48,11 +48,11 @@ Feature: The library's types of functions, promises, strings and array-likes in 
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:45: error: `result` is a boolean; this gives it a string [ts-assign-type]
+        objects.ts:2:14: error: `result` is a boolean; this gives it a string [ts-assign-type]
         objects.ts:4:44: error: `wrong[0]` is a number; this gives it a string [ts-assign-type]
-        objects.ts:5:43: error: `many` is a [number, (undefined | string)?]; this gives it a [number, string, number] [ts-assign-type]
-        objects.ts:6:57: error: `arrow` is a string; this gives it a number [ts-assign-type]
-        objects.ts:8:45: error: `spread` is a string[]; this gives it a (number | string)[] [ts-assign-type]
+        objects.ts:5:14: error: `many` is a [number, (string | undefined)?]; this gives it a [number, string, number] [ts-assign-type]
+        objects.ts:6:14: error: `arrow` is a string; this gives it a number [ts-assign-type]
+        objects.ts:8:14: error: `spread` is a string[]; this gives it a (number | string)[] [ts-assign-type]
         2 files, 5 errors, 0 warnings
         ljos: 5 errors
         """
@@ -73,7 +73,7 @@ Feature: The library's types of functions, promises, strings and array-likes in 
       When the files are checked
       Then the check reports:
         """
-        objects.ts:3:28: error: `shown` is a [number, (undefined | string)?]; this gives it a [number, string, number] [ts-assign-type]
+        objects.ts:3:14: error: `shown` is a [number, (string | undefined)?]; this gives it a [number, string, number] [ts-assign-type]
         objects.ts:6:31: error: `p[1]` may be undefined, as `1` is optional: compare it with `undefined` first [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
@@ -91,7 +91,7 @@ Feature: The library's types of functions, promises, strings and array-likes in 
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:60: error: `wrong` is an AbortController; this gives it a number [ts-assign-type]
+        objects.ts:2:14: error: `wrong` is an AbortController; this gives it a number [ts-assign-type]
         objects.ts:3:60: error: `args[0]` is an object or a Headers or a readonly (readonly string[])[] or undefined; this gives it a number [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
@@ -118,12 +118,12 @@ Feature: The library's types of functions, promises, strings and array-likes in 
       When the files are checked
       Then the check reports:
         """
-        objects.ts:1:44: error: `n` is a number; this gives it a string [ts-assign-type]
-        objects.ts:3:39: error: `plain` is a number; this gives it a string [ts-assign-type]
-        objects.ts:4:58: error: `either` is a number or a string; this gives it a boolean [ts-assign-type]
-        objects.ts:5:38: error: `kept` is a number; this gives it a string [ts-assign-type]
-        objects.ts:7:50: error: `same` is `(x: string) => number`; this gives it `(x: number) => number` [ts-assign-type]
-        objects.ts:10:40: error: `empty` is an unknown value that is not null or undefined; this gives it undefined [ts-assign-type]
+        objects.ts:1:14: error: `n` is a number; this gives it a string [ts-assign-type]
+        objects.ts:3:14: error: `plain` is a number; this gives it a string [ts-assign-type]
+        objects.ts:4:14: error: `either` is a number or a string; this gives it a boolean [ts-assign-type]
+        objects.ts:5:14: error: `kept` is a number; this gives it a string [ts-assign-type]
+        objects.ts:7:14: error: `same` is `(x: string) => number`; this gives it `(x: number) => number` [ts-assign-type]
+        objects.ts:10:14: error: `empty` is an unknown value that is not null or undefined; this gives it undefined [ts-assign-type]
         2 files, 6 errors, 0 warnings
         ljos: 6 errors
         """
@@ -142,8 +142,8 @@ Feature: The library's types of functions, promises, strings and array-likes in 
       When the files are checked
       Then the check reports:
         """
-        objects.ts:1:36: error: `up` is `"AB"`; this gives it `"ab"` [ts-assign-type]
-        objects.ts:4:40: error: `low` is `"aB"`; this gives it `"AB"` [ts-assign-type]
+        objects.ts:1:14: error: `up` is `"AB"`; this gives it `"ab"` [ts-assign-type]
+        objects.ts:4:14: error: `low` is `"aB"`; this gives it `"AB"` [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -165,8 +165,8 @@ Feature: The library's types of functions, promises, strings and array-likes in 
       When the files are checked
       Then the check reports:
         """
-        objects.ts:1:40: error: `none.length` is a number, and this leaves it out [ts-assign-type]
-        objects.ts:3:40: error: `nums` is an object; this gives it a number[] [ts-assign-type]
+        objects.ts:1:14: error: `none.length` is a number, and this leaves it out [ts-assign-type]
+        objects.ts:3:14: error: `nums` is `ArrayLike<string>`; this gives it a number[] [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -190,10 +190,10 @@ Feature: The library's types of functions, promises, strings and array-likes in 
       When the files are checked
       Then the check reports:
         """
-        objects.ts:3:33: error: `x` is an object; this gives it a number [ts-assign-type]
-        objects.ts:5:37: error: `exact` is an object; this gives it a string [ts-assign-type]
-        objects.ts:8:39: error: `weak` is an object; this gives it a string [ts-assign-type]
-        objects.ts:9:47: error: `keyed` is an object; this gives it a string [ts-assign-type]
+        objects.ts:3:33: error: `x` is `{ length: number }`; this gives it a number [ts-assign-type]
+        objects.ts:5:14: error: `exact` is `{ length: 3 }`; this gives it a string [ts-assign-type]
+        objects.ts:8:14: error: `weak` is `{ foo?: number }`; this gives it a string [ts-assign-type]
+        objects.ts:9:14: error: `keyed` is `{ [key: string]: string }`; this gives it a string [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
         """

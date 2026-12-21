@@ -47,10 +47,10 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
       Then the check reports:
         """
         objects.ts:2:40: error: `wrong[1]` is a string; this gives it a number [ts-assign-type]
-        objects.ts:3:40: error: `short` is a [number, string]; this gives it a [number] [ts-assign-type]
-        objects.ts:4:39: error: `long` is a [number, string]; this gives it a [number, string, number] [ts-assign-type]
-        objects.ts:6:39: error: `list` is a [number, string]; this gives it a number[] [ts-assign-type]
-        objects.ts:8:42: error: `guessed` is a [number, string]; this gives it a (number | string)[] [ts-assign-type]
+        objects.ts:3:14: error: `short` is a [number, string]; this gives it a [number] [ts-assign-type]
+        objects.ts:4:14: error: `long` is a [number, string]; this gives it a [number, string, number] [ts-assign-type]
+        objects.ts:6:14: error: `list` is a [number, string]; this gives it a number[] [ts-assign-type]
+        objects.ts:8:14: error: `guessed` is a [number, string]; this gives it a (number | string)[] [ts-assign-type]
         2 files, 5 errors, 0 warnings
         ljos: 5 errors
         """
@@ -72,9 +72,9 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:3:31: error: `second` is a number; this gives it a string [ts-assign-type]
+        objects.ts:3:14: error: `second` is a number; this gives it a string [ts-assign-type]
         objects.ts:5:29: error: `pair[2]` has no type: `[number, string]` has no element at index 2 [ts-no-any]
-        objects.ts:7:30: error: `named` is a string; this gives it a number [ts-assign-type]
+        objects.ts:7:14: error: `named` is a string; this gives it a number [ts-assign-type]
         2 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
@@ -99,10 +99,10 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:40: error: `loose` is a [number, string]; this gives it a readonly [number, string] [ts-assign-type]
+        objects.ts:2:14: error: `loose` is a [number, string]; this gives it a readonly [number, string] [ts-assign-type]
         objects.ts:5:40: error: `none[1]` is a string; this gives it undefined [ts-assign-type]
         objects.ts:7:45: error: `mixed[2]` is a string; this gives it a number [ts-assign-type]
-        objects.ts:9:41: error: `thawed` is a [number, string]; this gives it a readonly [number, string] [ts-assign-type]
+        objects.ts:9:14: error: `thawed` is a [number, string]; this gives it a readonly [number, string] [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
@@ -124,10 +124,10 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:5:30: error: `first` is a number; this gives it a [number, ...(readonly string[])[]] [ts-assign-type]
-        objects.ts:6:31: error: `second` is a number; this gives it a [number, ...(readonly [string])[]] [ts-assign-type]
-        objects.ts:7:30: error: `third` is a number; this gives it a [number, (readonly string[])?] [ts-assign-type]
-        objects.ts:8:31: error: `fourth` is a number; this gives it a (readonly [string])[] [ts-assign-type]
+        objects.ts:5:14: error: `first` is a number; this gives it a [number, ...(readonly string[])[]] [ts-assign-type]
+        objects.ts:6:14: error: `second` is a number; this gives it a [number, ...(readonly [string])[]] [ts-assign-type]
+        objects.ts:7:14: error: `third` is a number; this gives it a [number, (readonly string[])?] [ts-assign-type]
+        objects.ts:8:14: error: `fourth` is a number; this gives it a (readonly [string])[] [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
@@ -161,10 +161,10 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
       Then the check reports:
         """
         objects.ts:4:40: error: `ends[2]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
-        objects.ts:7:44: error: `fromThree` is a boolean or a string; this gives it a boolean or a string or undefined [ts-assign-type]
-        objects.ts:14:54: error: `short` is a [string, ...number[], boolean]; this gives it a [string, number] [ts-assign-type]
-        objects.ts:15:56: error: `unended` is a [string, ...number[], boolean]; this gives it a [string, ...number[]] [ts-assign-type]
-        objects.ts:19:54: error: `wrong` is a [string, ...number[], boolean]; this gives it a [string, number, boolean, boolean] [ts-assign-type]
+        objects.ts:7:14: error: `fromThree` is a boolean or a string; this gives it a boolean or a string or undefined [ts-assign-type]
+        objects.ts:14:14: error: `short` is a [string, ...number[], boolean]; this gives it a [string, number] [ts-assign-type]
+        objects.ts:15:14: error: `unended` is a [string, ...number[], boolean]; this gives it a [string, ...number[]] [ts-assign-type]
+        objects.ts:19:14: error: `wrong` is a [string, ...number[], boolean]; this gives it a [string, number, boolean, boolean] [ts-assign-type]
         2 files, 5 errors, 0 warnings
         ljos: 5 errors
         """
@@ -187,8 +187,8 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:3:37: error: `third` is an object; this gives it a [number, string] [ts-assign-type]
-        objects.ts:5:31: error: `nums` is a number[]; this gives it a [number, string] [ts-assign-type]
+        objects.ts:3:14: error: `third` is `{ 2: string }`; this gives it a [number, string] [ts-assign-type]
+        objects.ts:5:14: error: `nums` is a number[]; this gives it a [number, string] [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -207,8 +207,8 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:3:47: error: `named` is an object; this gives it a [number, ...string[], boolean] [ts-assign-type]
-        objects.ts:4:38: error: `maybe` is an object; this gives it a [number, ...string[]] [ts-assign-type]
+        objects.ts:3:14: error: `named` is `{ 1: boolean | string }`; this gives it a [number, ...string[], boolean] [ts-assign-type]
+        objects.ts:4:14: error: `maybe` is `{ 1?: string }`; this gives it a [number, ...string[]] [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
