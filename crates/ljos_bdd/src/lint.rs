@@ -18,6 +18,11 @@ const FORBIDDEN: &[&str] = &["egui", "kittest", "widget", "draw call", "crate"];
 static QT_VERSION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"Qt 6\.\d+").expect("static regex"));
 const MAX_QML_LINES: usize = 25;
+/// The file a doc string is given as: `Given the file "bin/cargo":`.
+static FILE_STEP: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\bthe file "([^"]+)":\s*$"#).expect("static regex"));
+static FIRST_ARG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\$\{?1\b").expect("static regex"));
 
 #[derive(Debug, Default)]
 pub struct Report {
@@ -86,6 +91,49 @@ fn shape(step: &str) -> String {
         .into_owned()
 }
 
+/// A stand-in `cargo` a scenario gives, read a line at a time. A task of
+/// `mise-tasks/` run in a linked worktree hands cargo its main checkout's
+/// settings as `--config` arguments ahead of the rest, even of `--version`
+/// (`cargo` in mise-tasks/_lib/env.sh). CI runs in a main checkout, where
+/// none come, so a stand-in that reads its first argument before it skips
+/// them passes there and fails on every developer's worktree (#1559).
+#[derive(Default)]
+struct StandInCargo {
+    is_cargo: bool,
+    skips_config: bool,
+}
+
+impl StandInCargo {
+    fn new(file: Option<&str>) -> Self {
+        Self {
+            is_cargo: file.is_some_and(|f| f.rsplit('/').next() == Some("cargo")),
+            skips_config: false,
+        }
+    }
+
+    /// What is wrong with this line of the script, if anything.
+    fn read(&mut self, line: &str) -> Option<String> {
+        let code = line.trim_start();
+        if !self.is_cargo || code.starts_with('#') {
+            return None;
+        }
+        if code.contains("--config") {
+            self.skips_config = true;
+        }
+        if self.skips_config || !FIRST_ARG.is_match(code) {
+            return None;
+        }
+        // Said once per stand-in.
+        self.is_cargo = false;
+        Some(
+            "the stand-in cargo reads its first argument before it skips the --config \
+             arguments a linked worktree's task puts first; \
+             start it with `while [ \"$1\" = --config ]; do shift 2; done`"
+                .to_owned(),
+        )
+    }
+}
+
 /// Lint every `.feature` under `features_dir`.
 #[must_use]
 pub fn lint(features_dir: &Path, steps_source: &str) -> Report {
@@ -122,8 +170,25 @@ pub fn lint(features_dir: &Path, steps_source: &str) -> Report {
 
         let mut in_doc = false;
         let mut doc_lines = 0;
+        let mut given_as: Option<&str> = None;
+        let mut stand_in = StandInCargo::default();
         for (i, line) in text.lines().enumerate() {
+            if !in_doc && !line.trim().is_empty() && !line.trim_start().starts_with("\"\"\"") {
+                given_as = FILE_STEP
+                    .captures(line)
+                    .and_then(|c| c.get(1))
+                    .map(|m| m.as_str());
+            }
+            if in_doc
+                && !line.trim_start().starts_with("\"\"\"")
+                && let Some(m) = stand_in.read(line)
+            {
+                err(format!("line {}: {m}", i + 1));
+            }
             if line.trim_start().starts_with("\"\"\"") {
+                if !in_doc {
+                    stand_in = StandInCargo::new(given_as.take());
+                }
                 if in_doc && doc_lines > MAX_QML_LINES {
                     err(format!(
                         "line {}: doc string has {doc_lines} lines (max {MAX_QML_LINES})",
@@ -291,6 +356,42 @@ mod tests {
         let r = lint(d.path(), STEPS);
         assert!(r.errors.is_empty(), "{:?}", r.errors);
         assert_eq!((r.scenarios, r.planned_steps), (2, 1));
+    }
+
+    fn stand_in(script: &str) -> Vec<String> {
+        let d = tmp("cargo");
+        let doc: String = script.lines().map(|l| format!("      {l}\n")).collect();
+        write(
+            d.path(),
+            "s.feature",
+            &format!(
+                "# Sources:\n#   x\n@ljos-only\nFeature: F\n  Background:\n    Given the file \"bin/cargo\":\n      \"\"\"sh\n{doc}      \"\"\"\n  Scenario: s\n    When \"A.qml\" is loaded\n"
+            ),
+        );
+        lint(
+            d.path(),
+            &format!("{STEPS}#[given(regex = r#\"^the file \"([^\"]+)\":$\"#)]"),
+        )
+        .errors
+    }
+
+    #[test]
+    fn a_stand_in_cargo_skips_the_settings_a_worktree_gives_before_it_reads_its_arguments() {
+        let late = stand_in(
+            "#!/bin/sh\n# --config is said here only in a comment\n[ \"$1\" = --version ] && exit 0\necho \"cargo $*\" | sed 's/--config [^ ]* //g'\n",
+        );
+        assert_eq!(late.len(), 1, "{late:?}");
+        assert!(
+            late[0].contains("s.feature: line 10: the stand-in cargo reads its first argument"),
+            "{late:?}"
+        );
+        let skipping = stand_in(
+            "#!/bin/sh\nwhile [ \"$1\" = --config ]; do shift 2; done\n[ \"$1\" = --version ] && exit 0\n",
+        );
+        assert!(skipping.is_empty(), "{skipping:?}");
+        // Reading every argument at once takes the settings with them.
+        let whole = stand_in("#!/bin/sh\necho \"cargo $*\" >> built.log\n");
+        assert!(whole.is_empty(), "{whole:?}");
     }
 
     #[test]
