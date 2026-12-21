@@ -507,6 +507,13 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// Whether a type read since it was cleared is `typeof` a `let` or
     /// `const` not yet bound (`Checker::bind_ahead_reading`).
     dead_query: bool,
+    /// Where the value being read goes, said as tsc says it: the name
+    /// declared, the target, the member's name. An optional member set
+    /// to `undefined` is said there (TS2375), not at its value.
+    pub(super) exact_at: Option<Span>,
+    /// Whether what is elaborated is what `satisfies` is given, which is
+    /// held to what it is and goes into no place (`check_satisfies`).
+    pub(super) satisfying: bool,
     /// The generic function the last call of one was made, by the module
     /// and span of the call: what its guard narrows to is what its
     /// arguments made of it as they were read, not as reading them again
@@ -641,6 +648,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             context_reads: Vec::new(),
             quiet: 0,
             dead_query: false,
+            exact_at: None,
+            satisfying: false,
             generic_call: None,
             locals: Vec::new(),
             next_local: 0,
@@ -3279,8 +3288,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     }
 
     /// `check_assign`, said at `at`: a declaration's name or an
-    /// assignment's target, where TypeScript says it, while what the value
-    /// reads (an index past the end) is still said at the value.
+    /// assignment's target, where TypeScript says it, even where it is what
+    /// the value reads (an index past the end) that does not fit.
     pub(super) fn check_assign_at(
         &mut self,
         name: &str,
@@ -3301,8 +3310,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if let Some(why) = self.index_why(span) {
             let defined = self.arena.without_undefined(given);
             if self.takes(target, defined) {
+                // Said where the value goes, as tsc says it; the message
+                // names the read.
                 let text = self.text(span);
-                self.read_undefined(text, &why, span);
+                self.read_undefined(text, &why, at);
                 return;
             }
         }

@@ -1849,25 +1849,16 @@ impl Arena {
             Kind::Num(bits) => number_text(f64::from_bits(*bits)),
             Kind::Str(s) => format!("\"{s}\""),
             // `string | (() => number)`: unwrapped, the union would be the
-            // function's result. What may be missing comes last, `null` then
-            // `undefined`, as TypeScript writes `string | null | undefined`.
-            Kind::Union(parts) => {
-                let last = |p: &Ty| match self.kind(*p) {
-                    Kind::Null => 1,
-                    Kind::Undefined => 2,
-                    _ => 0,
-                };
-                let mut parts = parts.to_vec();
-                parts.sort_by_key(last);
-                parts
-                    .iter()
-                    .map(|p| match self.kind(*p) {
-                        Kind::Function(_) => format!("({})", self.display(*p, object)),
-                        _ => self.display(*p, object),
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" | ")
-            }
+            // function's result.
+            Kind::Union(parts) => self
+                .written_order(parts, object)
+                .iter()
+                .map(|p| match self.kind(*p) {
+                    Kind::Function(_) => format!("({})", self.display(*p, object)),
+                    _ => self.display(*p, object),
+                })
+                .collect::<Vec<_>>()
+                .join(" | "),
             Kind::Object(o) | Kind::Type(o) => object(*o),
             Kind::Namespace(name) => name.to_string(),
             Kind::Module(key) | Kind::Script(key) => format!("typeof import(\"./{key}\")"),
@@ -2006,6 +1997,95 @@ impl Arena {
         }
     }
 
+    /// A union's parts in the order TypeScript 7 writes them, whatever
+    /// order they were made in: `void`, then `string`, `number`, string
+    /// literals by their text, number literals by their value, `boolean`,
+    /// `object`, type parameters in the order they were declared, the
+    /// named object types by name and then by their type arguments, the
+    /// object types written out as they came, and `null` and `undefined`
+    /// last.
+    pub(crate) fn written_order(&self, parts: &[Ty], object: &dyn Fn(u32) -> String) -> Vec<Ty> {
+        let mut parts = parts.to_vec();
+        parts.sort_by(|a, b| self.written_cmp(*a, *b, object));
+        parts
+    }
+
+    fn written_cmp(&self, a: Ty, b: Ty, object: &dyn Fn(u32) -> String) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        let rank = |ty: Ty| -> u8 {
+            if self.interface_name(ty).is_some() {
+                return 10;
+            }
+            match self.kind(ty) {
+                Kind::Void => 0,
+                Kind::String | Kind::Color => 1,
+                Kind::Number => 2,
+                Kind::Enum { .. } | Kind::Key { .. } => 3,
+                Kind::Str(_) => 4,
+                Kind::Num(_) => 5,
+                Kind::Boolean | Kind::Bool(_) => 6,
+                Kind::NonPrimitive => 8,
+                Kind::Param { .. } => 9,
+                Kind::Array { .. }
+                | Kind::Map { .. }
+                | Kind::Promise(_)
+                | Kind::Web(_)
+                | Kind::Object(_)
+                | Kind::Type(_) => 10,
+                Kind::Null => 20,
+                Kind::Undefined => 21,
+                _ => 12,
+            }
+        };
+        let (ra, rb) = (rank(a), rank(b));
+        if ra != rb {
+            return ra.cmp(&rb);
+        }
+        match (self.kind(a), self.kind(b)) {
+            // By UTF-16 code unit, as TypeScript compares strings.
+            (Kind::Str(x), Kind::Str(y)) => x.encode_utf16().cmp(y.encode_utf16()),
+            (Kind::Num(x), Kind::Num(y)) => f64::from_bits(*x).total_cmp(&f64::from_bits(*y)),
+            (Kind::Bool(x), Kind::Bool(y)) => x.cmp(y),
+            (Kind::Param { id: x, .. }, Kind::Param { id: y, .. }) => x.cmp(y),
+            _ if ra == 10 => {
+                let (na, args_a) = self.written_name(a, object);
+                let (nb, args_b) = self.written_name(b, object);
+                na.encode_utf16().cmp(nb.encode_utf16()).then_with(|| {
+                    for (x, y) in args_a.iter().zip(&args_b) {
+                        let order = self.written_cmp(*x, *y, object);
+                        if order != Ordering::Equal {
+                            return order;
+                        }
+                    }
+                    args_a.len().cmp(&args_b.len())
+                })
+            }
+            // An object type written out keeps its place.
+            _ => Ordering::Equal,
+        }
+    }
+
+    /// A named object type's name and type arguments: `Array` and
+    /// `[number]` of `number[]`.
+    fn written_name(&self, ty: Ty, object: &dyn Fn(u32) -> String) -> (String, Vec<Ty>) {
+        if let Some(name) = self.interface_name(ty) {
+            return (name.to_string(), Vec::new());
+        }
+        match self.kind(ty) {
+            Kind::Array {
+                elem,
+                readonly: false,
+            } => ("Array".into(), vec![*elem]),
+            Kind::Array {
+                elem,
+                readonly: true,
+            } => ("ReadonlyArray".into(), vec![*elem]),
+            Kind::Map { key, value } => ("Map".into(), vec![*key, *value]),
+            Kind::Promise(value) => ("Promise".into(), vec![*value]),
+            _ => (self.display(ty, object), Vec::new()),
+        }
+    }
+
     /// An object type in a message's words: written out, or its
     /// interface's name, where that stays short; else "an object".
     fn object_word(&self, ty: Ty, object: &dyn Fn(u32) -> String) -> String {
@@ -2023,7 +2103,7 @@ impl Arena {
     /// The type in a message's words: "a number", "a string or undefined".
     pub(crate) fn word(&self, ty: Ty, object: &dyn Fn(u32) -> String) -> String {
         let mut words: Vec<String> = Vec::new();
-        for part in self.parts(ty) {
+        for part in &self.written_order(self.parts(ty), object) {
             let word = match self.kind(*part) {
                 Kind::Error => "an error".into(),
                 Kind::Unknown => "an unknown value".into(),
