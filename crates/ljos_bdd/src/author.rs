@@ -2535,6 +2535,30 @@ fn place_wake(ago: Duration, asking: Counting, counted: Counting) -> Option<Wake
 mod tests {
     use super::*;
 
+    // A program the author builds with the bundle, in a ledger run under
+    // LJOS_FEATURES_NO_BUILD=1 with no programs named, is refused before
+    // the bundle runs, naming what names built ones.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_the_bundle_builds_is_not_built_when_builds_are_refused() {
+        if !testrun::refusing_builds_child() {
+            testrun::run_refusing_builds(
+                "author::tests::a_program_the_bundle_builds_is_not_built_when_builds_are_refused",
+            );
+            return;
+        }
+        let mut rig = Rig::new().unwrap();
+        let line = "mise-tasks/bundle . --out app";
+        let err = rig.run_in(line, None).expect_err("the build is refused");
+        assert!(
+            err.starts_with(&format!(
+                "LJOS_FEATURES_NO_BUILD=1, and the program `{line}` makes would be built here"
+            )) && err.ends_with("name it with LJOS_DYLIB_PROGRAMS"),
+            "{err}"
+        );
+        assert!(rig.ran.is_none(), "the bundle did not run");
+    }
+
     #[test]
     fn a_listed_star_stands_for_part_of_one_name_and_each_line_for_one_file() {
         let held = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
