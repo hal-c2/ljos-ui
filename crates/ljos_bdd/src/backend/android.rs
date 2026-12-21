@@ -1240,6 +1240,30 @@ impl Phone {
             .any(|l| l.contains(&format!("{}/", self.id))))
     }
 
+    /// What the user sees instead of the application, for a step that
+    /// waited for it in vain: the activity in front and the words on its
+    /// screen (a question the picker asks, a picker still saving).
+    fn shown(&self) -> String {
+        let front = self.shell("dumpsys activity activities").map(|said| {
+            said.lines()
+                .find(|l| l.contains("topResumedActivity") || l.contains("ResumedActivity:"))
+                .map_or_else(|| "none".to_owned(), |l| l.trim().to_owned())
+        });
+        let words = self.screen().map(|nodes| {
+            nodes
+                .iter()
+                .map(|n| if n.text.is_empty() { &n.desc } else { &n.text })
+                .filter(|shown| !shown.is_empty())
+                .cloned()
+                .collect::<Vec<_>>()
+        });
+        match (front, words) {
+            (Ok(front), Ok(words)) => format!("in front is {front}, its screen has {words:?}"),
+            (Ok(front), Err(e)) => format!("in front is {front}, its screen was not read: {e}"),
+            (Err(e), _) => format!("what is in front was not read: {e}"),
+        }
+    }
+
     /// Waits until the application is in front, or behind, as `front`
     /// says, or until `within` has passed: whether it was.
     fn wait_front(&self, front: bool, within: Duration) -> Result<bool> {
@@ -1880,9 +1904,11 @@ impl AndroidBackend {
     fn heard(&mut self) -> Result<()> {
         let until = Instant::now() + PICKER;
         if !self.phone()?.wait_front(true, PICKER)? {
-            return Err(BackendError::Failed(
-                "the application didn't come back from the document picker".into(),
-            ));
+            return Err(BackendError::Failed(format!(
+                "the application didn't come back from the document picker in {} s; {}",
+                PICKER.as_secs(),
+                self.phone()?.shown()
+            )));
         }
         if let Some(dialog) = self.opened.take() {
             loop {
