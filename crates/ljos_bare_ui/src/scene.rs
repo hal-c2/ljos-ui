@@ -401,7 +401,7 @@ fn glow_order(
                 return Vec::new();
             };
             (0..ids.len())
-                .filter(|&j| j != i && within(tree, node(j), source))
+                .filter(|&j| j != i && drawn_within(tree, node(j), source))
                 .collect()
         })
         .collect();
@@ -439,13 +439,22 @@ fn place(i: usize, feeds: &[Vec<usize>], mark: &mut [u8], order: &mut Vec<usize>
     order.push(i);
 }
 
-/// Whether `node` is `top` or under it.
-fn within(tree: &RenderTree, mut node: NodeId, top: NodeId) -> bool {
+/// Whether `node` is `top`, or under it and drawn with it: what is under
+/// a hidden or see-through node below `top` is not, as the source's own
+/// renderer leaves it out. `top`'s own visibility does not count: a hidden
+/// source is drawn by the effect that uses it.
+fn drawn_within(tree: &RenderTree, mut node: NodeId, top: NodeId) -> bool {
     loop {
         if node == top {
             return true;
         }
-        match tree.node(node).and_then(|n| n.parent()) {
+        let Some(n) = tree.node(node) else {
+            return false;
+        };
+        if n.is_unseen() {
+            return false;
+        }
+        match n.parent() {
             Some(p) => node = p,
             None => return false,
         }

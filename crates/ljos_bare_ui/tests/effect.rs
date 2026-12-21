@@ -756,3 +756,64 @@ fn an_effect_drawn_by_another_is_brought_up_to_date_first_though_hidden() {
     let panel = Panel::draw(&scene, 120, 80);
     assert_eq!(panel.at(60, 40), 0, "nothing shows the chain");
 }
+
+const HIDDEN_INSIDE: &str = r##"
+import Ljos.Ui
+
+Rectangle {
+    width: 120
+    height: 80
+    fill: "black"
+    MultiEffect {
+        anchors.fill: parent
+        source: holder
+    }
+    Item {
+        id: holder
+        anchors.fill: parent
+        visible: false
+        Item {
+            objectName: "inside"
+            anchors.fill: parent
+            HIDDEN
+            Rectangle {
+                id: square
+                x: 50
+                y: 30
+                width: 20
+                height: 20
+                fill: "white"
+            }
+            MultiEffect {
+                anchors.fill: parent
+                source: square
+                shadowEnabled: true
+                shadowColor: "#00ff00"
+                shadowBlur: 0.5
+                blurMax: 16
+            }
+        }
+    }
+}
+"##;
+
+/// An effect under a hidden or see-through item inside another effect's
+/// source is not drawn by it, so its shadow is not made, as the source's
+/// own renderer leaves it out; shown again, it is.
+#[test]
+fn an_effect_hidden_inside_a_source_makes_no_shadow() {
+    for (hidden, prop, shown) in [
+        ("visible: false", "visible", Value::Bool(true)),
+        ("opacity: 0", "opacity", Value::Real(1.0)),
+    ] {
+        let (engine, root) = load(&HIDDEN_INSIDE.replace("HIDDEN", hidden));
+        let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+        scene.frame();
+        assert_eq!(scene.glow_memory().made, 0, "{hidden}");
+
+        let inside = find(&engine, root, "inside");
+        engine.write_by_name(inside, prop, shown).expect(prop);
+        scene.frame();
+        assert_eq!(scene.glow_memory().made, 1, "{hidden}: shown again");
+    }
+}
