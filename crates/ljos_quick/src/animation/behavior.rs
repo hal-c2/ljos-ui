@@ -186,6 +186,14 @@ pub(crate) fn follow(
         return false;
     }
     release(engine, target, prop);
+    // Told before the property shows `before`, while what the state gave
+    // is still on top: a handler of `targetValue` that feeds a binding of
+    // the state's is a binding loop, as on Qt.
+    let to = match &defaults.to {
+        Some(to) if member.is_some() => to.clone(),
+        _ => after.clone(),
+    };
+    note_bound_target(engine, behavior, (target, prop), &to);
     let Ok(hold) = engine.push_override(target, prop, OverrideContent::Value(held)) else {
         return false;
     };
@@ -199,10 +207,6 @@ pub(crate) fn follow(
     }
     if let Some(f) = attached.by_prop.borrow_mut().get_mut(&(target, prop)) {
         f.hold = Some(hold);
-    }
-    match &defaults.to {
-        Some(to) if member.is_some() => note_target(engine, behavior, to),
-        _ => note_target(engine, behavior, after),
     }
     // At the end the value underneath shows again: the state's.
     let done: driver::Done = Rc::new(move |e| {
@@ -438,7 +442,13 @@ fn intercept_member(
                 }
             }
         }
-        e.after_binding(move |e| note_target(e, behavior, &Value::Real(to)));
+        e.after_binding(move |e| {
+            let to = Value::Real(to);
+            match how {
+                Interception::Binding => note_bound_target(e, behavior, (target, prop), &to),
+                Interception::Write => note_target(e, behavior, &to),
+            }
+        });
         return false;
     }
     let Some(anim) = anim else { return false };
@@ -493,13 +503,17 @@ fn intercept_member(
                 if !waiting_for(e, behavior, &to) || !e.is_alive(anim) || !e.is_alive(proxy) {
                     return;
                 }
-                // As in `intercept`: what is still to run runs at the
-                // batch's end, before the start, and may replace this value.
-                e.batch(|| {
-                    let _ = e.write_internal(target, prop, held, WriteKind::Animation);
-                    from(e);
-                    note_target(e, behavior, &to);
+                // As in `intercept`: part of the binding's change, and what
+                // is still to run of what changed its input runs before the
+                // start and may replace this value.
+                e.as_change_of(target, prop, || {
+                    e.batch(|| {
+                        let _ = e.write_internal(target, prop, held, WriteKind::Animation);
+                        from(e);
+                        note_target(e, behavior, &to);
+                    });
                 });
+                e.batch(|| ());
                 if take_waiting(e, behavior, Some(&to)) && e.is_alive(anim) {
                     driver::start_driven(e, anim, &defaults, None);
                 }
@@ -568,7 +582,10 @@ fn intercept(
     }
     let Some(anim) = anim else {
         // `targetValue` is the value that came, animated or not.
-        e.after_binding(move |e| note_target(e, behavior, &to));
+        e.after_binding(move |e| match how {
+            Interception::Binding => note_bound_target(e, behavior, (target, prop), &to),
+            Interception::Write => note_target(e, behavior, &to),
+        });
         return false;
     };
     // A value a binding handed over earlier in this step, whose animation
@@ -595,13 +612,14 @@ fn intercept(
                         return;
                     }
                     if enabled {
-                        retarget(e, behavior, anim, &defaults);
+                        note_bound_target(e, behavior, (target, prop), &to);
+                        driver::start_driven(e, anim, &defaults, None);
                         return;
                     }
                     if had {
                         driver::settle_driven(e, anim);
                     }
-                    note_target(e, behavior, &to);
+                    note_bound_target(e, behavior, (target, prop), &to);
                 });
             }
         }
@@ -630,12 +648,15 @@ fn intercept(
                 if !waiting_for(e, behavior, &to) || !e.is_alive(anim) {
                     return;
                 }
-                // The handlers still to run of what changed the binding's
-                // input, and of `targetValue`, run at the batch's end, not
-                // inside the start: one may hand the binding a newer value
-                // (a fade in that a handler takes back), which is then
-                // started instead of this one.
-                e.batch(|| note_target(e, behavior, &to));
+                // The handlers of `targetValue` run as part of the
+                // binding's change: one that feeds the binding is a binding
+                // loop, and the property goes where the binding sent it.
+                // Those still to run of what changed the binding's input
+                // run next, not inside the start: one may hand the binding
+                // a newer value (a fade in that a handler takes back),
+                // which is then started instead of this one.
+                note_bound_target(e, behavior, (target, prop), &to);
+                e.batch(|| ());
                 if take_waiting(e, behavior, Some(&to)) && e.is_alive(anim) {
                     driver::start_driven(e, anim, &defaults, None);
                 }
@@ -643,6 +664,18 @@ fn intercept(
         }
     }
     true
+}
+
+/// [`note_target`] for a value a binding of the property gave: the
+/// handlers of `targetValue` run as part of the binding's change, so one
+/// that feeds the binding is a binding loop, as on Qt.
+fn note_bound_target(
+    e: &Engine,
+    behavior: ObjectId,
+    (target, prop): (ObjectId, PropIndex),
+    to: &Value,
+) {
+    e.as_change_of(target, prop, || note_target(e, behavior, to));
 }
 
 fn note_target(e: &Engine, behavior: ObjectId, to: &Value) {

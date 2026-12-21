@@ -1577,6 +1577,27 @@ impl<V: Clone + 'static> Graph<V> {
         Some(HandlerHold(self, target, Some(self.handler_level())))
     }
 
+    /// Runs `f` as part of the change `target`'s binding is making, as a
+    /// handler of that change runs ([`Graph::hold_for_handler`]): what `f`
+    /// writes that comes back to the binding is a binding loop, and the
+    /// binding keeps its value. The batches open now are lifted meanwhile,
+    /// so what `f`'s writes reach runs inside it, as a handler's does. For
+    /// a type that takes a binding's value on its way in and tells of it
+    /// itself, as a Behavior does with its `targetValue`. When `target` is
+    /// not bound, or its change is held already, `f` simply runs.
+    pub fn as_change_of<R>(&self, target: NodeId, f: impl FnOnce() -> R) -> R {
+        let Some(hold) = self.hold_for_handler(target) else {
+            return f();
+        };
+        let lift = hold.2.as_ref().map(|own| self.lift_batches(own));
+        let r = f();
+        // The hold ends with nothing batched, as a handler's does; then
+        // the batches are back.
+        drop(hold);
+        drop(lift);
+        r
+    }
+
     /// Ends the hold [`Graph::hold_for_handler`] took on `n`.
     fn end_handler_hold(&self, n: NodeId) {
         let (sources, cycle): (SmallVec<[NodeId; 4]>, Vec<NodeId>) = {
