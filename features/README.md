@@ -52,6 +52,10 @@ One directory per language or toolkit area, not per surface. Surfaces are tags.
 - QML goes in a doc string labelled `qml`, at most 25 lines, one concept. A file in Ljós's API
   (docs/DIALECT.md) goes in one labelled `ljos` instead, which a step reads as that file.
 - Counts of live objects are bands (`at most 14`), never exact numbers Qt itself does not guarantee.
+- A stand-in `cargo` that a task of `mise-tasks/` runs skips its leading `--config` arguments
+  (`while [ "$1" = --config ]; do shift 2; done`) before it reads any: in a linked worktree the task
+  hands cargo its main checkout's settings that way, ahead of the rest, even of `--version`. CI runs
+  in a main checkout, where none come. `features:lint` flags a stand-in that reads `$1` first.
 - Every file starts with a `# Sources:` block naming what its rules come from: Qt *documentation*
   URLs, Ljós's own docs and research reports, or published standards. Never Qt or Slint source code
   (CLEAN_ROOM.md).
