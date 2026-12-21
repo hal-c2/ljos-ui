@@ -15,19 +15,24 @@ if [ "${usage_check:-false}" = true ]; then
 fi
 cargo fmt --all ${check:+"$check"}
 
-# A crate in a workspace of its own (excluded from the workspace, or below
-# a member with a [workspace] table) is not one `cargo fmt --all` sees. Its
-# files are handed to rustfmt as they are, not through `cargo fmt
-# --manifest-path`: that asks cargo for the workspace's metadata, which
-# downloads every dependency, the esp toolchain's crates too. Each file's
-# edition is its workspace's, read from its manifest (`edition =`, or the
-# workspace's `[workspace.package]` one).
+# A crate `cargo fmt --all` does not see: one with a [workspace] table of
+# its own, and one the workspace's `exclude` names, which is the root of
+# its own workspace whether its manifest says so or not. Its files are
+# handed to rustfmt as they are, not through `cargo fmt --manifest-path`:
+# that asks cargo for the workspace's metadata, which downloads every
+# dependency, the esp toolchain's crates too. Each file's edition is its
+# crate's, read from its manifest (`edition =`, or the workspace's
+# `[workspace.package]` one).
+excluded=" $(sed -n '/^exclude *= *\[/,/\]/p' Cargo.toml | grep -o '"[^"]*"' | tr -d '"' | tr '\n' ' ')"
 others=()
 while IFS= read -r manifest; do
-  [ "$manifest" = Cargo.toml ] || others+=("$(dirname "$manifest")")
-done < <(git ls-files -- '*Cargo.toml' ':!:vendor/**' ':!:third_party/**' | while IFS= read -r m; do
-  grep -qx '\[workspace\]' "$m" && printf '%s\n' "$m"
-done)
+  [ "$manifest" != Cargo.toml ] || continue
+  dir="$(dirname "$manifest")"
+  case "$excluded" in
+    *" $dir "*) others+=("$dir") ;;
+    *) ! grep -qx '\[workspace\]' "$manifest" || others+=("$dir") ;;
+  esac
+done < <(git ls-files -- '*Cargo.toml' ':!:vendor/**' ':!:third_party/**')
 failed=0
 for dir in ${others[@]+"${others[@]}"}; do
   edition="$(sed -n 's/^edition *= *"\([0-9]*\)".*/\1/p' "$dir/Cargo.toml" | head -n 1)"

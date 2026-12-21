@@ -602,6 +602,25 @@ if out="$(LJOS_FEATURES_NO_BUILD=1 features_run --input "$suite")"; then
 else
   bad "features:run with LJOS_FEATURES_NO_BUILD=1 failed though the ledger was built before" "$out"
 fi
+# The @chromium path builds CEF's helper before anything else is read: the
+# refusal must be there before that build, and the build there without it.
+if out="$(PATH="$real/nobuild-bin:$PATH" LJOS_FEATURES_NO_BUILD=1 LJOS_BDD_CARGO_FEATURES=webengine features_run --input "$suite")"; then
+  bad "features:run with LJOS_FEATURES_NO_BUILD=1 and LJOS_BDD_CARGO_FEATURES=webengine passed" "$out"
+elif [ -e "$real/nobuild-cargo.log" ]; then
+  bad "features:run with LJOS_FEATURES_NO_BUILD=1 and LJOS_BDD_CARGO_FEATURES=webengine still ran cargo" "$(cat "$real/nobuild-cargo.log")"
+else
+  case "$out" in
+    *"features: LJOS_FEATURES_NO_BUILD=1, and ljos_webengine's helper, which LJOS_BDD_CARGO_FEATURES=webengine always builds, would be built here"*)
+      ok "features:run with LJOS_FEATURES_NO_BUILD=1 refuses to build CEF's helper, naming LJOS_BDD_CARGO_FEATURES" ;;
+    *) bad "features:run with LJOS_FEATURES_NO_BUILD=1 and LJOS_BDD_CARGO_FEATURES=webengine failed, but not refusing the helper's build" "$out" ;;
+  esac
+fi
+if out="$(PATH="$real/nobuild-bin:$PATH" LJOS_BDD_CARGO_FEATURES=webengine CEF_PATH="$real/cef" features_run --input "$suite")" &&
+  grep -q -- "build --quiet -p ljos_webengine --features cef --bin ljos-webengine-helper" "$real/nobuild-cargo.log" 2>/dev/null; then
+  ok "features:run with LJOS_BDD_CARGO_FEATURES=webengine builds CEF's helper, then runs the ledger"
+else
+  bad "features:run with LJOS_BDD_CARGO_FEATURES=webengine did not build CEF's helper and run the ledger" "$out"
+fi
 
 # --- features:desktop fails when its sandbox cannot start --------------------------
 
@@ -1993,6 +2012,58 @@ SH
   smoke_git config --unset diff.noisy.textconv
   rm -f "$smoke/.git/info/attributes"
   smoke_git checkout -q -- Cargo.lock
+fi
+
+# --- fmt formats what cargo fmt --all does not see --------------------------------
+
+# fmt runs on a copy of the tasks in a checkout of its own, with stand-ins for
+# cargo and rustfmt that note what they are asked. A crate the workspace's
+# `exclude` names is the root of a workspace of its own, [workspace] table or
+# not, so rustfmt is handed its files; so is a crate with a [workspace] of
+# its own; a member is left to `cargo fmt --all`.
+fmtroot="$real/fmtroot"
+mkdir -p "$fmtroot/fmt-bin" "$fmtroot/crates/member/src" "$fmtroot/crates/lone/src" "$fmtroot/crates/own/src"
+cp -R mise-tasks "$fmtroot/mise-tasks"
+cat >"$fmtroot/Cargo.toml" <<'TOML'
+[workspace]
+resolver = "3"
+members = ["crates/member"]
+exclude = [
+  "crates/lone",
+]
+
+[workspace.package]
+edition = "2024"
+TOML
+printf '[package]\nname = "member"\nedition.workspace = true\n' >"$fmtroot/crates/member/Cargo.toml"
+printf '[package]\nname = "lone"\nedition = "2021"\n' >"$fmtroot/crates/lone/Cargo.toml"
+printf '[package]\nname = "own"\nedition = "2024"\n\n[workspace]\n' >"$fmtroot/crates/own/Cargo.toml"
+for crate in member lone own; do
+  printf 'fn main() {}\n' >"$fmtroot/crates/$crate/src/main.rs"
+done
+for tool in cargo rustfmt; do
+  printf '#!/bin/sh\necho "%s $*" >>"$(dirname "$0")/asked.log"\n' "$tool" >"$fmtroot/fmt-bin/$tool"
+  chmod +x "$fmtroot/fmt-bin/$tool"
+done
+git -C "$fmtroot" init -q
+git -C "$fmtroot" add Cargo.toml crates
+if out="$(PATH="$fmtroot/fmt-bin:$PATH" bash "$fmtroot/mise-tasks/fmt" --check 2>&1)"; then
+  asked="$(cat "$fmtroot/fmt-bin/asked.log" 2>/dev/null)"
+  case "$asked" in
+    *"rustfmt --edition 2021 --check crates/lone/src/main.rs"*) ok "fmt formats a crate the workspace excludes, which has no [workspace] of its own, in its own edition" ;;
+    *) bad "fmt did not format crates/lone, which the workspace excludes" "$asked" ;;
+  esac
+  case "$asked" in
+    *"rustfmt --edition 2024 --check crates/own/src/main.rs"*) ok "fmt formats a crate with a [workspace] of its own" ;;
+    *) bad "fmt did not format crates/own, a workspace of its own" "$asked" ;;
+  esac
+  case "$asked" in
+    *crates/member/*) bad "fmt handed rustfmt a member of the workspace, which cargo fmt --all formats" "$asked" ;;
+    *"cargo fmt --all --check"*) ok "fmt leaves the workspace's members to cargo fmt --all" ;;
+    *) bad "fmt did not run cargo fmt --all" "$asked" ;;
+  esac
+else
+  bad "fmt --check failed in a checkout whose files are formatted" "$out"
 fi
 
 # --- The checkout is as it was ---------------------------------------------------
