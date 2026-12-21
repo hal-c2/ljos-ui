@@ -1207,6 +1207,68 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 7 errors
         """
 
+    # TypeScript: TS2322 at 4 and 5; 1, 2, 3 and 6 are accepted. A type parameter in a hole holds
+    # what its constraint holds, and one with no constraint is `unknown`, which no hole takes.
+    Scenario: A template's hole of a type parameter holds what the parameter's constraint holds
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function data<T extends string>(t: T): `data-${T}` { return `data-${t}` }
+        export function flag<T extends number | boolean>(t: T): `x${T}` { return `x${t}` }
+        export function list<T extends "a" | 1, U extends T>(u: U): `x${U}` { return `x${u}` }
+        export function loose<T>(t: T): `x${T}` | undefined { return undefined }
+        export function shape<T extends object>(t: T): `x${T}` | undefined { return undefined }
+        export const picked: "data-a" = data("a")
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:37: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is a `T` [ts-assign-type]
+        objects.ts:5:52: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is a `T` [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+    # TypeScript: TS2590 at 6; 2, 4, 5 and 7 are accepted. A template of no hole is a string
+    # literal, which `let` widens and `const` keeps. tsc makes a union of at most 100 000 strings.
+    Scenario: A template of no hole is a string, and one of too many strings is an error
+      Given the file "objects.ts" without its indentation:
+        """ts
+        let label = `a`
+        label = "b"
+        const fixed = `a`
+        export const kept: "a" = fixed
+        type U = "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j" | "k"
+        type Many = `${U}${U}${U}${U}${U}`
+        export const some: `${U}${U}${U}` = "abc"
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:6:13: error: this template makes 161051 types, more than the 100000 TypeScript makes a union of: write `string`, or a template of fewer holes [ts-forbidden]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    # TypeScript: TS2322 at 2; 1 is accepted. A string member of an object that satisfies a type
+    # is held to the template its member wants, as a string literal is. The checker says it at the
+    # object.
+    Scenario: An object's string member satisfies a template it is of
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const id = { id: "id-1" } satisfies { id: `id-${number}` }
+        export const bad = { id: "id-x" } satisfies { id: `id-${number}` }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:20: error: this is to satisfy `{ id: `id-${number}` }`; its `id` is `"id-x"`, not a string of `id-${number}` [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
   Rule: An index signature is held to each wider one whose keys hold its own
 
     # TypeScript: TS2413 at 1, 2, 3 and 4, twice at the `k${number}` index of 5 and once at its
@@ -1265,6 +1327,31 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:9:11: error: a number key of this object type is `"c"`, and every string key is `"a"`: a number key is a string key too [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
+        """
+
+    # TypeScript: TS2413 at 5, and twice at 7, once for each template of the union. An index
+    # signature written with an alias or a union of keys is said where it is written, one finding
+    # at a place, tsc's first.
+    Scenario: An inherited index signature is held to one written with an alias or a union of keys
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Num = number
+        type Pair = `a${string}` | `b${string}`
+        interface Base { [key: string]: string }
+        interface Wide { [key: string]: string }
+        interface Sub extends Base { [key: Num]: number }
+        interface Plain { [key: string]: string }
+        interface Paired extends Wide { [key: Pair]: number }
+        export type All = Sub | Paired | Plain
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:5:30: error: a number key of this object type is a number, and every string key is a string: a number key is a string key too [ts-assign-type]
+        objects.ts:7:33: error: a `a${string}` key of this object type is a number, and every string key is a string: a `a${string}` key is a string key too [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
         """
 
   Rule: A member of an object type may be keyed by a well-known symbol

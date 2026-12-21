@@ -217,6 +217,42 @@ Feature: An application offers its own tools and resources to agents
       Then the agent is refused with "invalid_argument"
       And the refusal mentions "1.5n"
 
+    # A pattern is a regular expression, and some keys of a template are past what one says
+    # exactly: "1e400" is no number, and ".1.2" is no `${number}.${number}`, as its first hole reads
+    # "". Such a key is held to what else it is, here the string index, and a key the pattern says
+    # for sure is held to the template's value alone.
+    Scenario: A key only near a template index's pattern is held to what else it is
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "rows"
+            description: "Fills the rows."
+            call: (args: { ".1.2": string; [key: string]: string | number; [row: `row-${number}`]: number; [at: `${number}.${number}`]: number }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rows" with:
+        """json
+        {".1.2": "ok", "1.2": 3, "row-1": 2, "row-1e400": "far", "other": "x"}
+        """
+      Then the answer's "/value" is null
+      When the agent calls the tool "rows" with:
+        """json
+        {".1.2": "ok", "row-1": "x"}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "/row-1"
+      When the agent calls the tool "rows" with:
+        """json
+        {".1.2": "ok", "1.2": "x"}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "/1.2"
+
     Scenario: A tool that gives one of several records gives it as it is
       Given the QML:
         """ljos
@@ -379,6 +415,28 @@ Feature: An application offers its own tools and resources to agents
       When the agent calls the tool "tags"
       Then the agent is refused with "app_faulted"
       And the refusal mentions "/data-one"
+
+    # JSON Schema holds a key no pattern matches to "additionalProperties". A pattern the server
+    # cannot read, a lookahead here, matches no key it is sure of, so its keys are held there too.
+    Scenario: A key of a pattern the server cannot read is held to the rule for other keys
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "pairs"
+            description: "Gives the pairs."
+            outputSchema: '{"type": "object", "patternProperties": {"^(?=a)a+$": {"type": "number"}}, "additionalProperties": false}'
+            call: (args: {}) => ({ "aa": 1 })
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "pairs"
+      Then the agent is refused with "app_faulted"
+      And the refusal mentions "aa"
+      And the refusal mentions "cannot read"
 
     Scenario: An application's resource is read through its read
       Given the inspector is connected with the capabilities "app"

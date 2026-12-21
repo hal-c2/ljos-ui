@@ -227,6 +227,63 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       ljos: 5 errors
       """
 
+  # TypeScript: TS2542 at 4, 8 and 10; 3, 6 and 7 are accepted. A key reads as readonly only where
+  # every index signature it reads through is: a symbol key through the symbol one, a template key
+  # through each whose keys hold its own, else the string one.
+  Scenario: A write through a template or symbol key is readonly only where each index signature it reads is
+    Given the file "keys.ts" without its indentation:
+      """ts
+      export function fill(mark: symbol, key: `a${string}`, other: `b${string}`): void {
+        const marks: { readonly [key: string]: number; [key: symbol]: number } = {}
+        marks[mark] = 1
+        marks["x"] = 1
+        const tagged: { readonly [key: string]: number; [key: `a${string}`]: number } = {}
+        tagged[key] = 1
+        tagged["ab"] = 1
+        tagged[other] = 1
+        const locked: { [key: string]: number; readonly [key: symbol]: number } = {}
+        locked[mark] = 1
+      }
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:4:3: error: `marks["x"]` is readonly: build a new object with the value it should have [ts-readonly]
+      keys.ts:8:3: error: `tagged[other]` is readonly: build a new object with the value it should have [ts-readonly]
+      keys.ts:10:3: error: `locked[mark]` is readonly: build a new object with the value it should have [ts-readonly]
+      2 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
+
+  # TypeScript: TS2322 at 5, 7 and 8; 4, 6 and 10 are accepted. Two template index signatures
+  # neither of which holds the other may both cover a key, and a value written through it goes
+  # into each; tsc reads it as their intersection, which is never empty.
+  Scenario: A write through a key two template index signatures cover goes into both
+    Given the file "keys.ts" without its indentation:
+      """ts
+      type Both = { [key: `a${string}`]: `x${string}`; [key: `${string}b`]: `${string}y` }
+      type Apart = { [key: `a${string}`]: `x${string}`; [key: `${string}b`]: `y${string}` }
+      export function fill(both: Both, apart: Apart, key: `a${string}b`): void {
+        both["ab"] = "xy"
+        both["ab"] = "x"
+        both[key] = "xy"
+        both[key] = "y"
+        apart["ab"] = "xy"
+      }
+      export function read(both: Both): `x${string}` | undefined { return both["ab"] }
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:5:16: error: `both["ab"]` is a string of `${string}y`; this gives it a string [ts-assign-type]
+      keys.ts:7:15: error: `both[key]` is a string of `x${string}`; this gives it a string [ts-assign-type]
+      keys.ts:8:17: error: `apart["ab"]` is a string of `y${string}`; this gives it a string [ts-assign-type]
+      2 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
+
   # TypeScript: TS2741 at 4, TS2322 at 7 and 9.
   Scenario: An object type with an index signature is given to another, and takes one
     Given the file "keys.ts" without its indentation:
