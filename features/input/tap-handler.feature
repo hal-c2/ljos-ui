@@ -96,3 +96,30 @@ Feature: TapHandler
     And the user touches 55, 5
     Then the property "n" of "root" is 1
     And the property "declared" of "root" is 1
+
+  # Whether a bounded tap stays within bounds is measured against the item
+  # the handler is in, whatever its target: with no target it taps as it
+  # would with its default one.
+  Scenario Outline: A tap with no target taps on its item under <policy>
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root; objectName: "root"
+        width: 200; height: 200
+        property int taps: 0
+        Item {
+          width: 100; height: 100
+          TapHandler { target: null; gesturePolicy: TapHandler.<policy>; onTapped: root.taps++ }
+        }
+      }
+      """
+    When the user touches 10, 10
+    Then the property "taps" of "root" is 1
+
+    Examples:
+      | policy              |
+      | DragThreshold       |
+      | WithinBounds        |
+      | ReleaseWithinBounds |
+      | DragWithinBounds    |
