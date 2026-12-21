@@ -1171,11 +1171,12 @@ Feature: TypeScript modules imported by a QML file
   # tsc 7.0.2 refuses lines 8 (TS2345), 9 to 12, 15, 17, 19 and 24
   # (TS2322), 14 (TS2741) and 25 (TS2559), and nothing else: an array goes
   # into an object type by its members wherever one is wanted, an
-  # argument's, a field's, an element's or a return's as an assignment's,
-  # each method held to what it takes and gives, `toString` and `at` as
-  # well. What a method gives goes in by its members too, a function's
-  # `length` and `name` (line 18), and a predicate may give anything, as
-  # lib's `=> unknown` (lines 20 to 22).
+  # argument's, a field's, an element's or a return's as an assignment's
+  # (lines 7 to 12), each method held to what it takes and gives (lines 15
+  # to 17), `toString` and `at` as well (line 13). What a method gives goes
+  # in by its members too (lines 18 and 19), a function by its `length`,
+  # `name` and `toString` (lines 23 to 25), and a predicate may give
+  # anything, as lib's `=> unknown` (lines 20 to 22).
   Scenario: An array goes into an object type by its members in a call, a field, an element and a return
     Given the file "members.ts" without its indentation:
       """ts
