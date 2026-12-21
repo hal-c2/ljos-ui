@@ -1807,7 +1807,14 @@ impl Arena {
                         let text = self.display(elem.ty, object);
                         let text = match (elem.place, self.kind(elem.ty)) {
                             (Place::Required, _) => return text,
+                            // `...(readonly string[])[]` and
+                            // `(readonly string[])?`: unwrapped, the
+                            // `readonly` would read as the `[]` or `?`
+                            // the place adds.
                             (_, Kind::Union(_) | Kind::Function(_)) => format!("({text})"),
+                            _ if self.elem_of(elem.ty).is_some_and(|(_, readonly)| readonly) => {
+                                format!("({text})")
+                            }
                             _ => text,
                         };
                         match elem.place {
