@@ -109,6 +109,7 @@ Feature: The Material style, in Qt's API and in Ljós's
         | ScrollBar                    |
         | ScrollIndicator              |
         | ScrollView                   |
+        | SearchField                  |
         | Slider                       |
         | SpinBox                      |
         | SplitView                    |
