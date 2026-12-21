@@ -193,6 +193,45 @@ pub(super) fn module_findings<'a, O: TypeOracle>(
     checker.module_found
 }
 
+/// Where `functions` is in reading a function.
+#[derive(Clone, Copy, PartialEq)]
+enum Reading {
+    New,
+    Open,
+    Read,
+}
+
+/// Puts the function `at` in `order` after those it names that say what
+/// they return only by their bodies (`after`), each once; one already
+/// open is a cycle, read in the order written.
+fn read_first(at: usize, after: &[Vec<usize>], state: &mut [Reading], order: &mut Vec<usize>) {
+    if state[at] != Reading::New {
+        return;
+    }
+    state[at] = Reading::Open;
+    for &before in &after[at] {
+        read_first(before, after, state, order);
+    }
+    state[at] = Reading::Read;
+    order.push(at);
+}
+
+/// The names a function's body reads, bare or as a member, by spelling:
+/// what it may call of the file's functions.
+#[derive(Default)]
+struct Names(std::collections::HashSet<String>);
+
+impl<'a> oxc_ast_visit::Visit<'a> for Names {
+    fn visit_identifier_reference(&mut self, it: &ljos_syntax::js::IdentifierReference<'a>) {
+        self.0.insert(it.name.to_string());
+    }
+
+    fn visit_static_member_expression(&mut self, it: &ljos_syntax::js::StaticMemberExpression<'a>) {
+        self.0.insert(it.property.name.to_string());
+        oxc_ast_visit::walk::walk_static_member_expression(self, it);
+    }
+}
+
 /// What the checker found, as a diagnostic: an error, but for what is
 /// only likely wrong.
 fn diagnostic(code: Code, message: String, span: ljos_ir::SourceSpan) -> Diagnostic {
@@ -1813,10 +1852,91 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// Walks the functions of the file's objects before their bindings, so
     /// that a call has the return type a function's body gives.
     ///
-    /// DECISION: a function with no return type written that calls another
-    /// such function declared after it gets the other's return type as
-    /// let by; TypeScript reads them in any order.
+    /// A function with no return type written says what it returns, and
+    /// the parameter it narrows, only once its body is read, so one that
+    /// names it is read after it, as TypeScript reads them in any order. A
+    /// function that names itself, or a cycle of them, is read in the
+    /// order written.
+    ///
+    /// DECISION: a function with no return type written that a function of
+    /// the same cycle calls before it is read gets what the checker lets by
+    /// (`signature`).
     fn functions(&mut self, object: &LjosObject<'a>, owner: Option<usize>) {
+        let mut all = Vec::new();
+        self.collect_functions(object, owner, &mut all);
+        let unwritten: HashMap<&str, Vec<usize>> =
+            all.iter()
+                .enumerate()
+                .fold(HashMap::new(), |mut by_name, (at, (_, function))| {
+                    if function.return_type.is_none()
+                        && let Some(id) = &function.id
+                    {
+                        by_name.entry(id.name.as_str()).or_default().push(at);
+                    }
+                    by_name
+                });
+        let after: Vec<Vec<usize>> = if unwritten.is_empty() {
+            vec![Vec::new(); all.len()]
+        } else {
+            all.iter()
+                .enumerate()
+                .map(|(at, (_, function))| {
+                    let mut names = Names::default();
+                    oxc_ast_visit::Visit::visit_function(
+                        &mut names,
+                        function,
+                        oxc_syntax::scope::ScopeFlags::Function,
+                    );
+                    let mut before: Vec<usize> = names
+                        .0
+                        .iter()
+                        .filter_map(|name| unwritten.get(name.as_str()))
+                        .flatten()
+                        .copied()
+                        .filter(|&other| other != at)
+                        .collect();
+                    before.sort_unstable();
+                    before.dedup();
+                    before
+                })
+                .collect()
+        };
+        let mut state = vec![Reading::New; all.len()];
+        let mut order = Vec::with_capacity(all.len());
+        for at in 0..all.len() {
+            read_first(at, &after, &mut state, &mut order);
+        }
+        for at in order {
+            let (index, function) = all[at];
+            let name = function.id.as_ref().map(|id| id.name.as_str());
+            let outer = self.this.replace(index);
+            let walked = self.function(function, None);
+            self.this = outer;
+            if let Some(name) = name {
+                // A generic one's body read its type parameters as
+                // themselves, and what it gives is generic in them, its
+                // return what the body returns where none is written.
+                self.own.insert(
+                    (index, name),
+                    Own {
+                        ty: walked,
+                        written: None,
+                        property: false,
+                        resets: false,
+                    },
+                );
+            }
+        }
+    }
+
+    /// The functions of `object` and the objects in it, in the order
+    /// written, each with the object it is a member of.
+    fn collect_functions<'o>(
+        &self,
+        object: &'o LjosObject<'a>,
+        owner: Option<usize>,
+        all: &mut Vec<(usize, &'o ljos_syntax::js::Function<'a>)>,
+    ) {
         let index = if is_group(object) {
             owner
         } else {
@@ -1824,47 +1944,39 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         };
         for member in &object.members {
             match member {
-                LjosMember::Object(child) => self.functions(child, index),
-                LjosMember::Binding(binding) => self.functions_value(&binding.value, index),
+                LjosMember::Object(child) => self.collect_functions(child, index, all),
+                LjosMember::Binding(binding) => {
+                    self.collect_functions_value(&binding.value, index, all);
+                }
                 LjosMember::Property(declaration) => {
                     if let Some(value) = &declaration.value {
-                        self.functions_value(value, index);
+                        self.collect_functions_value(value, index, all);
                     }
                 }
                 LjosMember::Function(function) => {
-                    let Some(index) = index else { continue };
-                    let name = function.id.as_ref().map(|id| id.name.as_str());
-                    let outer = self.this.replace(index);
-                    let walked = self.function(function, None);
-                    self.this = outer;
-                    if let Some(name) = name {
-                        // A generic one's body read its type parameters as
-                        // themselves, and what it gives is generic in them,
-                        // its return what the body returns where none is
-                        // written.
-                        self.own.insert(
-                            (index, name),
-                            Own {
-                                ty: walked,
-                                written: None,
-                                property: false,
-                                resets: false,
-                            },
-                        );
+                    if let Some(index) = index {
+                        all.push((index, function));
                     }
                 }
-                LjosMember::InlineComponent(inline) => self.functions(&inline.object, None),
+                LjosMember::InlineComponent(inline) => {
+                    self.collect_functions(&inline.object, None, all);
+                }
                 LjosMember::Signal(_) | LjosMember::Enum(_) => {}
             }
         }
     }
 
-    fn functions_value(&mut self, value: &LjosBindingValue<'a>, owner: Option<usize>) {
+    fn collect_functions_value<'o>(
+        &self,
+        value: &'o LjosBindingValue<'a>,
+        owner: Option<usize>,
+        all: &mut Vec<(usize, &'o ljos_syntax::js::Function<'a>)>,
+    ) {
         match value {
-            LjosBindingValue::Object(object) => self.functions(object, owner),
+            LjosBindingValue::Object(object) => self.collect_functions(object, owner, all),
             LjosBindingValue::Objects(objects) => {
                 for object in objects {
-                    self.functions(object, owner);
+                    self.collect_functions(object, owner, all);
                 }
             }
             LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {}
