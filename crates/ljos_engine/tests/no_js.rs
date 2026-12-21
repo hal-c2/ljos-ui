@@ -7,7 +7,7 @@
 #[path = "it/support/mod.rs"]
 mod support;
 
-use ljos_engine::Value;
+use ljos_engine::{NEEDS_JS, Value};
 
 /// Each binding here lowers to tier 0, so no build needs a JS engine for it.
 const TYPED: &str = r#"
@@ -69,7 +69,7 @@ fn a_binding_only_quickjs_can_run_is_refused_with_the_reason() {
         .create_from_url("Main", None, Vec::new())
         .expect_err("a binding only QuickJS runs cannot load without it");
     let text = err.to_string();
-    assert!(text.contains("needs the `js` feature"), "{text}");
+    assert!(text.contains(NEEDS_JS), "{text}");
     // The file and the binding's line, so the author can find it.
     assert!(text.contains("Main"), "{text}");
     assert!(text.contains(":6:"), "{text}");
@@ -103,7 +103,7 @@ fn a_handler_only_quickjs_can_run_is_refused_and_named() {
         .create_from_url("Main", None, Vec::new())
         .expect_err("a handler only QuickJS runs cannot load without it");
     let text = err.to_string();
-    assert!(text.contains("needs the `js` feature"), "{text}");
+    assert!(text.contains(NEEDS_JS), "{text}");
     assert!(
         text.contains("signal handler (Component.onCompleted)"),
         "{text}"
@@ -139,7 +139,7 @@ fn a_file_that_imports_a_script_is_refused_and_names_the_script() {
         .create_from_url("Main", None, Vec::new())
         .expect_err("a file that imports a script cannot load without QuickJS");
     let text = err.to_string();
-    assert!(text.contains("needs the `js` feature"), "{text}");
+    assert!(text.contains(NEEDS_JS), "{text}");
     assert!(text.contains("script \"logic.js\""), "{text}");
     // Why compiled code did not stand in for it, so a build whose code is
     // there but does not match is told apart from one with none.
@@ -484,7 +484,7 @@ fn a_refused_library_file_leaves_no_stand_in_behind() {
         .engine
         .create_from_url("Uses", None, Vec::new())
         .expect_err("a library file with a binding only QuickJS runs cannot load without it");
-    assert!(err.to_string().contains("needs the `js` feature"), "{err}");
+    assert!(err.to_string().contains(NEEDS_JS), "{err}");
     let refused = h.warnings();
     assert!(
         !refused.iter().any(|w| w.contains("SceneGizmo")),

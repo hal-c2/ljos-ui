@@ -340,7 +340,7 @@ fn without_the_javascript_engine_a_stop_after_a_write_makes_nothing_and_is_named
     assert!(
         warnings
             .iter()
-            .any(|w| w.contains("Main.qml:10:") && w.contains("`js` feature")),
+            .any(|w| w.contains("Main.qml:10:") && w.contains(ljos_engine::NEEDS_JS)),
         "{warnings:?}"
     );
 }
@@ -1042,7 +1042,7 @@ fn a_declared_list_handed_back_or_written_around_is_left_to_the_script() {
         assert!(
             warnings
                 .iter()
-                .any(|w| w.contains("Main.qml:6:") && w.contains("`js` feature")),
+                .any(|w| w.contains("Main.qml:6:") && w.contains(ljos_engine::NEEDS_JS)),
             "{warnings:?}"
         );
     }

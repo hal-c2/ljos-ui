@@ -24,8 +24,9 @@ pub(crate) const PARENT_ID: u32 = u32::MAX - 1;
 /// written (`main.qml:12:5: binding, which the compiler lowered to …,
 /// needs the `js` feature …`). An engine with the JS host linked but kept
 /// off ([`Engine::set_without_js`](crate::Engine::set_without_js)) says the
-/// same: it loads as that build does.
-pub(crate) const NEEDS_JS: &str = "needs the `js` feature: this build has no JS engine to run it";
+/// same: it loads as that build does. Public so that a program which
+/// tells this refusal apart from other errors matches the very words.
+pub const NEEDS_JS: &str = "needs the `js` feature: this build has no JS engine to run it";
 
 /// The id a script holds an object by. Only a script holds one.
 #[cfg(feature = "js")]

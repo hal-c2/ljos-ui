@@ -192,7 +192,7 @@ impl Trace {
             .create_from_url(key_of(entry), None, Vec::new())
             .map_err(|e| {
                 let why = e.to_string();
-                if why.contains("JavaScript") {
+                if why.contains(ljos_engine::NEEDS_JS) {
                     format!("a device, which has no JavaScript engine, cannot load {entry}: {why}")
                 } else {
                     format!("a device cannot load {entry}: {why}")
