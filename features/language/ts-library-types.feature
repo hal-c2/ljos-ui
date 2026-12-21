@@ -57,7 +57,7 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         ljos: 5 errors
         """
 
-    # TypeScript: TS2322 at 2 and 5; 1, 4 and 6 are accepted (an optional parameter takes undefined).
+    # TypeScript: TS2322 at 3 and 6; 4, 5 and 7 are accepted (an optional parameter takes undefined).
     Scenario: An optional parameter is an optional element that takes undefined
       Given the file "objects.ts" without its indentation:
         """ts
