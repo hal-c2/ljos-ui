@@ -791,6 +791,40 @@ impl Engine {
                 .is_some_and(|l| l.file.scripts.contains(&key))
     }
 
+    /// Why compiled code registered by now does not have the script `key`
+    /// of `file`: a refusal that only said "needs JS" left a build whose
+    /// code was there but did not match with nothing to go on.
+    pub(crate) fn aot_script_miss(&self, file: &LoadedFile, key: &str) -> String {
+        let st = &self.inner.aot;
+        if !st.enabled.get() {
+            return "compiled code is turned off".to_string();
+        }
+        let table = st.table.borrow();
+        if table.is_empty() {
+            return "no compiled code is registered".to_string();
+        }
+        let content = ljos_ir::aot::content_key(&file.ir);
+        let Some(found) = table.get(&content) else {
+            let short: String = content[..4].iter().map(|b| format!("{b:02x}")).collect();
+            return format!(
+                "none of the {} compiled files registered was made from this file as it \
+                 loaded (content key {short}…)",
+                table.len()
+            );
+        };
+        if found.exprs.len() != file.ir.exprs.len() {
+            return format!(
+                "its compiled code has {} expressions, the file {}",
+                found.exprs.len(),
+                file.ir.exprs.len()
+            );
+        }
+        if !found.scripts.contains(&key) {
+            return "its compiled code left the script out".to_string();
+        }
+        "compiled code was registered after the file first ran".to_string()
+    }
+
     fn aot_linked<'f>(&self, file: &'f LoadedFile) -> Option<&'f Linked> {
         file.aot
             .get_or_init(|| {
