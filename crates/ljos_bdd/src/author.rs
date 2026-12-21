@@ -28,6 +28,7 @@ mod desktop;
 mod packed;
 pub(crate) mod rate;
 mod set;
+mod suite_task;
 pub use desktop::Setting;
 pub use packed::{Errors, Given, Log, Packing, Signing};
 pub use set::{Dynamic, Mapped, Program, Set, static_program_stands_alone};
@@ -436,6 +437,10 @@ struct Rig {
     /// Variables set (or, with `None`, taken away) for the commands the
     /// author runs, as the scenario gave them.
     env: BTreeMap<String, Option<String>>,
+    /// What the scenario says the suite's environment has besides this
+    /// process's own: the variables of the mise task it says runs the
+    /// suite, which the author's commands are not given.
+    runner: BTreeMap<String, String>,
     /// The application the author started and left running.
     app: Option<App>,
     /// A program of the scenario's and the application it started.
@@ -527,6 +532,7 @@ impl Rig {
             ran: None,
             settings: desktop::Settings::new(),
             env: BTreeMap::new(),
+            runner: BTreeMap::new(),
             app: None,
             family: None,
             packed: None,
@@ -764,6 +770,8 @@ impl Rig {
             // reach) runs the one under test, and does not build its own.
             command.env("LJOS_BIN", testrun::ljos_bin().map_err(|e| e.to_string())?);
         }
+        // The author runs it, not the suite's task (`mise run features:…`).
+        suite_task::as_the_author(&mut command, &self.runner);
         let project = self.physical_dir()?;
         for (key, value) in &self.env {
             match value {
@@ -1390,6 +1398,38 @@ impl Slot {
         self.rig(files)?
             .env
             .insert(name.to_owned(), value.map(str::to_owned));
+        Ok(())
+    }
+
+    /// Says the suite is run by the mise task `task` of this repository
+    /// (`features:changed`), started in the project's directory `dir`: the
+    /// suite's environment has what mise sets for it.
+    ///
+    /// # Errors
+    /// The repository has no such task, or the project cannot be made.
+    pub fn run_by_mise_task(&mut self, files: &Files, task: &str, dir: &str) -> Result<(), String> {
+        let rig = self.rig(files)?;
+        let started_in = rig.path(dir)?;
+        let root = testrun::workspace_root();
+        rig.runner
+            .extend(suite_task::variables(&root, task, &started_in)?);
+        Ok(())
+    }
+
+    /// Says the suite's mise task was given `value` for its argument or
+    /// flag `name`.
+    ///
+    /// # Errors
+    /// The project cannot be made.
+    pub fn suite_task_given(
+        &mut self,
+        files: &Files,
+        name: &str,
+        value: &str,
+    ) -> Result<(), String> {
+        self.rig(files)?
+            .runner
+            .insert(suite_task::argument(name), value.to_owned());
         Ok(())
     }
 

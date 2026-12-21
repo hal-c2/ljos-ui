@@ -84,7 +84,6 @@ Feature: The ESP32-S3 firmware builds, and says what it takes of flash and RAM
     And the author's environment has "CARGO_TARGET_DIR" set to "{project}/target"
     And the author's environment has no "LJOS_ESP_HOME"
     And the author's environment has no "LJOS_ESP_SIZE"
-    And the author's environment has no "MISE_ORIGINAL_CWD"
     And the author's environment has "HOME" set to "{project}/home"
 
   Scenario: The board's host tests run, both images build on the esp toolchain, and their sizes are printed

@@ -28,9 +28,6 @@ Feature: A directory of QML built into a small program of its own
           }
       }
       """
-    # The author runs the task without mise, from the scenario's directory;
-    # the `mise run` this suite runs under must not say they were elsewhere.
-    And the author's environment has no "MISE_ORIGINAL_CWD"
 
   Rule: The application is told the command line after the program
 

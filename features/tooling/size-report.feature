@@ -26,9 +26,6 @@ Feature: What a program weighs, and a budget it is held to
       import QtQuick
       Item {}
       """
-    # The author runs the task without mise, from the scenario's directory;
-    # the `mise run` this suite runs under must not say they were elsewhere.
-    And the author's environment has no "MISE_ORIGINAL_CWD"
 
   Rule: A report says what it would weigh before anything is built
 

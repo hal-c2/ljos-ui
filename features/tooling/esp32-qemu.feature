@@ -134,7 +134,6 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     And the author's environment has "CARGO_TARGET_DIR" set to "{project}/target"
     And the author's environment has no "LJOS_ESP_HOME"
     And the author's environment has no "LJOS_ESP_QEMU"
-    And the author's environment has no "MISE_ORIGINAL_CWD"
 
   Scenario: The example is built on the esp toolchain, booted in QEMU, and checked over UART and on the panel
     When the author runs "mise-tasks/esp32/qemu"

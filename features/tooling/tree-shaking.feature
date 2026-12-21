@@ -238,7 +238,6 @@ Feature: A program built from a directory carries only what its files reach
           Button { text: "Click" }
         }
         """
-      And the author's environment has no "MISE_ORIGINAL_CWD"
 
     Scenario: The build says which modules it reaches, and needs no list of parts
       When the author runs "mise-tasks/bundle . --dry"
@@ -294,7 +293,6 @@ Feature: A program built from a directory carries only what its files reach
           Button { text: "Click" }
         }
         """
-      And the author's environment has no "MISE_ORIGINAL_CWD"
       And the author's environment has no "QT_QUICK_CONTROLS_CONF"
       And the author's environment has no "QT_QUICK_CONTROLS_FALLBACK_STYLE"
 
@@ -413,7 +411,6 @@ Feature: A program built from a directory carries only what its files reach
           Button { text: "Click" }
         }
         """
-      And the author's environment has no "MISE_ORIGINAL_CWD"
 
     Scenario: A program with no network source carries no network client
       When the author runs "mise-tasks/bundle . --dry --report"
@@ -839,7 +836,6 @@ Feature: A program built from a directory carries only what its files reach
         import QtQuick
         Image { source: "img/used.png" }
         """
-      And the author's environment has no "MISE_ORIGINAL_CWD"
       When the author runs "mise-tasks/bundle . --dry --list-files"
       Then the command exits with status 0
       And the command's output mentions "leaves out img/unused.png"
@@ -854,7 +850,6 @@ Feature: A program built from a directory carries only what its files reach
           Image { source: name }
         }
         """
-      And the author's environment has no "MISE_ORIGINAL_CWD"
       When the author runs "mise-tasks/bundle . --dry"
       Then the command exits with status 0
       And the command's output mentions "computed: Main.qml:4:19 may name a file the build leaves out (--keep keeps it)"
@@ -878,7 +873,6 @@ Feature: A program built from a directory carries only what its files reach
           return n * n * n
         }
         """
-      And the author's environment has no "MISE_ORIGINAL_CWD"
 
     Scenario: An inline component nothing makes is left out, and the program runs
       Given the file "Main.qml":
@@ -1088,7 +1082,6 @@ Feature: A program built from a directory carries only what its files reach
         msgid "Open"
         msgstr "Öffnen"
         """
-      And the author's environment has no "MISE_ORIGINAL_CWD"
 
     Scenario: A catalogue keeps only the messages the program writes
       When the project is packed shaken
@@ -1171,7 +1164,6 @@ Feature: A program built from a directory carries only what its files reach
 
     Background:
       Given the font file "LjosEvenTest-Regular.ttf"
-      And the author's environment has no "MISE_ORIGINAL_CWD"
 
     Scenario: An icon font is cut to the glyphs its text draws
       Given the file "Main.qml":
@@ -1243,7 +1235,6 @@ Feature: A program built from a directory carries only what its files reach
         import QtQuick
         Item { }
         """
-      And the author's environment has no "MISE_ORIGINAL_CWD"
 
     Scenario: Asking for the compiler turns shaking off
       When the author runs "mise-tasks/bundle . --dry --inspector"
@@ -1337,7 +1328,6 @@ Feature: A program built from a directory carries only what its files reach
           }
         }
         """
-      And the author's environment has no "MISE_ORIGINAL_CWD"
 
     Scenario: An update reaching only what the program kept runs in place of its pack
       Given the file "second/Main.qml":
@@ -1512,7 +1502,6 @@ Feature: A program built from a directory carries only what its files reach
           }
         }
         """
-      And the author's environment has no "MISE_ORIGINAL_CWD"
 
     Scenario: An update signed with the program's key runs
       Given the shaken program takes only updates signed with its key
@@ -1657,7 +1646,6 @@ Feature: A program built from a directory carries only what its files reach
           }
         }
         """
-      And the author's environment has no "MISE_ORIGINAL_CWD"
 
     Scenario: A new update runs on trial at the next start
       When the shaken program receives the update in "second" and starts

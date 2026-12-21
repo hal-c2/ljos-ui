@@ -1180,12 +1180,13 @@ fn lay_out(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
     let started = Instant::now();
     let status = {
         let _busy = crate::watchdog::busy(&what, Some(&log_path));
-        Command::new(workspace.join("mise-tasks/bundle"))
+        let mut bundle = Command::new(workspace.join("mise-tasks/bundle"));
+        super::suite_task::not_the_suites(&mut bundle);
+        bundle
             .arg(project)
             .args(&args)
             .arg(&out_path)
             .current_dir(&workspace)
-            .env_remove("MISE_ORIGINAL_CWD")
             .stdin(Stdio::null())
             .stdout(log)
             .stderr(log_err)
@@ -1354,12 +1355,13 @@ fn laid_out() -> Result<PathBuf, String> {
         &format!("building the set from {APP} with --dylib (mise-tasks/bundle)"),
         None,
     );
-    let out = Command::new(root.join("mise-tasks/bundle"))
+    let mut bundle = Command::new(root.join("mise-tasks/bundle"));
+    // A path is the bundle's own, not one typed where mise was started.
+    super::suite_task::not_the_suites(&mut bundle);
+    let out = bundle
         .arg(root.join(APP))
         .arg("--dylib")
         .current_dir(&root)
-        // A path is the bundle's own, not one typed where mise was started.
-        .env_remove("MISE_ORIGINAL_CWD")
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("cannot run the bundle: {e}"))?;

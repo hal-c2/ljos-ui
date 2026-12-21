@@ -302,8 +302,6 @@ Feature: Starting the authoring server from a checkout of Ljós
     And the project is a git checkout with the linked worktree "wt"
     And the author's environment has "LJOS_BIN" set to "{project}/project.sh"
     And the author's environment has "MISE_ORIGINAL_CWD" set to "{project}/elsewhere"
-    And the author's environment has no "MISE_TASK_NAME"
-    And the author's environment has no "MISE_TASK_FILE"
     When the author runs "mise-tasks/mcp ." in "wt"
     Then the command exits with status 0
     And the command's standard output is:
