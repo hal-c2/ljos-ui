@@ -133,7 +133,7 @@ impl Scene {
             if let Some(state) = weak.upgrade() {
                 for &obj in gone {
                     hide(e, &state, obj);
-                    e.extension::<Layers>().forget(obj);
+                    e.extension::<Layers>().gone(obj);
                 }
             }
         });

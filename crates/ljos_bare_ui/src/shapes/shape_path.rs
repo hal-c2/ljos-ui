@@ -291,6 +291,7 @@ fn fill_of(engine: &Engine, obj: ObjectId) -> Option<(FillRule, Brush)> {
         .filter(|g| engine.is_alive(*g))
         .and_then(|g| super::gradient::brush(engine, g));
     if let Some(brush) = gradient {
+        crate::layer::unread(engine, obj);
         let transform = fill_transform(engine, obj);
         let brush = match brush {
             Brush::Gradient(g) if transform != Affine::IDENTITY => {
@@ -300,27 +301,33 @@ fn fill_of(engine: &Engine, obj: ObjectId) -> Option<(FillRule, Brush)> {
         };
         return Some((rule, brush));
     }
-    if let Some(item) = engine.read(obj, ShapePath::FILL_ITEM.index).as_object() {
-        match crate::layer::texture(engine, item) {
-            Texture::None => {}
-            // Drawn once the scene has its picture, before the frame.
-            Texture::Pending => return None,
-            Texture::Picture {
+    let Some(item) = engine.read(obj, ShapePath::FILL_ITEM.index).as_object() else {
+        crate::layer::unread(engine, obj);
+        return colour_fill(engine, obj, rule);
+    };
+    match crate::layer::texture(engine, obj, item) {
+        Texture::None => {}
+        // Drawn once the scene has its picture, before the frame.
+        Texture::Pending => return None,
+        Texture::Picture {
+            image,
+            smooth,
+            repeat,
+        } => {
+            let brush = ImageBrush {
                 image,
-                smooth,
+                transform: fill_transform(engine, obj),
                 repeat,
-            } => {
-                let brush = ImageBrush {
-                    image,
-                    transform: fill_transform(engine, obj),
-                    repeat,
-                    smooth,
-                    opacity: 1.0,
-                };
-                return Some((rule, Brush::Image(Arc::new(brush))));
-            }
+                smooth,
+                opacity: 1.0,
+            };
+            return Some((rule, Brush::Image(Arc::new(brush))));
         }
     }
+    colour_fill(engine, obj, rule)
+}
+
+fn colour_fill(engine: &Engine, obj: ObjectId, rule: FillRule) -> Option<(FillRule, Brush)> {
     let ink = color(engine, obj, ShapePath::FILL_COLOR);
     if ink.a == 0 {
         return None;

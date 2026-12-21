@@ -31,6 +31,9 @@ use crate::item::{Item, LayerProps};
 #[derive(Debug, Default)]
 pub struct Layers {
     pictures: RefCell<FxHashMap<ObjectId, Option<Taken>>>,
+    /// The item each reader samples: a picture no reader samples any more
+    /// is let go, though its layer stays enabled.
+    readers: RefCell<FxHashMap<ObjectId, ObjectId>>,
 }
 
 /// A picture as the scene took it, and the last one given out of it.
@@ -69,6 +72,31 @@ impl Layers {
     /// reader asks again.
     pub(crate) fn forget(&self, item: ObjectId) {
         self.pictures.borrow_mut().remove(&item);
+    }
+
+    /// `obj` is destroyed: as an item, its picture goes; as a reader, what
+    /// it sampled goes with it if nothing else samples that.
+    pub(crate) fn gone(&self, obj: ObjectId) {
+        self.read_by(obj, None);
+        self.readers.borrow_mut().retain(|_, item| *item != obj);
+        self.forget(obj);
+    }
+
+    /// `reader` samples `item` now, or nothing. The picture it sampled
+    /// before goes when no other reader samples it.
+    pub(crate) fn read_by(&self, reader: ObjectId, item: Option<ObjectId>) {
+        let before = {
+            let mut readers = self.readers.borrow_mut();
+            match item {
+                Some(item) => readers.insert(reader, item),
+                None => readers.remove(&reader),
+            }
+        };
+        if let Some(old) = before.filter(|old| Some(*old) != item)
+            && !self.readers.borrow().values().any(|i| *i == old)
+        {
+            self.forget(old);
+        }
     }
 
     /// Bytes of the pictures held.
@@ -190,21 +218,24 @@ pub(crate) enum Texture {
     },
 }
 
-/// What `item` gives a reader that samples it (tracked), asking the scene
-/// for its picture when its layer is enabled.
-pub(crate) fn texture(engine: &Engine, item: ObjectId) -> Texture {
+/// What `item` gives `reader`, which samples it (tracked), asking the
+/// scene for its picture when its layer is enabled.
+pub(crate) fn texture(engine: &Engine, reader: ObjectId, item: ObjectId) -> Texture {
+    let layers = engine.extension::<Layers>();
     if !engine.is_alive(item) || !engine.untrack(|| engine.inherits(item, Item::static_meta())) {
+        layers.read_by(reader, None);
         return Texture::None;
     }
     if !engine.read(item, LayerProps::get().enabled).to_boolean() {
+        layers.read_by(reader, None);
         return Texture::None;
     }
+    layers.read_by(reader, Some(item));
     // Followed, though the picture does not depend on it: a layer made
     // live again paints what sampled it again, and so the scene takes the
     // picture the item paints by now.
     let _ = engine.read(item, LayerProps::get().live);
     let how = How::read(engine, item);
-    let layers = engine.extension::<Layers>();
     let mut pictures = layers.pictures.borrow_mut();
     let Some(taken) = pictures.entry(item).or_insert(None) else {
         return Texture::Pending;
@@ -225,6 +256,12 @@ pub(crate) fn texture(engine: &Engine, item: ObjectId) -> Texture {
         },
         None => Texture::Pending,
     }
+}
+
+/// `reader` samples no layer now: one whose fill is a colour or a
+/// gradient, or that is gone.
+pub(crate) fn unread(engine: &Engine, reader: ObjectId) {
+    engine.extension::<Layers>().read_by(reader, None);
 }
 
 /// Whether `item`'s layer is enabled, read without following it.

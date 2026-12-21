@@ -397,3 +397,93 @@ fn a_texture_size_past_memory_leaves_the_fill_colour() {
     let at = filled("; layer.textureSize: \"4000000000x4000000000\"");
     sees(&at, &[(5, 5, RED), (30, 30, RED)]);
 }
+
+fn layer_bytes(engine: &Engine) -> usize {
+    engine.extension::<ljos_bare_ui::layer::Layers>().bytes()
+}
+
+#[test]
+fn a_picture_no_path_fills_with_any_more_is_let_go() {
+    let (engine, root) = load(TILED);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+    scene.frame();
+    assert!(layer_bytes(&engine) > 0, "the tile's picture");
+    let path = find(&engine, root, "path");
+    engine
+        .write_by_name(path, "fillItem", Value::Null)
+        .expect("fillItem");
+    scene.frame();
+    assert_eq!(layer_bytes(&engine), 0, "though its layer stays enabled");
+    let px = draw(&scene, 60, 40);
+    assert!(is(px[5 * 60 + 5], RED), "{:?}", rgb(px[5 * 60 + 5]));
+
+    // Asked for again, it is taken again.
+    let tile = find(&engine, root, "tile");
+    engine
+        .write_by_name(path, "fillItem", Value::Object(tile))
+        .expect("fillItem");
+    scene.frame();
+    assert!(layer_bytes(&engine) > 0);
+    let px = draw(&scene, 60, 40);
+    assert!(is(px[5 * 60 + 5], YELLOW), "{:?}", rgb(px[5 * 60 + 5]));
+}
+
+#[test]
+fn a_picture_goes_with_the_last_path_that_fills_with_it() {
+    let (engine, root) = load(
+        r##"
+import Ljos.Ui
+Rectangle {
+    width: 60; height: 40; fill: "black"
+    Rectangle {
+        id: tile
+        width: 20; height: 20; fill: "#3060e0"; visible: false
+        layer.enabled: true
+    }
+    Shape {
+        objectName: "one"
+        width: 30; height: 40
+        ShapePath {
+            objectName: "first"
+            strokeWidth: -1; fillColor: "red"; fillItem: tile
+            PathRectangle { width: 30; height: 40 }
+        }
+    }
+    Shape {
+        x: 30; width: 30; height: 40
+        ShapePath {
+            objectName: "second"
+            strokeWidth: -1; fillColor: "red"; fillItem: tile
+            PathRectangle { width: 30; height: 40 }
+        }
+    }
+}
+"##,
+    );
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+    scene.frame();
+    let held = layer_bytes(&engine);
+    assert!(held > 0);
+    let first = find(&engine, root, "first");
+    engine
+        .write_by_name(first, "fillColor", Value::from("green"))
+        .expect("fillColor");
+    engine
+        .write_by_name(first, "fillItem", Value::Null)
+        .expect("fillItem");
+    scene.frame();
+    assert_eq!(
+        layer_bytes(&engine),
+        held,
+        "the second path still fills with it"
+    );
+    let px = draw(&scene, 60, 40);
+    assert!(is(px[5 * 60 + 40], BLUE), "{:?}", rgb(px[5 * 60 + 40]));
+
+    let one = find(&engine, root, "one");
+    let second = find(&engine, root, "second");
+    assert!(engine.destroy_now(one));
+    assert!(engine.destroy_now(second));
+    scene.frame();
+    assert_eq!(layer_bytes(&engine), 0, "its last reader is gone");
+}
