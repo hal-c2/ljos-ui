@@ -371,6 +371,11 @@ pub(crate) struct Arena {
     generic: Vec<bool>,
     /// The type parameters made so far, for the next one's `id`.
     params: u32,
+    /// Each array's members with no type parameter in it, as
+    /// `builtins::array_members` types them: made with the array, as
+    /// `Checker::takes` makes no type and holds an array's methods to
+    /// what they take and give where an object type is wanted.
+    array_members: HashMap<Ty, Box<[(&'static str, Ty)]>>,
 }
 
 impl Arena {
@@ -381,6 +386,7 @@ impl Arena {
             index: HashMap::new(),
             generic: Vec::new(),
             params: 0,
+            array_members: HashMap::new(),
         };
         for kind in [
             Kind::Error,
@@ -417,7 +423,23 @@ impl Arena {
         self.alone.push(ty);
         self.generic.push(generic);
         self.index.insert(kind, ty);
+        // Only one with no type parameter: `map`'s `U[]` has a `map` of its
+        // own, and so on without end.
+        if !generic && matches!(self.kind(ty), Kind::Array { .. }) {
+            let members = super::builtins::array_members(self, ty);
+            self.array_members.insert(ty, members);
+        }
         ty
+    }
+
+    /// `array.name`, of an array with no type parameter in it, as the
+    /// function it is as a value, and its `toString`.
+    pub(crate) fn member_of_array(&self, array: Ty, name: &str) -> Option<Ty> {
+        let members = self.array_members.get(&array)?;
+        members
+            .iter()
+            .find(|(member, _)| *member == name)
+            .map(|(_, ty)| *ty)
     }
 
     fn has_param(&self, kind: &Kind) -> bool {

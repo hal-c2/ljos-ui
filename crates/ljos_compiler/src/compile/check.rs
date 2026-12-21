@@ -2377,7 +2377,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 source @ (Kind::Record(_) | Kind::Indexed(_)),
             ) => self.shape_takes(target, source, strict, loose),
             (target @ (Kind::Record(_) | Kind::Indexed(_)), Kind::Array { elem, readonly }) => {
-                self.array_shape_takes(target, *elem, *readonly, strict, loose)
+                self.array_shape_takes(target, source, *elem, *readonly, strict, loose)
             }
             (
                 Kind::Array {
@@ -2485,13 +2485,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         true
     }
 
-    /// `takes_in` of an object type where an array of `elem` is given. An
-    /// array has a number index signature, `length` and its methods, and
-    /// no string index signature. Where every field of the target is
-    /// optional, the array must have one of them (tsc's TS2559).
+    /// `takes_in` of an object type where `array`, an array of `elem`, is
+    /// given. An array has a number index signature, `length` and its
+    /// methods, and no string index signature. Where every field of the
+    /// target is optional, the array must have one of them (tsc's TS2559).
     fn array_shape_takes(
         &self,
         target: &Kind,
+        array: Ty,
         elem: Ty,
         readonly: bool,
         strict: bool,
@@ -2517,9 +2518,16 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             let fits = if &*field.name == "length" {
                 shared = true;
                 self.takes_in(field.ty, Ty::NUMBER, strict, loose)
+            } else if let Some(member) = self.arena.member_of_array(array, &field.name) {
+                // Held to what it takes and gives, as `meets` holds it: a
+                // method's parameters either way, as TypeScript compares a
+                // method's (`push` takes no `string` into a `number[]`).
+                shared = true;
+                self.takes_in(field.ty, member, false, loose)
             } else if method(&field.name) {
-                // A method of the array's is a function, which goes where
-                // one is wanted.
+                // A method of an array of a type parameter, which has none
+                // made (`Arena::member_of_array`), is a function, which
+                // goes where one is wanted.
                 shared = true;
                 self.arena.parts(field.ty).iter().any(|part| {
                     matches!(
@@ -2534,6 +2542,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             } else if is_number_name(&field.name) {
                 // An array may be shorter: only an optional one is let by.
                 field.optional && self.takes_in(field.ty, elem, strict, loose)
+            } else if builtins::untyped_array_member(&field.name) {
+                // DECISION: let by, as `meets` lets it: the checker cannot
+                // say whether the array's own goes there; tsc may yet
+                // refuse it.
+                shared = true;
+                true
             } else {
                 field.optional
             };
