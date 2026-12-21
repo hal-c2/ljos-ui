@@ -909,5 +909,13 @@ Rectangle {
     );
     let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
     scene.frame();
-    assert_eq!(scene.glow_memory().made, 1, "the mask's glow");
+    // The masked effect's picture, and the glow in its mask.
+    assert_eq!(scene.glow_memory().made, 2);
+    let panel = Panel::draw(&scene, 120, 80);
+    assert_eq!(
+        panel.at(60, 40),
+        0xffff,
+        "the spot lets the picture through"
+    );
+    assert!(panel.green(71, 40) > 0, "and so does the glow around it");
 }

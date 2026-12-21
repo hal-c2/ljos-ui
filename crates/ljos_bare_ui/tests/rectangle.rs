@@ -167,7 +167,10 @@ Rectangle {
         warnings(&engine),
         ["QML Rectangle: No such gradient preset 'NoSuchPreset'"]
     );
-    assert!(matches!(engine.read_by_name(root, "gradient"), Value::Undefined));
+    assert!(matches!(
+        engine.read_by_name(root, "gradient"),
+        Value::Undefined
+    ));
     let at = drawn(&engine, root, 64, 64);
     let green = at(10, 10);
     assert!(green[1] > 120 && green[0] < 8, "the fill: {green:?}");
@@ -180,7 +183,10 @@ Rectangle {
         warnings(&engine),
         ["QML Rectangle: No such gradient preset '3'"]
     );
-    assert!(matches!(engine.read_by_name(root, "gradient"), Value::Undefined));
+    assert!(matches!(
+        engine.read_by_name(root, "gradient"),
+        Value::Undefined
+    ));
 
     // An object that is no Gradient.
     engine
