@@ -1347,6 +1347,17 @@ impl Arena {
         }
     }
 
+    /// Whether `ty` is written in parentheses before a `[]` or `?` that
+    /// follows it: `(string | number)[]`, `(() => void)?`, and
+    /// `(readonly number[])[]` or `...(readonly [string])[]`, where
+    /// `readonly` unwrapped would read as the outer array's or the place's.
+    fn wrapped_before_suffix(&self, ty: Ty) -> bool {
+        match self.kind(ty) {
+            Kind::Union(_) | Kind::Function(_) => true,
+            _ => self.elem_of(ty).is_some_and(|(_, readonly)| readonly),
+        }
+    }
+
     /// The element type of an array, or of the array a tuple is read as.
     pub(crate) fn elem_of(&self, ty: Ty) -> Option<(Ty, bool)> {
         match self.kind(ty) {
@@ -1830,15 +1841,7 @@ impl Arena {
             }
             Kind::Array { elem, readonly } => {
                 let elem_text = self.display(*elem, object);
-                // `(readonly number[])[]`, `(readonly [string])[]`:
-                // unwrapped, `readonly` would be the outer array's.
-                let wrapped = match self.kind(*elem) {
-                    Kind::Union(_) | Kind::Function(_) => true,
-                    Kind::Array { readonly, .. } => *readonly,
-                    Kind::Tuple(tuple) => tuple.readonly,
-                    _ => false,
-                };
-                let elem_text = if wrapped {
+                let elem_text = if self.wrapped_before_suffix(*elem) {
                     format!("({elem_text})")
                 } else {
                     elem_text
@@ -1855,16 +1858,9 @@ impl Arena {
                     .iter()
                     .map(|elem| {
                         let text = self.display(elem.ty, object);
-                        let text = match (elem.place, self.kind(elem.ty)) {
-                            (Place::Required, _) => return text,
-                            // `...(readonly string[])[]` and
-                            // `(readonly string[])?`: unwrapped, the
-                            // `readonly` would read as the `[]` or `?`
-                            // the place adds.
-                            (_, Kind::Union(_) | Kind::Function(_)) => format!("({text})"),
-                            _ if self.elem_of(elem.ty).is_some_and(|(_, readonly)| readonly) => {
-                                format!("({text})")
-                            }
+                        let text = match elem.place {
+                            Place::Required => return text,
+                            _ if self.wrapped_before_suffix(elem.ty) => format!("({text})"),
                             _ => text,
                         };
                         match elem.place {
