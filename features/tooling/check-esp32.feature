@@ -33,8 +33,10 @@ Feature: The ESP32-S3 firmware builds, and says what it takes of flash and RAM
   what keeps them building. It runs the board adapter's host tests (the
   touch controller's report, the expander's port, the alarm's legs), builds
   both images, and prints what each takes: flash for code and constants,
-  RAM for code, data and zeroed data, and what is left for the stack. A
-  missing toolchain is named in one line before anything is built, and a
+  RAM for code, data and zeroed data, and what is left for the stack. The
+  images are built where `mise run esp32:qemu` builds the bands, so it
+  boots this build rather than building its own again. A missing
+  toolchain is named in one line before anything is built, and a
   build that fails fails the task.
 
   Background:
@@ -91,6 +93,8 @@ Feature: The ESP32-S3 firmware builds, and says what it takes of flash and RAM
     And the command's output mentions "esp32s3-qemu: flash 254280 B (.text 200000, .rodata 40256, 14024 copied to RAM), RAM 44024 B (code 12024, .data 2000, .bss 30000), stack 150000 B"
     And the command's output mentions "esp32s3-board: flash 254280 B"
     And the command's output mentions "both examples built on the esp toolchain, and the board's host tests passed"
+    # esp32:qemu boots the bands from the same target, so it reuses this build.
+    And the command's output mentions "esp32-qemu/target-bands/xtensa-esp32s3-none-elf/release; mise run esp32:qemu --no-build boots esp32s3-qemu's"
     And the file "built.log" is:
       """
       cargo test --manifest-path examples/esp32s3-board/Cargo.toml --lib --no-default-features in the checkout on the toolchain esp

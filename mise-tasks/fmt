@@ -1,15 +1,42 @@
 #!/usr/bin/env bash
-#MISE description="Format every crate with rustfmt (cargo fmt --all); --check only says what would change, and fails when something would, as mise run check does"
+#MISE description="Format every crate with rustfmt: the workspace (cargo fmt --all) and each Cargo workspace of its own in the repository (the ESP32 firmware, the device builds, the gates' and fixtures' programs); --check only says what would change, and fails when something would, as mise run check does"
 #MISE dir="{{config_root}}"
 #USAGE flag "--check" help="Change nothing: list the files rustfmt would change, and fail when there are any"
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=_lib/env.sh
 . "$(dirname "$0")/_lib/env.sh"
+cd "$ljos_root"
+check=
 case " $* " in
-  *" --check "*) usage_check=true ;;
+  *" --check "*) check=--check ;;
 esac
 if [ "${usage_check:-false}" = true ]; then
-  cargo fmt --all --check
-else
-  cargo fmt --all
+  check=--check
 fi
+cargo fmt --all ${check:+"$check"}
+
+# A crate in a workspace of its own (excluded from the workspace, or below
+# a member with a [workspace] table) is not one `cargo fmt --all` sees. Its
+# files are handed to rustfmt as they are, not through `cargo fmt
+# --manifest-path`: that asks cargo for the workspace's metadata, which
+# downloads every dependency, the esp toolchain's crates too. Each file's
+# edition is its workspace's, read from its manifest (`edition =`, or the
+# workspace's `[workspace.package]` one).
+others=()
+while IFS= read -r manifest; do
+  [ "$manifest" = Cargo.toml ] || others+=("$(dirname "$manifest")")
+done < <(git ls-files -- '*Cargo.toml' ':!:vendor/**' ':!:third_party/**' | while IFS= read -r m; do
+  grep -qx '\[workspace\]' "$m" && printf '%s\n' "$m"
+done)
+failed=0
+for dir in ${others[@]+"${others[@]}"}; do
+  edition="$(sed -n 's/^edition *= *"\([0-9]*\)".*/\1/p' "$dir/Cargo.toml" | head -n 1)"
+  [ -n "$edition" ] || die "$(task_name): $dir/Cargo.toml names no edition, so its files cannot be formatted as its build reads them"
+  files=()
+  while IFS= read -r f; do
+    files+=("$f")
+  done < <(git ls-files -- "$dir/*.rs")
+  [ ${#files[@]} -gt 0 ] || continue
+  rustfmt --edition "$edition" ${check:+"$check"} "${files[@]}" || failed=1
+done
+[ "$failed" = 0 ] || die "$(task_name): rustfmt would change the files above, in a workspace of its own (mise run fmt formats them)"

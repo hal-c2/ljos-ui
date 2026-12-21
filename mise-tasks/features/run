@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Run part of the ledger: features:run [--backend ljos|qt|both] [globs…] [-t tagexpr] [-n name-regex]. @desktop scenarios get a desktop sandbox of their own (scripts/cua-sandbox.sh), and LJOS_BDD_CARGO_FEATURES=webengine runs @chromium ones on CEF"
+#MISE description="Run part of the ledger: features:run [--backend ljos|qt|both] [globs…] [-t tagexpr] [-n name-regex]. @desktop scenarios get a desktop sandbox of their own (scripts/cua-sandbox.sh), and LJOS_BDD_CARGO_FEATURES=webengine runs @chromium ones on CEF. It builds the ledger, and the programs its steps run, unless LJOS_BDD_FEATURES_BIN, LJOS_BIN and the like name built ones; LJOS_FEATURES_NO_BUILD=1 makes it, and the ledger, refuse to build anything and name the variable that is missing instead"
 #MISE depends=[]
 #MISE dir="{{config_root}}"
 #USAGE flag "--backend <backend>" help="Engine the scenarios run on (default: LJOS_BDD_BACKEND, else ljos)" { choices "ljos" "qt" "both"; }
@@ -121,6 +121,7 @@ if [ -n "${LJOS_BDD_CARGO_FEATURES:-}" ]; then
   case ",$LJOS_BDD_CARGO_FEATURES," in
     *,webengine,*)
       cef=1
+      no_build "ljos_webengine's helper, which LJOS_BDD_CARGO_FEATURES=webengine always builds," "no LJOS_BDD_CARGO_FEATURES: run the @chromium scenarios where builds may run"
       export CEF_PATH="${CEF_PATH:-$target/cef}"
       # @chromium runs headless (features/README.md), as on a machine with
       # no display: on a desktop Chromium would take the desktop's display
@@ -140,6 +141,17 @@ if [ -n "${LJOS_BDD_FEATURES_BIN:-}" ]; then
   bin="$(from_asked "$LJOS_BDD_FEATURES_BIN")"
   [ -x "$bin" ] || die "LJOS_BDD_FEATURES_BIN is $LJOS_BDD_FEATURES_BIN, which is not a program"
 fi
+# Where builds are rationed (one build slot for the machine, say), a run
+# outside a slot must build nothing: a build there competes with the slot's,
+# and on a target another checkout builds into it may link what that one
+# left. LJOS_FEATURES_NO_BUILD=1 turns each build below into a refusal that
+# names the variable that would have spared it; the ledger refuses its own
+# (backend/testrun.rs) on the same word.
+no_build() {
+  [ "${LJOS_FEATURES_NO_BUILD:-}" != 1 ] ||
+    die "features: LJOS_FEATURES_NO_BUILD=1, and $1 would be built here: build it where builds may run, and name it with $2"
+}
+[ -n "$bin" ] || no_build "ljos_bdd's features test" "LJOS_BDD_FEATURES_BIN (cargo test --no-run -p ljos_bdd --test features prints it)"
 # It takes the shell it runs in: run it in a subshell where there is
 # something to stop after it.
 run_ledger() {
@@ -147,6 +159,7 @@ run_ledger() {
     cd "$ljos_root/crates/ljos_bdd"
     exec "$bin" "$@"
   else
+    echo "features: building ljos_bdd's features test, then running it (LJOS_BDD_FEATURES_BIN names one built before)" >&2
     exec_cargo test --quiet -p ljos_bdd ${features[@]+"${features[@]}"} --test features -- "$@"
   fi
 }
@@ -261,6 +274,7 @@ if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && [ -z "$filtered" ]; then
   done < <(selected)
   sets="$(checkout_dir features)/sets"
   if [ -n "$wants_set" ] && [ -z "${LJOS_DYLIB_SET:-}" ]; then
+    no_build "the set runtime-modules' scenarios read" "LJOS_DYLIB_SET (mise-tasks/bundle examples/packed-app/qml --dylib --out <dir>)"
     echo "features: laying out the set the scenarios read, before they start"
     # The set's directory names its program, which the scenarios call <set>.
     mise-tasks/bundle examples/packed-app/qml --dylib --out "$sets/packed-app" ||
@@ -275,6 +289,7 @@ if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && [ -z "$filtered" ]; then
     # steps write (set.rs, `importing`), not packed-app, which reaches the network and
     # markdown and so is another build of the runtime; and a program of other flags is one
     # too, so each set of flags is built.
+    no_build "the runtime of programs built with ${program_flags[*]}" "LJOS_DYLIB_PROGRAMS"
     program="$sets/program-qml"
     mkdir -p "$program"
     printf 'import QtQuick\nimport Qt.labs.lottieqt\n\nItem {\n    LottieAnimation {}\n}\n' >"$program/Main.qml"
@@ -322,6 +337,7 @@ if [ -n "$desktop" ]; then
     # run keeps its own link to it, as another checkout may build into the
     # same target while the ledger runs (pin_programs).
     if [ -z "${LJOS_BIN:-}" ]; then
+      no_build "ljos, which the @desktop scenarios run" "LJOS_BIN"
       programs="$(pin_programs "$work/bin" build --quiet -p ljos_cli --bin ljos)" || die "features: ljos did not build"
       LJOS_BIN="$(pinned_program ljos "$programs")"
       [ -n "$LJOS_BIN" ] || die "features: the build made no ljos"

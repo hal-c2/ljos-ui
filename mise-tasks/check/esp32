@@ -41,8 +41,10 @@ cargo --version >/dev/null 2>&1 ||
 # Both examples and the host tests build into one target of their own in
 # the checkout's corner: another toolchain and target than the workspace's,
 # whose builds would otherwise wait on this one's lock, and the two
-# firmware share esp-hal's build.
-target="$(checkout_dir check-esp32)/target"
+# firmware share esp-hal's build. It is the one esp32:qemu builds its bands
+# into, so the image built here is the one it boots, with --no-build or
+# after a build that finds it up to date.
+target="$(checkout_dir esp32-qemu)/target-bands"
 mkdir -p "$target"
 
 # The board's protocol code (the touch report, the expander's port, the
@@ -92,4 +94,5 @@ for example in esp32s3-qemu esp32s3-board; do
 "
 done
 printf '%s' "$sizes"
+printf '%s: the images are in %s; mise run esp32:qemu --no-build boots esp32s3-qemu'\''s\n' "$(task_name)" "$target/xtensa-esp32s3-none-elf/release"
 printf '%s: both examples built on the esp toolchain, and the board'\''s host tests passed\n' "$(task_name)"

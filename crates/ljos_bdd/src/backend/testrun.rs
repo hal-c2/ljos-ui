@@ -263,6 +263,15 @@ fn built(
     if let Some(bin) = std::env::var_os(var) {
         return Ok(PathBuf::from(bin));
     }
+    if let Some(refusal) = refused_build(
+        std::env::var_os(NO_BUILD).as_deref(),
+        var,
+        package,
+        kind,
+        name,
+    ) {
+        return Err(refusal);
+    }
     let root = workspace_root();
     // A cold build of a program can outlast the scenario's deadline; the
     // note makes that report say so instead of naming only the step.
@@ -292,6 +301,28 @@ fn built(
     Ok(match kind {
         Built::Bin => target.join("debug").join(name),
         Built::Example => target.join("debug").join("examples").join(name),
+    })
+}
+
+/// Where builds are rationed (one build slot for the machine, say), the
+/// ledger run outside a slot must build nothing: set to 1, `features:run`
+/// and the ledger refuse to build, and the ledger names the variable that
+/// would have named a built program for the step that runs it.
+const NO_BUILD: &str = "LJOS_FEATURES_NO_BUILD";
+
+/// Why `name` is not built here, when [`NO_BUILD`] is `no_build`.
+fn refused_build(
+    no_build: Option<&std::ffi::OsStr>,
+    var: &str,
+    package: &str,
+    kind: Built,
+    name: &str,
+) -> Option<String> {
+    (no_build? == "1").then(|| {
+        format!(
+            "{NO_BUILD}=1, and `{name}` would be built here (`cargo build -p {package} {} {name}`): build it where builds may run, and name it with {var}",
+            kind.flag()
+        )
     })
 }
 
@@ -609,6 +640,31 @@ pub fn run_qt(files: &[QmlFile], run: &TestRun) -> Result<TestReport> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_program_is_not_built_when_builds_are_refused() {
+        use std::ffi::OsStr;
+        let refusal = super::refused_build(
+            Some(OsStr::new("1")),
+            "LJOS_BIN",
+            "ljos_cli",
+            super::Built::Bin,
+            "ljos",
+        );
+        assert_eq!(
+            refusal.as_deref(),
+            Some(
+                "LJOS_FEATURES_NO_BUILD=1, and `ljos` would be built here (`cargo build -p ljos_cli --bin ljos`): build it where builds may run, and name it with LJOS_BIN"
+            )
+        );
+        for no_build in [None, Some(OsStr::new("")), Some(OsStr::new("0"))] {
+            assert_eq!(
+                super::refused_build(no_build, "LJOS_BIN", "ljos_cli", super::Built::Bin, "ljos"),
+                None,
+                "{no_build:?} refuses nothing"
+            );
+        }
+    }
+
     use super::*;
 
     #[test]

@@ -12,7 +12,8 @@
 #   docs/research/16-small-devices.md
 # `mise-tasks/esp32/qemu` is Ljós's own: Qt has nothing to compare it with.
 # Nothing is compiled or emulated here: "bin/cargo" stands in for the esp
-# toolchain's cargo, "bin/espflash" for espflash and
+# toolchain's cargo, and leaves a stand-in ELF where the build's would
+# be, "bin/espflash" for espflash and
 # "bin/qemu-system-xtensa" for Espressif's QEMU, first on the PATH the
 # author's commands see, so CI needs none of them. The stand-in cargo and
 # espflash note in "built.log" what they were asked, espflash with the
@@ -39,7 +40,10 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
   reactive graph changed by a job the runtime's scheduler runs in one frame,
   and a counting allocator around the device's heap: internal SRAM, and
   the board's 8 MB of octal PSRAM, which QEMU is given too. The task turns
-  the program into a flash image, boots it in QEMU with no window, and
+  the program into a flash image (`--build-only` stops there and boots
+  nothing, and `--no-build` boots the program built before and builds
+  nothing, so a build can take a build slot of its own and a boot, which
+  only waits on the emulator, need not), boots it in QEMU with no window, and
   checks what it prints over UART: that it booted, both heaps' sizes, what
   the graph ended with, the frame, and the heap's high-water mark, the
   runtime's and the app's apart. The program then fills QEMU's virtual RGB
@@ -69,6 +73,8 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       while [ "$1" = --config ]; do shift 2; done
       [ "$1" = --version ] && { echo "cargo (stand-in)"; exit 0; }
       echo "cargo $* in $(basename "$(pwd)") on the toolchain $RUSTUP_TOOLCHAIN" >> "$root/built.log"
+      mkdir -p "$CARGO_TARGET_DIR/xtensa-esp32s3-none-elf/release"
+      echo "an ELF" > "$CARGO_TARGET_DIR/xtensa-esp32s3-none-elf/release/$(basename "$(pwd)")"
       """
     And the file "bin/espflash":
       """sh
@@ -433,6 +439,55 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       | 60      | 010   | --count 010 is not a whole number of pictures above 0, written without leading zeros      |
       | 010     | 2     | LJOS_ESP_QEMU_TIMEOUT=010 is not a whole number of seconds, written without leading zeros |
       | 1x      | 2     | LJOS_ESP_QEMU_TIMEOUT=1x is not a whole number of seconds, written without leading zeros  |
+
+  Scenario: The program is built in one run and booted in another, which builds nothing
+    When the author runs "mise-tasks/esp32/qemu --program smartwatch --build-only"
+    Then the command exits with status 0
+    And the command's output mentions "built the image of --program smartwatch at "
+    And the command's output mentions "mise run esp32:qemu --program smartwatch --no-build boots it"
+    And the file "built.log" is:
+      """
+      cargo build --release --features smartwatch in esp32s3-qemu on the toolchain esp
+      """
+    Given the file "uart":
+      """
+      esp32s3-qemu: boot
+      esp32s3-qemu: heap internal 160 KiB, psram 8192 KiB
+      esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
+      esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
+      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: shown 1 at 412, wakes 0
+      esp32s3-qemu: panel 454x454 rgb565, smartwatch
+      esp32s3-qemu: idle
+      """
+    And the file "still":
+      """
+      the watch's second hand is between ticks
+      """
+    And a 4 by 4 image file "face.png" of tiles "#000000, #ff0000, #ff0000, #ff0000 / #00ff00, #00ff00, #00ff00, #00ff00 / #0000ff, #0000ff, #0000ff, #0000ff / #ffffff, #ffffff, #ffffff, #ffffff"
+    And the author's environment has "LJOS_ESP_WATCH_PICTURE" set to "{project}/face.png"
+    When the author runs "mise-tasks/esp32/qemu --program smartwatch --no-build"
+    Then the command exits with status 0
+    And the command's output mentions "the panel shows the desktop's watch"
+    And the file "built.log" is:
+      """
+      cargo build --release --features smartwatch in esp32s3-qemu on the toolchain esp
+      espflash save-image --chip esp32s3 --merge --flash-size 4mb from target-smartwatch
+      qemu -machine esp32s3 -m 8M -global driver=ssi_psram,property=is_octal,value=true
+      """
+
+  Scenario: A boot that builds nothing names the build it needs when there is none
+    When the author runs "mise-tasks/esp32/qemu --no-build"
+    Then the command exits with status 1
+    And the command's output mentions "--no-build: there is no image of --program bands at "
+    And the command's output mentions "build it first, with mise run esp32:qemu --program bands --build-only (or mise run check:esp32)"
+    And the project has no "built.log"
+
+  Scenario: A build that boots nothing has no panel to picture
+    When the author runs "mise-tasks/esp32/qemu --build-only --screenshot panel.ppm"
+    Then the command exits with status 1
+    And the command's output mentions "--build-only boots nothing, so there is no panel for --screenshot or --shots to picture"
+    And the project has no "built.log"
 
   Scenario: A program the example does not have is named before anything is built
     When the author runs "mise-tasks/esp32/qemu --program clock"

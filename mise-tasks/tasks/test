@@ -3,7 +3,7 @@
 set -euo pipefail
 # What the caller's shell says is not what is tested: a workflow to read the
 # pin from, setup's flags as mise hands them over, a git repository to work in.
-unset LJOS_CI_WORKFLOW usage_check usage_webengine usage_no_corpus usage_no_types \
+unset LJOS_CI_WORKFLOW LJOS_FEATURES_NO_BUILD usage_check usage_webengine usage_no_corpus usage_no_types \
   GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
   GIT_COMMON_DIR GIT_NAMESPACE GIT_PREFIX GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM \
   GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
@@ -572,6 +572,35 @@ elif [ "$out" = "features:run: --input $suite/missing is no file or directory" ]
   ok "features:run --input of a missing path fails, saying so in one line"
 else
   bad "features:run --input of a missing path failed, but not with the one line" "$out"
+fi
+
+# Where builds are rationed, LJOS_FEATURES_NO_BUILD=1 turns a build of the
+# ledger into a refusal naming the variable that names a built one; a cargo
+# that notes it was run stands in for the real one.
+mkdir -p "$real/nobuild-bin"
+cat >"$real/nobuild-bin/cargo" <<SH
+#!/usr/bin/env bash
+echo "cargo \$*" >>"$real/nobuild-cargo.log"
+SH
+chmod +x "$real/nobuild-bin/cargo"
+if out="$(PATH="$real/nobuild-bin:$PATH" LJOS_FEATURES_NO_BUILD=1 bash mise-tasks/features/run --input "$suite" 2>&1)"; then
+  bad "features:run with LJOS_FEATURES_NO_BUILD=1 and no built ledger passed" "$out"
+elif [ -e "$real/nobuild-cargo.log" ]; then
+  bad "features:run with LJOS_FEATURES_NO_BUILD=1 still ran cargo" "$(cat "$real/nobuild-cargo.log")"
+else
+  case "$out" in
+    *"features: LJOS_FEATURES_NO_BUILD=1, and ljos_bdd's features test would be built here: build it where builds may run, and name it with LJOS_BDD_FEATURES_BIN"*)
+      ok "features:run with LJOS_FEATURES_NO_BUILD=1 refuses to build the ledger, naming LJOS_BDD_FEATURES_BIN" ;;
+    *) bad "features:run with LJOS_FEATURES_NO_BUILD=1 failed, but not naming LJOS_BDD_FEATURES_BIN" "$out" ;;
+  esac
+fi
+if out="$(LJOS_FEATURES_NO_BUILD=1 features_run --input "$suite")"; then
+  case "$out" in
+    *"ledger: 2 scenarios"*) ok "features:run with LJOS_FEATURES_NO_BUILD=1 runs a ledger built before" ;;
+    *) bad "features:run with LJOS_FEATURES_NO_BUILD=1 passed, but not through the ledger built before" "$out" ;;
+  esac
+else
+  bad "features:run with LJOS_FEATURES_NO_BUILD=1 failed though the ledger was built before" "$out"
 fi
 
 # --- features:desktop fails when its sandbox cannot start --------------------------
