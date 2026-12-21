@@ -11,12 +11,13 @@
 # change, and fails, when the file "unformatted" names that directory.
 
 @ljos-only @headless
-Feature: mise run fmt formats every crate of the repository
-  `cargo fmt --all` formats the workspace's members. Some crates are in a
-  workspace of their own: the ESP32 firmware, which builds on another
+Feature: mise run fmt formats all the Rust of the repository
+  `cargo fmt --all` formats the workspace's members. Some programs are
+  in a workspace of their own: the ESP32 firmware, which builds on another
   toolchain, the smartwatch's device build and the memory gate, which
   must build without `std`, and the programs of a few gates and
-  fixtures. `mise run fmt` formats those too, each file with its own
+  fixtures, and a package the workspace's `exclude` names, whose manifest
+  need not say it is a workspace. `mise run fmt` formats those too, each file with its own
   workspace's edition, and `mise run fmt --check`, which `mise run check`
   runs, fails when one of them would change, so CI keeps them formatted
   as it keeps the workspace.
@@ -51,9 +52,10 @@ Feature: mise run fmt formats every crate of the repository
     And the file "built.log" mentions "rustfmt --edition 2024 --check in examples/esp32s3-board/src"
     And the file "built.log" mentions "rustfmt --edition 2024 --check in examples/esp32s3-qemu/src"
     And the file "built.log" mentions "rustfmt --edition 2024 --check in examples/smartwatch/device"
-    And the file "built.log" mentions "rustfmt --edition 2024 --check in crates/ljos_bare/gate"
+    And the file "built.log" mentions "ljos_bare/gate"
+    And the file "built.log" mentions "ljos_lottie_conformance/oracle/src"
 
-  Scenario: A crate of a workspace of its own that would change fails the check and is named
+  Scenario: A workspace of its own whose files would change fails the check and is named
     Given the file "unformatted":
       """
       examples/esp32s3-board/src

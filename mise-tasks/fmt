@@ -23,24 +23,33 @@ cargo fmt --all ${check:+"$check"}
 # dependency, the esp toolchain's crates too. Each file's edition is its
 # crate's, read from its manifest (`edition =`, or the workspace's
 # `[workspace.package]` one).
-excluded=" $(sed -n '/^exclude *= *\[/,/\]/p' Cargo.toml | grep -o '"[^"]*"' | tr -d '"' | tr '\n' ' ')"
+# A workspace that excludes nothing has no `exclude` for grep to find.
+excluded=" $(sed -n '/^exclude *= *\[/,/\]/p' Cargo.toml | { grep -o '"[^"]*"' || true; } | tr -d '"' | tr '\n' ' ')"
+# Each listing is read whole before it is walked: a `git ls-files` that
+# fails (an unreadable index) in a `< <(…)` would leave its loop with
+# nothing, and the check would pass having formatted none of it.
+manifests="$(git ls-files -- '*Cargo.toml' ':!:vendor/**' ':!:third_party/**')" ||
+  die "$(task_name): git could not list the repository's manifests"
 others=()
 while IFS= read -r manifest; do
+  [ -n "$manifest" ] || continue
   [ "$manifest" != Cargo.toml ] || continue
   dir="$(dirname "$manifest")"
   case "$excluded" in
     *" $dir "*) others+=("$dir") ;;
     *) ! grep -qx '\[workspace\]' "$manifest" || others+=("$dir") ;;
   esac
-done < <(git ls-files -- '*Cargo.toml' ':!:vendor/**' ':!:third_party/**')
+done <<<"$manifests"
 failed=0
 for dir in ${others[@]+"${others[@]}"}; do
   edition="$(sed -n 's/^edition *= *"\([0-9]*\)".*/\1/p' "$dir/Cargo.toml" | head -n 1)"
   [ -n "$edition" ] || die "$(task_name): $dir/Cargo.toml names no edition, so its files cannot be formatted as its build reads them"
+  listed="$(git ls-files -- "$dir/*.rs")" ||
+    die "$(task_name): git could not list the files of $dir"
   files=()
   while IFS= read -r f; do
-    files+=("$f")
-  done < <(git ls-files -- "$dir/*.rs")
+    [ -z "$f" ] || files+=("$f")
+  done <<<"$listed"
   [ ${#files[@]} -gt 0 ] || continue
   rustfmt --edition "$edition" ${check:+"$check"} "${files[@]}" || failed=1
 done

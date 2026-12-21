@@ -1041,6 +1041,12 @@ fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
         copy_runnable(&program, &set.join("bin").join("set"))?;
         return Ok(());
     }
+    testrun::may_build(
+        &format!(
+            "the program built with {flags:?} would be built here (mise-tasks/bundle, which {PROGRAMS_OUT_VAR} keeps)"
+        ),
+        PROGRAMS_VAR,
+    )?;
     lay_out(project, root, flags, set)?;
     if let Some(out) = std::env::var_os(PROGRAMS_OUT_VAR) {
         let built = PathBuf::from(out).join(&flags_key);
@@ -1337,6 +1343,12 @@ fn mapped_under(pid: u32, set: &Path, dir: &str) -> Result<BTreeSet<String>, Str
 /// set when it is given no place, and says where: the last line it prints
 /// is `<set>: <n> bytes in <count> files (…)`.
 fn laid_out() -> Result<PathBuf, String> {
+    testrun::may_build(
+        &format!(
+            "the set the scenario reads would be built here (`mise-tasks/bundle {APP} --dylib`)"
+        ),
+        SET_VAR,
+    )?;
     let root = testrun::workspace_root();
     let _busy = crate::watchdog::busy(
         &format!("building the set from {APP} with --dylib (mise-tasks/bundle)"),

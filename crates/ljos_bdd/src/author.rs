@@ -827,6 +827,12 @@ impl Rig {
                 });
                 return Ok(());
             }
+            testrun::may_build(
+                &format!(
+                    "the program `{line}` makes would be built here (which LJOS_DYLIB_PROGRAMS_OUT keeps)"
+                ),
+                "LJOS_DYLIB_PROGRAMS",
+            )?;
             Some((name, bundled::files(self.dir.path())?))
         } else {
             None
