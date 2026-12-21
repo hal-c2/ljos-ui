@@ -582,7 +582,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:3:14: error: `pushed` is `{ push: (...rest: string[]) => number }`; this gives it a number[] [ts-assign-type]
         objects.ts:5:14: error: `first` is `{ 0: number }`; this gives it a number[] [ts-assign-type]
         objects.ts:7:14: error: `frozen` is `{ push: (...rest: number[]) => number }`; this gives it a readonly number[] [ts-assign-type]
-        objects.ts:8:14: error: `shaped.length` is a number; this gives it a string [ts-assign-type]
+        objects.ts:8:51: error: `shaped.length` is a number; this gives it a string [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
@@ -612,15 +612,15 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:5:14: error: `all.b` is a boolean; this gives it a number [ts-assign-type]
+        objects.ts:5:57: error: `all.b` is a boolean; this gives it a number [ts-assign-type]
         objects.ts:6:14: error: `half.b` is a boolean, and this leaves it out [ts-assign-type]
-        objects.ts:7:14: error: `picked.b` is a string; this gives it a number [ts-assign-type]
-        objects.ts:9:14: error: `text` is `{ [key: string]: number }`; this gives it `{ x: "s" }` [ts-assign-type]
-        objects.ts:10:14: error: `kept` is `{ [key: number]: string; b: boolean }`; this gives it `{ b: true; 0: 1 }` [ts-assign-type]
+        objects.ts:7:49: error: `picked.b` is a string; this gives it a number [ts-assign-type]
+        objects.ts:9:37: error: `text.x` is a number; this gives it a string [ts-assign-type]
+        objects.ts:10:46: error: `kept.0` is a string; this gives it a number [ts-assign-type]
         objects.ts:11:14: error: `lost.b` is a boolean, and this leaves it out [ts-assign-type]
         objects.ts:12:14: error: `key` is `"a" | "b"`; this gives it `"c"` [ts-assign-type]
         objects.ts:13:14: error: `shared` is `"a"`; this gives it `"b"` [ts-assign-type]
-        objects.ts:16:45: error: this function returns a string; this gives it a number or a string [ts-assign-type]
+        objects.ts:16:45: error: this function returns a string; this gives it a string or a number [ts-assign-type]
         2 files, 9 errors, 0 warnings
         ljos: 9 errors
         """
@@ -646,7 +646,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         """
         objects.ts:3:14: error: `k2` is `0`; this gives it `"0"` [ts-assign-type]
         objects.ts:5:14: error: `q1` is `"0"`; this gives it `0` [ts-assign-type]
-        objects.ts:10:14: error: `m3` is `1 | "b"`; this gives it `"1"` [ts-assign-type]
+        objects.ts:10:14: error: `m3` is `"b" | 1`; this gives it `"1"` [ts-assign-type]
         2 files, 3 errors, 0 warnings
         ljos: 3 errors
         """

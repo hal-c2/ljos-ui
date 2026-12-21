@@ -50,7 +50,7 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
         objects.ts:3:14: error: `short` is a [number, string]; this gives it a [number] [ts-assign-type]
         objects.ts:4:14: error: `long` is a [number, string]; this gives it a [number, string, number] [ts-assign-type]
         objects.ts:6:14: error: `list` is a [number, string]; this gives it a number[] [ts-assign-type]
-        objects.ts:8:14: error: `guessed` is a [number, string]; this gives it a (number | string)[] [ts-assign-type]
+        objects.ts:8:14: error: `guessed` is a [number, string]; this gives it a (string | number)[] [ts-assign-type]
         2 files, 5 errors, 0 warnings
         ljos: 5 errors
         """
@@ -199,8 +199,8 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:4:40: error: `ends[2]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
-        objects.ts:7:14: error: `fromThree` is a boolean or a string; this gives it a boolean or a string or undefined [ts-assign-type]
+        objects.ts:4:14: error: `ends[2]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
+        objects.ts:7:14: error: `fromThree` is a string or a boolean; this gives it a string or a boolean or undefined [ts-assign-type]
         objects.ts:14:14: error: `short` is a [string, ...number[], boolean]; this gives it a [string, number] [ts-assign-type]
         objects.ts:15:14: error: `unended` is a [string, ...number[], boolean]; this gives it a [string, ...number[]] [ts-assign-type]
         objects.ts:19:14: error: `wrong` is a [string, ...number[], boolean]; this gives it a [string, number, boolean, boolean] [ts-assign-type]
@@ -344,7 +344,7 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:3:14: error: `named` is `{ 1: boolean | string }`; this gives it a [number, ...string[], boolean] [ts-assign-type]
+        objects.ts:3:14: error: `named` is `{ 1: string | boolean }`; this gives it a [number, ...string[], boolean] [ts-assign-type]
         objects.ts:4:14: error: `maybe` is `{ 1?: string }`; this gives it a [number, ...string[]] [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
@@ -373,11 +373,11 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:14: error: `second.p` is `{ 1: boolean | string }`; this gives it a [number, ...string[], boolean] [ts-assign-type]
-        objects.ts:3:14: error: `maybe.p` is `{ 1?: boolean | string }`; this gives it a [number, ...string[], boolean] [ts-assign-type]
+        objects.ts:2:14: error: `second.p` is `{ 1: string | boolean }`; this gives it a [number, ...string[], boolean] [ts-assign-type]
+        objects.ts:3:14: error: `maybe.p` is `{ 1?: string | boolean }`; this gives it a [number, ...string[], boolean] [ts-assign-type]
         objects.ts:6:14: error: `kept.p` is `{ 1: string }`; this gives it a [number, string?] [ts-assign-type]
         objects.ts:9:14: error: `past.p` is `{ 1: string }`; this gives it a [number, ...string[]] [ts-assign-type]
-        objects.ts:10:14: error: `read` is `{ 1: boolean | string }`; this gives it a [number, ...string[], boolean] [ts-assign-type]
+        objects.ts:10:14: error: `read` is `{ 1: string | boolean }`; this gives it a [number, ...string[], boolean] [ts-assign-type]
         2 files, 5 errors, 0 warnings
         ljos: 5 errors
         """
