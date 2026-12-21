@@ -1,0 +1,590 @@
+//! The scene: an item tree mirrored into `ljos_render`'s render tree,
+//! composed into frames, and drawn by T (the 16-bit tile renderer) one band
+//! of panel lines at a time.
+//!
+//! Each item shown has a render node and up to three effects of its own,
+//! which die with it: where it is (place, size, opacity, clip), which items
+//! are in it (its `children`, in order), and what it paints. An effect runs
+//! only when what it read changes, so a still scene costs nothing; what
+//! changed is gathered until the host asks for a frame ([`Scene::frame`]),
+//! and only the pixels that look different are drawn again.
+
+use alloc::rc::{Rc, Weak};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::cell::RefCell;
+
+use ljos_engine::{Engine, EngineError, LjosType, MetaObject, ObjectId, Value};
+use ljos_render::kurbo::{Affine, Rect, Size};
+use ljos_render::{
+    ClipSpec, DisplayListBuilder, FrameSnapshot, FrameView, GlyphMasks, NodeId, PixelRect,
+    RenderTree, Rgb565Target, TileRenderer, TileStats, frame_damage,
+};
+
+use crate::FxHashMap;
+use crate::effect::{self, Glow, GlowMemory, MaskMaker, MultiEffect};
+use crate::item::{Item, transform_origin};
+
+/// What paints an item of one type: draws `obj` at `size` into its own
+/// display list. It runs in an effect, so what it reads is followed.
+pub type Painter = fn(&Engine, ObjectId, Size, &mut DisplayListBuilder);
+
+/// What clips an item's children to its shape, when `clip` is set and the
+/// shape is not its box (a rounded rectangle): the radii at `size`.
+pub type Corners = fn(&Engine, ObjectId, Size) -> [f32; 4];
+
+/// A type's painter, and the corners its clip keeps.
+#[derive(Clone, Copy)]
+pub struct Kind {
+    pub meta: &'static MetaObject,
+    pub paint: Painter,
+    pub corners: Option<Corners>,
+}
+
+impl core::fmt::Debug for Kind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Kind")
+            .field("type", &self.meta.name)
+            .finish()
+    }
+}
+
+/// Why the scene did not start or draw.
+#[derive(Debug, thiserror::Error)]
+pub enum SceneError {
+    #[error("the scene's effects: {0}")]
+    Effect(EngineError),
+    #[error("the band does not fit the panel: {0:?}")]
+    Target(ljos_render::TileError),
+}
+
+/// One item shown: its node, its effects, and the items in it as last read.
+#[derive(Debug)]
+struct Shown {
+    node: NodeId,
+    effects: Vec<ljos_engine::NodeId>,
+    kids: Vec<ObjectId>,
+}
+
+#[derive(Debug)]
+struct State {
+    tree: RenderTree,
+    shown: FxHashMap<ObjectId, Shown>,
+    /// Something in the tree changed since the last frame.
+    changed: bool,
+    last: Option<Arc<FrameSnapshot>>,
+    frames: u64,
+    /// The `MultiEffect`s shown, whose shadows are brought up to date
+    /// before a frame is composed.
+    glows: FxHashMap<ObjectId, Glow>,
+    masks: MaskMaker,
+}
+
+/// The scene of one root item on a panel `width` by `height` pixels.
+pub struct Scene {
+    state: Rc<RefCell<State>>,
+    kinds: Rc<[Kind]>,
+    root: ObjectId,
+    width: u16,
+    height: u16,
+}
+
+impl core::fmt::Debug for Scene {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Scene")
+            .field("root", &self.root)
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Scene {
+    /// Shows `root` and everything in it, painting each item by the first
+    /// of `kinds` its type is made from (most derived first).
+    pub fn new(
+        engine: &Engine,
+        root: ObjectId,
+        kinds: Vec<Kind>,
+        width: u16,
+        height: u16,
+    ) -> Result<Self, SceneError> {
+        let tree = RenderTree::new();
+        let top = tree.root();
+        let state = Rc::new(RefCell::new(State {
+            tree,
+            shown: FxHashMap::default(),
+            changed: true,
+            last: None,
+            frames: 0,
+            glows: FxHashMap::default(),
+            masks: MaskMaker::default(),
+        }));
+        let kinds: Rc<[Kind]> = kinds.into();
+        let weak = Rc::downgrade(&state);
+        engine.on_destroyed(move |e, gone| {
+            if let Some(state) = weak.upgrade() {
+                for &obj in gone {
+                    hide(e, &state, obj);
+                }
+            }
+        });
+        attach(engine, &state, &kinds, root, top, 0).map_err(SceneError::Effect)?;
+        Ok(Self {
+            state,
+            kinds,
+            root,
+            width,
+            height,
+        })
+    }
+
+    /// The root item.
+    pub fn root(&self) -> ObjectId {
+        self.root
+    }
+
+    /// How many items are shown.
+    pub fn len(&self) -> usize {
+        self.state.borrow().shown.len()
+    }
+
+    /// Whether nothing is shown.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The types it paints.
+    pub fn kinds(&self) -> &[Kind] {
+        &self.kinds
+    }
+
+    /// What the shadows of its `MultiEffect`s hold.
+    pub fn glow_memory(&self) -> GlowMemory {
+        let s = self.state.borrow();
+        let mut memory = GlowMemory {
+            buffers: s.masks.bytes(),
+            made: s.masks.made,
+            ..GlowMemory::default()
+        };
+        for glow in s.glows.values() {
+            glow.count(&mut memory);
+        }
+        memory
+    }
+
+    /// Composes what changed since the last frame into a new one and says
+    /// which pixels look different: none when nothing changed, the whole
+    /// panel the first time.
+    pub fn frame(&self) -> Vec<PixelRect> {
+        let mut s = self.state.borrow_mut();
+        if !s.changed {
+            return Vec::new();
+        }
+        s.changed = false;
+        s.frames += 1;
+        let frame = s.frames;
+        let State {
+            tree,
+            shown,
+            glows,
+            masks,
+            ..
+        } = &mut *s;
+        for (obj, needed) in glow_order(tree, shown, glows) {
+            let Some(glow) = glows.get_mut(&obj) else {
+                continue;
+            };
+            let source = glow.params.source.and_then(|o| shown.get(&o));
+            glow.update(tree, source.map(|o| o.node), masks, needed);
+        }
+        let view = Rect::new(0.0, 0.0, f64::from(self.width), f64::from(self.height));
+        let now = s.tree.compose(view, frame);
+        let (w, h) = (u32::from(self.width), u32::from(self.height));
+        let damage = match &s.last {
+            Some(before) => frame_damage(before, &now, 1.0, w, h),
+            None => alloc::vec![PixelRect::whole(w, h)],
+        };
+        s.last = Some(now);
+        damage
+    }
+
+    /// Draws panel lines `top..top + rows` of the last frame into `pixels`
+    /// (`width` to a line), all of them: a band's buffer holds whatever the
+    /// band before it drew.
+    pub fn draw<G: GlyphMasks>(
+        &self,
+        renderer: &mut TileRenderer<G>,
+        top: u16,
+        rows: u16,
+        pixels: &mut [u16],
+    ) -> Result<TileStats, SceneError> {
+        let s = self.state.borrow();
+        let area = PixelRect {
+            x: 0,
+            y: u32::from(top),
+            width: u32::from(self.width),
+            height: u32::from(rows),
+        };
+        let mut target =
+            Rgb565Target::new(pixels, usize::from(self.width), area).map_err(SceneError::Target)?;
+        let Some(snapshot) = &s.last else {
+            return Ok(TileStats::default());
+        };
+        Ok(renderer.render(&FrameView::new(snapshot, 1.0), &[area], &mut target))
+    }
+}
+
+/// Shows `obj` as the `index`th child of render node `parent`, with the
+/// items in it.
+fn attach(
+    engine: &Engine,
+    state: &Rc<RefCell<State>>,
+    kinds: &Rc<[Kind]>,
+    obj: ObjectId,
+    parent: NodeId,
+    index: usize,
+) -> Result<(), EngineError> {
+    let node = {
+        let mut s = state.borrow_mut();
+        let node = s.tree.insert_child(parent, index);
+        s.shown.insert(
+            obj,
+            Shown {
+                node,
+                effects: Vec::new(),
+                kids: Vec::new(),
+            },
+        );
+        s.changed = true;
+        node
+    };
+    let kind = engine.untrack(|| kinds.iter().find(|k| engine.inherits(obj, k.meta)).copied());
+    let mut effects = Vec::with_capacity(3);
+    effects.push(place_effect(engine, state, obj, node, kind)?);
+    if let Some(kind) = kind {
+        effects.push(paint_effect(engine, state, obj, node, kind)?);
+    }
+    if engine.untrack(|| engine.inherits(obj, MultiEffect::static_meta())) {
+        effects.push(glow_effect(engine, state, obj, node)?);
+    }
+    effects.push(children_effect(engine, state, kinds, obj, node)?);
+    if let Some(shown) = state.borrow_mut().shown.get_mut(&obj) {
+        shown.effects = effects;
+    }
+    Ok(())
+}
+
+/// Stops showing `obj` and what is in it.
+fn hide(engine: &Engine, state: &Rc<RefCell<State>>, obj: ObjectId) {
+    let Some(shown) = state.borrow_mut().shown.remove(&obj) else {
+        return;
+    };
+    for effect in shown.effects {
+        engine.stop_effect(effect);
+    }
+    for kid in shown.kids {
+        // One that moved into another item already is that item's.
+        let here = {
+            let s = state.borrow();
+            s.shown
+                .get(&kid)
+                .and_then(|k| s.tree.node(k.node))
+                .is_some_and(|n| n.parent() == Some(shown.node))
+        };
+        if here {
+            hide(engine, state, kid);
+        }
+    }
+    let mut s = state.borrow_mut();
+    s.glows.remove(&obj);
+    // Its children's nodes went with it above; what is left is its own.
+    let _ = s.tree.remove(shown.node);
+    s.changed = true;
+}
+
+/// Where `obj` is drawn: its place, size, opacity, visibility and clip.
+fn place_effect(
+    engine: &Engine,
+    state: &Rc<RefCell<State>>,
+    obj: ObjectId,
+    node: NodeId,
+    kind: Option<Kind>,
+) -> Result<ljos_engine::NodeId, EngineError> {
+    let state: Weak<RefCell<State>> = Rc::downgrade(state);
+    engine.effect_in(obj, move |e| {
+        let [x, y, z, w, h, opacity, rotation, scale, origin] = e
+            .read_numbers(
+                obj,
+                [
+                    Item::X.index,
+                    Item::Y.index,
+                    Item::Z.index,
+                    Item::WIDTH.index,
+                    Item::HEIGHT.index,
+                    Item::OPACITY.index,
+                    Item::ROTATION.index,
+                    Item::SCALE.index,
+                    Item::TRANSFORM_ORIGIN.index,
+                ],
+            )
+            .unwrap_or_default();
+        let [visible, clip] = e.read_values(obj, [Item::VISIBLE.index, Item::CLIP.index]);
+        let size = Size::new(w.max(0.0), h.max(0.0));
+        let clip = clip.to_boolean().then(|| {
+            let mut spec = ClipSpec::bounds(size);
+            if let Some(corners) = kind.and_then(|k| k.corners) {
+                spec.radii = corners(e, obj, size);
+            }
+            spec
+        });
+        let local = transform(x, y, w, h, rotation, scale, origin as i32);
+        let Some(state) = state.upgrade() else {
+            return;
+        };
+        let mut s = state.borrow_mut();
+        let t = &mut s.tree;
+        t.set_local(node, local);
+        t.set_size(node, size);
+        t.set_z(node, z as f32);
+        t.set_opacity(node, opacity.clamp(0.0, 1.0) as f32);
+        t.set_visible(node, visible.to_boolean());
+        t.set_clip(node, clip);
+        s.changed = true;
+    })
+}
+
+/// What `obj` paints, by its type's painter.
+fn paint_effect(
+    engine: &Engine,
+    state: &Rc<RefCell<State>>,
+    obj: ObjectId,
+    node: NodeId,
+    kind: Kind,
+) -> Result<ljos_engine::NodeId, EngineError> {
+    let state: Weak<RefCell<State>> = Rc::downgrade(state);
+    engine.effect_in(obj, move |e| {
+        let [w, h] = e
+            .read_numbers(obj, [Item::WIDTH.index, Item::HEIGHT.index])
+            .unwrap_or_default();
+        let mut out = DisplayListBuilder::new();
+        (kind.paint)(e, obj, Size::new(w.max(0.0), h.max(0.0)), &mut out);
+        let content = (!out.is_empty()).then(|| out.finish_arc());
+        let Some(state) = state.upgrade() else {
+            return;
+        };
+        let mut s = state.borrow_mut();
+        s.tree.set_content(node, content);
+        s.changed = true;
+    })
+}
+
+/// The effects in the order their shadows are brought up to date, each
+/// with whether anything draws it. An effect another one draws, as its
+/// source or inside it, comes before it, and is brought up to date though
+/// hidden itself, as a hidden source is drawn by the effect that uses it.
+/// A ring of effects drawing each other is cut where it closes: the effect
+/// there draws what the next one in the ring drew the frame before.
+fn glow_order(
+    tree: &RenderTree,
+    shown: &FxHashMap<ObjectId, Shown>,
+    glows: &FxHashMap<ObjectId, Glow>,
+) -> Vec<(ObjectId, bool)> {
+    let mut ids: Vec<ObjectId> = glows.keys().copied().collect();
+    ids.sort_unstable();
+    let node = |i: usize| glows[&ids[i]].node;
+    // feeds[i]: the effects that effect i draws.
+    let feeds: Vec<Vec<usize>> = (0..ids.len())
+        .map(|i| {
+            let source = glows[&ids[i]].params.source.and_then(|o| shown.get(&o));
+            let Some(source) = source.map(|s| s.node) else {
+                return Vec::new();
+            };
+            (0..ids.len())
+                .filter(|&j| j != i && drawn_within(tree, node(j), source))
+                .collect()
+        })
+        .collect();
+    // 0: not yet seen, 1: being ordered, 2: placed.
+    let mut mark = alloc::vec![0u8; ids.len()];
+    let mut order = Vec::with_capacity(ids.len());
+    for i in 0..ids.len() {
+        place(i, &feeds, &mut mark, &mut order);
+    }
+    let mut needed: Vec<bool> = (0..ids.len())
+        .map(|i| effect::shows(tree, node(i)))
+        .collect();
+    // Those that draw others are last in `order`: whether each is needed
+    // is known before what it draws is.
+    for &i in order.iter().rev() {
+        if needed[i] {
+            for &j in &feeds[i] {
+                needed[j] = true;
+            }
+        }
+    }
+    order.into_iter().map(|i| (ids[i], needed[i])).collect()
+}
+
+/// Puts effect `i` in `order` after the effects it draws.
+fn place(i: usize, feeds: &[Vec<usize>], mark: &mut [u8], order: &mut Vec<usize>) {
+    if mark[i] != 0 {
+        return;
+    }
+    mark[i] = 1;
+    for &j in &feeds[i] {
+        place(j, feeds, mark, order);
+    }
+    mark[i] = 2;
+    order.push(i);
+}
+
+/// Whether `node` is `top`, or under it and drawn with it: what is under
+/// a hidden or see-through node below `top` is not, as the source's own
+/// renderer leaves it out. `top`'s own visibility does not count: a hidden
+/// source is drawn by the effect that uses it.
+fn drawn_within(tree: &RenderTree, mut node: NodeId, top: NodeId) -> bool {
+    loop {
+        if node == top {
+            return true;
+        }
+        let Some(n) = tree.node(node) else {
+            return false;
+        };
+        if n.is_unseen() {
+            return false;
+        }
+        match n.parent() {
+            Some(p) => node = p,
+            None => return false,
+        }
+    }
+}
+
+/// What `obj`, a `MultiEffect`, draws: its source over the source's
+/// shadow, under a node of its own that is drawn before the items in it,
+/// as an item's content is. The node stays last among its children, after
+/// the items, whose places [`children_effect`] keeps.
+fn glow_effect(
+    engine: &Engine,
+    state: &Rc<RefCell<State>>,
+    obj: ObjectId,
+    node: NodeId,
+) -> Result<ljos_engine::NodeId, EngineError> {
+    {
+        let mut s = state.borrow_mut();
+        let holder = s.tree.add_child(node);
+        s.tree.set_z(holder, f32::MIN);
+        s.glows.insert(obj, Glow::new(node, holder));
+    }
+    let state: Weak<RefCell<State>> = Rc::downgrade(state);
+    engine.effect_in(obj, move |e| {
+        let params = effect::params(e, obj);
+        let Some(state) = state.upgrade() else {
+            return;
+        };
+        let mut s = state.borrow_mut();
+        if let Some(glow) = s.glows.get_mut(&obj) {
+            glow.params = params;
+        }
+        s.changed = true;
+    })
+}
+
+/// Which items are in `obj`, in the order they are drawn.
+fn children_effect(
+    engine: &Engine,
+    state: &Rc<RefCell<State>>,
+    kinds: &Rc<[Kind]>,
+    obj: ObjectId,
+    node: NodeId,
+) -> Result<ljos_engine::NodeId, EngineError> {
+    let weak: Weak<RefCell<State>> = Rc::downgrade(state);
+    let kinds = kinds.clone();
+    engine.effect_in(obj, move |e| {
+        let kids: Vec<ObjectId> = match e.read(obj, Item::CHILDREN.index) {
+            Value::List(l) => l.iter().filter_map(Value::as_object).collect(),
+            _ => Vec::new(),
+        };
+        let Some(state) = weak.upgrade() else {
+            return;
+        };
+        // What it read is followed; what showing the items reads is
+        // followed by their own effects.
+        e.untrack(|| {
+            let old = core::mem::take(
+                &mut state
+                    .borrow_mut()
+                    .shown
+                    .get_mut(&obj)
+                    .map(|s| core::mem::take(&mut s.kids))
+                    .unwrap_or_default(),
+            );
+            // Gone from it and not moved into another item yet: hidden. One
+            // moved into an item whose effect ran first is that item's now.
+            for gone in old.iter().filter(|k| !kids.contains(k)) {
+                let elsewhere = {
+                    let s = state.borrow();
+                    s.shown
+                        .get(gone)
+                        .and_then(|g| s.tree.node(g.node))
+                        .is_some_and(|n| n.parent() != Some(node))
+                };
+                if !elsewhere {
+                    hide(e, &state, *gone);
+                }
+            }
+            for (i, &kid) in kids.iter().enumerate() {
+                let had = state.borrow().shown.get(&kid).map(|k| k.node);
+                match had {
+                    Some(kid_node) => {
+                        let mut s = state.borrow_mut();
+                        let in_place = s.tree.node(node).and_then(|n| n.children().get(i).copied())
+                            == Some(kid_node);
+                        if !in_place {
+                            let _ = s.tree.reparent(kid_node, node, Some(i));
+                            s.changed = true;
+                        }
+                    }
+                    None => {
+                        if let Err(err) = attach(e, &state, &kinds, kid, node, i) {
+                            e.log(
+                                ljos_engine::LogLevel::Warning,
+                                "ljos.bare.scene",
+                                alloc::format!("an item is not shown: {err}"),
+                            );
+                        }
+                    }
+                }
+            }
+            if let Some(shown) = state.borrow_mut().shown.get_mut(&obj) {
+                shown.kids = kids;
+            }
+        });
+    })
+}
+
+/// The map of an item at `(x, y)` to its parent, turned and scaled about
+/// its `transformOrigin`, as the desktop does.
+pub fn transform(x: f64, y: f64, w: f64, h: f64, rotation: f64, scale: f64, origin: i32) -> Affine {
+    let t = Affine::translate((x, y));
+    if rotation == 0.0 && scale == 1.0 {
+        return t;
+    }
+    use transform_origin as o;
+    let fx = match origin {
+        o::TOP_LEFT | o::LEFT | o::BOTTOM_LEFT => 0.0,
+        o::TOP_RIGHT | o::RIGHT | o::BOTTOM_RIGHT => 1.0,
+        _ => 0.5,
+    };
+    let fy = match origin {
+        o::TOP_LEFT | o::TOP | o::TOP_RIGHT => 0.0,
+        o::BOTTOM_LEFT | o::BOTTOM | o::BOTTOM_RIGHT => 1.0,
+        _ => 0.5,
+    };
+    let (ox, oy) = (fx * w, fy * h);
+    t * Affine::translate((ox, oy))
+        * Affine::rotate(rotation.to_radians())
+        * Affine::scale(scale)
+        * Affine::translate((-ox, -oy))
+}

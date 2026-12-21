@@ -5,11 +5,15 @@
 //! What can be read before a mistake is kept, as Qt keeps it, and the
 //! mistake is told with the place it is at, which Qt does not do.
 
-use ljos_render::kurbo::{Point, Vec2};
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::kurbo::{Point, Vec2};
 
 /// One step of path data, in the coordinates the data counts in.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum SvgEl {
+pub enum SvgEl {
     Move(Point),
     Line(Point),
     Quad(Point, Point),
@@ -27,7 +31,7 @@ pub(crate) enum SvgEl {
 
 /// Why path data could not be read to its end.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SvgError {
+pub struct SvgError {
     /// What is wrong, ending in the place: `unexpected 'o' at character 12`.
     pub message: String,
 }
@@ -131,7 +135,7 @@ impl Reader<'_> {
 }
 
 /// Reads path data. The steps read before a mistake are returned with it.
-pub(crate) fn parse(data: &str) -> (Vec<SvgEl>, Option<SvgError>) {
+pub fn parse(data: &str) -> (Vec<SvgEl>, Option<SvgError>) {
     let mut out = Vec::new();
     let error = read(data, &mut out)
         .err()

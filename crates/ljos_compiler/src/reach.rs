@@ -215,6 +215,21 @@ pub struct Reach {
 }
 
 impl Reach {
+    /// The characters a cut font, or a bake of glyphs, keeps for this
+    /// reach: those it writes out, printable ASCII, those every program
+    /// writes while it runs ([`WRITTEN_WHILE_RUNNING`]) and `more` (the
+    /// texts of the catalogues a pack carries). The text of a data file
+    /// the program reads (a JSON model of icon code points) is not among
+    /// them.
+    pub fn kept_characters(&self, more: impl IntoIterator<Item = char>) -> BTreeSet<char> {
+        self.characters
+            .chars()
+            .chain(' '..='~')
+            .chain(WRITTEN_WHILE_RUNNING)
+            .chain(more)
+            .collect()
+    }
+
     /// The names of every runtime type reached, whichever module has it.
     pub fn types(&self) -> BTreeSet<&str> {
         self.modules
@@ -244,6 +259,14 @@ impl Reach {
         }
     }
 }
+
+/// The no-break and narrow no-break spaces, the minus sign and the
+/// direction marks number formatting writes (`ljos_i18n::number`), and
+/// the ellipsis of an elided text (`ljos_text::elide`): characters no
+/// program writes out that every program may draw.
+pub const WRITTEN_WHILE_RUNNING: [char; 6] = [
+    '\u{a0}', '\u{202f}', '\u{2212}', '\u{200e}', '\u{200f}', '\u{2026}',
+];
 
 /// Why a `reach.json` cannot be read.
 #[derive(Debug, thiserror::Error)]

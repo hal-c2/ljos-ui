@@ -28,7 +28,7 @@ bench = false
 default = ["device"]
 device = [
     "dep:ljos_engine",
-    "dep:ljos_bare_gate",
+    "dep:ljos_example_smartwatch_device",
     "dep:esp-hal",
     "dep:esp-bootloader-esp-idf",
     "dep:esp-alloc",
@@ -42,10 +42,10 @@ device = [
 ljos_bare = { path = "../../crates/ljos_bare" }
 ljos_runtime = { path = "../../crates/ljos_runtime", default-features = false }
 
-# The program: the memory gate's `Main.ljos`, compiled on the host when
-# this is built, run by an engine with no JS engine and no std.
+# The program: the smartwatch (`examples/smartwatch`), compiled on the host
+# when this is built, run by an engine with no JS engine and no std.
 ljos_engine = { path = "../../crates/ljos_engine", default-features = false, optional = true }
-ljos_bare_gate = { path = "../../crates/ljos_bare/gate", default-features = false, optional = true }
+ljos_example_smartwatch_device = { path = "../smartwatch/device", optional = true }
 
 esp-hal = { version = "=1.3.0", features = ["esp32s3", "unstable"], optional = true }
 esp-bootloader-esp-idf = { version = "=0.7.0", features = ["esp32s3"], optional = true }

@@ -1,0 +1,531 @@
+//! `Row`, `Column` and `Repeater` on a device place their children where
+//! the desktop does: each case is a scenario of the desktop's ledger
+//! (`features/layouts/ljos-box.feature`, `features/views/`), with its
+//! numbers.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use ljos_bare_ui::layout::layout_runs;
+use ljos_compiler::{Project, compile_file};
+use ljos_engine::{Engine, MapSource, ObjectId, Value};
+use ljos_front::QtTypeOracle;
+use ljos_runtime::VirtualClock;
+
+fn load(source: &str) -> (Engine, ObjectId) {
+    let engine = Engine::new();
+    ljos_bare_ui::register(&engine);
+    engine.set_clock(Rc::new(Arc::new(VirtualClock::new())));
+    let mut project = Project::new(QtTypeOracle);
+    project.add_ljos("Main", source);
+    let c = compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
+    assert!(!c.has_errors(), "{:?}", c.diagnostics);
+    let mut files = MapSource::new();
+    files.insert("Main", c.file);
+    engine.set_component_source(files);
+    let root = engine
+        .create_from_url("Main", None, Vec::new())
+        .expect("Main.ljos creates");
+    (engine, root)
+}
+
+fn find(engine: &Engine, root: ObjectId, name: &str) -> ObjectId {
+    let mut stack = vec![root];
+    while let Some(o) = stack.pop() {
+        if engine.read_by_name(o, "objectName").to_js_string().as_str() == name {
+            return o;
+        }
+        stack.extend(engine.children(o));
+    }
+    panic!("no object named {name}")
+}
+
+fn num(engine: &Engine, root: ObjectId, name: &str, prop: &str) -> f64 {
+    let o = find(engine, root, name);
+    engine
+        .read_by_name(o, prop)
+        .as_number()
+        .unwrap_or_else(|| panic!("{name}.{prop} is not a number"))
+}
+
+fn set(engine: &Engine, root: ObjectId, name: &str, prop: &str, v: Value) {
+    let o = find(engine, root, name);
+    engine
+        .write_by_name(o, prop, v)
+        .unwrap_or_else(|e| panic!("{name}.{prop}: {e}"));
+}
+
+#[track_caller]
+fn expect(engine: &Engine, root: ObjectId, cases: &[(&str, &str, f64)]) {
+    for &(name, prop, want) in cases {
+        assert_eq!(num(engine, root, name, prop), want, "{name}.{prop}");
+    }
+}
+
+#[test]
+fn a_row_shares_out_what_its_fixed_children_leave() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Row {
+  objectName: "row"
+  width: 400
+  spacing: 5
+  Rectangle { objectName: "a"; implicitWidth: 40; implicitHeight: 30 }
+  Rectangle { objectName: "b"; Layout.fillWidth: true; implicitHeight: 30 }
+  Rectangle { objectName: "c"; implicitWidth: 60; implicitHeight: 30 }
+}
+"#,
+    );
+    expect(
+        &e,
+        root,
+        &[
+            ("a", "x", 0.0),
+            ("a", "width", 40.0),
+            ("b", "x", 45.0),
+            ("b", "width", 290.0),
+            ("c", "x", 340.0),
+            ("c", "width", 60.0),
+            ("row", "height", 30.0),
+        ],
+    );
+}
+
+#[test]
+fn room_is_shared_out_in_whole_pixels() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Row {
+  width: 100
+  Rectangle { objectName: "a"; Layout.fillWidth: true; implicitHeight: 10 }
+  Rectangle { objectName: "b"; Layout.fillWidth: true; implicitHeight: 10 }
+  Rectangle { objectName: "c"; Layout.fillWidth: true; implicitHeight: 10 }
+}
+"#,
+    );
+    expect(
+        &e,
+        root,
+        &[
+            ("a", "x", 0.0),
+            ("a", "width", 33.0),
+            ("b", "x", 33.0),
+            ("b", "width", 34.0),
+            ("c", "x", 67.0),
+            ("c", "width", 33.0),
+        ],
+    );
+}
+
+#[test]
+fn an_explicit_width_is_the_request() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Row {
+  objectName: "row"
+  width: 400
+  Item { objectName: "a"; implicitWidth: 80; width: 50; height: 20 }
+  Item { objectName: "b"; implicitWidth: 30; implicitHeight: 20 }
+  Rectangle { objectName: "c"; Layout.fillWidth: true; implicitHeight: 20 }
+}
+"#,
+    );
+    expect(
+        &e,
+        root,
+        &[
+            ("a", "width", 50.0),
+            ("b", "x", 50.0),
+            ("b", "width", 30.0),
+            ("c", "x", 80.0),
+            ("c", "width", 320.0),
+        ],
+    );
+}
+
+#[test]
+fn a_row_of_sized_children_packs_them_as_a_positioner() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Row {
+  objectName: "row"
+  width: 400
+  height: 50
+  spacing: 4
+  padding: 3
+  Item { objectName: "a"; width: 20.5; height: 10 }
+  Item { objectName: "skipped"; width: 0; height: 10 }
+  Item { objectName: "b"; width: 30; height: 40 }
+}
+"#,
+    );
+    expect(
+        &e,
+        root,
+        &[
+            ("a", "x", 3.0),
+            ("a", "y", 3.0),
+            ("b", "x", 27.5),
+            ("b", "y", 3.0),
+            ("row", "implicitWidth", 60.5),
+            ("row", "implicitHeight", 46.0),
+        ],
+    );
+}
+
+#[test]
+fn a_child_whose_content_grows_is_given_its_new_size_rounded_up() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Row {
+  objectName: "row"
+  Item { objectName: "a"; implicitWidth: 20.5; implicitHeight: 10; Layout.alignment: Align.Top }
+  Item { objectName: "b"; implicitWidth: 10; implicitHeight: 10; Layout.alignment: Align.Top }
+}
+"#,
+    );
+    let row = find(&e, root, "row");
+    let before = layout_runs(&e, row);
+    set(&e, root, "a", "implicitWidth", Value::Real(30.25));
+    expect(
+        &e,
+        root,
+        &[
+            ("a", "width", 31.0),
+            ("b", "x", 31.0),
+            ("row", "implicitWidth", 41.0),
+        ],
+    );
+    assert!(layout_runs(&e, row) > before, "the change laid the row out");
+}
+
+#[test]
+fn a_size_the_author_gives_is_not_rounded() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Row {
+  objectName: "row"
+  Item { objectName: "a"; width: 20.5; height: 10; Layout.alignment: Align.Top }
+  Item { objectName: "b"; Layout.preferredWidth: 7.5; implicitHeight: 10 }
+  Item { objectName: "c"; implicitWidth: 10; implicitHeight: 10; Layout.alignment: Align.Top }
+}
+"#,
+    );
+    expect(
+        &e,
+        root,
+        &[
+            ("a", "width", 20.5),
+            ("b", "x", 20.5),
+            ("b", "width", 7.5),
+            ("c", "x", 28.0),
+            ("row", "implicitWidth", 38.0),
+        ],
+    );
+}
+
+#[test]
+fn a_row_in_a_column_is_held_to_its_childrens_minimum() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Column {
+  objectName: "column"
+  width: 50
+  Row {
+    objectName: "inner"
+    spacing: 4
+    padding: 2
+    Layout.fillWidth: true
+    Rectangle { Layout.minimumWidth: 60; Layout.fillWidth: true; implicitHeight: 10 }
+    Rectangle { Layout.minimumWidth: 30; Layout.fillWidth: true; implicitHeight: 10 }
+  }
+}
+"#,
+    );
+    expect(&e, root, &[("inner", "width", 98.0)]);
+}
+
+#[test]
+fn a_column_stacks_its_children_and_aligns_them_across() {
+    // The smartwatch's pages: a column of chips, each centred across, with
+    // the column as wide as its widest child.
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Column {
+  objectName: "column"
+  spacing: 6
+  padding: 4
+  Rectangle { objectName: "a"; implicitWidth: 100; implicitHeight: 20; Layout.alignment: Align.HCenter }
+  Rectangle { objectName: "b"; implicitWidth: 60; implicitHeight: 30; Layout.alignment: Align.HCenter }
+  Rectangle { objectName: "c"; implicitWidth: 40; implicitHeight: 10; Layout.alignment: Align.Right }
+}
+"#,
+    );
+    expect(
+        &e,
+        root,
+        &[
+            ("column", "implicitWidth", 108.0),
+            (
+                "column",
+                "implicitHeight",
+                4.0 + 20.0 + 6.0 + 30.0 + 6.0 + 10.0 + 4.0,
+            ),
+            ("a", "x", 4.0),
+            ("a", "y", 4.0),
+            ("b", "x", 24.0),
+            ("b", "y", 30.0),
+            ("c", "x", 64.0),
+            ("c", "y", 66.0),
+        ],
+    );
+}
+
+#[test]
+fn a_repeater_in_a_column_makes_its_rows_in_place() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Column {
+  objectName: "column"
+  spacing: 2
+  Rectangle { objectName: "head"; width: 10; height: 5 }
+  Repeater {
+    objectName: "rep"
+    model: 3
+    Rectangle { objectName: "row" + index; width: 20 + index * 10; height: 8 }
+  }
+  Rectangle { objectName: "tail"; width: 10; height: 5 }
+}
+"#,
+    );
+    expect(
+        &e,
+        root,
+        &[
+            ("rep", "count", 3.0),
+            ("head", "y", 0.0),
+            ("row0", "y", 7.0),
+            ("row1", "y", 17.0),
+            ("row2", "y", 27.0),
+            ("row2", "width", 40.0),
+            ("tail", "y", 37.0),
+            ("column", "implicitHeight", 42.0),
+            ("column", "implicitWidth", 40.0),
+        ],
+    );
+
+    // Fewer rows: the ones left are taken out, and what follows moves up.
+    set(&e, root, "rep", "model", Value::Int(1));
+    expect(
+        &e,
+        root,
+        &[
+            ("rep", "count", 1.0),
+            ("tail", "y", 17.0),
+            ("column", "implicitHeight", 22.0),
+        ],
+    );
+}
+
+#[test]
+fn a_repeater_of_an_array_hands_each_row_its_element() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Row {
+  objectName: "row"
+  Repeater {
+    objectName: "rep"
+    model: [12, 30, 7]
+    Item { objectName: "cell" + index; width: modelData; height: 4 }
+  }
+}
+"#,
+    );
+    expect(
+        &e,
+        root,
+        &[
+            ("rep", "count", 3.0),
+            ("cell0", "x", 0.0),
+            ("cell1", "x", 12.0),
+            ("cell2", "x", 42.0),
+            ("row", "implicitWidth", 49.0),
+        ],
+    );
+    let rep = find(&e, root, "rep");
+    let second = e
+        .invoke_by_name(rep, "itemAt", &[Value::Int(1)])
+        .expect("itemAt")
+        .as_object()
+        .expect("an item");
+    assert_eq!(second, find(&e, root, "cell1"));
+}
+
+/// What `examples/smartwatch` still needs of a device: its files compiled
+/// as an app's build compiles them, then made on an engine with only this
+/// crate's types. A type it is refused is stood in for by a plain `Item`
+/// of that name, so the next refusal shows; the list is printed.
+///
+/// `cargo test -p ljos_bare_ui --test layout -- --ignored --nocapture`
+#[test]
+#[ignore = "a report, not a gate: prints what the smartwatch is refused"]
+fn what_the_smartwatch_is_refused() {
+    use ljos_engine::{LjosType, MetaBuilder, Version};
+
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/smartwatch");
+    let results = ljos_compiler::compile_project(&dir).expect("the project reads");
+    let mut files = MapSource::new();
+    let mut refused = Vec::new();
+    for r in results {
+        match r.result {
+            Ok(c) => {
+                if c.has_errors() {
+                    refused.push(format!("compile {}: {:?}", r.key, c.diagnostics));
+                }
+                files.insert(&r.key, c.file);
+            }
+            Err(d) => refused.push(format!("compile {}: {d:?}", r.key)),
+        }
+    }
+
+    let engine = Engine::new();
+    ljos_bare_ui::register(&engine);
+    engine.set_clock(Rc::new(Arc::new(VirtualClock::new())));
+    engine.set_component_source(files);
+    for _ in 0..64 {
+        match engine.create_from_url("Main", None, Vec::new()) {
+            Ok(_) => {
+                refused.push("Main is made".to_owned());
+                break;
+            }
+            Err(err) => {
+                let text = err.to_string();
+                refused.push(format!("load: {text}"));
+                // `type "Name" is not in module "uri"`: stand in for it.
+                // `module "uri" is not installed`: stand in for the module
+                // with a type of its own, so the next refusal is its types'.
+                let quoted: Vec<&str> = text.split('"').skip(1).step_by(2).collect();
+                let (name, uri) = if text.contains("is not in module") && quoted.len() >= 2 {
+                    (quoted[0].to_owned(), quoted[1].to_owned())
+                } else if text.contains("is not installed") && !quoted.is_empty() {
+                    ("StandIn".to_owned(), quoted[0].to_owned())
+                } else {
+                    break;
+                };
+                let meta = MetaBuilder::new(&name)
+                    .module(&uri)
+                    .face(ljos_bare_ui::Item::static_meta())
+                    .build_shared();
+                engine.register_type(&uri, Version::new(1, 0), meta);
+            }
+        }
+    }
+    for entry in engine.take_log() {
+        refused.push(format!(
+            "log {:?} {}: {}",
+            entry.level, entry.category, entry.message
+        ));
+    }
+    println!("--- examples/smartwatch on a device ---");
+    for line in &refused {
+        println!("{line}");
+    }
+}
+
+/// An anchored item made and destroyed again and again, as a device's
+/// program does with its pages: the anchors forget each one it destroys.
+#[test]
+fn an_anchored_item_destroyed_is_followed_no_more() {
+    let engine = Engine::new();
+    ljos_bare_ui::register(&engine);
+    engine.set_clock(Rc::new(Arc::new(VirtualClock::new())));
+    let mut project = Project::new(QtTypeOracle);
+    project.add_ljos("Main", "import Ljos.Ui\nItem { width: 100; height: 100 }\n");
+    project.add_ljos("Pin", "import Ljos.Ui\nItem { anchors.fill: parent }\n");
+    let mut files = MapSource::new();
+    for key in ["Main", "Pin"] {
+        let c = compile_file(&project, key).unwrap_or_else(|d| panic!("{d:?}"));
+        assert!(!c.has_errors(), "{:?}", c.diagnostics);
+        files.insert(key, c.file);
+    }
+    engine.set_component_source(files);
+    let root = engine
+        .create_from_url("Main", None, Vec::new())
+        .expect("Main.ljos creates");
+    let before = ljos_bare_ui::anchors::followed(&engine);
+    for i in 0..16 {
+        let pin = engine
+            .create_from_url("Pin", Some(root), Vec::new())
+            .expect("Pin.ljos creates");
+        assert_eq!(
+            ljos_bare_ui::anchors::followed(&engine),
+            before + 1,
+            "made {i}"
+        );
+        assert!(engine.destroy_now(pin));
+        assert_eq!(
+            ljos_bare_ui::anchors::followed(&engine),
+            before,
+            "destroyed {i}"
+        );
+    }
+}
+
+/// An item placed by its right edge: its own `onWidthChanged` reads the
+/// `x` its new width gives, as on the desktop.
+#[test]
+fn an_items_own_size_handler_reads_where_its_anchors_put_it() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+Item {
+  width: 100
+  height: 100
+  Item {
+    id: pin
+    objectName: "pin"
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    width: 10
+    height: 10
+    property real seenX: -1
+    property real seenY: -1
+    onWidthChanged: pin.seenX = pin.x
+    onHeightChanged: pin.seenY = pin.y
+  }
+}
+"#,
+    );
+    expect(&e, root, &[("pin", "x", 90.0), ("pin", "y", 90.0)]);
+    set(&e, root, "pin", "width", Value::Real(20.0));
+    set(&e, root, "pin", "height", Value::Real(30.0));
+    expect(
+        &e,
+        root,
+        &[
+            ("pin", "seenX", 80.0),
+            ("pin", "seenY", 70.0),
+            ("pin", "x", 80.0),
+        ],
+    );
+}

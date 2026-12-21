@@ -1,0 +1,40 @@
+[package]
+name = "ljos_bare_ui"
+description = "Ljos.Ui on a device with no operating system: items, anchors, rectangles, text, shapes and animations drawn by ljos_render's tile renderer into a 16-bit panel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+
+[dependencies]
+ljos_bare = { path = "../ljos_bare" }
+# Without `std` and without `js`: what a device links. A host test turns
+# both on through the dev-dependencies.
+ljos_engine = { path = "../ljos_engine", default-features = false }
+ljos_runtime = { path = "../ljos_runtime", default-features = false }
+ljos_render = { path = "../ljos_render", default-features = false }
+ljos_glyphs = { path = "../ljos_glyphs", default-features = false }
+rustc-hash.workspace = true
+hashbrown.workspace = true
+libm.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+critical-section = { workspace = true, features = ["std"] }
+ljos_compiler = { path = "../ljos_compiler" }
+ljos_front = { path = "../ljos_front" }
+# The test bakes the glyphs it draws, and lays them out as the desktop does
+# to hold the device to its numbers.
+ljos_glyphs_bake = { path = "../ljos_glyphs_bake" }
+ljos_text = { path = "../ljos_text", default-features = false }
+ljos_engine = { path = "../ljos_engine", features = ["std"] }
+ljos_runtime = { path = "../ljos_runtime", features = ["std"] }
+png.workspace = true
+
+[lints]
+workspace = true

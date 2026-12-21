@@ -6,7 +6,11 @@
 //! new part where the closed one started, and an arc that cannot be an arc
 //! is a line.
 
-use ljos_render::kurbo::{
+use alloc::vec::Vec;
+
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt;
+use crate::kurbo::{
     Arc, BezPath, CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveExtrema, PathEl, PathSeg,
     Point, QuadBez, Rect, Shape, SvgArc, Vec2,
 };
@@ -22,7 +26,7 @@ const QUARTER: f64 = 0.552_284_749_830_793_4;
 
 /// A path as it is drawn, one element after another.
 #[derive(Debug)]
-pub(crate) struct Builder {
+pub struct Builder {
     path: BezPath,
     /// Where the next element starts.
     pub cur: Point,
@@ -54,6 +58,11 @@ impl Builder {
         self.path.elements().len()
     }
 
+    /// Nothing has been added to the path yet.
+    pub fn is_empty(&self) -> bool {
+        self.path.elements().is_empty()
+    }
+
     pub fn move_to(&mut self, p: Point) {
         match self.path.elements_mut().last_mut() {
             Some(last @ PathEl::MoveTo(_)) => *last = PathEl::MoveTo(p),
@@ -66,7 +75,7 @@ impl Builder {
 
     /// What is drawn after a close is a part of its own.
     fn begin(&mut self) {
-        if std::mem::take(&mut self.closed) {
+        if core::mem::take(&mut self.closed) {
             self.path.move_to(self.cur);
         }
     }
@@ -267,7 +276,7 @@ impl Builder {
 /// Where a path lies: every point it goes to and the curves between them,
 /// by where they go and not by their control points. A move that nothing
 /// follows counts, as it does in Qt. A path of nothing lies at the origin.
-pub(crate) fn bounds_of(path: &BezPath) -> Rect {
+pub fn bounds_of(path: &BezPath) -> Rect {
     let mut acc: Option<Rect> = None;
     let mut add = |r: Rect| acc = Some(acc.map_or(r, |a| a.union(r)));
     let (mut cur, mut sub) = (Point::ZERO, Point::ZERO);
@@ -300,7 +309,7 @@ pub(crate) fn bounds_of(path: &BezPath) -> Rect {
 
 /// The point `part` of the way along `path` by length, `part` held between
 /// 0 and 1. Moves have no length.
-pub(crate) fn point_at(path: &BezPath, part: f64) -> Point {
+pub fn point_at(path: &BezPath, part: f64) -> Point {
     const ACCURACY: f64 = 1e-6;
     let part = if part.is_nan() {
         0.0
@@ -331,7 +340,7 @@ pub(crate) fn point_at(path: &BezPath, part: f64) -> Point {
 
 /// How long `path` is up to the end of each of its elements, by length
 /// as [`point_at`] measures it.
-pub(crate) fn lengths(path: &BezPath) -> Vec<f64> {
+pub fn lengths(path: &BezPath) -> Vec<f64> {
     const ACCURACY: f64 = 1e-6;
     let mut out = Vec::with_capacity(path.elements().len());
     let (mut total, mut last, mut start) = (0.0, Point::ZERO, Point::ZERO);
@@ -358,7 +367,7 @@ pub(crate) fn lengths(path: &BezPath) -> Vec<f64> {
 /// Whether `path` encloses `p`, every part of it closed by a line and a
 /// part gone round twice not enclosed, whatever rule it is filled by: that
 /// is what Qt's `Shape.contains` answers.
-pub(crate) fn encloses(path: &BezPath, p: Point) -> bool {
+pub fn encloses(path: &BezPath, p: Point) -> bool {
     if !bounds_of(path).contains(p) {
         return false;
     }
@@ -366,7 +375,7 @@ pub(crate) fn encloses(path: &BezPath, p: Point) -> bool {
     let mut closed = BezPath::new();
     let mut open = false;
     for el in path.elements() {
-        if matches!(el, PathEl::MoveTo(_)) && std::mem::take(&mut open) {
+        if matches!(el, PathEl::MoveTo(_)) && core::mem::take(&mut open) {
             closed.close_path();
         }
         open = !matches!(el, PathEl::ClosePath);

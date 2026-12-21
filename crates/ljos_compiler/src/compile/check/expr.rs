@@ -25,7 +25,7 @@ use super::ty::{
     Arena, Field, Global, Guard, Index, IndexKey, Indexed, Kind, Method, Param, Pattern, Piece,
     Sig, Ty, Web, is_number_name, number_key,
 };
-use super::{Binding, Checker, Fact, FnCtx, Obj, Reads, builtins, primitive, web};
+use super::{Binding, Checker, Fact, FnCtx, Obj, Reads, Refine, builtins, primitive, web};
 use crate::Code;
 
 /// What a function's body is: statements, or an arrow's expression.
@@ -362,6 +362,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 want,
                 function.r#async,
                 true,
+                // A generator's call gives the generator, whatever its
+                // body returns: it says nothing of a parameter.
+                !function.generator,
             )
         })
     }
@@ -370,7 +373,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// the function `want` is; its returns checked against its return
     /// type, written or wanted. Gives its type, whose return a literal
     /// widens in unless `widen` is false. An `asynchronous` one returns a
-    /// promise of what its body returns.
+    /// promise of what its body returns. One whose call gives what its body
+    /// returns may be a type predicate where none is written (`predicate`).
+    #[allow(clippy::too_many_arguments)]
     fn callable(
         &mut self,
         params: &FormalParameters<'a>,
@@ -379,12 +384,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         want: Option<Ty>,
         asynchronous: bool,
         widen: bool,
+        predicate: bool,
     ) -> Ty {
         // What a `match` is wanted to be, for the arrow the desugar writes
         // it as: it types the arms' values without holding them to it, as
         // the place the match stands checks what it gives.
         let hint = if widen { None } else { self.arm_want.take() };
-        let want = want.filter(|want| matches!(self.arena.kind(*want), Kind::Function(_)));
+        let want = want.and_then(|want| self.contextual_sig(want));
         let mut list = Vec::with_capacity(params.items.len());
         for (at, p) in params.items.iter().enumerate() {
             let ty = match &p.type_annotation {
@@ -472,6 +478,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let declared =
             declared_written.or(wanted.filter(|ret| *ret != Ty::VOID && *ret != Ty::ERROR));
         let mut inferred = Ty::VOID;
+        let mut refined = None;
+        let mut falls_through = false;
         self.body(|checker| {
             for (p, param) in params.items.iter().zip(&list) {
                 let inner = match &p.initializer {
@@ -499,10 +507,38 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 asynchronous,
                 written: declared_written.is_some(),
             });
+            // A function with no written return type may say what it
+            // keeps of a parameter, as TypeScript 5.5 infers a predicate:
+            // one written as a name, of no boolean type, never written. An
+            // async function's call gives a promise, a generator's the
+            // generator, neither of which narrows.
+            let refining = written.is_none() && !asynchronous && predicate;
+            let wrote = checker.written_locals.len();
+            if refining {
+                let names = params.items.iter().enumerate().filter_map(|(at, p)| {
+                    let name = match &p.pattern {
+                        BindingPattern::BindingIdentifier(id) => id.name.as_str(),
+                        _ => return None,
+                    };
+                    let local = checker.local(name)?;
+                    (local.ty != Ty::BOOLEAN).then_some((at, local.name, local.id, local.ty))
+                });
+                let names: Vec<_> = names.collect();
+                checker.refines.push(Refine {
+                    depth: checker.fns.len(),
+                    params: names,
+                    returns: 0,
+                    bare: false,
+                    guard: None,
+                });
+            }
             match body {
                 Body::Expression(expression) => {
                     let given = checker.expr(expression, declared);
                     let given = unwrap(checker, given);
+                    if refining {
+                        checker.refine_return(expression, given);
+                    }
                     if let Some(declared) = declared {
                         let said = checker.returns_said();
                         let excess = declared_written.is_some()
@@ -519,6 +555,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 Body::Statements(statements) => {
                     let falls = checker.stmts(statements);
+                    falls_through = falls;
                     let ctx = checker.fns.last().expect("pushed above");
                     if !ctx.returns.is_empty() {
                         let mut returns = ctx.returns.clone();
@@ -530,6 +567,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     }
                 }
                 Body::None => {}
+            }
+            if refining {
+                let refine = checker.refines.pop().expect("pushed above");
+                refined = refine
+                    .guard
+                    .filter(|_| refine.returns == 1 && !refine.bare && !falls_through)
+                    .filter(|(_, local)| !checker.written_locals[wrote..].contains(local))
+                    .map(|(guard, _)| guard);
+                // What an outer function writes is still to be seen by
+                // the one it is refining.
+                if checker.refines.is_empty() {
+                    checker.written_locals.truncate(wrote);
+                }
             }
             checker.fns.pop();
         });
@@ -543,8 +593,122 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             params: list.into_boxed_slice(),
             rest,
             ret,
-            guard,
+            guard: guard.or(refined),
         })
+    }
+
+    /// What a `return` of `e`, which gives `given`, says of the function
+    /// being refined: one returning a boolean that is true only where a
+    /// parameter is narrower than declared, and false only where it is
+    /// not, says `v is T` of it.
+    fn refine_return(&mut self, e: &Expression<'a>, given: Ty) {
+        let depth = self.fns.len();
+        let Some(refine) = self.refines.last_mut().filter(|r| r.depth == depth) else {
+            return;
+        };
+        refine.returns += 1;
+        if refine.returns > 1 || given != Ty::BOOLEAN {
+            refine.guard = None;
+            return;
+        }
+        let params = refine.params.clone();
+        self.quiet += 1;
+        let mut found = None;
+        for (at, name, local, declared) in params {
+            let mark = self.facts.len();
+            self.facts(e, true);
+            let yes = self.fact(name, Some(local)).unwrap_or(declared);
+            self.facts.truncate(mark);
+            if yes == declared || yes == Ty::ERROR {
+                continue;
+            }
+            self.push_fact(name, Some(local), yes, declared);
+            self.facts(e, false);
+            let no = self.fact(name, Some(local)).unwrap_or(yes);
+            self.facts.truncate(mark);
+            if no == Ty::NEVER {
+                found = Some((
+                    Guard {
+                        param: at,
+                        ty: yes,
+                        asserts: false,
+                    },
+                    local,
+                ));
+                break;
+            }
+        }
+        self.quiet -= 1;
+        if let Some(refine) = self.refines.last_mut() {
+            refine.guard = found;
+        }
+    }
+
+    /// Keeps `span`, a `satisfies` or a cast just read, as a level of the
+    /// `satisfies` being read.
+    fn level(&mut self, span: Span) {
+        if self.level_reads > 0 {
+            self.levels.push(span);
+        }
+    }
+
+    /// The function type a function written where `want` is takes its
+    /// parameters and return from: the one function `want` has, or, of
+    /// functions whose parameters are the same, one with those parameters
+    /// returning what any of them returns (`void` where one does), as tsc
+    /// makes a union's signatures one where they agree. None where they
+    /// differ: the parameters are then typed by none.
+    fn contextual_sig(&mut self, want: Ty) -> Option<Ty> {
+        let fns: Vec<Ty> = self
+            .arena
+            .parts(want)
+            .iter()
+            .copied()
+            .filter(|part| matches!(self.arena.kind(*part), Kind::Function(_)))
+            .collect();
+        let (&first, rest) = fns.split_first()?;
+        if rest.is_empty() {
+            return Some(first);
+        }
+        let Kind::Function(sig) = self.arena.kind(first).clone() else {
+            return None;
+        };
+        let mut rets = vec![sig.ret];
+        let mut guard = sig.guard;
+        for &other in rest {
+            let Kind::Function(other) = self.arena.kind(other) else {
+                return None;
+            };
+            let same = |a: &Param, b: &Param| a.ty == b.ty && a.optional == b.optional;
+            if !sig.generics.is_empty()
+                || !other.generics.is_empty()
+                || other.rest != sig.rest
+                || other.params.len() != sig.params.len()
+                || !other
+                    .params
+                    .iter()
+                    .zip(&sig.params)
+                    .all(|(a, b)| same(a, b))
+            {
+                return None;
+            }
+            if other.guard != guard {
+                guard = None;
+            }
+            rets.push(other.ret);
+        }
+        let ret = if rets.contains(&Ty::VOID) {
+            Ty::VOID
+        } else {
+            self.arena.union(rets)
+        };
+        Some(self.arena.function(Sig {
+            generics: Box::new([]),
+            params: sig.params.clone(),
+            rest: sig.rest,
+            ret,
+            guard,
+        }))
     }
 
     fn sig_param(&self, f: Ty, at: usize) -> Option<(Ty, bool)> {
@@ -2321,8 +2485,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// `array.filter(predicate)`: as TypeScript 5.5 does for a predicate
     /// that says what it keeps (`isRow`, of `v is Row`), an array of that.
-    /// DECISION: a predicate is not inferred from an arrow's body, as
-    /// TypeScript 5.5 infers one: a guard says `v is T` where it is written.
+    /// A function with no written return type says one where its body
+    /// does (`(v) => v !== undefined`), as `callable` infers it.
     fn filter(&mut self, receiver: Ty, call: &CallExpression<'a>) -> Ty {
         let Some(sig) = builtins::method_sig(&mut self.arena, receiver, Method::Array("filter"))
         else {
@@ -3865,7 +4029,6 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // the arrays to the others.
                 let mut nests = Vec::with_capacity(array.elements.len());
                 for element in &array.elements {
-                    nests.push(element.as_expression().and_then(|e| self.empty_nest(e)));
                     let ty = match element {
                         ArrayExpressionElement::SpreadElement(spread) => {
                             let ty = self.expr(&spread.argument, want);
@@ -3880,6 +4043,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             self.expr(element.to_expression(), elem_want)
                         }
                     };
+                    nests.push(element.as_expression().and_then(|e| self.nest_of(e, ty)));
                     elems.push(ty);
                 }
                 if elems.is_empty() {
@@ -3940,14 +4104,32 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     let all = self.arena.union(elems.iter().copied());
                     self.holds_empty_array(all)
                 };
-                let holds = |elem: Ty| {
-                    self.takes(elem, typed)
-                        && nests
-                            .iter()
-                            .flatten()
-                            .all(|&nest| self.takes_as(elem, nest, false))
+                // An element holding empty arrays beside other values is
+                // held to `elem` by those values' own types (`nest_fill`).
+                let mut holds = |elem: Ty, strict: bool| {
+                    self.takes_as(elem, typed, strict)
+                        && array.elements.iter().zip(&elems).zip(&nests).all(
+                            |((element, &ty), nest)| {
+                                nest.is_none()
+                                    || element
+                                        .as_expression()
+                                        .and_then(|e| self.nest_fill(e, ty, elem, strict))
+                                        .is_some_and(|filled| self.takes_as(elem, filled, strict))
+                            },
+                        )
                 };
-                if let Some(&(array, _)) = arrays.iter().find(|&&(_, elem)| holds(elem))
+                // Where variance alone refuses each array, the one it
+                // refuses is the one held, so its elements say so.
+                let nested = nests.iter().any(Option::is_some);
+                let held = arrays
+                    .iter()
+                    .find(|&&(_, elem)| holds(elem, true))
+                    .or_else(|| {
+                        nested
+                            .then(|| arrays.iter().find(|&&(_, elem)| holds(elem, false)))
+                            .flatten()
+                    });
+                if let Some(&(array, _)) = held
                     && !kept
                 {
                     return array;
@@ -3985,11 +4167,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let want = want.map(|want| self.discriminated(want, object));
                 let mut fields: Vec<Field> = Vec::with_capacity(object.properties.len());
                 let mut indexes = Indexed::default();
+                // The members holding arrays written empty (`nest_of`).
+                let mut nests: Vec<Nested<'_, 'a>> = Vec::new();
                 for (at, property) in object.properties.iter().enumerate() {
                     let property = match property {
                         ObjectPropertyKind::ObjectProperty(property) => property,
                         ObjectPropertyKind::SpreadProperty(spread) => {
-                            if !self.spread_into(&mut fields, &mut indexes, spread, at == 0) {
+                            if !self.spread_into(
+                                &mut fields,
+                                &mut indexes,
+                                &mut nests,
+                                spread,
+                                at == 0,
+                            ) {
                                 return Ty::ERROR;
                             }
                             continue;
@@ -4032,7 +4222,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             );
                         }
                     };
-                    let wanted = want.and_then(|want| self.record_key(want, name, symbol));
+                    let wanted = want.and_then(|want| self.member_want(want, name, symbol));
                     let field_want = wanted.map(|field| field.0);
                     self.own_literal = own;
                     let ty = self.expr(&property.value, field_want);
@@ -4073,6 +4263,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     } else {
                         ty
                     };
+                    // A member written again replaces the one before it.
+                    nests.retain(|nested| *nested.name != *name || nested.symbol != symbol);
+                    if self.nest_of(&property.value, ty).is_some() {
+                        nests.push(Nested {
+                            name: name.into(),
+                            symbol,
+                            value: &property.value,
+                            read: ty,
+                            beside: Vec::new(),
+                        });
+                    }
                     fields.push(Field {
                         name: name.into(),
                         ty,
@@ -4101,7 +4302,21 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     indexes = Indexed::default();
                 }
                 indexes.fields = kept.into_boxed_slice();
-                self.arena.object(indexes)
+                let made = self.arena.object(indexes);
+                // An empty array is TypeScript's `never[]`, which goes into
+                // any array: the object is the one of the union wanted its
+                // empty arrays and its other members go into, though each
+                // empty array was read as the first array wanted.
+                match want {
+                    // Where variance alone refuses each object type, the one
+                    // it refuses is what the object is, so the message says
+                    // variance.
+                    Some(want) if !own && !nests.is_empty() && !self.takes(want, made) => self
+                        .nest_choice(want, made, &nests, true)
+                        .or_else(|| self.nest_choice(want, made, &nests, false))
+                        .unwrap_or(made),
+                    _ => made,
+                }
             }
             Expression::UnaryExpression(unary) => {
                 if unary.operator == UnaryOperator::Delete {
@@ -4563,6 +4778,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         want,
                         arrow.r#async,
                         widen,
+                        true,
                     )
                 })
             }
@@ -4586,6 +4802,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     .find("as")
                     .map_or(end, |at| end + at as u32);
                 self.cast("as", Span::new(at, at + 2));
+                self.level(cast.span);
                 self.annot(&cast.type_annotation)
             }
             Expression::TSTypeAssertion(cast) => {
@@ -4593,11 +4810,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let written = Span::new(cast.span.start, cast.expression.span().start);
                 let text = self.text(written).trim_end();
                 self.cast(text, written);
+                self.level(cast.span);
                 self.annot(&cast.type_annotation)
             }
             Expression::TSSatisfiesExpression(satisfies) => {
                 let want = self.annot(&satisfies.type_annotation);
-                let said = self.found.len() + self.module_found.len();
+                let said = (self.found.len(), self.module_found.len());
+                let levels = self.levels.len();
+                self.level_reads += 1;
                 // `satisfies` leaves the value its own type, and an empty
                 // array's, at the top or in a literal's member, is `never[]`
                 // whatever it is to satisfy (`const a = [] satisfies {
@@ -4606,9 +4826,21 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 self.own_literal = true;
                 let read = self.tuples_read;
                 let given = self.expr(&satisfies.expression, Some(want));
+                self.level_reads -= 1;
                 // What the value says of itself where it is wanted so (a
-                // return, a member) is where TypeScript says it too.
-                let clean = self.found.len() + self.module_found.len() == said;
+                // return, a member) is where TypeScript says it too. What a
+                // `satisfies` within it says is that one's, as tsc checks
+                // each: only a value of no type is not checked again.
+                let within = |span: &Span| {
+                    self.levels[levels..]
+                        .iter()
+                        .any(|level| level.start <= span.start && span.end <= level.end)
+                };
+                let found = self.found[said.0..].iter().map(|(_, _, span)| span);
+                let found = found.chain(self.module_found[said.1..].iter().map(|f| &f.3));
+                let mut found = found.peekable();
+                let clean = found.peek().is_none() || (given != Ty::ERROR && found.all(within));
+                self.levels.truncate(levels);
                 // An array read as a tuple satisfies the object type it
                 // fits, and no other array of its type does: read again,
                 // each such array is that type, so that `[[1], xs]` is held
@@ -4643,6 +4875,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     };
                     self.check_satisfies(want, checked, given, at);
                 }
+                self.level(satisfies.span);
                 given
             }
             Expression::TSNonNullExpression(n) => {
@@ -4725,6 +4958,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     None,
                     function.r#async,
                     false,
+                    false,
                 );
                 self.nested -= 1;
                 // `yield*` on an `async` generator gives what its body
@@ -4757,10 +4991,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// The object keeps an index signature only where each spread has one
     /// of its key, as tsc's spread does: the `first` spread's own, which
     /// each after it meets.
+    ///
+    /// A member holding arrays written empty (`nests`) that the spread
+    /// replaces is no longer the one written, and one it may leave is
+    /// either type: the choice among a union of what it was written as
+    /// (`nest_choice`) keeps to what it is now.
     fn spread_into(
         &mut self,
         fields: &mut Vec<Field>,
         indexes: &mut Indexed,
+        nests: &mut Vec<Nested<'_, 'a>>,
         spread: &SpreadElement<'a>,
         first: bool,
     ) -> bool {
@@ -4825,13 +5065,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         for field in spread_fields {
             let optional = field.optional || maybe;
+            let same = |nested: &Nested<'_, 'a>| {
+                nested.symbol == field.symbol && *nested.name == *field.name
+            };
             match fields.iter().position(|f| f.same_key(&field)) {
                 Some(at) if optional => {
                     let before = fields[at].ty;
                     fields[at].ty = self.arena.or(before, field.ty);
+                    for nested in nests.iter_mut().filter(|nested| same(nested)) {
+                        nested.beside.push(field.ty);
+                    }
                 }
                 // A spread's members are its own copies: none is readonly.
                 Some(at) => {
+                    nests.retain(|nested| !same(nested));
                     fields[at] = Field {
                         readonly: false,
                         ..field
@@ -4962,8 +5209,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             Expression::ObjectExpression(object) => self.excess_object(object, target, given, said),
             // A literal `satisfies` holds is held to where it is given too,
-            // as tsc does, unless a `satisfies` has said its excess key. The
-            // literal within a chain of them is held to each type once: to
+            // as tsc does: each `satisfies` of a chain has said what the
+            // type it holds the literal to does not name, and a key is said
+            // again for each other type (tsc says the same words at the
+            // same place once). The literal is held to each type once: to
             // ask each one only of the one it wraps is twice the work for
             // each `satisfies` written.
             Expression::TSSatisfiesExpression(_) => {
@@ -4979,17 +5228,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         _ => break,
                     }
                 }
-                self.quiet += 1;
-                let mut said_there = false;
+                let shown =
+                    |checker: &Self, ty| checker.arena.display(ty, &|o| checker.obj_name(o));
+                let target_shown = shown(self, target);
                 for annotation in held {
                     let own = self.annot(annotation);
-                    said_there = self.excess(inner, own, given, &Said::Satisfies);
-                    if said_there {
-                        break;
+                    if own == target || shown(self, own) == target_shown {
+                        self.quiet += 1;
+                        let said_there = self.excess(inner, own, given, &Said::Satisfies);
+                        self.quiet -= 1;
+                        return said_there;
                     }
                 }
-                self.quiet -= 1;
-                said_there || self.excess(inner, target, given, said)
+                self.excess(inner, target, given, said)
             }
             _ => false,
         }
@@ -5182,6 +5433,126 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// What the object type `record` gives the key `name`, a symbol's
     /// where `symbol` is, and whether it is optional.
+    /// What an object literal's member `name` is wanted as where `want` is,
+    /// and whether it may be left out: as tsc types it, of a union the union
+    /// of what each object type that has it has it as, optional where each
+    /// of them makes it so.
+    fn member_want(&mut self, want: Ty, name: &str, symbol: bool) -> Option<(Ty, bool)> {
+        let Kind::Union(parts) = self.arena.kind(want).clone() else {
+            return self.record_key(want, name, symbol);
+        };
+        let mut tys = Vec::new();
+        let mut optional = true;
+        for part in parts.iter().copied() {
+            if let Some((ty, maybe)) = self.record_key(part, name, symbol) {
+                tys.push(ty);
+                optional &= maybe;
+            }
+        }
+        (!tys.is_empty()).then(|| (self.arena.union(tys), optional))
+    }
+
+    /// The object type of the union `want` the object literal `made` goes
+    /// into once each member of `nests`, written holding arrays written
+    /// empty, is what that type has it as where it was written empty, which
+    /// its own type (`never[]`) goes into: `{ a: [], b: text }` is the `{ a:
+    /// string[]; b: string }` of `{ a: number[]; b: number } | { a:
+    /// string[]; b: string }`. What else a member holds is what it was read
+    /// as (`nest_fill`), so a mutable array beside an empty one is still
+    /// held to its own type, unless `strict` is off (`takes_as`).
+    fn nest_choice(
+        &mut self,
+        want: Ty,
+        made: Ty,
+        nests: &[Nested<'_, 'a>],
+        strict: bool,
+    ) -> Option<Ty> {
+        let Kind::Record(fields) = self.arena.kind(made).clone() else {
+            return None;
+        };
+        'parts: for part in self.arena.parts(want).to_vec() {
+            let mut chosen = fields.to_vec();
+            for nested in nests {
+                let Some((ty, _)) = self.record_key(part, &nested.name, nested.symbol) else {
+                    continue 'parts;
+                };
+                let Some(filled) = self.nest_fill(nested.value, nested.read, ty, strict) else {
+                    continue 'parts;
+                };
+                let filled = nested
+                    .beside
+                    .iter()
+                    .fold(filled, |filled, &beside| self.arena.or(filled, beside));
+                if let Some(field) = chosen
+                    .iter_mut()
+                    .find(|field| *field.name == *nested.name && field.symbol == nested.symbol)
+                {
+                    field.ty = filled;
+                }
+            }
+            let chosen = self.arena.intern(Kind::Record(chosen.into_boxed_slice()));
+            if self.takes_as(part, chosen, strict) {
+                return Some(chosen);
+            }
+        }
+        None
+    }
+
+    /// What `e`, read as `read` and holding arrays written empty
+    /// (`nest_of`), is where `want` is wanted: an array written empty to
+    /// any depth is `want`, which its `never[]` goes into, and of an object
+    /// literal each member holding one is filled so in the first object
+    /// type of `want` the whole then goes into. Every other member keeps
+    /// the type it was read as. `None` where none of `want` takes it, as
+    /// `takes_as` does with `strict`.
+    fn nest_fill(&mut self, e: &Expression<'a>, read: Ty, want: Ty, strict: bool) -> Option<Ty> {
+        let Expression::ObjectExpression(object) = e.without_parentheses() else {
+            let nest = self.empty_nest(e)?;
+            return self.takes_as(want, nest, false).then_some(want);
+        };
+        let Kind::Record(fields) = self.arena.kind(read).clone() else {
+            return None;
+        };
+        let mut members = Vec::new();
+        for (at, property) in object.properties.iter().enumerate() {
+            let ObjectPropertyKind::ObjectProperty(property) = property else {
+                return None;
+            };
+            let key = self.literal_key(property)?;
+            // A key written again is the later one's.
+            let again = object.properties[at + 1..].iter().any(|later| {
+                matches!(later, ObjectPropertyKind::ObjectProperty(later)
+                    if self.literal_key(later).as_ref() == Some(&key))
+            });
+            let Some(field) = fields
+                .iter()
+                .position(|field| *field.name == *key.0 && field.symbol == key.1)
+            else {
+                continue;
+            };
+            if !again && self.nest_of(&property.value, fields[field].ty).is_some() {
+                members.push((field, key, &property.value));
+            }
+        }
+        'parts: for part in self.arena.parts(want).to_vec() {
+            let mut chosen = fields.to_vec();
+            for (field, (name, symbol), value) in &members {
+                let Some((ty, _)) = self.record_key(part, name, *symbol) else {
+                    continue 'parts;
+                };
+                let Some(filled) = self.nest_fill(value, fields[*field].ty, ty, strict) else {
+                    continue 'parts;
+                };
+                chosen[*field].ty = filled;
+            }
+            let chosen = self.arena.intern(Kind::Record(chosen.into_boxed_slice()));
+            if self.takes_as(part, chosen, strict) {
+                return Some(chosen);
+            }
+        }
+        None
+    }
+
     fn record_key(&mut self, record: Ty, name: &str, symbol: bool) -> Option<(Ty, bool)> {
         let kind = self.arena.kind(record);
         let (fields, ..) = kind.shape()?;
@@ -6319,7 +6690,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Some(Binding::Using) => format!(
                 "`{name}` is declared with `using`, which disposes of the value it is given when its block ends: it is not assigned; declare another name"
             ),
-            Some(_) => return false,
+            Some(_) => {
+                if !self.refines.is_empty()
+                    && let Some(local) = self.local(name)
+                {
+                    self.written_locals.push(local.id);
+                }
+                return false;
+            }
             None => match self.context_write(id) {
                 Some("const") => format!(
                     "`{name}` is a constant of the root context, and keeps the value the program gives it: declare it with `let` in context.d.ts to assign it"
@@ -7372,6 +7750,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         self.check_return(declared, given, span);
                     }
                 }
+                match &statement.argument {
+                    Some(argument) => self.refine_return(argument, given),
+                    None => {
+                        let depth = self.fns.len();
+                        if let Some(refine) = self.refines.last_mut().filter(|r| r.depth == depth) {
+                            refine.bare = true;
+                        }
+                    }
+                }
                 if let Some(ctx) = self.fns.last_mut() {
                     ctx.returns.push(given);
                 }
@@ -8049,6 +8436,39 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// into any array at least as deep, as nothing in it could be refused
     /// there.
     /// `None` for any other value.
+    /// TypeScript's type of `e`, which was read as `ty`, where it holds
+    /// arrays written empty: `empty_nest` of an array, and of an object
+    /// literal its type with each member that does so its own, so that
+    /// `{ a: [] }` is `{ a: never[] }` and goes into `{ a: string[] }`.
+    /// `None` where it holds none.
+    fn nest_of(&mut self, e: &Expression<'a>, ty: Ty) -> Option<Ty> {
+        let Expression::ObjectExpression(object) = e.without_parentheses() else {
+            return self.empty_nest(e);
+        };
+        let Kind::Record(fields) = self.arena.kind(ty).clone() else {
+            return None;
+        };
+        let mut fields = fields.to_vec();
+        let mut nested = false;
+        for property in &object.properties {
+            let ObjectPropertyKind::ObjectProperty(property) = property else {
+                return None;
+            };
+            let (name, symbol) = self.literal_key(property)?;
+            let Some(at) = fields
+                .iter()
+                .position(|field| *field.name == *name && field.symbol == symbol)
+            else {
+                continue;
+            };
+            if let Some(nest) = self.nest_of(&property.value, fields[at].ty) {
+                fields[at].ty = nest;
+                nested = true;
+            }
+        }
+        nested.then(|| self.arena.intern(Kind::Record(fields.into_boxed_slice())))
+    }
+
     fn empty_nest(&mut self, expression: &Expression<'a>) -> Option<Ty> {
         let Expression::ArrayExpression(array) = expression.without_parentheses() else {
             return None;
@@ -8426,7 +8846,21 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             past.chain(t.rest)
                 .all(|wanted| self.either_way(given, wanted))
         });
-        params && rest && (t.ret == Ty::VOID || self.fits(t.ret, s.ret))
+        // A wanted guard is compared as `takes` compares it.
+        params
+            && rest
+            && (t.ret == Ty::VOID
+                || (self.fits(t.ret, s.ret)
+                    && match (t.guard, s.guard) {
+                        (None, _) => true,
+                        (Some(_), _) if s.ret == Ty::ERROR => true,
+                        (Some(_), None) => false,
+                        (Some(want), Some(given)) => {
+                            want.asserts == given.asserts
+                                && want.param == given.param
+                                && self.fits(want.ty, given.ty)
+                        }
+                    }))
     }
 
     /// Whether a method's parameter of type `given` goes where one of type
@@ -8771,4 +9205,15 @@ fn constant(e: &Expression<'_>) -> Option<bool> {
         Expression::SequenceExpression(sequence) => sequence.expressions.last().and_then(constant),
         _ => None,
     }
+}
+
+/// A member of an object literal holding arrays written empty
+/// (`nest_of`): its key, the value written, the type it was read as, and
+/// the types of the members spreads after it may give it beside.
+struct Nested<'e, 'a> {
+    name: Box<str>,
+    symbol: bool,
+    value: &'e Expression<'a>,
+    read: Ty,
+    beside: Vec<Ty>,
 }

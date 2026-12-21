@@ -1,0 +1,162 @@
+//! A whole program on a panel: an engine with a root item, its [`Scene`],
+//! the tile renderer and the program's time, as the [`Program`] a
+//! bare-metal host runs.
+//!
+//! A host makes the engine, registers the types ([`crate::register`]) and
+//! the glyphs ([`crate::text::set_glyphs`]), loads the program's files and
+//! creates its root; [`Screen`] does the rest. Each turn is driven by what
+//! happened: input goes to the items under it ([`crate::input::deliver`]),
+//! a due deadline steps the timers and animations
+//! ([`crate::animation::step`]), and a frame is composed only when
+//! something it shows changed. A still program names no deadline, so the
+//! host sleeps until input arrives.
+
+use ljos_bare::{Band, Input, LineDamage, Program};
+use ljos_engine::{Engine, ObjectId};
+use ljos_glyphs::FormatError;
+use ljos_render::{TileRenderer, TileStats};
+use ljos_runtime::Time;
+use thiserror::Error;
+
+use crate::scene::{Scene, SceneError};
+use crate::text::BakedGlyphs;
+
+/// Why a [`Screen`] could not be made.
+#[derive(Debug, Error)]
+pub enum ScreenError {
+    #[error("the scene: {0}")]
+    Scene(#[from] SceneError),
+    #[error("the glyphs: {0:?}")]
+    Glyphs(FormatError),
+}
+
+/// What the last band drawn cost, for a host that reports it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Drawn {
+    /// Bands drawn since the screen was made.
+    pub bands: u64,
+    /// Bands a draw refused (a band outside the panel).
+    pub refused: u64,
+    /// The last band's renderer counts.
+    pub last: TileStats,
+}
+
+/// A program's root item shown on a panel `width` by `height`.
+pub struct Screen {
+    engine: Engine,
+    root: ObjectId,
+    scene: Scene,
+    renderer: TileRenderer<BakedGlyphs>,
+    width: u16,
+    height: u16,
+    wake: Option<Time>,
+    drawn: Drawn,
+}
+
+impl core::fmt::Debug for Screen {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Screen")
+            .field("root", &self.root)
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("wake", &self.wake)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Screen {
+    /// Shows `root` of `engine` on a panel `width` by `height`, drawing text
+    /// from `glyphs` (the blob [`crate::text::set_glyphs`] was given), and
+    /// brings its time to `now`: what is due at start runs before the first
+    /// frame.
+    pub fn new(
+        engine: Engine,
+        root: ObjectId,
+        glyphs: &'static [u8],
+        width: u16,
+        height: u16,
+        now: Time,
+    ) -> Result<Self, ScreenError> {
+        let renderer = TileRenderer::new(BakedGlyphs::new(glyphs).map_err(ScreenError::Glyphs)?);
+        let scene = Scene::new(&engine, root, crate::kinds(), width, height)?;
+        let wake = crate::animation::step(&engine, now);
+        Ok(Self {
+            engine,
+            root,
+            scene,
+            renderer,
+            width,
+            height,
+            wake,
+            drawn: Drawn::default(),
+        })
+    }
+
+    /// The engine the program runs in.
+    pub fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
+    /// The root item.
+    pub fn root(&self) -> ObjectId {
+        self.root
+    }
+
+    /// The scene shown.
+    pub fn scene(&self) -> &Scene {
+        &self.scene
+    }
+
+    /// The panel's size.
+    pub fn size(&self) -> (u16, u16) {
+        (self.width, self.height)
+    }
+
+    /// What drawing has cost so far.
+    pub fn drawn(&self) -> Drawn {
+        self.drawn
+    }
+}
+
+impl Program for Screen {
+    fn input(&mut self, now: Time, input: Input) {
+        // Handlers may start animations or timers; their first frame is
+        // due at once, so the time is brought to `now` again.
+        crate::input::deliver(&self.engine, self.root, input);
+        self.wake = crate::animation::step(&self.engine, now);
+    }
+
+    fn advance(&mut self, now: Time) {
+        self.wake = crate::animation::step(&self.engine, now);
+    }
+
+    fn next_deadline(&self) -> Option<Time> {
+        self.wake
+    }
+
+    fn damage(&mut self, damage: &mut LineDamage) {
+        for r in self.scene.frame() {
+            // A rectangle reaching past the panel is cut to it: the
+            // panel's lines are all a host draws.
+            let top = r.y.min(u32::from(self.height));
+            let bottom = r.y.saturating_add(r.height).min(u32::from(self.height));
+            if bottom > top {
+                damage.add(top as u16, (bottom - top) as u16);
+            }
+        }
+    }
+
+    fn draw(&mut self, band: Band, width: u16, pixels: &mut [u16]) {
+        debug_assert_eq!(width, self.width, "a band is a whole panel's width");
+        match self
+            .scene
+            .draw(&mut self.renderer, band.top, band.rows, pixels)
+        {
+            Ok(stats) => {
+                self.drawn.bands += 1;
+                self.drawn.last = stats;
+            }
+            Err(_) => self.drawn.refused += 1,
+        }
+    }
+}

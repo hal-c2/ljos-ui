@@ -15,12 +15,12 @@ use ljos_engine::{Cx, Engine, EngineError, LjosObject, ObjectId, Point, Rect, Va
 use ljos_render::kurbo;
 use ljos_render::{DisplayListBuilder, ShaderTexture, ShapeStyle};
 
-use super::builder::encloses;
 use super::path::geometry;
 use super::shape_path::{PathPaint, ShapePath, margin};
 use crate::enums::EnumTable;
 use crate::item::{Item, is_a, num, write_computed};
 use crate::shader_effect::{SourcePaint, Texture};
+use ljos_render::path::encloses;
 
 /// `Shape.Null`: nothing to paint yet.
 pub const STATUS_NULL: i32 = 0;
