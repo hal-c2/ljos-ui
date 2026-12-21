@@ -764,7 +764,9 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                 return None;
             };
             let index = param("index", Ty::NUMBER);
-            // A callback is given the array too, as lib's are.
+            // A callback is given the array too, as lib's are, and may give
+            // anything: lib's `predicate: (…) => unknown` is tested for
+            // truth (`xs.find(x => x)`).
             let predicate = arena.function(sig(
                 vec![
                     param("value", elem),
@@ -772,7 +774,7 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                     param("array", receiver),
                 ],
                 None,
-                Ty::BOOLEAN,
+                Ty::UNKNOWN,
             ));
             let made = arena.array(elem, false);
             let readonly = arena.array(elem, true);

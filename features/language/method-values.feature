@@ -48,7 +48,7 @@ Feature: A built-in method used as a value
       methods.ts:9:42: error: `f` is `(x: number) => string`; this gives it `(...rest: number[]) => number` [ts-assign-type]
       methods.ts:10:49: error: `abs` is `(a: number) => string`; this gives it `(x: number) => number` [ts-assign-type]
       methods.ts:11:62: error: `read` is `(k: number) => undefined | number`; this gives it `(key: string) => undefined | number` [ts-assign-type]
-      methods.ts:12:51: error: `found` is `(x: string) => string`; this gives it `(predicate: (value: number, index: number, array: number[]) => boolean) => undefined | number` [ts-assign-type]
+      methods.ts:12:51: error: `found` is `(x: string) => string`; this gives it `(predicate: (value: number, index: number, array: number[]) => unknown) => undefined | number` [ts-assign-type]
       2 files, 9 errors, 0 warnings
       ljos: 9 errors
       """
