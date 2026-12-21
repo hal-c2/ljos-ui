@@ -109,6 +109,34 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         ljos: 4 errors
         """
 
+    # TypeScript: TS2411 at 1, 3, 5, 7 and 9.
+    Scenario: typeof in a type reads a value declared anywhere in its scope, and the type is checked with it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface Early { v: typeof n; [k: string]: string }
+        const n = 1
+        type Named = { v: typeof n; [k: string]: string }
+        type Value = typeof n
+        interface Via { v: Value; [k: string]: string }
+        export function inner(): void {
+          interface Inside { v: typeof m; [k: string]: string }
+          const m = 1
+          type Also = { v: typeof m; [k: string]: string }
+        }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:19: error: `v` is a number, and every string key of this object type is a string [ts-assign-type]
+        objects.ts:3:16: error: `v` is a number, and every string key of this object type is a string [ts-assign-type]
+        objects.ts:5:17: error: `v` is a number, and every string key of this object type is a string [ts-assign-type]
+        objects.ts:7:22: error: `v` is a number, and every string key of this object type is a string [ts-assign-type]
+        objects.ts:9:17: error: `v` is a number, and every string key of this object type is a string [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
     # TypeScript (`--lib es2024,dom`): TS2322 at 2 and 3; 1 is accepted.
     Scenario: InstanceType and ConstructorParameters read a web class
       Given the file "objects.ts" without its indentation:
