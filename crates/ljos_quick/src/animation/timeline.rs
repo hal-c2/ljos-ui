@@ -1579,13 +1579,26 @@ impl Timed {
         (k + 1).saturating_mul(self.pass).min(FOREVER)
     }
 
-    /// Makes the pass that contains `t` the last one.
-    pub(crate) fn end_after_pass(&mut self, t: i64) {
+    /// Makes the pass that contains `t` the last one. Returns the loops it
+    /// had, for [`Timed::loops_again`].
+    pub(crate) fn end_after_pass(&mut self, t: i64) -> i64 {
+        let had = self.loops;
         if self.pass > 0 && self.loops > 0 {
             self.loops = (t / self.pass).min(self.loops - 1) + 1;
         } else if self.loops >= FOREVER {
             self.loops = 1;
         }
+        had
+    }
+
+    /// Gives a run that [`Timed::end_after_pass`] cut its `loops` again,
+    /// counted from the pass `t` is in: that pass is the first of them.
+    pub(crate) fn loops_again(&mut self, t: i64, loops: i64) {
+        self.loops = if self.pass > 0 && loops < FOREVER {
+            (t / self.pass).saturating_add(loops).min(FOREVER)
+        } else {
+            loops
+        };
     }
 
     /// The properties its parts move or set, now or later.

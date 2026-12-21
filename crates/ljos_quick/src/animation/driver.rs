@@ -97,6 +97,8 @@ struct Run {
     cancelled: Cell<bool>,
     /// `stop()` with `alwaysRunToEnd`: `running` is false already.
     finishing: Cell<bool>,
+    /// The loops that stop cut, for a start while it runs out.
+    cut: Cell<i64>,
     /// `complete()` came from one of its own scripts.
     want_complete: Cell<bool>,
     /// `stop()` on the way emits `finished` too.
@@ -265,12 +267,31 @@ pub(crate) fn start(engine: &Engine, anim: ObjectId) {
         return;
     }
     if let Some(run) = d.find(anim) {
-        // Started again while running out after a stop: it is simply
-        // running again.
-        if run.finishing.replace(false) {
-            show(engine, anim, Animation::RUNNING.index, true);
+        if !run.finishing.get() {
+            return;
         }
-        return;
+        // Started again while running out after a stop: brought to now
+        // first, as it may have reached its end between two frames.
+        catch_up(engine, &d, &run);
+        if !run.cancelled.get() {
+            let loops = run.cut.get();
+            // Qt 6.11: a run of one loop begins again from `from`, with
+            // `started` and no `stopped` for the run it replaces; one of
+            // more loops goes on where it is and has all of them again,
+            // counted from the one it is in.
+            if loops == 1 {
+                d.remove(engine, &run);
+            } else {
+                if let Ok(mut t) = run.timeline.try_borrow_mut()
+                    && let Some(t) = t.as_mut()
+                {
+                    t.loops_again(run.elapsed.get(), loops);
+                }
+                run.finishing.set(false);
+                show(engine, anim, Animation::RUNNING.index, true);
+                return;
+            }
+        }
     }
     let defaults = engine
         .with::<Animation, _>(anim, |a| (a.on, a.way.default_on))
@@ -405,6 +426,7 @@ pub(crate) fn start_timeline(engine: &Engine, key: ObjectId, timeline: Timed, do
         paused: Cell::new(false),
         cancelled: Cell::new(false),
         finishing: Cell::new(false),
+        cut: Cell::new(1),
         want_complete: Cell::new(false),
         driven: true,
         silent: true,
@@ -535,6 +557,7 @@ fn launch(
         paused: Cell::new(false),
         cancelled: Cell::new(false),
         finishing: Cell::new(false),
+        cut: Cell::new(1),
         want_complete: Cell::new(false),
         driven,
         silent: false,
@@ -725,6 +748,14 @@ fn finish(engine: &Engine, d: &Rc<Driver>, run: &Rc<Run>) {
     let _ = engine.with_mut(anim, |a: &mut Animation| a.way.ended_by_itself = true);
     if run.finishing.get() {
         emit(engine, anim, "stopped");
+    } else if engine
+        .untrack(|| engine.read(anim, Animation::ALWAYS_RUN_TO_END.index))
+        .to_boolean()
+    {
+        // Qt 6.11: one that always runs to its end shows `running` false
+        // before `stopped` when it gets there; any other after.
+        show(engine, anim, Animation::RUNNING.index, false);
+        emit(engine, anim, "stopped");
     } else {
         engine.batch(|| {
             show(engine, anim, Animation::RUNNING.index, false);
@@ -789,7 +820,7 @@ pub(crate) fn stop(engine: &Engine, anim: ObjectId) {
         .untrack(|| engine.read(anim, Animation::ALWAYS_RUN_TO_END.index))
         .to_boolean();
     if to_end && let Some(timeline) = run.timeline.borrow_mut().as_mut() {
-        timeline.end_after_pass(run.elapsed.get());
+        run.cut.set(timeline.end_after_pass(run.elapsed.get()));
         run.finishing.set(true);
         show(engine, anim, Animation::RUNNING.index, false);
         engine.request_wake();

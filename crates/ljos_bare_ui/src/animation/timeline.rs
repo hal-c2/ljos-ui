@@ -230,11 +230,24 @@ impl Timed {
     }
 
     /// Ends the run with the pass under way at `t`, as `alwaysRunToEnd`
-    /// has a stop do.
-    pub(crate) fn end_after_pass(&mut self, t: i64) {
+    /// has a stop do. Returns the loops it had, for
+    /// [`Timed::loops_again`].
+    pub(crate) fn end_after_pass(&mut self, t: i64) -> i64 {
+        let had = self.loops;
         if self.pass > 0 {
             self.loops = self.loops.min(t / self.pass + 1);
         }
+        had
+    }
+
+    /// Gives a run that [`Timed::end_after_pass`] cut its `loops` again,
+    /// counted from the pass `t` is in: that pass is the first of them.
+    pub(crate) fn loops_again(&mut self, t: i64, loops: i64) {
+        self.loops = if self.pass > 0 && loops < FOREVER {
+            (t / self.pass).saturating_add(loops).min(FOREVER)
+        } else {
+            loops
+        };
     }
 
     /// Whether it moves the property `defaults` names.
