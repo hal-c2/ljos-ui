@@ -391,18 +391,20 @@ fn e18(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let p1 = f.param(1)?;
     return Ok({
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        let l5 = {
-            let l4 = {
-                let l3 = p1.clone();
-                f.peek(&l3, "modelData")?
+        let l7 = {
+            let l6 = {
+                let l5 = p1.clone();
+                f.peek(&l5, "modelData")?
             };
-            f.get(&l4, "kind")?
+            f.get(&l6, "kind")?
         };
-        f.call(&l2, "noteTitle", &[l5], true)?
+        let l4 = f.call(&l1, "noteTitle", &[l7], true)?;
+        f.still(l3)?;
+        l4
     });
     Ok(rt::Value::Undefined)
 }
@@ -412,18 +414,20 @@ fn e19(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let p1 = f.param(1)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        let l5 = {
-            let l4 = {
-                let l3 = p1.clone();
-                f.peek(&l3, "modelData")?
+        let l7 = {
+            let l6 = {
+                let l5 = p1.clone();
+                f.peek(&l5, "modelData")?
             };
-            f.get(&l4, "id")?
+            f.get(&l6, "id")?
         };
-        f.call(&l2, "open", &[l5], false)?
+        let l4 = f.call(&l1, "open", &[l7], false)?;
+        f.still(l3)?;
+        l4
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)
@@ -644,18 +648,20 @@ fn e32(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let p1 = f.param(1)?;
     return Ok({
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        let l5 = {
-            let l4 = {
-                let l3 = p1.clone();
-                f.peek(&l3, "modelData")?
+        let l7 = {
+            let l6 = {
+                let l5 = p1.clone();
+                f.peek(&l5, "modelData")?
             };
-            f.get(&l4, "minutesAgo")?
+            f.get(&l6, "minutesAgo")?
         };
-        f.call(&l2, "ago", &[l5], true)?
+        let l4 = f.call(&l1, "ago", &[l7], true)?;
+        f.still(l3)?;
+        l4
     });
     Ok(rt::Value::Undefined)
 }
@@ -695,18 +701,20 @@ fn e36(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let p1 = f.param(1)?;
     return Ok({
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        let l5 = {
-            let l4 = {
-                let l3 = p1.clone();
-                f.peek(&l3, "modelData")?
+        let l7 = {
+            let l6 = {
+                let l5 = p1.clone();
+                f.peek(&l5, "modelData")?
             };
-            f.get(&l4, "kind")?
+            f.get(&l6, "kind")?
         };
-        f.call(&l2, "noteTitle", &[l5], true)?
+        let l4 = f.call(&l1, "noteTitle", &[l7], true)?;
+        f.still(l3)?;
+        l4
     });
     Ok(rt::Value::Undefined)
 }
@@ -731,18 +739,20 @@ fn e38(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let mut l1 = f.argv(0);
     let mut l2 = f.argv(1);
     let _ = {
-        let l4 = {
-            let l3 = p0.clone();
-            f.peek(&l3, "watch")?
+        let (l3, l5) = {
+            let l4 = p0.clone();
+            f.look(&l4, "watch")?
         };
-        let l7 = {
-            let l6 = {
-                let l5 = p1.clone();
-                f.peek(&l5, "modelData")?
+        let l9 = {
+            let l8 = {
+                let l7 = p1.clone();
+                f.peek(&l7, "modelData")?
             };
-            f.get(&l6, "id")?
+            f.get(&l8, "id")?
         };
-        f.call(&l4, "open", &[l7], false)?
+        let l6 = f.call(&l3, "open", &[l9], false)?;
+        f.still(l5)?;
+        l6
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)
@@ -874,11 +884,13 @@ fn e47(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e48(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        f.call(&l2, "clearAll", &[], false)?
+        let l4 = f.call(&l1, "clearAll", &[], false)?;
+        f.still(l3)?;
+        l4
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)

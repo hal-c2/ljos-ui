@@ -315,18 +315,20 @@ fn e13(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let p1 = f.param(1)?;
     return Ok({
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        let l5 = {
-            let l4 = {
-                let l3 = p1.clone();
-                f.peek(&l3, "modelData")?
+        let l7 = {
+            let l6 = {
+                let l5 = p1.clone();
+                f.peek(&l5, "modelData")?
             };
-            f.get(&l4, "page")?
+            f.get(&l6, "page")?
         };
-        f.call(&l2, "title", &[l5], true)?
+        let l4 = f.call(&l1, "title", &[l7], true)?;
+        f.still(l3)?;
+        l4
     });
     Ok(rt::Value::Undefined)
 }
@@ -416,25 +418,29 @@ fn e16(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let p1 = f.param(1)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        f.call(&l2, "touch", &[], false)?
+        let l4 = f.call(&l1, "touch", &[], false)?;
+        f.still(l3)?;
+        l4
     };
     let _ = {
-        let l4 = {
-            let l3 = p0.clone();
-            f.peek(&l3, "watch")?
+        let (l5, l7) = {
+            let l6 = p0.clone();
+            f.look(&l6, "watch")?
         };
-        let l7 = {
-            let l6 = {
-                let l5 = p1.clone();
-                f.peek(&l5, "modelData")?
+        let l11 = {
+            let l10 = {
+                let l9 = p1.clone();
+                f.peek(&l9, "modelData")?
             };
-            f.get(&l6, "page")?
+            f.get(&l10, "page")?
         };
-        f.call(&l4, "show", &[l7], false)?
+        let l8 = f.call(&l5, "show", &[l11], false)?;
+        f.still(l7)?;
+        l8
     };
     Ok(rt::Value::Undefined)
 }
@@ -485,41 +491,43 @@ fn e19(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e20(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     return Ok({
-        let l11 = rt::make::text("");
-        let l12 = {
-            let l2 = {
-                let l1 = p0.clone();
-                f.peek(&l1, "watch")?
+        let l13 = rt::make::text("");
+        let l14 = {
+            let (l1, l3) = {
+                let l2 = p0.clone();
+                f.look(&l2, "watch")?
             };
-            let l10 = {
-                let l9 = 'c3: {
+            let l12 = {
+                let l11 = 'c5: {
                     {
-                        let l8 = {
-                            let l7 = {
-                                let l5 = s0_c0(f)?;
-                                let l6 = {
-                                    let l4 = p0.clone();
-                                    f.get(&l4, "current")?
+                        let l10 = {
+                            let l9 = {
+                                let l7 = s0_c0(f)?;
+                                let l8 = {
+                                    let l6 = p0.clone();
+                                    f.get(&l6, "current")?
                                 };
-                                f.index(&l5, &l6)?
+                                f.index(&l7, &l8)?
                             };
-                            if rt::make::nullish(&l7) {
-                                break 'c3 rt::Value::Undefined;
+                            if rt::make::nullish(&l9) {
+                                break 'c5 rt::Value::Undefined;
                             }
-                            l7
+                            l9
                         };
-                        f.get(&l8, "page")?
+                        f.get(&l10, "page")?
                     }
                 };
-                if rt::make::nullish(&l9) {
+                if rt::make::nullish(&l11) {
                     rt::make::text("launcher")
                 } else {
-                    l9
+                    l11
                 }
             };
-            f.call(&l2, "title", &[l10], true)?
+            let l4 = f.call(&l1, "title", &[l12], true)?;
+            f.still(l3)?;
+            l4
         };
-        f.bin(rt::BinaryOp::Add, &l11, &l12)?
+        f.bin(rt::BinaryOp::Add, &l13, &l14)?
     });
     Ok(rt::Value::Undefined)
 }

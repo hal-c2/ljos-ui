@@ -152,7 +152,7 @@ fn e6(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e7(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     return Ok({
-        let l14 = {
+        let l16 = {
             let l6 = {
                 let l4 = rt::make::text("");
                 let l5 = {
@@ -170,24 +170,26 @@ fn e7(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l7 = rt::make::text(" · ");
             f.bin(rt::BinaryOp::Add, &l6, &l7)?
         };
-        let l15 = {
-            let l9 = {
-                let l8 = p0.clone();
-                f.peek(&l8, "watch")?
+        let l17 = {
+            let (l8, l10) = {
+                let l9 = p0.clone();
+                f.look(&l9, "watch")?
             };
-            let l13 = {
-                let l12 = {
-                    let l11 = {
-                        let l10 = p0.clone();
-                        f.peek(&l10, "watch")?
+            let l15 = {
+                let l14 = {
+                    let l13 = {
+                        let l12 = p0.clone();
+                        f.peek(&l12, "watch")?
                     };
-                    f.peek(&l11, "note")?
+                    f.peek(&l13, "note")?
                 };
-                f.get(&l12, "minutesAgo")?
+                f.get(&l14, "minutesAgo")?
             };
-            f.call(&l9, "ago", &[l13], true)?
+            let l11 = f.call(&l8, "ago", &[l15], true)?;
+            f.still(l10)?;
+            l11
         };
-        f.bin(rt::BinaryOp::Add, &l14, &l15)?
+        f.bin(rt::BinaryOp::Add, &l16, &l17)?
     });
     Ok(rt::Value::Undefined)
 }
@@ -236,25 +238,27 @@ fn e11(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e12(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     return Ok({
-        let l7 = rt::make::text("");
-        let l8 = {
-            let l2 = {
-                let l1 = p0.clone();
-                f.peek(&l1, "watch")?
+        let l9 = rt::make::text("");
+        let l10 = {
+            let (l1, l3) = {
+                let l2 = p0.clone();
+                f.look(&l2, "watch")?
             };
-            let l6 = {
-                let l5 = {
-                    let l4 = {
-                        let l3 = p0.clone();
-                        f.peek(&l3, "watch")?
+            let l8 = {
+                let l7 = {
+                    let l6 = {
+                        let l5 = p0.clone();
+                        f.peek(&l5, "watch")?
                     };
-                    f.peek(&l4, "note")?
+                    f.peek(&l6, "note")?
                 };
-                f.get(&l5, "kind")?
+                f.get(&l7, "kind")?
             };
-            f.call(&l2, "noteTitle", &[l6], true)?
+            let l4 = f.call(&l1, "noteTitle", &[l8], true)?;
+            f.still(l3)?;
+            l4
         };
-        f.bin(rt::BinaryOp::Add, &l7, &l8)?
+        f.bin(rt::BinaryOp::Add, &l9, &l10)?
     });
     Ok(rt::Value::Undefined)
 }
@@ -303,25 +307,27 @@ fn e16(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e17(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     return Ok({
-        let l7 = rt::make::text("");
-        let l8 = {
-            let l2 = {
-                let l1 = p0.clone();
-                f.peek(&l1, "watch")?
+        let l9 = rt::make::text("");
+        let l10 = {
+            let (l1, l3) = {
+                let l2 = p0.clone();
+                f.look(&l2, "watch")?
             };
-            let l6 = {
-                let l5 = {
-                    let l4 = {
-                        let l3 = p0.clone();
-                        f.peek(&l3, "watch")?
+            let l8 = {
+                let l7 = {
+                    let l6 = {
+                        let l5 = p0.clone();
+                        f.peek(&l5, "watch")?
                     };
-                    f.peek(&l4, "note")?
+                    f.peek(&l6, "note")?
                 };
-                f.get(&l5, "kind")?
+                f.get(&l7, "kind")?
             };
-            f.call(&l2, "noteBody", &[l6], true)?
+            let l4 = f.call(&l1, "noteBody", &[l8], true)?;
+            f.still(l3)?;
+            l4
         };
-        f.bin(rt::BinaryOp::Add, &l7, &l8)?
+        f.bin(rt::BinaryOp::Add, &l9, &l10)?
     });
     Ok(rt::Value::Undefined)
 }
@@ -395,11 +401,13 @@ fn e22(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e23(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        f.call(&l2, "back", &[], false)?
+        let l4 = f.call(&l1, "back", &[], false)?;
+        f.still(l3)?;
+        l4
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)
@@ -419,21 +427,23 @@ fn e24(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e25(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        let l6 = {
-            let l5 = {
-                let l4 = {
-                    let l3 = p0.clone();
-                    f.peek(&l3, "watch")?
+        let l8 = {
+            let l7 = {
+                let l6 = {
+                    let l5 = p0.clone();
+                    f.peek(&l5, "watch")?
                 };
-                f.peek(&l4, "note")?
+                f.peek(&l6, "note")?
             };
-            f.get(&l5, "id")?
+            f.get(&l7, "id")?
         };
-        f.call(&l2, "dismiss", &[l6], false)?
+        let l4 = f.call(&l1, "dismiss", &[l8], false)?;
+        f.still(l3)?;
+        l4
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)

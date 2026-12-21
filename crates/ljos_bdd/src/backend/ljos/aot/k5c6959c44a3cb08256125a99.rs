@@ -538,170 +538,172 @@ fn e14(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         };
         f.index(&l3, &l4)?
     };
-    let mut l10 = {
-        let l8 = {
-            let l6 = p0.clone();
-            f.peek(&l6, "inbox")?
-        };
-        let l9 = {
+    let mut l12 = {
+        let (l6, l8) = {
             let l7 = p0.clone();
-            f.get(&l7, "choice")?
+            f.look(&l7, "inbox")?
         };
-        f.index(&l8, &l9)?
+        let l11 = {
+            let l9 = p0.clone();
+            f.get(&l9, "choice")?
+        };
+        let l10 = f.index(&l6, &l11)?;
+        f.still(l8)?;
+        l10
     };
-    let mut l11 = rt::Value::Undefined;
-    let mut l12 = rt::Value::Undefined;
+    let mut l13 = rt::Value::Undefined;
+    let mut l14 = rt::Value::Undefined;
     let _ = {
-        'a13: {
-            let mut l15 = {
-                let l14 = p0.clone();
-                f.get(&l14, "page")?
+        'a15: {
+            let mut l17 = {
+                let l16 = p0.clone();
+                f.get(&l16, "page")?
             };
             if rt::make::truthy(&{
-                let l31 = {
-                    let l16 = l15.clone();
-                    let l17 = rt::make::text("launcher");
-                    f.bin(rt::BinaryOp::StrictEq, &l16, &l17)?
+                let l33 = {
+                    let l18 = l17.clone();
+                    let l19 = rt::make::text("launcher");
+                    f.bin(rt::BinaryOp::StrictEq, &l18, &l19)?
                 };
-                if rt::make::truthy(&l31) {
+                if rt::make::truthy(&l33) {
                     {
-                        let l30 = {
-                            let l26 = {
-                                let l23 = {
-                                    let l19 = {
-                                        let l18 = l5.clone();
-                                        f.unary(rt::UnaryOp::Typeof, &l18)?
+                        let l32 = {
+                            let l28 = {
+                                let l25 = {
+                                    let l21 = {
+                                        let l20 = l5.clone();
+                                        f.unary(rt::UnaryOp::Typeof, &l20)?
                                     };
-                                    let l20 = rt::make::text("object");
-                                    f.bin(rt::BinaryOp::StrictEq, &l19, &l20)?
+                                    let l22 = rt::make::text("object");
+                                    f.bin(rt::BinaryOp::StrictEq, &l21, &l22)?
                                 };
-                                if rt::make::truthy(&l23) {
+                                if rt::make::truthy(&l25) {
                                     {
-                                        let l21 = l5.clone();
-                                        let l22 = rt::Value::Null;
-                                        f.bin(rt::BinaryOp::StrictNe, &l21, &l22)?
+                                        let l23 = l5.clone();
+                                        let l24 = rt::Value::Null;
+                                        f.bin(rt::BinaryOp::StrictNe, &l23, &l24)?
                                     }
                                 } else {
-                                    l23
+                                    l25
                                 }
                             };
-                            if rt::make::truthy(&l26) {
+                            if rt::make::truthy(&l28) {
                                 {
-                                    let l24 = rt::make::text("page");
-                                    let l25 = l5.clone();
-                                    rt::Value::Bool(f.has(&l25, &l24)?)
+                                    let l26 = rt::make::text("page");
+                                    let l27 = l5.clone();
+                                    rt::Value::Bool(f.has(&l27, &l26)?)
                                 }
                             } else {
-                                l26
+                                l28
                             }
                         };
-                        if rt::make::truthy(&l30) {
+                        if rt::make::truthy(&l32) {
                             {
                                 let _ = {
-                                    let l28 = {
-                                        let l27 = l5.clone();
-                                        f.get(&l27, "page")?
+                                    let l30 = {
+                                        let l29 = l5.clone();
+                                        f.get(&l29, "page")?
                                     };
-                                    l11 = l28.clone();
-                                    l28
+                                    l13 = l30.clone();
+                                    l30
                                 };
                                 rt::Value::Bool(true)
                             }
                         } else {
-                            l30
+                            l32
                         }
                     }
                 } else {
-                    l31
+                    l33
                 }
             }) {
-                break 'a13 ({
-                    let l32 = p0.clone();
-                    let l33 = l11.clone();
-                    f.call(&l32, "show", &[l33], true)?
+                break 'a15 ({
+                    let l34 = p0.clone();
+                    let l35 = l13.clone();
+                    f.call(&l34, "show", &[l35], true)?
                 });
             } else {
             }
             if rt::make::truthy(&{
-                let l53 = {
-                    let l34 = l15.clone();
-                    let l35 = rt::make::text("notifications");
-                    f.bin(rt::BinaryOp::StrictEq, &l34, &l35)?
+                let l55 = {
+                    let l36 = l17.clone();
+                    let l37 = rt::make::text("notifications");
+                    f.bin(rt::BinaryOp::StrictEq, &l36, &l37)?
                 };
-                if rt::make::truthy(&l53) {
+                if rt::make::truthy(&l55) {
                     {
-                        let l52 = {
-                            let l37 = {
-                                let l36 = p0.clone();
-                                f.get(&l36, "unread")?
+                        let l54 = {
+                            let l39 = {
+                                let l38 = p0.clone();
+                                f.get(&l38, "unread")?
                             };
-                            let l38 = rt::Value::Real(0.0_f64);
-                            f.bin(rt::BinaryOp::Gt, &l37, &l38)?
+                            let l40 = rt::Value::Real(0.0_f64);
+                            f.bin(rt::BinaryOp::Gt, &l39, &l40)?
                         };
-                        if rt::make::truthy(&l52) {
+                        if rt::make::truthy(&l54) {
                             {
-                                let l51 = {
-                                    let l47 = {
-                                        let l44 = {
-                                            let l40 = {
-                                                let l39 = l10.clone();
-                                                f.unary(rt::UnaryOp::Typeof, &l39)?
+                                let l53 = {
+                                    let l49 = {
+                                        let l46 = {
+                                            let l42 = {
+                                                let l41 = l12.clone();
+                                                f.unary(rt::UnaryOp::Typeof, &l41)?
                                             };
-                                            let l41 = rt::make::text("object");
-                                            f.bin(rt::BinaryOp::StrictEq, &l40, &l41)?
+                                            let l43 = rt::make::text("object");
+                                            f.bin(rt::BinaryOp::StrictEq, &l42, &l43)?
                                         };
-                                        if rt::make::truthy(&l44) {
+                                        if rt::make::truthy(&l46) {
                                             {
-                                                let l42 = l10.clone();
-                                                let l43 = rt::Value::Null;
-                                                f.bin(rt::BinaryOp::StrictNe, &l42, &l43)?
+                                                let l44 = l12.clone();
+                                                let l45 = rt::Value::Null;
+                                                f.bin(rt::BinaryOp::StrictNe, &l44, &l45)?
                                             }
                                         } else {
-                                            l44
+                                            l46
                                         }
                                     };
-                                    if rt::make::truthy(&l47) {
+                                    if rt::make::truthy(&l49) {
                                         {
-                                            let l45 = rt::make::text("id");
-                                            let l46 = l10.clone();
-                                            rt::Value::Bool(f.has(&l46, &l45)?)
+                                            let l47 = rt::make::text("id");
+                                            let l48 = l12.clone();
+                                            rt::Value::Bool(f.has(&l48, &l47)?)
                                         }
                                     } else {
-                                        l47
+                                        l49
                                     }
                                 };
-                                if rt::make::truthy(&l51) {
+                                if rt::make::truthy(&l53) {
                                     {
                                         let _ = {
-                                            let l49 = {
-                                                let l48 = l10.clone();
-                                                f.get(&l48, "id")?
+                                            let l51 = {
+                                                let l50 = l12.clone();
+                                                f.get(&l50, "id")?
                                             };
-                                            l12 = l49.clone();
-                                            l49
+                                            l14 = l51.clone();
+                                            l51
                                         };
                                         rt::Value::Bool(true)
                                     }
                                 } else {
-                                    l51
+                                    l53
                                 }
                             }
                         } else {
-                            l52
+                            l54
                         }
                     }
                 } else {
-                    l53
+                    l55
                 }
             }) {
-                break 'a13 ({
-                    let l54 = p0.clone();
-                    let l55 = l12.clone();
-                    f.call(&l54, "open", &[l55], true)?
+                break 'a15 ({
+                    let l56 = p0.clone();
+                    let l57 = l14.clone();
+                    f.call(&l56, "open", &[l57], true)?
                 });
             } else {
             }
-            break 'a13 (rt::Value::Undefined);
+            break 'a15 (rt::Value::Undefined);
             rt::Value::Undefined
         }
     };
@@ -807,22 +809,24 @@ fn e19(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         f.call(&l7, "touch", &[], false)?
     };
     let _ = {
-        let l11 = p0.clone();
-        let l12 = {
-            let l9 = {
-                let l8 = p0.clone();
-                f.peek(&l8, "gone")?
+        let l13 = p0.clone();
+        let l14 = {
+            let (l8, l10) = {
+                let l9 = p0.clone();
+                f.look(&l9, "gone")?
             };
-            let l10 = rt::make::list([l1.clone()]);
-            f.call(&l9, "concat", &[l10], true)?
+            let l12 = rt::make::list([l1.clone()]);
+            let l11 = f.call(&l8, "concat", &[l12], true)?;
+            f.still(l10)?;
+            l11
         };
-        f.put(&l11, "gone", l12.clone())?;
-        l12
+        f.put(&l13, "gone", l14.clone())?;
+        l14
     };
     let _ = {
-        let l14 = p0.clone();
-        let l15 = rt::make::text("notifications");
-        f.call(&l14, "show", &[l15], false)?
+        let l16 = p0.clone();
+        let l17 = rt::make::text("notifications");
+        f.call(&l16, "show", &[l17], false)?
     };
     Ok(rt::Value::Undefined)
 }
@@ -1638,20 +1642,22 @@ fn e42(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         f.call(&l2, "refresh", &[], false)?
     };
     let _ = {
-        let l7 = p0.clone();
-        let l8 = {
-            let l4 = {
-                let l3 = p0.clone();
-                f.peek(&l3, "lapTimes")?
+        let l9 = p0.clone();
+        let l10 = {
+            let (l3, l5) = {
+                let l4 = p0.clone();
+                f.look(&l4, "lapTimes")?
             };
-            let l6 = rt::make::list([{
-                let l5 = p0.clone();
-                f.get(&l5, "stopwatchMs")?
+            let l8 = rt::make::list([{
+                let l7 = p0.clone();
+                f.get(&l7, "stopwatchMs")?
             }]);
-            f.call(&l4, "concat", &[l6], true)?
+            let l6 = f.call(&l3, "concat", &[l8], true)?;
+            f.still(l5)?;
+            l6
         };
-        f.put(&l7, "lapTimes", l8.clone())?;
-        l8
+        f.put(&l9, "lapTimes", l10.clone())?;
+        l10
     };
     Ok(rt::Value::Undefined)
 }

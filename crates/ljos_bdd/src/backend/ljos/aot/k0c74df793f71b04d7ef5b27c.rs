@@ -380,39 +380,43 @@ fn e8(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         f.get(&l1, "active")?
     }))) {
         let _ = {
-            let l3 = {
-                let l2 = p1.clone();
-                f.peek(&l2, "watch")?
-            };
-            let l5 = {
-                let l4 = p1.clone();
-                f.get(&l4, "dx")?
+            let (l2, l4) = {
+                let l3 = p1.clone();
+                f.look(&l3, "watch")?
             };
             let l7 = {
                 let l6 = p1.clone();
-                f.get(&l6, "dy")?
+                f.get(&l6, "dx")?
             };
-            f.call(&l3, "swiped", &[l5, l7], false)?
+            let l9 = {
+                let l8 = p1.clone();
+                f.get(&l8, "dy")?
+            };
+            let l5 = f.call(&l2, "swiped", &[l7, l9], false)?;
+            f.still(l4)?;
+            l5
         };
         let _ = {
-            let l8 = p1.clone();
-            let l9 = rt::Value::Real(0.0_f64);
-            f.put(&l8, "dx", l9.clone())?;
-            l9
+            let l10 = p1.clone();
+            let l11 = rt::Value::Real(0.0_f64);
+            f.put(&l10, "dx", l11.clone())?;
+            l11
         };
         let _ = {
-            let l11 = p1.clone();
-            let l12 = rt::Value::Real(0.0_f64);
-            f.put(&l11, "dy", l12.clone())?;
-            l12
+            let l13 = p1.clone();
+            let l14 = rt::Value::Real(0.0_f64);
+            f.put(&l13, "dy", l14.clone())?;
+            l14
         };
     } else {
         let _ = {
-            let l15 = {
-                let l14 = p1.clone();
-                f.peek(&l14, "watch")?
+            let (l16, l18) = {
+                let l17 = p1.clone();
+                f.look(&l17, "watch")?
             };
-            f.call(&l15, "touch", &[], false)?
+            let l19 = f.call(&l16, "touch", &[], false)?;
+            f.still(l18)?;
+            l19
         };
     }
     Ok(rt::Value::Undefined)
@@ -686,11 +690,13 @@ fn e29(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e30(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        f.call(&l2, "nextFace", &[], false)?
+        let l4 = f.call(&l1, "nextFace", &[], false)?;
+        f.still(l3)?;
+        l4
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)
@@ -700,11 +706,13 @@ fn e30(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e31(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p0 = f.param(0)?;
     let _ = {
-        let l2 = {
-            let l1 = p0.clone();
-            f.peek(&l1, "watch")?
+        let (l1, l3) = {
+            let l2 = p0.clone();
+            f.look(&l2, "watch")?
         };
-        f.call(&l2, "nextFace", &[], false)?
+        let l4 = f.call(&l1, "nextFace", &[], false)?;
+        f.still(l3)?;
+        l4
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)
@@ -716,11 +724,13 @@ fn e32(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let mut l1 = f.argv(0);
     let mut l2 = f.argv(1);
     let _ = {
-        let l4 = {
-            let l3 = p0.clone();
-            f.peek(&l3, "watch")?
+        let (l3, l5) = {
+            let l4 = p0.clone();
+            f.look(&l4, "watch")?
         };
-        f.call(&l4, "touch", &[], false)?
+        let l6 = f.call(&l3, "touch", &[], false)?;
+        f.still(l5)?;
+        l6
     };
     return Ok(rt::Value::Undefined);
     Ok(rt::Value::Undefined)

@@ -500,6 +500,61 @@ fn a_member_handed_to_a_script_function_is_checked_when_the_call_is_done() {
 }
 
 #[test]
+fn a_declared_list_looked_into_while_code_runs_is_checked_where_the_script_reads_it_again() {
+    // A loop's body, an index's key and a method's arguments or callback
+    // run while the code holds the copy of a declared list: before each
+    // pass and once they are done, the frame looks whether anything was
+    // made since. A `.length` read at once is no such look.
+    let mut project = Project::new(Runtime::new());
+    project.add_ljos(
+        "Main",
+        "Item {\n    id: root\n    property list<real> xs: [1, 2]\n    property int count: 0\n    \
+         function walk() { for (const x of root.xs) { root.count = x } }\n    \
+         function at() { return root.xs[root.count] + root.xs.length }\n    \
+         function twice() { return root.xs.map(x => x * 2) }\n}\n",
+    );
+    let compiled = compiled(&project, "Main");
+    let generated =
+        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+    assert_eq!(
+        generated.compiled(),
+        generated.outcomes.len(),
+        "{:?}",
+        generated.outcomes
+    );
+    let rust = &generated.rust;
+    assert_eq!(rust.matches("f.look(&").count(), 3, "{rust}");
+    // A pass's and the end's for the loop and the callback, the index's.
+    assert_eq!(rust.matches("f.still(").count(), 5, "{rust}");
+}
+
+#[test]
+fn an_array_its_own_key_pushes_to_is_left_to_the_script() {
+    // `a[a.push(2) - 1]` reads the element from the array as the key left
+    // it: the code's copy, taken before the key ran, would miss it.
+    let mut project = Project::new(Runtime::new());
+    project.add_ljos(
+        "Main",
+        "Item {\n    function grown() { const a = [1]; return a[a.push(2) - 1] }\n    \
+         function kept() { const a = [1]; a.push(2); return a[a.length - 1] }\n}\n",
+    );
+    let compiled = compiled(&project, "Main");
+    let generated =
+        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+    let refused: Vec<String> = generated
+        .outcomes
+        .iter()
+        .filter_map(|o| match o {
+            ljos_aot::Outcome::Refused(why) => Some(why.to_string()),
+            ljos_aot::Outcome::Compiled => None,
+        })
+        .collect();
+    // `grown`'s array is no longer the code's own to grow, so its literal
+    // is refused; `kept` pushes before it reads, and compiles.
+    assert_eq!(refused, ["array"], "{refused:?}");
+}
+
+#[test]
 fn a_script_writes_the_root_context_as_context_d_ts_declares_it() {
     // As a module's declarations are (DIALECT.md): a `const` or a
     // `function` is not rebound, and a `let` or a `var` takes only its

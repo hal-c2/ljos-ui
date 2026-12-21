@@ -322,6 +322,21 @@ enum Ret {
     },
 }
 
+/// A member read as code: a value of its own, or the base it is read from.
+enum Read {
+    Value(String),
+    Of(String),
+}
+
+/// What code looks into while it runs more (`Dyn::looked_into`): `lets`
+/// bind `value`, and `check` goes where the code reads on after what ran.
+/// Both are empty where nothing needs a check.
+struct Looked {
+    lets: String,
+    value: String,
+    check: String,
+}
+
 enum Jump {
     Loop { out: String, next: String },
     Switch { out: String },
@@ -634,15 +649,24 @@ impl<'p> Dyn<'p> {
                 if self.visible(name) {
                     return Err(no("statement", "a variable that shadows a name"));
                 }
-                let iter = self.looked_into(iter)?;
+                let Looked {
+                    lets,
+                    value: iter,
+                    check,
+                } = self.looked_into(iter)?;
                 let (l, b) = (self.label("l"), self.label("b"));
                 let (item, rust) = (self.local(), self.local());
                 // Each pass is a loop's turn, as a `while`'s is: a long
                 // list, or a body that calls what spins, gets a script's
-                // time, `continue` or not.
+                // time, `continue` or not. A declared list is looked at
+                // again before each pass and after the last, where the
+                // script reads the property's own list again.
+                if !lets.is_empty() {
+                    let _ = write!(out, "{{\n{lets}");
+                }
                 let _ = writeln!(
                     out,
-                    "{l}: for {item} in f.items(&{iter})? {{\nf.tick()?;\nlet mut {rust} = {item};"
+                    "{l}: for {item} in f.items(&{iter})? {{\nf.tick()?;\n{check}let mut {rust} = {item};"
                 );
                 self.scopes.push(HashMap::new());
                 self.declare(name, rust, false);
@@ -656,6 +680,9 @@ impl<'p> Dyn<'p> {
                 self.scopes.pop();
                 done?;
                 out.push_str("}\n");
+                if !lets.is_empty() {
+                    let _ = writeln!(out, "{check}}}");
+                }
             }
         }
         Ok(())
@@ -753,10 +780,16 @@ impl<'p> Dyn<'p> {
             Expr::Name(name) => self.name(name)?,
             Expr::Member(base, name) => self.member(base, name)?,
             Expr::Index(base, index) => {
-                let b = self.looked_into(base)?;
+                let Looked { lets, value, check } = self.looked_into(base)?;
                 let i = self.expr(index, true)?;
                 let (x, y) = (self.local(), self.local());
-                format!("{{ let {x} = {b}; let {y} = {i}; f.index(&{x}, &{y})? }}")
+                if lets.is_empty() {
+                    format!("{{ let {x} = {value}; let {y} = {i}; f.index(&{x}, &{y})? }}")
+                } else {
+                    format!(
+                        "{{ {lets}let {y} = {i}; let {x} = f.index(&{value}, &{y})?; {check}{x} }}"
+                    )
+                }
             }
             Expr::Call { callee, args } => self.call(callee, args, used)?,
             Expr::Unary(UnaryOp::Not, inner) => {
@@ -921,20 +954,63 @@ impl<'p> Dyn<'p> {
         self.member_as(base, name, "get")
     }
 
-    /// What `e` is, where the code only looks into it (`e.length`, `e[i]`,
-    /// `for (… of e)`, `e.indexOf(…)`): a list a QML property declares is
-    /// read as a copy there, as nothing can tell it from the list itself.
-    fn looked_into(&mut self, e: &'p Expr) -> Result<String, Refused> {
+    /// What `e` is, where the code only looks into it at once (`e.length`,
+    /// `e.name`): a list a QML property declares is read as a copy there,
+    /// as nothing can tell it from the list itself.
+    fn peeked(&mut self, e: &'p Expr) -> Result<String, Refused> {
         match e {
             Expr::Member(base, name) => self.member_as(base, name, "peek"),
             _ => self.base(e),
         }
     }
 
+    /// What `e` is, where the code looks into it while it runs more
+    /// (`e[i]`, `for (… of e)`, `e.indexOf(…)`, `e.map(…)`): read as a
+    /// copy as [`Self::peeked`] reads it, and checked with `f.still`
+    /// once what runs in between has: a write made there, or a handler or
+    /// function run, could show in the property's own list.
+    fn looked_into(&mut self, e: &'p Expr) -> Result<Looked, Refused> {
+        let plain = |value| Looked {
+            lets: String::new(),
+            value,
+            check: String::new(),
+        };
+        let Expr::Member(base, name) = e else {
+            return Ok(plain(self.base(e)?));
+        };
+        Ok(match self.member_read(base, name)? {
+            Read::Value(v) => plain(v),
+            Read::Of(b) => {
+                let (x, y, k) = (self.local(), self.local(), self.local());
+                Looked {
+                    lets: format!(
+                        "let ({x}, {k}) = {{ let {y} = {b}; f.look(&{y}, {name:?})? }};\n"
+                    ),
+                    value: x,
+                    check: format!("f.still({k})?;\n"),
+                }
+            }
+        })
+    }
+
     /// `base.name`, read with the frame's `read` (`get`, `peek` or `hand`).
     fn member_as(&mut self, base: &'p Expr, name: &str, read: &str) -> Result<String, Refused> {
+        Ok(match self.member_read(base, name)? {
+            Read::Value(v) => v,
+            Read::Of(b) => {
+                let x = self.local();
+                format!("{{ let {x} = {b}; f.{read}(&{x}, {name:?})? }}")
+            }
+        })
+    }
+
+    /// `base.name`: what it is, or the base it is read from.
+    fn member_read(&mut self, base: &'p Expr, name: &str) -> Result<Read, Refused> {
         if let Some(n) = self.enum_key(base, name) {
-            return Ok(format!("rt::Value::Real({})", number(n as f64)));
+            return Ok(Read::Value(format!(
+                "rt::Value::Real({})",
+                number(n as f64)
+            )));
         }
         if let Expr::Name(b) = base {
             if let Some(i) = self.namespace(b) {
@@ -944,7 +1020,7 @@ impl<'p> Dyn<'p> {
                 else {
                     return Err(no("script member", format!("{b}.{name}")));
                 };
-                return Ok(format!("s{i}_c{j}(f)?"));
+                return Ok(Read::Value(format!("s{i}_c{j}(f)?")));
             }
             if let Some((_, Arg::Type(_))) = self.param_of(b)
                 && self.lookup(b).is_none()
@@ -963,18 +1039,18 @@ impl<'p> Dyn<'p> {
                     "SQRT1_2" => core::f64::consts::FRAC_1_SQRT_2,
                     _ => return Err(no("member of a type", format!("Math.{name}"))),
                 };
-                return Ok(format!("rt::Value::Real({})", number(c)));
+                return Ok(Read::Value(format!("rt::Value::Real({})", number(c))));
             }
         }
         // `__ljos_vt(o, "font").bold`: what the stand-in reads is what
         // the value has.
         if let Some(object) = self.value_at(base)? {
             let x = self.local();
-            return Ok(format!("{{ let {x} = {object}; f.get(&{x}, {name:?})? }}"));
+            return Ok(Read::Value(format!(
+                "{{ let {x} = {object}; f.get(&{x}, {name:?})? }}"
+            )));
         }
-        let b = self.looked_into(base)?;
-        let x = self.local();
-        Ok(format!("{{ let {x} = {b}; f.{read}(&{x}, {name:?})? }}"))
+        Ok(Read::Of(self.peeked(base)?))
     }
 
     /// `__ljos_vt(object, "name")` and `__ljos_vl(now, put)`, what the
@@ -1248,14 +1324,23 @@ impl<'p> Dyn<'p> {
                 "{{ let {x} = {object}; {lets}f.call(&{x}, {method:?}, &[{names}], {used})? }}"
             ));
         }
-        let r = self.looked_into(base)?;
+        let Looked {
+            lets: look,
+            value: r,
+            check,
+        } = self.looked_into(base)?;
         let x = self.local();
         let (lets, names) = self.args(args)?;
         // A binding may call what it likes, as its script would: what the
         // call does is the callee's, and the frame stops for good (not
         // over again) once anything it ran has had an effect.
+        if look.is_empty() {
+            return Ok(format!(
+                "{{ let {x} = {r}; {lets}f.call(&{x}, {method:?}, &[{names}], {used})? }}"
+            ));
+        }
         Ok(format!(
-            "{{ let {x} = {r}; {lets}f.call(&{x}, {method:?}, &[{names}], {used})? }}"
+            "{{ {look}{lets}let {x} = f.call(&{r}, {method:?}, &[{names}], {used})?; {check}{x} }}"
         ))
     }
 
@@ -1304,7 +1389,11 @@ impl<'p> Dyn<'p> {
         if body.formals.len() > 2 {
             return Err(no("closure", format!("{method} with the array itself")));
         }
-        let r = self.looked_into(base)?;
+        let Looked {
+            lets: look,
+            value: r,
+            check,
+        } = self.looked_into(base)?;
         let (l, a) = (self.label("l"), self.label("a"));
         let (out, k, item, v) = (self.local(), self.local(), self.local(), self.local());
         // The arrow sees the names around it, and no loop or switch.
@@ -1340,10 +1429,15 @@ impl<'p> Dyn<'p> {
             .replace("{k}", &k);
         let end = end.replace("{out}", &out);
         let x = self.local();
-        Ok(Some(format!(
+        let done = format!(
             "{l}: {{ let {x} = {r}; let mut {out} = {start}; \
-             for ({k}, {item}) in f.items(&{x})?.into_iter().enumerate() {{\nf.tick()?;\n{code}let {v} = {got};\n{each}\n}} {end} }}"
-        )))
+             for ({k}, {item}) in f.items(&{x})?.into_iter().enumerate() {{\nf.tick()?;\n{check}{code}let {v} = {got};\n{each}\n}} {end} }}"
+        );
+        if look.is_empty() {
+            return Ok(Some(done));
+        }
+        let y = self.local();
+        Ok(Some(format!("{{ {look}let {y} = {done}; {check}{y} }}")))
     }
 
     /// An arrow's body, run in place: its value, through `break 'a`.
@@ -1975,7 +2069,10 @@ fn expr_escapes(n: &str, e: &Expr) -> bool {
             receiver || args.iter().any(x)
         }
         Expr::Member(b, m) => !(m == "length" && is_name(b, n)) && x(b),
-        Expr::Index(b, i) => (!is_name(b, n) && x(b)) || x(i),
+        // The element is read from the array as the key leaves it: an
+        // array the key pushes to is the script's, whose receiver is the
+        // array itself and no copy taken before the key ran.
+        Expr::Index(b, i) => (!is_name(b, n) && x(b)) || x(i) || (is_name(b, n) && pushes_to(n, i)),
         Expr::Assign { target, value, .. } => {
             let target = match &**target {
                 Expr::Name(t) => t == n,
@@ -2002,5 +2099,44 @@ fn expr_escapes(n: &str, e: &Expr) -> bool {
         Expr::Array(items) | Expr::Sequence(items) => items.iter().any(x),
         Expr::Object(fields) => fields.iter().any(|(_, v)| x(v)),
         Expr::Arrow(body) => body_escapes(n, body, true),
+    }
+}
+
+/// Whether `e` pushes to the array `n` anywhere in it.
+fn pushes_to(n: &str, e: &Expr) -> bool {
+    let x = |a: &Expr| pushes_to(n, a);
+    match e {
+        Expr::Number(_)
+        | Expr::String(_)
+        | Expr::Bool(_)
+        | Expr::Null
+        | Expr::Undefined
+        | Expr::Name(_) => false,
+        Expr::Call { callee, args } => {
+            matches!(&**callee, Expr::Member(b, m) if m == "push" && is_name(b, n))
+                || x(callee)
+                || args.iter().any(x)
+        }
+        Expr::Member(b, _) | Expr::Unary(_, b) | Expr::Chain(b) | Expr::Optional(b) => x(b),
+        Expr::Update { target, .. } => x(target),
+        Expr::Binary(_, a, b)
+        | Expr::Index(a, b)
+        | Expr::Nullish(a, b)
+        | Expr::In(a, b)
+        | Expr::Logical { a, b, .. }
+        | Expr::Assign {
+            target: a,
+            value: b,
+            ..
+        } => x(a) || x(b),
+        Expr::Conditional {
+            test,
+            then,
+            otherwise,
+        } => x(test) || x(then) || x(otherwise),
+        Expr::Array(items) | Expr::Sequence(items) => items.iter().any(x),
+        Expr::Object(fields) => fields.iter().any(|(_, v)| x(v)),
+        // An arrow that names the array escapes it already.
+        Expr::Arrow(_) => false,
     }
 }
