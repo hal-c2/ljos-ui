@@ -111,6 +111,10 @@ fn the_table_names_the_type_of_a_property_and_the_module_of_a_type() {
         let ty = qt.module_type("QtQml", name).unwrap();
         assert_eq!(qt.module(ty).as_deref(), Some("QtQml"), "{name}");
     }
+    // Where the two put a type in different modules, it is named by Ljós's:
+    // `Easing` is in Qt's pseudo-module, and `QtQuick`'s in Ljós's own.
+    let easing = qt.module_type("QtQuick", "Easing").unwrap();
+    assert_eq!(qt.module(easing).as_deref(), Some("QtQuick"));
 }
 
 #[test]
@@ -126,7 +130,7 @@ fn the_table_says_when_it_does_not_list_all_the_members_of_a_type() {
 }
 
 #[test]
-fn the_table_gives_the_number_of_an_enum_key_when_its_description_has_one() {
+fn an_enum_key_has_the_number_ljos_gives_it_with_either_table() {
     let qt = QtTypeOracle;
     let text = qt.module_type("QtQuick", "Text").unwrap();
     // The key is there, and a scope that is not its enum's is no key of
@@ -139,8 +143,17 @@ fn the_table_gives_the_number_of_an_enum_key_when_its_description_has_one() {
     );
     assert_eq!(qt.enum_value(text, Some("NotAnEnum"), "AlignHCenter"), None);
     assert_eq!(qt.enum_value(text, None, "NotAKey"), None);
-    // A Qt 6 description gives no number for a key; Ljós's types say theirs.
-    assert_eq!(number.is_some(), !qt_types::has_qt_table());
+    // A Qt 6 description gives no number for a key; Ljós's own description
+    // of the same type does, and that number is the key's with either
+    // table: it is in a file's IR, and so in the key the code compiled
+    // ahead of time from the file is matched by (#1579).
+    assert_eq!(number, Some(4));
+    let font = qt.module_type("QtQuick", "Font").unwrap();
+    assert_eq!(qt.enum_value(font, None, "DemiBold"), Some(600));
+    let animation = qt.module_type("QtQuick", "Animation").unwrap();
+    assert_eq!(qt.enum_value(animation, None, "Infinite"), Some(-2));
+    let easing = qt.module_type("QtQuick", "Easing").unwrap();
+    assert_eq!(qt.enum_value(easing, Some("Type"), "OutCubic"), Some(6));
 }
 
 /// A name no module has is said to be unknown the same way in every build;

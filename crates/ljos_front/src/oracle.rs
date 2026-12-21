@@ -553,19 +553,39 @@ impl TypeOracle for QtTypeOracle {
     }
 
     fn enum_value(&self, ty: QtType, scope: Option<&str>, key: &str) -> Option<i64> {
-        match scope {
+        let found = match scope {
             Some(scope) => ty.0.scoped_enum_value(scope, key),
             None => ty.0.enum_value(key),
-        }
-        .and_then(|value| value.number)
+        }?;
+        // Qt's table names an enum's keys without their numbers; Ljós's own
+        // description of the same type gives them, and the runtime has
+        // them. The number is that one with either table, so that a file's
+        // IR, and the key its compiled code is matched by, is the same
+        // whichever table the build reads.
+        found.number.or_else(|| {
+            let names = [Some(found.enumeration.name), found.enumeration.alias];
+            let same = |e: &qt_types::Enum| {
+                names.contains(&Some(e.name)) || e.alias.is_some_and(|a| names.contains(&Some(a)))
+            };
+            ty.0.additions().into_iter().find_map(|own| {
+                own.enums
+                    .iter()
+                    .filter(|e| same(e))
+                    .find_map(|e| e.keys.iter().find(|(k, _)| *k == found.key))
+                    .and_then(|(_, number)| *number)
+            })
+        })
     }
 
     fn module(&self, ty: QtType) -> Option<String> {
-        // Qt's table puts the types every file has (`Component`, `Qt`) in
-        // the pseudo-module `QML`; Ljós's own table has them in `QtQml`,
-        // which brings them. They are named `QtQml`'s either way, so that a
-        // file's IR, and the key its compiled code is matched by, is the
-        // same whichever table the build reads.
+        // Where the two tables put a type in different modules, it is named
+        // by Ljós's own (`Easing` is `QtQuick`'s), and Qt's pseudo-module
+        // `QML` of the types every file has (`Component`, `Qt`) is `QtQml`,
+        // which brings them, so that a file's IR, and the key its compiled
+        // code is matched by, is the same whichever table the build reads.
+        if let Some(own) = ty.0.own_module() {
+            return Some(own.to_string());
+        }
         match ty.0.module {
             "" => None,
             BUILTINS => Some("QtQml".to_string()),
