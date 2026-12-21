@@ -106,6 +106,7 @@ mod js;
 #[path = "js_absent.rs"]
 mod js;
 mod js_common;
+pub use js_common::NEEDS_JS;
 mod list;
 mod list_faces;
 mod listmodel;
