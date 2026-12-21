@@ -4775,7 +4775,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let holes: Vec<Hole> = t
                     .expressions
                     .iter()
-                    .map(|expression| Hole::Of(self.expr(expression, None)))
+                    .map(|expression| Hole::Of(self.expr(expression, None), expression.span()))
                     .collect();
                 // As tsc types one: the strings it can make where a string
                 // literal or a template is wanted, else a string. One with
@@ -9481,7 +9481,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 for hole in &template.types {
                     holes.push(match hole {
                         TSType::TSBigIntKeyword(_) => Hole::BigInt,
-                        hole => Hole::Of(self.annot(hole)),
+                        hole => Hole::Of(self.annot(hole), hole.span()),
                     });
                 }
                 let texts: Option<Vec<&str>> = template
@@ -11097,23 +11097,21 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// The type of a template literal: of a type where `lenient` is false,
     /// else of a value. Its texts are `texts`, one more than `holes`; each
     /// hole is the strings its type makes, a union one pattern for each of
-    /// its members (`` `${"a" | "b"}-x` `` is `"a-x" | "b-x"`). A value's
-    /// hole of a type no template takes is any string; a type's lets the
-    /// template by, as an error.
+    /// its members (`` `${"a" | "b"}-x` `` is `"a-x" | "b-x"`), and none
+    /// for `never`. A value's hole of a type no template takes is any
+    /// string; a type's is said, as tsc's TS2322, and lets the template by.
     // DECISION: a template of more patterns than `MOST_PATTERNS` lets by,
     // where tsc says it is too complex past 100 000.
     fn templated(&mut self, texts: &[&str], holes: Vec<Hole>, lenient: bool) -> Ty {
         const MOST_PATTERNS: usize = 1000;
         let mut patterns: Vec<Vec<Piece>> = vec![vec![Piece::Text(texts[0].into())]];
+        // tsc says each hole that does not fit, so one does not stop the rest.
+        let mut misfit = false;
         for (hole, text) in holes.into_iter().zip(&texts[1..]) {
-            let ty = match hole {
-                Hole::BigInt => None,
-                Hole::Of(ty) => Some(ty),
-            };
             let mut options: Vec<Vec<Piece>> = Vec::new();
-            match ty {
-                None => options.push(vec![Piece::BigInt]),
-                Some(ty) => {
+            match hole {
+                Hole::BigInt => options.push(vec![Piece::BigInt]),
+                Hole::Of(ty, span) => {
                     for part in self.arena.members(ty) {
                         let written = |text: &str| vec![Piece::Text(text.into())];
                         match self.arena.kind(part) {
@@ -11136,11 +11134,27 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             Kind::Template(pattern) => options.push(pattern.0.to_vec()),
                             Kind::Undefined | Kind::Void => options.push(written("undefined")),
                             Kind::Null => options.push(written("null")),
+                            Kind::Never if !lenient => {}
                             _ if lenient => options.push(vec![Piece::String]),
-                            _ => return Ty::ERROR,
+                            _ => {
+                                let word = self.word(ty);
+                                self.report(
+                                    Code::TsAssignType,
+                                    format!(
+                                        "a template's hole is a string, a number, a bigint, a \
+                                         boolean, null or undefined; this is {word}"
+                                    ),
+                                    span,
+                                );
+                                misfit = true;
+                                break;
+                            }
                         }
                     }
                 }
+            }
+            if misfit {
+                continue;
             }
             if patterns.len() * options.len() > MOST_PATTERNS {
                 return if lenient { Ty::STRING } else { Ty::ERROR };
@@ -11156,6 +11170,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     })
                 })
                 .collect();
+        }
+        if misfit {
+            return Ty::ERROR;
         }
         let types: Vec<Ty> = patterns
             .into_iter()
@@ -11230,6 +11247,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         self.index_misfit((narrow, *narrow_index), (wide, *wide_index))
                 {
                     self.report(Code::TsAssignType, message, span);
+                    break;
                 }
             }
         }
@@ -11259,7 +11277,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 /// A hole of a template literal: of a type, or `${bigint}`, which the
 /// checker has no type of.
 enum Hole {
-    Of(Ty),
+    /// A hole's type, and where it is written.
+    Of(Ty, Span),
     BigInt,
 }
 
