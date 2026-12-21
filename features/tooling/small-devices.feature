@@ -70,6 +70,7 @@ Feature: A program runs on a small device in the runtime's 256 KB
       And the files are compiled ahead of time
       And the program is built without the JavaScript engine
       When "Main.ljos" is loaded
+      And the window is 454 by 454 pixels
       And 1500 milliseconds pass
       Then the program carries no JavaScript engine
       And the top left of the window looks like the picture "tooling/small-devices/smartwatch-0941.png": at most 3 % of its pixels differ by more than ΔE 10
