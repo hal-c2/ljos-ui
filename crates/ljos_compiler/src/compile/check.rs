@@ -42,6 +42,7 @@ use std::collections::HashMap;
 
 use ljos_front::{
     Special, TypeOracle,
+    names::Target,
     project::Key,
     scope::{CHANGES, alias_target, handled, is_group},
     types::{Kind as QKind, Types},
@@ -201,33 +202,59 @@ enum Reading {
     Read,
 }
 
-/// Puts the function `at` in `order` after those it names that say what
+/// Puts the function `at` in `order` after those it calls that say what
 /// they return only by their bodies (`after`), each once; one already
-/// open is a cycle, read in the order written.
+/// open is a cycle, read in the order written. The walk keeps its own
+/// stack: a file may chain any number of functions.
 fn read_first(at: usize, after: &[Vec<usize>], state: &mut [Reading], order: &mut Vec<usize>) {
     if state[at] != Reading::New {
         return;
     }
     state[at] = Reading::Open;
-    for &before in &after[at] {
-        read_first(before, after, state, order);
+    let mut open = vec![(at, 0)];
+    while let Some(top) = open.last_mut() {
+        let (at, next) = *top;
+        match after[at].get(next) {
+            Some(&before) => {
+                top.1 += 1;
+                if state[before] == Reading::New {
+                    state[before] = Reading::Open;
+                    open.push((before, 0));
+                }
+            }
+            None => {
+                state[at] = Reading::Read;
+                order.push(at);
+                open.pop();
+            }
+        }
     }
-    state[at] = Reading::Read;
-    order.push(at);
 }
 
-/// The names a function's body reads, bare or as a member, by spelling:
-/// what it may call of the file's functions.
+/// What a function's body may call of the file's functions: each name it
+/// reads bare, with where it reads it, and each member it reads off a name
+/// (with where) or off `this` (`None`). Which function each is, the file's
+/// scope says.
 #[derive(Default)]
-struct Names(std::collections::HashSet<String>);
+struct Names {
+    bare: Vec<(String, u32)>,
+    members: Vec<(Option<(String, u32)>, String)>,
+}
 
 impl<'a> oxc_ast_visit::Visit<'a> for Names {
     fn visit_identifier_reference(&mut self, it: &ljos_syntax::js::IdentifierReference<'a>) {
-        self.0.insert(it.name.to_string());
+        self.bare.push((it.name.to_string(), it.span.start));
     }
 
     fn visit_static_member_expression(&mut self, it: &ljos_syntax::js::StaticMemberExpression<'a>) {
-        self.0.insert(it.property.name.to_string());
+        let on = match &it.object {
+            Expression::Identifier(id) => Some(Some((id.name.to_string(), id.span.start))),
+            Expression::ThisExpression(_) => Some(None),
+            _ => None,
+        };
+        if let Some(on) = on {
+            self.members.push((on, it.property.name.to_string()));
+        }
         oxc_ast_visit::walk::walk_static_member_expression(self, it);
     }
 }
@@ -1854,9 +1881,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     ///
     /// A function with no return type written says what it returns, and
     /// the parameter it narrows, only once its body is read, so one that
-    /// names it is read after it, as TypeScript reads them in any order. A
-    /// function that names itself, or a cycle of them, is read in the
-    /// order written.
+    /// calls it is read after it, as TypeScript reads them in any order. A
+    /// function that calls itself, or a cycle of them, is read in the
+    /// order written. What a body calls is what the file's scope makes of
+    /// the names it reads: a member of another object spelt as a function
+    /// is not that function.
     ///
     /// DECISION: a function with no return type written that a function of
     /// the same cycle calls before it is read gets what the checker lets by
@@ -1864,14 +1893,17 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     fn functions(&mut self, object: &LjosObject<'a>, owner: Option<usize>) {
         let mut all = Vec::new();
         self.collect_functions(object, owner, &mut all);
-        let unwritten: HashMap<&str, Vec<usize>> =
+        let unwritten: HashMap<(usize, &str), Vec<usize>> =
             all.iter()
                 .enumerate()
-                .fold(HashMap::new(), |mut by_name, (at, (_, function))| {
+                .fold(HashMap::new(), |mut by_name, (at, (index, function))| {
                     if function.return_type.is_none()
                         && let Some(id) = &function.id
                     {
-                        by_name.entry(id.name.as_str()).or_default().push(at);
+                        by_name
+                            .entry((*index, id.name.as_str()))
+                            .or_default()
+                            .push(at);
                     }
                     by_name
                 });
@@ -1880,19 +1912,40 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         } else {
             all.iter()
                 .enumerate()
-                .map(|(at, (_, function))| {
+                .map(|(at, &(index, function))| {
                     let mut names = Names::default();
                     oxc_ast_visit::Visit::visit_function(
                         &mut names,
                         function,
                         oxc_syntax::scope::ScopeFlags::Function,
                     );
-                    let mut before: Vec<usize> = names
-                        .0
-                        .iter()
-                        .filter_map(|name| unwritten.get(name.as_str()))
+                    let object = |name: &str, offset: u32| {
+                        self.c
+                            .lookup(name, offset)
+                            .filter(|r| r.aimed.is_none() && r.roles.is_empty())
+                            .and_then(|r| r.target)
+                    };
+                    let bare = names.bare.iter().filter_map(|(name, offset)| {
+                        match object(name, *offset)? {
+                            Target::Property { object, name } => {
+                                unwritten.get(&(object, name.as_str())).cloned()
+                            }
+                            _ => None,
+                        }
+                    });
+                    let members = names.members.iter().filter_map(|(on, name)| {
+                        let object = match on {
+                            None => index,
+                            Some((on, offset)) => match object(on, *offset)? {
+                                Target::Id(object) => object,
+                                _ => return None,
+                            },
+                        };
+                        unwritten.get(&(object, name.as_str())).cloned()
+                    });
+                    let mut before: Vec<usize> = bare
+                        .chain(members)
                         .flatten()
-                        .copied()
                         .filter(|&other| other != at)
                         .collect();
                     before.sort_unstable();
@@ -3249,6 +3302,37 @@ mod tests {
     use super::super::Lines;
     use super::*;
     use crate::Project;
+
+    /// The order `functions` reads functions in, given what each calls.
+    fn read_order(after: &[Vec<usize>]) -> Vec<usize> {
+        let mut state = vec![Reading::New; after.len()];
+        let mut order = Vec::new();
+        for at in 0..after.len() {
+            read_first(at, after, &mut state, &mut order);
+        }
+        order
+    }
+
+    #[test]
+    fn a_function_is_read_after_what_it_calls_and_a_cycle_in_the_order_written() {
+        // 0 calls 1 and 2, 1 calls 0 back, 3 calls 2: 1 is read first, as
+        // the cycle is entered at 0, and 2 once only.
+        assert_eq!(
+            read_order(&[vec![1, 2], vec![0], vec![], vec![2]]),
+            [1, 2, 0, 3]
+        );
+    }
+
+    #[test]
+    fn a_long_chain_of_calls_is_read_without_a_frame_for_each() {
+        // A test thread's stack is 2 MiB; a frame per function would not
+        // hold this chain.
+        let n = 1_000_000;
+        let after: Vec<Vec<usize>> = (0..n)
+            .map(|at| if at + 1 < n { vec![at + 1] } else { Vec::new() })
+            .collect();
+        assert!(read_order(&after).into_iter().eq((0..n).rev()));
+    }
 
     /// The `ts-is-binding` findings in the module `source`, read as
     /// [`crate::check_modules`] reads one: through the desugar, so the map of what
