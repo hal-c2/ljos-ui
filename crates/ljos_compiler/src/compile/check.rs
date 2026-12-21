@@ -2679,20 +2679,30 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         let (Some((fields, string, number)), Some(keyed)) = (target.shape(), target.keyed()) else {
             return false;
         };
-        // An array has no key a string, symbol or template one wants.
-        if string.is_some() || keyed.symbol.is_some() || !keyed.patterns.is_empty() {
-            return false;
-        }
-        if let Some(number) = number
-            && !self.takes_in(number.value, elem, strict, loose)
+        // An array has no key a string, symbol or template one wants, but
+        // for `` `${number}` ``'s, which are its number index's.
+        if string.is_some()
+            || keyed.symbol.is_some()
+            || !keyed
+                .patterns
+                .iter()
+                .all(|(pattern, _)| pattern.is_number())
         {
             return false;
+        }
+        let numbers = number
+            .into_iter()
+            .chain(keyed.patterns.iter().map(|(_, index)| *index));
+        for index in numbers {
+            if !self.takes_in(index.value, elem, strict, loose) {
+                return false;
+            }
         }
         let method = |name: &str| {
             builtins::ARRAY_READ.contains(&name)
                 || (!readonly && builtins::ARRAY_WRITE.contains(&name))
         };
-        let mut shared = number.is_some();
+        let mut shared = number.is_some() || !keyed.patterns.is_empty();
         for field in fields {
             let fits = if field.named("length") {
                 shared = true;
