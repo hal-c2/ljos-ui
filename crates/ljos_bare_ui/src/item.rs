@@ -85,7 +85,7 @@ pub struct Item {
     pub antialiasing: bool,
     #[ljos(notify)]
     pub smooth: bool,
-    #[ljos(notify)]
+    #[ljos(notify, change = crate::input::focus_written)]
     pub focus: bool,
     #[ljos(notify, readonly)]
     pub active_focus: bool,
@@ -598,7 +598,7 @@ pub fn init_item(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     })
 }
 
-fn initialised(engine: &Engine, obj: ObjectId) -> bool {
+pub(crate) fn initialised(engine: &Engine, obj: ObjectId) -> bool {
     engine
         .with(obj, |i: &Item| i.left.0.is_some())
         .unwrap_or(false)

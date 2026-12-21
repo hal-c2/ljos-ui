@@ -391,14 +391,15 @@ fn a_short_touch_in_a_draggable_page_taps() {
 
 /// Where a finger lifts just past the chip's edge, within the drag
 /// distance: by the desktop's rules the default policy taps, the two that
-/// keep a tap within bounds do not, and `WithinBounds` lets go of the
-/// press as soon as the finger leaves.
+/// keep a tap within bounds do not, and `WithinBounds` and
+/// `DragWithinBounds` let go of the press as soon as the finger leaves.
 #[test]
 fn a_tap_let_go_just_off_its_target_taps_unless_its_policy_keeps_it_within_bounds() {
     for (policy, name, taps, held) in [
         (0, "DragThreshold", 1.0, true),
         (1, "WithinBounds", 0.0, false),
         (2, "ReleaseWithinBounds", 0.0, true),
+        (3, "DragWithinBounds", 0.0, false),
     ] {
         let app = load(WATCH);
         app.engine
@@ -412,6 +413,279 @@ fn a_tap_let_go_just_off_its_target_taps_unless_its_policy_keeps_it_within_bound
         assert_eq!(app.num("root", "presses"), taps, "{name}");
         assert_eq!(app.read("chip", "down"), Value::Bool(false), "{name}");
     }
+}
+
+/// A `Tap` waiting for a mouse, for a pointer that is no finger, or for
+/// Control held takes no finger: the panel is a touch screen and no key is
+/// held on it.
+#[test]
+fn a_tap_for_another_device_or_held_keys_takes_no_finger() {
+    for (prop, v) in [
+        // PointerDevice.Mouse, PointerDevice.Generic, Qt.ControlModifier.
+        ("devices", 0x1),
+        ("pointerTypes", 0x1),
+        ("modifiers", 0x0400_0000),
+    ] {
+        let app = load(WATCH);
+        app.engine
+            .write_by_name(app.find("tap"), prop, Value::Int(v))
+            .unwrap_or_else(|e| panic!("{prop}: {e:?}"));
+        assert!(!app.touch(Phase::Down, 30, 30), "{prop}: nothing took it");
+        assert_eq!(app.read("chip", "down"), Value::Bool(false), "{prop}");
+        app.touch(Phase::Up, 30, 30);
+        assert_eq!(app.num("root", "presses"), 0.0, "{prop}");
+    }
+    // No modifiers asked for is what a finger holds.
+    let app = load(WATCH);
+    app.engine
+        .write_by_name(app.find("tap"), "modifiers", Value::Int(0))
+        .expect("modifiers");
+    app.tap(30, 30);
+    assert_eq!(app.num("root", "presses"), 1.0);
+}
+
+/// A bounded tap is bounded by the item it is in, as on the desktop, not
+/// by the item it moves: with its target set to the cover beside the chip,
+/// a finger that stays on the chip keeps the press and taps.
+#[test]
+fn a_bounded_tap_keeps_to_the_item_it_is_in_whatever_its_target() {
+    for (policy, name) in [(1, "WithinBounds"), (3, "DragWithinBounds")] {
+        let app = load(WATCH);
+        let tap = app.find("tap");
+        app.engine
+            .write_by_name(tap, "gesturePolicy", Value::Int(policy))
+            .expect("gesturePolicy");
+        app.engine
+            .write_by_name(tap, "target", Value::Object(app.find("cover")))
+            .expect("target");
+        app.touch(Phase::Down, 30, 30);
+        app.touch(Phase::Move, 34, 33);
+        assert_eq!(app.read("chip", "down"), Value::Bool(true), "{name}");
+        app.touch(Phase::Up, 34, 33);
+        assert_eq!(app.num("root", "presses"), 1.0, "{name}");
+    }
+}
+
+/// Past the drag distance only the default policy gives the tap up, as on
+/// the desktop: a bounded tap still taps where the finger lifts inside,
+/// and its long press is gone.
+#[test]
+fn a_bounded_tap_dragged_far_within_its_item_still_taps_but_never_long() {
+    for (policy, name, taps) in [
+        (0, "DragThreshold", 0.0),
+        (1, "WithinBounds", 1.0),
+        (2, "ReleaseWithinBounds", 1.0),
+        (3, "DragWithinBounds", 1.0),
+    ] {
+        let app = load(WATCH);
+        app.engine
+            .write_by_name(app.find("tap"), "gesturePolicy", Value::Int(policy))
+            .expect("gesturePolicy");
+        app.touch(Phase::Down, 22, 22);
+        // 40 px along, still on the chip.
+        app.touch(Phase::Move, 62, 22);
+        app.wait_ms(900);
+        assert_eq!(app.num("root", "longs"), 0.0, "{name}");
+        app.touch(Phase::Up, 62, 22);
+        assert_eq!(app.num("root", "presses"), taps, "{name}");
+    }
+}
+
+const FOCUS: &str = r#"
+import Ljos.Ui
+
+Item {
+    id: root
+    objectName: "root"
+    width: 100
+    height: 100
+    property int a: 0
+    property int b: 0
+    property int c: 0
+
+    Item {
+        id: a
+        objectName: "a"
+        focus: true
+        Keys.forwardTo: [b, c, b]
+        Keys.onPressed: (event: KeyEvent) => {
+            root.a += 1
+            event.accepted = false
+        }
+    }
+    Item {
+        id: b
+        objectName: "b"
+        Keys.forwardTo: [c, a]
+        Keys.onPressed: (event: KeyEvent) => {
+            root.b += 1
+            event.accepted = false
+        }
+    }
+    Item {
+        id: c
+        objectName: "c"
+        Keys.forwardTo: [b, a]
+        Keys.onPressed: (event: KeyEvent) => {
+            root.c += 1
+            event.accepted = false
+        }
+    }
+}
+"#;
+
+/// Writing `focus` once the items are made moves the focus, as on the
+/// desktop: the item asking takes it and the one that had it gives it up.
+#[test]
+fn an_item_that_asks_for_the_focus_takes_it() {
+    let app = load(FOCUS);
+    let (a, b) = (app.find("a"), app.find("b"));
+    assert_eq!(active_focus_item(&app.engine, app.root), Some(a));
+    app.engine
+        .write_by_name(b, "focus", Value::Bool(true))
+        .expect("focus");
+    assert_eq!(active_focus_item(&app.engine, app.root), Some(b));
+    assert_eq!(app.read("b", "activeFocus"), Value::Bool(true));
+    assert_eq!(app.read("a", "activeFocus"), Value::Bool(false));
+    assert_eq!(app.read("a", "focus"), Value::Bool(false));
+
+    // Given up, it is no longer the active focus.
+    app.engine
+        .write_by_name(b, "focus", Value::Bool(false))
+        .expect("focus");
+    assert_eq!(app.read("b", "activeFocus"), Value::Bool(false));
+}
+
+/// Lists that name each other, and an item named twice, give each item
+/// the key once in a turn: without that the depth alone would let them
+/// call thousands of handlers for one key.
+#[test]
+fn forward_lists_that_name_each_other_give_each_item_the_key_once() {
+    let app = load(FOCUS);
+    assert!(!ljos_bare_ui::input::deliver_key(
+        &app.engine,
+        app.root,
+        0x20,
+        true
+    ));
+    for name in ["a", "b", "c"] {
+        assert_eq!(app.num("root", name), 1.0, "{name}");
+    }
+}
+
+/// Two `Wheel`s on one item and one on the item beneath, as on the
+/// desktop: every handler of the item that takes the turn hears it, the
+/// last declared first, and a blocking one keeps it from the item beneath,
+/// never from its siblings. A disabled one, one across the crown that is
+/// not active, and one that takes no mouse hear nothing.
+const WHEELS: &str = r#"
+import Ljos.Ui
+
+Item {
+    id: root
+    objectName: "root"
+    width: 200
+    height: 200
+    property string heard: ""
+
+    Wheel {
+        objectName: "below"
+        onWheel: root.heard += "below "
+    }
+
+    Item {
+        objectName: "face"
+        anchors.fill: parent
+
+        Wheel {
+            objectName: "first"
+            onWheel: root.heard += "first "
+        }
+        Wheel {
+            objectName: "second"
+            onWheel: root.heard += "second "
+        }
+        Wheel {
+            objectName: "across"
+            onWheel: root.heard += "across "
+        }
+        Wheel {
+            objectName: "off"
+            onWheel: root.heard += "off "
+        }
+        Wheel {
+            objectName: "touchOnly"
+            onWheel: root.heard += "touchOnly "
+        }
+    }
+}
+"#;
+
+#[test]
+fn every_wheel_of_an_item_hears_the_crown_and_blocking_stops_only_the_items_beneath() {
+    let app = load(WHEELS);
+    let set = |name: &str, prop: &str, v: Value| {
+        app.engine
+            .write_by_name(app.find(name), prop, v)
+            .unwrap_or_else(|e| panic!("{name}.{prop}: {e:?}"));
+    };
+    // Qt.Horizontal; the crown turns only along.
+    set("across", "orientation", Value::Int(1));
+    set("off", "enabled", Value::Bool(false));
+    // PointerDevice.TouchScreen.
+    set("touchOnly", "devices", Value::Int(2));
+    assert!(app.button(ButtonEvent::Turn(1)));
+    assert_eq!(
+        app.read("root", "heard").to_js_string().as_str(),
+        "second first ",
+    );
+    for name in ["first", "second"] {
+        assert_eq!(app.read(name, "active"), Value::Bool(true), "{name}");
+    }
+    for name in ["across", "off", "touchOnly"] {
+        assert_eq!(app.read(name, "active"), Value::Bool(false), "{name}");
+        assert_eq!(app.num(name, "rotation"), 0.0, "{name}");
+    }
+
+    // Neither blocks: the item beneath hears it too, and something took it.
+    set("first", "blocking", Value::Bool(false));
+    set("second", "blocking", Value::Bool(false));
+    set("root", "heard", Value::from(""));
+    assert!(app.button(ButtonEvent::Turn(1)));
+    assert_eq!(
+        app.read("root", "heard").to_js_string().as_str(),
+        "second first below ",
+    );
+
+    // Each keeps its own timeout: none is cut short by another's turn.
+    for name in ["first", "second", "below"] {
+        assert_eq!(app.read(name, "active"), Value::Bool(true), "{name}");
+    }
+    app.wait_ms(150);
+    for name in ["first", "second", "below"] {
+        assert_eq!(app.read(name, "active"), Value::Bool(false), "{name}");
+    }
+}
+
+/// Nothing at the centre takes a turn across the crown: nothing took it.
+#[test]
+fn a_turn_no_wheel_takes_is_not_taken() {
+    let app = load(
+        r#"
+import Ljos.Ui
+
+Item {
+    width: 200
+    height: 200
+    Wheel { objectName: "across" }
+}
+"#,
+    );
+    app.engine
+        .write_by_name(app.find("across"), "orientation", Value::Int(1))
+        .expect("orientation");
+    assert!(!app.button(ButtonEvent::Turn(1)));
+    assert_eq!(app.read("across", "active"), Value::Bool(false));
 }
 
 /// A script's number is any double: a wait too long to arm is no panic
