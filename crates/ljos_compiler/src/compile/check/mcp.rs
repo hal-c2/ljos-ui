@@ -194,7 +194,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // or with none refused, as tsc holds one that is no key of
                 // the index; the few keys the pattern leaves out that are of
                 // it (a number name of more than 15 significant digits, or one
-                // under 1e-307) are held the same way.
+                // whose size is under 1e-307 or 1e308 and over) are held the
+                // same way.
                 let anything = || Literal::Object(Vec::new());
                 let string_value = string.map(|index| self.schema(index.value, depth + 1));
                 let mut patterns: Vec<(String, Literal)> = Vec::new();

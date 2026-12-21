@@ -2777,7 +2777,7 @@ pub(crate) fn article(word: &str) -> String {
 /// The text JavaScript writes of a finite, nonzero number
 /// (Number::toString, ECMA-262 §6.1.6.1.20): Rust's `{:e}` has the shortest
 /// digits that read back, laid out as the spec does, with an exponent from
-/// 21 digits before the point or 6 zeros after it (`1e+21`, `1e-7`). A
+/// 22 digits before the point or 6 zeros after it (`1e+21`, `1e-7`). A
 /// key a number index covers is this text, so `{ "1e+21": 1 }` fits one and
 /// `{ "1000000000000000000000": 1 }` does not.
 // DECISION: the shortest digits are Rust's, which round a tie up where the
@@ -2828,7 +2828,7 @@ mod tests {
     }
 
     /// A number's key is the text JavaScript writes of it: an exponent from
-    /// 21 digits before the point or 6 zeros after it (node's `String(x)`).
+    /// 22 digits before the point or 6 zeros after it (node's `String(x)`).
     #[test]
     fn a_number_key_is_written_as_javascript_writes_it() {
         for (value, text) in [
