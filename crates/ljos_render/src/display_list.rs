@@ -14,7 +14,7 @@ use peniko::kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Shape, Size, Stroke
 use crate::counter::IdCounter;
 #[cfg(not(feature = "std"))]
 use crate::float::FloatExt;
-use crate::image::ImageHandle;
+use crate::image::{CoverageImage, ImageHandle};
 use crate::rgba::Rgba;
 use crate::tree::NodeId;
 
@@ -652,6 +652,22 @@ pub enum DrawOp {
         /// still draw as one batch.
         tint: Option<Rgba>,
     },
+    /// A rectangle of a coverage image drawn into a rectangle of the node,
+    /// in one colour: what a white picture tinted by `color` draws, in a
+    /// quarter of its memory. Only T draws it (a device's glow is one);
+    /// the other painters draw nothing and say so.
+    Coverage {
+        /// The coverage.
+        image: CoverageImage,
+        /// Source rectangle in image pixels.
+        src: Rect,
+        /// The area painted; `src` is scaled to fill it.
+        dst: Rect,
+        /// Smooth (bilinear) sampling; otherwise nearest neighbour.
+        smooth: bool,
+        /// The colour full coverage paints, its alpha the op's opacity.
+        color: Rgba,
+    },
     /// An image cut into nine parts: the corners keep their size, the edges
     /// and the middle stretch or repeat to fill `dst`.
     NinePatch {
@@ -805,7 +821,9 @@ impl DrawOp {
             Self::Shadow {
                 rect, blur, spread, ..
             } => rect.inflate(f64::from(*spread + *blur), f64::from(*spread + *blur)),
-            Self::Image { dst, .. } | Self::NinePatch { dst, .. } => *dst,
+            Self::Image { dst, .. } | Self::NinePatch { dst, .. } | Self::Coverage { dst, .. } => {
+                *dst
+            }
             Self::Glyphs {
                 run,
                 origin,
@@ -914,6 +932,19 @@ impl DrawOp {
                 smooth: *smooth,
                 opacity: *opacity,
                 tint: *tint,
+            },
+            Self::Coverage {
+                image,
+                src,
+                dst,
+                smooth,
+                color,
+            } => Self::Coverage {
+                image: image.clone(),
+                src: *src,
+                dst: r(dst),
+                smooth: *smooth,
+                color: *color,
             },
             Self::NinePatch {
                 image,

@@ -483,7 +483,7 @@ fn a_clock_faces_hands_glow_as_far_as_the_desktops() {
          {} bytes to make it, {} made",
         memory.largest.0,
         memory.largest.1,
-        memory.largest.0 * memory.largest.1 * 4,
+        memory.largest.0 * memory.largest.1,
         memory.pictures,
         memory.buffers,
         memory.made,

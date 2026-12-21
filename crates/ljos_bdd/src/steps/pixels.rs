@@ -93,6 +93,42 @@ fn window_looks_like(w: &mut LjosWorld, path: String, share: f64, distance: f64)
     })
 }
 
+/// The scenario drawn as a device draws it (no JavaScript engine, the
+/// device's types, its tile renderer in bands and its 16-bit panel)
+/// against the desktop's own picture of it: a port to the device is held
+/// to what the desktop already does, with no picture of its own to keep.
+/// Both are laid over black, which is what a panel shows where nothing
+/// is drawn. Few pixels may differ by more than ΔE 10 (1 % unless the
+/// step says): a panel's 16 bits band a gradient and its glyphs keep 4
+/// bits of coverage, so a pixel may differ a little, and an edge may fall
+/// a pixel over. The window is best sized to what it shows, so a thing
+/// the device leaves out is more than the share.
+#[then(
+    regex = r"^a device draws the window as the desktop does(?:, at most (\d+(?:\.\d+)?) % of pixels apart)?$"
+)]
+fn device_draws_as_desktop(w: &mut LjosWorld, share: String) -> StepResult {
+    // An optional group that did not match is handed over empty.
+    let share = match share.as_str() {
+        "" => DEVICE_SHARE,
+        n => n.parse().map_err(|e| format!("the share {n:?}: {e}"))?,
+    };
+    w.each(|b| {
+        let desktop = ljos_render::RgbaImage::from_png(&b.grab()?)
+            .map_err(|e| BackendError::Failed(format!("the picture of the window: {e}")))?;
+        let device = b.device_picture(desktop.width, desktop.height)?;
+        perceptual_difference(&device, &desktop, share, DEVICE_DISTANCE).map_err(|e| {
+            BackendError::Failed(format!("the device's picture is not the desktop's: {e}"))
+        })
+    })
+}
+
+/// [`device_draws_as_desktop`]'s share of pixels, in percent, when the
+/// step names none.
+const DEVICE_SHARE: f64 = 1.0;
+/// What a pixel of the device's may differ by from the desktop's (CIE76)
+/// before it counts as apart: plainly another colour.
+const DEVICE_DISTANCE: f64 = 10.0;
+
 /// The `width` by `height` pixels at the top left of `picture`.
 fn top_left(
     picture: &ljos_render::RgbaImage,

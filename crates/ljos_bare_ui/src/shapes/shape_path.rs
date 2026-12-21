@@ -6,11 +6,14 @@
 //!   along the closing line;
 //! - a stroke of no width, or less, is not drawn;
 //! - a dash pattern and its offset count in stroke widths, and only
-//!   `ShapePath.DashLine` uses them.
-//!
-//! Left out: `fillGradient`, `fillItem` and `fillTransform`. No program a
-//! device runs fills a path with anything but a colour yet, and a picture
-//! fill needs the scene to keep items' pictures, which it does not.
+//!   `ShapePath.DashLine` uses them;
+//! - `fillGradient` wins over `fillItem`, and `fillItem` over `fillColor`,
+//!   whatever its alpha; an item whose layer is not enabled leaves
+//!   `fillColor` (a device has no Image or ShaderEffectSource);
+//! - a fill item's picture lies from the Shape's origin, one picture pixel
+//!   to a pixel, and its edge pixels carry on past it;
+//! - `fillTransform` moves the picture or the gradient into the Shape, and
+//!   leaves a plain colour as it is.
 
 use alloc::sync::Arc;
 use alloc::vec;
@@ -19,11 +22,12 @@ use alloc::vec::Vec;
 use ljos_engine::{
     Color, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, Value, ljos_impl,
 };
-use ljos_render::kurbo::{BezPath, Cap, Join, Stroke};
-use ljos_render::{Brush, FillRule};
+use ljos_render::kurbo::{Affine, BezPath, Cap, Join, Stroke};
+use ljos_render::{Brush, FillRule, ImageBrush};
 
 use super::path::{Path, PathGeometry, geometry};
 use crate::item::num;
+use crate::layer::Texture;
 use crate::rectangle::to_rgba;
 
 /// `ShapePath.OddEvenFill`, the default.
@@ -116,6 +120,19 @@ pub struct ShapePath {
     /// Dash, gap, dash, gap, each in stroke widths.
     #[ljos(notify)]
     pub dash_pattern: Vec<Value>,
+    /// A `LinearGradient`, `RadialGradient` or `ConicalGradient` to fill
+    /// with instead of `fillColor`.
+    #[ljos(notify, reset)]
+    pub fill_gradient: Option<ObjectId>,
+    /// An item with a layer whose picture fills the path instead of
+    /// `fillColor` ([`crate::layer`]). Qt gives it no reset, unlike
+    /// `fillGradient`: it is cleared by assigning `null`.
+    #[ljos(notify)]
+    pub fill_item: Option<ObjectId>,
+    /// A `matrix4x4` from the fill's picture or gradient to the Shape; the
+    /// identity until one is given.
+    #[ljos(notify)]
+    pub fill_transform: Value,
 }
 
 impl Default for ShapePath {
@@ -132,6 +149,9 @@ impl Default for ShapePath {
             stroke_style: SOLID_LINE,
             dash_offset: 0.0,
             dash_pattern: vec![Value::Real(4.0), Value::Real(2.0)],
+            fill_gradient: None,
+            fill_item: None,
+            fill_transform: Value::Undefined,
         }
     }
 }
@@ -243,12 +263,60 @@ fn stroke_of(engine: &Engine, obj: ObjectId) -> Option<(Arc<Stroke>, Brush)> {
     Some((Arc::new(stroke), Brush::Solid(to_rgba(ink))))
 }
 
+/// The fill's transform (tracked): the plane part of its `matrix4x4`, as
+/// it maps x and y; the identity when it is not a matrix. Without a
+/// JavaScript engine a matrix is its sixteen numbers, row by row.
+fn fill_transform(engine: &Engine, obj: ObjectId) -> Affine {
+    let m: Vec<f64> = match engine.plain(&engine.read(obj, ShapePath::FILL_TRANSFORM.index)) {
+        Value::List(l) if l.len() == 16 => l.iter().map(Value::to_number).collect(),
+        _ => return Affine::IDENTITY,
+    };
+    let a = Affine::new([m[0], m[4], m[1], m[5], m[3], m[7]]);
+    if a.as_coeffs().iter().all(|c| c.is_finite()) {
+        a
+    } else {
+        Affine::IDENTITY
+    }
+}
+
 /// What a `ShapePath` is filled with (tracked), or `None` when it is not.
 fn fill_of(engine: &Engine, obj: ObjectId) -> Option<(FillRule, Brush)> {
     let rule = match num(engine, obj, ShapePath::FILL_RULE.index) as i32 {
         WINDING_FILL => FillRule::NonZero,
         _ => FillRule::EvenOdd,
     };
+    let gradient = engine
+        .read(obj, ShapePath::FILL_GRADIENT.index)
+        .as_object()
+        .filter(|g| engine.is_alive(*g))
+        .and_then(|g| super::gradient::brush(engine, g));
+    if let Some(brush) = gradient {
+        let transform = fill_transform(engine, obj);
+        let brush = match brush {
+            Brush::Gradient(g) if transform != Affine::IDENTITY => {
+                Brush::Gradient(Arc::new((*g).clone().with_transform(transform)))
+            }
+            other => other,
+        };
+        return Some((rule, brush));
+    }
+    if let Some(item) = engine.read(obj, ShapePath::FILL_ITEM.index).as_object() {
+        match crate::layer::texture(engine, item) {
+            Texture::None => {}
+            // Drawn once the scene has its picture, before the frame.
+            Texture::Pending => return None,
+            Texture::Picture(image, smooth) => {
+                let brush = ImageBrush {
+                    image,
+                    transform: fill_transform(engine, obj),
+                    repeat: [false; 2],
+                    smooth,
+                    opacity: 1.0,
+                };
+                return Some((rule, Brush::Image(Arc::new(brush))));
+            }
+        }
+    }
     let ink = color(engine, obj, ShapePath::FILL_COLOR);
     if ink.a == 0 {
         return None;

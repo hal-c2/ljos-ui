@@ -2136,6 +2136,9 @@ fn op_colour_at(
             .filter(|c| c.a > 0.0),
         // Laid by `lay`, which mixes the group by its mode.
         DrawOp::Shadow { .. } | DrawOp::Blend { .. } => None,
+        // Drawn by T alone, which draws no glass: nothing a glass painter
+        // draws lies beneath it.
+        DrawOp::Coverage { .. } => None,
     }
 }
 

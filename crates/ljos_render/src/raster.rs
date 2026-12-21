@@ -1093,6 +1093,11 @@ impl VelloCpuReference {
                     tracing::debug!("R: Embed surfaces are not rendered");
                 }
             }
+            DrawOp::Coverage { .. } => {
+                if warned.insert("coverage") {
+                    tracing::debug!("R: coverage images are drawn by T alone");
+                }
+            }
         }
     }
 }

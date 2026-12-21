@@ -10,21 +10,27 @@
 //! not change costs nothing: nothing here runs unless a property it read
 //! did change.
 //!
+//! A path is filled with a colour, with one of the gradients
+//! ([`gradient`]), which the tile renderer paints itself, or with the
+//! picture of an item whose layer is enabled (`fillItem`), which the scene
+//! takes ([`crate::layer`]).
+//!
 //! Left out, as no program a device runs uses them yet:
 //!
-//! - the gradients (`ShapeGradient` and the three kinds) and
-//!   `ShapePath.fillGradient`, `fillItem` and `fillTransform`: a path is
-//!   filled with a colour;
 //! - `PathAttribute` and `PathPercent`, which only a `PathView` reads;
 //! - the pointer's use of `Shape.containsMode` (`contains()` keeps it).
 
 // `module!` expands to `vec![…]`, which a crate without std names itself.
 use alloc::vec;
 
+pub mod gradient;
 pub mod path;
 pub mod shape;
 pub mod shape_path;
 
+pub use gradient::{
+    ConicalGradient, Gradient, GradientStop, LinearGradient, RadialGradient, ShapeGradient,
+};
 pub use path::{
     Path, PathAngleArc, PathArc, PathCubic, PathCurve, PathGeometry, PathLine, PathMove,
     PathMultiline, PathPolyline, PathQuad, PathRectangle, PathSvg, geometry,
@@ -38,15 +44,17 @@ use ljos_engine::Engine;
 /// them), and all of them under `Ljos.Ui` by Qt's names, as the desktop's
 /// `register_shapes` does (docs/DIALECT.md §4.14).
 pub fn register_shapes(engine: &Engine) {
-    engine.register_module(ljos_engine::module!("QtQuick.Shapes" 1.15 => [Shape, ShapePath]));
+    engine.register_module(ljos_engine::module!("QtQuick.Shapes" 1.15 => [
+        Shape, ShapePath, ShapeGradient, LinearGradient, RadialGradient, ConicalGradient,
+    ]));
     // Its own list, merged into the module by the registry.
     engine.register_module(ljos_engine::module!("QtQuick" 2.15 => [
-        Path, PathMove, PathLine, PathQuad, PathCubic, PathArc, PathAngleArc,
+        Gradient, GradientStop, Path, PathMove, PathLine, PathQuad, PathCubic, PathArc, PathAngleArc,
         PathCurve, PathSvg, PathPolyline, PathMultiline, PathRectangle,
     ]));
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
-        Shape, ShapePath,
-        Path, PathMove, PathLine, PathQuad, PathCubic, PathArc, PathAngleArc,
+        Shape, ShapePath, ShapeGradient, LinearGradient, RadialGradient, ConicalGradient,
+        Gradient, GradientStop, Path, PathMove, PathLine, PathQuad, PathCubic, PathArc, PathAngleArc,
         PathCurve, PathSvg, PathPolyline, PathMultiline, PathRectangle,
     ]));
 }

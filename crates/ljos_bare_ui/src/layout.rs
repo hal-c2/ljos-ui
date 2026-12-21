@@ -1,7 +1,9 @@
-//! `Ljos.Layout`'s `Row` and `Column` on a device, with the attached
-//! `Layout`: the desktop's one arrangement (`ljos_quick/src/layouts/`,
-//! `arrangement.rs`) for a box that runs one way, with the same rules and
-//! the same numbers.
+//! `Ljos.Layout`'s `Row`, `Column` and `Grid` on a device, with the
+//! attached `Layout`: the desktop's one arrangement
+//! (`ljos_quick/src/layouts/`, `arrangement.rs`) for a box that runs one
+//! way and for one that lays its children out in cells, with the same
+//! rules and the same numbers. `Flow` is the desktop's positioner as it is
+//! ([`crate::flow`]).
 //!
 //! - An axis a child says nothing about through `Layout.` (no fill, no
 //!   preferred, smallest or largest size) is the child's own: the box reads
@@ -14,6 +16,11 @@
 //!   whose children has a `Layout` is a layout: an implicit size is rounded
 //!   up to a whole pixel, and a child centred or pushed to the far side
 //!   lands on one.
+//! - A `Grid` puts each child in the next free cell along its `flow`, or
+//!   the one its `Layout.row` and `Layout.column` name, across the cells
+//!   its spans say; each axis is then shared out as a box's line is, and
+//!   a child sits in its cells by its own `Layout.alignment`, else the
+//!   grid's `horizontalItemAlignment` and `verticalItemAlignment`.
 //!
 //! The desktop measures and arranges in its scene's polish pass. The
 //! device's scene has none, so each box follows its inputs with an effect
@@ -21,9 +28,9 @@
 //! effect reads and lays the box out untracked: the same inputs, the same
 //! work, run when one of them changes.
 //!
-//! Left out, as no program a device runs asks for them yet: `Box` and
-//! `Grid` (`direction`, cells), `Flow`, `Pages`, Qt's `RowLayout` and the
-//! rest of `QtQuick.Layouts`, `LayoutItemProxy`, the `populate`/`add`/
+//! Left out, as no program a device runs asks for them yet: `Box`
+//! (`direction`), `Pages`, Qt's `RowLayout` and the rest of
+//! `QtQuick.Layouts`, `LayoutItemProxy`, the `populate`/`add`/
 //! `move` transitions and `LayoutMirroring` (a row runs right to left by
 //! its `layoutDirection` only). A file that names one fails to load.
 
@@ -38,19 +45,32 @@ use ljos_engine::{
     WriteKind, ljos_impl,
 };
 
-use crate::FxHashMap;
 use crate::item::{Item, is_unset, num, size_follows_implicit};
 use crate::layout_distribute::{
     Span, Total, Track, distribute, edges, round_half_up, total, tracks,
 };
+use crate::layout_place::{Slot, Want, place};
+use crate::{EnumTable, FxHashMap};
 
 /// Qt's alignment flags a child's `Layout.alignment` holds.
 mod align {
+    pub const LEFT: i32 = 0x1;
     pub const RIGHT: i32 = 0x2;
     pub const H_CENTER: i32 = 0x4;
+    pub const JUSTIFY: i32 = 0x8;
+    pub const TOP: i32 = 0x20;
     pub const BOTTOM: i32 = 0x40;
     pub const V_CENTER: i32 = 0x80;
 }
+
+/// `Grid.flow`.
+pub mod flow {
+    pub const LEFT_TO_RIGHT: i32 = 0;
+    pub const TOP_TO_BOTTOM: i32 = 1;
+}
+
+/// The most rows or columns a child names or spans, as on the desktop.
+const MAX_CELLS: f64 = 1024.0;
 
 /// `Qt.RightToLeft`.
 const RIGHT_TO_LEFT: i32 = 1;
@@ -120,7 +140,7 @@ fn margins_written(cx: &Cx, m: f64) -> Option<f64> {
 /// names and defaults. A property counts only once it was given a value:
 /// until then the box uses the child's own sizes.
 ///
-/// `row`, `column` and the spans hold their values for a grid; a row or a
+/// `row`, `column` and the spans place a child of a grid; a row or a
 /// column reads none of them.
 #[derive(Debug, LjosObject)]
 #[ljos(name = "LayoutAttached")]
@@ -259,6 +279,125 @@ pub struct Column {
     pub arrangement: Arrangement,
 }
 
+/// `Grid` (Ljos.Layout): children in cells, across a row first unless its
+/// `flow` says down a column. A child names the cell it takes, and how
+/// many, through `Layout.row`, `Layout.column` and the spans.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos.Layout", name = "Grid", extends = Arrangement, enums = grid_enums)]
+pub struct Grid {
+    #[ljos(base)]
+    pub arrangement: Arrangement,
+    /// How many cells a row has. Unset (0) with `rows` unset too: as many
+    /// as there are children, one row; with `rows` set: as many as the
+    /// children need in that many rows.
+    #[ljos(notify)]
+    pub columns: i32,
+    /// How many cells a column has, as `columns` says of a row.
+    #[ljos(notify)]
+    pub rows: i32,
+    /// Between two columns; `spacing` until it is given.
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(grid_gap))]
+    pub column_spacing: f64,
+    /// Between two rows; `spacing` until it is given.
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(grid_gap))]
+    pub row_spacing: f64,
+    /// [`flow`]: across a row first, or down a column.
+    #[ljos(notify, enumeration = "Flow")]
+    pub flow: i32,
+    /// Where a child narrower than its column sits in it, `Align.Left` (as
+    /// 0 does), `Align.HCenter` or `Align.Right`, unless its
+    /// `Layout.alignment` says so itself.
+    #[ljos(notify, flags = "Qt.Alignment")]
+    pub horizontal_item_alignment: i32,
+    /// Where a child shorter than its row sits in it, as
+    /// `horizontalItemAlignment` says across.
+    #[ljos(notify, flags = "Qt.Alignment")]
+    pub vertical_item_alignment: i32,
+}
+
+fn grid_enums() -> EnumTable {
+    vec![(
+        "Flow",
+        vec![
+            ("LeftToRight", i64::from(flow::LEFT_TO_RIGHT)),
+            ("TopToBottom", i64::from(flow::TOP_TO_BOTTOM)),
+        ],
+    )]
+}
+
+fn grid_gap(engine: &Engine, obj: ObjectId, _gap: PropIndex) -> Value {
+    engine.read(obj, Arrangement::SPACING.index)
+}
+
+/// What a grid reads of itself, besides what every arrangement does.
+const GRID_PROPS: [PropIndex; 7] = [
+    Grid::COLUMNS.index,
+    Grid::ROWS.index,
+    Grid::COLUMN_SPACING.index,
+    Grid::ROW_SPACING.index,
+    Grid::FLOW.index,
+    Grid::HORIZONTAL_ITEM_ALIGNMENT.index,
+    Grid::VERTICAL_ITEM_ALIGNMENT.index,
+];
+
+/// The alignment flags of one axis.
+const ACROSS: i32 = align::LEFT | align::RIGHT | align::H_CENTER | align::JUSTIFY;
+const DOWN: i32 = align::TOP | align::BOTTOM | align::V_CENTER;
+
+/// What a grid's `horizontalItemAlignment` and `verticalItemAlignment`
+/// say, as one set of flags.
+fn item_alignment(e: &Engine, obj: ObjectId) -> i32 {
+    (num(e, obj, Grid::HORIZONTAL_ITEM_ALIGNMENT.index) as i32 & ACROSS)
+        | (num(e, obj, Grid::VERTICAL_ITEM_ALIGNMENT.index) as i32 & DOWN)
+}
+
+/// A child's own alignment, with the grid's `item` alignment along each
+/// axis the child's says nothing of.
+fn aligned_in_cell(own: i32, item: i32) -> i32 {
+    let mut flags = own;
+    for axis in [ACROSS, DOWN] {
+        if own & axis == 0 {
+            flags |= item & axis;
+        }
+    }
+    flags
+}
+
+/// A grid's spacing between columns, then between rows.
+fn grid_spacing(e: &Engine, obj: ObjectId) -> [f64; 2] {
+    let all = num(e, obj, Arrangement::SPACING.index);
+    let gap = |p: PropIndex| {
+        if is_unset(e, obj, p) {
+            all
+        } else {
+            num(e, obj, p)
+        }
+    };
+    [
+        gap(Grid::COLUMN_SPACING.index),
+        gap(Grid::ROW_SPACING.index),
+    ]
+}
+
+/// How many rows and columns a grid of `count` children has, as far as it
+/// limits them, and whether it fills columns first. A count it is given
+/// bounds its line; given the other one only, it is what the children
+/// need in that many lines.
+fn grid_limits(e: &Engine, obj: ObjectId, count: usize) -> (Option<usize>, Option<usize>, bool) {
+    let given = |p: PropIndex| {
+        usize::try_from(num(e, obj, p) as i64)
+            .ok()
+            .filter(|n| *n > 0)
+    };
+    let top_to_bottom = num(e, obj, Grid::FLOW.index) as i32 == flow::TOP_TO_BOTTOM;
+    let (rows, columns) = match (given(Grid::ROWS.index), given(Grid::COLUMNS.index)) {
+        (Some(r), None) if !top_to_bottom => (Some(r), Some(count.div_ceil(r).max(1))),
+        (None, Some(c)) if top_to_bottom => (Some(count.div_ceil(c).max(1)), Some(c)),
+        other => other,
+    };
+    (rows, columns, top_to_bottom)
+}
+
 fn all_padding(engine: &Engine, obj: ObjectId, _side: PropIndex) -> Value {
     engine.read(obj, Arrangement::PADDING.index)
 }
@@ -266,7 +405,9 @@ fn all_padding(engine: &Engine, obj: ObjectId, _side: PropIndex) -> Value {
 /// Registers `Ljos.Layout`, and makes a box measure again when one of its
 /// children gets its `Layout` object after it was measured.
 pub fn register_layout(engine: &Engine) {
-    engine.register_module(ljos_engine::module!("Ljos.Layout" 1.0 => [Row, Column, Layout]));
+    engine.register_module(
+        ljos_engine::module!("Ljos.Layout" 1.0 => [Row, Column, Grid, crate::flow::Flow, Layout]),
+    );
     engine.on_attached_created_of::<LayoutAttached>(|e, item, _att| {
         if is_layout(e, item)
             && let Ok(hints) = state(e, item, |s| s.hints)
@@ -294,6 +435,10 @@ fn vertical(e: &Engine, obj: ObjectId) -> bool {
     e.inherits(obj, Column::static_meta())
 }
 
+fn is_grid(e: &Engine, obj: ObjectId) -> bool {
+    e.inherits(obj, Grid::static_meta())
+}
+
 fn children(e: &Engine, obj: ObjectId) -> Vec<ObjectId> {
     match e.read(obj, Item::CHILDREN.index) {
         Value::List(l) => l.iter().filter_map(Value::as_object).collect(),
@@ -314,6 +459,10 @@ struct Attached {
     max: [Option<f64>; 2],
     stretch: [i32; 2],
     align: i32,
+    row: Option<usize>,
+    column: Option<usize>,
+    row_span: usize,
+    column_span: usize,
     /// Left, top, right, bottom.
     margins: [f64; 4],
 }
@@ -327,6 +476,10 @@ impl Default for Attached {
             max: [None; 2],
             stretch: [-1; 2],
             align: 0,
+            row: None,
+            column: None,
+            row_span: 1,
+            column_span: 1,
             margins: [0.0; 4],
         }
     }
@@ -359,6 +512,8 @@ fn read_attached(e: &Engine, child: ObjectId) -> Attached {
             .filter(|v| *v >= 0.0)
     };
     let flag = |p: PropIndex| set(p).map(|v| v.to_boolean());
+    let cell = |p: PropIndex| size(p).map(|v| v.min(MAX_CELLS) as usize);
+    let span = |p: PropIndex| num(e, a, p).clamp(1.0, MAX_CELLS) as usize;
     let all = num(e, a, LayoutAttached::MARGINS.index);
     let side = |p: PropIndex| set(p).map_or(all, |v| v.to_number());
     Attached {
@@ -383,6 +538,10 @@ fn read_attached(e: &Engine, child: ObjectId) -> Attached {
             num(e, a, LayoutAttached::VERTICAL_STRETCH_FACTOR.index) as i32,
         ],
         align: num(e, a, LayoutAttached::ALIGNMENT.index) as i32,
+        row: cell(LayoutAttached::ROW.index),
+        column: cell(LayoutAttached::COLUMN.index),
+        row_span: span(LayoutAttached::ROW_SPAN.index),
+        column_span: span(LayoutAttached::COLUMN_SPAN.index),
         margins: [
             side(LayoutAttached::LEFT_MARGIN.index),
             side(LayoutAttached::TOP_MARGIN.index),
@@ -435,8 +594,8 @@ struct Hint {
 #[derive(Clone, Debug, PartialEq)]
 struct Cell_ {
     item: ObjectId,
-    /// Its place along the box.
-    index: usize,
+    /// Its cells: along a row or a column, the one at its place.
+    slot: Slot,
     hint: [Hint; 2],
     /// Left, top, right, bottom.
     margins: [f64; 4],
@@ -455,6 +614,8 @@ struct Plan {
     spacing: [f64; 2],
     rtl: bool,
     vertical: bool,
+    /// A grid: each child across its cells, both axes shared out.
+    grid: bool,
     /// Left, top, right, bottom.
     pad: [f64; 4],
     spread: bool,
@@ -574,12 +735,19 @@ fn read_inputs(e: &Engine, obj: ObjectId) {
     for p in OWN_PROPS {
         e.read(obj, p);
     }
+    let grid = is_grid(e, obj);
+    if grid {
+        for p in GRID_PROPS {
+            e.read(obj, p);
+        }
+    }
     e.read(obj, Item::VISIBLE.index);
     // A box none of whose children has a `Layout` places them wherever its
     // edges are, but from its right edge when it runs right to left.
     // Reading its size otherwise would lay it out again for the implicit
     // size it just gave itself.
-    let mut sized = num(e, obj, Arrangement::LAYOUT_DIRECTION.index) as i32 == RIGHT_TO_LEFT;
+    let mut sized =
+        grid || num(e, obj, Arrangement::LAYOUT_DIRECTION.index) as i32 == RIGHT_TO_LEFT;
     for c in children(e, obj) {
         e.read(c, Item::VISIBLE.index);
         // Not the child's width and height: the box sets them, and only
@@ -795,10 +963,12 @@ fn measure(e: &Engine, obj: ObjectId) -> Result<bool, EngineError> {
         .filter(|c| e.read(*c, Item::VISIBLE.index).to_boolean())
         .collect();
     // A child left out has no `Layout`, so whether the box is a positioner
-    // is known first.
-    let lined = visible
-        .iter()
-        .all(|c| e.existing_attached_object(*c, &attacher()).is_none());
+    // is known first. A grid always plans its cells.
+    let grid = is_grid(e, obj);
+    let lined = !grid
+        && visible
+            .iter()
+            .all(|c| e.existing_attached_object(*c, &attacher()).is_none());
     let mut left = Vec::new();
     let shown: Vec<ObjectId> = visible
         .into_iter()
@@ -818,22 +988,31 @@ fn measure(e: &Engine, obj: ObjectId) -> Result<bool, EngineError> {
         }
         Ok(())
     })?;
-    if shown
+    // A box that measures is a layout, and rounds an implicit size up as
+    // Qt's layouts do; a grid none of whose children has a `Layout` places
+    // them at their sizes.
+    let round = shown
         .iter()
-        .all(|c| e.existing_attached_object(*c, &attacher()).is_none())
-    {
+        .any(|c| e.existing_attached_object(*c, &attacher()).is_some());
+    if !grid && !round {
         return line(e, obj, &children, &shown);
     }
     let mut seen = state(e, obj, |s| core::mem::take(&mut s.seen))?;
     seen.retain(|c, _| children.contains(c));
-    let vertical = vertical(e, obj);
-    let spacing = num(e, obj, Arrangement::SPACING.index);
-    let spacing = if vertical {
-        [0.0, spacing]
+    let vertical = !grid && vertical(e, obj);
+    let spacing = if grid {
+        grid_spacing(e, obj)
     } else {
-        [spacing, 0.0]
+        let spacing = num(e, obj, Arrangement::SPACING.index);
+        if vertical {
+            [0.0, spacing]
+        } else {
+            [spacing, 0.0]
+        }
     };
+    let item_alignment = if grid { item_alignment(e, obj) } else { 0 };
     let mut cells = Vec::with_capacity(shown.len());
+    let mut wants = Vec::with_capacity(shown.len());
     for (index, c) in shown.iter().enumerate() {
         let had = given_at(e, *c);
         let follows = [H, V].map(|axis| follows(e, *c, axis, had[axis]));
@@ -857,9 +1036,10 @@ fn measure(e: &Engine, obj: ObjectId) -> Result<bool, EngineError> {
         };
         let a = read_attached(e, *c);
         let implicit = [
-            whole(num(e, *c, Item::IMPLICIT_WIDTH.index)),
-            whole(num(e, *c, Item::IMPLICIT_HEIGHT.index)),
+            num(e, *c, Item::IMPLICIT_WIDTH.index),
+            num(e, *c, Item::IMPLICIT_HEIGHT.index),
         ];
+        let implicit = if round { implicit.map(whole) } else { implicit };
         let current = [(H, Item::WIDTH.index), (V, Item::HEIGHT.index)].map(|(axis, p)| {
             if follows[axis] {
                 implicit[axis]
@@ -877,7 +1057,7 @@ fn measure(e: &Engine, obj: ObjectId) -> Result<bool, EngineError> {
         give(e, obj, *c, gives);
         cells.push(Cell_ {
             item: *c,
-            index,
+            slot: Slot::along(index, vertical),
             hint: [H, V].map(|axis| {
                 hint(
                     &a,
@@ -889,11 +1069,26 @@ fn measure(e: &Engine, obj: ObjectId) -> Result<bool, EngineError> {
                 )
             }),
             margins: a.margins,
-            align: a.align,
+            align: aligned_in_cell(a.align, item_alignment),
             layout: nested,
+        });
+        wants.push(Want {
+            row: a.row,
+            column: a.column,
+            row_span: a.row_span,
+            column_span: a.column_span,
         });
     }
     state(e, obj, |s| s.seen = seen)?;
+    if grid {
+        let (rows, columns, top_to_bottom) = grid_limits(e, obj, wants.len());
+        for (c, slot) in cells
+            .iter_mut()
+            .zip(place(&wants, rows, columns, top_to_bottom))
+        {
+            c.slot = slot;
+        }
+    }
 
     // A box keeps the sizes its author gives: no whole-pixel cells.
     let axis = |axis: usize| {
@@ -902,10 +1097,14 @@ fn measure(e: &Engine, obj: ObjectId) -> Result<bool, EngineError> {
             .map(|c| {
                 let m = c.margins[axis] + c.margins[axis + 2];
                 let h = c.hint[axis];
-                let main = (axis == V) == vertical;
+                let (start, len) = if axis == H {
+                    (c.slot.column, c.slot.column_span)
+                } else {
+                    (c.slot.row, c.slot.row_span)
+                };
                 Span {
-                    start: if main { c.index } else { 0 },
-                    len: 1,
+                    start,
+                    len,
                     min: h.min + m,
                     pref: h.pref + m,
                     max: h.max + m,
@@ -930,9 +1129,10 @@ fn measure(e: &Engine, obj: ObjectId) -> Result<bool, EngineError> {
         spacing,
         rtl,
         vertical,
+        grid,
         pad,
         spread: e.read(obj, Arrangement::SPREAD.index).to_boolean(),
-        whole: true,
+        whole: round,
     });
     let changed = state(e, obj, |s| {
         if s.plan.as_deref() != Some(&*plan) {
@@ -1001,7 +1201,11 @@ fn arrange(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
         let fresh = s.stale || s.arranged != Some(size);
         let check = core::mem::take(&mut s.check);
         if fresh {
-            s.placed = compute(&plan, size.0, size.1);
+            s.placed = if plan.grid {
+                compute_cells(&plan, size.0, size.1)
+            } else {
+                compute(&plan, size.0, size.1)
+            };
             s.runs += 1;
             s.arranged = Some(size);
             s.stale = false;
@@ -1121,6 +1325,57 @@ fn lines(tracks: &[Track], spacing: f64, content: f64, spread: bool) -> Vec<(f64
     }
 }
 
+/// The geometry of every child of a grid `width` by `height`: each axis
+/// as a box's line, a child across the cells it spans.
+fn compute_cells(plan: &Plan, width: f64, height: f64) -> Vec<(ObjectId, Geometry)> {
+    let size = [width, height];
+    let pad = plan.pad;
+    let (lead, trail) = ([pad[0], pad[1]], [pad[2], pad[3]]);
+    let content = |axis: usize| (size[axis] - lead[axis] - trail[axis]).max(0.0);
+    let edges = [H, V].map(|axis| {
+        lines(
+            &plan.tracks[axis],
+            plan.spacing[axis],
+            content(axis),
+            plan.spread,
+        )
+    });
+    // From the first to the last track the child covers that has a size:
+    // the others under a span take no room.
+    let cover = |axis: usize, start: usize, len: usize| {
+        let mut used = (start..start + len)
+            .filter(|i| plan.tracks[axis].get(*i).is_some_and(|t| t.used))
+            .filter_map(|i| edges[axis].get(i));
+        let first = used.next().copied().unwrap_or((0.0, 0.0));
+        let last = used.next_back().copied().unwrap_or(first);
+        (first.0, last.1)
+    };
+    plan.cells
+        .iter()
+        .map(|c| {
+            let mut g = [0.0; 4];
+            for axis in [H, V] {
+                let (start, len) = if axis == H {
+                    (c.slot.column, c.slot.column_span)
+                } else {
+                    (c.slot.row, c.slot.row_span)
+                };
+                let (mut s0, mut s1) = cover(axis, start, len);
+                let rtl = plan.rtl && axis == H;
+                if rtl {
+                    (s0, s1) = (content(H) - s1, content(H) - s0);
+                }
+                let margins = (c.margins[axis], c.margins[axis + 2]);
+                let align = align_of(c.align, axis, rtl);
+                let (at, length) = fit(s0, s1, margins, &c.hint[axis], align, plan.whole);
+                g[axis] = lead[axis] + at;
+                g[2 + axis] = length;
+            }
+            (c.item, g)
+        })
+        .collect()
+}
+
 /// The geometry of every child of a box `width` by `height`.
 fn compute(plan: &Plan, width: f64, height: f64) -> Vec<(ObjectId, Geometry)> {
     let main = usize::from(plan.vertical);
@@ -1139,7 +1394,8 @@ fn compute(plan: &Plan, width: f64, height: f64) -> Vec<(ObjectId, Geometry)> {
     plan.cells
         .iter()
         .map(|c| {
-            let (mut s0, mut s1) = lines[c.index];
+            let i = if main == H { c.slot.column } else { c.slot.row };
+            let (mut s0, mut s1) = lines[i];
             if rtl {
                 (s0, s1) = (content(H) - s1, content(H) - s0);
             }

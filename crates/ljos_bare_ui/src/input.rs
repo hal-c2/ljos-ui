@@ -9,7 +9,9 @@
 //!   `Tap` and `Drag` handlers hear it. A plain item takes nothing, so the
 //!   press goes on to the items beneath, as in Qt.
 //! - A `Drag` takes the pointer once it has gone further than its
-//!   `dragThreshold` along an axis; a move further than the system's
+//!   `dragThreshold` along an axis it drags along (`xAxis` and `yAxis`
+//!   say which and how far, and `snapMode` whether the target comes under
+//!   the finger); a move further than the system's
 //!   drag distance is no tap. A tap let go taps (twice within 400 ms and
 //!   10 px is a double tap), wherever it is let go under the default
 //!   `DragThreshold`; the other policies tap only when let go over the
@@ -296,22 +298,109 @@ impl TapHandler {
     }
 }
 
-/// `DragHandler`; `Ljos.Ui` has it as `Drag`. It drags along both axes
-/// with no limits: `xAxis` and `yAxis` are not here yet.
-#[derive(Debug, Default, LjosObject)]
-#[ljos(module = "QtQuick", name = "DragHandler", extends = PointerHandler)]
+/// `DragHandler.SnapMode` values.
+pub mod snap_mode {
+    pub const NO_SNAP: i32 = 0;
+    pub const SNAP_AUTO: i32 = 1;
+    pub const SNAP_IF_PRESSED_OUTSIDE_TARGET: i32 = 2;
+    pub const SNAP_ALWAYS: i32 = 3;
+}
+
+fn drag_enums() -> crate::EnumTable {
+    use snap_mode as s;
+    alloc::vec![(
+        "SnapMode",
+        crate::keys(&[
+            ("NoSnap", s::NO_SNAP),
+            ("SnapAuto", s::SNAP_AUTO),
+            (
+                "SnapIfPressedOutsideTarget",
+                s::SNAP_IF_PRESSED_OUTSIDE_TARGET
+            ),
+            ("SnapAlways", s::SNAP_ALWAYS),
+        ]),
+    )]
+}
+
+/// The `xAxis` and `yAxis` groups of a `DragHandler` (`DragAxis` in Qt):
+/// whether the handler drags along the axis, and how far.
+#[derive(Debug, LjosObject)]
+#[ljos(name = "DragAxis", uncreatable)]
+pub struct DragAxis {
+    /// The least the target's coordinate (or, without a target,
+    /// `persistentTranslation`) may become.
+    #[ljos(notify)]
+    pub minimum: f64,
+    #[ljos(notify)]
+    pub maximum: f64,
+    #[ljos(notify)]
+    pub enabled: bool,
+    /// How far the active drag went along the axis.
+    #[ljos(notify, readonly)]
+    pub active_value: f64,
+}
+
+impl Default for DragAxis {
+    fn default() -> Self {
+        Self {
+            minimum: -f64::MAX,
+            maximum: f64::MAX,
+            enabled: true,
+            active_value: 0.0,
+        }
+    }
+}
+
+/// `DragHandler`; `Ljos.Ui` has it as `Drag`. As on the desktop
+/// (`ljos_quick/src/handlers/drag.rs`):
+///
+/// - an axis that is not `enabled` is not dragged along, and a move along
+///   it alone does not take the pointer;
+/// - an axis's `minimum` and `maximum` bound the target's coordinate, or,
+///   without a target, `persistentTranslation`;
+/// - by `snapMode`, a target pressed beside it has its centre brought
+///   under the pointer when the drag begins (`SnapAuto` does so only for
+///   a target inside the handler's item).
+#[derive(Debug, LjosObject)]
+#[ljos(
+    module = "QtQuick",
+    name = "DragHandler",
+    extends = PointerHandler,
+    enums = drag_enums
+)]
 pub struct DragHandler {
     #[ljos(base)]
     pub handler: PointerHandler,
+    #[ljos(group)]
+    pub x_axis: DragAxis,
+    #[ljos(group)]
+    pub y_axis: DragAxis,
     /// How far the active drag went. Says so with `translationChanged`.
     #[ljos(readonly)]
     pub translation: Vector2d,
     /// The same, by Qt 6.2's name. Says so with `activeTranslationChanged`.
     #[ljos(readonly)]
     pub active_translation: Vector2d,
-    /// All the drags together.
+    /// All the drags together, limited by the axes when there is no
+    /// target.
     #[ljos(notify)]
     pub persistent_translation: Vector2d,
+    #[ljos(notify, enumeration = "SnapMode")]
+    pub snap_mode: i32,
+}
+
+impl Default for DragHandler {
+    fn default() -> Self {
+        Self {
+            handler: PointerHandler::default(),
+            x_axis: DragAxis::default(),
+            y_axis: DragAxis::default(),
+            translation: Vector2d::default(),
+            active_translation: Vector2d::default(),
+            persistent_translation: Vector2d::default(),
+            snap_mode: snap_mode::SNAP_AUTO,
+        }
+    }
 }
 
 #[ljos_impl]
@@ -623,6 +712,8 @@ struct Dragging {
     start: Point,
     /// `persistentTranslation` when the drag began.
     base: Vec2,
+    /// Added to the drag so the target's centre comes under the pointer.
+    snap: Vec2,
 }
 
 /// A handler's last tap, for a double tap.
@@ -967,7 +1058,8 @@ fn moved(engine: &Engine, pos: Point) -> bool {
         }
         let threshold =
             f64::from(engine.read_number(h, PointerHandler::DRAG_THRESHOLD.index) as i32);
-        if d.x.abs() > threshold || d.y.abs() > threshold {
+        let along = dragged(engine, h, d);
+        if along.x.abs() > threshold || along.y.abs() > threshold {
             // The drag takes the pointer: the taps it was pressed with are
             // cancelled.
             cancel_taps(engine);
@@ -1016,10 +1108,21 @@ fn activate(engine: &Engine, h: ObjectId, press: Point, d: Vec2) {
             engine.read_number(t, Item::Y.index),
         )
     });
+    let snap = match target {
+        Some(t) if snaps(engine, h, t, press) => {
+            let w = engine.read_number(t, Item::WIDTH.index);
+            let ht = engine.read_number(t, Item::HEIGHT.index);
+            // In the target's own units, which are its parent's unless the
+            // target itself is scaled.
+            local(engine, t, press) - Point::new(w / 2.0, ht / 2.0)
+        }
+        _ => Vec2::ZERO,
+    };
     let drag = Dragging {
         h,
         start,
         base: read_vector(engine, h, DragHandler::PERSISTENT_TRANSLATION.index),
+        snap,
     };
     st.dragging.set(Some(drag));
     put(engine, h, PointerHandler::ACTIVE.index, Value::Bool(true));
@@ -1046,13 +1149,108 @@ fn in_parent(engine: &Engine, target: ObjectId, from: Point, d: Vec2) -> Vec2 {
     }
 }
 
+/// A member of a grouped property: it follows the group, at its index in
+/// the group plus one.
+fn member(group: PropIndex, member: PropIndex) -> PropIndex {
+    PropIndex(group.0 + 1 + member.0)
+}
+
+/// One axis's `enabled`, `minimum` and `maximum`. `group` is the handler's
+/// `DragAxis` group.
+fn axis(engine: &Engine, h: ObjectId, group: PropIndex) -> (bool, f64, f64) {
+    let read = |p: PropIndex| engine.read(h, member(group, p));
+    (
+        read(DragAxis::ENABLED.index).to_boolean(),
+        read(DragAxis::MINIMUM.index).to_number(),
+        read(DragAxis::MAXIMUM.index).to_number(),
+    )
+}
+
+/// `v` within `min` and `max`, or as it is when they are the wrong way
+/// round. As in Qt, a NaN maximum is no limit and a NaN minimum makes the
+/// outcome NaN, which no target takes.
+fn clamp(v: f64, min: f64, max: f64) -> f64 {
+    if min > max || v.is_nan() {
+        return v;
+    }
+    let v = if max < v { max } else { v };
+    if min < v { v } else { min }
+}
+
+/// The drag `d` with what a disabled axis would move taken out.
+fn dragged(engine: &Engine, h: ObjectId, d: Vec2) -> Vec2 {
+    let on = |group| axis(engine, h, group).0;
+    Vec2::new(
+        if on(DragHandler::X_AXIS.index) {
+            d.x
+        } else {
+            0.0
+        },
+        if on(DragHandler::Y_AXIS.index) {
+            d.y
+        } else {
+            0.0
+        },
+    )
+}
+
+/// `pos`, in the scene, in `item`'s coordinates.
+fn local(engine: &Engine, item: ObjectId, pos: Point) -> Point {
+    scene_transform(engine, item).inverse() * pos
+}
+
+/// Whether the target's centre goes under the pointer when the drag
+/// begins.
+fn snaps(engine: &Engine, h: ObjectId, target: ObjectId, press: Point) -> bool {
+    let at = local(engine, target, press);
+    let w = engine.read_number(target, Item::WIDTH.index);
+    let ht = engine.read_number(target, Item::HEIGHT.index);
+    let outside = !(at.x >= 0.0 && at.y >= 0.0 && at.x < w && at.y < ht);
+    match engine.read_number(h, DragHandler::SNAP_MODE.index) as i32 {
+        snap_mode::SNAP_ALWAYS => true,
+        snap_mode::SNAP_IF_PRESSED_OUTSIDE_TARGET => outside,
+        snap_mode::SNAP_AUTO => {
+            // Only a target inside the handler's item: dragging a separate
+            // item by a handle keeps it where it is relative to the handle.
+            let item = engine.read(h, PointerHandler::PARENT.index).as_object();
+            outside && item.is_some_and(|item| item != target && is_inside(engine, target, item))
+        }
+        _ => false,
+    }
+}
+
+fn is_inside(engine: &Engine, obj: ObjectId, ancestor: ObjectId) -> bool {
+    let mut cur = engine.visual_parent(obj);
+    for _ in 0..DEPTH {
+        match cur {
+            Some(o) if o == ancestor => return true,
+            Some(o) => cur = engine.visual_parent(o),
+            None => return false,
+        }
+    }
+    false
+}
+
 fn place(engine: &Engine, drag: &Dragging, target: ObjectId, press: Point, d: Vec2) {
-    let by = in_parent(engine, target, press, d);
-    for (p, v) in [
-        (Item::X.index, drag.start.x + by.x),
-        (Item::Y.index, drag.start.y + by.y),
-    ] {
-        if !engine.read(target, p).change_equals(&Value::Real(v))
+    let by = in_parent(engine, target, press, d) + drag.snap;
+    let (x_on, x_min, x_max) = axis(engine, drag.h, DragHandler::X_AXIS.index);
+    let (y_on, y_min, y_max) = axis(engine, drag.h, DragHandler::Y_AXIS.index);
+    let moves = [
+        (
+            x_on,
+            Item::X.index,
+            clamp(drag.start.x + by.x, x_min, x_max),
+        ),
+        (
+            y_on,
+            Item::Y.index,
+            clamp(drag.start.y + by.y, y_min, y_max),
+        ),
+    ];
+    for (_, p, v) in moves.into_iter().filter(|m| m.0) {
+        // A NaN limit leaves the target where it is along that axis.
+        if !v.is_nan()
+            && !engine.read(target, p).change_equals(&Value::Real(v))
             && let Err(err) = engine.write(target, p, Value::Real(v), WriteKind::Imperative)
         {
             engine.log(
@@ -1070,11 +1268,33 @@ fn drag_move(engine: &Engine, drag: &Dragging, press: Point, d: Vec2) {
         state(engine).dragging.set(None);
         return;
     }
+    let d = dragged(engine, h, d);
+    let (_, x_min, x_max) = axis(engine, h, DragHandler::X_AXIS.index);
+    let (_, y_min, y_max) = axis(engine, h, DragHandler::Y_AXIS.index);
+    let target = target_of(engine, h);
+    let base = drag.base;
+    let persistent = match target {
+        // The target is what the axes limit; the persistent translation
+        // goes as far as the target did.
+        Some(t) => {
+            let start = drag.start;
+            let moved_by = in_parent(engine, t, press, d) + drag.snap;
+            Vec2::new(
+                clamp(start.x + moved_by.x, x_min, x_max) - start.x,
+                clamp(start.y + moved_by.y, y_min, y_max) - start.y,
+            ) - drag.snap
+                + base
+        }
+        None => Vec2::new(
+            clamp(base.x + d.x, x_min, x_max),
+            clamp(base.y + d.y, y_min, y_max),
+        ),
+    };
     put(
         engine,
         h,
         DragHandler::PERSISTENT_TRANSLATION.index,
-        vector(drag.base + d),
+        vector(persistent),
     );
     let before = read_vector(engine, h, DragHandler::TRANSLATION.index);
     if put(engine, h, DragHandler::ACTIVE_TRANSLATION.index, vector(d)) {
@@ -1083,7 +1303,18 @@ fn drag_move(engine: &Engine, drag: &Dragging, press: Point, d: Vec2) {
     if put(engine, h, DragHandler::TRANSLATION.index, vector(d)) {
         emit(engine, h, "translationChanged", &[vector(d - before)]);
     }
-    if let Some(t) = target_of(engine, h) {
+    for (group, v) in [
+        (DragHandler::X_AXIS.index, d.x),
+        (DragHandler::Y_AXIS.index, d.y),
+    ] {
+        put(
+            engine,
+            h,
+            member(group, DragAxis::ACTIVE_VALUE.index),
+            Value::Real(v),
+        );
+    }
+    if let Some(t) = target {
         place(engine, drag, t, press, d);
     }
 }
@@ -1102,6 +1333,14 @@ fn end_drag(engine: &Engine) {
         DragHandler::TRANSLATION.index,
     ] {
         put(engine, h, p, vector(Vec2::ZERO));
+    }
+    for group in [DragHandler::X_AXIS.index, DragHandler::Y_AXIS.index] {
+        put(
+            engine,
+            h,
+            member(group, DragAxis::ACTIVE_VALUE.index),
+            Value::Real(0.0),
+        );
     }
 }
 

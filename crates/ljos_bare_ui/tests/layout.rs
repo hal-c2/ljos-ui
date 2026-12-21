@@ -529,3 +529,110 @@ Item {
         ],
     );
 }
+
+#[test]
+fn a_flow_starts_a_new_line_for_a_child_that_does_not_fit() {
+    let (engine, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Item {
+    Flow {
+        objectName: "flow"
+        width: 90; spacing: 4
+        Item { objectName: "a"; width: 30; height: 20 }
+        Item { objectName: "b"; width: 26; height: 14 }
+        Item { objectName: "c"; width: 24; height: 22 }
+        Item { objectName: "d"; width: 40; height: 10 }
+        Item { objectName: "e"; width: 20; height: 20 }
+        Item { objectName: "f"; width: 50; height: 12 }
+    }
+}
+"#,
+    );
+    expect(
+        &engine,
+        root,
+        &[
+            ("a", "x", 0.0),
+            ("b", "x", 34.0),
+            ("c", "x", 64.0),
+            ("c", "y", 0.0),
+            // 64 + 24 + 4 + 40 is past 90: a new line under the thickest.
+            ("d", "x", 0.0),
+            ("d", "y", 26.0),
+            ("e", "x", 44.0),
+            ("e", "y", 26.0),
+            ("f", "x", 0.0),
+            ("f", "y", 50.0),
+            ("flow", "implicitHeight", 62.0),
+        ],
+    );
+    // Wider, the fourth fits on the first line.
+    set(&engine, root, "flow", "width", Value::Real(140.0));
+    expect(&engine, root, &[("d", "x", 92.0), ("d", "y", 0.0)]);
+}
+
+#[test]
+fn a_flow_right_to_left_places_each_child_from_its_right_edge() {
+    let (engine, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Item {
+    Flow {
+        width: 100; spacing: 4; layoutDirection: Direction.RightToLeft
+        Item { objectName: "a"; width: 30; height: 20 }
+        Item { objectName: "b"; width: 26; height: 14 }
+        Item { objectName: "hidden"; width: 50; height: 50; visible: false }
+        Item { objectName: "c"; width: 50; height: 10 }
+    }
+}
+"#,
+    );
+    expect(
+        &engine,
+        root,
+        &[
+            ("a", "x", 70.0),
+            ("b", "x", 40.0),
+            // 34 + 26 + 4 + 50 is past 100: the next line, from the right.
+            ("c", "x", 50.0),
+            ("c", "y", 24.0),
+        ],
+    );
+}
+
+#[test]
+fn a_grid_puts_each_child_in_the_next_cell_of_its_row() {
+    let (engine, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Item {
+    Grid {
+        objectName: "grid"
+        columns: 2; columnSpacing: 4; rowSpacing: 6
+        Item { objectName: "a"; width: 30; height: 20 }
+        Item { objectName: "b"; width: 16; height: 30 }
+        Item { objectName: "c"; width: 24; height: 12 }
+    }
+}
+"#,
+    );
+    expect(
+        &engine,
+        root,
+        &[
+            ("a", "x", 0.0),
+            ("a", "y", 0.0),
+            ("b", "x", 34.0),
+            ("b", "y", 0.0),
+            // The second row starts under the first one's tallest child.
+            ("c", "x", 0.0),
+            ("c", "y", 36.0),
+            ("grid", "implicitWidth", 50.0),
+            ("grid", "implicitHeight", 48.0),
+        ],
+    );
+}
