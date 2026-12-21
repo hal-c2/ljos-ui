@@ -466,6 +466,36 @@ fn a_bounded_tap_keeps_to_the_item_it_is_in_whatever_its_target() {
     }
 }
 
+/// A tap with no target is bounded by the item it is in, as one with its
+/// default target is: a finger lifted on the chip taps under every policy,
+/// and one lifted off it taps only where the policy lets it go anywhere.
+#[test]
+fn a_tap_with_no_target_keeps_to_the_item_it_is_in() {
+    for (policy, name, off) in [
+        (0, "DragThreshold", 1.0),
+        (1, "WithinBounds", 0.0),
+        (2, "ReleaseWithinBounds", 0.0),
+        (3, "DragWithinBounds", 0.0),
+    ] {
+        for (at, taps, place) in [((74, 30), 1.0, "on the chip"), ((84, 30), off, "off it")] {
+            let app = load(WATCH);
+            let tap = app.find("tap");
+            app.engine
+                .write_by_name(tap, "gesturePolicy", Value::Int(policy))
+                .expect("gesturePolicy");
+            app.engine
+                .write_by_name(tap, "target", Value::Null)
+                .expect("target");
+            // 6 px on at most, within the drag distance; the chip's right
+            // edge is at 80.
+            app.touch(Phase::Down, 78, 30);
+            app.touch(Phase::Move, at.0, at.1);
+            app.touch(Phase::Up, at.0, at.1);
+            assert_eq!(app.num("root", "presses"), taps, "{name}, lifted {place}");
+        }
+    }
+}
+
 /// Past the drag distance only the default policy gives the tap up, as on
 /// the desktop: a bounded tap still taps where the finger lifts inside,
 /// and its long press is gone.

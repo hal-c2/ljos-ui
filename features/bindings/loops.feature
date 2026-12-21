@@ -384,3 +384,40 @@ Feature: Binding loops
     When the property "wanted" of "root" is set to 90
     Then the property "seen" of "root" is 70
     And the log has no warning matching "Binding loop detected"
+
+  # A binding's write runs the property's change handlers before it is done, so a
+  # handler that changes what the binding reads asks the binding for a value while
+  # it is still giving one. Qt reports that and keeps the value being written; the
+  # handler's change stays where it wrote it.
+  Scenario: A change handler that gives its own binding a new input is a loop
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property real source: 0
+        property real follows: source
+        onFollowsChanged: if (follows === 50) source = 80
+      }
+      """
+    When the property "source" of "root" is set to 50
+    Then the property "follows" of "root" is 50
+    And the property "source" of "root" is 80
+    And the log has a warning matching "Binding loop detected for property .follows."
+
+  Scenario: A later change to a binding a handler looped on is followed again
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property real source: 0
+        property real follows: source
+        onFollowsChanged: if (follows === 50) source = 80
+      }
+      """
+    When the property "source" of "root" is set to 50
+    And the property "source" of "root" is set to 20
+    Then the property "follows" of "root" is 20
