@@ -90,6 +90,9 @@ pub struct Tier1Stats {
     pub checked: u64,
     /// Of those, the ones where the two tiers differed.
     pub mismatches: u64,
+    /// Completed evaluations not compared: a value the script made could
+    /// not be read without running its code again (an accessor, a proxy).
+    pub inconclusive: u64,
 }
 
 /// The environment's say, read once: tests set these for a whole run.
@@ -703,15 +706,6 @@ pub(super) fn has_js(v: &Value) -> bool {
     }
 }
 
-/// Whether there is a record in `v`, itself or in a list or record.
-fn holds_map(v: &Value) -> bool {
-    match v {
-        Value::Map(_) => true,
-        Value::List(items) => items.iter().any(holds_map),
-        _ => false,
-    }
-}
-
 /// Whether the two tiers gave the same value: the same to the bit, but
 /// that every NaN is one NaN. Stricter than `===` (`-0` is not `+0`, a
 /// number is not the string it prints as) and deep where `===` is by
@@ -779,6 +773,33 @@ pub(super) fn same(a: &Value, b: &Value) -> bool {
         }
         _ => false,
     }
+}
+
+/// [`same`] for a value a script may have made, read without running the
+/// script ([`Engine::check_copy`]): an array it made is the list of its
+/// entries, an object the record of its fields. None when one side holds
+/// what cannot be read that way (an accessor, a proxy, a function that is
+/// not the other side's own): the check cannot tell, and says so rather
+/// than run the script's code once more after both runs had their effects.
+pub(super) fn checked_same(
+    e: &Engine,
+    a: &Value,
+    b: &Value,
+    seen: impl Fn(Value) -> Value,
+) -> Option<bool> {
+    // The script's own value on both sides, as `===` tells.
+    if let (Value::Js(x), Value::Js(y)) = (a, b)
+        && x == y
+    {
+        return Some(true);
+    }
+    if same(&seen(a.clone()), &seen(b.clone())) {
+        return Some(true);
+    }
+    if !crate::js_common::holds_js(a) && !crate::js_common::holds_js(b) {
+        return Some(false);
+    }
+    Some(same(&seen(e.check_copy(a)?), &seen(e.check_copy(b)?)))
 }
 
 /// The text of a binding's JS function, for a report.
@@ -950,15 +971,6 @@ impl Engine {
             let _check = self.profile_cross_check();
             self.eval_expr_as(inst, expr, hint, args, false, kept)
         };
-        // Tier 1 builds a list where the script builds an array, and holds
-        // a record where the script holds the object made of it.
-        let js_plain = js.as_ref().map(|v| {
-            if holds_map(&done.value) {
-                self.deep_copy(v)
-            } else {
-                self.plain(v)
-            }
-        });
         // Tier 0 may have answered before the key was taken off.
         st.skip.borrow_mut().truncate(depth);
         let tier2_reads = spy.map(|spy| {
@@ -976,28 +988,45 @@ impl Engine {
                 None => st.spying.set(false),
             }
         }
-        // A record tier 1 would write is, written by the script, the
-        // object made of it, as with the result above.
+        // Tier 1 builds a list where the script builds an array, and holds
+        // a record where the script holds the object made of it: the
+        // script's are read as data ([`checked_same`]).
+        let alike = |a: &Value, b: &Value| checked_same(self, a, b, |v| v);
         let wrote = |w: &Written| {
-            seen.iter().any(|s| {
-                s.0 == w.0
-                    && s.1 == w.1
-                    && if holds_map(&w.2) {
-                        same(&self.deep_copy(&s.2), &w.2)
-                    } else {
-                        same(&s.2, &w.2)
-                    }
-            })
+            let mut unsure = false;
+            for s in seen.iter().filter(|s| s.0 == w.0 && s.1 == w.1) {
+                match alike(&s.2, &w.2) {
+                    Some(true) => return Some(true),
+                    Some(false) => {}
+                    None => unsure = true,
+                }
+            }
+            (!unsure).then_some(false)
         };
-        let agree = match (&js_plain, &done.write) {
-            (Some(v), None) => same(&done.value, v) && seen.is_empty(),
-            (Some(v), Some(w)) => same(&done.value, v) && wrote(w),
+        let both = |a: Option<bool>, b: Option<bool>| match (a, b) {
+            (Some(false), _) | (_, Some(false)) => Some(false),
+            (Some(true), Some(true)) => Some(true),
+            _ => None,
+        };
+        let agree = match (&js, &done.write) {
+            (Some(v), None) => both(alike(&done.value, v), Some(seen.is_empty())),
+            (Some(v), Some(w)) => both(alike(&done.value, v), wrote(w)),
             // JavaScript threw at the write: unchecked, the write is
             // refused here too and tier 2 takes over.
             (None, Some(w)) => wrote(w),
             // Tier 2 was cut off by the interrupt that ends the dispatch:
             // unchecked, not a failure of its own.
-            (None, None) => self.js_interrupted(),
+            (None, None) => Some(self.js_interrupted()),
+        };
+        // What could not be read without running the script once more is
+        // not compared, as a dry run that could not tell.
+        let Some(agree) = agree else {
+            p.done();
+            st.count(|s| {
+                s.runs += 1;
+                s.inconclusive += 1;
+            });
+            return Some(js);
         };
         // A tier 2 that threw or was cut off read only part of the way.
         let reads = match (tier1_reads, tier2_reads) {
