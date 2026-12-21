@@ -299,7 +299,7 @@ fn a_file_whose_module_has_an_error_is_refused_with_the_modules_place() {
         ljos_compiler::compile_roots_with(&[dir.path()], Runtime::new()).expect("readable");
     let main = results.iter().find(|r| r.key == "Main").expect("Main");
     let why = main.usable().expect_err("its module has an error");
-    assert!(why.starts_with("bad.ts:1:30: "), "{why}");
+    assert!(why.starts_with("bad.ts:1:14: "), "{why}");
 }
 
 /// The build that keeps a module's files may be above the directory an

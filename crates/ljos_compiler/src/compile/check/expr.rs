@@ -584,8 +584,21 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 format!("`{name}` is {word}; this gives it {given}")
             }
             None => {
-                let (declared, given) = self.told_apart(declared, self.word(declared), given);
-                format!("this function returns {declared}; this gives it {given}")
+                let refused = self.field_refused(declared, given);
+                let (declared_word, given_word) =
+                    self.told_apart(declared, self.word(declared), given);
+                // Two object types are told apart by the member that
+                // differs, as TypeScript's second line says it.
+                let member = match refused {
+                    Some((field, wanted, Some(found))) => format!(
+                        ", whose `{field}` is {}, not {}",
+                        self.word(found),
+                        self.word(wanted)
+                    ),
+                    Some((field, _, None)) => format!(", which has no `{field}`"),
+                    None => String::new(),
+                };
+                format!("this function returns {declared_word}; this gives it {given_word}{member}")
             }
         };
         self.report(Code::TsAssignType, message, span);
@@ -4302,12 +4315,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     };
                     let said = Said::Named(place.name.to_string());
                     if !self.excess(&assignment.right, takes, given, &said) {
-                        self.check_assign(
+                        // Said at the target, as TypeScript says it.
+                        self.check_assign_at(
                             &place.name,
                             takes,
                             &place.word,
                             given,
                             assignment.right.span(),
+                            assignment.left.span(),
                         );
                     }
                 }
@@ -4614,7 +4629,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // it in place of the type the value does not go into.
                 let excess = self.excess(&satisfies.expression, want, checked, &Said::Satisfies);
                 if clean && !excess {
-                    self.check_satisfies(want, checked, given, satisfies.expression.span());
+                    // Said at the keyword, as TypeScript says it.
+                    let (end, start) = (
+                        satisfies.expression.span().end,
+                        satisfies.type_annotation.span().start,
+                    );
+                    let at = match self.text(Span::new(end, start)).find("satisfies") {
+                        Some(at) => {
+                            let at = end + at as u32;
+                            Span::new(at, at + "satisfies".len() as u32)
+                        }
+                        None => satisfies.expression.span(),
+                    };
+                    self.check_satisfies(want, checked, given, at);
                 }
                 given
             }
@@ -7068,7 +7095,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             let said = Said::Named(name.to_string());
                             if !self.excess(init, written, given, &said) {
                                 let word = self.word(written);
-                                self.check_assign(name, written, &word, given, init.span());
+                                // Said at the name, as TypeScript says it,
+                                // but for a name the desugar wrote.
+                                let id = declarator.id.span();
+                                let at = match self.desugared(id.start) {
+                                    true => init.span(),
+                                    false => id,
+                                };
+                                self.check_assign_at(name, written, &word, given, init.span(), at);
                             }
                             written
                         }
@@ -7312,10 +7346,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     given
                 };
                 if let Some(declared) = declared {
-                    let span = statement
-                        .argument
-                        .as_ref()
-                        .map_or(statement.span, |argument| argument.span());
+                    // Said at `return`, as TypeScript says it; a return a
+                    // desugar wrote has no keyword of its own, and is said
+                    // at its value.
+                    let start = statement.span.start;
+                    let keyword = Span::new(start, start + "return".len() as u32);
+                    let span = match &statement.argument {
+                        Some(argument)
+                            if self.desugared(start)
+                                || self.text(statement.span).get(..6) != Some("return") =>
+                        {
+                            argument.span()
+                        }
+                        _ => keyword,
+                    };
                     let written = self.fns.last().is_some_and(|ctx| ctx.written);
                     let excess = match &statement.argument {
                         Some(argument) if written => {
@@ -8434,41 +8478,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.report(Code::TsAssignType, message, span);
     }
 
-    /// Whether `ty` written out stays within a message's length: no more
-    /// than a few hundred types in it, counted as written, so the count
-    /// stops there however many it would come to.
+    /// Whether `ty` written out stays within a message's length
+    /// (`Arena::written_short`).
     fn written_short(&self, ty: Ty) -> bool {
-        self.written_within(ty, &mut 256)
-    }
-
-    /// `written_short`, of what is left of `budget`.
-    fn written_within(&self, ty: Ty, budget: &mut usize) -> bool {
-        let Some(left) = budget.checked_sub(1) else {
-            return false;
-        };
-        *budget = left;
-        match self.arena.kind(ty) {
-            Kind::Union(parts) => parts.iter().all(|&part| self.written_within(part, budget)),
-            Kind::Record(fields) => fields
-                .iter()
-                .all(|field| self.written_within(field.ty, budget)),
-            Kind::Array { elem: inner, .. } | Kind::Promise(inner) => {
-                self.written_within(*inner, budget)
-            }
-            Kind::Map { key, value } => {
-                self.written_within(*key, budget) && self.written_within(*value, budget)
-            }
-            Kind::Function(sig) => {
-                sig.params
-                    .iter()
-                    .all(|param| self.written_within(param.ty, budget))
-                    && sig
-                        .rest
-                        .is_none_or(|rest| self.written_within(rest, budget))
-                    && self.written_within(sig.ret, budget)
-            }
-            _ => true,
-        }
+        self.arena.written_short(ty)
     }
 
     pub(super) fn record(&mut self, members: &[TSSignature<'a>]) -> Ty {

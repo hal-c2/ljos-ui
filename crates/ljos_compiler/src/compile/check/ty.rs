@@ -1487,8 +1487,63 @@ impl Arena {
         )
     }
 
+    /// Whether `ty` written out stays within a message's length: no more
+    /// than a few hundred types in it, counted as written, so the count
+    /// stops there however many it would come to.
+    pub(crate) fn written_short(&self, ty: Ty) -> bool {
+        self.written_within(ty, &mut 256)
+    }
+
+    /// `written_short`, of what is left of `budget`.
+    fn written_within(&self, ty: Ty, budget: &mut usize) -> bool {
+        let Some(left) = budget.checked_sub(1) else {
+            return false;
+        };
+        *budget = left;
+        // An interface is written by its name.
+        if self.interface_name(ty).is_some() {
+            return true;
+        }
+        match self.kind(ty) {
+            Kind::Union(parts) => parts.iter().all(|&part| self.written_within(part, budget)),
+            Kind::Record(fields) => fields
+                .iter()
+                .all(|field| self.written_within(field.ty, budget)),
+            Kind::Indexed(indexed) => {
+                indexed
+                    .fields
+                    .iter()
+                    .all(|field| self.written_within(field.ty, budget))
+                    && indexed
+                        .indexes()
+                        .all(|index| self.written_within(index.value, budget))
+            }
+            Kind::Array { elem: inner, .. } | Kind::Promise(inner) => {
+                self.written_within(*inner, budget)
+            }
+            Kind::Map { key, value } => {
+                self.written_within(*key, budget) && self.written_within(*value, budget)
+            }
+            Kind::Function(sig) => {
+                sig.params
+                    .iter()
+                    .all(|param| self.written_within(param.ty, budget))
+                    && sig
+                        .rest
+                        .is_none_or(|rest| self.written_within(rest, budget))
+                    && self.written_within(sig.ret, budget)
+            }
+            _ => true,
+        }
+    }
+
     /// The type as TypeScript writes it.
     pub(crate) fn display(&self, ty: Ty, object: &dyn Fn(u32) -> String) -> String {
+        // TypeScript names an interface, where its members would say
+        // another type of the same shape (one that has index signatures).
+        if let Some(name) = self.interface_name(ty) {
+            return name.to_string();
+        }
         match self.kind(ty) {
             Kind::Error => "error".into(),
             Kind::Unknown => "unknown".into(),
@@ -1506,15 +1561,25 @@ impl Arena {
             Kind::Num(bits) => number_text(f64::from_bits(*bits)),
             Kind::Str(s) => format!("\"{s}\""),
             // `string | (() => number)`: unwrapped, the union would be the
-            // function's result.
-            Kind::Union(parts) => parts
-                .iter()
-                .map(|p| match self.kind(*p) {
-                    Kind::Function(_) => format!("({})", self.display(*p, object)),
-                    _ => self.display(*p, object),
-                })
-                .collect::<Vec<_>>()
-                .join(" | "),
+            // function's result. What may be missing comes last, `null` then
+            // `undefined`, as TypeScript writes `string | null | undefined`.
+            Kind::Union(parts) => {
+                let last = |p: &Ty| match self.kind(*p) {
+                    Kind::Null => 1,
+                    Kind::Undefined => 2,
+                    _ => 0,
+                };
+                let mut parts = parts.to_vec();
+                parts.sort_by_key(last);
+                parts
+                    .iter()
+                    .map(|p| match self.kind(*p) {
+                        Kind::Function(_) => format!("({})", self.display(*p, object)),
+                        _ => self.display(*p, object),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            }
             Kind::Object(o) | Kind::Type(o) => object(*o),
             Kind::Namespace(name) => name.to_string(),
             Kind::Module(key) | Kind::Script(key) => format!("typeof import(\"./{key}\")"),
@@ -1531,7 +1596,7 @@ impl Arena {
                         )
                     })
                     .collect();
-                format!("{{ {} }}", fields.join("; "))
+                members_text(&fields)
             }
             Kind::Indexed(indexed) => {
                 let field = |f: &Field| {
@@ -1562,11 +1627,18 @@ impl Arena {
                         .map(|(pattern, i)| index(&pattern.to_string(), *i)),
                 );
                 members.extend(indexed.fields.iter().map(field));
-                format!("{{ {} }}", members.join("; "))
+                members_text(&members)
             }
             Kind::Array { elem, readonly } => {
                 let elem_text = self.display(*elem, object);
-                let elem_text = if matches!(self.kind(*elem), Kind::Union(_) | Kind::Function(_)) {
+                // `(readonly number[])[]`: unwrapped, `readonly` would be
+                // the outer array's.
+                let wrapped = match self.kind(*elem) {
+                    Kind::Union(_) | Kind::Function(_) => true,
+                    Kind::Array { readonly, .. } => *readonly,
+                    _ => false,
+                };
+                let elem_text = if wrapped {
                     format!("({elem_text})")
                 } else {
                     elem_text
@@ -1632,6 +1704,20 @@ impl Arena {
         }
     }
 
+    /// An object type in a message's words: written out, or its
+    /// interface's name, where that stays short; else "an object".
+    fn object_word(&self, ty: Ty, object: &dyn Fn(u32) -> String) -> String {
+        if !self.written_short(ty) {
+            return "an object".into();
+        }
+        let text = self.display(ty, object);
+        // TypeScript's own limit before it cuts a type short in a message.
+        if text.chars().count() > 160 {
+            return "an object".into();
+        }
+        format!("`{text}`")
+    }
+
     /// The type in a message's words: "a number", "a string or undefined".
     pub(crate) fn word(&self, ty: Ty, object: &dyn Fn(u32) -> String) -> String {
         let mut words: Vec<String> = Vec::new();
@@ -1656,7 +1742,9 @@ impl Arena {
                 Kind::Namespace(name) => format!("the namespace {name}"),
                 Kind::Module(key) => format!("the module {key}"),
                 Kind::Script(key) => format!("the JavaScript file {key}"),
-                Kind::Record(_) | Kind::Indexed(_) => "an object".into(),
+                // An object type is named by its members, as TypeScript
+                // names it, where they stay within a message.
+                Kind::Record(_) | Kind::Indexed(_) => self.object_word(*part, object),
                 Kind::Array { .. } => article(&self.display(*part, object)),
                 Kind::Map { .. } => "a Map".into(),
                 Kind::Promise(_) => article(&self.display(*part, object)),
@@ -1683,6 +1771,15 @@ impl Arena {
             words.push(missing);
         }
         words.join(" or ")
+    }
+}
+
+/// An object type's members as TypeScript writes them: `{}` for none.
+fn members_text(members: &[String]) -> String {
+    if members.is_empty() {
+        "{}".into()
+    } else {
+        format!("{{ {} }}", members.join("; "))
     }
 }
 
