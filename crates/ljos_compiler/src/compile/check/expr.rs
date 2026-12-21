@@ -11,7 +11,8 @@ use ljos_syntax::{
         AssignmentTargetMaybeDefault, AssignmentTargetProperty, BinaryOperator, BindingPattern,
         CallExpression, ChainElement, Expression, FormalParameters, Function, IdentifierReference,
         LogicalOperator, MemberExpression, ObjectPropertyKind, PropertyKey, SimpleAssignmentTarget,
-        SpreadElement, Statement, StaticMemberExpression, TSLiteral, TSSignature, TSTupleElement,
+        SpreadElement, Statement, StaticMemberExpression, TSLiteral, TSQualifiedName, TSSignature,
+        TSTupleElement,
         TSType, TSTypeAnnotation, TSTypeName, TSTypeOperatorOperator, TSTypeParameterDeclaration,
         TSTypeParameterInstantiation, TSTypePredicateName, TSTypeQuery, TSTypeQueryExprName,
         UnaryOperator, VariableDeclaration, VariableDeclarationKind,
@@ -1957,6 +1958,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Some(self.arena.union(found))
             }
             Kind::NoInfer(param) => self.member_of(param, name),
+            // Which names `Record<K, V>` has waits for `K`: until then
+            // each is let by, as it was before `K` was kept.
+            Kind::Mapped { .. } => Some(Ty::ERROR),
             _ => None,
         }
     }
@@ -2977,7 +2981,24 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 constraint
             } else {
                 let ty = self.arena.union(candidates);
-                let ty = if self.arena.parts(ret).contains(&param) {
+                // tsc's `hasPrimitiveConstraint`: `K extends string` keeps
+                // the `"a"` it is given, as `Record<K, V>` names it.
+                let primitive = self.arena.parts(constraint).iter().any(|part| {
+                    matches!(
+                        self.arena.kind(*part),
+                        Kind::String
+                            | Kind::Number
+                            | Kind::Boolean
+                            | Kind::Str(_)
+                            | Kind::Num(_)
+                            | Kind::Bool(_)
+                            | Kind::Null
+                            | Kind::Undefined
+                            | Kind::Void
+                            | Kind::Enum { .. }
+                    )
+                });
+                let ty = if primitive || self.arena.parts(ret).contains(&param) {
                     ty
                 } else {
                     self.arena.widen(ty)
@@ -9025,15 +9046,23 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// number` for a string index signature, `number` for a number one. Of
     /// a union, the names each member has. The error type where a key has
     /// no type the checker has (a symbol, a template) or `of` is no object
-    /// type, which lets it by.
-    // DECISION: `keyof` of an array, a tuple or a class is not modelled:
-    // its keys are the lib's methods.
+    /// type, which lets it by. Of an array, `number` and the lib's names
+    /// (`builtins::ARRAY_KEYS`), and of a tuple its places' too (`"0"`).
+    // DECISION: `keyof` of a class is not modelled: its keys are the lib's
+    // methods.
     fn keys_of(&mut self, of: Ty) -> Ty {
         let parts = self.arena.members(of);
         let mut shared: Option<Vec<Ty>> = None;
         for part in parts {
             let Some(indexed) = self.arena.indexed(part) else {
-                return Ty::ERROR;
+                let Some(keys) = self.array_keys(part) else {
+                    return Ty::ERROR;
+                };
+                shared = Some(match shared {
+                    None => keys,
+                    Some(was) => was.into_iter().filter(|key| keys.contains(key)).collect(),
+                });
+                continue;
             };
             if indexed.symbol.is_some()
                 || !indexed.patterns.is_empty()
@@ -9078,14 +9107,77 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 
-    /// `typeof name` written as a type: the type the value it names is
-    /// declared with. DECISION: only a name in scope is read; a member
-    /// (`typeof a.b`) or an import's (`typeof import("x")`) has no type.
-    fn type_query(&mut self, query: &TSTypeQuery<'a>) -> Ty {
-        let TSTypeQueryExprName::IdentifierReference(id) = &query.expr_name else {
-            let text = self.text(query.span).to_owned();
-            return self.untyped(&text, "name a value in scope after `typeof`", query.span);
+    /// The keys tsc's `keyof` gives an array or a tuple `part`: `number`,
+    /// each place a tuple has before a rest (`"0"`, `"1"`), and the lib's
+    /// names, those that change it only where it is mutable.
+    fn array_keys(&mut self, part: Ty) -> Option<Vec<Ty>> {
+        let (places, readonly) = match self.arena.kind(part) {
+            Kind::Array { readonly, .. } => (0, *readonly),
+            Kind::Tuple(tuple) => (
+                tuple
+                    .elems
+                    .iter()
+                    .take_while(|elem| elem.place != Slot::Rest)
+                    .count(),
+                tuple.readonly,
+            ),
+            _ => return None,
         };
+        let names = builtins::ARRAY_KEYS.iter().chain(if readonly {
+            &[][..]
+        } else {
+            builtins::ARRAY_WRITE
+        });
+        let mut keys = vec![Ty::NUMBER];
+        keys.extend(
+            (0..places).map(|place| self.arena.intern(Kind::Str(place.to_string().into()))),
+        );
+        keys.extend(names.map(|name| self.arena.intern(Kind::Str((*name).into()))));
+        Some(keys)
+    }
+
+    /// `typeof name` written as a type: the type the value it names is
+    /// declared with, and `typeof a.b.c` the type of the member that reads,
+    /// as tsc reads it. DECISION: an import's (`typeof import("x")`) has
+    /// no type.
+    fn type_query(&mut self, query: &TSTypeQuery<'a>) -> Ty {
+        match &query.expr_name {
+            TSTypeQueryExprName::IdentifierReference(id) => self.queried(id),
+            TSTypeQueryExprName::QualifiedName(qualified) => self.queried_member(qualified),
+            _ => {
+                let text = self.text(query.span).to_owned();
+                self.untyped(&text, "name a value in scope after `typeof`", query.span)
+            }
+        }
+    }
+
+    /// `typeof a.b`: the type of `b` read of `a`'s, which one part of `a`
+    /// not having `b` gives none of, as a member read does (`member_at`).
+    fn queried_member(&mut self, qualified: &TSQualifiedName<'a>) -> Ty {
+        let receiver = match &qualified.left {
+            TSTypeName::IdentifierReference(id) => self.queried(id),
+            TSTypeName::QualifiedName(left) => self.queried_member(left),
+            TSTypeName::ThisExpression(_) => Ty::ERROR,
+        };
+        if receiver == Ty::ERROR {
+            return Ty::ERROR;
+        }
+        let name = qualified.right.name.as_str();
+        for part in self.arena.members(receiver) {
+            let checked = !matches!(
+                self.arena.kind(part),
+                Kind::Error | Kind::Never | Kind::Undefined | Kind::Void | Kind::Global(Global::Qt)
+            );
+            if checked && self.member_one(part, name).is_none() {
+                let fix = format!("{} has no member of that name", self.word(part));
+                return self.untyped(name, &fix, qualified.right.span);
+            }
+        }
+        self.member(receiver, name)
+    }
+
+    /// The type of the value `typeof id` names.
+    fn queried(&mut self, id: &IdentifierReference<'a>) -> Ty {
         match self.local(id.name.as_str()) {
             Some(local) => match local.binding {
                 // Not yet bound: a type bound ahead is bound again once it
@@ -9222,6 +9314,21 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         Ty::ERROR
     }
 
+    /// The type parameter the type `ty` is, written alone (`K`).
+    fn param_named(&self, ty: &TSType<'a>) -> Option<Ty> {
+        let TSType::TSTypeReference(reference) = ty else {
+            return None;
+        };
+        let TSTypeName::IdentifierReference(id) = &reference.type_name else {
+            return None;
+        };
+        if reference.type_arguments.is_some() {
+            return None;
+        }
+        let found = self.type_local(id.name.as_str())?;
+        matches!(self.arena.kind(found), Kind::Param { .. }).then_some(found)
+    }
+
     /// The utility types of TypeScript's library the checker models, as
     /// the library declares them: `Record`, `Partial`, `Required`,
     /// `Readonly`, `Pick`, `Omit`, `Exclude`, `Extract`, `NonNullable`,
@@ -9229,45 +9336,26 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// `ThisParameterType`, `OmitThisParameter`, `NoInfer`, `ThisType`,
     /// `Awaited`, `ArrayLike` and the string types (`Uppercase` …).
     /// None for any other name. A type the checker cannot make of what it
-    /// is given (`Record<K, V>` of a type parameter `K`, `Omit` of an
-    /// object with an index signature) is the error, which lets by.
+    /// is given (`Record<K, V>` of a key with a type parameter in it that
+    /// is not one alone, `Omit` of an object with an index signature) is
+    /// the error, which lets by.
     fn utility_type(&mut self, name: &str, arguments: &[TSType<'a>]) -> Option<Ty> {
         let ty = match (name, arguments) {
             ("Record", [key, value]) => {
+                // Of a type parameter `K`, the record a call's `K` makes.
+                // DECISION: only a key that is one type parameter waits
+                // for it; any other key with one in it lets by.
+                if let Some(param) = self.param_named(key) {
+                    let value = self.annot(value);
+                    return Some(self.arena.mapped(param, value));
+                }
                 let mut keys = Vec::new();
                 let typed = self.index_keys(key, &mut keys);
                 let value = self.annot(value);
                 if !typed {
                     return Some(Ty::ERROR);
                 }
-                let index = Index {
-                    value,
-                    readonly: false,
-                };
-                let mut indexed = Indexed::default();
-                let mut fields: Vec<Field> = Vec::new();
-                for key in keys {
-                    match key {
-                        IndexKey::String => indexed.string = Some(index),
-                        IndexKey::Number => indexed.number = Some(index),
-                        IndexKey::Symbol => indexed.symbol = Some(index),
-                        IndexKey::Pattern(pattern) => indexed.add_pattern(pattern, index),
-                        IndexKey::Literal(name) => {
-                            if !fields.iter().any(|field| field.named(&name)) {
-                                fields.push(Field {
-                                    name,
-                                    ty: value,
-                                    optional: false,
-                                    readonly: false,
-                                    symbol: false,
-                                    numeric: false,
-                                });
-                            }
-                        }
-                    }
-                }
-                indexed.fields = fields.into_boxed_slice();
-                self.arena.object(indexed)
+                self.arena.record_of(keys, value)
             }
             ("Partial" | "Required", [of]) => {
                 let of = self.annot(of);
@@ -10436,18 +10524,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             _ => {
                 let ty = self.annot(key);
-                for part in self.arena.members(ty) {
-                    let key = match self.arena.kind(part) {
-                        Kind::String => IndexKey::String,
-                        Kind::Number => IndexKey::Number,
-                        Kind::Str(name) => IndexKey::Literal(name.clone()),
-                        Kind::Num(bits) => {
-                            IndexKey::Literal(number_key(f64::from_bits(*bits)).into())
-                        }
-                        _ => return false,
-                    };
-                    keys.push(key);
-                }
+                return self.arena.index_keys_of(ty, keys);
             }
         }
         true

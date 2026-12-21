@@ -773,6 +773,14 @@ pub(crate) enum Kind {
     /// infers nothing from where it stands, and puts what it infers
     /// elsewhere in its place (`Arena::substitute`). Elsewhere it is `T`.
     NoInfer(Ty),
+    /// `Record<K, V>` of a type parameter `K`: no members until a call
+    /// puts a type in `K`'s place, which makes it the record `Record` of
+    /// that type is (`Arena::mapped`). Elsewhere it is let by, as an error
+    /// is.
+    Mapped {
+        key: Ty,
+        value: Ty,
+    },
 }
 
 impl Kind {
@@ -1009,7 +1017,7 @@ impl Arena {
             }
             Kind::Array { elem, .. } => of(elem),
             Kind::Tuple(tuple) => tuple.elems.iter().any(|elem| of(&elem.ty)),
-            Kind::Map { key, value } => of(key) || of(value),
+            Kind::Map { key, value } | Kind::Mapped { key, value } => of(key) || of(value),
             Kind::Promise(value) => of(value),
             Kind::Function(sig) => {
                 sig.params.iter().any(|p| of(&p.ty))
@@ -1226,6 +1234,11 @@ impl Arena {
             Kind::Promise(value) => {
                 let value = self.substitute_under(value, with, bound);
                 self.intern(Kind::Promise(value))
+            }
+            Kind::Mapped { key, value } => {
+                let key = self.substitute_under(key, with, bound);
+                let value = self.substitute_under(value, with, bound);
+                self.mapped(key, value)
             }
             Kind::Function(sig) => {
                 let Sig {
@@ -1531,6 +1544,70 @@ impl Arena {
             Kind::Indexed(indexed) => Some((**indexed).clone()),
             _ => None,
         }
+    }
+
+    /// `Record<key, value>`: the record of `key`'s members once it has no
+    /// type parameter in it, as `Record` of a key written out is, and a
+    /// `Mapped` until then.
+    pub(crate) fn mapped(&mut self, key: Ty, value: Ty) -> Ty {
+        if self.is_generic(key) {
+            return self.intern(Kind::Mapped { key, value });
+        }
+        let mut keys = Vec::new();
+        if !self.index_keys_of(key, &mut keys) {
+            return Ty::ERROR;
+        }
+        self.record_of(keys, value)
+    }
+
+    /// The keys of an index signature, or of `Record<K, V>`, the type
+    /// `key` says, into `keys`: `string`, `number`, and string and number
+    /// literals, of a union each of its members'. False for any other.
+    pub(crate) fn index_keys_of(&self, key: Ty, keys: &mut Vec<IndexKey>) -> bool {
+        for &part in self.parts(key) {
+            keys.push(match self.kind(part) {
+                Kind::String => IndexKey::String,
+                Kind::Number => IndexKey::Number,
+                Kind::Str(name) => IndexKey::Literal(name.clone()),
+                Kind::Num(bits) => IndexKey::Literal(number_key(f64::from_bits(*bits)).into()),
+                Kind::Never => continue,
+                _ => return false,
+            });
+        }
+        true
+    }
+
+    /// `Record<K, value>` of the keys `K` says: a member of `value` for each
+    /// name, and an index signature of it for each other key.
+    pub(crate) fn record_of(&mut self, keys: Vec<IndexKey>, value: Ty) -> Ty {
+        let index = Index {
+            value,
+            readonly: false,
+        };
+        let mut indexed = Indexed::default();
+        let mut fields: Vec<Field> = Vec::new();
+        for key in keys {
+            match key {
+                IndexKey::String => indexed.string = Some(index),
+                IndexKey::Number => indexed.number = Some(index),
+                IndexKey::Symbol => indexed.symbol = Some(index),
+                IndexKey::Pattern(pattern) => indexed.add_pattern(pattern, index),
+                IndexKey::Literal(name) => {
+                    if !fields.iter().any(|field| field.named(&name)) {
+                        fields.push(Field {
+                            name,
+                            ty: value,
+                            optional: false,
+                            readonly: false,
+                            symbol: false,
+                            numeric: false,
+                        });
+                    }
+                }
+            }
+        }
+        indexed.fields = fields.into_boxed_slice();
+        self.object(indexed)
     }
 
     /// The object type of `members`: a `Record` where it has no index
@@ -1986,6 +2063,11 @@ impl Arena {
             Kind::Key { object: o, key } => format!("{}.{key}", object(*o)),
             Kind::Param { name, .. } => name.to_string(),
             Kind::NoInfer(param) => format!("NoInfer<{}>", self.display(*param, object)),
+            Kind::Mapped { key, value } => format!(
+                "Record<{}, {}>",
+                self.display(*key, object),
+                self.display(*value, object)
+            ),
             Kind::Method(_, method) => match method {
                 Method::Primitive(name)
                 | Method::Array(name)
@@ -2142,6 +2224,7 @@ impl Arena {
                 Kind::Global(global) => global.name().into(),
                 Kind::Param { name, .. } => format!("a `{name}`"),
                 Kind::NoInfer(param) => format!("a `NoInfer<{}>`", self.display(*param, object)),
+                Kind::Mapped { .. } => format!("a `{}`", self.display(*part, object)),
                 Kind::Union(_) => unreachable!("a union's parts are not unions"),
             };
             if !words.contains(&word) {

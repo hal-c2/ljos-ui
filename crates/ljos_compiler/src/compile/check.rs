@@ -2532,6 +2532,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             || target == Ty::ERROR
             || target == Ty::UNKNOWN
             || source == Ty::NEVER
+            // `Record<K, V>` with `K` still a type parameter has no
+            // members to compare yet: it lets by, as it did before `K`
+            // was kept for a call to put.
+            || matches!(self.arena.kind(target), Kind::Mapped { .. })
+            || matches!(self.arena.kind(source), Kind::Mapped { .. })
         {
             return true;
         }

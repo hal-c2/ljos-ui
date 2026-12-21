@@ -313,6 +313,43 @@ pub(super) const ARRAY_READ: &[&str] = &[
     "concat", "every", "filter", "find", "forEach", "includes", "indexOf", "join", "map", "reduce",
     "slice", "some",
 ];
+/// The string keys lib.es2024 gives every array, a readonly one too, as
+/// tsc 7.0.2's `keyof readonly unknown[]` lists them: `keyof` of an array
+/// or a tuple is these, `ARRAY_WRITE` for a mutable one, and `number`.
+/// DECISION: its symbol keys (`[Symbol.iterator]`, `[Symbol.unscopables]`)
+/// are left out, as a script writes no symbol value they would take.
+pub(super) const ARRAY_KEYS: &[&str] = &[
+    "at",
+    "concat",
+    "entries",
+    "every",
+    "filter",
+    "find",
+    "findIndex",
+    "findLast",
+    "findLastIndex",
+    "flat",
+    "flatMap",
+    "forEach",
+    "includes",
+    "indexOf",
+    "join",
+    "keys",
+    "lastIndexOf",
+    "length",
+    "map",
+    "reduce",
+    "reduceRight",
+    "slice",
+    "some",
+    "toLocaleString",
+    "toReversed",
+    "toSorted",
+    "toSpliced",
+    "toString",
+    "values",
+    "with",
+];
 /// What changes an array in place: only a mutable one has them.
 pub(super) const ARRAY_WRITE: &[&str] = &[
     "copyWithin",
