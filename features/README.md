@@ -803,6 +803,10 @@ phone or emulator on adb (`ANDROID_SERIAL` picks one of several). It installs on
 `examples/android_scenarios`, once, and starts it anew for each scenario with the scenario's files
 in the application's own directory, so a scenario takes no build; the steps ask the application's
 inspector over adb. It provides `@android`; a scenario that also names `@headless` runs headless.
+Every adb call the runner makes has a deadline: one that doesn't end in it is stopped, and its step
+fails as `adb -s <serial> (<command>) didn't end in N s`, before the scenario's own deadline. A read
+made only to say what a failure saw (what is in front, the words on the screen) is given less, and
+says its own failure after the one it describes rather than hide it.
 The pointer, keys, the platform's clipboard and pictures are not yet driven on the phone, so their
 steps are pending there. The accessibility steps read the tree the system's services read
 (TalkBack's), as UI Automator dumps it: a node's role is the one whose Android class it has (a
