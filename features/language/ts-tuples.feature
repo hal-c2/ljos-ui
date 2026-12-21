@@ -169,6 +169,43 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
         ljos: 5 errors
         """
 
+    # TypeScript: TS2322 at 6, 7, 8, 10, 12, 13, 14 and 15, naming the types as written here; 5, 9
+    # and 11 are accepted.
+    Scenario: Partial and Required change each place and what a rest or an optional place holds
+      Given the file "objects.ts" without its indentation:
+        """ts
+        declare const pair: Partial<[number, string]>
+        declare const opened: Required<[number, (string | undefined)?]>
+        declare const loose: Partial<readonly [number | undefined, ...boolean[]]>
+        declare const closed: Required<[number | undefined, ...(boolean | undefined)[]]>
+        export const none: Partial<[number, string]> = []
+        export const blank: Partial<[number, string]> = [undefined]
+        export const short: Required<[number, string?]> = [1]
+        export const unset: Required<[number, (string | undefined)?]> = [1, undefined]
+        export const gaps: Partial<[number, ...string[]]> = [1, undefined]
+        export const filled: Required<[number, ...(string | undefined)[]]> = [1, undefined]
+        export const kept: Required<[number | undefined]> = [undefined]
+        export const first: number = pair
+        export const second: number = opened
+        export const third: number = loose
+        export const fourth: number = closed
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:6:49: error: `blank[0]` is a number; this gives it undefined [ts-assign-type]
+        objects.ts:7:14: error: `short` is a [number, string]; this gives it a [number] [ts-assign-type]
+        objects.ts:8:65: error: `unset[1]` is a string; this gives it undefined [ts-assign-type]
+        objects.ts:10:70: error: `filled[1]` is a string; this gives it undefined [ts-assign-type]
+        objects.ts:12:14: error: `first` is a number; this gives it a [number?, string?] [ts-assign-type]
+        objects.ts:13:14: error: `second` is a number; this gives it a [number, string] [ts-assign-type]
+        objects.ts:14:14: error: `third` is a number; this gives it a readonly [(number | undefined)?, ...(boolean | undefined)[]] [ts-assign-type]
+        objects.ts:15:14: error: `fourth` is a number; this gives it a [number | undefined, ...boolean[]] [ts-assign-type]
+        2 files, 8 errors, 0 warnings
+        ljos: 8 errors
+        """
+
   Rule: A tuple goes where an array of its elements, or an object of its members, is wanted
 
     # TypeScript: TS2741 at 3, TS2322 at 5; 2, 4, 6 and 7 are accepted.
