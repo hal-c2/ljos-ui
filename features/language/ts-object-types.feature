@@ -390,6 +390,57 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 5 errors
         """
 
+    # TypeScript 7.0.2 (`--strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes`): TS2322 at
+    # 3, 4 and 5, where a spread writes the member again; 6 and 7 are accepted, a member a spread may
+    # leave out keeps the empty array beside what it gives, and one written after a spread replaces
+    # it. TypeScript also says the empty array is overwritten (TS2783), which Ljós does not yet.
+    Scenario: A member written empty and then again by a spread is held to what the spread gives it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const texts: { a: string[] } = { a: ["x"] }
+        const maybe: { a?: string[] } = {}
+        export const one: { a: number[] } = { a: [], ...{ a: ["x"] } }
+        export const spread: { a: number[] } | { a: boolean[] } = { a: [], ...texts }
+        export const nested: { a: { b: number[] } } | { a: { b: boolean[] } } = { a: { b: [] }, ...{ a: { b: ["x"] } } }
+        export const optional: { a: number[] } | { a: string[] } = { a: [], ...maybe }
+        export const later: { a: number[] } | { a: boolean[] } = { ...{ a: ["x"] }, a: [] }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:37: error: `one.a` is a number[]; this gives it a string[] [ts-assign-type]
+        objects.ts:4:59: error: `spread` is `{ a: number[] } | { a: boolean[] }`; this gives it `{ a: string[] }` [ts-assign-type]
+        objects.ts:5:73: error: `nested` is `{ a: { b: number[] } } | { a: { b: boolean[] } }`; this gives it `{ a: { b: string[] } }` [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
+    # TypeScript 7.0.2, as above: all accepted, as TypeScript lets a mutable array go where a wider
+    # one is wanted. Ljós refuses that (ts-variance, docs/DIALECT.md) as it does beside no empty
+    # array: the empty one takes its type from the object type the others fit, and they are held to
+    # that type as they were read. The array written out at 4 was read as the first array type it
+    # fits, as it is beside no empty array either (#1571).
+    Scenario: A mutable array beside an array written empty is held to the object type it fits
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const nums: number[] = [1]
+        const text: string = "x"
+        export const shared: { a: { xs: number[]; data: number[] }; tag: number } | { a: { xs: string[]; data: (number | string)[] }; tag: string } = { a: { xs: [], data: nums }, tag: text }
+        export const fresh: { a: { xs: number[]; data: number[] }; tag: number } | { a: { xs: string[]; data: (number | string)[] }; tag: string } = { a: { xs: [], data: [1] }, tag: text }
+        export const listed: { xs: number[]; data: string[] }[] | { xs: string[]; data: (number | string)[] }[] = [{ xs: [], data: nums }]
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:143: error: `shared` is `{ a: { xs: number[]; data: number[] }; tag: number } | { a: { xs: string[]; data: (number | string)[] }; tag: string }`; this gives it `{ a: { xs: string[]; data: number[] }; tag: string }`, and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
+        objects.ts:4:142: error: `fresh` is `{ a: { xs: number[]; data: number[] }; tag: number } | { a: { xs: string[]; data: (number | string)[] }; tag: string }`; this gives it `{ a: { xs: string[]; data: number[] }; tag: string }`, and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
+        objects.ts:5:124: error: `data` is a string[] or a (number | string)[]; this gives it a number[], and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
   Rule: The library's utility types make the object types TypeScript says
 
     # TypeScript: TS2322 at 1, 3 and 6, TS2741 at 2 and 4; 5, 7 and 8 are accepted.
