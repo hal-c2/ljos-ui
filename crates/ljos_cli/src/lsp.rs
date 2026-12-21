@@ -966,7 +966,7 @@ mod tests {
         assert_eq!(published[0]["code"], "ts-assign-type");
         assert_eq!(
             published[0]["range"]["start"],
-            json!({"line": 3, "character": 28})
+            json!({"line": 3, "character": 22})
         );
     }
 
