@@ -1290,6 +1290,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 } else if own_wide {
                     self.index_span(&interface.body.body, &wide.name())
                 } else if bases.iter().any(|base| {
+                    // tsc's rule, not a claim that the pair is that base's:
+                    // tsc says no TS2413 here even where the two signatures
+                    // come from two other bases and do not fit each other.
+                    // Its TS2430 (`base_index_fit`) then holds each base's
+                    // signatures alone, and nothing holds the pair.
                     let theirs: Vec<Keys<'_>> =
                         base.keyed_indexes().into_iter().map(|(k, _)| k).collect();
                     theirs.contains(narrow) && theirs.contains(wide)
