@@ -275,14 +275,14 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:1:85: error: this is to satisfy `{ xs: boolean }`; its `xs` is a string, not a boolean [ts-assign-type]
         objects.ts:2:22: error: this is to satisfy a string; it is a number [ts-assign-type]
         objects.ts:2:40: error: this is to satisfy a boolean; it is a number [ts-assign-type]
-        objects.ts:3:29: error: this is to satisfy `{ a: string }`; its `a` is a number, not a string [ts-assign-type]
-        objects.ts:4:30: error: this is to satisfy `{ a: string }`; its `a` is a number, not a string [ts-assign-type]
+        objects.ts:3:22: error: `a` is a string; this gives it a number [ts-assign-type]
+        objects.ts:4:23: error: `a` is a string; this gives it a number [ts-assign-type]
         objects.ts:4:55: error: this is to satisfy `{ a: boolean }`; its `a` is a number, not a boolean [ts-assign-type]
+        objects.ts:5:21: error: `m` is a boolean; this gives it a number [ts-assign-type]
         objects.ts:5:27: error: this is to satisfy a string; it is a number [ts-assign-type]
-        objects.ts:5:47: error: this is to satisfy `{ m: boolean }`; its `m` is a number, not a boolean [ts-assign-type]
-        objects.ts:6:36: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:6:41: error: this is to satisfy `(x: number) => number`; it is `(x: number) => string` [ts-assign-type]
         objects.ts:6:74: error: this is to satisfy `(x: number) => boolean`; it is `(x: number) => string` [ts-assign-type]
-        objects.ts:7:36: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:7:41: error: this is to satisfy `(x: number) => number`; it is `(x: number) => string` [ts-assign-type]
         objects.ts:8:32: error: this is to satisfy `{ a: string; b: number }`; it has no `b` [ts-assign-type]
         objects.ts:8:68: error: this is to satisfy `{ a: number }`; its `a` is a string, not a number [ts-assign-type]
         objects.ts:9:21: error: `nope` has no type: it is not in scope [ts-no-any]
@@ -366,8 +366,8 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         2 files, 0 errors, 0 warnings
         """
 
-    # TypeScript: TS7006 at 2, TS2322 at 3, 4 and 5. Ljós says the arrow at 5 where it goes too, as
-    # it does an arrow given one function type.
+    # TypeScript: TS7006 at 2:84; TS2322 at 3:84, 4:55 and 5:76, each member and the arrow's body
+    # held to what every part of the union has there.
     Scenario: A member of a union is still held to the union, and functions whose parameters differ give an arrow none
       Given the file "objects.ts" without its indentation:
         """ts
@@ -382,12 +382,11 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       Then the check reports:
         """
         objects.ts:2:84: error: `x` has no type: write its type (`x: number`, say) [ts-no-any]
-        objects.ts:3:14: error: `b` is `{ a: number[]; b: number }` or `{ a: string[]; b: string }`; this gives it `{ a: number[]; b: boolean }` [ts-assign-type]
-        objects.ts:4:14: error: `a` is `{ a: number[] }` or `{ a: string[] }`; this gives it `{ a: (number | string)[] }` [ts-assign-type]
-        objects.ts:5:14: error: `s` is `((x: number) => number) | ((x: number) => string)`; this gives it `(x: number) => boolean` [ts-assign-type]
-        objects.ts:5:76: error: this function returns a number or a string; this gives it a boolean [ts-assign-type]
-        2 files, 5 errors, 0 warnings
-        ljos: 5 errors
+        objects.ts:3:84: error: `b.b` is a string or a number; this gives it a boolean [ts-assign-type]
+        objects.ts:4:55: error: `a.a` is a string[] or a number[]; this gives it a (string | number)[] [ts-assign-type]
+        objects.ts:5:76: error: this function returns a string or a number; this gives it a boolean [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
         """
 
     # TypeScript 7.0.2 (`--strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes`): TS2322 at
@@ -409,9 +408,9 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:3:14: error: `one.a` is a number[]; this gives it a string[] [ts-assign-type]
-        objects.ts:4:14: error: `spread` is `{ a: number[] }` or `{ a: boolean[] }`; this gives it `{ a: string[] }` [ts-assign-type]
-        objects.ts:5:14: error: `nested` is `{ a: { b: number[] } }` or `{ a: { b: boolean[] } }`; this gives it `{ a: { b: string[] } }` [ts-assign-type]
+        objects.ts:3:39: error: `one.a` is a number[]; this gives it a string[] [ts-assign-type]
+        objects.ts:4:61: error: `spread.a` is a number[] or a boolean[]; this gives it a string[] [ts-assign-type]
+        objects.ts:5:80: error: `nested.a.b` is a number[] or a boolean[]; this gives it a string[] [ts-assign-type]
         2 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
@@ -434,9 +433,9 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:3:14: error: `shared` is `{ a: { xs: number[]; data: number[] }; tag: number }` or `{ a: { xs: string[]; data: (number | string)[] }; tag: string }`; this gives it `{ a: { xs: string[]; data: number[] }; tag: string }`, and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
-        objects.ts:4:14: error: `fresh` is `{ a: { xs: number[]; data: number[] }; tag: number }` or `{ a: { xs: string[]; data: (number | string)[] }; tag: string }`; this gives it `{ a: { xs: string[]; data: number[] }; tag: string }`, and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
-        objects.ts:5:124: error: `data` is a string[] or a (number | string)[]; this gives it a number[], and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
+        objects.ts:3:14: error: `shared` is `{ a: { xs: number[]; data: number[] }; tag: number }` or `{ a: { xs: string[]; data: (string | number)[] }; tag: string }`; this gives it `{ a: { xs: string[]; data: number[] }; tag: string }`, and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
+        objects.ts:4:14: error: `fresh` is `{ a: { xs: number[]; data: number[] }; tag: number }` or `{ a: { xs: string[]; data: (string | number)[] }; tag: string }`; this gives it `{ a: { xs: string[]; data: number[] }; tag: string }`, and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
+        objects.ts:5:124: error: `data` is a string[] or a (string | number)[]; this gives it a number[], and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
         2 files, 3 errors, 0 warnings
         ljos: 3 errors
         """

@@ -373,7 +373,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
         """
         guards.ts:1:22: error: `always` is `(v: number) => v is 1`; this gives it `(v: number) => boolean` [ts-assign-type]
         guards.ts:2:22: error: `other` is `(v: unknown) => v is string`; this gives it `(v: unknown) => v is number` [ts-assign-type]
-        guards.ts:4:22: error: `wider` is `(v: unknown) => v is string`; this gives it `(v: unknown) => v is number | string` [ts-assign-type]
+        guards.ts:4:22: error: `wider` is `(v: unknown) => v is string`; this gives it `(v: unknown) => v is string | number` [ts-assign-type]
         guards.ts:6:22: error: `moved` is `(a: unknown, b: unknown) => b is string`; this gives it `(a: unknown, b: unknown) => a is string` [ts-assign-type]
         guards.ts:7:22: error: `fewer` is `(a: unknown, b: unknown) => b is string`; this gives it `(b: unknown) => b is string` [ts-assign-type]
         guards.ts:8:22: error: `asserted` is `(v: unknown) => v is string`; this gives it `(v: unknown) => asserts v is string` [ts-assign-type]
@@ -438,8 +438,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        guards.ts:2:22: error: `texts` is a string[]; this gives it a (number | string)[] [ts-assign-type]
-        guards.ts:4:22: error: `held` is a string[]; this gives it a (number | string)[] [ts-assign-type]
+        guards.ts:2:22: error: `texts` is a string[]; this gives it a (string | number)[] [ts-assign-type]
+        guards.ts:4:22: error: `held` is a string[]; this gives it a (string | number)[] [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
