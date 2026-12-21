@@ -141,6 +141,9 @@ fn a_file_that_imports_a_script_is_refused_and_names_the_script() {
     let text = err.to_string();
     assert!(text.contains("needs the `js` feature"), "{text}");
     assert!(text.contains("script \"logic.js\""), "{text}");
+    // Why compiled code did not stand in for it, so a build whose code is
+    // there but does not match is told apart from one with none.
+    assert!(text.contains("no compiled code is registered"), "{text}");
     assert_eq!(h.engine.object_count(), 0);
 }
 

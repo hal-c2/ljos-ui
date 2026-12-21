@@ -406,8 +406,9 @@ impl Engine {
                 &script.path
             };
             return Err(EngineError::Load(format!(
-                "{}: script \"{named}\" {NEEDS_JS}",
-                file.url
+                "{}: script \"{named}\" {NEEDS_JS}, and {}",
+                file.url,
+                self.aot_script_miss(file, &script.key)
             )));
         }
         for (i, b) in file.ir.exprs.iter().enumerate() {
