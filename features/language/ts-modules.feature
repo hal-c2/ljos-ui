@@ -170,9 +170,9 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      bad.ts:1:36: error: `limit` is a number; this gives it a string [ts-assign-type]
+      bad.ts:1:20: error: `limit` is a number; this gives it a string [ts-assign-type]
       bad.ts:2:14: error: an `enum` is not only a type, and does not erase: write a union of strings (`type Mode = "a" | "b"`) [ts-forbidden]
-      bad.ts:3:56: error: this function returns a string; this gives it a number [ts-assign-type]
+      bad.ts:3:49: error: this function returns a string; this gives it a number [ts-assign-type]
       2 files, 3 errors, 0 warnings
       ljos: 3 errors
       """
@@ -200,7 +200,7 @@ Feature: TypeScript modules imported by a QML file
     Then the check reports:
       """
       bad.ts:1:14: error: an `enum` is not only a type, and does not erase: write a union of strings (`type Mode = "a" | "b"`) [ts-forbidden]
-      bad.ts:2:36: error: `limit` is a number; this gives it a string [ts-assign-type]
+      bad.ts:2:20: error: `limit` is a number; this gives it a string [ts-assign-type]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
@@ -228,7 +228,7 @@ Feature: TypeScript modules imported by a QML file
       }
       """
     Then the property "status" of "loader" is 3
-    And the log has a warning matching "Pick\.ljos: bad\.ts:1:36: `limit` is a number; this gives it a string"
+    And the log has a warning matching "Pick\.ljos: bad\.ts:1:20: `limit` is a number; this gives it a string"
 
   Scenario: A test file that reaches a module with an error is a failed test, at the module's line
     Given the file "bad.ts":
@@ -293,7 +293,7 @@ Feature: TypeScript modules imported by a QML file
     Then the check reports:
       """
       sum.ts:3:71: error: `tag` is `"a" | "b"`; this gives it `2` [ts-assign-type]
-      sum.ts:4:33: error: `first.count` is a number; this gives it a string [ts-assign-type]
+      sum.ts:4:20: error: `first.count` is a number; this gives it a string [ts-assign-type]
       3 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
@@ -370,9 +370,9 @@ Feature: TypeScript modules imported by a QML file
       """
       Pick.ljos:4:33: error: `tag` is `"a" | "b"`; this gives it `"c"` [ts-assign-type]
       Pick.ljos:5:36: error: `picked.count` is a number; this gives it a string [ts-assign-type]
-      Pick.ljos:6:40: error: `kept` is a list<Logic.Row>; this gives it a (number | { tag: string; count: number })[] [ts-assign-type]
-      Pick.ljos:8:53: error: `tag` is `"a" | "b"`; this gives it `string` [ts-assign-type]
-      Pick.ljos:8:69: error: `row` is an object; this gives it a number [ts-assign-type]
+      Pick.ljos:6:40: error: `kept` is a list<Logic.Row>; this gives it a (number | Row)[] [ts-assign-type]
+      Pick.ljos:8:47: error: `tag` is `"a" | "b"`; this gives it `string` [ts-assign-type]
+      Pick.ljos:8:69: error: `row` is `Row`; this gives it a number [ts-assign-type]
       2 files, 5 errors, 0 warnings
       ljos: 5 errors
       """
@@ -551,7 +551,7 @@ Feature: TypeScript modules imported by a QML file
     Then the check reports:
       """
       Pick.ljos:5:39: error: `wrongId.id` is a string; this gives it a number [ts-assign-type]
-      Pick.ljos:6:41: error: `wrongPart.part` is `{ n: number }`; this gives it `{ n: "one" }` [ts-assign-type]
+      Pick.ljos:6:41: error: `wrongPart.part` is `Part`; this gives it `{ n: "one" }` [ts-assign-type]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
@@ -613,14 +613,14 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      empty.ts:1:42: error: `count` is a number or undefined; this gives it a never[] [ts-assign-type]
-      empty.ts:2:30: error: `title` is a string; this gives it a never[] [ts-assign-type]
-      empty.ts:3:42: error: this function returns a number; this gives it a never[] [ts-assign-type]
-      empty.ts:5:41: error: `later` is a number or undefined; this gives it a never[] [ts-assign-type]
-      empty.ts:11:37: error: `named` is an object; this gives it a never[] [ts-assign-type]
-      empty.ts:12:37: error: `weak` is an object; this gives it a never[] [ts-assign-type]
-      empty.ts:13:55: error: `counted` is an object; this gives it a never[] [ts-assign-type]
-      empty.ts:14:40: error: `mapped` is an object; this gives it a never[] [ts-assign-type]
+      empty.ts:1:14: error: `count` is a number or undefined; this gives it a never[] [ts-assign-type]
+      empty.ts:2:14: error: `title` is a string; this gives it a never[] [ts-assign-type]
+      empty.ts:3:35: error: this function returns a number; this gives it a never[] [ts-assign-type]
+      empty.ts:5:33: error: `later` is a number or undefined; this gives it a never[] [ts-assign-type]
+      empty.ts:11:14: error: `named` is `{ a: number }`; this gives it a never[] [ts-assign-type]
+      empty.ts:12:14: error: `weak` is `{ a?: number }`; this gives it a never[] [ts-assign-type]
+      empty.ts:13:14: error: `counted` is `{ length: number; a: string }`; this gives it a never[] [ts-assign-type]
+      empty.ts:14:14: error: `mapped` is `{ map: number }`; this gives it a never[] [ts-assign-type]
       2 files, 8 errors, 0 warnings
       ljos: 8 errors
       """
@@ -660,15 +660,15 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      members.ts:1:53: error: `pushing` is an object; this gives it a never[] [ts-assign-type]
-      members.ts:3:55: error: `arrow` is an object; this gives it a never[] [ts-assign-type]
-      members.ts:7:53: error: `numbered` is an object; this gives it a never[] [ts-assign-type]
-      members.ts:8:43: error: `worded` is an object; this gives it a never[] [ts-assign-type]
-      members.ts:10:59: error: `unfixed` is an object; this gives it a never[] [ts-assign-type]
-      members.ts:11:50: error: `odd` is an object; this gives it a never[] [ts-assign-type]
-      members.ts:12:46: error: `shown` is an object; this gives it a never[] [ts-assign-type]
-      members.ts:13:52: error: `local` is an object; this gives it a never[] [ts-assign-type]
-      members.ts:15:42: error: `popped` is an object; this gives it a never[] [ts-assign-type]
+      members.ts:1:14: error: `pushing` is `{ push: (x: string) => string }`; this gives it a never[] [ts-assign-type]
+      members.ts:3:14: error: `arrow` is `{ push: (x: string) => string }`; this gives it a never[] [ts-assign-type]
+      members.ts:7:14: error: `numbered` is `{ push: { name: number } }`; this gives it a never[] [ts-assign-type]
+      members.ts:8:14: error: `worded` is `{ length: string }`; this gives it a never[] [ts-assign-type]
+      members.ts:10:14: error: `unfixed` is `{ length: { toFixed: () => number } }`; this gives it a never[] [ts-assign-type]
+      members.ts:11:14: error: `odd` is `{ length: { foo?: string } }`; this gives it a never[] [ts-assign-type]
+      members.ts:12:14: error: `shown` is `{ toString: () => number }`; this gives it a never[] [ts-assign-type]
+      members.ts:13:14: error: `local` is `{ toLocaleString: () => number }`; this gives it a never[] [ts-assign-type]
+      members.ts:15:14: error: `popped` is `{ pop: () => string }`; this gives it a never[] [ts-assign-type]
       2 files, 9 errors, 0 warnings
       ljos: 9 errors
       """
@@ -697,7 +697,7 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      nested.ts:8:26: error: `bad` is an object; this gives it a never[] [ts-assign-type]
+      nested.ts:8:14: error: `bad` is `{ toString: { toString: { length: string }; toLocaleString: {} }; toLocaleString: { toString: { length: string }; toLocaleString: {} } }`; this gives it a never[] [ts-assign-type]
       2 files, 1 errors, 0 warnings
       ljos: 1 errors
       """
@@ -723,8 +723,8 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      methods.ts:2:55: error: `wrong` is an object; this gives it a never[] [ts-assign-type]
-      methods.ts:4:68: error: `param` is an object; this gives it a never[] [ts-assign-type]
+      methods.ts:2:14: error: `wrong` is `{ slice: () => { length: string } }`; this gives it a never[] [ts-assign-type]
+      methods.ts:4:14: error: `param` is `{ slice: (start: string) => { length: number } }`; this gives it a never[] [ts-assign-type]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
@@ -757,12 +757,12 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      satisfied.ts:1:18: error: this is to satisfy a number; it is a never[] [ts-assign-type]
-      satisfied.ts:4:18: error: this is to satisfy an object; it is a never[] [ts-assign-type]
-      satisfied.ts:5:18: error: this is to satisfy a string; it is a number [ts-assign-type]
-      satisfied.ts:9:18: error: this is to satisfy `{ a: string }`; its `a` is a number, not a string [ts-assign-type]
+      satisfied.ts:1:21: error: this is to satisfy a number; it is a never[] [ts-assign-type]
+      satisfied.ts:4:21: error: this is to satisfy `{ a: number }`; it is a never[] [ts-assign-type]
+      satisfied.ts:5:20: error: this is to satisfy a string; it is a number [ts-assign-type]
+      satisfied.ts:9:27: error: this is to satisfy `{ a: string }`; its `a` is a number, not a string [ts-assign-type]
       satisfied.ts:11:25: error: this function returns a string; this gives it a number [ts-assign-type]
-      satisfied.ts:12:18: error: this is to satisfy a string[]; it is a number[] [ts-assign-type]
+      satisfied.ts:12:22: error: this is to satisfy a string[]; it is a number[] [ts-assign-type]
       2 files, 6 errors, 0 warnings
       ljos: 6 errors
       """
@@ -792,9 +792,9 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      rest.ts:1:72: error: `concatNumber` is an object; this gives it a never[] [ts-assign-type]
-      rest.ts:3:75: error: `concatRest` is an object; this gives it a never[] [ts-assign-type]
-      rest.ts:5:38: error: `popped` is an object; this gives it a never[] [ts-assign-type]
+      rest.ts:1:14: error: `concatNumber` is `{ concat: (x: number) => { length: number } }`; this gives it a never[] [ts-assign-type]
+      rest.ts:3:14: error: `concatRest` is `{ concat: (...rest: number[]) => { length: number } }`; this gives it a never[] [ts-assign-type]
+      rest.ts:5:14: error: `popped` is `{ pop: () => {} }`; this gives it a never[] [ts-assign-type]
       2 files, 3 errors, 0 warnings
       ljos: 3 errors
       """
@@ -834,9 +834,9 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      parts.ts:2:26: error: this is to satisfy `{ a: { length: string } }`; its `a` is a string, not an object [ts-assign-type]
-      parts.ts:7:3: error: this is to satisfy an object; it is a number or a string [ts-assign-type]
-      parts.ts:10:3: error: this is to satisfy `{ a: number }`; it is `{ a?: number }` [ts-assign-type]
+      parts.ts:2:37: error: this is to satisfy `{ a: { length: string } }`; its `a` is a string, not `{ length: string }` [ts-assign-type]
+      parts.ts:7:5: error: this is to satisfy `{ length: number }`; it is a number or a string [ts-assign-type]
+      parts.ts:10:5: error: this is to satisfy `{ a: number }`; it is `{ a?: number }` [ts-assign-type]
       parts.ts:18:16: error: `rest` is never; this gives it a number [ts-assign-type]
       2 files, 4 errors, 0 warnings
       ljos: 4 errors
@@ -876,7 +876,7 @@ Feature: TypeScript modules imported by a QML file
     Then the check reports:
       """
       kept.ts:4:20: error: `rest` is never; this gives it a number [ts-assign-type]
-      kept.ts:12:3: error: this is to satisfy a { length: number }[]; it is a readonly string[][] [ts-assign-type]
+      kept.ts:12:5: error: this is to satisfy a { length: number }[]; it is a readonly string[][] [ts-assign-type]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
@@ -908,8 +908,8 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      fields.ts:2:3: error: this is to satisfy `{ a: {  } }`; its `a` is an unknown value, not an object [ts-assign-type]
-      fields.ts:8:3: error: this is to satisfy `{ a: undefined | number }`; it is `{ a?: number }` [ts-assign-type]
+      fields.ts:2:5: error: this is to satisfy `{ a: {} }`; its `a` is an unknown value, not `{}` [ts-assign-type]
+      fields.ts:8:5: error: this is to satisfy `{ a: number | undefined }`; it is `{ a?: number }` [ts-assign-type]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
@@ -953,7 +953,7 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      chain.ts:20:59: error: this is to satisfy an object; its `b` is a number, not an object [ts-assign-type]
+      chain.ts:20:61: error: this is to satisfy an object; its `b` is a number, not `{ length: number }` [ts-assign-type]
       2 files, 1 errors, 0 warnings
       ljos: 1 errors
       """
@@ -995,7 +995,7 @@ Feature: TypeScript modules imported by a QML file
     Then the check reports:
       """
       tagged.ts:7:17: error: `rest` is never; this gives it a number [ts-assign-type]
-      tagged.ts:13:14: error: `ok` is `true`; this gives it `false` [ts-assign-type]
+      tagged.ts:13:5: error: `ok` is `true`; this gives it `false` [ts-assign-type]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
@@ -1026,7 +1026,7 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      branches.ts:10:3: error: this is to satisfy an object; it is a never[] or a number [ts-assign-type]
+      branches.ts:10:16: error: this is to satisfy `{ length: number }`; it is a never[] or a number [ts-assign-type]
       2 files, 1 errors, 0 warnings
       ljos: 1 errors
       """
@@ -1104,8 +1104,8 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      tuples.ts:11:21: error: this is to satisfy an object; it is a never[] [ts-assign-type]
-      tuples.ts:12:20: error: this is to satisfy an object; it is a number[] [ts-assign-type]
+      tuples.ts:11:24: error: this is to satisfy `{ 0: number }`; it is a never[] [ts-assign-type]
+      tuples.ts:12:27: error: this is to satisfy `{ 0: number; 2: number }`; it is a number[] [ts-assign-type]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
@@ -1132,9 +1132,9 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      tuples.ts:2:21: error: this is to satisfy a { 0: number }[]; it is a number[][] [ts-assign-type]
-      tuples.ts:3:22: error: this is to satisfy a { 0: number }[]; it is a number[][] [ts-assign-type]
-      tuples.ts:5:23: error: this is to satisfy an object; it is a number[] [ts-assign-type]
+      tuples.ts:2:31: error: this is to satisfy a { 0: number }[]; it is a number[][] [ts-assign-type]
+      tuples.ts:3:32: error: this is to satisfy a { 0: number }[]; it is a number[][] [ts-assign-type]
+      tuples.ts:5:50: error: this is to satisfy `{ 0: number }`; it is a number[] [ts-assign-type]
       2 files, 3 errors, 0 warnings
       ljos: 3 errors
       """
@@ -1161,9 +1161,9 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      methods.ts:2:71: error: `wrong` is an object; this gives it a number[] [ts-assign-type]
-      methods.ts:3:71: error: `gives` is an object; this gives it a number[] [ts-assign-type]
-      methods.ts:6:21: error: this is to satisfy an object; it is a number[] [ts-assign-type]
+      methods.ts:2:14: error: `wrong` is `{ map: (f: (x: string) => string) => string[] }`; this gives it a number[] [ts-assign-type]
+      methods.ts:3:14: error: `gives` is `{ map: (f: (x: number) => string) => number[] }`; this gives it a number[] [ts-assign-type]
+      methods.ts:6:28: error: this is to satisfy `{ map: (f: (x: number) => string) => number[] }`; it is a number[] [ts-assign-type]
       2 files, 3 errors, 0 warnings
       ljos: 3 errors
       """
@@ -1215,18 +1215,18 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      members.ts:8:8: error: `o` is an object; this gives it a string[] [ts-assign-type]
-      members.ts:9:34: error: `held.p` is an object; this gives it a string[] [ts-assign-type]
-      members.ts:10:29: error: `each` is a { push: (x: number) => number }[]; this gives it a (string[] | number[])[] [ts-assign-type]
-      members.ts:11:39: error: this function returns an object; this gives it a string[] [ts-assign-type]
-      members.ts:12:34: error: `later` is `() => { push: (x: number) => number }`; this gives it `() => string[]` [ts-assign-type]
-      members.ts:12:40: error: this function returns an object; this gives it a string[] [ts-assign-type]
-      members.ts:14:34: error: `none.p` is an object; this gives it a readonly number[] [ts-assign-type]
-      members.ts:15:63: error: `joined.p` is an object; this gives it a number[] [ts-assign-type]
-      members.ts:17:78: error: `wrong` is a { map: (f: (x: string) => string) => string[] }[]; this gives it a number[][] [ts-assign-type]
-      members.ts:19:72: error: `badly` is a { slice: () => { push: { length: string } } }[]; this gives it a number[][] [ts-assign-type]
-      members.ts:24:50: error: `misnamed` is a { name: number }[]; this gives it a ((o: { push: (x: number) => number }) => void)[] [ts-assign-type]
-      members.ts:25:47: error: `weak` is a { size?: number }[]; this gives it a ((o: { push: (x: number) => number }) => void)[] [ts-assign-type]
+      members.ts:8:8: error: `o` is `{ push: (x: number) => number }`; this gives it a string[] [ts-assign-type]
+      members.ts:9:14: error: `held.p` is `{ push: (x: number) => number }`; this gives it a string[] [ts-assign-type]
+      members.ts:10:14: error: `each` is a { push: (x: number) => number }[]; this gives it a (string[] | number[])[] [ts-assign-type]
+      members.ts:11:32: error: this function returns `{ push: (x: number) => number }`; this gives it a string[] [ts-assign-type]
+      members.ts:12:14: error: `later` is `() => { push: (x: number) => number }`; this gives it `() => string[]` [ts-assign-type]
+      members.ts:12:40: error: this function returns `{ push: (x: number) => number }`; this gives it a string[] [ts-assign-type]
+      members.ts:14:14: error: `none.p` is `{ push: (x: number) => number }`; this gives it a readonly number[] [ts-assign-type]
+      members.ts:15:14: error: `joined.p` is `{ concat: (x: string) => number[] }`; this gives it a number[] [ts-assign-type]
+      members.ts:17:14: error: `wrong` is a { map: (f: (x: string) => string) => string[] }[]; this gives it a number[][] [ts-assign-type]
+      members.ts:19:14: error: `badly` is a { slice: () => { push: { length: string } } }[]; this gives it a number[][] [ts-assign-type]
+      members.ts:24:14: error: `misnamed` is a { name: number }[]; this gives it a ((o: { push: (x: number) => number }) => void)[] [ts-assign-type]
+      members.ts:25:14: error: `weak` is a { size?: number }[]; this gives it a ((o: { push: (x: number) => number }) => void)[] [ts-assign-type]
       2 files, 12 errors, 0 warnings
       ljos: 12 errors
       """
@@ -1248,7 +1248,7 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      feed.ts:4:26: error: `odd` is `{ status: "pending" } | { status: "done"; titles: readonly string[] }`; this gives it `{ status: "done" }` [ts-assign-type]
+      feed.ts:4:14: error: `odd` is `{ status: "pending" }` or `{ status: "done"; titles: readonly string[] }`; this gives it `{ status: "done" }` [ts-assign-type]
       2 files, 1 errors, 0 warnings
       ljos: 1 errors
       """
@@ -1378,19 +1378,19 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      later.ts:3:30: error: `text` is a string; this gives it a number [ts-assign-type]
-      later.ts:4:31: error: `all` is a string[]; this gives it a number[] [ts-assign-type]
-      later.ts:5:31: error: `first` is a string; this gives it a number [ts-assign-type]
+      later.ts:3:15: error: `text` is a string; this gives it a number [ts-assign-type]
+      later.ts:4:15: error: `all` is a string[]; this gives it a number[] [ts-assign-type]
+      later.ts:5:15: error: `first` is a string; this gives it a number [ts-assign-type]
       later.ts:7:17: error: `value` is a number or a Promise<number>; this gives it a string [ts-assign-type]
       later.ts:8:15: error: this call takes 1 arguments, and is given 2 [ts-assign-type]
       later.ts:9:27: error: `Promise.all` takes an array of promises or values; this gives it a number [ts-assign-type]
       later.ts:10:15: error: this call needs 1 arguments, and is given 0 [ts-assign-type]
       later.ts:11:30: error: this call takes 1 type argument, and is given 2 [ts-assign-type]
-      later.ts:12:32: error: `list` is a string[]; this gives it a number[] [ts-assign-type]
+      later.ts:12:15: error: `list` is a string[]; this gives it a number[] [ts-assign-type]
       later.ts:13:37: error: `values` is a number[]; this gives it a string[] [ts-assign-type]
-      later.ts:14:52: error: `ok.value` is a number; this gives it a string [ts-assign-type]
-      later.ts:15:43: error: `no.status` is `"rejected"`; this gives it `"fulfilled"` [ts-assign-type]
-      later.ts:16:31: error: `shown` is a string; this gives it a number [ts-assign-type]
+      later.ts:14:15: error: `ok.value` is a number; this gives it a string [ts-assign-type]
+      later.ts:15:15: error: `no.status` is `"rejected"`; this gives it `"fulfilled"` [ts-assign-type]
+      later.ts:16:15: error: `shown` is a string; this gives it a number [ts-assign-type]
       2 files, 13 errors, 0 warnings
       ljos: 13 errors
       """
@@ -1486,8 +1486,8 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      later.ts:5:39: error: `wide` is a Promise<"idle">; this gives it a Promise<string> [ts-assign-type]
-      later.ts:18:34: error: `narrow` is a number[]; this gives it a number[][] [ts-assign-type]
+      later.ts:5:15: error: `wide` is a Promise<"idle">; this gives it a Promise<string> [ts-assign-type]
+      later.ts:18:15: error: `narrow` is a number[]; this gives it a number[][] [ts-assign-type]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
@@ -1518,7 +1518,7 @@ Feature: TypeScript modules imported by a QML file
       later.ts:2:22: error: `Promise` is a class: make one with `new Promise<T>(executor)` [ts-assign-type]
       later.ts:3:23: error: `Map` is a class: make one with `new Map<K, V>()` [ts-assign-type]
       later.ts:4:22: error: `Headers` is a class: make one with `new Headers(…)` [ts-assign-type]
-      later.ts:6:41: error: `narrow` is a Promise<"idle">; this gives it a Promise<string> [ts-assign-type]
+      later.ts:6:15: error: `narrow` is a Promise<"idle">; this gives it a Promise<string> [ts-assign-type]
       later.ts:7:35: error: `values` is a readonly (number | Promise<number>)[]; this gives it a string [ts-assign-type]
       2 files, 5 errors, 0 warnings
       ljos: 5 errors
@@ -1545,7 +1545,7 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      grid.ts:5:43: error: `mixed` is a number[] or a string[]; this gives it a (number | string)[] [ts-assign-type]
+      grid.ts:5:14: error: `mixed` is a number[] or a string[]; this gives it a (number | string)[] [ts-assign-type]
       2 files, 1 errors, 0 warnings
       ljos: 1 errors
       """
@@ -1585,12 +1585,12 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      grid.ts:9:47: error: `mixed` is a number[][] or a string[][]; this gives it a (number[] | string[])[] [ts-assign-type]
-      grid.ts:11:51: error: `tooDeep` is a number[][] or a number[][][]; this gives it a (number[] | never[][][])[] [ts-assign-type]
-      grid.ts:12:56: error: `tooDeepFirst` is a number[][] or a number[][][]; this gives it a (number[] | never[][][])[] [ts-assign-type]
-      grid.ts:13:56: error: `emptiesTooDeep` is a number[][] or a string[][]; this gives it a (number[] | never[][])[] [ts-assign-type]
-      grid.ts:15:95: error: `keptTooDeep` is a readonly readonly number[][] or a readonly readonly number[][][]; this gives it a (readonly number[] | never[][][])[] [ts-assign-type]
-      grid.ts:16:35: error: `single` is a number[][]; this gives it a never[][][] [ts-assign-type]
+      grid.ts:9:14: error: `mixed` is a number[][] or a string[][]; this gives it a (number[] | string[])[] [ts-assign-type]
+      grid.ts:11:14: error: `tooDeep` is a number[][] or a number[][][]; this gives it a (number[] | never[][][])[] [ts-assign-type]
+      grid.ts:12:14: error: `tooDeepFirst` is a number[][] or a number[][][]; this gives it a (number[] | never[][][])[] [ts-assign-type]
+      grid.ts:13:14: error: `emptiesTooDeep` is a number[][] or a string[][]; this gives it a (number[] | never[][])[] [ts-assign-type]
+      grid.ts:15:14: error: `keptTooDeep` is a readonly (readonly number[])[] or a readonly (readonly number[][])[]; this gives it a (readonly number[] | never[][][])[] [ts-assign-type]
+      grid.ts:16:14: error: `single` is a number[][]; this gives it a never[][][] [ts-assign-type]
       2 files, 6 errors, 0 warnings
       ljos: 6 errors
       """

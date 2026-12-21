@@ -191,7 +191,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
       When the files are checked
       Then the check reports:
         """
-        Gap.ljos:3:35: error: `gap` is a real; this gives it undefined [ts-assign-type]
+        Gap.ljos:3:29: error: `gap` is a real; this gives it undefined [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """

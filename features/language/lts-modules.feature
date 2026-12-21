@@ -206,7 +206,7 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
     When the files are checked
     Then the check reports:
       """
-      line.ts:2:28: error: `wide` is `1 | 3`; this gives it `2` [ts-assign-type]
+      line.ts:2:14: error: `wide` is `1 | 3`; this gives it `2` [ts-assign-type]
       3 files, 1 errors, 0 warnings
       ljos: 1 errors
       """
@@ -403,7 +403,7 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
     When the files are checked
     Then the check reports:
       """
-      rows.lts:11:16: error: this function returns a string[]; this gives it a number[] [ts-assign-type]
+      rows.lts:11:9: error: this function returns a string[]; this gives it a number[] [ts-assign-type]
       2 files, 1 errors, 0 warnings
       ljos: 1 errors
       """
@@ -475,7 +475,7 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       """
       rows.lts:10:14: error: `a` is readonly: build a new object with the value it should have [ts-readonly]
       rows.lts:15:9: error: `kept` is a readonly number[]: build a new array rather than change it [ts-readonly]
-      rows.lts:21:16: error: this function returns a string; this gives it an object [ts-assign-type]
+      rows.lts:21:9: error: this function returns a string; this gives it `{ a: number }` [ts-assign-type]
       rows.lts:24:23: error: `Object.assign` writes `a` of `Object.freeze(row)`, which is readonly: build a new object rather than change it [ts-readonly]
       2 files, 4 errors, 0 warnings
       ljos: 4 errors

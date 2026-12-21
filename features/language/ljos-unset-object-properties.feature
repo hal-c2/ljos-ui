@@ -167,7 +167,7 @@ Feature: An object property a `.ljos` file declares with no value is undefined
       When the files are checked
       Then the check reports:
         """
-        Picker.ljos:6:39: error: `target` is an Item; this gives it undefined [ts-assign-type]
+        Picker.ljos:6:30: error: `target` is an Item; this gives it undefined [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """

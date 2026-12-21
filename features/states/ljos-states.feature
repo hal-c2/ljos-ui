@@ -301,7 +301,7 @@ Feature: States in Ljós's API
         """
         Button.ljos:4:18: error: `state` is `"" | "normal" | "pressed"`; this gives it `"norml"` [ts-assign-type]
         Button.ljos:5:31: error: `===` compares `"" | "normal" | "pressed"` with `"presed"`, which it never is [ts-assign-type]
-        Button.ljos:6:45: error: `state` is `"" | "normal" | "pressed"`; this gives it `"presed"` [ts-assign-type]
+        Button.ljos:6:30: error: `state` is `"" | "normal" | "pressed"`; this gives it `"presed"` [ts-assign-type]
         Button.ljos:9:46: error: `extend` names `"norml"`, and the states are `"" | "normal" | "pressed"` [ts-assign-type]
         1 files, 4 errors, 0 warnings
         ljos: 4 errors
@@ -327,7 +327,7 @@ Feature: States in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Button.ljos:8:37: error: `state` is `"" | "on"`; this gives it `"on" | "of"` [ts-assign-type]
+        Button.ljos:8:29: error: `state` is `"" | "on"`; this gives it `"on" | "of"` [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
