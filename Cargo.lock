@@ -5607,6 +5607,7 @@ dependencies = [
 name = "ljos_reactive"
 version = "0.0.0"
 dependencies = [
+ "ljos_runtime",
  "proptest",
  "slotmap",
  "smallvec",
@@ -5671,6 +5672,7 @@ dependencies = [
  "ljos_runtime",
  "once_cell",
  "proptest",
+ "slotmap",
  "smallvec",
  "thiserror 2.0.21",
  "tokio",

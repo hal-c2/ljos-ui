@@ -1003,6 +1003,7 @@ dependencies = [
 name = "ljos_reactive"
 version = "0.0.0"
 dependencies = [
+ "ljos_runtime",
  "slotmap",
  "smallvec",
  "thiserror",
@@ -1023,6 +1024,7 @@ dependencies = [
  "critical-section",
  "hashbrown",
  "once_cell",
+ "slotmap",
  "smallvec",
  "thiserror",
 ]

@@ -1,18 +1,26 @@
-//! The graph's node arena: a slot map whose room comes in pages.
+//! Tables under generational keys whose room comes in pages.
 //!
-//! A slot map in one vector keeps the room of the most nodes there ever
-//! were at once: a page of a `StackView` is made before the one it replaces
-//! goes, and the slots of the one that went stay written, never used again
-//! by anything but nodes. Here a page of slots whose nodes have all gone
-//! goes back to the allocator, and new nodes fill the lowest pages first so
-//! the high ones empty.
+//! A slot map in one vector keeps the room of the most values there ever
+//! were at once, and grows it by doubling: a table of 2,049 values holds
+//! room for 4,096, and while it grows the old room and the new are both
+//! held. On a device whose whole heap is a few megabytes, the engine's
+//! objects, the render tree's nodes, the graph's scopes and the tables
+//! beside them were 1.5 MB of such room for one watch face (#1544).
 //!
-//! With the standard library a page is made whole, so the room its nodes
-//! keep has none spare for a doubling to leave (MEM3). Without it the
-//! crate is on a device with a small heap, and a page's slots are made as
-//! it fills, its room doubling up to the page's size: a graph of a few
-//! nodes holds room for a few, not for a thousand, which is more memory
-//! than such a device has.
+//! Here a table's room comes in pages of 1024 slots. A page of slots whose
+//! values have all gone goes back to the allocator, and new values fill the
+//! lowest pages first so the high ones empty. With the standard library a
+//! page is made whole ([`Slots::whole`]), so the room its values keep has
+//! none spare for a doubling to leave (MEM3). Without it a page's slots are
+//! made as it fills ([`Slots::growing`]), its room doubling up to the
+//! page's size: a table of a few values holds room for a few, and one of
+//! thousands holds at most part of a page spare, never as much again as it
+//! has.
+//!
+//! [`Table`] and [`SecondaryTable`] are what the runtime's crates keep
+//! their tables in: `slotmap`'s with the standard library, where a desktop
+//! has the room and its lookups are what they were measured at, and these
+//! paged ones without it. Their keys are `slotmap` keys either way.
 
 use alloc::vec::Vec;
 use core::marker::PhantomData;
@@ -33,7 +41,7 @@ type Page<T> = Vec<Slot<T>>;
 
 /// Values of type `T` under generational keys `K`, the room of an emptied
 /// page given back.
-pub(crate) struct Slots<K, T> {
+pub struct Slots<K, T> {
     /// `None` for a page given back.
     pages: Vec<Option<Page<T>>>,
     /// Per page, its made slots that are empty, the next to fill last.
@@ -56,15 +64,42 @@ pub(crate) struct Slots<K, T> {
     _key: PhantomData<fn(K) -> K>,
 }
 
+/// What the runtime's crates keep a table of values in: `slotmap`'s with
+/// the standard library, pages that grow as they fill without it.
+#[cfg(feature = "std")]
+pub type Table<K, V> = slotmap::SlotMap<K, V>;
+/// What the runtime's crates keep a table of values in: `slotmap`'s with
+/// the standard library, pages that grow as they fill without it.
+#[cfg(not(feature = "std"))]
+pub type Table<K, V> = Slots<K, V>;
+
+/// What the runtime's crates keep values beside another table's keys in:
+/// `slotmap`'s with the standard library, pages made as keys reach them
+/// without it.
+#[cfg(feature = "std")]
+pub type SecondaryTable<K, V> = slotmap::SecondaryMap<K, V>;
+/// What the runtime's crates keep values beside another table's keys in:
+/// `slotmap`'s with the standard library, pages made as keys reach them
+/// without it.
+#[cfg(not(feature = "std"))]
+pub type SecondaryTable<K, V> = SecondarySlots<K, V>;
+
 impl<K: Key, T> Slots<K, T> {
-    pub(crate) fn new() -> Self {
+    /// Pages made whole with the standard library and as they fill
+    /// without it.
+    pub fn new() -> Self {
         Self::made(cfg!(feature = "std"))
     }
 
-    /// Pages that grow as they fill, as they do without the standard
-    /// library, for the tests of a build that has it.
-    #[cfg(test)]
-    fn growing() -> Self {
+    /// Pages made with all their slots: no doubling leaves room spare, and
+    /// a value's slot is never moved.
+    pub fn whole() -> Self {
+        Self::made(true)
+    }
+
+    /// Pages whose slots are made as they fill, their room doubling up to
+    /// the page's size: a few values hold room for a few.
+    pub fn growing() -> Self {
         Self::made(false)
     }
 
@@ -82,11 +117,20 @@ impl<K: Key, T> Slots<K, T> {
         }
     }
 
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.len
     }
 
-    pub(crate) fn insert(&mut self, value: T) -> K {
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// The slots made, filled or not.
+    pub fn capacity(&self) -> usize {
+        self.pages.iter().flatten().map(Vec::capacity).sum()
+    }
+
+    pub fn insert(&mut self, value: T) -> K {
         let p = match self.first_open() {
             Some(p) => p,
             None => {
@@ -124,7 +168,7 @@ impl<K: Key, T> Slots<K, T> {
     }
 
     #[inline]
-    pub(crate) fn get(&self, key: K) -> Option<&T> {
+    pub fn get(&self, key: K) -> Option<&T> {
         let (p, at, version) = parts(key);
         let slot = self.pages.get(p)?.as_ref()?.get(at)?;
         if slot.version != version {
@@ -134,7 +178,7 @@ impl<K: Key, T> Slots<K, T> {
     }
 
     #[inline]
-    pub(crate) fn get_mut(&mut self, key: K) -> Option<&mut T> {
+    pub fn get_mut(&mut self, key: K) -> Option<&mut T> {
         let (p, at, version) = parts(key);
         let slot = self.pages.get_mut(p)?.as_mut()?.get_mut(at)?;
         if slot.version != version {
@@ -144,12 +188,12 @@ impl<K: Key, T> Slots<K, T> {
     }
 
     #[inline]
-    pub(crate) fn contains_key(&self, key: K) -> bool {
+    pub fn contains_key(&self, key: K) -> bool {
         self.get(key).is_some()
     }
 
     /// Takes the value out.
-    pub(crate) fn remove(&mut self, key: K) -> Option<T> {
+    pub fn remove(&mut self, key: K) -> Option<T> {
         let slot = self.live_mut(key)?;
         slot.version = slot.version.wrapping_add(1);
         let value = slot.value.take();
@@ -159,7 +203,7 @@ impl<K: Key, T> Slots<K, T> {
 
     /// Drops the value where it lies, which saves moving it out. Whether
     /// the key was live.
-    pub(crate) fn delete(&mut self, key: K) -> bool {
+    pub fn delete(&mut self, key: K) -> bool {
         let Some(slot) = self.live_mut(key) else {
             return false;
         };
@@ -246,7 +290,7 @@ impl<K: Key, T> Slots<K, T> {
         self.free[p] = Vec::new();
     }
 
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (K, &T)> {
+    pub fn iter(&self) -> impl Iterator<Item = (K, &T)> {
         self.pages
             .iter()
             .enumerate()
@@ -260,12 +304,34 @@ impl<K: Key, T> Slots<K, T> {
             })
     }
 
-    pub(crate) fn values(&self) -> impl Iterator<Item = &T> {
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (K, &mut T)> {
+        self.pages
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(p, page)| Some((p, page.as_mut()?.iter_mut().enumerate())))
+            .flat_map(|(p, slots)| {
+                slots.filter_map(move |(at, s)| {
+                    let index = ((p as u64) << PAGE_BITS) | at as u64;
+                    let key = KeyData::from_ffi((u64::from(s.version) << 32) | index).into();
+                    Some((key, s.value.as_mut()?))
+                })
+            })
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = K> + '_ {
+        self.iter().map(|(k, _)| k)
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &T> {
         self.iter().map(|(_, v)| v)
     }
 
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.iter_mut().map(|(_, v)| v)
+    }
+
     /// About the bytes it holds: its pages and their lists.
-    pub(crate) fn bytes(&self) -> usize {
+    pub fn bytes(&self) -> usize {
         let made: usize = self.pages.iter().flatten().map(Vec::capacity).sum();
         let free: usize = self.free.iter().map(Vec::capacity).sum();
         made * core::mem::size_of::<Slot<T>>()
@@ -274,6 +340,18 @@ impl<K: Key, T> Slots<K, T> {
             + self.free.capacity() * core::mem::size_of::<Vec<u16>>()
             + self.floors.capacity() * core::mem::size_of::<u32>()
             + self.open.capacity() * core::mem::size_of::<u64>()
+    }
+}
+
+impl<K: Key, T> Default for Slots<K, T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<K: Key, T: core::fmt::Debug> core::fmt::Debug for Slots<K, T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_map().entries(self.iter()).finish()
     }
 }
 
@@ -318,6 +396,145 @@ fn parts<K: Key>(key: K) -> (usize, usize, u32) {
         (index as usize) & (PAGE - 1),
         (ffi >> 32) as u32,
     )
+}
+
+/// Values beside another table's keys, at most one a key, in pages of
+/// that table's: a page is made when a key first reaches it, its room
+/// grows to the furthest slot a key names, doubling up to the page's size,
+/// and it goes back to the allocator when its last value goes.
+pub struct SecondarySlots<K, V> {
+    /// `None` for a page no key holds a value in.
+    pages: Vec<Option<SecondaryPage<V>>>,
+    /// Per page, how many values it holds.
+    held: Vec<u16>,
+    len: usize,
+    _key: PhantomData<fn(K) -> K>,
+}
+
+impl<K: Key, V> SecondarySlots<K, V> {
+    pub fn new() -> Self {
+        SecondarySlots {
+            pages: Vec::new(),
+            held: Vec::new(),
+            len: 0,
+            _key: PhantomData,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Puts `value` beside `key`, and gives back the one it replaced. A
+    /// key that names no value (null, or of a slot emptied since) takes
+    /// none, and neither does one older than the key whose value is there.
+    pub fn insert(&mut self, key: K, value: V) -> Option<V> {
+        let (p, at, version) = parts(key);
+        // The null key's slot is past every page: making room up to it
+        // would take the heap.
+        if key.is_null() || version & 1 == 0 {
+            return None;
+        }
+        if p >= self.pages.len() {
+            self.pages.resize_with(p + 1, || None);
+            self.held.resize(p + 1, 0);
+        }
+        let page = self.pages[p].get_or_insert_with(Vec::new);
+        if at >= page.len() {
+            reach(page, at);
+        }
+        match &mut page[at] {
+            Some((v, old)) if *v == version => Some(core::mem::replace(old, value)),
+            Some((v, _)) if (v.wrapping_sub(version) as i32) > 0 => None,
+            slot => {
+                if slot.is_none() {
+                    self.held[p] += 1;
+                    self.len += 1;
+                }
+                *slot = Some((version, value));
+                None
+            }
+        }
+    }
+
+    #[inline]
+    pub fn get(&self, key: K) -> Option<&V> {
+        let (p, at, version) = parts(key);
+        match self.pages.get(p)?.as_ref()?.get(at)? {
+            Some((v, value)) if *v == version => Some(value),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub fn get_mut(&mut self, key: K) -> Option<&mut V> {
+        let (p, at, version) = parts(key);
+        match self.pages.get_mut(p)?.as_mut()?.get_mut(at)? {
+            Some((v, value)) if *v == version => Some(value),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub fn contains_key(&self, key: K) -> bool {
+        self.get(key).is_some()
+    }
+
+    pub fn remove(&mut self, key: K) -> Option<V> {
+        let (p, at, version) = parts(key);
+        let page = self.pages.get_mut(p)?.as_mut()?;
+        let slot = page.get_mut(at)?;
+        if !matches!(*slot, Some((v, _)) if v == version) {
+            return None;
+        }
+        let (_, value) = slot.take()?;
+        self.len -= 1;
+        self.held[p] -= 1;
+        if self.held[p] == 0 {
+            self.pages[p] = None;
+        }
+        Some(value)
+    }
+
+    /// About the bytes it holds: its pages and their counts.
+    pub fn bytes(&self) -> usize {
+        let made: usize = self.pages.iter().flatten().map(Vec::capacity).sum();
+        made * core::mem::size_of::<Option<(u32, V)>>()
+            + self.pages.capacity() * core::mem::size_of::<Option<SecondaryPage<V>>>()
+            + self.held.capacity() * core::mem::size_of::<u16>()
+    }
+}
+
+impl<K: Key, V> Default for SecondarySlots<K, V> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<K: Key, V: core::fmt::Debug> core::fmt::Debug for SecondarySlots<K, V> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SecondarySlots")
+            .field("len", &self.len)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A page of values, each beside the version of the key it was put under.
+type SecondaryPage<V> = Vec<Option<(u32, V)>>;
+
+/// Makes a page's slots up to `at`, the room doubling, never past `PAGE`.
+#[cold]
+fn reach<V>(page: &mut SecondaryPage<V>, at: usize) {
+    let want = at + 1;
+    if want > page.capacity() {
+        let room = want.next_power_of_two().clamp(4, PAGE);
+        page.reserve_exact(room - page.len());
+    }
+    page.resize_with(want, || None);
 }
 
 #[cfg(test)]
@@ -429,5 +646,69 @@ mod tests {
         }
         assert_eq!(s.bytes(), bytes);
         assert!(s.get(first).is_none());
+    }
+
+    #[test]
+    fn values_can_be_changed_in_place_and_are_met_in_key_order() {
+        let mut s: Slots<Id, u32> = Slots::growing();
+        let keys: Vec<Id> = (0..PAGE as u32 + 3).map(|i| s.insert(i)).collect();
+        s.remove(keys[1]);
+        for (_, v) in s.iter_mut() {
+            *v += 1;
+        }
+        for v in s.values_mut() {
+            *v *= 2;
+        }
+        let seen: Vec<Id> = s.keys().collect();
+        let want: Vec<Id> = keys.iter().copied().filter(|k| *k != keys[1]).collect();
+        assert_eq!(seen, want);
+        assert_eq!(s[keys[PAGE + 2]], (PAGE as u32 + 3) * 2);
+        assert_eq!(s.capacity(), PAGE + 4);
+    }
+
+    #[test]
+    fn a_value_beside_a_key_is_read_by_that_key_only() {
+        let mut s: Slots<Id, ()> = Slots::growing();
+        let mut beside: SecondarySlots<Id, u32> = SecondarySlots::new();
+        let a = s.insert(());
+        assert_eq!(beside.insert(a, 1), None);
+        assert_eq!(beside.insert(a, 2), Some(1));
+        s.remove(a);
+        let b = s.insert(());
+        assert_eq!(parts(a).1, parts(b).1, "the slot is used again");
+        assert_eq!(beside.get(b), None);
+        assert_eq!(beside.insert(b, 3), None);
+        assert_eq!(beside.get(a), None, "the newer key's value replaced it");
+        assert_eq!(beside.insert(a, 4), None, "an older key takes no value");
+        assert_eq!(beside.get(b), Some(&3));
+        assert_eq!(beside.insert(Id::null(), 5), None);
+        assert_eq!(beside.len(), 1);
+    }
+
+    #[test]
+    fn values_beside_a_few_keys_hold_room_for_a_few_and_an_emptied_page_goes() {
+        let mut s: Slots<Id, ()> = Slots::growing();
+        let keys: Vec<Id> = (0..PAGE + 3).map(|_| s.insert(())).collect();
+        let mut beside: SecondarySlots<Id, [u64; 4]> = SecondarySlots::new();
+        for k in &keys[..3] {
+            beside.insert(*k, [1; 4]);
+        }
+        let few = beside.bytes();
+        assert!(
+            few < 16 * core::mem::size_of::<Option<(u32, [u64; 4])>>(),
+            "{few}"
+        );
+        for k in &keys[PAGE..] {
+            beside.insert(*k, [2; 4]);
+        }
+        let two = beside.bytes();
+        for k in &keys[PAGE..] {
+            assert_eq!(beside.remove(*k), Some([2; 4]));
+        }
+        assert!(beside.bytes() < two, "page 1 went");
+        assert_eq!(beside.get_mut(keys[0]), Some(&mut [1; 4]));
+        assert_eq!(beside.len(), 3);
+        assert!(beside.contains_key(keys[2]));
+        assert!(!beside.contains_key(keys[PAGE]));
     }
 }

@@ -17,6 +17,7 @@
 //! | [`counting_alloc`] | `CountingAlloc`: what a program allocates, the runtime's and the app's apart | 8.5 |
 //! | [`observe`] | named mailboxes and their counters, for an observer | 3.4, 19.4 |
 //! | [`platform`] | points to pixels and the starting font, per platform | 7 |
+//! | [`slots`] | `Slots`, `SecondarySlots`: tables in pages that give emptied pages back; `Table`, `SecondaryTable`: a slotmap with std, those without | 8.5 |
 //! | [`sync`] | statics made on first use, a lock and per-thread statics, with or without std | — |
 //! | [`stderr`] | stderr written off the UI thread, never waited for, started by the first line | 0 % idle, 3.3 |
 //!
@@ -57,6 +58,7 @@ pub mod platform;
 #[cfg(feature = "std")]
 pub mod pool;
 pub mod scheduler;
+pub mod slots;
 #[cfg(feature = "std")]
 pub mod stderr;
 pub mod supervisor;

@@ -49,9 +49,9 @@ use ljos_runtime::{CountingAlloc, Time};
 static ALLOC: CountingAlloc<System> = CountingAlloc::new(System);
 
 /// The runtime's heap high-water mark, in bytes, as measured on
-/// 2026-12-19 (x86_64-unknown-linux-gnu, rustc 1.98.1). A
+/// 2026-12-21 (x86_64-unknown-linux-gnu, rustc 1.98.1). A
 /// change that lowers it lowers this with it.
-const PINNED_RUNTIME: usize = 125_134;
+const PINNED_RUNTIME: usize = 123_118;
 /// How far the measurement may stray from the pin, in bytes, before the
 /// gate asks for a look: allocation sizes are exact, but a dependency's
 /// small change of layout should not fail a build that changed nothing of
