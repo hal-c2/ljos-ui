@@ -335,7 +335,6 @@ echo "$docs_line"
 # one the inspector looks at, may be given QML that needs it; every program
 # of a set loads the one runtime, which no one program's QML decides; and a
 # reach that does not say (an ljos older than the line) keeps it.
-js_chosen=false
 case "$js" in
   keep) echo "keeps the JS engine (--js)" ;;
   without)
@@ -349,7 +348,7 @@ case "$js" in
       js=keep
       echo "keeps the JS engine: a set's runtime is every program's of the set (--no-js leaves it out)"
     elif [ "$js_line" = "runs without the JS engine" ]; then
-      js=without js_chosen=true
+      js=without
       echo "builds without the JS engine: every file it carries is lowered (--js keeps it)"
     else
       js=keep
