@@ -49,6 +49,11 @@ pub(crate) struct QmlTypes {
     /// asked of every type a dump names, after the files it read were let
     /// go of, and reading them again to answer kept them all.
     singleton_files: HashMap<String, bool>,
+    /// The types whose file did not load, by module URI and type name, to
+    /// where the file is and why: the registry has let go of each, and a
+    /// lookup of it after says why it is not there rather than only that
+    /// the module lacks it.
+    failed: HashMap<(String, String), (String, EngineError)>,
 }
 
 impl QmlTypes {
@@ -98,8 +103,10 @@ impl Engine {
     /// `…/Button` is `Button`. The file is read, and the type described,
     /// when the type is first looked up; the modules the file imports have
     /// to be registered by then. A file that does not load then is warned
-    /// about and its type taken away. Registered again under the same
-    /// module and name, the later registration is the type.
+    /// about and its type taken away, and the error of a later lookup of
+    /// the type is the file's ([`EngineError::TypeNotLoaded`]). Registered
+    /// again under the same module and name, the later registration is the
+    /// type.
     pub fn register_file_type(
         &self,
         uri: &str,
@@ -120,10 +127,10 @@ impl Engine {
             .registry
             .borrow_mut()
             .register_qml(uri, version, name, key);
-        self.inner
-            .loader
-            .borrow_mut()
-            .qml_types
+        let mut l = self.inner.loader.borrow_mut();
+        let types = &mut l.qml_types;
+        types.failed.remove(&(uri.to_owned(), name.to_owned()));
+        types
             .types
             .entry(uri.to_owned())
             .or_default()
@@ -171,7 +178,18 @@ impl Engine {
                 self.warn(format!("{uri}.{name}: {err}"));
             }
             let mut l = self.inner.loader.borrow_mut();
-            for names in l.qml_types.types.values_mut() {
+            let types = &mut l.qml_types;
+            let file = types
+                .sources
+                .iter()
+                .find(|s| s.contains(key))
+                .map_or_else(|| key.to_owned(), |s| s.url(key));
+            for uri in uris {
+                types
+                    .failed
+                    .insert((uri, name.to_owned()), (file.clone(), err.clone()));
+            }
+            for names in types.types.values_mut() {
                 names.retain(|_, k| k != key);
             }
         }
@@ -181,6 +199,32 @@ impl Engine {
             .borrow_mut()
             .describe(key, meta.as_ref());
         meta
+    }
+
+    /// Why `name` is not a type of `uri` when it was one whose file did not
+    /// load. A name the compiler could not place in a module (`uri` empty)
+    /// is any module's that lost a type of that name so.
+    pub(crate) fn type_not_loaded(&self, uri: &str, name: &str) -> Option<EngineError> {
+        let l = self.inner.loader.borrow();
+        let failed = &l.qml_types.failed;
+        if failed.is_empty() {
+            return None;
+        }
+        let ((uri, name), (file, cause)) =
+            match failed.get_key_value(&(uri.to_owned(), name.to_owned())) {
+                Some(found) => found,
+                None if uri.is_empty() => failed
+                    .iter()
+                    .filter(|((_, n), _)| n == name)
+                    .min_by(|(a, _), (b, _)| a.cmp(b))?,
+                None => return None,
+            };
+        Some(EngineError::TypeNotLoaded {
+            uri: uri.clone(),
+            name: name.clone(),
+            file: file.clone(),
+            cause: alloc::boxed::Box::new(cause.clone()),
+        })
     }
 
     /// The key of the library file the type `meta` is written in, for a

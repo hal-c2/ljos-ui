@@ -325,8 +325,16 @@ impl Engine {
             return self.failed_component("", &error, owner);
         }
         if self.lookup_type(uri, name).is_none() {
-            let error =
-                format!("<Unknown File>: Module \"{uri}\" contains no type named \"{name}\"\n");
+            // Qt's words, and then why when the type's file did not load.
+            let why = match self.type_not_loaded(uri, name) {
+                Some(EngineError::TypeNotLoaded { file, cause, .. }) => {
+                    format!(": {}", crate::error::not_loaded(&file, &cause))
+                }
+                _ => String::new(),
+            };
+            let error = format!(
+                "<Unknown File>: Module \"{uri}\" contains no type named \"{name}\"{why}\n"
+            );
             return self.failed_component("", &error, owner);
         }
         let key = format!("{uri}/{name}");

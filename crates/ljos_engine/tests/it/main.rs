@@ -14,6 +14,7 @@ mod given;
 mod hot_bindings;
 mod invokable_returns;
 mod journal;
+mod library_types;
 mod lists;
 mod made_on_read;
 mod number_text;

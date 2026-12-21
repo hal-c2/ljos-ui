@@ -2167,12 +2167,18 @@ impl Engine {
             // `.import QtQuick as QQ` has Qt's faces.
             let ljos = module.starts_with("Ljos.");
             // `QtQuick` sees `QtQml`.
-            Ok(engine
+            match engine
                 .lookup_type(module, name)
                 .or_else(|| engine.lookup_type("QtQml", name))
-                .map_or(JsValue::Undefined, |m| {
-                    engine.type_face(scope, &m, None, ljos)
-                }))
+            {
+                Some(m) => Ok(engine.type_face(scope, &m, None, ljos)),
+                // A type the module had until its file failed to load is
+                // an error with why, not a name the module never had.
+                None => match engine.type_not_loaded(module, name) {
+                    Some(e) => Err(HostError::msg(e.to_string())),
+                    None => Ok(JsValue::Undefined),
+                },
+            }
         });
         // `value instanceof Type`, asked by what stands for the type
         // (incubator/types.rs).
