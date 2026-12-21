@@ -1110,6 +1110,36 @@ fn link_dir(_to: &Path, _link: &Path) -> std::io::Result<()> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
 
+// Each file takes a line of its own. The lines are tried in order, so a
+// line that could take either of two files (`run-*/a`) may take the one a
+// later line needed only when that later line is as wide; lines a feature
+// writes are either the same or name different files, where in-order is
+// enough.
+fn files_match(held: &[String], listed: &[&str]) -> bool {
+    if held.len() != listed.len() {
+        return false;
+    }
+    let mut taken = vec![false; listed.len()];
+    held.iter().all(|file| {
+        let line = (0..listed.len()).find(|&i| !taken[i] && path_matches(listed[i], file));
+        line.inspect(|&i| taken[i] = true).is_some()
+    })
+}
+
+// `*` matches any part of a single name, never a `/`.
+fn path_matches(pattern: &str, path: &str) -> bool {
+    let (pattern, path): (Vec<&str>, Vec<&str>) = (pattern.split('/').collect(), path.split('/').collect());
+    pattern.len() == path.len() && pattern.iter().zip(&path).all(|(p, n)| name_matches(p.as_bytes(), n.as_bytes()))
+}
+
+fn name_matches(pattern: &[u8], name: &[u8]) -> bool {
+    match pattern.split_first() {
+        None => name.is_empty(),
+        Some((b'*', rest)) => (0..=name.len()).any(|at| name_matches(rest, &name[at..])),
+        Some((c, rest)) => name.first() == Some(c) && name_matches(rest, &name[1..]),
+    }
+}
+
 fn octal(mode: &str) -> Result<u32, String> {
     u32::from_str_radix(mode, 8).map_err(|e| format!("the mode {mode} is not octal: {e}"))
 }
@@ -1563,6 +1593,49 @@ impl Slot {
             .map_or(Ok(()), std::fs::create_dir_all)
             .and_then(|()| link_dir(&root.join(to), &path));
         made.map_err(|e| format!("cannot link {}: {e}", path.display()))
+    }
+
+    /// Whether the files under a directory of the project whose names end
+    /// in `ending` are those `doc` lists, one path under the directory a
+    /// line, where `*` in a line stands for any part of one name: a
+    /// directory a command named for itself (`run-*`) is listed without
+    /// knowing its name, and two such lines take two such files.
+    ///
+    /// # Errors
+    /// The directory cannot be read, or holds other such files than listed.
+    pub fn files_under_are(
+        &mut self,
+        files: &Files,
+        dir: &str,
+        ending: &str,
+        doc: &str,
+    ) -> Result<(), String> {
+        let path = self.rig(files)?.dir.path().join(dir);
+        let mut held = Vec::new();
+        let mut pending = vec![path.clone()];
+        while let Some(at) = pending.pop() {
+            for entry in
+                std::fs::read_dir(&at).map_err(|e| format!("cannot read {}: {e}", at.display()))?
+            {
+                let entry = entry.map_err(|e| format!("cannot read {}: {e}", at.display()))?;
+                let found = entry.path();
+                if found.is_dir() {
+                    pending.push(found);
+                } else if let Ok(name) = found.strip_prefix(&path) {
+                    let name = name.to_string_lossy().replace('\\', "/");
+                    if name.ends_with(ending) {
+                        held.push(name);
+                    }
+                }
+            }
+        }
+        held.sort();
+        let listed: Vec<&str> = doc.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        if files_match(&held, &listed) {
+            Ok(())
+        } else {
+            Err(format!("{} holds {held:?}, not {listed:?}", path.display()))
+        }
     }
 
     /// Whether a directory of the project has nothing in it.
@@ -2446,6 +2519,19 @@ fn place_wake(ago: Duration, asking: Counting, counted: Counting) -> Option<Wake
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_listed_star_stands_for_part_of_one_name_and_each_line_for_one_file() {
+        let held = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        let two = held(&["run-a/shown-1.ppm", "run-b/shown-1.ppm"]);
+        assert!(files_match(&two, &["run-*/shown-1.ppm", "run-*/shown-1.ppm"]));
+        // One line does not stand for two files, nor `*` for a directory.
+        assert!(!files_match(&two, &["run-*/shown-1.ppm"]));
+        assert!(!files_match(&held(&["run-a/x/shown-1.ppm"]), &["run-*/shown-1.ppm"]));
+        assert!(!files_match(&held(&["shown-1.ppm"]), &["run-*/shown-1.ppm"]));
+        assert!(files_match(&held(&["shown-2.ppm"]), &["shown-2.ppm"]));
+        assert!(!files_match(&held(&["shown-2.ppm"]), &["shown-1.ppm"]));
+    }
 
     // The answer is made somewhere between asking and being answered, so
     // a wake from before the counting can read as one after it if the

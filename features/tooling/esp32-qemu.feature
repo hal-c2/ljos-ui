@@ -23,7 +23,8 @@
 # with each line padded to 16 bytes, as QEMU pads them, when the file
 # "padded" exists, or one whose size line gives a single number when the
 # file "one-sided" exists, or one cut short after two lines when the file
-# "short" exists; with the file "once" it answers only the first
+# "short" exists; with "padded" and the file "torn", the second picture's
+# last line has no padding; with the file "once" it answers only the first
 # screendump. Each picture has a black mark in its left column, a
 # row lower each time, as the example's mark moves down a step a second;
 # with the file "still" it stays put. The real run is the task itself, on
@@ -49,7 +50,9 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
   through QEMU's monitor and reads each band back. With `--shots` it keeps
   the program running and takes a picture at each of the first frames, so
   what the program does over time can be seen, and fails when the pictures
-  do not change or the core woke more than the alarm asked between them.
+  do not change or the core woke more than the alarm asked between them;
+  the pictures that passed are handed over together in a directory of the
+  run's own, which it names, so no later run replaces them.
   With `--program smartwatch` the example runs examples/smartwatch
   instead, compiled ahead of time with no JavaScript engine, on a panel
   of the watch's own 454 by 454, and the task compares the panel with the
@@ -86,7 +89,6 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
           -serial) uart=${2#file:}; shift 2 ;; *) shift ;;
         esac; done
       echo "$asked" >> "$root/built.log"; cat "$root/uart" > "$uart"
-      # The monitor, on standard input. Each picture's mark is a row lower.
       dumps=0 answered=0
       while read -r command file; do
         case "$command" in quit) exit 0 ;; screendump) ;; *) continue ;; esac
@@ -99,8 +101,9 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
         { printf 'P6\n%s\n255\n' "$size"; row=0
           for c; do
             if [ "$row" -eq $((dumps % 4)) ]; then printf '\000\000\000'; else printf "$c"; fi
-            printf "$c$c$c"; [ -z "$pad" ] || printf "$c$pad"; row=$((row + 1))
-            [ -f "$root/short" ] && [ "$row" -ge 2 ] && break
+            printf "$c$c$c"; [ -z "$pad" ] || printf "$c"
+            [ -z "$pad" ] || { [ -f "$root/torn" ] && [ "$row$dumps" = 32 ]; } || printf "$pad"
+            row=$((row + 1)); [ -f "$root/short" ] && [ "$row" -ge 2 ] && break
           done; } > "$file"
       done
       """
@@ -173,20 +176,55 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
   Scenario: Pictures are taken as the program's frames are shown, and they change over time
     When the author runs "mise-tasks/esp32/qemu --shots shots --count 3"
     Then the command exits with status 0
-    And the file "shots/shown-1.ppm" mentions "P6"
-    And the file "shots/shown-2.ppm" mentions "P6"
-    And the file "shots/shown-3.ppm" mentions "P6"
-    And the project has no "shots/shown-4.ppm"
     And the command's output mentions "3 pictures in"
+    And the command's output mentions "/shots/run-"
     And the command's output mentions "shown at 412, 1413, 2412 ms"
     And the command's output mentions "each differs from the one before"
     And the command's output mentions "the core woke 2 times for 2 frames"
+    And the project's files under "shots" ending in ".ppm" are:
+      """
+      run-*/shown-1.ppm
+      run-*/shown-2.ppm
+      run-*/shown-3.ppm
+      """
+
+  # A set handed over under a name a later run, or one running beside it,
+  # writes too is not the set that was checked once that run is done.
+  Scenario: Each run keeps the pictures it checked in a directory of its own, and a later run leaves them be
+    When the author runs "mise-tasks/esp32/qemu --shots shots --count 3"
+    And the author runs "mise-tasks/esp32/qemu --shots shots --count 2"
+    Then the command exits with status 0
+    And the project's files under "shots" ending in ".ppm" are:
+      """
+      run-*/shown-1.ppm
+      run-*/shown-1.ppm
+      run-*/shown-2.ppm
+      run-*/shown-2.ppm
+      run-*/shown-3.ppm
+      """
+
+  Scenario: The panel's picture kept where the author asks does not replace a picture the run checked
+    When the author runs "mise-tasks/esp32/qemu --shots shots --count 2 --screenshot shots/shown-2.ppm"
+    Then the command exits with status 0
+    And the command's output mentions "the panel's picture is in"
+    And the project's files under "shots" ending in ".ppm" are:
+      """
+      run-*/shown-1.ppm
+      run-*/shown-2.ppm
+      shown-2.ppm
+      """
 
   Scenario: Four pictures are taken when the author names no count
     When the author runs "mise-tasks/esp32/qemu --shots shots"
     Then the command exits with status 0
-    And the file "shots/shown-4.ppm" mentions "P6"
     And the command's output mentions "4 pictures in"
+    And the project's files under "shots" ending in ".ppm" are:
+      """
+      run-*/shown-1.ppm
+      run-*/shown-2.ppm
+      run-*/shown-3.ppm
+      run-*/shown-4.ppm
+      """
 
   Scenario: Pictures that do not change fail the run
     Given the file "still":
@@ -320,7 +358,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     And the author's environment has "LJOS_ESP_WATCH_PICTURE" set to "{project}/face.png"
     When the author runs "mise-tasks/esp32/qemu --program smartwatch"
     Then the command exits with status 1
-    And the command's output mentions "the panel's picture holds 8 of its 4x4 pixels"
+    And the command's output mentions "the panel's picture holds 24 bytes after its header, where its 4x4 pixels take 48"
 
   Scenario: A picture of the bands cut short is not kept as the panel
     Given the file "short":
@@ -329,8 +367,26 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       """
     When the author runs "mise-tasks/esp32/qemu --screenshot shots/panel.ppm"
     Then the command exits with status 1
-    And the command's output mentions "the panel's picture holds 8 of its 4x4 pixels"
+    And the command's output mentions "the panel's picture holds 24 bytes after its header, where its 4x4 pixels take 48"
     And the project has no "shots/panel.ppm"
+
+  # Each picture is read by its own header, and its lines are where QEMU
+  # puts them or the run fails: a pitch worked out from whatever length
+  # there is reads a picture a byte or two short as a whole one, its lines
+  # a byte off each line down.
+  Scenario: A later picture cut short inside its padding fails the run and says how much of it there is
+    Given the file "padded":
+      """
+      the panel's lines are not a multiple of four bytes
+      """
+    And the file "torn":
+      """
+      the second picture's last line lost its padding
+      """
+    When the author runs "mise-tasks/esp32/qemu --shots shots --count 2"
+    Then the command exits with status 1
+    And the command's output mentions "shown-2.ppm holds 63 bytes after its header, where its 5x4 pixels take 60, or 64 with each line padded to a multiple of four bytes as QEMU writes them"
+    And the project's directory "shots" holds no file
 
   # The pictures go to the author's directory once they passed: one this
   # run's QEMU did not write is not one an earlier run left there.

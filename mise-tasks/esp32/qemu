@@ -3,7 +3,7 @@
 #MISE dir="{{config_root}}"
 #USAGE flag "--program <name>" help="What the panel shows: bands (four coloured bands and a mark that steps each second), or smartwatch (examples/smartwatch, compiled with no JS engine, at 09:41 on 2026-11-18)" default="bands"
 #USAGE flag "--screenshot <file>" help="Also keep QEMU's picture of the panel there, as PPM (this QEMU's screendump writes no PNG)"
-#USAGE flag "--shots <dir>" help="Keep the program running past idle and take a picture of the panel at each of its first frames, as <dir>/shown-<n>.ppm (and .png when ImageMagick or python3 is there); the pictures must change and the core must not wake more than its timer asks between them"
+#USAGE flag "--shots <dir>" help="Keep the program running past idle and take a picture of the panel at each of its first frames, as shown-<n>.ppm (and .png when ImageMagick or python3 is there) in a directory of the run's own under <dir>, run-<time>-<id>, which it names once they passed; the pictures must change and the core must not wake more than its timer asks between them"
 #USAGE flag "--count <n>" help="How many frames --shots takes pictures of (4)" default="4"
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
@@ -26,6 +26,7 @@ while [ $# -gt 0 ]; do
     --screenshot)
       [ $# -gt 1 ] || die "$usage"
       shot="$(from_asked "$2")"
+      [ ! -d "$shot" ] || die "$usage: --screenshot $2 is a directory; it names the file the panel's picture goes to"
       shift 2
       ;;
     --shots)
@@ -145,9 +146,9 @@ monitor="$run/monitor"
 
 : >"$uart"
 mkfifo "$monitor"
-# The pictures are taken into the run's own directory and go to the
-# author's once they passed, so a picture QEMU did not write this time is
-# never one an earlier run left there.
+# The pictures are taken into the run's own directory and are handed to
+# the author's once they passed (below), so a picture QEMU did not write
+# this time is never one an earlier run left there.
 if [ -n "$shots" ]; then
   mkdir -p "$shots"
   screen="$run/shown-1.ppm"
@@ -421,64 +422,45 @@ ppm_size() {
 # QEMU pads each line of its picture to a multiple of four bytes and its
 # header does not say so: a line of 454 pixels is 1364 bytes, not 1362.
 # Read where the header puts them, the lines start further on each line
-# down, and their colours turn. Each picture is written again without the
-# padding, so what reads it, here or later, reads a PPM.
-unpad() {
-  local file magic size depth width height header bytes
-  for file; do
-    [ -s "$file" ] || continue
-    {
-      IFS= read -r magic
-      IFS= read -r size
-      IFS= read -r depth
-    } <"$file"
-    [ "$magic" = P6 ] || continue
-    ppm_size "$size" "$file"
-    header=$((${#magic} + ${#size} + ${#depth} + 3))
-    bytes="$(wc -c <"$file")"
-    [ "$bytes" -gt $((header + width * height * 3)) ] || continue
-    command -v python3 >/dev/null 2>&1 ||
-      fail "$file has padded lines ($width pixels wide), and taking the padding out needs python3"
-    python3 -I -c '
+# down, and their colours turn. So each picture is read by its own header,
+# and what follows it must be its lines exactly, as they are or padded as
+# QEMU pads them: a pitch worked out from whatever length there is would
+# read a picture cut a byte or two short as a whole one. Anything else is
+# named, and a picture cut short is never kept as the panel. A padded one
+# is written again without the padding, so what reads it, here or later,
+# reads a PPM. Sets width, height and header.
+picture() {
+  local file="$1" what="$2" magic size depth bytes line pitch padded=
+  {
+    IFS= read -r magic
+    IFS= read -r size
+    IFS= read -r depth
+  } <"$file"
+  [ "$magic" = P6 ] || fail "$what is not a binary PPM (P6): it starts with \"$magic\""
+  ppm_size "$size" "$what"
+  [ "$depth" = 255 ] || fail "$what's largest value is \"$depth\", not 255"
+  header=$((${#magic} + ${#size} + ${#depth} + 3))
+  bytes=$(($(wc -c <"$file" | tr -d ' ') - header))
+  line=$((width * 3))
+  pitch=$(((line + 3) / 4 * 4))
+  [ "$bytes" -ne $((height * line)) ] || return 0
+  [ "$pitch" = "$line" ] || padded=", or $((height * pitch)) with each line padded to a multiple of four bytes as QEMU writes them"
+  [ -n "$padded" ] && [ "$bytes" -eq $((height * pitch)) ] ||
+    fail "$what holds $bytes bytes after its header, where its ${width}x${height} pixels take $((height * line))$padded"
+  command -v python3 >/dev/null 2>&1 ||
+    fail "$what has padded lines ($width pixels wide), and taking the padding out needs python3"
+  python3 -I -c '
 import sys
-path, header, width, height = sys.argv[1], *(int(a) for a in sys.argv[2:])
+path, header, line, pitch, height = sys.argv[1], *(int(a) for a in sys.argv[2:])
 data = open(path, "rb").read()
-lines, line = data[header:], width * 3
-pitch = len(lines) // height
-if pitch < line: sys.exit(f"{path}: {len(lines)} bytes cannot hold {height} lines of {line}")
-open(path, "wb").write(data[:header] + b"".join(lines[y * pitch:y * pitch + line] for y in range(height)))
-' "$file" "$header" "$width" "$height" || fail "$file could not be read line by line"
-  done
+open(path, "wb").write(data[:header] + b"".join(data[header + y * pitch:header + y * pitch + line] for y in range(height)))
+' "$file" "$header" "$line" "$pitch" "$height" || fail "$what could not be read line by line"
 }
-unpad "$screen"
-if [ -n "$shots" ]; then
-  n=2
-  while [ "$n" -le "$count" ]; do
-    unpad "$run/shown-$n.ppm"
-    n=$((n + 1))
-  done
-fi
 
 # The panel's picture: a P6 header, then RGB888 widened from the panel's
 # RGB565.
 [ -s "$screen" ] || fail "QEMU wrote no picture of the panel"
-{
-  IFS= read -r magic
-  IFS= read -r size
-  IFS= read -r depth
-} <"$screen"
-[ "$magic" = P6 ] || fail "the panel's picture is not a binary PPM (P6): it starts with \"$magic\""
-ppm_size "$size" "the panel's picture"
-header=$((${#magic} + ${#size} + ${#depth} + 3))
-# A picture cut short passes a check of a few of its pixels, and would be
-# kept for the author as the panel; each one is whole or the run fails.
-whole() {
-  local bytes
-  bytes="$(wc -c <"$1" | tr -d ' ')"
-  [ "$bytes" -ge $((header + width * height * 3)) ] ||
-    fail "$2 holds $(((bytes - header) / 3)) of its ${width}x${height} pixels"
-}
-whole "$screen" "the panel's picture"
+picture "$screen" "the panel's picture"
 case "$program" in
   bands) check_bands ;;
   smartwatch) check_watch ;;
@@ -489,10 +471,15 @@ if [ -n "$shots" ]; then
   # wakes the core once, and anything more is something polling.
   times=
   woke=0
+  first="${width}x${height}"
   n=1
   while [ "$n" -le "$count" ]; do
-    [ -s "$run/shown-$n.ppm" ] || fail "QEMU wrote no picture of the panel for shown $n"
-    whole "$run/shown-$n.ppm" "shown-$n.ppm"
+    if [ "$n" -gt 1 ]; then
+      [ -s "$run/shown-$n.ppm" ] || fail "QEMU wrote no picture of the panel for shown $n"
+      picture "$run/shown-$n.ppm" "shown-$n.ppm"
+      [ "${width}x${height}" = "$first" ] ||
+        fail "shown-$n.ppm is ${width}x${height}, where shown-1.ppm is $first"
+    fi
     # shellcheck disable=SC2046 # the line's two numbers, one word each
     set -- $(printf '%s\n' "$transcript" | sed -n "s/.*esp32s3-qemu: shown $n at \([0-9]*\), wakes \([0-9]*\).*/\1 \2/p")
     [ $# -eq 2 ] || fail "the program's line for shown $n does not say \"at <ms>, wakes <n>\""
@@ -544,27 +531,49 @@ open(sys.argv[2], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(
   done
   as="as PPM"
   [ -z "$converted" ] || as="as PPM and PNG"
+fi
+# Files made under a name of their own take the umask's mode, not mktemp's
+# 600 and 700.
+mask="$(umask)"
+# The panel's picture, from the run's own copy: written beside where the
+# author asked under a name of its own, and renamed there, so what is there
+# is a whole picture, this run's or another's, and never half of one.
+if [ -n "$shot" ]; then
+  mkdir -p "$(dirname "$shot")"
+  kept="$(mktemp "$(dirname "$shot")/.$(basename "$shot").XXXXXX")"
+  cp "$screen" "$kept"
+  chmod "$(printf '%o' $((0666 & ~mask)))" "$kept"
+  mv -f "$kept" "$shot"
+fi
+# The pictures that passed go to the author's directory together, in one
+# no other run writes: a name this run takes there (mktemp makes it, or
+# fails), filled under another name of its own and renamed over it whole.
+# A later run, or one beside it, hands over its own set and never replaces
+# this one, and the set is never seen half there. The line below names it.
+if [ -n "$shots" ]; then
+  set_dir="$(mktemp -d "$shots/run-$(date -u +%Y%m%d-%H%M%S)-XXXXXX")"
+  stage="$(mktemp -d "$shots/.run-XXXXXX")"
+  chmod "$(printf '%o' $((0777 & ~mask)))" "$stage"
   n=1
   while [ "$n" -le "$count" ]; do
-    mv "$run/shown-$n.ppm" "$shots/shown-$n.ppm"
+    mv "$run/shown-$n.ppm" "$stage/shown-$n.ppm"
     # A converter that failed part way left PNGs of some pictures only.
     if [ -n "$converted" ]; then
-      mv "$run/shown-$n.png" "$shots/shown-$n.png"
+      mv "$run/shown-$n.png" "$stage/shown-$n.png"
     else
-      rm -f "$run/shown-$n.png" "$shots/shown-$n.png"
+      rm -f "$run/shown-$n.png"
     fi
     n=$((n + 1))
   done
-  screen="$shots/shown-1.ppm"
+  # rename(2) puts a directory over an empty one in one step; mv would
+  # move it inside, and macOS's has no -T.
+  perl -e 'rename $ARGV[0], $ARGV[1] or die "$!\n"' "$stage" "$set_dir" ||
+    fail "the pictures that passed are in $stage and could not be renamed to $set_dir"
   printf '%s: %s pictures in %s (shown-1 to shown-%s, %s), shown at %s ms; each differs from the one before, and the core woke %s times for %s frames\n' \
-    "$(task_name)" "$count" "$shots" "$count" "$as" "$times" "$woke" "$((count - 1))"
+    "$(task_name)" "$count" "$set_dir" "$count" "$as" "$times" "$woke" "$((count - 1))"
   [ -z "$cpu" ] || printf '%s: QEMU used %s s of this machine'\''s CPU in %s ms\n' "$(task_name)" "$cpu" "$ran"
 fi
-if [ -n "$shot" ]; then
-  mkdir -p "$(dirname "$shot")"
-  cp "$screen" "$shot"
-  printf '%s: the panel'\''s picture is in %s\n' "$(task_name)" "$shot"
-fi
+[ -z "$shot" ] || printf '%s: the panel'\''s picture is in %s\n' "$(task_name)" "$shot"
 [ -n "$shots" ] || rm -f "$screen"
 rm -f "$image" "$uart" "$monitor" "$run/monitor.log" "$run/qemu.log"
 rmdir "$run"
