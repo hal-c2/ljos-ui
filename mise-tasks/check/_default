@@ -6,7 +6,7 @@ set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
 . "$(dirname "$0")/../_lib/env.sh"
 need_pinned_rust
-cargo fmt --all --check
+"$(dirname "$0")/../fmt" --check
 if [ $# -eq 0 ]; then
   cargo clippy --workspace --all-targets -- -D warnings
   exec "$(dirname "$0")/wasm"

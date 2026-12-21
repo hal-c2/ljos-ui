@@ -665,7 +665,10 @@ struct ButtonSeam<'a> {
 impl Buttons for ButtonSeam<'_> {
     fn read(&mut self) -> Option<ButtonEvent> {
         let (detents, turned) = critical_section::with(|cs| {
-            (DETENTS.borrow(cs).replace(0), TURNED.borrow(cs).replace(false))
+            (
+                DETENTS.borrow(cs).replace(0),
+                TURNED.borrow(cs).replace(false),
+            )
         });
         if turned {
             // A turn is the user, whatever it came to: listen for touch

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-#MISE description="Build examples/esp32s3-qemu (Ljós's no_std core on an ESP32-S3) on the esp toolchain, boot it in Espressif's QEMU with 8 MB of octal PSRAM and no window, and check what it prints over UART and shows on QEMU's virtual panel: esp32:qemu [--program bands|smartwatch] [--screenshot <file.ppm>] [--shots <dir> [--count N]]. LJOS_ESP_HOME names an espup install (rustup/, cargo/, export-esp.sh), LJOS_ESP_QEMU Espressif's qemu-system-xtensa, LJOS_ESP_QEMU_TIMEOUT the seconds the boot may take (60; --shots adds a second a picture), LJOS_ESP_WATCH_PICTURE the PNG the smartwatch's panel is compared with (the desktop's, features/tooling/small-devices/smartwatch-0941.png)"
+#MISE description="Build examples/esp32s3-qemu (Ljós's no_std core on an ESP32-S3) on the esp toolchain, boot it in Espressif's QEMU with 8 MB of octal PSRAM and no window, and check what it prints over UART and shows on QEMU's virtual panel: esp32:qemu [--program bands|smartwatch] [--build-only | --no-build] [--screenshot <file.ppm>] [--shots <dir> [--count N]]. --build-only builds the image and boots nothing, --no-build boots the image built before and builds nothing, so the build can take a build slot and the boot not (check:esp32 builds the bands' image where it is booted from). LJOS_ESP_HOME names an espup install (rustup/, cargo/, export-esp.sh), LJOS_ESP_QEMU Espressif's qemu-system-xtensa, LJOS_ESP_QEMU_TIMEOUT the seconds the boot may take (60; --shots adds a second a picture), LJOS_ESP_WATCH_PICTURE the PNG the smartwatch's panel is compared with (the desktop's, features/tooling/small-devices/smartwatch-0941.png)"
 #MISE dir="{{config_root}}"
 #USAGE flag "--program <name>" help="What the panel shows: bands (four coloured bands and a mark that steps each second), or smartwatch (examples/smartwatch, compiled with no JS engine, at 09:41 on 2026-11-18)" default="bands"
+#USAGE flag "--build-only" help="Build the program's image, say where it is, and boot nothing"
+#USAGE flag "--no-build" help="Boot the program's image as --build-only or check:esp32 built it, and build nothing: fails, naming it, when there is none"
 #USAGE flag "--screenshot <file>" help="Also keep QEMU's picture of the panel there, as PPM (this QEMU's screendump writes no PNG)"
 #USAGE flag "--shots <dir>" help="Keep the program running past idle and take a picture of the panel at each of its first frames, as shown-<n>.ppm (and .png when ImageMagick or python3 is there) in a directory of the run's own under <dir>, run-<time>-<id>, which it names once they passed; the pictures must change and the core must not wake more than its timer asks between them"
 #USAGE flag "--count <n>" help="How many frames --shots takes pictures of (4)" default="4"
@@ -11,8 +13,9 @@ set -euo pipefail
 
 # Read before moving to the checkout: a relative --screenshot is where the
 # author typed it.
-usage="usage: mise run esp32:qemu [--program bands|smartwatch] [--screenshot <file.ppm>] [--shots <dir> [--count N]]"
+usage="usage: mise run esp32:qemu [--program bands|smartwatch] [--build-only | --no-build] [--screenshot <file.ppm>] [--shots <dir> [--count N]]"
 program=bands
+build=yes
 shot=
 shots=
 count=
@@ -22,6 +25,11 @@ while [ $# -gt 0 ]; do
       [ $# -gt 1 ] || die "$usage"
       program="$2"
       shift 2
+      ;;
+    --build-only | --no-build)
+      [ "$build" = yes ] || die "$usage: --build-only and --no-build are one or the other"
+      build="${1#--}"
+      shift
       ;;
     --screenshot)
       [ $# -gt 1 ] || die "$usage"
@@ -51,6 +59,10 @@ if [ -n "$count" ]; then
   esac
 fi
 count="${count:-4}"
+# A build boots nothing, so there is nothing for these to picture.
+if [ "$build" = build-only ] && { [ -n "$shot" ] || [ -n "$shots" ]; }; then
+  die "$usage: --build-only boots nothing, so there is no panel for --screenshot or --shots to picture"
+fi
 # What each program is built with and says it shows.
 case "$program" in
   bands)
@@ -68,14 +80,16 @@ cd "$ljos_root"
 # Every tool is looked for before anything is built, so a machine without
 # them learns what is missing in one line rather than after a build.
 qemu="${LJOS_ESP_QEMU:-}"
-if [ -z "$qemu" ]; then
+if [ "$build" = build-only ]; then
+  :
+elif [ -z "$qemu" ]; then
   qemu="$(command -v qemu-system-xtensa 2>/dev/null || true)"
   [ -n "$qemu" ] || die "$(task_name) needs Espressif's qemu-system-xtensa (https://github.com/espressif/qemu/releases, the xtensa-softmmu archive): put it on PATH or set LJOS_ESP_QEMU to it"
 fi
-[ -x "$qemu" ] || die "$(task_name): LJOS_ESP_QEMU=$qemu is not a program; it names Espressif's qemu-system-xtensa"
+[ "$build" = build-only ] || [ -x "$qemu" ] || die "$(task_name): LJOS_ESP_QEMU=$qemu is not a program; it names Espressif's qemu-system-xtensa"
 # The watch's panel is compared with the desktop's picture of it, which
 # takes reading a PNG and CIELAB: Python's standard library has both.
-if [ "$program" = smartwatch ]; then
+if [ "$program" = smartwatch ] && [ "$build" != build-only ]; then
   command -v python3 >/dev/null 2>&1 ||
     die "$(task_name) --program smartwatch needs python3 to compare the panel with the desktop's picture of the watch"
   watch_picture="${LJOS_ESP_WATCH_PICTURE:-$ljos_root/features/tooling/small-devices/smartwatch-0941.png}"
@@ -111,16 +125,17 @@ fi
 # the example's rust-toolchain.toml.
 export RUSTUP_TOOLCHAIN=esp
 
-espflash="$(command -v espflash 2>/dev/null || true)"
-if [ -z "$espflash" ] && [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/espflash" ]; then
+espflash=
+[ "$build" = build-only ] || espflash="$(command -v espflash 2>/dev/null || true)"
+if [ "$build" != build-only ] && [ -z "$espflash" ] && [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/espflash" ]; then
   espflash="${CARGO_HOME:-$HOME/.cargo}/bin/espflash"
 fi
-[ -n "$espflash" ] || die "$(task_name) needs espflash, which is neither on PATH nor in ${CARGO_HOME:-$HOME/.cargo}/bin: cargo install espflash --locked"
+[ "$build" = build-only ] || [ -n "$espflash" ] || die "$(task_name) needs espflash, which is neither on PATH nor in ${CARGO_HOME:-$HOME/.cargo}/bin: cargo install espflash --locked"
 # It asks crates.io for a newer version otherwise.
 export ESPFLASH_SKIP_UPDATE_CHECK=true
 
 example="$ljos_root/examples/esp32s3-qemu"
-(cd "$example" && cargo --version) ||
+[ "$build" = no-build ] || (cd "$example" && cargo --version) ||
   die "$(task_name): no esp toolchain answered (above): install it with espup (https://github.com/esp-rs/espup, espup install), or set LJOS_ESP_HOME to an espup install"
 # The example builds into a target of its own in the checkout's corner. It
 # shares no artifact with the workspace (another toolchain and target), and
@@ -128,10 +143,25 @@ example="$ljos_root/examples/esp32s3-qemu"
 # would otherwise wait for every build of the workspace to finish. Each
 # program has its own: both make the same ELF, and a run of one would
 # otherwise flash the other's when their builds finish in between.
+# check:esp32 builds the bands' image into the same one, so a boot after it
+# finds the build up to date, or takes it as it is with --no-build.
 corner="$(checkout_dir esp32-qemu)"
 mkdir -p "$corner"
-(cd "$example" && CARGO_TARGET_DIR="$corner/target-$program" cargo build --release ${features:+--features "$features"})
 elf="$corner/target-$program/xtensa-esp32s3-none-elf/release/esp32s3-qemu"
+case "$build" in
+  no-build)
+    also=
+    [ "$program" != bands ] || also=" (or mise run check:esp32)"
+    [ -f "$elf" ] || die "$(task_name) --no-build: there is no image of --program $program at $elf to boot; build it first, with mise run esp32:qemu --program $program --build-only$also"
+    ;;
+  *)
+    (cd "$example" && CARGO_TARGET_DIR="$corner/target-$program" cargo build --release ${features:+--features "$features"})
+    ;;
+esac
+if [ "$build" = build-only ]; then
+  printf '%s: built the image of --program %s at %s; mise run esp32:qemu --program %s --no-build boots it\n' "$(task_name)" "$program" "$elf" "$program"
+  exit 0
+fi
 
 # One directory a run, so two runs at once keep their own UART logs. It is
 # removed when everything passed and kept, and named, when not.

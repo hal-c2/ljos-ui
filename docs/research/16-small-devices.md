@@ -423,7 +423,45 @@ moments above; more frames take a minute each. QEMU's speed says nothing of the 
 load in some 53,000 allocations (high-water 9.47 MB); in QEMU a high-water mark of 6.93 MB with some
 96,000 allocations live, 3.17 MB of it charged to the runtime and 3.76 MB to the app, with esp-alloc
 using 7.23 MB of 8.55 MB. So the QEMU example and the board give the heap the PSRAM the frame leaves
-(E9's Heap). What fills it, and how much of it a device must keep, is the next step's work.
+(E9's Heap).
+
+**What fills the heap** (E11, #1544). DHAT ran on a debug host build of the device crate's test
+`time_moves_the_hands_and_nothing_else_wakes_the_watch` (`valgrind --tool=dhat` on the test binary,
+`--exact --test-threads=1`). Its peak is 10,156,824 B in 52,892 blocks, close to E10's 9.07 MB in some
+53,000. By what allocated it:
+
+- **The reactive graph, 3.54 MB** (35 %, 13,600 blocks). Of that, 2.0 MB is node pages: nine pages
+  of 1,024 slots at 216 B each, made whole because this is the standard library. A further 279 KB is
+  the scope table.
+- **The engine's object records, 2.88 MB** (28 %, 18,200 blocks). These include:
+  - the object table: 508 KB;
+  - the node-to-property map: 262 KB;
+  - the binding closures: 583 KB in 3,500 blocks;
+  - the types' static metadata: 343 KB;
+  - the per-node writes: 314 KB;
+  - the field reads: 193 KB;
+  - the AOT tier's programs: 210 KB.
+- **The decoded IR, 1.14 MB** (11 %, 4,000 blocks). These are postcard's sequences, copied out of
+  the program's bytes.
+- **The render tree and the bare UI, 1.28 MB.** The render tree's node table alone is 492 KB. The
+  glow's layers are 24 KB, and the scene's attach is 80 KB.
+- **The test's own two frame buffers, 0.83 MB.** A device does not have these.
+- **The rest:** the Repeater's delegates take 9 KB and glyph layout 12 KB. The glyphs themselves
+  are baked into flash (below).
+
+So the watch's heap is its live model: objects, nodes and bindings. It is not pictures and not
+text.
+
+**What a device keeps** (decision). A device keeps the live model. It does not keep two parts of
+the peak:
+
+- **The room four tables leave by doubling.** The objects, render nodes and scopes tables and the
+  node-to-property map make up 1.54 MB, and each can have up to twice what it holds. Without the
+  standard library the graph's node pages already grow as they fill, which is part of why QEMU's
+  peak, 6.93 MB, is below the host's.
+- **The decoded IR, 1.14 MB.** On a device it copies bytes that are already in flash.
+
+Both are #1585, which also adds a memory check in QEMU that catches either part coming back.
 
 **Flash** (2026-12-21, esp toolchain, release). With the watch, QEMU's app image is 3,721,344 B of
 the 4,128,768 B factory partition (90.13 %). The board's image is 3,693,485 B (.text 2,333,413,
