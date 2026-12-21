@@ -217,7 +217,10 @@ pub(crate) fn is_managed(engine: &Engine, anim: ObjectId) -> bool {
     let Some(owner) = engine.owner(anim) else {
         return false;
     };
-    if is_a::<SequentialAnimation>(engine, owner) || is_a::<ParallelAnimation>(engine, owner) {
+    if is_a::<SequentialAnimation>(engine, owner)
+        || is_a::<ParallelAnimation>(engine, owner)
+        || is_a::<super::transition::Transition>(engine, owner)
+    {
         return matches!(
             engine.untrack(|| engine.read_by_name(owner, "animations")),
             Value::List(l) if l.iter().any(|v| v.as_object() == Some(anim))

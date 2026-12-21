@@ -28,6 +28,7 @@ pub mod input;
 pub mod item;
 pub mod layout;
 mod layout_distribute;
+pub mod positioner;
 pub mod rectangle;
 pub mod repeater;
 pub mod scene;
@@ -37,6 +38,7 @@ pub mod text;
 
 pub use effect::{GlowMemory, MultiEffect};
 pub use item::Item;
+pub use positioner::{Positioner, PositionerAttached};
 pub use rectangle::{Rectangle, RectangleBorder};
 pub use scene::{Kind, Scene, SceneError};
 pub use screen::{Drawn, Screen, ScreenError};
