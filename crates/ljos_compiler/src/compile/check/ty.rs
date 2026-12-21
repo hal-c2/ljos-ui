@@ -385,6 +385,9 @@ pub(crate) struct Arena {
     /// is wanted; that object type was made first, so its names are
     /// wanted.
     array_members: HashMap<Ty, Vec<(&'static str, Ty)>>,
+    /// `() => string`: any object's `toString`, made with the arena for
+    /// `Checker::takes`, which makes no type.
+    to_string: Ty,
 }
 
 impl Arena {
@@ -398,6 +401,7 @@ impl Arena {
             arrays: Vec::new(),
             wanted: Vec::new(),
             array_members: HashMap::new(),
+            to_string: Ty::ERROR,
         };
         for kind in [
             Kind::Error,
@@ -417,7 +421,13 @@ impl Arena {
         ] {
             arena.intern(kind);
         }
+        arena.to_string = super::builtins::to_string(&mut arena);
         arena
+    }
+
+    /// `() => string`, what `toString` is on any object that has no other.
+    pub(crate) fn to_string(&self) -> Ty {
+        self.to_string
     }
 
     pub(crate) fn kind(&self, ty: Ty) -> &Kind {

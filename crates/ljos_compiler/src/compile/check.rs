@@ -55,7 +55,7 @@ use ljos_syntax::{
 
 use super::Compiler;
 use crate::{Code, Diagnostic};
-use ty::{Arena, Kind, Param, Sig, Ty, article, is_number_name};
+use ty::{Arena, Field, Kind, Param, Sig, Ty, article, is_number_name};
 
 /// The module of Ljós's items. A `.qml` file that imports it is written
 /// for Ljós, which is `qml-ljos-syntax`; the import makes no file one of
@@ -2430,8 +2430,47 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             // (`member_one`): only one with no signature to be comes
             // here, and it goes where any function does.
             (Kind::Function(_), Kind::Method(..)) => true,
+            (Kind::Record(fields), Kind::Function(_) | Kind::Method(..)) => {
+                self.function_shape_takes(fields, strict, loose)
+            }
             _ => false,
         }
+    }
+
+    /// `takes_in` of an object type where a function is given: by the
+    /// members `meets` reads of one (`own_member`), `length`, `name` and
+    /// `toString`, where the members the checker gives no type let by.
+    /// Where every field is optional, the function must have one of them
+    /// (tsc's TS2559).
+    fn function_shape_takes(
+        &self,
+        fields: &[Field],
+        strict: bool,
+        loose: &mut Vec<(Ty, Ty)>,
+    ) -> bool {
+        let mut shared = false;
+        for field in fields {
+            let (member, strict) = match &*field.name {
+                "length" => (Ty::NUMBER, strict),
+                "name" => (Ty::STRING, strict),
+                // A method's parameters either way, as `meets` compares one.
+                "toString" | "toLocaleString" => (self.arena.to_string(), false),
+                name if builtins::FUNCTION_UNTYPED.contains(&name)
+                    || builtins::OBJECT_UNTYPED.contains(&name) =>
+                {
+                    // DECISION: let by, as `meets` lets it.
+                    shared = true;
+                    continue;
+                }
+                _ if field.optional => continue,
+                _ => return false,
+            };
+            if !self.takes_in(field.ty, member, strict, loose) {
+                return false;
+            }
+            shared = true;
+        }
+        shared || fields.is_empty()
     }
 
     /// `takes_in` of object types, one of them with an index signature at
