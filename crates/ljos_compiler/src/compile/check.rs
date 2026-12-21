@@ -23,6 +23,7 @@ mod builtins;
 mod controller;
 mod cycle;
 mod expr;
+mod interface;
 mod javascript;
 mod mcp;
 mod messages;
@@ -3643,7 +3644,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             );
             return;
         }
-        if let Some(interface) = self.arena.interface_name(given).map(str::to_owned) {
+        if self.arena.interface_name(given).is_some() {
+            let interface = self.arena.display(given, &|o| self.obj_name(o));
             let kind = self.arena.kind(given).clone();
             let plain = self.arena.intern(kind);
             if self.takes(target, plain) {

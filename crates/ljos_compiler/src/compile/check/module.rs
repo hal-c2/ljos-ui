@@ -1101,14 +1101,22 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 }
             }
             Declaration::TSTypeAliasDeclaration(alias) => {
+                let locals = self.locals.len();
+                let (params, defaults) = self.declared_generics(alias.type_parameters.as_deref());
                 let ty = self.annot(&alias.type_annotation);
+                self.locals.truncate(locals);
+                self.arena.generic_alias(ty, params, defaults);
                 self.bind(alias.id.name.as_str(), ty, Binding::Type);
             }
             Declaration::TSInterfaceDeclaration(interface) => {
+                let locals = self.locals.len();
+                let (params, defaults) =
+                    self.declared_generics(interface.type_parameters.as_deref());
                 let own = self.record(&interface.body.body);
                 let ty = self.extended(own, interface);
+                self.locals.truncate(locals);
                 let name = interface.id.name.as_str();
-                let ty = self.arena.interface(ty, name);
+                let ty = self.arena.generic_interface(ty, name, params, defaults);
                 self.bind(name, ty, Binding::Type);
             }
             _ => {}
@@ -1130,7 +1138,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         let mut members = own.clone();
         let mut fields: Vec<Field> = Vec::new();
         let mut bases = Vec::new();
-        let mut named = Vec::new();
+        let mut base_types = Vec::new();
         for heritage in extends {
             let arguments: &[TSType<'a>] = match &heritage.type_arguments {
                 Some(arguments) => &arguments.params,
@@ -1152,14 +1160,17 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             }
             members.inherit(&inherited);
             bases.push(inherited);
-            named.push(base);
+            base_types.push(base);
         }
         fields.retain(|field| !own.fields.iter().any(|f| f.same_key(field)));
         fields.extend(own.fields.iter().cloned());
         members.fields = fields.into_boxed_slice();
+        if !self.heritage_fit(&members, &own, (&base_types, &bases), interface) {
+            return self.arena.object(members);
+        }
         self.inherited_fit(&members, &own, &bases, interface);
         self.inherited_index_fit(&members, &own, &bases, interface);
-        self.base_index_fit(&members, &bases, &named, interface);
+        self.base_index_fit(&members, &bases, &base_types, interface);
         self.arena.object(members)
     }
 
