@@ -254,13 +254,20 @@ impl LjosWorld {
     /// The entry is unknown, or some backend accepted it or could not answer.
     pub fn load_rejected(&mut self, entry: &str) -> Result<(), String> {
         let files = self.files_for(entry)?;
+        let mut refusals = Vec::new();
         self.each(|b| match b.load(&files, entry) {
-            Err(BackendError::Failed(_)) => Ok(()),
+            Err(BackendError::Failed(why)) => {
+                refusals.push(why);
+                Ok(())
+            }
             Err(other) => Err(other),
             Ok(()) => Err(BackendError::Failed(format!(
                 "{entry:?} loaded without an error"
             ))),
-        })
+        })?;
+        // What each backend said, for `the message mentions`.
+        self.refusals = refusals;
+        Ok(())
     }
 
     /// Run every staged file with each backend's test runner and keep

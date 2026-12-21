@@ -2,10 +2,14 @@
 //! scenarios about what the engine does with such types. No scenario that
 //! does not import the module sees them.
 
+use std::sync::Arc;
+
 use ljos::prelude::*;
 use ljos_engine::{
-    Engine, EngineError, LjosObject, LogLevel, ObjectId, ScopedEvent, Version, ljos_singleton,
+    Engine, EngineError, LjosObject, LogLevel, MapSource, ObjectId, ScopedEvent, Version,
+    ljos_singleton,
 };
+use ljos_ir::CompiledFile;
 use ljos_quick3d::{ComponentType, Geometry, PrimitiveType, Semantic};
 
 /// One for each window (`features/language/singletons-per-window.feature`).
@@ -279,6 +283,59 @@ pub(super) fn register(engine: &Engine) {
     engine.register_module(
         ljos::module!("Fixtures" 1.0 => [Browser, Holder, Fan, TwoUvSquare, Strip]),
     );
+    register_files(engine);
+}
+
+/// The types of the module a library writes in QML, as a style writes its
+/// controls: what a scenario learns of such a type whose file does not
+/// load (`features/components/library-types-that-do-not-load.feature`).
+/// Each is the file's key, its text, and whether the library carries it
+/// compiled for an IR version this engine does not read, as a library
+/// built before the engine was would.
+const LIBRARY: &[(&str, &str, bool)] = &[
+    // A binding only the JavaScript engine runs, so a program built
+    // without it cannot load the file.
+    (
+        "Fixtures/Matcher",
+        "import QtQuick\nItem {\n    property bool matched: /^a+$/.test(\"aaa\")\n}\n",
+        false,
+    ),
+    ("Fixtures/Stale", "import QtQuick\nItem { }\n", true),
+];
+
+fn register_files(engine: &Engine) {
+    // Compiled once: every scenario's engine registers the module.
+    static COMPILED: std::sync::OnceLock<Vec<(&str, Arc<CompiledFile>)>> =
+        std::sync::OnceLock::new();
+    let compiled = COMPILED.get_or_init(|| {
+        let mut project = ljos_compiler::Project::new(ljos_front::QtTypeOracle);
+        for (key, source, _) in LIBRARY {
+            project.add(key, *source);
+        }
+        LIBRARY
+            .iter()
+            .map(|(key, _, stale)| {
+                let c = ljos_compiler::compile_file(&project, key)
+                    .unwrap_or_else(|d| panic!("the fixture {key} does not compile: {d:?}"));
+                assert!(!c.has_errors(), "the fixture {key}: {:?}", c.diagnostics);
+                let mut file = c.file;
+                if *stale {
+                    file.version = 0;
+                }
+                (*key, Arc::new(file))
+            })
+            .collect()
+    });
+    let mut library = MapSource::new();
+    for (key, file) in compiled {
+        library.insert(*key, file.clone());
+    }
+    engine.add_component_library(library);
+    for (key, _) in compiled {
+        if let Err(e) = engine.register_file_type("Fixtures", Version::new(1, 0), key) {
+            panic!("the fixture {key}: {e}");
+        }
+    }
 }
 
 /// What a scenario reads in the log: when a window's `Document` is made
