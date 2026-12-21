@@ -9,10 +9,12 @@
 //! `enum`, `const`, `anyOf` and `pattern`; those are what is checked here.
 //! Any other keyword is left unchecked, which lets a value through rather
 //! than refusing it: the application still sees it, typed as its code
-//! reads it. So is a regular expression this crate cannot read (one only
-//! ECMAScript has, or any without the `server` feature, which brings the
-//! `regex` crate): a key it is for counts as one it matches, and a string
-//! is not held to it.
+//! reads it. A regular expression is read as ECMA-262 reads it, which is
+//! what JSON Schema says a pattern is. One this crate cannot read (a
+//! lookaround or a back reference, or any without the `server` or `inspect`
+//! feature, which bring the `regex` crate) matches nothing it is sure of: a
+//! string held to it is refused, and a key it is for is held to
+//! `properties` and `additionalProperties` as a key no pattern matches.
 
 use serde_json::{Map, Value};
 
@@ -261,51 +263,79 @@ fn check(schema: &Map<String, Value>, value: &Value, at: &mut String) -> Result<
             ),
         );
     }
-    if let (Some(Value::String(pattern)), Value::String(text)) = (schema.get("pattern"), value)
-        && matches(pattern, text) == Some(false)
-    {
-        return fail(
-            at,
-            format!(
-                "expected a string that matches `{pattern}`, got {}",
-                shown(value)
-            ),
-        );
+    if let (Some(Value::String(pattern)), Value::String(text)) = (schema.get("pattern"), value) {
+        match matches(pattern, text) {
+            Some(true) => {}
+            Some(false) => {
+                return fail(
+                    at,
+                    format!(
+                        "expected a string that matches `{pattern}`, got {}",
+                        shown(value)
+                    ),
+                );
+            }
+            None => {
+                return fail(
+                    at,
+                    format!(
+                        "expected a string that matches `{pattern}`, which this server cannot read, got {}",
+                        shown(value)
+                    ),
+                );
+            }
+        }
     }
     if let Some(Value::Array(options)) = schema.get("anyOf") {
         let mut first = None;
-        for option in options.iter().filter_map(Value::as_object) {
-            match check(option, value, &mut at.clone()) {
+        let mut shut = None;
+        for option in options {
+            match held(option, value, &mut at.clone()) {
                 Ok(()) => {
                     first = None;
+                    shut = None;
                     break;
                 }
-                Err(e) => {
+                // The first option's reason reads best when the options are
+                // alternatives for one shape (`string | null`); a `false`
+                // one has none to give.
+                Err(e) if option.is_object() => {
                     first.get_or_insert(e);
+                }
+                Err(e) => {
+                    shut.get_or_insert(e);
                 }
             }
         }
-        if let Some(e) = first {
-            // The first option's reason reads best when the options are
-            // alternatives for one shape (`string | null`).
+        if let Some(e) = first.or(shut) {
             return Err(e);
         }
     }
     match value {
         Value::Object(fields) => object(schema, fields, at),
         Value::Array(items) => {
-            let Some(Value::Object(item)) = schema.get("items") else {
+            let Some(item) = schema.get("items") else {
                 return Ok(());
             };
             for (i, value) in items.iter().enumerate() {
                 let len = at.len();
                 at.push('/');
                 at.push_str(&i.to_string());
-                check(item, value, at)?;
+                held(item, value, at)?;
                 at.truncate(len);
             }
             Ok(())
         }
+        _ => Ok(()),
+    }
+}
+
+/// Checks `value` against a subschema, which JSON Schema lets be `true`,
+/// holding any value, or `false`, holding none.
+fn held(schema: &Value, value: &Value, at: &mut String) -> Result<(), SchemaError> {
+    match schema {
+        Value::Object(schema) => check(schema, value, at),
+        Value::Bool(false) => fail(at, format!("no value is taken here, got {}", shown(value))),
         _ => Ok(()),
     }
 }
@@ -330,24 +360,26 @@ fn object(
         // A JSON pointer escapes `~` and `/` in a name (RFC 6901).
         at.push_str(&name.replace('~', "~0").replace('/', "~1"));
         // Every pattern a key matches holds its value, a property or not;
-        // `additionalProperties` is for a key neither names.
+        // `additionalProperties` is for a key neither names. A pattern this
+        // crate cannot read is not sure to match, so it does not take the
+        // key from `additionalProperties`.
         let mut patterned = false;
-        for (pattern, held) in patterns.into_iter().flatten() {
-            let matched = matches(pattern, name);
-            if matched == Some(false) {
-                continue;
-            }
-            patterned = true;
-            if let (Some(true), Value::Object(held)) = (matched, held) {
-                check(held, value, at)?;
+        let mut unread = Vec::new();
+        for (pattern, by) in patterns.into_iter().flatten() {
+            match matches(pattern, name) {
+                Some(true) => {
+                    patterned = true;
+                    held(by, value, at)?;
+                }
+                Some(false) => {}
+                None => unread.push(format!("`{pattern}`")),
             }
         }
         match (
             properties.and_then(|p| p.get(name)),
             schema.get("additionalProperties"),
         ) {
-            (Some(Value::Object(property)), _) => check(property, value, at)?,
-            (Some(_), _) => {}
+            (Some(property), _) => held(property, value, at)?,
             (None, _) if patterned => {}
             (None, Some(Value::Bool(false))) => {
                 at.truncate(len);
@@ -361,29 +393,119 @@ fn object(
                         .flat_map(|p| p.keys())
                         .map(|pattern| format!("a key that matches `{pattern}`")),
                 );
-                let takes = if known.is_empty() {
+                let mut takes = if known.is_empty() {
                     "it takes none".to_owned()
                 } else {
                     format!("it takes {}", known.join(", "))
                 };
+                if !unread.is_empty() {
+                    takes.push_str(&format!(
+                        "; this server cannot read {}, so it takes no key by {}",
+                        unread.join(", "),
+                        if unread.len() == 1 { "it" } else { "them" }
+                    ));
+                }
                 return fail(at, format!("`{name}` is not an argument: {takes}"));
             }
-            (None, Some(Value::Object(rest))) => check(rest, value, at)?,
-            (None, _) => {}
+            (None, Some(rest)) => held(rest, value, at)?,
+            (None, None) => {}
         }
         at.truncate(len);
     }
     Ok(())
 }
 
-/// Whether `text` matches the regular expression `pattern`, or `None` when
-/// it is one this crate cannot read.
+/// Whether `text` matches the ECMA-262 regular expression `pattern`, or
+/// `None` when it is one this crate cannot read.
 #[cfg(any(feature = "server", feature = "inspect"))]
 fn matches(pattern: &str, text: &str) -> Option<bool> {
     // DECISION: a schema's patterns are compiled each time it is checked.
     // A tool's are few and short and its calls come from an agent, not a
     // loop; a cache would be state the checker otherwise has none of.
-    regex::Regex::new(pattern).ok().map(|re| re.is_match(text))
+    regex::Regex::new(&ecma(pattern)?)
+        .ok()
+        .map(|re| re.is_match(text))
+}
+
+/// ECMAScript's white space and line ends, which its `\s` is (ECMA-262
+/// WhiteSpace and LineTerminator), as the inside of a class.
+#[cfg(any(feature = "server", feature = "inspect"))]
+const SPACE: &str = r"\t\n\x0B\f\r \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF";
+
+/// `pattern`, an ECMA-262 regular expression, written as the `regex` crate
+/// reads the same strings. That crate's `\d`, `\w`, `\s` and `\b` are
+/// Unicode's and its `.` stops only at `\n`, where ECMAScript's (without
+/// the `u` flag) are ASCII and its line ends; in a class `[` is itself and
+/// `&&`, `--` and `~~` are no operators. What either cannot read, a
+/// lookaround or a back reference, is left for the crate to refuse.
+#[cfg(any(feature = "server", feature = "inspect"))]
+fn ecma(pattern: &str) -> Option<String> {
+    const WORD: &str = "0-9A-Za-z_";
+    let mut out = String::with_capacity(pattern.len() + 16);
+    let mut chars = pattern.chars().peekable();
+    let mut class = false;
+    // The source character before this one in a class, for `--`.
+    let mut last = None;
+    while let Some(c) = chars.next() {
+        match (class, c) {
+            (_, '\\') => {
+                let escaped = chars.next()?;
+                let digit = chars.peek().is_some_and(char::is_ascii_digit);
+                let spelled = match (class, escaped) {
+                    (false, 'd') => "[0-9]".to_owned(),
+                    (false, 'D') => "[^0-9]".to_owned(),
+                    (false, 'w') => format!("[{WORD}]"),
+                    (false, 'W') => format!("[^{WORD}]"),
+                    (false, 's') => format!("[{SPACE}]"),
+                    (false, 'S') => format!("[^{SPACE}]"),
+                    (false, 'b') => r"(?-u:\b)".to_owned(),
+                    (false, 'B') => r"(?-u:\B)".to_owned(),
+                    (true, 'd') => "0-9".to_owned(),
+                    (true, 'w') => WORD.to_owned(),
+                    (true, 's') => SPACE.to_owned(),
+                    (true, 'D') => "[^0-9]".to_owned(),
+                    (true, 'W') => format!("[^{WORD}]"),
+                    (true, 'S') => format!("[^{SPACE}]"),
+                    (true, 'b') => r"\x08".to_owned(),
+                    (_, '0') if !digit => r"\x00".to_owned(),
+                    (_, other) => format!("\\{other}"),
+                };
+                out.push_str(&spelled);
+                last = (class && escaped != '-').then_some(escaped);
+                continue;
+            }
+            (false, '.') => out.push_str(r"[^\n\r\u2028\u2029]"),
+            (false, '[') => {
+                let negated = chars.next_if_eq(&'^').is_some();
+                if chars.next_if_eq(&']').is_some() {
+                    // `[]` holds nothing and `[^]` everything.
+                    out.push_str(if negated {
+                        r"[\x00-\x{10FFFF}]"
+                    } else {
+                        r"[a&&b]"
+                    });
+                } else {
+                    out.push_str(if negated { "[^" } else { "[" });
+                    class = true;
+                    last = None;
+                }
+                continue;
+            }
+            (true, ']') => {
+                out.push(']');
+                class = false;
+            }
+            (true, '[' | '&' | '~') => {
+                out.push('\\');
+                out.push(c);
+            }
+            // A `-` after a range's `-` is that range's end.
+            (true, '-') if last == Some('-') => out.push_str(r"\-"),
+            _ => out.push(c),
+        }
+        last = class.then_some(c);
+    }
+    Some(out)
 }
 
 #[cfg(not(any(feature = "server", feature = "inspect")))]
@@ -609,13 +731,101 @@ mod tests {
         assert_eq!(other.at, "");
         assert!(other.message.contains("`colour`"), "{}", other.message);
         assert!(other.message.contains("^data-"), "{}", other.message);
-        // A pattern this crate cannot read lets its keys by unchecked.
-        let lookahead = schema(json!({
+        // A pattern this crate cannot read matches no key it is sure of, so
+        // each key is held to what holds a key no pattern matches.
+        let unread = schema(json!({
             "type": "object",
             "patternProperties": {"^(a)\\1$": {"type": "number"}},
             "additionalProperties": false
         }));
-        assert_eq!(validate(&lookahead, &json!({"a": "x"})), Ok(()));
+        let shut = validate(&unread, &json!({"aa": 1})).unwrap_err();
+        assert!(shut.message.contains("`aa`"), "{}", shut.message);
+        assert!(shut.message.contains("cannot read"), "{}", shut.message);
+        let rest = schema(json!({
+            "type": "object",
+            "patternProperties": {"^(?=a)a+$": {"type": "number"}},
+            "additionalProperties": {"type": "string"}
+        }));
+        assert_eq!(validate(&rest, &json!({"aa": "x"})), Ok(()));
+        assert_eq!(validate(&rest, &json!({"aa": 1})).unwrap_err().at, "/aa");
+        // So is a string held to one: it is not sure to match.
+        let text = schema(json!({"type": "string", "pattern": "^(?=a)"}));
+        let unsure = validate(&text, &json!("a")).unwrap_err();
+        assert!(unsure.message.contains("cannot read"), "{}", unsure.message);
+    }
+
+    #[cfg(any(feature = "server", feature = "inspect"))]
+    #[test]
+    fn a_false_schema_holds_no_value_and_a_true_one_any() {
+        let held = schema(json!({
+            "type": "object",
+            "properties": {"gone": false, "any": true},
+            "patternProperties": {"^x-": false},
+            "additionalProperties": true
+        }));
+        assert_eq!(validate(&held, &json!({"any": [1], "other": 2})), Ok(()));
+        assert_eq!(
+            validate(&held, &json!({"gone": 1})).unwrap_err().at,
+            "/gone"
+        );
+        assert_eq!(validate(&held, &json!({"x-a": 1})).unwrap_err().at, "/x-a");
+        let none = schema(json!({"type": "object", "additionalProperties": false}));
+        assert!(validate(&none, &json!({"a": 1})).is_err());
+        let rest = schema(
+            json!({"type": "object", "properties": {"a": true}, "additionalProperties": {"type": "number"}}),
+        );
+        assert_eq!(validate(&rest, &json!({"b": 1})), Ok(()));
+        assert_eq!(validate(&rest, &json!({"b": "x"})).unwrap_err().at, "/b");
+        let empty = schema(json!({"type": "array", "items": false}));
+        assert_eq!(validate(&empty, &json!([])), Ok(()));
+        assert_eq!(validate(&empty, &json!([1])).unwrap_err().at, "/0");
+        let either = schema(json!({"anyOf": [false, {"type": "string"}]}));
+        assert_eq!(validate(&either, &json!("a")), Ok(()));
+        let wrong = validate(&either, &json!(1)).unwrap_err();
+        assert!(wrong.message.contains("string"), "{}", wrong.message);
+        let open = schema(json!({"anyOf": [false, true]}));
+        assert_eq!(validate(&open, &json!(1)), Ok(()));
+        let shut = schema(json!({"anyOf": [false]}));
+        assert!(validate(&shut, &json!(1)).is_err());
+    }
+
+    #[cfg(any(feature = "server", feature = "inspect"))]
+    #[test]
+    fn a_pattern_reads_as_ecma_262_reads_it() {
+        let fits = |pattern: &str, text: &str| {
+            let string = schema(json!({"type": "string", "pattern": pattern}));
+            validate(&string, &json!(text)).is_ok()
+        };
+        // `\d`, `\w` and `\b` are ASCII; `\s` is ECMAScript's white space and
+        // line ends, and `.` no line end.
+        assert!(fits(r"^\d+$", "42"));
+        assert!(!fits(r"^\d+$", "\u{664}\u{662}"));
+        assert!(fits(r"^\D$", "\u{664}"));
+        assert!(fits(r"^\w+$", "a_1"));
+        assert!(!fits(r"^\w+$", "\u{e9}"));
+        assert!(fits(r"^\W$", "\u{e9}"));
+        assert!(fits(r"^\s$", "\u{feff}"));
+        assert!(!fits(r"^\s$", "\u{85}"));
+        assert!(fits(r"^\S$", "\u{85}"));
+        assert!(!fits(r"^.$", "\r"));
+        assert!(!fits(r"^.$", "\u{2028}"));
+        assert!(fits(r"^.$", "\u{e9}"));
+        assert!(fits(r"a\b", "a\u{e9}"));
+        assert!(!fits(r"a\B", "a\u{e9}"));
+        // In a class too, where `[` is itself and `\b` a backspace.
+        assert!(fits(r"^[\d\s-]+$", "1 2-3"));
+        assert!(!fits(r"^[\d\s-]+$", "\u{661}"));
+        assert!(fits(r"^[^\D]$", "7"));
+        assert!(!fits(r"^[^\D]$", "\u{667}"));
+        assert!(fits(r"^[\W]$", "\u{e9}"));
+        assert!(fits(r"^[[]$", "["));
+        assert!(fits(r"^[\b]$", "\u{8}"));
+        assert!(fits(r"^[a&&b]$", "&"));
+        assert!(fits(r"^[!--]$", ","));
+        // `[]` holds nothing and `[^]` anything, a line end too.
+        assert!(!fits(r"^a[]", "a"));
+        assert!(fits(r"^[^]$", "\n"));
+        assert!(fits(r"^\0$", "\u{0}"));
     }
 
     #[test]

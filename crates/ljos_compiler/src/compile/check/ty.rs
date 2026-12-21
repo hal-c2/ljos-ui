@@ -305,25 +305,68 @@ impl Pattern {
 
     /// The pattern as a JSON Schema (ECMA-262) regular expression that
     /// finds every key of it. A hole that runs to a text of one character
-    /// is anything but that character, as tsc reads it; one that runs to a
-    /// longer text is anything, the least of it first, which lets by keys
-    /// tsc reads otherwise; a `${number}` is told by its characters only,
-    /// so `1e400` is let by, and a `${number}` or `${bigint}` hole that
-    /// runs to a text may run past where tsc stops. It never leaves out a
-    /// key of the pattern.
+    /// holds none of that character, as tsc reads it, so it ends where tsc
+    /// ends it; one that runs to a longer text is anything, the least of it
+    /// first, which lets by keys tsc reads otherwise; and a `${number}` is
+    /// told by its characters only, so `1e400` is let by. It never leaves
+    /// out a key of the pattern.
     pub(crate) fn regex(&self) -> String {
+        self.expression(false)
+    }
+
+    /// A regular expression that finds only keys of the pattern, where
+    /// `regex` would find others too: a `${number}` hole's digits are
+    /// bounded so that each is finite, and a hole that runs to a longer
+    /// text holds none of that text's first character, so the text is
+    /// found where the hole ends. `None` where `regex` finds only keys of
+    /// the pattern already.
+    pub(crate) fn sure_regex(&self) -> Option<String> {
+        let sure = self.expression(true);
+        (sure != self.regex()).then_some(sure)
+    }
+
+    /// Whether `name` holds this pattern's texts in order, the first at its
+    /// start and the last at its end, which every key `regex` finds does.
+    pub(crate) fn has_texts(&self, name: &str) -> bool {
+        let (texts, _) = self.split();
+        let (first, rest) = texts.split_first().expect("one text");
+        let (last, middle) = rest.split_last().unwrap_or((first, &[]));
+        let Some(name) = name.strip_prefix(first.as_str()) else {
+            return false;
+        };
+        let Some(mut name) = name.strip_suffix(last.as_str()) else {
+            return false;
+        };
+        for text in middle {
+            match name.find(text.as_str()) {
+                Some(at) => name = &name[at + text.len()..],
+                None => return false,
+            }
+        }
+        true
+    }
+
+    fn expression(&self, sure: bool) -> String {
         let (texts, holes) = self.split();
         let mut regex = String::from("^");
         push_escaped(&mut regex, &texts[0], false);
         for (at, hole) in holes.iter().enumerate() {
             let after = &texts[at + 1];
             let last = at + 1 == holes.len();
+            // The character the hole holds none of: tsc runs it to where the
+            // text after it is first found.
+            let avoid = match single(after) {
+                _ if last => None,
+                Some(c) => Some(c),
+                None if sure => after.chars().next(),
+                None => None,
+            };
             let hole = match hole {
                 // The rest, which a pattern that ends there need not say.
                 Piece::String if last && after.is_empty() => return regex,
                 Piece::String if last => "[\\s\\S]*".to_string(),
                 Piece::String if after.is_empty() => "[\\s\\S]".to_string(),
-                Piece::String => match single(after) {
+                Piece::String => match avoid {
                     Some(c) => {
                         let mut class = String::from("[^");
                         push_escaped(&mut class, &c.to_string(), true);
@@ -332,10 +375,16 @@ impl Pattern {
                     }
                     None => "[\\s\\S]*?".to_string(),
                 },
-                Piece::Number if !last && after.is_empty() => format!("[0-9{SPACE}]"),
-                Piece::Number => number_regex(),
+                Piece::Number if !last && after.is_empty() => {
+                    let one: Vec<(char, char)> = [('0', '9')]
+                        .into_iter()
+                        .chain(SPACE.iter().copied())
+                        .collect();
+                    class(&one, None).expect("digits")
+                }
+                Piece::Number => number_regex(avoid, sure),
                 Piece::BigInt if !last && after.is_empty() => "[0-9]".to_string(),
-                Piece::BigInt => BIGINT_TEXT.to_string(),
+                Piece::BigInt => bigint_regex(avoid),
                 Piece::Text(_) => unreachable!("a hole is no text"),
             };
             regex.push_str(&hole);
@@ -441,22 +490,134 @@ pub(crate) enum Normal {
     String,
 }
 
-/// JavaScript's white space and line ends, as a regular expression's class
-/// holds them: what `+text` drops around a number.
-const SPACE: &str =
-    "\\t\\n\\x0B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF";
+/// JavaScript's white space and line ends: what `+text` drops around a
+/// number.
+const SPACE: &[(char, char)] = &[
+    ('\t', '\r'),
+    (' ', ' '),
+    ('\u{a0}', '\u{a0}'),
+    ('\u{1680}', '\u{1680}'),
+    ('\u{2000}', '\u{200a}'),
+    ('\u{2028}', '\u{2029}'),
+    ('\u{202f}', '\u{202f}'),
+    ('\u{205f}', '\u{205f}'),
+    ('\u{3000}', '\u{3000}'),
+    ('\u{feff}', '\u{feff}'),
+];
 
-/// A regular expression of `is_number_text`'s texts, but that it lets
-/// by a number too big to be finite.
-fn number_regex() -> String {
-    format!(
-        "(?:[{SPACE}]*(?:[+-]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?\
-         |0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+)[{SPACE}]*|[{SPACE}]+)"
-    )
+/// A regular expression of `is_number_text`'s texts that hold no `avoid`,
+/// but that it lets by a number too big to be finite, unless `finite`
+/// bounds its digits so that each is. Each class leaves `avoid` out and
+/// each form that writes it is dropped, which leaves exactly the texts
+/// without it.
+fn number_regex(avoid: Option<char>, finite: bool) -> String {
+    let of = |ranges: &[(char, char)]| class(ranges, avoid);
+    let space = of(SPACE).expect("more than one space");
+    let digit = of(&[('0', '9')]).expect("more than one digit");
+    let [int, exp, hex, oct, bin] = if finite {
+        ["{1,200}", "{1,2}", "{1,200}", "{1,300}", "{1,1000}"]
+    } else {
+        ["+"; 5]
+    };
+    let sign = of(&[('+', '+'), ('-', '-')])
+        .map(|sign| format!("{sign}?"))
+        .unwrap_or_default();
+    let mantissa = if avoid == Some('.') {
+        format!("{digit}{int}")
+    } else {
+        format!("{digit}{int}(?:\\.{digit}*)?|\\.{digit}+")
+    };
+    let exponent = of(&[('E', 'E'), ('e', 'e')])
+        .map(|e| format!("(?:{e}{sign}{digit}{exp})?"))
+        .unwrap_or_default();
+    let mut forms = vec![format!("{sign}(?:{mantissa}){exponent}")];
+    forms.extend(radix_forms(avoid, [hex, oct, bin]));
+    format!("(?:{space}*(?:{}){space}*|{space}+)", forms.join("|"))
 }
 
-/// A regular expression of exactly `is_bigint_text`'s texts.
-const BIGINT_TEXT: &str = "-?(?:0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+|0|[1-9][0-9]*)";
+/// A regular expression of exactly `is_bigint_text`'s texts that hold no
+/// `avoid`.
+fn bigint_regex(avoid: Option<char>) -> String {
+    let mut forms = radix_forms(avoid, ["+"; 3]);
+    if avoid != Some('0') {
+        forms.push("0".to_string());
+    }
+    if let (Some(lead), Some(digit)) = (class(&[('1', '9')], avoid), class(&[('0', '9')], avoid)) {
+        forms.push(format!("{lead}{digit}*"));
+    }
+    let sign = if avoid == Some('-') { "" } else { "-?" };
+    format!("{sign}(?:{})", forms.join("|"))
+}
+
+/// `0x1f`, `0o7` and `0b1` as regular expressions of texts holding no
+/// `avoid`, each with its digits' count.
+fn radix_forms(avoid: Option<char>, counts: [&str; 3]) -> Vec<String> {
+    if avoid == Some('0') {
+        return Vec::new();
+    }
+    type Ranges = &'static [(char, char)];
+    let radixes: [(Ranges, Ranges); 3] = [
+        (
+            &[('X', 'X'), ('x', 'x')],
+            &[('0', '9'), ('A', 'F'), ('a', 'f')],
+        ),
+        (&[('O', 'O'), ('o', 'o')], &[('0', '7')]),
+        (&[('B', 'B'), ('b', 'b')], &[('0', '1')]),
+    ];
+    radixes
+        .into_iter()
+        .zip(counts)
+        .filter_map(|((letter, digits), count)| {
+            Some(format!(
+                "0{}{}{count}",
+                class(letter, avoid)?,
+                class(digits, avoid)?
+            ))
+        })
+        .collect()
+}
+
+/// A class of the characters `ranges` holds but `avoid`, or `None` when
+/// that is none. A character a pattern gives a meaning to is escaped, and
+/// one past ASCII's letters, digits and punctuation written `\uXXXX`, as
+/// both ECMA-262 and Rust's `regex` read it.
+fn class(ranges: &[(char, char)], avoid: Option<char>) -> Option<String> {
+    let mut out = String::from("[");
+    let mut any = false;
+    let mut push = |out: &mut String, from: char, to: char| {
+        any = true;
+        push_class_char(out, from);
+        if to != from {
+            out.push('-');
+            push_class_char(out, to);
+        }
+    };
+    for &(from, to) in ranges {
+        match avoid {
+            Some(c) if from <= c && c <= to => {
+                let below = char::from_u32(c as u32 - 1).filter(|_| c > from);
+                let above = char::from_u32(c as u32 + 1).filter(|_| c < to);
+                if let Some(below) = below {
+                    push(&mut out, from, below);
+                }
+                if let Some(above) = above {
+                    push(&mut out, above, to);
+                }
+            }
+            _ => push(&mut out, from, to),
+        }
+    }
+    out.push(']');
+    any.then_some(out)
+}
+
+fn push_class_char(out: &mut String, c: char) {
+    if c.is_ascii_graphic() || c == ' ' {
+        push_escaped(out, &c.to_string(), true);
+    } else {
+        out.push_str(&format!("\\u{:04X}", c as u32));
+    }
+}
 
 /// The one character `text` is, if it is one.
 fn single(text: &str) -> Option<char> {
@@ -601,6 +762,29 @@ impl Indexed {
                 self.patterns
                     .iter()
                     .filter(|(pattern, _)| pattern.matches(name))
+                    .map(|(_, index)| *index),
+            )
+            .collect();
+        if found.is_empty() {
+            self.string.into_iter().collect()
+        } else {
+            found
+        }
+    }
+
+    /// The index signatures a key of the template `pattern` reads, as
+    /// tsc's `getApplicableIndexInfos` finds them: the number one for a
+    /// template of numbers and each pattern whose keys hold the
+    /// template's, all at once; else the string one.
+    pub(crate) fn pattern_indexes(&self, pattern: &Pattern) -> Vec<Index> {
+        let found: Vec<Index> = self
+            .number
+            .filter(|_| pattern.is_number())
+            .into_iter()
+            .chain(
+                self.patterns
+                    .iter()
+                    .filter(|(wide, _)| wide.covers(pattern))
                     .map(|(_, index)| *index),
             )
             .collect();
@@ -2839,6 +3023,94 @@ mod tests {
                 .unwrap()
                 .is_match("row-x")
         );
+    }
+
+    /// A hole stops where tsc stops reading it, at the first of the one
+    /// character after it, so the regular expression of a template reads a
+    /// key no other way than the checker; and the sure one finds only keys
+    /// of the template, a finite number in each `${number}` hole.
+    #[test]
+    fn a_template_regex_stops_each_hole_where_the_checker_does() {
+        let full = |p: &Pattern| regex::Regex::new(&p.regex()).expect("a regular expression");
+        let dotted = pattern(&[Piece::Number, text("."), Piece::Number]);
+        assert!(!dotted.matches(".1.2"));
+        assert!(!full(&dotted).is_match(".1.2"));
+        assert!(full(&dotted).is_match("1.2"));
+        let signed = pattern(&[Piece::Number, text("-"), Piece::BigInt]);
+        assert!(!signed.matches("-1-2"));
+        assert!(!full(&signed).is_match("-1-2"));
+        assert!(full(&signed).is_match("1e3-2"));
+        let exponent = pattern(&[Piece::BigInt, text("e"), Piece::Number]);
+        assert!(!full(&exponent).is_match("0xee1"));
+        assert!(full(&exponent).is_match("0x1e1"));
+        assert!(exponent.matches("0x1e1"));
+        let row = pattern(&[text("row-"), Piece::Number]);
+        let sure = regex::Regex::new(&row.sure_regex().expect("a number is bounded")).unwrap();
+        assert!(sure.is_match("row-1.5e99"));
+        assert!(!sure.is_match("row-1e400"));
+        assert!(full(&row).is_match("row-1e400"));
+        assert_eq!(pattern(&[text("data-"), Piece::String]).sure_regex(), None);
+        let patterns = [
+            dotted,
+            signed,
+            exponent,
+            row,
+            pattern(&[Piece::String, text(".a"), Piece::String, text("$")]),
+            pattern(&[Piece::Number, text("px"), Piece::String]),
+            pattern(&[Piece::BigInt, text("n-"), Piece::Number]),
+            pattern(&[Piece::Number, Piece::Number]),
+        ];
+        let keys = [
+            ".1.2",
+            "1.2",
+            "1..2",
+            "1.2.3",
+            " 1. 2",
+            "0x1.0b1",
+            "-1-2",
+            "1-2",
+            "1e3-2",
+            "0x1-0",
+            "0xee1",
+            "0x1e1",
+            "1e1e1",
+            "row-1",
+            "row-1e400",
+            "row-0x1f",
+            "x.a.b$",
+            "x.ab$",
+            ".a.a$",
+            "1pxa",
+            "1px",
+            "1pxpx",
+            "-1n-2",
+            "1n-n-2",
+            "12",
+            "1",
+            "",
+        ];
+        for pattern in &patterns {
+            let full = full(pattern);
+            let sure = pattern
+                .sure_regex()
+                .map(|sure| regex::Regex::new(&sure).expect("a regular expression"));
+            for key in keys {
+                let of = pattern.matches(key);
+                assert!(!of || full.is_match(key), "{pattern} reads {key:?}");
+                if let Some(sure) = &sure {
+                    assert!(of || !sure.is_match(key), "{pattern} does not read {key:?}");
+                } else {
+                    assert_eq!(of, full.is_match(key), "{pattern} and {key:?}");
+                }
+            }
+        }
+        for key in [".1.2", "1.2", "1..2", "1.2.3", "1e1e1"] {
+            assert_eq!(
+                patterns[0].matches(key),
+                full(&patterns[0]).is_match(key),
+                "{key:?}"
+            );
+        }
     }
 
     #[test]

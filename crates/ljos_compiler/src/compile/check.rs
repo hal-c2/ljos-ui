@@ -758,6 +758,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
     }
 
+    /// How many findings have been reported so far.
+    fn reported(&self) -> usize {
+        self.found.len() + self.module_found.len()
+    }
+
     fn report(&mut self, code: Code, message: String, span: Span) {
         if self.quiet > 0 {
             self.hushed = self.hushed.wrapping_add(1);
@@ -3054,11 +3059,16 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if term.iter().any(|&ty| self.takes(part, ty)) {
             return Some(term.to_vec());
         }
+        // Two templates are never read as disjoint: tsc keeps
+        // `` `a${string}` & `b${string}` `` as is, and writes it.
         let primitive = self.arena.is_primitive(part);
-        if term
-            .iter()
-            .any(|&ty| primitive && self.arena.is_primitive(ty) && !self.takes(ty, part))
-        {
+        let template = matches!(self.arena.kind(part), Kind::Template(_));
+        if term.iter().any(|&ty| {
+            primitive
+                && self.arena.is_primitive(ty)
+                && !self.takes(ty, part)
+                && !(template && matches!(self.arena.kind(ty), Kind::Template(_)))
+        }) {
             return None;
         }
         let mut term: Vec<Ty> = term
