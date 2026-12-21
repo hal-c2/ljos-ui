@@ -70,6 +70,7 @@ fn field(name: &str, ty: Ty) -> Field {
         optional: true,
         readonly: false,
         symbol: false,
+        numeric: false,
     }
 }
 

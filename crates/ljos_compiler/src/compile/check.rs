@@ -504,6 +504,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     context_reads: Vec<Span>,
     /// Above 0, nothing is reported: a path is read again for a fact.
     quiet: u32,
+    /// Whether a type read since it was cleared is `typeof` a `let` or
+    /// `const` not yet bound (`Checker::bind_ahead_reading`).
+    dead_query: bool,
     /// The generic function the last call of one was made, by the module
     /// and span of the call: what its guard narrows to is what its
     /// arguments made of it as they were read, not as reading them again
@@ -637,6 +640,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             module_found: Vec::new(),
             context_reads: Vec::new(),
             quiet: 0,
+            dead_query: false,
             generic_call: None,
             locals: Vec::new(),
             next_local: 0,
@@ -2474,6 +2478,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// error, which lets by what stands there, where they say nothing
     /// that settles it.
     fn takes_in(&self, target: Ty, source: Ty, strict: bool, put: &mut Vec<(Ty, Ty)>) -> bool {
+        // `NoInfer<T>` is `T` but to inference.
+        if let Kind::NoInfer(param) = *self.arena.kind(target) {
+            return self.takes_in(param, source, strict, put);
+        }
+        if let Kind::NoInfer(param) = *self.arena.kind(source) {
+            return self.takes_in(target, param, strict, put);
+        }
         // Only with nothing put: what a type parameter stands for changes
         // the verdict. One under way is taken as taken, as `meets` takes it.
         let memo = put.is_empty()
@@ -3083,16 +3094,21 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 || matches!(name, "toString" | "toLocaleString")
             {
                 shared = true;
-                self.arena.parts(field.ty).iter().any(|part| {
-                    matches!(
-                        self.arena.kind(*part),
-                        Kind::Function(_)
-                            | Kind::Error
-                            | Kind::Unknown
-                            | Kind::NonNullish
-                            | Kind::NonPrimitive
-                    )
-                })
+                // Held to the method's own signature, as tsc holds
+                // `{ toFixed: () => number }` to `toFixed`: its parameters
+                // either way, as `meets` compares a method's. One the arena
+                // has none for (a primitive's `toLocaleString`) is any
+                // object's.
+                let receiver = match primitive {
+                    P::String => Ty::STRING,
+                    P::Number => Ty::NUMBER,
+                    P::Boolean => Ty::BOOLEAN,
+                };
+                let method = self
+                    .arena
+                    .member_of_primitive(receiver, name)
+                    .unwrap_or_else(|| self.arena.to_string());
+                self.takes_in(field.ty, method, false, loose)
             } else if untyped.contains(&name) || builtins::OBJECT_UNTYPED.contains(&name) {
                 // DECISION: let by, as `meets` lets it.
                 shared = true;

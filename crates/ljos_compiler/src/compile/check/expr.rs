@@ -482,16 +482,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let mut falls_through = false;
         self.body(|checker| {
             for (p, param) in params.items.iter().zip(&list) {
+                // A `NoInfer<T>` is a `T` to the body.
+                let ty = checker.arena.open(param.ty);
                 let inner = match &p.initializer {
                     Some(initializer) => {
-                        let given = checker.expr(initializer, Some(param.ty));
-                        if param.ty == Ty::ERROR {
+                        let given = checker.expr(initializer, Some(ty));
+                        if ty == Ty::ERROR {
                             checker.arena.widen(given)
                         } else {
-                            param.ty
+                            ty
                         }
                     }
-                    None => param.ty,
+                    None => ty,
                 };
                 checker.bind_pattern(&p.pattern, inner, Binding::Param);
             }
@@ -1121,6 +1123,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     optional: false,
                     readonly: true,
                     symbol: false,
+                    numeric: false,
                 }])))
             }
             _ => Ty::ERROR,
@@ -1135,6 +1138,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             optional: false,
             readonly,
             symbol: false,
+            numeric: false,
         };
         let sig = |checker: &mut Self, params: Vec<Param>, ret: Ty| {
             checker.arena.function(Sig {
@@ -1199,6 +1203,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             optional: false,
             readonly,
             symbol: false,
+            numeric: false,
         };
         let contrast = self.ljos_ui_enum("ContrastPreference");
         let motion = self.ljos_ui_enum("MotionPreference");
@@ -1431,6 +1436,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             optional: false,
             readonly: true,
             symbol: false,
+            numeric: false,
         };
         let sig = |checker: &mut Self, params: Vec<Param>, ret: Ty| {
             checker.arena.function(Sig {
@@ -1488,6 +1494,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             optional: false,
             readonly: true,
             symbol: false,
+            numeric: false,
         };
         let param = |name: &str, ty: Ty, optional: bool| Param {
             name: name.into(),
@@ -1910,6 +1917,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 Some(self.arena.union(found))
             }
+            Kind::NoInfer(param) => self.member_of(param, name),
             _ => None,
         }
     }
@@ -2001,6 +2009,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let mut found = Vec::new();
         let mut refused = false;
         for part in parts {
+            let index = match self.arena.kind(part) {
+                Kind::Array { .. } | Kind::Tuple(_) | Kind::String | Kind::Str(_) => {
+                    match self.by_name(part, index, span, &mut refused, &mut found) {
+                        Some(index) => index,
+                        None => continue,
+                    }
+                }
+                _ => index,
+            };
             if let Kind::Tuple(tuple) = self.arena.kind(part) {
                 let tuple = (**tuple).clone();
                 let ty = self.tuple_index(part, &tuple, index, span, reads, &mut refused);
@@ -2035,6 +2052,58 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.arena.union(found)
     }
 
+    /// The string keys of `index` that read the array, tuple or string
+    /// `part` by name, as tsc does: one that writes a number
+    /// (`pair["1"]`) is that index, and any other names a member
+    /// (`pair["length"]`, `list["push"]`), whose type goes into `found`. A
+    /// name it has no member of is tsc's TS7015, refused once. What is left
+    /// of `index` to read it by, None where nothing is.
+    fn by_name(
+        &mut self,
+        part: Ty,
+        index: Ty,
+        span: Span,
+        refused: &mut bool,
+        found: &mut Vec<Ty>,
+    ) -> Option<Ty> {
+        let keys = self.arena.members(index);
+        if !keys
+            .iter()
+            .any(|key| matches!(self.arena.kind(*key), Kind::Str(_)))
+        {
+            return Some(index);
+        }
+        let mut left = Vec::new();
+        for key in keys {
+            let Kind::Str(name) = self.arena.kind(key).clone() else {
+                left.push(key);
+                continue;
+            };
+            if is_number_name(&name) {
+                let n: f64 = name.parse().unwrap_or(f64::NAN);
+                left.push(self.arena.num(n));
+                continue;
+            }
+            match self.member_one(part, &name) {
+                Some(ty) => found.push(ty),
+                None => {
+                    if !*refused {
+                        *refused = true;
+                        let text = self.text(span);
+                        let shown = self.arena.display(part, &|o| self.obj_name(o));
+                        self.untyped(
+                            text,
+                            &format!("`{shown}` has no member `{name}`; index it by a number"),
+                            span,
+                        );
+                    }
+                    found.push(Ty::ERROR);
+                }
+            }
+        }
+        (!left.is_empty()).then(|| self.arena.union(left))
+    }
+
     /// What the tuple `part` read by a key of type `index` gives: what it
     /// holds at a number it has a place for, which may be missing where the
     /// place is optional or a rest; any of its elements by a number not
@@ -2053,6 +2122,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             let at = match *self.arena.kind(key) {
                 Kind::Num(bits) => {
                     let n = f64::from_bits(bits);
+                    // `1e20` saturates, which `Tuple::at` takes.
                     (n >= 0.0 && n.fract() == 0.0).then_some(n as usize)
                 }
                 _ => None,
@@ -2079,9 +2149,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             *refused = true;
                             let text = self.text(span);
                             let shown = self.arena.display(part, &|o| self.obj_name(o));
+                            // As written: `at` is usize::MAX for `1e20`.
+                            let written = match *self.arena.kind(key) {
+                                Kind::Num(bits) => number_key(f64::from_bits(bits)),
+                                _ => at.to_string(),
+                            };
                             self.untyped(
                                 text,
-                                &format!("`{shown}` has no element at index {at}"),
+                                &format!("`{shown}` has no element at index {written}"),
                                 span,
                             );
                         }
@@ -2092,7 +2167,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     reads.past = true;
                     self.arena.or(tuple.elem, Ty::UNDEFINED)
                 }
-                // A string key reads its array's members (`pair["length"]`).
+                // `by_name` has read each string literal; a wider key
+                // reads it as its array.
                 None => self.index(tuple.array, key, span, reads),
             };
             found.push(ty);
@@ -2435,6 +2511,70 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// function written in place is read first, as it is written; such a
     /// function is then told its parameters as those arguments, and the
     /// functions before it, made them.
+    /// What the array `array` holds where it is given for `param`, an
+    /// array of a type parameter a primitive bounds (`T[]`, `T extends
+    /// string`): each element's literal of that primitive as it is
+    /// written, as TypeScript keeps a literal its context is a type
+    /// parameter of, so that `["a", "b"]` makes `T` `"a" | "b"`. None
+    /// where no such parameter stands there, or an element is no literal
+    /// or primitive (a spread, a hole, an object), which is read as
+    /// before.
+    fn literal_elements(
+        &mut self,
+        array: &oxc_ast::ast::ArrayExpression<'a>,
+        param: Ty,
+    ) -> Option<Ty> {
+        let constraint = self.arena.members(param).into_iter().find_map(|part| {
+            let Kind::Array { elem, .. } = *self.arena.kind(part) else {
+                return None;
+            };
+            match *self.arena.kind(elem) {
+                Kind::Param { constraint, .. } => Some(constraint),
+                _ => None,
+            }
+        })?;
+        let bounds = self.arena.members(constraint);
+        let has = |of: fn(&Kind) -> bool| bounds.iter().any(|&part| of(self.arena.kind(part)));
+        let (bools, nums, strs) = (
+            has(|k| matches!(k, Kind::Bool(_) | Kind::Boolean)),
+            has(|k| matches!(k, Kind::Num(_) | Kind::Number)),
+            has(|k| matches!(k, Kind::Str(_) | Kind::String)),
+        );
+        if !(bools || nums || strs) {
+            return None;
+        }
+        let mut elems = Vec::with_capacity(array.elements.len());
+        // Read again, quietly: `argument` has said what is wrong in them.
+        self.quiet += 1;
+        for element in &array.elements {
+            let Some(element) = element.as_expression() else {
+                self.quiet -= 1;
+                return None;
+            };
+            elems.push(self.expr(element, None));
+        }
+        self.quiet -= 1;
+        let mut parts = Vec::with_capacity(elems.len());
+        for part in elems
+            .into_iter()
+            .flat_map(|elem| self.arena.parts(elem).to_vec())
+        {
+            parts.push(match self.arena.kind(part) {
+                Kind::Bool(_) if !bools => Ty::BOOLEAN,
+                Kind::Num(_) if !nums => Ty::NUMBER,
+                Kind::Str(_) if !strs => Ty::STRING,
+                Kind::Bool(_) | Kind::Num(_) | Kind::Str(_) => part,
+                Kind::Boolean | Kind::Number | Kind::String => part,
+                _ => return None,
+            });
+        }
+        if parts.is_empty() {
+            return None;
+        }
+        let all = self.arena.union(parts);
+        Some(self.arena.array(all, false))
+    }
+
     fn read_generic(&mut self, f: Ty, arguments: &[Argument<'a>]) -> (Ty, Vec<Ty>) {
         let written_function = |argument: &Argument<'a>| {
             matches!(
@@ -2457,15 +2597,39 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // number[], not an any[]). An object written in place is told
             // what of its parameter is no type parameter's, so that it
             // keeps a tag that says which arm of a union it is.
-            let want = self.sig_param(f, at).map(|(ty, _)| ty);
+            let param = self.sig_param(f, at).map(|(ty, _)| ty);
+            let want = param;
             let want = match argument
                 .as_expression()
                 .map(Expression::without_parentheses)
             {
                 Some(Expression::ObjectExpression(_)) => want.and_then(|want| self.fixed(want)),
+                // An array written where a tuple is wanted is one, lined
+                // up with its places (`[1, "a"]` given `[T, ...string[]]`
+                // is a `[number, string]`); a type parameter's place
+                // reads its element as it is written (`array_as_tuple`).
+                Some(Expression::ArrayExpression(_)) => want.filter(|ty| {
+                    !self.arena.is_generic(*ty)
+                        || self
+                            .arena
+                            .members(*ty)
+                            .iter()
+                            .any(|part| matches!(self.arena.kind(*part), Kind::Tuple(_)))
+                }),
                 _ => want.filter(|ty| !self.arena.is_generic(*ty)),
             };
             let ty = self.argument(argument, want);
+            let ty = match (
+                argument
+                    .as_expression()
+                    .map(Expression::without_parentheses),
+                param,
+            ) {
+                (Some(Expression::ArrayExpression(array)), Some(param)) if want.is_none() => {
+                    self.literal_elements(array, param).unwrap_or(ty)
+                }
+                _ => ty,
+            };
             if !self.arena.generics(ty).is_empty()
                 && self
                     .sig_param(f, at)
@@ -2742,6 +2906,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
         match self.arena.kind(want) {
             Kind::Param { .. } => found.push((want, given)),
+            // What stands there says nothing of `T`: it is held to what
+            // the rest of the call makes of it.
+            Kind::NoInfer(_) => {}
             Kind::Union(parts) => {
                 // `T | undefined` given `Box | undefined`: what the other
                 // members take is theirs, and `T` is what is left.
@@ -2796,9 +2963,45 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
             }
             Kind::Tuple(tuple) => match self.arena.kind(given) {
+                // Lined up as `takes` lines them up: those before a rest
+                // from the start, those after it from the end, and the
+                // rest takes what is between them (`T` of
+                // `[...string[], T]` given `[string, string, number]` is a
+                // number).
                 Kind::Tuple(of) => {
-                    for (want, given) in tuple.elems.iter().zip(of.elems.iter()) {
-                        self.infer(want.ty, given.ty, found);
+                    let rest_of = |elems: &[Elem]| elems.iter().position(|e| e.place == Slot::Rest);
+                    match (rest_of(&tuple.elems), rest_of(&of.elems)) {
+                        (_, None) => {
+                            let count = of.elems.len();
+                            for (at, given) in of.elems.iter().enumerate() {
+                                if let Some(place) = tuple.place_of(at, count) {
+                                    self.infer(place.ty, given.ty, found);
+                                }
+                            }
+                        }
+                        (Some(start), Some(from)) => {
+                            let (wants, gives) = (tuple.elems.len(), of.elems.len());
+                            let head = start.min(from);
+                            let tail = (wants - start - 1).min(gives - from - 1);
+                            for at in 0..head {
+                                self.infer(tuple.elems[at].ty, of.elems[at].ty, found);
+                            }
+                            for back in 1..=tail {
+                                let (want, given) =
+                                    (tuple.elems[wants - back], of.elems[gives - back]);
+                                self.infer(want.ty, given.ty, found);
+                            }
+                            for given in &of.elems[head..gives - tail] {
+                                self.infer(tuple.elems[start].ty, given.ty, found);
+                            }
+                        }
+                        // A tuple of any length goes into none of a fixed
+                        // one's: said where it is given.
+                        (None, Some(_)) => {
+                            for (want, given) in tuple.elems.iter().zip(of.elems.iter()) {
+                                self.infer(want.ty, given.ty, found);
+                            }
+                        }
                     }
                 }
                 Kind::Array { elem: of, .. } => {
@@ -3846,6 +4049,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     .at(elems.len())
                     .map(|(wants, _)| self.arena.union(wants)),
             };
+            // A type parameter's place (a generic call's) wants nothing of
+            // it: the element is what it is, which says what the
+            // parameter is.
+            let place_want = place_want.filter(|ty| !self.arena.is_generic(*ty));
             match element {
                 ArrayExpressionElement::SpreadElement(spread) => {
                     let ty = self.expr(&spread.argument, None);
@@ -4360,6 +4567,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     };
                     let number;
                     let mut symbol = false;
+                    let numeric = matches!(property.key, PropertyKey::NumericLiteral(_));
                     let name = match &property.key {
                         PropertyKey::StaticIdentifier(id) => id.name.as_str(),
                         PropertyKey::StringLiteral(s) => s.value.as_str(),
@@ -4453,6 +4661,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         optional,
                         readonly: false,
                         symbol,
+                        numeric,
                     });
                 }
                 // A member written after a spread replaces the one it gave:
@@ -5352,28 +5561,40 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let consequent = self.excess(&conditional.consequent, target, Ty::ERROR, said);
                 self.excess(&conditional.alternate, target, Ty::ERROR, said) || consequent
             }
-            // Each element is held to what every array of the target holds,
-            // as tsc holds it to `{ x: number } | { y: number }` for
-            // `{ x: number }[] | { y: number }[]`.
+            // Each element is held to what every array of the target holds
+            // there, as tsc holds it to `{ x: number } | { y: number }` for
+            // `{ x: number }[] | { y: number }[]`: a tuple's own place where
+            // the literal spreads nothing, so its places line up
+            // (`[{ a: number }, { b: number }]`), else any of its elements.
             Expression::ArrayExpression(array) => {
                 let target = self.arena.without_undefined(target);
-                let elems: Vec<Ty> = self
-                    .arena
-                    .members(target)
-                    .into_iter()
-                    .filter_map(|part| self.arena.elem_of(part).map(|(elem, _)| elem))
-                    .collect();
-                if elems.is_empty() {
-                    return false;
-                }
-                let elem = self.arena.union(elems);
+                let parts = self.arena.members(target);
+                let count = array.elements.len();
+                let lined_up = !array
+                    .elements
+                    .iter()
+                    .any(|element| matches!(element, ArrayExpressionElement::SpreadElement(_)));
                 let mut found = false;
                 for (at, element) in array.elements.iter().enumerate() {
-                    if let Some(element) = element.as_expression() {
-                        let given = self.given_at(given, &at.to_string(), false);
-                        let said = said.at(&format!("[{at}]"));
-                        found |= self.excess(element, elem, given, &said);
+                    let Some(element) = element.as_expression() else {
+                        continue;
+                    };
+                    let elems: Vec<Ty> = parts
+                        .iter()
+                        .filter_map(|part| match self.arena.kind(*part) {
+                            Kind::Tuple(tuple) if lined_up => {
+                                tuple.place_of(at, count).map(|place| place.ty)
+                            }
+                            _ => self.arena.elem_of(*part).map(|(elem, _)| elem),
+                        })
+                        .collect();
+                    if elems.is_empty() {
+                        continue;
                     }
+                    let elem = self.arena.union(elems);
+                    let given = self.given_at(given, &at.to_string(), false);
+                    let said = said.at(&format!("[{at}]"));
+                    found |= self.excess(element, elem, given, &said);
                 }
                 found
             }
@@ -6229,6 +6450,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             optional: false,
             readonly: false,
             symbol: false,
+            numeric: false,
         };
         let widened: Vec<Ty> = parts
             .into_iter()
@@ -7357,13 +7579,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             })
             .filter_map(Statement::as_declaration)
             .collect();
-        for declaration in bases_first(declarations) {
-            self.bind_ahead(declaration);
+        let ahead = bases_first(declarations);
+        let mut pending = Vec::new();
+        for &declaration in &ahead {
+            if self.bind_ahead_reading(declaration) {
+                pending.push(declaration);
+            }
         }
         self.is_declared_twice(statements, locals, params);
         let mut live = true;
         for statement in statements {
             live &= self.statement(statement);
+            if matches!(statement, Statement::VariableDeclaration(_)) {
+                self.rebind_ahead(&mut pending, &ahead);
+            }
         }
         self.locals.truncate(locals);
         live
@@ -8359,10 +8588,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         elems.push(Elem { ty, place });
     }
 
-    /// `typeof name` written as a type: the type the value it names is
-    /// declared with. DECISION: only a name in scope is read; a member
-    /// (`typeof a.b`) or an import's (`typeof import("x")`) has no type.
-    /// `keyof` the type `of`: the names of its fields, and `string |
+    /// `keyof` the type `of`: the names of its fields (a number for one
+    /// written as a number), and `string |
     /// number` for a string index signature, `number` for a number one. Of
     /// a union, the names each member has. The error type where a key has
     /// no type the checker has (a symbol, a template) or `of` is no object
@@ -8390,7 +8617,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     keys.push(Ty::NUMBER);
                 }
                 for field in &indexed.fields {
-                    keys.push(self.arena.intern(Kind::Str(field.name.clone())));
+                    // `keyof { 0: string }` is `0`, not `"0"`.
+                    let number = field
+                        .numeric
+                        .then(|| field.name.parse::<f64>().ok())
+                        .flatten();
+                    keys.push(match number {
+                        Some(number) => self.arena.num(number),
+                        None => self.arena.intern(Kind::Str(field.name.clone())),
+                    });
                 }
             }
             shared = Some(match shared {
@@ -8411,6 +8646,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 
+    /// `typeof name` written as a type: the type the value it names is
+    /// declared with. DECISION: only a name in scope is read; a member
+    /// (`typeof a.b`) or an import's (`typeof import("x")`) has no type.
     fn type_query(&mut self, query: &TSTypeQuery<'a>) -> Ty {
         let TSTypeQueryExprName::IdentifierReference(id) = &query.expr_name else {
             let text = self.text(query.span).to_owned();
@@ -8418,7 +8656,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         match self.local(id.name.as_str()) {
             Some(local) => match local.binding {
-                Binding::Dead | Binding::Type => Ty::ERROR,
+                // Not yet bound: a type bound ahead is bound again once it
+                // is (`rebind_ahead`).
+                Binding::Dead => {
+                    self.dead_query = true;
+                    Ty::ERROR
+                }
+                Binding::Type => Ty::ERROR,
                 _ => local.ty,
             },
             None => self.name(id),
@@ -8584,6 +8828,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                                     optional: false,
                                     readonly: false,
                                     symbol: false,
+                                    numeric: false,
                                 });
                             }
                         }
@@ -8720,6 +8965,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             optional,
                             readonly,
                             symbol: false,
+                            numeric: false,
                         });
                     }
                     return Some(self.arena.intern(Kind::Record(picked.into_boxed_slice())));
@@ -8745,6 +8991,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                                     optional: false,
                                     readonly: index.readonly,
                                     symbol: false,
+                                    numeric: false,
                                 }
                             }
                         };
@@ -8856,7 +9103,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     None => Ty::ERROR,
                 }
             }
-            ("OmitThisParameter" | "NoInfer", [of]) => self.annot(of),
+            ("OmitThisParameter", [of]) => self.annot(of),
+            ("NoInfer", [of]) => {
+                let of = self.annot(of);
+                self.arena.no_infer(of)
+            }
             // An empty interface, which marks what `this` is in an object
             // literal: any value but null and undefined.
             ("ThisType", [of]) => {
@@ -8897,6 +9148,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         optional: false,
                         readonly: true,
                         symbol: false,
+                        numeric: false,
                     }]
                     .into_boxed_slice(),
                     number: Some(Index {
@@ -9030,6 +9282,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 optional,
                 readonly: fixed,
                 symbol: false,
+                numeric: false,
             });
         }
         self.arena.intern(Kind::Record(picked.into_boxed_slice()))
@@ -9667,6 +9920,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     optional: method.optional,
                     readonly: false,
                     symbol: false,
+                    numeric: false,
                 });
                 spans.push(method.span);
                 continue;
@@ -9681,6 +9935,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 PropertyKey::NumericLiteral(n) => number_key(n.value).into(),
                 _ => return Ty::ERROR,
             };
+            let numeric = matches!(property.key, PropertyKey::NumericLiteral(_));
             let ty = match &property.type_annotation {
                 Some(annotation) => self.annot(&annotation.type_annotation),
                 None => Ty::ERROR,
@@ -9691,6 +9946,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 optional: property.optional,
                 readonly: property.readonly,
                 symbol: false,
+                numeric,
             });
             spans.push(property.span);
         }

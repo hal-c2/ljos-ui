@@ -170,6 +170,9 @@ pub(crate) struct Field {
     /// Keyed by a symbol (`[Symbol.dispose]`), which `name` spells: no
     /// string key is it, though one may be written as that text.
     pub(crate) symbol: bool,
+    /// Written as a number (`{ 0: string }`): `keyof` names it by the
+    /// number `0`, where one written `"0"` it names by the string.
+    pub(crate) numeric: bool,
 }
 
 impl Field {
@@ -612,7 +615,9 @@ impl Tuple {
             // (`[number, ...string[], boolean]` has a second).
             Some(start) if at >= start => Some((
                 self.elems[start..].iter().map(|elem| elem.ty).collect(),
-                at + 1 >= self.elems.len(),
+                // Not `at + 1`: an index as large as `1e20` saturates to
+                // usize::MAX.
+                at >= self.elems.len() - 1,
             )),
             _ => self
                 .elems
@@ -641,7 +646,7 @@ impl Tuple {
             return self.elems.get(at).copied();
         };
         let end = self.elems.len() - start - 1;
-        let from_end = given.checked_sub(at + 1)?;
+        let from_end = given.checked_sub(at)?.checked_sub(1)?;
         let place = match (at < start, from_end < end) {
             (true, _) => at,
             (false, true) => self.elems.len() - 1 - from_end,
@@ -764,6 +769,10 @@ pub(crate) enum Kind {
         name: Box<str>,
         constraint: Ty,
     },
+    /// `NoInfer<T>`: the type parameter `T` (a `Param`), which a call
+    /// infers nothing from where it stands, and puts what it infers
+    /// elsewhere in its place (`Arena::substitute`). Elsewhere it is `T`.
+    NoInfer(Ty),
 }
 
 impl Kind {
@@ -821,6 +830,13 @@ pub(crate) struct Arena {
     /// is wanted; that object type was made first, so its names are
     /// wanted.
     array_members: HashMap<Ty, Vec<(&'static str, Ty)>>,
+    /// Each primitive's method (`Ty::STRING`, `Ty::NUMBER`, `Ty::BOOLEAN`)
+    /// that an object type made so far has a field of, as the function it
+    /// is as a value: made here for `Checker::takes`, which makes no type,
+    /// as `array_members` are.
+    primitive_members: HashMap<(Ty, &'static str), Ty>,
+    /// The names `primitive_members` has made.
+    primitive_wanted: Vec<&'static str>,
     /// `() => string`: any object's `toString`, made with the arena for
     /// `Checker::takes`, which makes no type.
     to_string: Ty,
@@ -842,6 +858,8 @@ impl Arena {
             arrays: Vec::new(),
             wanted: Vec::new(),
             array_members: HashMap::new(),
+            primitive_members: HashMap::new(),
+            primitive_wanted: Vec::new(),
             to_string: Ty::ERROR,
             interfaces: HashMap::new(),
             declared: HashMap::new(),
@@ -915,6 +933,20 @@ impl Arena {
                     .filter_map(|field| super::builtins::array_member_name(&field.name))
                     .filter(|name| !self.wanted.contains(name))
                     .collect();
+                let primitive: Vec<&'static str> = fields
+                    .iter()
+                    .filter_map(|field| super::builtins::primitive_method_name(&field.name))
+                    .filter(|name| !self.primitive_wanted.contains(name))
+                    .collect();
+                for name in primitive {
+                    if self.primitive_wanted.contains(&name) {
+                        continue;
+                    }
+                    self.primitive_wanted.push(name);
+                    for (receiver, member) in super::builtins::primitive_member_values(self, name) {
+                        self.primitive_members.insert((receiver, name), member);
+                    }
+                }
                 for name in names {
                     if self.wanted.contains(&name) {
                         continue;
@@ -946,6 +978,14 @@ impl Arena {
         }
     }
 
+    /// The method `name` of the primitive `receiver` (`Ty::STRING`,
+    /// `Ty::NUMBER` or `Ty::BOOLEAN`) as the function it is as a value,
+    /// where an object type made so far has a field `name`.
+    pub(crate) fn member_of_primitive(&self, receiver: Ty, name: &str) -> Option<Ty> {
+        let name = super::builtins::primitive_method_name(name)?;
+        self.primitive_members.get(&(receiver, name)).copied()
+    }
+
     /// `array.name`, of an array with no type parameter in it, as the
     /// function it is as a value, and its `toString`, where an object type
     /// made so far has a field `name`.
@@ -960,7 +1000,7 @@ impl Arena {
     fn has_param(&self, kind: &Kind) -> bool {
         let of = |ty: &Ty| self.generic[ty.0 as usize];
         match kind {
-            Kind::Param { .. } => true,
+            Kind::Param { .. } | Kind::NoInfer(_) => true,
             Kind::Union(parts) => parts.iter().any(of),
             Kind::Record(fields) => fields.iter().any(|f| of(&f.ty)),
             Kind::Indexed(indexed) => {
@@ -1089,6 +1129,42 @@ impl Arena {
         self.substitute_under(ty, with, &mut Vec::new())
     }
 
+    /// `NoInfer<ty>`: each type parameter in `ty` one a call infers
+    /// nothing from, as tsc's `NoInfer` blocks inference through all of
+    /// what it wraps.
+    pub(crate) fn no_infer(&mut self, ty: Ty) -> Ty {
+        if !self.is_generic(ty) {
+            return ty;
+        }
+        let params = std::cell::RefCell::new(Vec::new());
+        self.substitute(ty, &|param| {
+            params.borrow_mut().push(param);
+            None
+        });
+        let mut blocked: Vec<(Ty, Ty)> = Vec::new();
+        for param in params.into_inner() {
+            if matches!(self.kind(param), Kind::Param { .. }) {
+                let wrapped = self.intern(Kind::NoInfer(param));
+                blocked.push((param, wrapped));
+            }
+        }
+        self.substitute(ty, &|param| {
+            blocked
+                .iter()
+                .find(|(open, _)| *open == param)
+                .map(|(_, blocked)| *blocked)
+        })
+    }
+
+    /// `ty` with each `NoInfer<T>` in it `T` again: what a function's
+    /// body reads its parameters as.
+    pub(crate) fn open(&mut self, ty: Ty) -> Ty {
+        if !self.is_generic(ty) {
+            return ty;
+        }
+        self.substitute(ty, &|param| Some(param))
+    }
+
     // `dyn`: a signature's own type parameters whose bounds change are put
     // by a closure over `with`, which a generic `with` would make a new
     // function of at each depth.
@@ -1104,6 +1180,8 @@ impl Arena {
         match self.kind(ty).clone() {
             Kind::Param { .. } if bound.contains(&ty) => ty,
             Kind::Param { .. } => with(ty).unwrap_or(ty),
+            Kind::NoInfer(param) if bound.contains(&param) => ty,
+            Kind::NoInfer(param) => with(param).unwrap_or(ty),
             Kind::Union(parts) => {
                 let parts: Vec<Ty> = parts
                     .iter()
@@ -1916,6 +1994,7 @@ impl Arena {
             }
             Kind::Key { object: o, key } => format!("{}.{key}", object(*o)),
             Kind::Param { name, .. } => name.to_string(),
+            Kind::NoInfer(param) => format!("NoInfer<{}>", self.display(*param, object)),
             Kind::Method(_, method) => match method {
                 Method::Primitive(name)
                 | Method::Array(name)
@@ -1982,6 +2061,7 @@ impl Arena {
                 Kind::Global(Global::Promise) => "the class Promise".into(),
                 Kind::Global(global) => global.name().into(),
                 Kind::Param { name, .. } => format!("a `{name}`"),
+                Kind::NoInfer(param) => format!("a `NoInfer<{}>`", self.display(*param, object)),
                 Kind::Union(_) => unreachable!("a union's parts are not unions"),
             };
             if !words.contains(&word) {
@@ -2042,6 +2122,7 @@ mod tests {
             optional: false,
             readonly: false,
             symbol: false,
+            numeric: false,
         };
         arena.intern(Kind::Record(Box::new([field])));
     }
