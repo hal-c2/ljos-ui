@@ -119,3 +119,25 @@ Feature: Item layer
       And 50 milliseconds pass
       And the property "color" of "a" is set to "#ffffff"
       Then the pixel at 105, 15 of the window is "#ff0000"
+
+    # Its first picture is the one its first frame shows, though nothing
+    # draws the item until something samples it.
+    Scenario: A layer that is not live keeps the first picture of an item that is not shown
+      Given the QML:
+        """qml
+        import QtQuick
+        Rectangle {
+          width: 200; height: 100; color: "#000000"
+          Item {
+            id: src; width: 30; height: 30; visible: false
+            layer.enabled: true; layer.live: false
+            Rectangle { objectName: "a"; width: 10; height: 30; color: "#ff0000" }
+            Rectangle { x: 10; width: 20; height: 30; color: "#00ff00" }
+          }
+          ShaderEffect { x: 100; width: 60; height: 30; property var source: src }
+        }
+        """
+      When 50 milliseconds pass
+      And the property "color" of "a" is set to "#ffffff"
+      Then the pixel at 105, 15 of the window is "#ff0000"
+      And the pixel at 150, 15 of the window is "#00ff00"

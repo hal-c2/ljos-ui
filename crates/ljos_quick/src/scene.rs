@@ -1318,6 +1318,10 @@ struct SourcePicture {
     image: Option<ImageHandle>,
     /// The `scheduleUpdate()` count it was taken for.
     update: i32,
+    /// The frame it was taken in. A layer that is not live keeps the
+    /// picture its first frame ends with: an item nothing showed until it
+    /// was sampled has what it paints installed later in that frame.
+    frame: u64,
 }
 
 /// Records a change; calls the waker on the clean-to-dirty edge only.
@@ -3565,6 +3569,7 @@ impl QuickScene {
                 _snap: snap,
                 image: picture,
                 update: base.update,
+                frame: self.frame,
             });
             if let Some(e) = self.items.get_mut(*obj) {
                 e.paint = Some(Paint::Source(shown));
@@ -3590,11 +3595,13 @@ impl QuickScene {
     }
 
     /// Takes the picture of each sampled layer whose item changed, unless
-    /// the layer is not `live` and has one. Returns the items taken.
+    /// the layer is not `live` and has one from a frame before. Returns the
+    /// items taken.
     fn draw_layers(&mut self) -> Vec<ObjectId> {
         let mut taken = Vec::new();
+        let frame = self.frame;
         for (item, (shown, seen)) in &mut self.layer_base {
-            if !shown.live && seen.is_some() {
+            if !shown.live && seen.as_ref().is_some_and(|s| s.frame != frame) {
                 continue;
             }
             let Some(entry) = self.items.get(*item) else {
@@ -3614,6 +3621,7 @@ impl QuickScene {
                 _snap: snap,
                 image: picture,
                 update: 0,
+                frame: self.frame,
             });
             taken.push(*item);
         }
