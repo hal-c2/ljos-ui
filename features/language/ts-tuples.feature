@@ -107,6 +107,31 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
         ljos: 4 errors
         """
 
+    # TypeScript: TS2322 at 5, 6, 7 and 8, naming the types as written here.
+    Scenario: A readonly element in an optional or rest place is written in parentheses
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const rows: [number, ...(readonly string[])[]] = [1, ["a"]]
+        const pairs: [number, ...(readonly [string])[]] = [1, ["a"]]
+        const maybe: [number, (readonly string[])?] = [1]
+        const grid: (readonly [string])[] = [["a"]]
+        export const first: number = rows
+        export const second: number = pairs
+        export const third: number = maybe
+        export const fourth: number = grid
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:5:30: error: `first` is a number; this gives it a [number, ...(readonly string[])[]] [ts-assign-type]
+        objects.ts:6:31: error: `second` is a number; this gives it a [number, ...(readonly [string])[]] [ts-assign-type]
+        objects.ts:7:30: error: `third` is a number; this gives it a [number, (readonly string[])?] [ts-assign-type]
+        objects.ts:8:31: error: `fourth` is a number; this gives it a (readonly [string])[] [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
   Rule: A tuple goes where an array of its elements, or an object of its members, is wanted
 
     # TypeScript: TS2741 at 3, TS2322 at 5; 2, 4, 6 and 7 are accepted.
