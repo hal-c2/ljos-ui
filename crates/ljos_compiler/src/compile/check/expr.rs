@@ -2581,7 +2581,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // Each index signature is told what each member and index
                 // signature of `given` whose keys are of its key reads, and
                 // what each index signature of `given` its keys are of reads
-                // (tsc's applicable index: a string one reads a number key).
+                // (tsc's applicable index: a string one reads a number or
+                // template key only where no other index signature does).
                 let wanted = [
                     (IndexKey::String, indexed.string),
                     (IndexKey::Number, indexed.number),
@@ -2615,22 +2616,24 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             .number
                             .into_iter()
                             .chain(numbers.map(|(_, index)| *index))
-                            .chain(keyed.string)
+                            .chain(keyed.string.filter(|_| keyed.number.is_none()))
                             .collect(),
                         IndexKey::Symbol => keyed.symbol.into_iter().collect(),
-                        IndexKey::Pattern(pattern) => keyed
-                            .number
-                            .filter(|_| pattern.is_number())
-                            .into_iter()
-                            .chain(
-                                keyed
-                                    .patterns
-                                    .iter()
-                                    .filter(|(q, _)| pattern.covers(q) || q.covers(pattern))
-                                    .map(|(_, index)| *index),
-                            )
-                            .chain(keyed.string)
-                            .collect(),
+                        IndexKey::Pattern(pattern) => {
+                            let number = keyed.number.filter(|_| pattern.is_number());
+                            let covering = keyed.patterns.iter().any(|(q, _)| q.covers(pattern));
+                            number
+                                .into_iter()
+                                .chain(
+                                    keyed
+                                        .patterns
+                                        .iter()
+                                        .filter(|(q, _)| pattern.covers(q) || q.covers(pattern))
+                                        .map(|(_, index)| *index),
+                                )
+                                .chain(keyed.string.filter(|_| number.is_none() && !covering))
+                                .collect()
+                        }
                         IndexKey::Literal(_) => Vec::new(),
                     };
                     let given: Vec<Ty> = fields
@@ -3969,11 +3972,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let want = want.map(|want| self.discriminated(want, object));
                 let mut fields: Vec<Field> = Vec::with_capacity(object.properties.len());
                 let mut indexes = Indexed::default();
-                for property in &object.properties {
+                for (at, property) in object.properties.iter().enumerate() {
                     let property = match property {
                         ObjectPropertyKind::ObjectProperty(property) => property,
                         ObjectPropertyKind::SpreadProperty(spread) => {
-                            if !self.spread_into(&mut fields, &mut indexes, spread) {
+                            if !self.spread_into(&mut fields, &mut indexes, spread, at == 0) {
                                 return Ty::ERROR;
                             }
                             continue;
@@ -4074,6 +4077,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     .filter(|field| seen.insert((field.name.clone(), field.symbol)))
                     .collect();
                 kept.reverse();
+                // A member written beside a spread has no index signature
+                // to meet the spread's, so the object has none, as tsc's
+                // `{ ...dict, bad: "x" }` is `{ bad: string }`.
+                if object
+                    .properties
+                    .iter()
+                    .any(|property| matches!(property, ObjectPropertyKind::ObjectProperty(_)))
+                {
+                    indexes = Indexed::default();
+                }
                 indexes.fields = kept.into_boxed_slice();
                 self.arena.object(indexes)
             }
@@ -4713,11 +4726,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// Adds the members `...value` gives to `fields`, as TypeScript does:
     /// a required member replaces one before it, an optional one may leave
     /// it, so it is either type. Whether the spread has a type.
+    ///
+    /// The object keeps an index signature only where each spread has one
+    /// of its key, as tsc's spread does: the `first` spread's own, which
+    /// each after it meets.
     fn spread_into(
         &mut self,
         fields: &mut Vec<Field>,
         indexes: &mut Indexed,
         spread: &SpreadElement<'a>,
+        first: bool,
     ) -> bool {
         let given = self.expr(&spread.argument, None);
         if given == Ty::ERROR {
@@ -4727,40 +4745,44 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let maybe = self.arena.has_undefined(given);
         let given = self.arena.without_undefined(given);
         // An index signature's keys are the copy's too, as are their values.
-        if let Kind::Indexed(indexed) = self.arena.kind(given).clone() {
-            let join = |arena: &mut Arena, into: &mut Option<Index>, index: Option<Index>| {
-                let Some(index) = index else { return };
-                let value = match into {
-                    Some(before) => arena.or(before.value, index.value),
-                    None => index.value,
-                };
-                *into = Some(Index {
-                    value,
+        let theirs = match self.arena.kind(given) {
+            Kind::Indexed(indexed) => (**indexed).clone(),
+            _ => Indexed::default(),
+        };
+        let meet = |arena: &mut Arena, into: &mut Option<Index>, index: Option<Index>| {
+            *into = match (*into, index) {
+                (Some(before), Some(index)) if !first => Some(Index {
+                    value: arena.or(before.value, index.value),
                     readonly: false,
-                });
+                }),
+                (_, Some(index)) if first => Some(Index {
+                    readonly: false,
+                    ..index
+                }),
+                _ => None,
             };
-            join(&mut self.arena, &mut indexes.string, indexed.string);
-            join(&mut self.arena, &mut indexes.number, indexed.number);
-            join(&mut self.arena, &mut indexes.symbol, indexed.symbol);
-            let mut patterns = indexes.patterns.to_vec();
-            for (pattern, index) in indexed.patterns.iter() {
-                match patterns.iter_mut().find(|(p, _)| p == pattern) {
-                    Some((_, into)) => {
-                        let mut at = Some(*into);
-                        join(&mut self.arena, &mut at, Some(*index));
-                        *into = at.expect("joined");
-                    }
-                    None => patterns.push((
-                        pattern.clone(),
-                        Index {
-                            readonly: false,
-                            ..*index
-                        },
-                    )),
-                }
+        };
+        meet(&mut self.arena, &mut indexes.string, theirs.string);
+        meet(&mut self.arena, &mut indexes.number, theirs.number);
+        meet(&mut self.arena, &mut indexes.symbol, theirs.symbol);
+        let patterns: Vec<(Pattern, Index)> = match first {
+            true => theirs.patterns.to_vec(),
+            false => indexes.patterns.to_vec(),
+        };
+        let mut met = Vec::with_capacity(patterns.len());
+        for (pattern, before) in patterns {
+            let index = theirs
+                .patterns
+                .iter()
+                .find(|(p, _)| *p == pattern)
+                .map(|(_, index)| *index);
+            let mut at = Some(before);
+            meet(&mut self.arena, &mut at, index);
+            if let Some(index) = at {
+                met.push((pattern, index));
             }
-            indexes.patterns = patterns.into_boxed_slice();
         }
+        indexes.patterns = met.into_boxed_slice();
         let spread_fields = match self.arena.kind(given).clone() {
             Kind::Record(fields) => fields,
             Kind::Indexed(indexed) => indexed.fields,
@@ -4883,11 +4905,24 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let consequent = self.excess(&conditional.consequent, target, Ty::ERROR, said);
                 self.excess(&conditional.alternate, target, Ty::ERROR, said) || consequent
             }
+            // Each element is held to what every array of the target holds,
+            // as tsc holds it to `{ x: number } | { y: number }` for
+            // `{ x: number }[] | { y: number }[]`.
             Expression::ArrayExpression(array) => {
                 let target = self.arena.without_undefined(target);
-                let Kind::Array { elem, .. } = *self.arena.kind(target) else {
+                let elems: Vec<Ty> = self
+                    .arena
+                    .members(target)
+                    .into_iter()
+                    .filter_map(|part| match *self.arena.kind(part) {
+                        Kind::Array { elem, .. } => Some(elem),
+                        _ => None,
+                    })
+                    .collect();
+                if elems.is_empty() {
                     return false;
-                };
+                }
+                let elem = self.arena.union(elems);
                 let mut found = false;
                 for (at, element) in array.elements.iter().enumerate() {
                     if let Some(element) = element.as_expression() {
@@ -7776,8 +7811,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let parts = self.arena.members(of);
                 let mut made = Vec::with_capacity(parts.len());
                 for part in parts {
-                    if matches!(self.arena.kind(part), Kind::Array { .. }) {
-                        return Some(Ty::ERROR);
+                    // Of an array, an array of what it holds, which may be
+                    // `undefined` (`Partial`) or is not (`Required`).
+                    if let Kind::Array { elem, readonly } = *self.arena.kind(part) {
+                        let elem = match optional {
+                            true => self.arena.or(elem, Ty::UNDEFINED),
+                            false => self.arena.without_undefined(elem),
+                        };
+                        made.push(self.arena.array(elem, readonly));
+                        continue;
                     }
                     let Some(mut indexed) = self.arena.indexed(part) else {
                         made.push(part);
@@ -7832,6 +7874,40 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let (Some(names), true) = (names, typed) else {
                     return Some(Ty::ERROR);
                 };
+                // `Pick` of a union reads each key of every member: its
+                // type is theirs, optional or readonly where one member's
+                // is, as tsc's `T[K]` reads a union.
+                if name == "Pick" && matches!(self.arena.kind(of), Kind::Union(_)) {
+                    let parts = self.arena.members(of);
+                    let mut picked = Vec::with_capacity(names.len());
+                    for name in &names {
+                        let mut types = Vec::with_capacity(parts.len());
+                        let (mut optional, mut readonly) = (false, false);
+                        for &part in &parts {
+                            let field = self.arena.indexed(part).and_then(|indexed| {
+                                indexed.fields.iter().find(|f| f.named(name)).cloned()
+                            });
+                            let (ty, maybe, fixed) = match field {
+                                Some(field) => (field.ty, field.optional, field.readonly),
+                                None => match self.index_read(part, name) {
+                                    Some(index) => (index.value, false, index.readonly),
+                                    None => return Some(Ty::ERROR),
+                                },
+                            };
+                            types.push(ty);
+                            optional |= maybe;
+                            readonly |= fixed;
+                        }
+                        picked.push(Field {
+                            name: name.clone(),
+                            ty: self.arena.union(types),
+                            optional,
+                            readonly,
+                            symbol: false,
+                        });
+                    }
+                    return Some(self.arena.intern(Kind::Record(picked.into_boxed_slice())));
+                }
                 let Some(indexed) = self.arena.indexed(of) else {
                     return Some(Ty::ERROR);
                 };
@@ -7878,7 +7954,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             ("Exclude" | "Extract", [of, by]) => {
                 let (of, by) = (self.annot(of), self.annot(by));
                 let keep = name == "Extract";
-                let parts = self.arena.members(of);
+                // `boolean` is `true | false`, each of them filtered.
+                let parts: Vec<Ty> = self
+                    .arena
+                    .members(of)
+                    .into_iter()
+                    .flat_map(|part| match part {
+                        Ty::BOOLEAN => vec![Ty::TRUE, Ty::FALSE],
+                        part => vec![part],
+                    })
+                    .collect();
                 let kept: Vec<Ty> = parts
                     .into_iter()
                     .filter(|part| self.takes(by, *part) == keep)
