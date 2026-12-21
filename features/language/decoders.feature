@@ -2,6 +2,7 @@
 #   docs/DIALECT.md (§4.4: `unknown` enters at a boundary through a decoder; §5.1: ts-no-any, ts-no-cast, ts-boundary)
 #   https://www.typescriptlang.org/docs/handbook/2/narrowing.html
 #   https://www.typescriptlang.org/docs/handbook/2/narrowing.html#using-type-predicates
+#   https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-5.html#inferred-type-predicates
 #   https://www.typescriptlang.org/docs/handbook/release-notes/typescript-4-9.html (unlisted properties with `in`)
 # `unknown`, decoders and the typed boundary are Ljós's own API: Qt's QML has nothing to compare them with.
 # A reported column counts the characters of the line as it is in the file, and a file given here is
@@ -337,6 +338,80 @@ Feature: Decoders: what is unknown is narrowed before it is used
         """
         Show.ljos:6:44: error: `check` asserts, and TypeScript narrows by an assertion only through names declared with a type, which `check` is not (TS2775): move it into a TypeScript module the file imports [ts-assign-type]
         Show.ljos:6:54: error: `shown` is a real; this gives it an unknown value [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+    # TypeScript 7.0.2 (`--strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes`): TS2322 at
+    # 1, 2, 4, 6, 7, 8 and 11; 3, 5, 9 and 12 are accepted. A wanted assertion returns nothing, so
+    # whatever goes there is not asked for one.
+    Scenario: A function goes where a guard is wanted only with a guard of the same parameter whose type goes into the wanted one
+      Given the file "guards.ts":
+        """ts
+        export const always: (v: number) => v is 1 = (v: number) => true
+        export const other: (v: unknown) => v is string = (v: unknown): v is number => typeof v === "number"
+        export const narrower: (v: unknown) => v is string | number = (v: unknown): v is string => typeof v === "string"
+        export const wider: (v: unknown) => v is string = (v: unknown): v is string | number => typeof v === "string"
+        export const plain: (v: unknown) => boolean = (v: unknown): v is string => typeof v === "string"
+        export const moved: (a: unknown, b: unknown) => b is string = (a: unknown, b: unknown): a is string => typeof a === "string"
+        export const fewer: (a: unknown, b: unknown) => b is string = (b: unknown): b is string => typeof b === "string"
+        export const asserted: (v: unknown) => v is string = (v: unknown): asserts v is string => { if (typeof v !== "string") { throw new Error("no") } }
+        export const asserts: (v: unknown) => asserts v is string = (v: unknown): asserts v is number => { if (typeof v !== "number") { throw new Error("no") } }
+        function isText(v: unknown): v is string { return typeof v === "string" }
+        export const named: (v: unknown) => v is number = isText
+        export const same: (v: unknown) => v is string = isText
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "guards.ts" as Guards
+        Item {
+          property bool shown: Guards.plain(1)
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        guards.ts:1:54: error: `always` is `(v: number) => v is 1`; this gives it `(v: number) => boolean` [ts-assign-type]
+        guards.ts:2:59: error: `other` is `(v: unknown) => v is string`; this gives it `(v: unknown) => v is number` [ts-assign-type]
+        guards.ts:4:59: error: `wider` is `(v: unknown) => v is string`; this gives it `(v: unknown) => v is number | string` [ts-assign-type]
+        guards.ts:6:71: error: `moved` is `(a: unknown, b: unknown) => b is string`; this gives it `(a: unknown, b: unknown) => a is string` [ts-assign-type]
+        guards.ts:7:71: error: `fewer` is `(a: unknown, b: unknown) => b is string`; this gives it `(b: unknown) => b is string` [ts-assign-type]
+        guards.ts:8:62: error: `asserted` is `(v: unknown) => v is string`; this gives it `(v: unknown) => asserts v is string` [ts-assign-type]
+        guards.ts:11:59: error: `named` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
+        2 files, 7 errors, 0 warnings
+        ljos: 7 errors
+        """
+
+    # TypeScript 7.0.2, as above: TS2322 at 4 and 5; the rest is accepted. TypeScript 5.5 and later
+    # read a guard from a function with no written return type whose one return is a boolean that,
+    # true, narrows a parameter and, false, leaves none of that narrowed type.
+    Scenario: A function with one return that narrows a parameter is a guard, as TypeScript infers one
+      Given the file "guards.ts":
+        """ts
+        export const inferred: (v: unknown) => v is string = (v) => typeof v === "string"
+        export const block: (v: unknown) => v is string = (v: unknown) => { return typeof v === "string" }
+        export const defined: (v: number | undefined) => v is number = (v) => v !== undefined
+        export const partly: (v: unknown) => v is string = (v: unknown) => typeof v === "string" && v.length > 0
+        export const branches: (v: unknown) => v is string = (v: unknown) => { if (typeof v === "string") { return true } return false }
+        export const literal: (v: number) => v is 1 = (v: number) => v === 1
+        export const texts: string[] = [1, "a"].filter((v) => typeof v === "string")
+        const isNumber = (v: unknown) => typeof v === "number"
+        export function twice(v: unknown): number { return isNumber(v) ? v * 2 : 0 }
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "guards.ts" as Guards
+        Item {
+          property real shown: Guards.twice(1)
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        guards.ts:4:60: error: `partly` is `(v: unknown) => v is string`; this gives it `(v: unknown) => boolean` [ts-assign-type]
+        guards.ts:5:62: error: `branches` is `(v: unknown) => v is string`; this gives it `(v: unknown) => boolean` [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
