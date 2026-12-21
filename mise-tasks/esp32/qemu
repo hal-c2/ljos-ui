@@ -381,6 +381,48 @@ print(f"{much} {100 * much / len(panel):.2f}")
   shows="the desktop's watch ($2 % of its pixels differ by more than ΔE 10)"
 }
 
+# QEMU pads each line of its picture to a multiple of four bytes and its
+# header does not say so: a line of 454 pixels is 1364 bytes, not 1362.
+# Read where the header puts them, the lines start further on each line
+# down, and their colours turn. Each picture is written again without the
+# padding, so what reads it, here or later, reads a PPM.
+unpad() {
+  local file magic size depth width height header bytes
+  for file; do
+    [ -s "$file" ] || continue
+    {
+      IFS= read -r magic
+      IFS= read -r size
+      IFS= read -r depth
+    } <"$file"
+    [ "$magic" = P6 ] || continue
+    width="${size% *}"
+    height="${size#* }"
+    header=$((${#magic} + ${#size} + ${#depth} + 3))
+    bytes="$(wc -c <"$file")"
+    [ "$bytes" -gt $((header + width * height * 3)) ] || continue
+    command -v python3 >/dev/null 2>&1 ||
+      fail "$file has padded lines ($width pixels wide), and taking the padding out needs python3"
+    python3 -I -c '
+import sys
+path, header, width, height = sys.argv[1], *(int(a) for a in sys.argv[2:])
+data = open(path, "rb").read()
+lines, line = data[header:], width * 3
+pitch = len(lines) // height
+if pitch < line: sys.exit(f"{path}: {len(lines)} bytes cannot hold {height} lines of {line}")
+open(path, "wb").write(data[:header] + b"".join(lines[y * pitch:y * pitch + line] for y in range(height)))
+' "$file" "$header" "$width" "$height" || fail "$file could not be read line by line"
+  done
+}
+unpad "$screen"
+if [ -n "$shots" ]; then
+  n=2
+  while [ "$n" -le "$count" ]; do
+    unpad "$shots/shown-$n.ppm"
+    n=$((n + 1))
+  done
+fi
+
 # The panel's picture: a P6 header, then RGB888 widened from the panel's
 # RGB565.
 [ -s "$screen" ] || fail "QEMU wrote no picture of the panel"
