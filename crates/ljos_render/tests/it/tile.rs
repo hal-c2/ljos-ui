@@ -12,10 +12,10 @@ use std::sync::{Arc, OnceLock};
 use ljos_render::kurbo::{Affine, Point, Rect, Size, Vec2};
 use ljos_render::peniko::{Blob, FontData};
 use ljos_render::{
-    AlphaMask, Decorations, DisplayListBuilder, FillRule, FrameSnapshot, FrameView, GlyphMask,
-    GlyphMasks, GlyphOutlines, GlyphRun, PixelRect, PositionedGlyph, RasterConfig, RenderBackend,
-    RenderTree, Rgb565Target, Rgba, RgbaImage, TextMode, TileRenderer, VelloCpuReference,
-    frame_damage,
+    AlphaMask, CoverageImage, Decorations, DisplayListBuilder, DrawOp, FillRule, FrameSnapshot,
+    FrameView, GlyphMask, GlyphMasks, GlyphOutlines, GlyphRun, PixelRect, PositionedGlyph,
+    RasterConfig, RenderBackend, RenderTree, Rgb565Target, Rgba, RgbaImage, TextMode, TileRenderer,
+    VelloCpuReference, frame_damage,
 };
 use skrifa::instance::{LocationRef, Size as FontSize};
 use skrifa::{FontRef, MetadataProvider};
@@ -547,4 +547,67 @@ fn a_turned_bar_is_r_within_a_step() {
         d.beyond_one_step
     );
     assert!(d.max <= 64, "a pixel {} off at {:?}", d.max, d.worst);
+}
+
+/// A coverage picture is a white picture tinted, read a byte a pixel: each
+/// pixel is its coverage times the colour, premultiplied, so a colour's
+/// alpha (the op's opacity in it) darkens the full-coverage pixel too.
+#[test]
+fn a_coverage_picture_is_its_colour_by_each_byte() {
+    let image = CoverageImage::new(3, 2, vec![0, 128, 255, 0, 128, 255]).unwrap();
+    let orange = Rgba::rgb(255, 128, 0);
+    let mut content = DisplayListBuilder::new();
+    for (row, color) in [(0.0, orange), (1.0, Rgba::WHITE.with_opacity(0.5))] {
+        content.push(DrawOp::Coverage {
+            image: image.clone(),
+            src: Rect::new(0.0, row, 3.0, row + 1.0),
+            dst: Rect::new(0.0, row, 3.0, row + 1.0),
+            smooth: false,
+            color,
+        });
+    }
+    let snap = scene(4.0, Affine::IDENTITY, content);
+    let mut pixels = vec![0_u16; 16];
+    draw(
+        &mut renderer(),
+        &snap,
+        &[PixelRect::whole(4, 4)],
+        &mut pixels,
+        4,
+    );
+    let widen = |p: u16| {
+        let (r, g, b) = (
+            u32::from(p >> 11),
+            u32::from((p >> 5) & 63),
+            u32::from(p & 31),
+        );
+        [
+            (r * 255 + 15) / 31,
+            (g * 255 + 31) / 63,
+            (b * 255 + 15) / 31,
+        ]
+    };
+    for (row, color) in [(0, orange), (1, Rgba::WHITE.with_opacity(0.5))] {
+        let premul = color.to_premul_u8();
+        for (col, coverage) in [0_u32, 128, 255].into_iter().enumerate() {
+            let got = widen(pixels[row * 4 + col]);
+            let want = premul[..3]
+                .iter()
+                .map(|c| (u32::from(*c) * coverage + 127) / 255)
+                .collect::<Vec<_>>();
+            for (channel, (g, w)) in got.iter().zip(&want).enumerate() {
+                // One 16-bit step: 8 of red and blue, 4 of green.
+                let step = if channel == 1 { 4 } else { 8 };
+                assert!(
+                    g.abs_diff(*w) <= step,
+                    "row {row} column {col}: {got:?}, want {want:?}"
+                );
+            }
+        }
+        assert_eq!(
+            pixels[row * 4 + 3],
+            0,
+            "row {row}: nothing past the picture"
+        );
+    }
 }
