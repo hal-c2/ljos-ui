@@ -252,6 +252,11 @@ fn note_target(e: &Engine, behavior: ObjectId, to: &Value) {
 fn retarget(e: &Engine, behavior: ObjectId, anim: ObjectId, defaults: &Defaults) {
     if let Some(to) = &defaults.to {
         note_target(e, behavior, to);
+        // A `targetValue` handler that wrote the property started a run
+        // to the newer value: this older one must not replace it.
+        if e.untrack(|| e.read(behavior, Behavior::TARGET_VALUE.index)) != *to {
+            return;
+        }
     }
     driver::start_driven(e, anim, defaults, None);
 }

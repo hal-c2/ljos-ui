@@ -53,6 +53,9 @@ struct Run {
     /// Started by a Behavior: shows `running`, emits nothing.
     driven: bool,
     done: Option<Done>,
+    /// `loops: 0`: as the desktop's, it runs without end and without
+    /// effect, and takes no frames.
+    inert: bool,
 }
 
 fn driver(engine: &Engine) -> Rc<Driver> {
@@ -82,6 +85,14 @@ impl Driver {
             .cloned()
     }
 
+    /// The run at `i`, with the list let go before the caller goes on: a
+    /// `while let` over `runs.borrow()` would hold it through the loop's
+    /// body, and a handler that starts a run there would find it taken.
+    fn run_at(&self, i: usize) -> Option<Rc<Run>> {
+        let runs = self.runs.borrow();
+        runs.get(i).cloned()
+    }
+
     fn interval(&self) -> Duration {
         self.interval.get().unwrap_or(DEFAULT_FRAME_INTERVAL)
     }
@@ -91,6 +102,9 @@ impl Run {
     /// Steps the timeline to `t`. A step asked for from inside one of its
     /// own (a handler of what it wrote) waits for the next frame.
     fn step(&self, engine: &Engine, t: i64) {
+        if self.inert {
+            return;
+        }
         let Ok(mut timeline) = self.timeline.try_borrow_mut() else {
             return;
         };
@@ -182,6 +196,7 @@ fn begin(
     driven: bool,
     done: Option<Done>,
 ) {
+    let inert = timeline.is_inert();
     let run = Rc::new(Run {
         anim,
         timeline: RefCell::new(timeline),
@@ -194,6 +209,7 @@ fn begin(
         at_end: Cell::new(false),
         driven,
         done,
+        inert,
     });
     // Known to the driver before `running` says so: whoever follows
     // `running` must find the two agree.
@@ -285,6 +301,14 @@ pub(crate) fn stop(engine: &Engine, anim: ObjectId) {
     let to_end = engine
         .untrack(|| engine.read(anim, Animation::ALWAYS_RUN_TO_END.index))
         .to_boolean();
+    if to_end && run.inert {
+        // Its end is now: the next frame finishes it.
+        run.finishing.set(true);
+        run.at_end.set(true);
+        show(engine, anim, Animation::RUNNING.index, false);
+        engine.request_wake();
+        return;
+    }
     if to_end && let Ok(mut timeline) = run.timeline.try_borrow_mut() {
         timeline.end_after_pass(run.elapsed.get());
         run.finishing.set(true);
@@ -378,26 +402,23 @@ pub(crate) fn has_run(engine: &Engine, anim: ObjectId) -> bool {
 
 /// Starts `anim` for a Behavior: towards `defaults.to` from where the
 /// property is. It shows `running` but emits nothing, and replaces a run
-/// of it under way. False when the animation does not move the property,
-/// and nothing was started.
+/// of it under way. An animation that moves something else runs as well,
+/// as on the desktop: whether the Behavior holds its property back is
+/// [`moves`]'s to say, not whether its animation runs.
 pub(crate) fn start_driven(
     engine: &Engine,
     anim: ObjectId,
     defaults: &Defaults,
     done: Option<Done>,
-) -> bool {
+) {
     let d = driver(engine);
     let Some(timeline) = Timed::build(engine, anim, Some(defaults), d.reduced.get()) else {
-        return false;
+        return;
     };
-    if !timeline.touches(engine, defaults) {
-        return false;
-    }
     if let Some(old) = d.find(anim) {
         old.gone.set(true);
     }
     begin(engine, &d, anim, timeline, true, done);
-    true
 }
 
 /// Whether `anim` would move the property `defaults` names.
@@ -447,7 +468,7 @@ pub fn advance(engine: &Engine, now: Time) {
     // end and begins with this frame.
     engine.batch(|| {
         let mut i = 0;
-        while let Some(run) = d.runs.borrow().get(i).cloned() {
+        while let Some(run) = d.run_at(i) {
             i += 1;
             if run.gone.get() || run.paused.get() {
                 continue;
@@ -472,7 +493,7 @@ pub fn advance(engine: &Engine, now: Time) {
         }
     });
     let mut i = 0;
-    while let Some(run) = d.runs.borrow().get(i).cloned() {
+    while let Some(run) = d.run_at(i) {
         i += 1;
         if run.at_end.get() && !run.gone.get() {
             finish(engine, &run);
@@ -485,11 +506,12 @@ pub fn advance(engine: &Engine, now: Time) {
 /// `None` when none does.
 pub fn next_deadline(engine: &Engine) -> Option<Time> {
     let d = driver(engine);
-    let any = d
-        .runs
-        .borrow()
-        .iter()
-        .any(|r| !r.gone.get() && !r.paused.get() && !engine.is_frozen(r.anim));
+    let any = d.runs.borrow().iter().any(|r| {
+        !r.gone.get()
+            && !r.paused.get()
+            && !(r.inert && !r.at_end.get())
+            && !engine.is_frozen(r.anim)
+    });
     if !any {
         return None;
     }
