@@ -1251,6 +1251,48 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 1 errors
         """
 
+    # TypeScript: TS2322 at the `object` hole of 1, and at both holes of 2; 3 is accepted. A hole
+    # of a type parameter does not keep the holes after it from being checked.
+    Scenario: A template's holes after a type parameter's are checked too
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function tagged<T extends string>(t: T, x: `${T}-${object}`): void {}
+        export function loose<T>(x: `${T}-${object}`): void {}
+        export function counted<T extends string>(x: `${T}-${number}`): void {}
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:59: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is an object [ts-assign-type]
+        objects.ts:2:32: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is a `T` [ts-assign-type]
+        objects.ts:2:37: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is an object [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
+    # TypeScript: TS2322 at 6; 2 to 5 are accepted. A `never` hole makes the template no string,
+    # however many the holes before it would make; tsc says `never` before it counts. The checker
+    # says the error at the value.
+    Scenario: A template with a hole of `never` is never, and is no union of too many strings
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type U = "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j"
+        type Empty = `${U}${U}${U}${U}${U}${U}${never}`
+        type First = `${never}${U}${U}${U}${U}${U}${U}`
+        export const none: Empty[] = []
+        export const first: First[] = []
+        export const bad: Empty = "aaaaaa"
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:6:27: error: `bad` is never; this gives it a string [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     # TypeScript: TS2322 at 2; 1 is accepted. A string member of an object that satisfies a type
     # is held to the template its member wants, as a string literal is. The checker says it at the
     # object.
@@ -1385,4 +1427,24 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:9:27: error: `kept.[Symbol.dispose]` is a function, and this leaves it out [ts-assign-type]
         2 files, 5 errors, 0 warnings
         ljos: 5 errors
+        """
+
+    # TypeScript: TS2411 at the `[Symbol.dispose]` member of 2; 3 is accepted. A member keyed by a
+    # well-known symbol that does not fit an inherited symbol index is said at the member, never
+    # at a member whose name is spelled the same.
+    Scenario: A symbol's member that does not fit an inherited symbol index is said where it is written
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface Base { [key: symbol]: number }
+        interface Child extends Base { "[Symbol.dispose]": string; [Symbol.dispose](): void }
+        interface Fits extends Base { [Symbol.asyncDispose]: number }
+        export type All = Child | Fits
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:60: error: `[Symbol.dispose]` is a function, and every symbol key of this object type is a number [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
         """

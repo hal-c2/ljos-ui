@@ -284,6 +284,48 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       ljos: 3 errors
       """
 
+  # TypeScript: TS2322 at 4; 3 and 5 are accepted. A key written after a dot reads what every
+  # index signature of it reads, as one written in brackets does. The checker says it at the value.
+  Scenario: A write by a dot key two template index signatures cover goes into both
+    Given the file "keys.ts" without its indentation:
+      """ts
+      type Both = { [key: `a${string}`]: `x${string}`; [key: `${string}b`]: `${string}y` }
+      export function fill(both: Both): void {
+        both.ab = "xy"
+        both.ab = "xx"
+        both.ax = "xx"
+      }
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:4:13: error: `ab` is a string of `${string}y`; this gives it a string [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  # TypeScript: TS2353 at 3; 2, 4 and 5 are accepted. JavaScript writes a number
+  # of 21 digits or more before the point, or 6 zeros or more after it, with an
+  # exponent (Number::toString), so that is the key a number index covers.
+  Scenario: A number key is the text JavaScript writes of it, with an exponent past 21 digits
+    Given the file "keys.ts" without its indentation:
+      """ts
+      type Numbers = { [key: number]: number }
+      export const big: Numbers = { "1e+21": 1, "1e-7": 2, "2.5e-30": 3 }
+      export const long: Numbers = { "1000000000000000000000": 4 }
+      const named = { 1e21: 1, 1e-7: 2 }
+      export const read: number = named["1e+21"] + named["1e-7"]
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:3:32: error: `long` is `{ [key: number]: number }`, which has no `1000000000000000000000` [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
   # TypeScript: TS2741 at 4, TS2322 at 7 and 9.
   Scenario: An object type with an index signature is given to another, and takes one
     Given the file "keys.ts" without its indentation:
