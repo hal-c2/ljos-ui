@@ -1448,7 +1448,7 @@ impl<'js> Scope<'js> {
             let Some(v) = o.get::<_, Value<'js>>(key)?.as_number() else {
                 return Ok(None);
             };
-            *slot = (v * 65535.0).round().clamp(0.0, 65535.0) as u16;
+            *slot = color_channel(v);
         }
         let valid = o.get::<_, Value<'js>>("valid")?.as_bool() != Some(false);
         Ok(Some(if valid {
@@ -1459,7 +1459,8 @@ impl<'js> Scope<'js> {
     }
 
     /// `o` when its prototype makes it a colour or a value of a defined
-    /// kind. The prototype is compared by address: an object made by a
+    /// kind ([`Scope::snapshot`] reads them its own way). The prototype is
+    /// compared by address: an object made by a
     /// literal is told from those without asking JS anything.
     fn read_by_prototype(&self, o: &Object<'js>, depth: u32) -> rquickjs::Result<Option<JsValue>> {
         let Some(proto_at) = o.get_prototype().and_then(|p| object_address(p.as_value())) else {
@@ -1721,6 +1722,11 @@ fn array_like<'js>(v: &Value<'js>) -> rquickjs::Result<Option<(Object<'js>, usiz
 
 /// The address of the object behind `v`, which is what tells one JS object
 /// from another on the Rust side.
+/// A colour's channel, 0 to 1 in its object, as the 16 bits it crosses as.
+fn color_channel(v: f64) -> u16 {
+    (v * 65535.0).round().clamp(0.0, 65535.0) as u16
+}
+
 fn object_address(v: &Value<'_>) -> Option<usize> {
     if !v.is_object() {
         return None;

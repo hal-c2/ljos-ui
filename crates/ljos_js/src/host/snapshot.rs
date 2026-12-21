@@ -9,8 +9,10 @@
 
 use rquickjs::{Object, Value, qjs};
 
-use super::{JS_CLASS_ARRAY, JS_CLASS_OBJECT, OwnNames, Scope, object_address, wrapper_id};
-use crate::JsValue;
+use super::{
+    JS_CLASS_ARRAY, JS_CLASS_OBJECT, OwnNames, Scope, color_channel, object_address, wrapper_id,
+};
+use crate::{JsValue, ValueKind};
 
 /// How many values one snapshot holds at most before it gives up: a check
 /// compares what an expression gave, and a value bigger than this is not
@@ -142,8 +144,12 @@ impl<'js> Scope<'js> {
             }?;
             out.push(match item {
                 Some(item) => self.snapshot_value(&item, within, left)?,
-                // A hole reads as undefined.
-                None => JsValue::Undefined,
+                // A hole reads as undefined, and costs a value as one
+                // does: an array of holes is as long to compare.
+                None => {
+                    *left = left.checked_sub(1)?;
+                    JsValue::Undefined
+                }
             });
         }
         Some(JsValue::Array(out))
@@ -172,9 +178,9 @@ impl<'js> Scope<'js> {
         };
         // Every own field must be data either way: a colour or a value of
         // a defined kind is read off its fields below.
-        let fields = self.own_fields(raw)?;
+        let fields = self.own_fields(raw, *left)?;
         if !plain {
-            return self.read_by_prototype(o, 0).ok().flatten();
+            return self.snapshot_by_prototype(o, within, left);
         }
         let mut out = Vec::with_capacity(fields.len());
         for (k, v) in fields {
@@ -183,9 +189,81 @@ impl<'js> Scope<'js> {
         Some(JsValue::Map(out))
     }
 
+    /// `o` when its prototype makes it a colour or a value of a defined
+    /// kind, read as the readers values cross by read it, except that a
+    /// field must be `o`'s own data: those readers ask JS for each field,
+    /// which runs a getter a script put on the object or its prototype.
+    /// Each field of a kind is a value of the snapshot's, charged and
+    /// taken as any other.
+    fn snapshot_by_prototype(
+        &self,
+        o: &Object<'js>,
+        within: &mut Vec<usize>,
+        left: &mut usize,
+    ) -> Option<JsValue> {
+        let proto_at = o
+            .get_prototype()
+            .and_then(|p| object_address(p.as_value()))?;
+        let raw = o.as_raw();
+        let color = self.state.color.borrow().as_ref().map(|f| f.proto_at);
+        if color == Some(proto_at) {
+            let mut out = [0u16; 4];
+            for (slot, key) in out.iter_mut().zip(["r", "g", "b", "a"]) {
+                *slot = color_channel(self.own_named(raw, key)??.as_number()?);
+            }
+            let valid = match self.own_named(raw, "valid")? {
+                Some(v) => v.as_bool() != Some(false),
+                None => true,
+            };
+            return Some(if valid {
+                JsValue::Color(out)
+            } else {
+                JsValue::InvalidColor(out)
+            });
+        }
+        let (index, names) = {
+            let kinds = self.state.kinds.borrow();
+            let i = kinds.iter().rposition(|k| k.proto_at == proto_at)?;
+            (i, kinds[i].fields.clone())
+        };
+        if names.len() > *left {
+            return None;
+        }
+        let mut fields = Vec::with_capacity(names.len());
+        for name in names.iter() {
+            let v = self.own_named(raw, name)??;
+            // As the reader: without the fields it is just an object, and
+            // an object of a class is not data.
+            if v.is_undefined() {
+                return None;
+            }
+            fields.push(self.snapshot_value(&v, within, left)?);
+        }
+        Some(JsValue::Typed(ValueKind(index as u32), fields))
+    }
+
+    /// [`Scope::own_data`] by name.
+    fn own_named(&self, raw: qjs::JSValue, name: &str) -> Option<Option<Value<'js>>> {
+        let ctx = self.ctx.as_raw().as_ptr();
+        // SAFETY: the context is entered and `raw` is a live ordinary
+        // object (a proxy never gets here); the atom is freed once read.
+        unsafe {
+            let atom = qjs::JS_NewAtomLen(ctx, name.as_ptr().cast(), name.len() as _);
+            if atom == qjs::JS_ATOM_NULL {
+                drop(self.ctx.catch());
+                return None;
+            }
+            let v = self.own_data(raw, atom);
+            qjs::JS_FreeAtom(ctx, atom);
+            v
+        }
+    }
+
     /// The own enumerable string-keyed fields of `raw`, in the order a
-    /// script sees them; None when one of them is an accessor.
-    fn own_fields(&self, raw: qjs::JSValue) -> Option<Vec<(String, Value<'js>)>> {
+    /// script sees them; None when one of them is an accessor, or when
+    /// there are more than `left`, the values the snapshot has left: an
+    /// object of a million keys is given up on before they are copied.
+    fn own_fields(&self, raw: qjs::JSValue, left: usize) -> Option<Vec<(String, Value<'js>)>> {
         let ctx = self.ctx.as_raw().as_ptr();
         let flags = (qjs::JS_GPN_STRING_MASK | qjs::JS_GPN_ENUM_ONLY) as std::ffi::c_int;
         let mut names = OwnNames {
@@ -199,6 +277,9 @@ impl<'js> Scope<'js> {
             < 0
         {
             drop(self.ctx.catch());
+            return None;
+        }
+        if names.len as usize > left {
             return None;
         }
         let mut out = Vec::with_capacity(names.len as usize);
@@ -326,6 +407,85 @@ mod tests {
         ] {
             assert_eq!(snap(src).0, None, "{src}");
         }
+    }
+
+    /// [`snap`], with a kind of value whose prototype the script sees as
+    /// `P` and whose `make` it sees as `make`.
+    fn snap_kind(src: &str) -> (Option<JsValue>, f64, crate::ValueKind) {
+        let host = JsHost::new(JsConfig::default()).unwrap();
+        let kind = host
+            .define_value_kind(
+                "(() => { const P = {}; globalThis.P = P; \
+                 const make = (x, y) => Object.freeze(Object.assign(Object.create(P), { x, y })); \
+                 globalThis.make = make; \
+                 return { make, proto: P, fields: ['x', 'y'] } })()",
+            )
+            .unwrap();
+        let (snap, reads) = host
+            .enter("snapshot", LONG, |s| {
+                s.eval::<(), _>("globalThis.reads = 0")?;
+                let v = s.eval::<rquickjs::Value, _>(src)?;
+                let v = s.from_value_kept(&v)?;
+                let snap = s.snapshot(&v);
+                let reads: f64 = s.eval("reads")?;
+                Ok((snap, reads))
+            })
+            .unwrap();
+        (snap, reads, kind)
+    }
+
+    #[test]
+    fn a_value_of_a_kind_is_copied_with_its_fields() {
+        let (snap, _, kind) = snap_kind("[make(1, [2, 3])]");
+        assert_eq!(
+            snap,
+            Some(JsValue::Array(vec![JsValue::Typed(
+                kind,
+                vec![
+                    JsValue::Number(1.0),
+                    JsValue::Array(vec![JsValue::Number(2.0), JsValue::Number(3.0)]),
+                ],
+            )]))
+        );
+    }
+
+    /// A value of a kind is read off its own data fields only: one built
+    /// on the kind's prototype by hand, with a getter where a field would
+    /// be, runs nothing.
+    #[test]
+    fn a_getter_where_a_kind_has_a_field_is_not_run() {
+        for src in [
+            // Not enumerable, so not among the fields checked as data.
+            "[Object.defineProperty(Object.assign(Object.create(P), { y: 2 }), 'x', \
+             { get() { reads++; return 1 } })]",
+            // On the prototype, where a read of the field finds it.
+            "[(Object.defineProperty(P, 'y', { get() { reads++; return 2 } }), \
+             Object.assign(Object.create(P), { x: 1 }))]",
+            // Inside a field.
+            "[make(1, { get z() { reads++; return 3 } })]",
+        ] {
+            let (snap, reads, _) = snap_kind(src);
+            assert_eq!(snap, None, "{src}");
+            assert_eq!(reads, 0.0, "{src} ran a getter");
+        }
+    }
+
+    /// What a kind's fields hold counts toward the snapshot's values, as
+    /// does each hole, and an object's keys before any is copied.
+    #[test]
+    fn every_value_counts_toward_the_budget() {
+        for src in [
+            "[make(1, Array.from({ length: 5000 }, (_, i) => i))]",
+            "Array.from({ length: 4 }, () => new Array(4000))",
+            "Object.fromEntries(Array.from({ length: 5000 }, (_, i) => ['k' + i, i]))",
+        ] {
+            assert_eq!(snap_kind(src).0, None, "{src}");
+        }
+        assert!(
+            snap("Array.from({ length: 2 }, () => new Array(2000))")
+                .0
+                .is_some()
+        );
     }
 
     #[test]
