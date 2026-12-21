@@ -26,6 +26,8 @@ critical-section.workspace = true
 hashbrown.workspace = true
 # Without std, `sync::LazyLock` and `sync::OnceLock`.
 once_cell.workspace = true
+# `slots`: its keys, and `Table`'s slotmap with std.
+slotmap.workspace = true
 smallvec.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, optional = true }

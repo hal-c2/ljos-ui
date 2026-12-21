@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 
 use ljos_reactive::NodeId;
-use slotmap::{SecondaryMap, SlotMap};
+use ljos_runtime::slots::{SecondaryTable, Table};
 use smallvec::SmallVec;
 
 use crate::engine::{Engine, Tracking};
@@ -61,19 +61,18 @@ pub(crate) struct Connection {
 
 #[derive(Default)]
 pub(crate) struct Signals {
-    conns: SlotMap<ConnectionId, Connection>,
+    conns: Table<ConnectionId, Connection>,
     /// Connections per object, as sender or receiver.
-    by_object: SecondaryMap<ObjectId, SmallVec<[ConnectionId; 2]>>,
+    by_object: SecondaryTable<ObjectId, SmallVec<[ConnectionId; 2]>>,
 }
 
 impl Signals {
     fn link(&mut self, obj: ObjectId, id: ConnectionId) {
-        match self.by_object.entry(obj) {
-            Some(slotmap::secondary::Entry::Occupied(mut e)) => e.get_mut().push(id),
-            Some(slotmap::secondary::Entry::Vacant(e)) => {
-                e.insert(SmallVec::from_elem(id, 1));
-            }
-            None => {}
+        // An object gone since takes no connection: insert refuses its key.
+        if let Some(ids) = self.by_object.get_mut(obj) {
+            ids.push(id);
+        } else {
+            self.by_object.insert(obj, SmallVec::from_elem(id, 1));
         }
     }
 

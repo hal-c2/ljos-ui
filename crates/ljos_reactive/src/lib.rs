@@ -128,7 +128,6 @@ extern crate alloc;
 extern crate std;
 
 mod graph;
-mod slots;
 mod sparse;
 mod types;
 

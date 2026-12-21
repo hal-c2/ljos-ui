@@ -35,7 +35,8 @@ use ljos_reactive::{
     Diagnostic, Graph, NodeId, ObserverHold, Options, OverrideId, OverrideValue, Provenance,
     RestoreMode, ScopeId, WriteKind,
 };
-use slotmap::{Key, SecondaryMap, SlotMap};
+use ljos_runtime::slots::{SecondaryTable, Table};
+use slotmap::Key;
 use smallvec::SmallVec;
 
 use crate::atom::Atom;
@@ -85,9 +86,9 @@ pub type IncubatedListener = Rc<dyn Fn(&Engine, ObjectId)>;
 pub(crate) type AttachedListener = Rc<dyn Fn(&Engine, ObjectId, ObjectId) -> bool>;
 
 pub(crate) struct Store {
-    pub(crate) objects: SlotMap<ObjectId, ObjectHeader>,
+    pub(crate) objects: Table<ObjectId, ObjectHeader>,
     /// Node to property, for diagnostics.
-    pub(crate) node_keys: SecondaryMap<NodeId, PropKey>,
+    pub(crate) node_keys: SecondaryTable<NodeId, PropKey>,
     pub(crate) deferred: Vec<ObjectId>,
 }
 
@@ -95,7 +96,7 @@ pub(crate) struct Inner {
     pub(crate) graph: Graph<Value>,
     pub(crate) store: RefCell<Store>,
     pub(crate) signals: RefCell<Signals>,
-    contexts: RefCell<SlotMap<ContextId, Context>>,
+    contexts: RefCell<Table<ContextId, Context>>,
     root_context: ContextId,
     pub(crate) registry: RefCell<Registry>,
     /// Depth of engine-run bindings and effects on the stack; 0 inside
@@ -327,13 +328,13 @@ impl Engine {
             max_reruns_per_flush: 1000,
             ..Options::default()
         });
-        let mut contexts = SlotMap::with_key();
+        let mut contexts = Table::default();
         let root_context = contexts.insert(Context::default());
         let inner = Rc::new(Inner {
             graph,
             store: RefCell::new(Store {
-                objects: SlotMap::with_key(),
-                node_keys: SecondaryMap::new(),
+                objects: Table::default(),
+                node_keys: SecondaryTable::default(),
                 deferred: Vec::new(),
             }),
             signals: RefCell::new(Signals::default()),

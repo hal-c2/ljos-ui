@@ -11,8 +11,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use bitflags::bitflags;
+use ljos_runtime::slots::Table;
 use peniko::kurbo::{Affine, Rect, Size};
-use slotmap::SlotMap;
 use smallvec::SmallVec;
 use thiserror::Error;
 
@@ -293,7 +293,7 @@ pub struct TreeMemory {
 /// Slotmap of [`RenderNode`]s with a single root.
 #[derive(Debug)]
 pub struct RenderTree {
-    pub(crate) nodes: SlotMap<NodeId, RenderNode>,
+    pub(crate) nodes: Table<NodeId, RenderNode>,
     pub(crate) root: NodeId,
     /// Bumped by every change that can alter a snapshot.
     pub(crate) epoch: u64,
@@ -312,7 +312,7 @@ impl Default for RenderTree {
 impl RenderTree {
     /// A tree holding just a root node.
     pub fn new() -> Self {
-        let mut nodes = SlotMap::with_key();
+        let mut nodes = Table::default();
         let root = nodes.insert(RenderNode::new());
         Self {
             nodes,

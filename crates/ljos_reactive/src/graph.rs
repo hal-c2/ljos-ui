@@ -9,11 +9,10 @@ use core::cell::RefCell;
 use core::cmp::Reverse;
 use core::fmt;
 
-use slotmap::SlotMap;
 use smallvec::SmallVec;
 
-use crate::slots::Slots;
 use crate::sparse::Sparse;
+use ljos_runtime::slots::{Slots, Table};
 
 use crate::types::{
     BindingFn, Census, Change, Diagnostic, EffectFn, NodeId, NodeKind, NodeState, Options,
@@ -461,7 +460,7 @@ struct Inner<V> {
     /// since each stopped before reading everything. Beside the nodes, as
     /// the tags are: few runs are cut short.
     kept: Sparse,
-    scopes: SlotMap<ScopeId, Scope>,
+    scopes: Table<ScopeId, Scope>,
     root: ScopeId,
     /// Queued roots, one heap per flush level. A flush nested in an effect
     /// (a write it makes) runs every root that waits, so what the writer
@@ -953,7 +952,7 @@ impl<V: Clone + 'static> Drop for ScopeHandle<'_, V> {
 impl<V: Clone + 'static> Graph<V> {
     /// A graph with explicit options (custom equality, `--eager` mode, caps).
     pub fn with_options(options: Options<V>) -> Self {
-        let mut scopes = SlotMap::with_key();
+        let mut scopes = Table::default();
         let root = scopes.insert(Scope::new(None, false));
         Graph {
             inner: RefCell::new(Inner {
@@ -3400,7 +3399,7 @@ impl<V: Clone + 'static> Graph<V> {
                 }
             }
         }
-        for (id, scope) in &i.scopes {
+        for (id, scope) in i.scopes.iter() {
             let mut seen = 0usize;
             let mut prev = None;
             let mut cur = scope.first_child;
