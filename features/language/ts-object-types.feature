@@ -1138,7 +1138,8 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
 
   Rule: A template literal type is the strings its pattern holds
 
-    # TypeScript: TS2322 at 4, 7, 8, 10 and 13, TS2353 at 12; 5, 6, 9, 11, 14 and 15 are accepted.
+    # TypeScript: TS2322 at 4, 7, 8, 10 and 13, TS2353 at 12 and 16; 5, 6, 9, 11, 14 and 15 are
+    # accepted.
     Scenario: A string goes where a template is wanted only where it is of the template
       Given the file "objects.ts" without its indentation:
         """ts
@@ -1157,6 +1158,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         export const off: Data = `x-${word}`
         export const on: Data = `data-${word}`
         export const sum: `${number}` = `${1 + 2}`
+        export const euro: { [key: Big]: number } = { "€": 1, "0x€": 2 }
         export const count: number = 0
         """
       When the files are checked
@@ -1168,8 +1170,41 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:10:41: error: `narrow` is a string of `data-${number}`; this gives it a string of `data-${string}` [ts-assign-type]
         objects.ts:12:67: error: `big` is `{ [key: `${bigint}`]: number }`, which has no `1.5` [ts-assign-type]
         objects.ts:13:26: error: `off` is a string of `data-${string}`; this gives it a string of `x-data-${string}` [ts-assign-type]
-        2 files, 6 errors, 0 warnings
-        ljos: 6 errors
+        objects.ts:16:47: error: `euro` is `{ [key: `${bigint}`]: number }`, which has no `€` [ts-assign-type]
+        2 files, 7 errors, 0 warnings
+        ljos: 7 errors
+        """
+
+    # TypeScript: TS2322 at 1, 2, 3, 4, 5 and 6, and at 9, where `${never}` is `never`; 8 and 10
+    # are accepted. A hole holds a string, a number, a bigint, a boolean, null or undefined, and a
+    # template with another hole is said where it is written, then lets anything by.
+    Scenario: A template's hole holds only what JavaScript writes into a string
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type A = `${symbol}`
+        type B = `a${object}`
+        type C = `${unknown}`
+        type D = `${string[]}`
+        type E = `${{ x: number }}`
+        type F = `${"a" | symbol}-${number}`
+        type G = `${never}`
+        export const a: A = "x"
+        export const g: G = "x"
+        export const h: `${boolean}-${undefined}` = "true-undefined"
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:13: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is a symbol [ts-assign-type]
+        objects.ts:2:14: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is an object [ts-assign-type]
+        objects.ts:3:13: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is an unknown value [ts-assign-type]
+        objects.ts:4:13: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is a string[] [ts-assign-type]
+        objects.ts:5:13: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is an object [ts-assign-type]
+        objects.ts:6:13: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is a symbol or a string [ts-assign-type]
+        objects.ts:9:21: error: `g` is never; this gives it a string [ts-assign-type]
+        2 files, 7 errors, 0 warnings
+        ljos: 7 errors
         """
 
   Rule: An index signature is held to each wider one whose keys hold its own

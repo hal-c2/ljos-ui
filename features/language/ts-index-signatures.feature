@@ -125,6 +125,42 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       ljos: 6 errors
       """
 
+  # TypeScript: TS2322 at 10, 12 and 14, TS7053 at 15 and 16; 9, 11 and 13 are accepted. A
+  # template key reads every index signature whose keys hold its own at once, else the string
+  # one; a symbol key reads the symbol one.
+  Scenario: A read through a template or symbol key is what the index signatures of its keys read
+    Given the file "keys.ts" without its indentation:
+      """ts
+      const rows: { [key: `row-${number}`]: number; [key: `row-${string}`]: string | number } = {}
+      const tags: { [key: string]: boolean; [key: `t-${string}`]: true } = {}
+      const marks: { [key: symbol]: string } = {}
+      const plain: { x: number } = { x: 1 }
+      const id: `row-${number}` = "row-1"
+      const name: `row-${string}` = "row-a"
+      const tag: `t-${string}` = "t-a"
+      const other: `x-${string}` = "x-a"
+      export const a: number | undefined = rows[id]
+      export const b: number | undefined = rows[name]
+      export const c: true | undefined = tags[tag]
+      export const d: true | undefined = tags[other]
+      export function e(mark: symbol): string | undefined { return marks[mark] }
+      export function f(mark: symbol): number { return marks[mark] }
+      export const g: number | undefined = plain[other]
+      export function h(mark: symbol): number | undefined { return plain[mark] }
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:10:38: error: `b` is a number or undefined; this gives it a number or a string or undefined [ts-assign-type]
+      keys.ts:12:36: error: `d` is `undefined | true`; this gives it `undefined | boolean` [ts-assign-type]
+      keys.ts:14:50: error: this function returns a number; this gives it a string or undefined [ts-assign-type]
+      keys.ts:15:38: error: `plain[other]` has no type: `{ x: number }` has no index signature of the keys of `x-${string}` [ts-no-any]
+      keys.ts:16:62: error: `plain[mark]` has no type: `{ x: number }` has no index signature of symbol keys [ts-no-any]
+      2 files, 5 errors, 0 warnings
+      ljos: 5 errors
+      """
+
   # TypeScript: TS2322 at 6, 9, 10, 11, 12 and 13, TS2532 at 7. Without
   # `--noUncheckedIndexedAccess` only 11 and 13 are accepted: an optional member is undefined
   # where it is missing whatever the flag says.
