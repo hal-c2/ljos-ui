@@ -27,6 +27,7 @@ pub mod effect;
 pub mod flow;
 pub mod input;
 pub mod item;
+pub mod layer;
 pub mod layout;
 mod layout_distribute;
 mod layout_place;

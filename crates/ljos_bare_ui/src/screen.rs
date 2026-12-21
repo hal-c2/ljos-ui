@@ -135,7 +135,7 @@ impl Program for Screen {
     }
 
     fn damage(&mut self, damage: &mut LineDamage) {
-        for r in self.scene.frame() {
+        for r in self.scene.frame_with(&mut self.renderer) {
             // A rectangle reaching past the panel is cut to it: the
             // panel's lines are all a host draws.
             let top = r.y.min(u32::from(self.height));

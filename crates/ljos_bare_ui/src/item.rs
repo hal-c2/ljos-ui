@@ -1,8 +1,9 @@
-//! `Item`, the base of every visual type, with its `anchors` group and
-//! anchor lines, as `ljos_quick` has them on the desktop: the same names,
-//! defaults and rules, so a file runs the same on both. What a device has
-//! no use for (focus chains, states, layers, palettes) is left out; a file
-//! that names it fails to load rather than drawing something else.
+//! `Item`, the base of every visual type, with its `anchors` and `layer`
+//! groups and anchor lines, as `ljos_quick` has them on the desktop: the
+//! same names, defaults and rules, so a file runs the same on both. What a
+//! device has no use for (focus chains, states, palettes, a layer's effect
+//! and how its picture is cut and sized) is left out; a file that names it
+//! fails to load rather than drawing something else.
 
 use alloc::format;
 use alloc::rc::{Rc, Weak};
@@ -95,6 +96,8 @@ pub struct Item {
     pub active_focus_on_tab: bool,
     #[ljos(group)]
     pub anchors: Anchors,
+    #[ljos(group)]
+    pub layer: ItemLayer,
     #[ljos(notify, readonly)]
     pub left: LineOf,
     #[ljos(notify, readonly)]
@@ -149,6 +152,7 @@ impl Default for Item {
             active_focus: false,
             active_focus_on_tab: false,
             anchors: Anchors::default(),
+            layer: ItemLayer::default(),
             left: LineOf::default(),
             right: LineOf::default(),
             top: LineOf::default(),
@@ -179,6 +183,45 @@ fn item_enums() -> crate::EnumTable {
             ("BottomRight", o::BOTTOM_RIGHT),
         ]),
     )]
+}
+
+/// The `layer` group of [`Item`]: an item whose layer is enabled is a
+/// picture what samples one can take, a `ShapePath.fillItem` or a
+/// `MultiEffect.maskSource` ([`crate::layer`]). It draws as it would
+/// without one.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "ItemLayer", uncreatable)]
+pub struct ItemLayer {
+    #[ljos(notify)]
+    pub enabled: bool,
+    /// Whether the picture is sampled smoothly where it is not drawn one
+    /// pixel to a pixel. Off, as in Qt.
+    #[ljos(notify)]
+    pub smooth: bool,
+}
+
+/// Flattened indices of the `layer.*` leaves on `Item`.
+#[derive(Debug)]
+pub struct LayerProps {
+    pub enabled: PropIndex,
+    pub smooth: PropIndex,
+}
+
+impl LayerProps {
+    pub fn get() -> &'static LayerProps {
+        static PROPS: OnceLock<LayerProps> = OnceLock::new();
+        PROPS.get_or_init(|| {
+            let m = Item::static_meta();
+            let p = |name: &str| {
+                m.property_index(&format!("layer.{name}"))
+                    .expect("Item declares the layer group")
+            };
+            LayerProps {
+                enabled: p("enabled"),
+                smooth: p("smooth"),
+            }
+        })
+    }
 }
 
 /// The `anchors` group of [`Item`].

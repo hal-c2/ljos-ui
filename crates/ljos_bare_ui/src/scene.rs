@@ -14,7 +14,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use ljos_engine::{Engine, EngineError, LjosType, MetaObject, ObjectId, Value};
+use ljos_engine::{Engine, EngineError, LjosType, MetaObject, ObjectId, Value, WeakEngine};
 use ljos_render::kurbo::{Affine, Rect, Size};
 use ljos_render::{
     ClipSpec, DisplayListBuilder, FrameSnapshot, FrameView, GlyphMasks, NodeId, PixelRect,
@@ -23,7 +23,8 @@ use ljos_render::{
 
 use crate::FxHashMap;
 use crate::effect::{self, Glow, GlowMemory, MaskMaker, MultiEffect};
-use crate::item::{Item, transform_origin};
+use crate::item::{Item, LayerProps, transform_origin};
+use crate::layer::{self, Layers};
 
 /// What paints an item of one type: draws `obj` at `size` into its own
 /// display list. It runs in an effect, so what it reads is followed.
@@ -78,11 +79,16 @@ struct State {
     /// before a frame is composed.
     glows: FxHashMap<ObjectId, Glow>,
     masks: MaskMaker,
+    /// Hidden copies of the layers something samples, by item: they say
+    /// when what the item paints changed ([`crate::layer`]).
+    layers: FxHashMap<ObjectId, NodeId>,
 }
 
 /// The scene of one root item on a panel `width` by `height` pixels.
 pub struct Scene {
     state: Rc<RefCell<State>>,
+    /// Told when a layer's picture is new, so what samples it paints again.
+    engine: WeakEngine,
     kinds: Rc<[Kind]>,
     root: ObjectId,
     width: u16,
@@ -119,6 +125,7 @@ impl Scene {
             frames: 0,
             glows: FxHashMap::default(),
             masks: MaskMaker::default(),
+            layers: FxHashMap::default(),
         }));
         let kinds: Rc<[Kind]> = kinds.into();
         let weak = Rc::downgrade(&state);
@@ -126,12 +133,14 @@ impl Scene {
             if let Some(state) = weak.upgrade() {
                 for &obj in gone {
                     hide(e, &state, obj);
+                    e.extension::<Layers>().forget(obj);
                 }
             }
         });
         attach(engine, &state, &kinds, root, top, 0).map_err(SceneError::Effect)?;
         Ok(Self {
             state,
+            engine: engine.downgrade(),
             kinds,
             root,
             width,
@@ -175,8 +184,21 @@ impl Scene {
 
     /// Composes what changed since the last frame into a new one and says
     /// which pixels look different: none when nothing changed, the whole
-    /// panel the first time.
+    /// panel the first time. Its effects' pictures are drawn by a renderer
+    /// of the scene's own, which has no glyphs: text in an effect's source
+    /// is left out of them ([`Self::frame_with`] draws it).
     pub fn frame(&self) -> Vec<PixelRect> {
+        let mut own = self.state.borrow_mut().masks.take_renderer();
+        let damage = self.frame_with(&mut own);
+        self.state.borrow_mut().masks.keep_renderer(own);
+        damage
+    }
+
+    /// [`Self::frame`], with the pictures of its effects drawn by
+    /// `renderer`, the one that draws the panel, with its glyphs. Its
+    /// background is put back.
+    pub fn frame_with<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) -> Vec<PixelRect> {
+        self.take_layers(renderer);
         let mut s = self.state.borrow_mut();
         if !s.changed {
             return Vec::new();
@@ -195,8 +217,9 @@ impl Scene {
             let Some(glow) = glows.get_mut(&obj) else {
                 continue;
             };
-            let source = glow.params.source.and_then(|o| shown.get(&o));
-            glow.update(tree, source.map(|o| o.node), masks, needed);
+            let node = |o: Option<ObjectId>| o.and_then(|o| shown.get(&o)).map(|s| s.node);
+            let (source, mask) = (node(glow.params.source), node(glow.params.mask_source));
+            glow.update(tree, source, mask, masks, renderer, needed);
         }
         let view = Rect::new(0.0, 0.0, f64::from(self.width), f64::from(self.height));
         let now = s.tree.compose(view, frame);
@@ -207,6 +230,66 @@ impl Scene {
         };
         s.last = Some(now);
         damage
+    }
+
+    /// Takes the pictures of the layers something samples whose items
+    /// paint differently since they were last taken, and tells what
+    /// samples them, which paints again before the frame is composed.
+    fn take_layers<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) {
+        let Some(engine) = self.engine.upgrade() else {
+            return;
+        };
+        let layers = engine.extension::<Layers>();
+        let wanted = layers.wanted();
+        let mut taken = Vec::new();
+        {
+            let mut s = self.state.borrow_mut();
+            if !s.changed || (wanted.is_empty() && s.layers.is_empty()) {
+                return;
+            }
+            let State {
+                tree,
+                shown,
+                masks,
+                layers: copies,
+                ..
+            } = &mut *s;
+            copies.retain(|item, copy| {
+                let keep = wanted.binary_search(item).is_ok();
+                if !keep {
+                    let _ = tree.remove(*copy);
+                }
+                keep
+            });
+            for item in wanted {
+                if !layer::enabled(&engine, item) {
+                    layers.forget(item);
+                    if let Some(copy) = copies.remove(&item) {
+                        let _ = tree.remove(copy);
+                    }
+                    continue;
+                }
+                let Some(node) = shown.get(&item).map(|s| s.node) else {
+                    continue;
+                };
+                let mut fresh = false;
+                let copy = *copies.entry(item).or_insert_with(|| {
+                    fresh = true;
+                    let copy = tree.add_child(tree.root());
+                    tree.set_visible(copy, false);
+                    copy
+                });
+                let size = tree.node(node).map_or(Size::ZERO, |n| n.size());
+                if effect::copy_root(tree, node, copy, copy, size) || fresh {
+                    layers.put(item, masks.layer_picture(tree, renderer, node));
+                    taken.push(item);
+                }
+            }
+        }
+        // Out of the borrow: what samples a picture paints again at once.
+        for item in taken {
+            let _ = engine.notify(item, LayerProps::get().enabled);
+        }
     }
 
     /// Draws panel lines `top..top + rows` of the last frame into `pixels`
@@ -298,6 +381,10 @@ fn hide(engine: &Engine, state: &Rc<RefCell<State>>, obj: ObjectId) {
     }
     let mut s = state.borrow_mut();
     s.glows.remove(&obj);
+    // Taken again from a new copy if it is shown again.
+    if let Some(copy) = s.layers.remove(&obj) {
+        let _ = s.tree.remove(copy);
+    }
     // Its children's nodes went with it above; what is left is its own.
     let _ = s.tree.remove(shown.node);
     s.changed = true;
