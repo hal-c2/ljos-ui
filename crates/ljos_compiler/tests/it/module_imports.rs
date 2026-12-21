@@ -410,12 +410,16 @@ fn a_script_written_two_ways_is_compiled_ahead_of_time_once() {
 #[test]
 fn a_method_compiled_code_does_not_run_is_refused_ahead_of_time() {
     // Compiled, `.split()` would stop on every string it meets: counted
-    // as compiled code, run dynamically each time.
+    // as compiled code, run dynamically each time. A string's `slice`
+    // runs, and an object's own `split` is its own.
     let mut project = Project::new(Runtime::new());
     project.add_ljos(
         "Main",
-        "Item {\n    property var parts: \"a,b\".split(\",\")\n    \
-         property var picked: [1, 2, 3].slice(1).join(\"-\")\n}\n",
+        "Item {\n    id: box\n    property var parts: \"a,b\".split(\",\")\n    \
+         property var picked: [1, 2, 3].slice(1).join(\"-\")\n    \
+         property string tail: \"abc\".slice(1)\n    \
+         property var mine: box.split(\"a,b\")\n    \
+         function split(s) { return [s] }\n}\n",
     );
     let compiled = compiled(&project, "Main");
     let generated =
@@ -430,7 +434,69 @@ fn a_method_compiled_code_does_not_run_is_refused_ahead_of_time() {
         .collect();
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(refused[0].contains(".split()"), "{refused:?}");
-    assert_eq!(generated.compiled(), 1, "{refused:?}");
+    assert_eq!(
+        generated.compiled(),
+        generated.outcomes.len() - 1,
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn every_loop_compiled_code_runs_takes_a_turn() {
+    // A loop is where compiled code may run for as long as a script may:
+    // each pass of each kind goes through `f.tick()`, `continue` or not.
+    let mut project = Project::new(Runtime::new());
+    project.add_ljos(
+        "Main",
+        "Item {\n    property var xs: [1, 2, 3]\n    \
+         function total() {\n        let n = 0\n        \
+         for (const x of xs) {\n            if (x > 1) continue\n            n = n + x\n        }\n        \
+         let i = 0\n        while (i < 2) { i = i + 1 }\n        \
+         return n + xs.map(x => x * 2).length\n    }\n}\n",
+    );
+    let compiled = compiled(&project, "Main");
+    let generated =
+        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+    assert_eq!(
+        generated.compiled(),
+        generated.outcomes.len(),
+        "{:?}",
+        generated.outcomes
+    );
+    let rust = &generated.rust;
+    assert_eq!(rust.matches("f.tick()?").count(), 3, "{rust}");
+}
+
+#[test]
+fn a_member_handed_to_a_script_function_is_checked_when_the_call_is_done() {
+    // A member handed on may be a list a QML property declares, which goes
+    // in as a copy: the frame notes it, and the call is the script's when
+    // anything was written while it ran or the copy came back.
+    let mut project = Project::new(Runtime::new());
+    project.add_script(
+        "logic.ts",
+        "export function last(xs: readonly number[]): number { return xs[xs.length - 1] ?? 0 }\n",
+    );
+    project.add_ljos(
+        "Main",
+        "import * as Logic from \"./logic.ts\"\n\
+         Item {\n    id: root\n    property list<real> xs: [1, 2]\n    \
+         function top() { return Logic.last(root.xs) + Logic.last([3]) }\n}\n",
+    );
+    let compiled = compiled(&project, "Main");
+    let generated =
+        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+    let rust = &generated.rust;
+    assert_eq!(
+        generated.compiled(),
+        generated.outcomes.len(),
+        "{:?}",
+        generated.outcomes
+    );
+    // The call with a member, and only that one, is marked and checked.
+    assert_eq!(rust.matches("f.mark()").count(), 1, "{rust}");
+    assert_eq!(rust.matches("f.handed_back(").count(), 1, "{rust}");
+    assert!(rust.contains("f.hand(&"), "{rust}");
 }
 
 #[test]

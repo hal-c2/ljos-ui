@@ -512,18 +512,20 @@ fn e25(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e26(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l4 = {
-            let l3 = {
-                let l2 = {
-                    let l1 = p1.clone();
-                    f.peek(&l1, "watch")?
+        let l6 = {
+            let l1 = f.mark();
+            let l4 = {
+                let l3 = {
+                    let l2 = p1.clone();
+                    f.peek(&l2, "watch")?
                 };
-                f.get(&l2, "workoutSeconds")?
+                f.hand(&l3, "workoutSeconds")?
             };
-            s1_f4(f, &[l3])?
+            let l5 = s1_f4(f, &[l4])?;
+            f.handed_back(l1, l5)?
         };
-        let l5 = rt::Value::Real(2.0_f64);
-        f.call(&l4, "toFixed", &[l5], true)?
+        let l7 = rt::Value::Real(2.0_f64);
+        f.call(&l6, "toFixed", &[l7], true)?
     });
     Ok(rt::Value::Undefined)
 }
@@ -558,18 +560,20 @@ fn e28(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e29(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l4 = rt::make::text("");
-        let l5 = {
-            let l3 = {
-                let l2 = {
-                    let l1 = p1.clone();
-                    f.peek(&l1, "watch")?
+        let l6 = rt::make::text("");
+        let l7 = {
+            let l1 = f.mark();
+            let l4 = {
+                let l3 = {
+                    let l2 = p1.clone();
+                    f.peek(&l2, "watch")?
                 };
-                f.get(&l2, "workoutSeconds")?
+                f.hand(&l3, "workoutSeconds")?
             };
-            s1_f5(f, &[l3])?
+            let l5 = s1_f5(f, &[l4])?;
+            f.handed_back(l1, l5)?
         };
-        f.bin(rt::BinaryOp::Add, &l4, &l5)?
+        f.bin(rt::BinaryOp::Add, &l6, &l7)?
     });
     Ok(rt::Value::Undefined)
 }

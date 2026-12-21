@@ -19,11 +19,13 @@ pub static FILE: rt::File = rt::File {
 fn e0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l2 = {
-            let l1 = p1.clone();
-            f.get(&l1, "bpm")?
+        let l1 = f.mark();
+        let l3 = {
+            let l2 = p1.clone();
+            f.hand(&l2, "bpm")?
         };
-        s0_f1(f, &[l2])?
+        let l4 = s0_f1(f, &[l3])?;
+        f.handed_back(l1, l4)?
     });
     Ok(rt::Value::Undefined)
 }
@@ -32,14 +34,16 @@ fn e0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l3 = {
-            let l2 = {
-                let l1 = p1.clone();
-                f.get(&l1, "bpm")?
+        let l5 = {
+            let l1 = f.mark();
+            let l3 = {
+                let l2 = p1.clone();
+                f.hand(&l2, "bpm")?
             };
-            s0_f3(f, &[l2])?
+            let l4 = s0_f3(f, &[l3])?;
+            f.handed_back(l1, l4)?
         };
-        f.get(&l3, "zone")?
+        f.get(&l5, "zone")?
     });
     Ok(rt::Value::Undefined)
 }
@@ -48,14 +52,16 @@ fn e1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e2(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l3 = {
-            let l2 = {
-                let l1 = p1.clone();
-                f.get(&l1, "bpm")?
+        let l5 = {
+            let l1 = f.mark();
+            let l3 = {
+                let l2 = p1.clone();
+                f.hand(&l2, "bpm")?
             };
-            s0_f3(f, &[l2])?
+            let l4 = s0_f3(f, &[l3])?;
+            f.handed_back(l1, l4)?
         };
-        f.get(&l3, "bpm")?
+        f.get(&l5, "bpm")?
     });
     Ok(rt::Value::Undefined)
 }
@@ -140,6 +146,7 @@ fn s0_f2(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
     let mut l1 = args.get(0).cloned().unwrap_or(rt::Value::Undefined);
     let mut l2 = rt::Value::Real(0.0_f64);
     'l3: for l5 in f.items(&l1.clone())? {
+        f.tick()?;
         let mut l6 = l5;
         'b4: {
             let _ = {

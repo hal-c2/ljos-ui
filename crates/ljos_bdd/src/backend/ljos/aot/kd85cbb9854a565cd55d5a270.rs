@@ -98,14 +98,16 @@ fn e3(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e4(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l3 = {
-            let l2 = {
-                let l1 = p1.clone();
-                f.peek(&l1, "watch")?
+        let l1 = f.mark();
+        let l4 = {
+            let l3 = {
+                let l2 = p1.clone();
+                f.peek(&l2, "watch")?
             };
-            f.get(&l2, "stopwatchMs")?
+            f.hand(&l3, "stopwatchMs")?
         };
-        s0_f6(f, &[l3])?
+        let l5 = s0_f6(f, &[l4])?;
+        f.handed_back(l1, l5)?
     });
     Ok(rt::Value::Undefined)
 }
@@ -168,15 +170,17 @@ fn e7(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 fn e8(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let p1 = f.param(1)?;
     return Ok({
-        let l3 = {
-            let l2 = {
-                let l1 = p1.clone();
-                f.peek(&l1, "watch")?
+        let l1 = f.mark();
+        let l4 = {
+            let l3 = {
+                let l2 = p1.clone();
+                f.peek(&l2, "watch")?
             };
-            f.get(&l2, "lapTimes")?
+            f.hand(&l3, "lapTimes")?
         };
-        let l4 = rt::Value::Real(3.0_f64);
-        s0_f9(f, &[l3, l4])?
+        let l5 = rt::Value::Real(3.0_f64);
+        let l6 = s0_f9(f, &[l4, l5])?;
+        f.handed_back(l1, l6)?
     });
     Ok(rt::Value::Undefined)
 }
@@ -204,14 +208,16 @@ fn e9(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             };
             f.bin(rt::BinaryOp::Sub, &l8, &l9)?
         };
-        let l13 = {
-            let l12 = {
-                let l11 = p1.clone();
-                f.get(&l11, "modelData")?
+        let l15 = {
+            let l11 = f.mark();
+            let l13 = {
+                let l12 = p1.clone();
+                f.hand(&l12, "modelData")?
             };
-            s0_f6(f, &[l12])?
+            let l14 = s0_f6(f, &[l13])?;
+            f.handed_back(l11, l14)?
         };
-        f.builtin(rt::Builtin::Message, &[l1, l2, l3, l4, l10, l13])?
+        f.builtin(rt::Builtin::Message, &[l1, l2, l3, l4, l10, l15])?
     });
     Ok(rt::Value::Undefined)
 }

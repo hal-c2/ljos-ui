@@ -755,3 +755,190 @@ fn a_value_the_check_cannot_read_without_running_the_script_is_not_compared() {
     let stats = h.engine.aot_stats();
     assert_eq!((stats.inconclusive, stats.checked), (2, 0), "{stats:?}");
 }
+
+/// A string's methods compiled code runs as an array's, each against the
+/// script's own answer. Counted in UTF-16 code units, as the standard
+/// counts: `é` is one, `👍` two.
+const TEXTS: &str = r#"import QtQuick
+Item {
+    property string tail: "héllo".slice(1)
+    property string last: "héllo".slice(-2, 10)
+    property real at: "héllo".indexOf("l", 3)
+    property real none: "abc".indexOf("", 9)
+    property bool has: "héllo".includes("z")
+    property string joined: "hé".concat("llo", "!")
+    property real from: "abcabc".indexOf("c", -5)
+    property string half: "a👍".slice(0, 2)
+}
+"#;
+
+macro_rules! text_call {
+    ($name:ident, $text:literal, $method:literal, [$($arg:expr),*]) => {
+        fn $name(f: &Frame<'_>) -> Result<Value, Stop> {
+            f.call(&make::text($text), $method, &[$($arg),*], true)
+        }
+    };
+}
+
+text_call!(tail, "héllo", "slice", [Value::Real(1.0)]);
+text_call!(
+    last,
+    "héllo",
+    "slice",
+    [Value::Real(-2.0), Value::Real(10.0)]
+);
+text_call!(at, "héllo", "indexOf", [make::text("l"), Value::Real(3.0)]);
+text_call!(none, "abc", "indexOf", [make::text(""), Value::Real(9.0)]);
+text_call!(has, "héllo", "includes", [make::text("z")]);
+text_call!(joined, "hé", "concat", [make::text("llo"), make::text("!")]);
+text_call!(
+    from,
+    "abcabc",
+    "indexOf",
+    [make::text("c"), Value::Real(-5.0)]
+);
+text_call!(half, "a👍", "slice", [Value::Real(0.0), Value::Real(2.0)]);
+
+#[test]
+fn a_strings_slice_index_of_includes_and_concat_run_compiled_as_the_script_runs_them() {
+    let h = engine();
+    h.engine.set_aot_check(true);
+    h.files(&[("Main", TEXTS)]);
+    register_sites(
+        &h,
+        "Main",
+        &[],
+        &[
+            (3, tail),
+            (4, last),
+            (5, at),
+            (6, none),
+            (7, has),
+            (8, joined),
+            (9, from),
+            (10, half),
+        ],
+    )
+    .unwrap();
+    let root = made(&h);
+    assert_eq!(h.get(root, "tail"), Value::string("éllo"));
+    assert_eq!(h.get(root, "last"), Value::string("lo"));
+    assert_eq!(h.num(root, "at"), 3.0);
+    assert_eq!(h.num(root, "none"), 3.0);
+    assert_eq!(h.get(root, "has"), Value::Bool(false));
+    assert_eq!(h.get(root, "joined"), Value::string("héllo!"));
+    // A string's start is clamped, never taken from the end.
+    assert_eq!(h.num(root, "from"), 2.0);
+    // Half of a surrogate pair is no Rust string: the script makes it.
+    h.get(root, "half");
+    assert_eq!(differ(&h.engine, &h.warnings()), 0);
+    let stats = h.engine.aot_stats();
+    assert_eq!((stats.checked, stats.fallbacks), (7, 1), "{stats:?}");
+}
+
+/// A declared list handed to a script module's function, with nothing but
+/// compiled code to run it: `keep()` is on line 6.
+const HANDED: &str = r#"import QtQuick
+Item {
+    id: root
+    property int count: 0
+    property list<real> history: [1, 2, 3]
+    function keep() { root.history = root.history.slice(1) }
+}
+"#;
+
+/// `keep()` as `ljos_aot` writes a call of a script module's function
+/// that `root.history` is handed to: `back` is that function.
+fn keep_with(
+    f: &Frame<'_>,
+    back: fn(&Frame<'_>, Value) -> Result<Value, Stop>,
+) -> Result<Value, Stop> {
+    let root = f.param(0)?;
+    let mark = f.mark();
+    let history = f.hand(&root, "history")?;
+    let got = back(f, history)?;
+    let got = f.handed_back(mark, got)?;
+    f.put(&root, "history", got)?;
+    Ok(Value::Undefined)
+}
+
+/// A function that makes a list of its own out of the one handed to it.
+fn the_tail(f: &Frame<'_>) -> Result<Value, Stop> {
+    keep_with(f, |f, history| {
+        Ok(make::list([
+            f.index(&history, &Value::Real(1.0))?,
+            f.index(&history, &Value::Real(2.0))?,
+        ]))
+    })
+}
+
+/// One that gives back the list handed to it.
+fn the_list_itself(f: &Frame<'_>) -> Result<Value, Stop> {
+    keep_with(f, |_, history| Ok(history))
+}
+
+/// One that gives it back inside a list of its own.
+fn the_list_inside(f: &Frame<'_>) -> Result<Value, Stop> {
+    keep_with(f, |_, history| Ok(make::list([history])))
+}
+
+/// One that writes a property while it has the list.
+fn a_write_while_handed(f: &Frame<'_>) -> Result<Value, Stop> {
+    keep_with(f, |f, _| {
+        let root = f.param(0)?;
+        f.put(&root, "count", Value::Real(1.0))?;
+        Ok(make::list([Value::Real(9.0)]))
+    })
+}
+
+fn without_js_keep(code: Code) -> (Harness, ObjectId) {
+    let h = engine();
+    h.engine
+        .set_without_js()
+        .expect("nothing has started QuickJS yet");
+    h.files(&[("Main", HANDED)]);
+    register_sites(&h, "Main", &[], &[(6, code)]).unwrap();
+    let root = made(&h);
+    h.engine.invoke_by_name(root, "keep", &[]).unwrap();
+    (h, root)
+}
+
+// A list is compared as it prints: `==` on values is change detection,
+// to which a list is equal only to itself.
+// A copy of the list is all the function sees: what it makes of it is
+// what the script makes of the property's own list.
+#[test]
+fn a_declared_list_handed_to_a_script_function_runs_compiled_as_a_copy() {
+    let (h, root) = without_js_keep(the_tail);
+    let warnings = h.warnings();
+    assert_eq!(
+        format!("{:?}", h.get(root, "history")),
+        "[2.0, 3.0]",
+        "{warnings:?}"
+    );
+    assert_eq!(h.engine.aot_stats().fallbacks, 0, "{warnings:?}");
+}
+
+// Given back, the copy would be the property's own list to the script,
+// and a write made while the function has it would show in that list:
+// either way the call is the script's, which here is refused, whole.
+#[test]
+fn a_declared_list_handed_back_or_written_around_is_left_to_the_script() {
+    for code in [the_list_itself, the_list_inside, a_write_while_handed] {
+        let (h, root) = without_js_keep(code);
+        let warnings = h.warnings();
+        assert_eq!(
+            format!("{:?}", h.get(root, "history")),
+            "[1.0, 2.0, 3.0]",
+            "{warnings:?}"
+        );
+        assert_eq!(h.num(root, "count"), 0.0, "{warnings:?}");
+        assert_eq!(h.engine.aot_stats().fallbacks, 1, "{warnings:?}");
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("Main.qml:6:") && w.contains("`js` feature")),
+            "{warnings:?}"
+        );
+    }
+}
