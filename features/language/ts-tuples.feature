@@ -1,0 +1,132 @@
+# Sources:
+#   docs/DIALECT.md (§4.4: TypeScript modules)
+#   https://www.typescriptlang.org/docs/handbook/2/objects.html#tuple-types
+#   https://www.typescriptlang.org/docs/handbook/2/objects.html#readonly-tuple-types
+#   https://www.typescriptlang.org/tsconfig/#exactOptionalPropertyTypes
+# Qt imports only JavaScript: a `.ts` module is Ljós's own, so there is nothing to compare it with.
+# Each verdict was checked against TypeScript 7.0.2 with Ljós's options (`--strict
+# --noUncheckedIndexedAccess --exactOptionalPropertyTypes`); the comment above a scenario gives
+# TypeScript's codes by line.
+
+@ljos-only @headless
+Feature: Tuple types in a TypeScript module, as TypeScript checks them
+  A tuple type is an array that knows how many elements it has and the type
+  of each: `[number, string]`. An element may be optional (`string?`) or
+  the rest of the tuple (`...string[]`), and `readonly` keeps it from
+  changing. A tuple is read by index and by destructuring, and goes where
+  an array of all its elements' types, or an object of its members, is
+  wanted.
+
+  Background:
+    Given the file "Use.ljos":
+      """ljos
+      import Ljos.Ui
+      import "objects.ts" as Objects
+      Item {
+        property int count: Objects.count
+      }
+      """
+
+  Rule: A tuple holds as many elements as it says, each of its own type
+
+    # TypeScript: TS2322 at 2, 3, 4, 6 and 8; 1 is accepted.
+    Scenario: An array goes where a tuple is wanted only with the elements the tuple says
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const ok: [number, string] = [1, "a"]
+        export const wrong: [number, string] = [1, 2]
+        export const short: [number, string] = [1]
+        export const long: [number, string] = [1, "a", 3]
+        const xs: number[] = [1, 2]
+        export const list: [number, string] = xs
+        const loose = [1, "a"]
+        export const guessed: [number, string] = loose
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:40: error: `wrong[1]` is a string; this gives it a number [ts-assign-type]
+        objects.ts:3:40: error: `short` is a [number, string]; this gives it a [number] [ts-assign-type]
+        objects.ts:4:39: error: `long` is a [number, string]; this gives it a [number, string, number] [ts-assign-type]
+        objects.ts:6:39: error: `list` is a [number, string]; this gives it a number[] [ts-assign-type]
+        objects.ts:8:42: error: `guessed` is a [number, string]; this gives it a (number | string)[] [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    # TypeScript: TS2322 at 3, 5 and 7, TS2493 at 5; 2, 4 and 8 are accepted.
+    Scenario: An element is read by its index or by destructuring, as the type it has there
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const pair: [number, string] = [1, "a"]
+        export const first: number = pair[0]
+        export const second: number = pair[1]
+        export const size: 2 = pair.length
+        export const past: string = pair[2]
+        const [n, s] = pair
+        export const named: string = n
+        export const told: string = s
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:31: error: `second` is a number; this gives it a string [ts-assign-type]
+        objects.ts:5:29: error: `pair[2]` has no type: `[number, string]` has no element at index 2 [ts-no-any]
+        objects.ts:7:30: error: `named` is a string; this gives it a number [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
+  Rule: An element may be optional or the rest, and a tuple may be readonly
+
+    # TypeScript: TS4104 at 2 and 9, TS2322 at 5 and 7; 3, 4, 6 and 8 are accepted.
+    Scenario: Optional and rest elements, and readonly tuples
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const fixed: readonly [number, string] = [1, "a"]
+        export const loose: [number, string] = fixed
+        export const view: readonly (number | string)[] = fixed
+        export const some: [number, string?] = [1]
+        export const none: [number, string?] = [1, undefined]
+        export const rest: [number, ...string[]] = [1, "a", "b"]
+        export const mixed: [number, ...string[]] = [1, "a", 2]
+        export const frozen: Readonly<[number, string]> = [1, "a"]
+        export const thawed: [number, string] = frozen
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:40: error: `loose` is a [number, string]; this gives it a readonly [number, string] [ts-assign-type]
+        objects.ts:5:40: error: `none[1]` is a string; this gives it undefined [ts-assign-type]
+        objects.ts:7:45: error: `mixed[2]` is a string; this gives it a number [ts-assign-type]
+        objects.ts:9:41: error: `thawed` is a [number, string]; this gives it a readonly [number, string] [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+  Rule: A tuple goes where an array of its elements, or an object of its members, is wanted
+
+    # TypeScript: TS2741 at 3, TS2322 at 5; 2, 4, 6 and 7 are accepted.
+    Scenario: A tuple is an array of each of its elements, with a member for each index and its length
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const pair: [number, string] = [1, "a"]
+        export const shape: { 0: number; length: 2 } = pair
+        export const third: { 2: string } = pair
+        export const items: (number | string)[] = pair
+        export const nums: number[] = pair
+        export const swapped: [string, number] = [pair[1], pair[0]]
+        export const copied: [number, string] = [...pair]
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:37: error: `third` is an object; this gives it a [number, string] [ts-assign-type]
+        objects.ts:5:31: error: `nums` is a number[]; this gives it a [number, string] [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
