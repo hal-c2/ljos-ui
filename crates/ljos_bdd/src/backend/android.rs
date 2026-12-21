@@ -16,7 +16,7 @@
 //! `mise run features:android` installs the application and names the
 //! device in `LJOS_BDD_ANDROID`, as `adb -s` takes it.
 
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -455,8 +455,12 @@ fn percent_decoded(text: &str) -> String {
 /// How long the document picker may take to show what a step wants, and
 /// the application to hear its answer: a picked document is copied first.
 const PICKER: Duration = Duration::from_secs(20);
-/// Where the screen's nodes are written to be read.
-const SCREEN: &str = "/data/local/tmp/ljos-screen.xml";
+/// What dumps the screen's nodes and prints them. uiautomator can fail
+/// and still exit with 0: an earlier screen's file mustn't be read for
+/// this one's.
+const SCREEN_READ: &str = "rm -f /data/local/tmp/ljos-screen.xml \
+    && uiautomator dump /data/local/tmp/ljos-screen.xml >/dev/null \
+    && cat /data/local/tmp/ljos-screen.xml";
 /// The id of a row's name in the picker's lists, and of the name's field
 /// when it saves.
 const TITLE: &str = "android:id/title";
@@ -466,6 +470,184 @@ const CRUMB: &str = "documentsui:id/breadcrumb_text";
 /// The id of the picker's button that saves or takes a folder, and of the
 /// button that then allows the folder.
 const CONFIRM: &str = "android:id/button1";
+
+/// How long a read that says what a failure saw may take: a phone that
+/// doesn't answer it must not keep the failure from being told.
+const TOLD_IN: Duration = Duration::from_secs(10);
+/// How long an adb call may take: a phone whose shell has stopped
+/// answering (a `uiautomator dump` that hangs, an emulator gone still)
+/// fails the step as that call, and the step doesn't wait for the
+/// scenario's watchdog to end the run. `dumpsys`, `uiautomator dump` and
+/// `am start -W` take seconds on a busy emulator.
+const ANSWERS_IN: Duration = Duration::from_secs(30);
+/// The least a read in a wait is given, however little of the wait is
+/// left: a wait ends a read after its own end, not before it could
+/// answer.
+const A_READ: Duration = Duration::from_secs(10);
+/// How fast a push is taken to go at its slowest, past [`ANSWERS_IN`]:
+/// a large file takes longer to push than `dumpsys` takes to print.
+const PUSHED_PER_SECOND: u64 = 1 << 20;
+/// How long `ljos android connect` and `disconnect` may take: each makes
+/// adb calls of its own (the forward, its list, the phone's ports).
+const CONNECTS_IN: Duration = Duration::from_secs(30);
+/// How long before the scenario's watchdog an adb call gives up, so that
+/// its step fails as itself, with time left to say what it saw.
+const BEFORE_WATCHDOG: Duration = Duration::from_secs(5);
+/// How long what a child started may keep its pipes open after the
+/// child ended: what the child printed is what was read by then.
+const HELD_OPEN: Duration = Duration::from_millis(500);
+/// How often a child is asked whether it has ended.
+const ENDED_POLL: Duration = Duration::from_millis(20);
+
+/// How long a call given `within` has, with `left` of the scenario before
+/// its watchdog fires: whether that is the scenario's time and not the
+/// call's own.
+fn deadline(within: Duration, left: Option<Duration>) -> (Duration, bool) {
+    match left.map(|left| left.saturating_sub(BEFORE_WATCHDOG)) {
+        Some(left) if left < within => (left, true),
+        _ => (within, false),
+    }
+}
+
+/// The failure of `what` that didn't end in `within`.
+fn not_ended(what: &str, within: Duration, scenario_s: bool) -> String {
+    let secs = if within.subsec_millis() == 0 {
+        format!("{}", within.as_secs())
+    } else {
+        format!("{:.1}", within.as_secs_f64())
+    };
+    let whose = if scenario_s {
+        ", what the scenario had left before its deadline"
+    } else {
+        ""
+    };
+    format!("{what} didn't end in {secs} s{whose}")
+}
+
+/// How long a push of `bytes` may take.
+fn pushed_in(bytes: usize) -> Duration {
+    let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+    ANSWERS_IN.saturating_add(Duration::from_secs(bytes / PUSHED_PER_SECOND))
+}
+
+/// What `command` printed, given `stdin`, once it ended; none when it
+/// hasn't by `within`, after it is stopped and reaped. The one way the
+/// backend runs adb, and `ljos android` that runs adb in turn.
+fn ran_within(
+    command: &mut Command,
+    stdin: Option<&str>,
+    within: Duration,
+) -> std::io::Result<Option<std::process::Output>> {
+    let child = command
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    ended_within(child, stdin.map(|s| s.as_bytes().to_vec()), within)
+}
+
+/// What a child prints on one pipe, read as it prints: a child that fills
+/// a pipe nobody reads never ends.
+struct Printed {
+    said: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    /// Disconnects once the pipe is closed.
+    closed: std::sync::mpsc::Receiver<()>,
+}
+
+impl Printed {
+    fn read(pipe: Option<impl std::io::Read + Send + 'static>) -> Self {
+        let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (closes, closed) = std::sync::mpsc::channel();
+        let into = std::sync::Arc::clone(&said);
+        std::thread::spawn(move || {
+            let _closes = closes;
+            let Some(mut pipe) = pipe else { return };
+            let mut chunk = [0; 8192];
+            loop {
+                match pipe.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => into
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .extend_from_slice(&chunk[..n]),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
+        });
+        Self { said, closed }
+    }
+
+    /// What was printed, once the pipe is closed or `by` has come.
+    fn taken(&self, by: Instant) -> Vec<u8> {
+        let _ = self
+            .closed
+            .recv_timeout(by.saturating_duration_since(Instant::now()));
+        std::mem::take(
+            &mut *self
+                .said
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+}
+
+/// What `child` printed once it ended, given `stdin`, or none when it
+/// hasn't by `within`: it is stopped then, and reaped. No thread of its
+/// keeps the caller waiting: one that writes stdin or reads a pipe that
+/// something the child started holds open is left to end with it.
+fn ended_within(
+    mut child: std::process::Child,
+    stdin: Option<Vec<u8>>,
+    within: Duration,
+) -> std::io::Result<Option<std::process::Output>> {
+    let until = Instant::now() + within;
+    // Written on a thread of its own: a child that reads none of it fills
+    // the pipe, and the write would wait as long as it does.
+    if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(&text);
+        });
+    }
+    let stdout = Printed::read(child.stdout.take());
+    let stderr = Printed::read(child.stderr.take());
+    loop {
+        if let Some(status) = child.try_wait()? {
+            // Past `until` too: a child that ended at its deadline has
+            // what it printed still in the pipes.
+            let by = Instant::now() + HELD_OPEN;
+            return Ok(Some(std::process::Output {
+                status,
+                stdout: stdout.taken(by),
+                stderr: stderr.taken(by),
+            }));
+        }
+        let now = Instant::now();
+        if now >= until {
+            let _ = child.kill();
+            child.wait()?;
+            return Ok(None);
+        }
+        std::thread::sleep(ENDED_POLL.min(until - now));
+    }
+}
+
+/// What `ljos android <verb>` (`command`) printed once it ended, within
+/// [`CONNECTS_IN`]; its failure when it didn't end.
+fn ljos_android(command: &mut Command, verb: &str) -> Result<std::process::Output> {
+    let (within, scenario_s) = deadline(CONNECTS_IN, crate::watchdog::time_left());
+    ran_within(command, None, within)?.ok_or_else(|| {
+        BackendError::Failed(not_ended(
+            &format!("`ljos android {verb}`"),
+            within,
+            scenario_s,
+        ))
+    })
+}
 
 /// The kind of dialog the document picker is, as the steps name it, when
 /// it is in front in what `dumpsys activity activities` says.
@@ -875,6 +1057,15 @@ struct Phone {
     /// (`ljos_dev::sources::ENV`), in a scenario that changes its files:
     /// every start of the scenario asks for it.
     sources: Option<String>,
+    /// adb, as [`adb_program`](Self::adb_program) finds it.
+    adb: PathBuf,
+    /// What comes before adb's own words: nothing for adb, a script for
+    /// a test's stand-in shell.
+    adb_args: Vec<std::ffi::OsString>,
+    /// How long each call may take: [`ANSWERS_IN`], or less for a read
+    /// that tells a failure ([`telling`](Self::telling)) or one in a
+    /// wait ([`by`](Self::by)).
+    answers_in: Duration,
 }
 
 impl Phone {
@@ -892,6 +1083,9 @@ impl Phone {
             serial,
             id,
             sources: None,
+            adb: Self::adb_program(),
+            adb_args: Vec::new(),
+            answers_in: ANSWERS_IN,
         })
     }
 
@@ -904,16 +1098,44 @@ impl Phone {
             .unwrap_or_else(|| PathBuf::from("adb"))
     }
 
+    /// This phone, for reads that say what a failure saw: each is given up
+    /// on after [`TOLD_IN`], so a phone that doesn't answer them can't
+    /// keep the failure from being told.
+    fn telling(&self) -> Self {
+        Self {
+            answers_in: self.answers_in.min(TOLD_IN),
+            ..self.clone()
+        }
+    }
+
+    /// This phone, for a read in a wait that ends at `until`: a read that
+    /// stalls ends the wait about when the wait would have ended, but no
+    /// read is given less than [`A_READ`].
+    fn by(&self, until: Instant) -> Self {
+        Self {
+            answers_in: until
+                .saturating_duration_since(Instant::now())
+                .max(A_READ)
+                .min(self.answers_in),
+            ..self.clone()
+        }
+    }
+
     fn adb(&self) -> Command {
-        let mut command = Command::new(Self::adb_program());
-        command.args(["-s", &self.serial]);
+        let mut command = Command::new(&self.adb);
+        command.args(&self.adb_args).args(["-s", &self.serial]);
         command
     }
 
     /// What `command`, run on the phone's shell, printed; its failure with
     /// what it said.
     fn shell(&self, command: &str) -> Result<String> {
-        self.output(self.adb().args(["shell", command]), command, None)
+        self.output(
+            self.adb().args(["shell", command]),
+            command,
+            None,
+            self.answers_in,
+        )
     }
 
     /// As [`shell`](Self::shell), as the application (`run-as`), in its
@@ -923,25 +1145,29 @@ impl Phone {
         let mut adb = self.adb();
         // exec-in hands stdin over as it is; shell may not.
         adb.args([if stdin.is_some() { "exec-in" } else { "shell" }, &command]);
-        self.output(&mut adb, script, stdin)
+        self.output(&mut adb, script, stdin, self.answers_in)
     }
 
-    fn output(&self, command: &mut Command, what: &str, stdin: Option<&str>) -> Result<String> {
-        let mut child = command
-            .stdin(if stdin.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| BackendError::Failed(format!("adb: {e}")))?;
-        if let Some(text) = stdin {
-            let mut pipe = child.stdin.take().expect("piped");
-            pipe.write_all(text.as_bytes())?;
-        }
-        let out = child.wait_with_output()?;
+    /// What `command` printed, or its failure with what it said; its
+    /// failure too when it hasn't ended `within` (or before the
+    /// scenario's watchdog fires), after it is stopped.
+    fn output(
+        &self,
+        command: &mut Command,
+        what: &str,
+        stdin: Option<&str>,
+        within: Duration,
+    ) -> Result<String> {
+        let (within, scenario_s) = deadline(within, crate::watchdog::time_left());
+        let out = ran_within(command, stdin, within)
+            .map_err(|e| BackendError::Failed(format!("adb: {e}")))?
+            .ok_or_else(|| {
+                BackendError::Failed(not_ended(
+                    &format!("adb -s {} ({what})", self.serial),
+                    within,
+                    scenario_s,
+                ))
+            })?;
         let said = String::from_utf8_lossy(&out.stdout).replace('\r', "");
         if out.status.success() {
             Ok(said)
@@ -970,7 +1196,7 @@ impl Phone {
     fn wait_picker(&self) -> Result<Option<&'static str>> {
         let until = Instant::now() + PICKER;
         loop {
-            let shown = self.picker()?;
+            let shown = self.by(until).picker()?;
             if shown.is_some() || Instant::now() > until {
                 return Ok(shown);
             }
@@ -979,12 +1205,7 @@ impl Phone {
     }
 
     fn screen(&self) -> Result<Vec<ScreenNode>> {
-        // uiautomator can fail and still exit with 0: an earlier screen's
-        // file mustn't be read for this one's.
-        self.shell(&format!(
-            "rm -f {SCREEN} && uiautomator dump {SCREEN} >/dev/null && cat {SCREEN}"
-        ))
-        .map(|xml| screen_nodes(&xml))
+        self.shell(SCREEN_READ).map(|xml| screen_nodes(&xml))
     }
 
     /// Waits until the screen is as `find` wants it: where that says to tap.
@@ -996,7 +1217,7 @@ impl Phone {
         let until = Instant::now() + PICKER;
         loop {
             // A screen that is moving has no dump yet.
-            let seen = self.screen();
+            let seen = self.by(until).screen();
             if let Some(at) = seen.as_deref().ok().and_then(&find) {
                 return Ok(at);
             }
@@ -1191,26 +1412,27 @@ impl Phone {
     /// window with the focus and the end of logcat. Each part says its own
     /// failure rather than hide the rest.
     fn not_in_front(&self, started: &str, since: Option<&str>) -> String {
+        let phone = self.telling();
         let said = |r: Result<String>| r.unwrap_or_else(|e| format!("(not known: {e})"));
-        let activities = said(self.shell("dumpsys activity activities"));
+        let activities = said(phone.shell("dumpsys activity activities"));
         let resumed: Vec<&str> = activities
             .lines()
             .filter(|l| l.contains("topResumedActivity") || l.contains("ResumedActivity:"))
             .map(str::trim)
             .collect();
         let records = about_package(&activities, &self.id, 12);
-        let process = match self.pid() {
+        let process = match phone.pid() {
             Ok(Some(pid)) => format!("runs as {pid}"),
             Ok(None) => "not running".to_owned(),
             Err(e) => format!("not known ({e})"),
         };
-        let windows = said(self.shell("dumpsys window"));
+        let windows = said(phone.shell("dumpsys window"));
         let focus = focused_window(&windows).unwrap_or("nothing");
-        let log = said(self.shell("logcat -d -t 40"));
+        let log = said(phone.shell("logcat -d -t 40"));
         // Logcat's end is the system's noise by the time the wait gives up:
         // why the application went (its own panic, the system's word on
         // its process) is further back (#1422).
-        let ended = told_endings(self.endings_since(since));
+        let ended = told_endings(phone.endings_since(since));
         format!(
             "am start said:\n{}\nin front: {}\nthe application's records:\n{}\n\
              its process: {process}\nthe focus: {focus}\nwhat the application \
@@ -1244,24 +1466,29 @@ impl Phone {
     /// waited for it in vain: the activity in front and the words on its
     /// screen (a question the picker asks, a picker still saving).
     fn shown(&self) -> String {
-        let front = self.shell("dumpsys activity activities").map(|said| {
-            said.lines()
-                .find(|l| l.contains("topResumedActivity") || l.contains("ResumedActivity:"))
-                .map_or_else(|| "none".to_owned(), |l| l.trim().to_owned())
-        });
-        let words = self.screen().map(|nodes| {
-            nodes
-                .iter()
-                .map(|n| if n.text.is_empty() { &n.desc } else { &n.text })
-                .filter(|shown| !shown.is_empty())
-                .cloned()
-                .collect::<Vec<_>>()
-        });
-        match (front, words) {
-            (Ok(front), Ok(words)) => format!("in front is {front}, its screen has {words:?}"),
-            (Ok(front), Err(e)) => format!("in front is {front}, its screen was not read: {e}"),
-            (Err(e), _) => format!("what is in front was not read: {e}"),
-        }
+        let phone = self.telling();
+        let front = match phone.shell("dumpsys activity activities") {
+            Ok(said) => format!(
+                "in front is {}",
+                said.lines()
+                    .find(|l| l.contains("topResumedActivity") || l.contains("ResumedActivity:"))
+                    .map_or("none", str::trim)
+            ),
+            Err(e) => format!("what is in front was not read: {e}"),
+        };
+        // Each read is told on its own: one that failed leaves the other's.
+        let words = match phone.shell(SCREEN_READ) {
+            Ok(xml) => format!(
+                "the screen has {:?}",
+                screen_nodes(&xml)
+                    .iter()
+                    .map(|n| if n.text.is_empty() { &n.desc } else { &n.text })
+                    .filter(|shown| !shown.is_empty())
+                    .collect::<Vec<_>>()
+            ),
+            Err(e) => format!("the screen was not read: {e}"),
+        };
+        format!("{front}, {words}")
     }
 
     /// Waits until the application is in front, or behind, as `front`
@@ -1269,7 +1496,7 @@ impl Phone {
     fn wait_front(&self, front: bool, within: Duration) -> Result<bool> {
         let until = Instant::now() + within;
         loop {
-            if self.in_front()? == front {
+            if self.by(until).in_front()? == front {
                 return Ok(true);
             }
             if Instant::now() > until {
@@ -1602,14 +1829,15 @@ impl AndroidBackend {
                     "the scenario's files did not compile on the phone:\n{fault}"
                 )));
             }
-            let out = Command::new(&ljos)
-                .current_dir(&dir)
-                .args(["android", "connect", "--application-id", &phone.id])
-                .args(["--device", &phone.serial])
-                .arg("--out")
-                .arg(&token)
-                .stdin(Stdio::null())
-                .output()?;
+            let out = ljos_android(
+                Command::new(&ljos)
+                    .current_dir(&dir)
+                    .args(["android", "connect", "--application-id", &phone.id])
+                    .args(["--device", &phone.serial])
+                    .arg("--out")
+                    .arg(&token),
+                "connect",
+            )?;
             if out.status.success()
                 && let Some(pid) = phone.pid()?
             {
@@ -1676,6 +1904,7 @@ impl AndroidBackend {
                     phone.adb().args(["reverse", &tcp, &tcp]),
                     "adb reverse",
                     None,
+                    phone.answers_in,
                 )?;
                 Saves {
                     listener,
@@ -1702,6 +1931,7 @@ impl AndroidBackend {
                 phone.adb().args(["reverse", "--remove", &tcp]),
                 "adb reverse --remove",
                 None,
+                phone.answers_in,
             );
         }
     }
@@ -1777,13 +2007,14 @@ impl AndroidBackend {
         if !token.exists() {
             return Ok(());
         }
-        let out = Command::new(super::testrun::ljos_bin()?)
-            .current_dir(dir.path())
-            .args(["android", "disconnect", "--device", &phone.serial])
-            .arg("--out")
-            .arg(&token)
-            .stdin(Stdio::null())
-            .output()?;
+        let out = ljos_android(
+            Command::new(super::testrun::ljos_bin()?)
+                .current_dir(dir.path())
+                .args(["android", "disconnect", "--device", &phone.serial])
+                .arg("--out")
+                .arg(&token),
+            "disconnect",
+        )?;
         if out.status.success() {
             Ok(())
         } else {
@@ -1813,7 +2044,9 @@ impl AndroidBackend {
             return e;
         }
         let since = self.started_at.clone();
-        let ended = self.phone().and_then(|p| p.endings_since(since.as_deref()));
+        let ended = self
+            .phone()
+            .and_then(|p| p.telling().endings_since(since.as_deref()));
         gone_with(&e, &told_endings(ended))
     }
 
@@ -2115,9 +2348,7 @@ impl Backend for AndroidBackend {
         // screen's views and nothing of the application's.
         let until = Instant::now() + A11Y_TREE;
         loop {
-            let xml = phone.shell(&format!(
-                "rm -f {SCREEN} && uiautomator dump {SCREEN} >/dev/null && cat {SCREEN}"
-            ));
+            let xml = phone.by(until).shell(SCREEN_READ);
             let late = Instant::now() > until;
             match xml.map(|xml| screen_tree(&xml, &phone.id)) {
                 Ok(tree) if late || tree.children.iter().any(has_something) => return Ok(tree),
@@ -2240,7 +2471,7 @@ impl Reload for AndroidBackend {
             if Instant::now() > until {
                 let fault = self
                     .phone()?
-                    .clone()
+                    .telling()
                     .as_app(&format!("cat {FAULT} 2>/dev/null || true"), None)
                     .unwrap_or_default();
                 return Err(BackendError::Failed(format!(
@@ -2610,6 +2841,7 @@ impl Platform for AndroidBackend {
             },
         )?;
         if answered.is_none() {
+            let phone = phone.telling();
             let focus = phone
                 .shell("dumpsys window | grep mCurrentFocus")
                 .map(|f| focused_window(&f).unwrap_or("nothing").to_owned())
@@ -3288,6 +3520,7 @@ impl Device for AndroidBackend {
             phone.adb().args(["forward", "--list"]),
             "forward --list",
             None,
+            phone.answers_in,
         )?;
         Ok(forwards_port(&listed, &phone.serial, port))
     }
@@ -3443,7 +3676,9 @@ impl Device for AndroidBackend {
         if !self.downloads.contains(&to) {
             self.downloads.push(to.clone());
         }
-        phone.output(&mut push, "push", None).map(drop)
+        phone
+            .output(&mut push, "push", None, pushed_in(text.len()))
+            .map(drop)
     }
 
     fn download_exists(&mut self, path: &str) -> Result<bool> {
@@ -3478,19 +3713,264 @@ fn forwards_port(listed: &str, serial: &str, port: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        ACTION_SCROLL_BACKWARD, ACTION_SCROLL_FORWARD, ACTION_SET_SELECTION, AndroidBackend,
-        Argument, Asked, BackendError, FORGET_EVENTS, ROLE_CLASSES, Setting, Shown, Watched,
-        abort_query, about_package, access_is_on, ask_extras, asked, asks_again, badge_in,
-        class_of_role, clipboard_call, display_turn, download_path, dropped_touches, endings,
-        focused_window, forwards_port, front_record, gone_with, is_dont_keep, is_question,
-        kept_permissions, locked_to, not_idle, not_put_back, package_in_front, percent_decoded,
-        permission_asked, permission_button, picker_shown, picture_size, platform_action,
-        port_taken_here, quoted, restored, role_of_class, scenario_dir, screen_nodes, screen_tree,
-        screens_kept, secrets_answer, secrets_call, seen_until, since_query, stays_idle, tear_down,
-        told_endings, trimmed_bytes, url_port,
+        A_READ, ACTION_SCROLL_BACKWARD, ACTION_SCROLL_FORWARD, ACTION_SET_SELECTION, ANSWERS_IN,
+        AndroidBackend, Argument, Asked, BackendError, FORGET_EVENTS, Phone, ROLE_CLASSES, Setting,
+        Shown, TOLD_IN, Watched, abort_query, about_package, access_is_on, ask_extras, asked,
+        asks_again, badge_in, class_of_role, clipboard_call, deadline, display_turn, download_path,
+        dropped_touches, ended_within, endings, focused_window, forwards_port, front_record,
+        gone_with, is_dont_keep, is_question, kept_permissions, locked_to, not_ended, not_idle,
+        not_put_back, package_in_front, percent_decoded, permission_asked, permission_button,
+        picker_shown, picture_size, platform_action, port_taken_here, pushed_in, quoted, restored,
+        role_of_class, scenario_dir, screen_nodes, screen_tree, screens_kept, secrets_answer,
+        secrets_call, seen_until, since_query, stays_idle, tear_down, told_endings, trimmed_bytes,
+        url_port,
     };
     use serde_json::{Value, json};
     use std::time::{Duration, Instant};
+
+    /// A child of `sh -c script`, its pipes piped.
+    #[cfg(unix)]
+    fn sh(script: &str, stdin: bool) -> std::process::Child {
+        std::process::Command::new("sh")
+            .args(["-c", script])
+            .stdin(if stdin {
+                std::process::Stdio::piped()
+            } else {
+                std::process::Stdio::null()
+            })
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    /// Whether a process (a zombie too) has the id `pid`.
+    #[cfg(unix)]
+    fn is_there(pid: u32) -> bool {
+        std::process::Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    }
+
+    /// A phone whose adb is `sh -c script`: the script's `$4` is the
+    /// command given to the phone's shell.
+    fn stand_in(script: &str, answers_in: Duration) -> Phone {
+        Phone {
+            serial: "emulator-5554".into(),
+            id: "dev.ljos.scenarios".into(),
+            sources: None,
+            adb: "sh".into(),
+            adb_args: vec!["-c".into(), script.into(), "adb".into()],
+            answers_in,
+        }
+    }
+
+    /// The issue repro (#1593's review): a read for a failure's message
+    /// waited for adb with no end, so a phone that didn't answer kept the
+    /// failure from being told.
+    #[cfg(unix)]
+    #[test]
+    fn a_child_that_does_not_end_in_time_is_stopped_and_reaped() {
+        let child = sh("echo started; exec sleep 30", false);
+        let pid = child.id();
+        let began = Instant::now();
+        let out = ended_within(child, None, Duration::from_millis(300)).unwrap();
+        assert!(out.is_none(), "{out:?}");
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            began.elapsed()
+        );
+        // Reaped: a zombie still answers `kill -0`.
+        assert!(!is_there(pid), "{pid} is still there");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_child_that_ends_in_time_gives_what_it_printed() {
+        let child = sh("echo said; echo told >&2; exit 3", false);
+        let out = ended_within(child, None, Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
+        assert_eq!(out.stdout, b"said\n");
+        assert_eq!(out.stderr, b"told\n");
+        assert_eq!(out.status.code(), Some(3));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_child_is_given_its_stdin() {
+        let child = sh("cat", true);
+        let out = ended_within(child, Some(b"one\ntwo\n".to_vec()), Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
+        assert_eq!(out.stdout, b"one\ntwo\n");
+        assert!(out.status.success());
+    }
+
+    /// More stdin than a pipe holds, to a child that reads none of it: the
+    /// write mustn't keep the caller past the deadline.
+    #[cfg(unix)]
+    #[test]
+    fn a_child_that_reads_none_of_its_stdin_is_still_stopped() {
+        let child = sh("exec sleep 30", true);
+        let pid = child.id();
+        let began = Instant::now();
+        let out = ended_within(child, Some(vec![b'x'; 1 << 20]), Duration::from_millis(300));
+        assert!(out.unwrap().is_none());
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            began.elapsed()
+        );
+        assert!(!is_there(pid), "{pid} is still there");
+    }
+
+    /// adb starting its server is such a child: what the child started
+    /// keeps its stdout open after the child ended.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_held_open_after_the_child_ended_does_not_hold_the_caller() {
+        let child = sh("echo said; sleep 3 & exit 0", false);
+        let began = Instant::now();
+        let out = ended_within(child, None, Duration::from_secs(20))
+            .unwrap()
+            .unwrap();
+        assert!(
+            began.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            began.elapsed()
+        );
+        assert_eq!(out.stdout, b"said\n");
+        assert!(out.status.success());
+    }
+
+    #[test]
+    fn a_call_ends_before_the_scenario_s_watchdog_fires() {
+        let thirty = Duration::from_secs(30);
+        assert_eq!(deadline(thirty, None), (thirty, false));
+        assert_eq!(
+            deadline(thirty, Some(Duration::from_secs(300))),
+            (thirty, false)
+        );
+        assert_eq!(
+            deadline(thirty, Some(Duration::from_secs(12))),
+            (Duration::from_secs(7), true)
+        );
+        assert_eq!(
+            deadline(thirty, Some(Duration::from_secs(2))),
+            (Duration::ZERO, true)
+        );
+    }
+
+    #[test]
+    fn a_call_that_did_not_end_names_itself_and_its_deadline() {
+        assert_eq!(
+            not_ended("adb -s s (dumpsys)", Duration::from_secs(30), false),
+            "adb -s s (dumpsys) didn't end in 30 s"
+        );
+        assert_eq!(
+            not_ended("adb -s s (dumpsys)", Duration::from_millis(7300), true),
+            "adb -s s (dumpsys) didn't end in 7.3 s, what the scenario had left before its deadline"
+        );
+        assert!(pushed_in(0) == ANSWERS_IN);
+        assert!(pushed_in(64 << 20) > ANSWERS_IN + Duration::from_secs(60));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_phone_call_that_does_not_end_fails_naming_its_command() {
+        let phone = stand_in("exec sleep 30", Duration::from_millis(300));
+        let began = Instant::now();
+        let failed = phone.shell("dumpsys window").unwrap_err().to_string();
+        assert!(
+            failed.ends_with("adb -s emulator-5554 (dumpsys window) didn't end in 0.3 s"),
+            "{failed}"
+        );
+        assert!(began.elapsed() < Duration::from_secs(5));
+    }
+
+    /// `wait_front`'s own deadline was only looked at between reads: one
+    /// read that stalled outlasted it.
+    #[cfg(unix)]
+    #[test]
+    fn a_wait_whose_read_stalls_ends() {
+        let phone = stand_in("exec sleep 30", Duration::from_millis(300));
+        let began = Instant::now();
+        let failed = phone
+            .wait_front(true, Duration::from_millis(100))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            failed.contains("(dumpsys activity activities) didn't end in 0.3 s"),
+            "{failed}"
+        );
+        assert!(began.elapsed() < Duration::from_secs(5));
+    }
+
+    /// A screen the stand-in's `uiautomator dump` prints.
+    const ALLOW_SCREEN: &str = r#"<hierarchy rotation="0"><node text="Allow" resource-id="android:id/button1" class="android.widget.Button" content-desc="" enabled="true" bounds="[0,0][10,10]" /></hierarchy>"#;
+
+    /// What `dumpsys activity activities` says with the picker in front.
+    const PICKER_FRONT: &str =
+        "  topResumedActivity=ActivityRecord{1 u0 com.android.documentsui/.picker.PickActivity t9}";
+
+    /// CodeRabbit on #1593: an activity read that failed dropped the
+    /// screen's words, though the screen was read.
+    #[cfg(unix)]
+    #[test]
+    fn what_is_shown_tells_a_screen_read_when_the_activity_read_stalls() {
+        let phone = stand_in(
+            &format!(
+                "case \"$4\" in dumpsys*) exec sleep 30;; *uiautomator*) printf '%s' '{ALLOW_SCREEN}';; esac"
+            ),
+            Duration::from_millis(300),
+        );
+        let began = Instant::now();
+        assert_eq!(
+            phone.shown(),
+            "what is in front was not read: adb -s emulator-5554 (dumpsys activity activities) \
+             didn't end in 0.3 s, the screen has [\"Allow\"]"
+        );
+        assert!(began.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_is_shown_tells_the_activity_when_the_screen_read_stalls() {
+        let phone = stand_in(
+            &format!(
+                "case \"$4\" in dumpsys*) echo '{PICKER_FRONT}';; *uiautomator*) exec sleep 30;; esac"
+            ),
+            Duration::from_millis(300),
+        );
+        let shown = phone.shown();
+        assert!(
+            shown.starts_with(
+                "in front is topResumedActivity=ActivityRecord{1 u0 \
+                 com.android.documentsui/.picker.PickActivity t9}, the screen was not read: adb -s \
+                 emulator-5554 (rm -f /data/local/tmp/ljos-screen.xml"
+            ),
+            "{shown}"
+        );
+        assert!(shown.ends_with("didn't end in 0.3 s"), "{shown}");
+    }
+
+    /// A read that tells a failure is given [`TOLD_IN`] at most, however
+    /// long the phone's other calls may take.
+    #[test]
+    fn a_read_that_tells_a_failure_is_given_less() {
+        let phone = stand_in("true", ANSWERS_IN);
+        assert_eq!(phone.telling().answers_in, TOLD_IN);
+        assert_eq!(phone.by(Instant::now()).answers_in, A_READ);
+        let rest = phone
+            .by(Instant::now() + Duration::from_secs(20))
+            .answers_in;
+        assert!(rest > A_READ && rest <= Duration::from_secs(20), "{rest:?}");
+    }
 
     // Trimmed from Android 16's `dumpsys activity activities`, the
     // application's screen kept behind the home screen.
