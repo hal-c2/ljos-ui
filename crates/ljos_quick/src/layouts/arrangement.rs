@@ -794,7 +794,7 @@ pub(super) fn line(
         Ok(())
     });
     if let Some((mut mem, _)) = moves {
-        mem.placed(|id| shown.contains(&id));
+        mem.placed(e, obj, |id| shown.contains(&id));
         state(e, obj, |s| s.moves = mem)?;
     }
     placed?;

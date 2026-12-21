@@ -349,6 +349,43 @@ pub(crate) fn forget_driven(engine: &Engine, anim: ObjectId) -> bool {
     }
 }
 
+/// One run as it was when it was asked for: what started it can end it
+/// later, and leave alone a run started on the same key since.
+pub(crate) struct RunRef(std::rc::Weak<Run>);
+
+impl std::fmt::Debug for RunRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("RunRef")
+            .field(&self.0.upgrade().map(|run| run.anim))
+            .finish()
+    }
+}
+
+/// The run under way on `key`, to end later with [`RunRef::forget`].
+pub(crate) fn run_of(engine: &Engine, key: ObjectId) -> Option<RunRef> {
+    driver(engine)
+        .find(key)
+        .map(|run| RunRef(Rc::downgrade(&run)))
+}
+
+impl RunRef {
+    /// Ends the driven run where it is, as [`forget_driven`] does, unless
+    /// it ended or another took its key since. True when it was under way.
+    pub(crate) fn forget(&self, engine: &Engine) -> bool {
+        let Some(run) = self.0.upgrade() else {
+            return false;
+        };
+        let d = driver(engine);
+        match d.find(run.anim) {
+            Some(now) if Rc::ptr_eq(&now, &run) && run.driven => {
+                d.remove(engine, &run);
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
 /// Runs a timeline built elsewhere under `key`, which need not be an
 /// animation: nothing is shown on it and nothing is emitted. `done` is
 /// called when the timeline ends by itself, which may be before this

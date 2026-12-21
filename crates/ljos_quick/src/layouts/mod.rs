@@ -1370,7 +1370,7 @@ fn arrange(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
         Ok(())
     });
     if let Some((mut mem, _)) = moves {
-        mem.placed(|id| placed.iter().any(|(c, _)| *c == id));
+        mem.placed(e, obj, |id| placed.iter().any(|(c, _)| *c == id));
         state(e, obj, |s| s.moves = mem)?;
     }
     done?;

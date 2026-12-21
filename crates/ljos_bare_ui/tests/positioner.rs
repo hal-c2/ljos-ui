@@ -401,7 +401,7 @@ fn a_run_its_new_parent_begins_goes_on_when_the_child_leaves() {
 }
 
 #[test]
-fn a_child_that_leaves_a_flow_is_told_it_is_not_placed() {
+fn a_child_that_leaves_a_flow_keeps_what_it_was_told() {
     let app = load(
         "Main.qml",
         r#"
@@ -430,7 +430,8 @@ Item {
     assert_eq!(told("c"), (2.0, false, true));
     let away = app.find("away");
     app.set("c", "parent", Value::Object(away));
-    assert_eq!(told("c"), (-1.0, false, false), "c is not placed");
+    // Qt 6.12: what a child was told stays when it leaves (measured).
+    assert_eq!(told("c"), (2.0, false, true), "c keeps its last place");
     assert_eq!(told("b"), (1.0, false, true), "b comes last now");
     // One that goes to another Flow is told its place there.
     let other = app.find("other");

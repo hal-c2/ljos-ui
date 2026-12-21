@@ -131,41 +131,13 @@ fn put_moves(e: &Engine, obj: ObjectId, moves: Moves) {
 }
 
 /// Keeps `placed` as the children `obj`'s last pass placed, in order. A
-/// child placed before that left for a parent that is no positioner (as
-/// `is_positioner` says) is told it is not placed; one that left for a
-/// positioner is told by that one.
-pub(crate) fn set_placed(
-    e: &Engine,
-    obj: ObjectId,
-    placed: &[ObjectId],
-    is_positioner: fn(&Engine, ObjectId) -> bool,
-) -> Result<(), EngineError> {
-    let mut left = Vec::new();
+/// child that left keeps what its `Positioner` was last told, as Qt's
+/// does.
+pub(crate) fn set_placed(e: &Engine, obj: ObjectId, placed: &[ObjectId]) {
     with_kept(e, obj, |k| {
-        left.extend(
-            k.placed
-                .iter()
-                .copied()
-                .filter(|c| e.untrack(|| e.visual_parent(*c)) != Some(obj)),
-        );
         k.placed.clear();
         k.placed.extend_from_slice(placed);
     });
-    let att = attacher();
-    for c in left {
-        if !e.is_alive(c) {
-            continue;
-        }
-        if e.untrack(|| e.visual_parent(c))
-            .is_some_and(|p| is_positioner(e, p))
-        {
-            continue;
-        }
-        if let Some(a) = e.existing_attached_object(c, &att) {
-            tell_one(e, a, None, 0)?;
-        }
-    }
-    Ok(())
 }
 
 fn with_kept(e: &Engine, obj: ObjectId, f: impl FnOnce(&mut Kept)) {

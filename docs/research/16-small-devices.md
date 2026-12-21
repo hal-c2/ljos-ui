@@ -474,7 +474,8 @@ differ by more than ΔE 10.
   at once. A Flow always keeps where it put each child, as the desktop's does, so one given a
   `move` later moves what it had placed. A child that leaves for another parent takes nothing of
   its old one along: the run moving it ends where it is (unless its new parent began one of its
-  own), and a Flow's `Positioner` tells it it is not placed, unless another Flow places it.
+  own), as Qt's ends, and its `Positioner` keeps what it was last told until another Flow places
+  it, as Qt's does.
 
 The smartwatch's glowing hands now hold a quarter of the memory they held. The watch uses no other
 part of this.
