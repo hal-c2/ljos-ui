@@ -651,6 +651,33 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 3 errors
         """
 
+    # TypeScript: TS2322 at 1, 5, 8 and 10; 2, 3, 4, 6, 7 and 9 are accepted.
+    Scenario: keyof an array is a number and the library's names, and of a tuple its places too
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const k: keyof string[] = "nope"
+        export const k2: keyof string[] = "length"
+        export const k3: keyof string[] = 3
+        export const k4: keyof string[] = "push"
+        export const k5: keyof readonly string[] = "push"
+        export const k6: keyof readonly string[] = "at"
+        export const t1: keyof [number, string] = "1"
+        export const t2: keyof [number, string] = "2"
+        export const t3: keyof [number, string] = 5
+        export const t4: keyof [number, ...string[]] = "1"
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:14: error: `k` is `number | "at" | "concat" | "entries" | "every" | "filter" | "find" | "findIndex" | "findLast" | "findLastIndex" | "flat" | "flatMap" | "forEach" | "includes" | "indexOf" | "join" | "keys" | "lastIndexOf" | "length" | "map" | "reduce" | "reduceRight" | "slice" | "some" | "toLocaleString" | "toReversed" | "toSorted" | "toSpliced" | "toString" | "values" | "with" | "copyWithin" | "fill" | "pop" | "push" | "reverse" | "shift" | "sort" | "splice" | "unshift"`; this gives it `"nope"` [ts-assign-type]
+        objects.ts:5:14: error: `k5` is `number | "at" | "concat" | "entries" | "every" | "filter" | "find" | "findIndex" | "findLast" | "findLastIndex" | "flat" | "flatMap" | "forEach" | "includes" | "indexOf" | "join" | "keys" | "lastIndexOf" | "length" | "map" | "reduce" | "reduceRight" | "slice" | "some" | "toLocaleString" | "toReversed" | "toSorted" | "toSpliced" | "toString" | "values" | "with"`; this gives it `"push"` [ts-assign-type]
+        objects.ts:8:14: error: `t2` is `number | "at" | "concat" | "entries" | "every" | "filter" | "find" | "findIndex" | "findLast" | "findLastIndex" | "flat" | "flatMap" | "forEach" | "includes" | "indexOf" | "join" | "keys" | "lastIndexOf" | "length" | "map" | "reduce" | "reduceRight" | "slice" | "some" | "toLocaleString" | "toReversed" | "toSorted" | "toSpliced" | "toString" | "values" | "with" | "copyWithin" | "fill" | "pop" | "push" | "reverse" | "shift" | "sort" | "splice" | "unshift" | "0" | "1"`; this gives it `"2"` [ts-assign-type]
+        objects.ts:10:14: error: `t4` is `number | "at" | "concat" | "entries" | "every" | "filter" | "find" | "findIndex" | "findLast" | "findLastIndex" | "flat" | "flatMap" | "forEach" | "includes" | "indexOf" | "join" | "keys" | "lastIndexOf" | "length" | "map" | "reduce" | "reduceRight" | "slice" | "some" | "toLocaleString" | "toReversed" | "toSorted" | "toSpliced" | "toString" | "values" | "with" | "copyWithin" | "fill" | "pop" | "push" | "reverse" | "shift" | "sort" | "splice" | "unshift" | "0"`; this gives it `"1"` [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
     # TypeScript: TS2322 at 2 and 4; 1 and 3 are accepted.
     Scenario: Exclude and Extract read a boolean as `true | false`
       Given the file "objects.ts" without its indentation:
