@@ -1168,11 +1168,14 @@ Feature: TypeScript modules imported by a QML file
       ljos: 3 errors
       """
 
-  # tsc 7.0.2 refuses lines 8 (TS2345), 9 to 12, 15 and 17 (TS2322) and 14
-  # (TS2741), and nothing else: an array goes into an object type by its
-  # members wherever one is wanted, an argument's, a field's, an element's
-  # or a return's as an assignment's, each method held to what it takes
-  # and gives, `toString` and `at` as well.
+  # tsc 7.0.2 refuses lines 8 (TS2345), 9 to 12, 15, 17, 19 and 24
+  # (TS2322), 14 (TS2741) and 25 (TS2559), and nothing else: an array goes
+  # into an object type by its members wherever one is wanted, an
+  # argument's, a field's, an element's or a return's as an assignment's,
+  # each method held to what it takes and gives, `toString` and `at` as
+  # well. What a method gives goes in by its members too, a function's
+  # `length` and `name` (line 18), and a predicate may give anything, as
+  # lib's `=> unknown` (lines 20 to 22).
   Scenario: An array goes into an object type by its members in a call, a field, an element and a return
     Given the file "members.ts" without its indentation:
       """ts
@@ -1193,6 +1196,14 @@ Feature: TypeScript modules imported by a QML file
       export const joined: { p: { concat(x: string): number[] } } = { p: xs }
       export const maps: Array<{ map: (f: (x: number) => string) => string[] }> = [xs]
       export const wrong: Array<{ map: (f: (x: string) => string) => string[] }> = [xs]
+      export const sliced: Array<{ slice(): { push: { length: number } } }> = [xs]
+      export const badly: Array<{ slice(): { push: { length: string } } }> = [xs]
+      export const tests: Array<{ every(f: (x: number) => number): boolean }> = [xs]
+      export const found: number | undefined = xs.find((x) => x)
+      export const some: boolean = xs.some(() => "a")
+      export const counted: Array<{ length: number; name: string; toString(): string; call: unknown }> = [pushes]
+      export const misnamed: Array<{ name: number }> = [pushes]
+      export const weak: Array<{ size?: number }> = [pushes]
       """
     And the file "Members.ljos":
       """ljos
@@ -1212,8 +1223,11 @@ Feature: TypeScript modules imported by a QML file
       members.ts:14:34: error: `none.p` is an object; this gives it a readonly number[] [ts-assign-type]
       members.ts:15:63: error: `joined.p` is an object; this gives it a number[] [ts-assign-type]
       members.ts:17:78: error: `wrong` is a { map: (f: (x: string) => string) => string[] }[]; this gives it a number[][] [ts-assign-type]
-      2 files, 9 errors, 0 warnings
-      ljos: 9 errors
+      members.ts:19:72: error: `badly` is a { slice: () => { push: { length: string } } }[]; this gives it a number[][] [ts-assign-type]
+      members.ts:24:50: error: `misnamed` is a { name: number }[]; this gives it a ((o: { push: (x: number) => number }) => void)[] [ts-assign-type]
+      members.ts:25:47: error: `weak` is a { size?: number }[]; this gives it a ((o: { push: (x: number) => number }) => void)[] [ts-assign-type]
+      2 files, 12 errors, 0 warnings
+      ljos: 12 errors
       """
 
   Scenario: An object goes where a union of records is wanted by the literal that tells them apart
