@@ -506,7 +506,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     if let Some(declared) = declared {
                         let said = checker.returns_said();
                         let excess = declared_written.is_some()
-                            && checker.excess(expression, declared, &said);
+                            && checker.excess(expression, declared, given, &said);
                         if !excess {
                             checker.check_return(declared, given, expression.span());
                         }
@@ -2168,7 +2168,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // A generic's parameter is held to as it is made for the
                 // call (`{ x: T }` as `{ x: number }`), as tsc holds it.
                 let excess = match argument.as_expression() {
-                    Some(argument) => self.excess(argument, want, &Said::Named(name.clone())),
+                    Some(argument) => self.excess(argument, want, ty, &Said::Named(name.clone())),
                     None => false,
                 };
                 if !excess && !self.takes(want, ty) {
@@ -3418,10 +3418,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// An array written in place where an object type is wanted, and no
-    /// array type is: `{ [key: number]: string } = ["a"]`, `{ 0: number } =
-    /// [1]`. tsc reads it as a tuple there, whose length and elements are
-    /// known: what it is is the object type it fits, else the array it is,
-    /// which the place then refuses. None where it is read as an array.
+    /// array type is: `{ 0: number } = [1]`, `{ [key: number]: 1 } = [1]`.
+    /// Where one has a member `0`, tsc reads it as a tuple there, whose
+    /// length and elements are known: what it is is the object type it
+    /// fits, else the array it is, which the place then refuses. Elsewhere
+    /// it is an array of what the object type wants of each element. None
+    /// where it is read as the array arm reads it.
     ///
     /// What `satisfies` is given (`own`) keeps its own type, an array, read
     /// as tsc's tuple only to say it satisfies the object type: where
@@ -3459,6 +3461,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 ArrayExpressionElement::SpreadElement(_) | ArrayExpressionElement::Elision(_)
             )
         });
+        // tsc reads it as a tuple only where an object type wanted has a
+        // member `0`, or `as const` makes it one: an index signature or a
+        // `length` alone leaves it the array it is, of what the index
+        // wants of its elements (`{ [key: number]: number; length: 1 }` is
+        // no `[1]`'s, and `{ [key: number]: 1 }` is a `[1]`'s).
+        let tuple_like = readonly
+            || objects.iter().any(|object| {
+                self.arena
+                    .kind(*object)
+                    .shape()
+                    .is_some_and(|(fields, ..)| fields.iter().any(|field| field.named("0")))
+            });
         if objects.is_empty() || as_array || !tuple {
             return None;
         }
@@ -3475,6 +3489,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             self.own_literal = own;
             elems.push(self.expr(element.to_expression(), elem_want));
             wants.push(elem_want);
+        }
+        if !tuple_like {
+            let elems: Vec<Ty> = elems
+                .into_iter()
+                .zip(wants)
+                .map(|(elem, want)| self.widen_unwanted(elem, want))
+                .collect();
+            let all = self.arena.union(elems);
+            return Some(self.arena.array(all, false));
         }
         if let Some(object) = objects
             .iter()
@@ -3513,8 +3536,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// Whether a tuple of `elems` goes where the object type `object` is:
-    /// it has no string index signature, a number index signature takes
-    /// each element, each field named by a number has its element unless
+    /// it has no string index signature, a number index signature and a
+    /// `` `${number}` `` one take each element, each field named by a number has its element unless
     /// it is optional, and `length` takes its length. Where every field is
     /// optional, the tuple has one of them (tsc's TS2559). `strict` holds
     /// an element to a mutable array's variance, as an assignment's
@@ -3525,23 +3548,32 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let Some((fields, string, number)) = self.arena.kind(object).shape() else {
             return false;
         };
+        let Some(keyed) = self.arena.kind(object).keyed().cloned() else {
+            return false;
+        };
+        // A string or symbol index, or a template one but `` `${number}` ``,
+        // wants a key no tuple has.
         if string.is_some()
-            || self
-                .arena
-                .kind(object)
-                .keyed()
-                .is_some_and(|k| k.symbol.is_some() || !k.patterns.is_empty())
-        {
-            return false;
-        }
-        if let Some(number) = number
-            && !elems
+            || keyed.symbol.is_some()
+            || !keyed
+                .patterns
                 .iter()
-                .all(|elem| self.takes_as(number.value, *elem, strict))
+                .all(|(pattern, _)| pattern.is_number())
         {
             return false;
         }
-        let mut shared = number.is_some() || fields.is_empty();
+        let numbers = number
+            .into_iter()
+            .chain(keyed.patterns.iter().map(|(_, index)| *index));
+        for want in numbers {
+            if !elems
+                .iter()
+                .all(|elem| self.takes_as(want.value, *elem, strict))
+            {
+                return false;
+            }
+        }
+        let mut shared = number.is_some() || !keyed.patterns.is_empty() || fields.is_empty();
         for field in fields {
             let at = is_number_name(&field.name)
                 .then(|| field.name.parse::<usize>().ok())
@@ -4256,7 +4288,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         place.ty
                     };
                     let said = Said::Named(place.name.to_string());
-                    if !self.excess(&assignment.right, takes, &said) {
+                    if !self.excess(&assignment.right, takes, given, &said) {
                         self.check_assign(
                             &place.name,
                             takes,
@@ -4546,28 +4578,29 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 self.own_literal = true;
                 let read = self.tuples_read;
                 let given = self.expr(&satisfies.expression, Some(want));
-                // A member the type does not name is said once, as tsc says
-                // it in place of the type the value does not go into.
-                self.excess(&satisfies.expression, want, &Said::Satisfies);
                 // What the value says of itself where it is wanted so (a
                 // return, a member) is where TypeScript says it too.
-                if self.found.len() + self.module_found.len() == said {
-                    // An array read as a tuple satisfies the object type it
-                    // fits, and no other array of its type does: read again,
-                    // each such array is that type, so that `[[1], xs]` is
-                    // held to `Array<{ 0: number }>` by `xs`.
-                    let checked = match self.tuples_read == read {
-                        true => given,
-                        false => {
-                            self.quiet += 1;
-                            let was = std::mem::replace(&mut self.tuples_as_objects, true);
-                            self.own_literal = true;
-                            let checked = self.expr(&satisfies.expression, Some(want));
-                            self.tuples_as_objects = was;
-                            self.quiet -= 1;
-                            checked
-                        }
-                    };
+                let clean = self.found.len() + self.module_found.len() == said;
+                // An array read as a tuple satisfies the object type it
+                // fits, and no other array of its type does: read again,
+                // each such array is that type, so that `[[1], xs]` is held
+                // to `Array<{ 0: number }>` by `xs`.
+                let checked = match clean && self.tuples_read != read {
+                    false => given,
+                    true => {
+                        self.quiet += 1;
+                        let was = std::mem::replace(&mut self.tuples_as_objects, true);
+                        self.own_literal = true;
+                        let checked = self.expr(&satisfies.expression, Some(want));
+                        self.tuples_as_objects = was;
+                        self.quiet -= 1;
+                        checked
+                    }
+                };
+                // A member the type does not name is said once, as tsc says
+                // it in place of the type the value does not go into.
+                let excess = self.excess(&satisfies.expression, want, checked, &Said::Satisfies);
+                if clean && !excess {
                     self.check_satisfies(want, checked, given, satisfies.expression.span());
                 }
                 given
@@ -4831,15 +4864,24 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// where `target` is wanted writes no key `target` has no member for,
     /// as such a key is most likely misspelt. `said` is how the target is
     /// named: the place's name, or how a return or `satisfies` says it.
-    /// True where it reports one, which is the only thing said of it.
-    pub(super) fn excess(&mut self, e: &Expression<'a>, target: Ty, said: &Said) -> bool {
+    /// `given` is the type the literal is read as there. True where it
+    /// reports one, which is the only thing said of it.
+    pub(super) fn excess(
+        &mut self,
+        e: &Expression<'a>,
+        target: Ty,
+        given: Ty,
+        said: &Said,
+    ) -> bool {
         match e {
             Expression::ParenthesizedExpression(inner) => {
-                self.excess(&inner.expression, target, said)
+                self.excess(&inner.expression, target, given, said)
             }
+            // What each branch is read as is not told apart from the
+            // other's: neither is held to a member it does not fit.
             Expression::ConditionalExpression(conditional) => {
-                let consequent = self.excess(&conditional.consequent, target, said);
-                self.excess(&conditional.alternate, target, said) || consequent
+                let consequent = self.excess(&conditional.consequent, target, Ty::ERROR, said);
+                self.excess(&conditional.alternate, target, Ty::ERROR, said) || consequent
             }
             Expression::ArrayExpression(array) => {
                 let target = self.arena.without_undefined(target);
@@ -4849,12 +4891,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let mut found = false;
                 for (at, element) in array.elements.iter().enumerate() {
                     if let Some(element) = element.as_expression() {
-                        found |= self.excess(element, elem, &said.at(&format!("[{at}]")));
+                        let given = self.given_at(given, &at.to_string(), false);
+                        let said = said.at(&format!("[{at}]"));
+                        found |= self.excess(element, elem, given, &said);
                     }
                 }
                 found
             }
-            Expression::ObjectExpression(object) => self.excess_object(object, target, said),
+            Expression::ObjectExpression(object) => self.excess_object(object, target, given, said),
             // A literal `satisfies` holds is held to where it is given too,
             // as tsc does, unless a `satisfies` has said its excess key. The
             // literal within a chain of them is held to each type once: to
@@ -4877,13 +4921,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let mut said_there = false;
                 for annotation in held {
                     let own = self.annot(annotation);
-                    said_there = self.excess(inner, own, &Said::Satisfies);
+                    said_there = self.excess(inner, own, given, &Said::Satisfies);
                     if said_there {
                         break;
                     }
                 }
                 self.quiet -= 1;
-                said_there || self.excess(inner, target, said)
+                said_there || self.excess(inner, target, given, said)
             }
             _ => false,
         }
@@ -4936,6 +4980,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         &mut self,
         object: &oxc_ast::ast::ObjectExpression<'a>,
         target: Ty,
+        given: Ty,
         said: &Said,
     ) -> bool {
         let target = self.arena.without_undefined(target);
@@ -4972,6 +5017,39 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             .all(|part| matches!(self.arena.kind(*part), Kind::Record(_) | Kind::Indexed(_)));
         if candidates.is_empty() || !shaped {
             return false;
+        }
+        // A member written that does not go where it is wanted is what tsc
+        // says in place of a key the type does not name: the place says it.
+        for property in &object.properties {
+            let ObjectPropertyKind::ObjectProperty(property) = property else {
+                continue;
+            };
+            let Some((name, symbol)) = self.literal_key(property) else {
+                continue;
+            };
+            let values: Vec<Ty> = candidates
+                .iter()
+                .filter_map(|part| {
+                    self.record_key(*part, &name, symbol)
+                        .map(|(value, _)| value)
+                })
+                .collect();
+            if values.is_empty() {
+                continue;
+            }
+            let value = self.arena.union(values);
+            // What the object is given has its literals widened where no
+            // one object type was wanted (`kind: string`); a literal
+            // written is its own literal, as tsc keeps it there.
+            let own = match &property.value {
+                Expression::StringLiteral(_)
+                | Expression::NumericLiteral(_)
+                | Expression::BooleanLiteral(_) => self.expr(&property.value, Some(value)),
+                _ => self.given_at(given, &name, symbol),
+            };
+            if !self.takes_as(value, own, false) && !self.meets_some(value, own) {
+                return false;
+            }
         }
         for property in &object.properties {
             // A spread's keys are not written here, and tsc lets them by.
@@ -5014,12 +5092,26 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .collect();
             if !values.is_empty() {
                 let value = self.arena.union(values);
-                if self.excess(&property.value, value, &said.member(&name)) {
+                let given = self.given_at(given, &name, symbol);
+                if self.excess(&property.value, value, given, &said.member(&name)) {
                     return true;
                 }
             }
         }
         false
+    }
+
+    /// What the literal read as `given` holds at the key `name`, a symbol's
+    /// where `symbol` is: an array's element, an object type's member, and
+    /// the error, which goes anywhere, where it is not told.
+    fn given_at(&mut self, given: Ty, name: &str, symbol: bool) -> Ty {
+        match *self.arena.kind(given) {
+            Kind::Array { elem, .. } if !symbol && is_number_name(name) => elem,
+            Kind::Record(_) | Kind::Indexed(_) => self
+                .record_key(given, name, symbol)
+                .map_or(Ty::ERROR, |(ty, _)| ty),
+            _ => Ty::ERROR,
+        }
     }
 
     fn record_field(&mut self, record: Ty, name: &str) -> Option<(Ty, bool)> {
@@ -6938,7 +7030,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     match written {
                         Some(written) => {
                             let name = pattern_name(&declarator.id);
-                            if !self.excess(init, written, &Said::Named(name.to_string())) {
+                            let said = Said::Named(name.to_string());
+                            if !self.excess(init, written, given, &said) {
                                 let word = self.word(written);
                                 self.check_assign(name, written, &word, given, init.span());
                             }
@@ -7192,7 +7285,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     let excess = match &statement.argument {
                         Some(argument) if written => {
                             let said = self.returns_said();
-                            self.excess(argument, declared, &said)
+                            self.excess(argument, declared, given, &said)
                         }
                         _ => false,
                     };
@@ -8001,10 +8094,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // A field the value may lack is not one it has, whatever
             // reading it gives (`{ a?: number }` is no `{ a: number |
             // undefined }`).
-            if !field.optional && self.lacks_maybe(value, &field.name) {
+            if !field.optional && self.lacks_maybe(value, field) {
                 return false;
             }
-            match self.own_member(value, &field.name) {
+            match self.own_member(value, field) {
                 Some(Own::Typed(member)) => {
                     // An optional field takes `undefined` (TypeScript
                     // without `exactOptionalPropertyTypes`), as an optional
@@ -8030,10 +8123,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         shared || fields.is_empty()
     }
 
-    /// What `value.name` is where `meets` compares `value` by its members:
-    /// `None` for a value it does not compare so.
-    fn own_member(&mut self, value: Ty, name: &str) -> Option<Own> {
+    /// What `value`'s member of `key`'s key is where `meets` compares
+    /// `value` by its members: `None` for a value it does not compare so.
+    fn own_member(&mut self, value: Ty, key: &Field) -> Option<Own> {
         use builtins::Primitive as P;
+        let name = &*key.name;
         let (found, untyped) = match *self.arena.kind(value) {
             Kind::Array { .. } => (
                 builtins::array_member(&mut self.arena, value, name),
@@ -8059,7 +8153,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 },
                 builtins::FUNCTION_UNTYPED,
             ),
-            Kind::Record(_) => (self.field_of(value, name), &[][..]),
+            Kind::Record(_) => (self.field_of(value, key), &[][..]),
             _ => return None,
         };
         Some(match found {
@@ -8074,13 +8168,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         })
     }
 
-    /// The field `name` of the object type `value`, as `own_member` gives
-    /// it: an optional one may be `undefined`.
-    fn field_of(&mut self, value: Ty, name: &str) -> Option<Ty> {
+    /// The field of `key`'s key in the object type `value`, as
+    /// `own_member` gives it: an optional one may be `undefined`. A
+    /// symbol's member is no string key spelt like it.
+    fn field_of(&mut self, value: Ty, key: &Field) -> Option<Ty> {
         let Kind::Record(fields) = self.arena.kind(value) else {
             return None;
         };
-        let field = fields.iter().find(|field| &*field.name == name)?;
+        let field = fields.iter().find(|field| field.same_key(key))?;
         let (ty, optional) = (field.ty, field.optional);
         Some(match optional {
             true => self.arena.or(ty, Ty::UNDEFINED),
@@ -8088,12 +8183,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         })
     }
 
-    /// Whether the object type `value` declares `name` optional.
-    fn lacks_maybe(&self, value: Ty, name: &str) -> bool {
+    /// Whether the object type `value` declares `key`'s key optional.
+    fn lacks_maybe(&self, value: Ty, key: &Field) -> bool {
         match self.arena.kind(value) {
             Kind::Record(fields) => fields
                 .iter()
-                .any(|field| &*field.name == name && field.optional),
+                .any(|field| field.same_key(key) && field.optional),
             _ => false,
         }
     }
