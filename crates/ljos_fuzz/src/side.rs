@@ -417,13 +417,27 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_hung_qml6_whose_log_outlives_it_is_given_up_on() {
-        use std::os::unix::fs::PermissionsExt as _;
         let work = std::env::temp_dir().join(format!("ljos-fuzz-hang-{}", std::process::id()));
         fs::create_dir_all(&work).unwrap();
         // A child of its own keeps the log's pipe open after it is killed.
+        let source = work.join("qml6.sh");
+        fs::write(&source, "#!/bin/sh\nsleep 30 &\nexec sleep 30\n").unwrap();
+        // What runs is a copy a child process made and closed: a test
+        // thread that forks while this one writes keeps the write open in
+        // its child until that child's exec, and running the file
+        // meanwhile fails with "Text file busy" (#1548).
         let qml = work.join("qml6");
-        fs::write(&qml, "#!/bin/sh\nsleep 30 &\nexec sleep 30\n").unwrap();
-        fs::set_permissions(&qml, fs::Permissions::from_mode(0o755)).unwrap();
+        let installed = std::process::Command::new("install")
+            .args(["-m", "755"])
+            .arg(&source)
+            .arg(&qml)
+            .output()
+            .unwrap();
+        assert!(
+            installed.status.success(),
+            "install the stand-in qml6: {}",
+            String::from_utf8_lossy(&installed.stderr)
+        );
         let mut side = QtSide::new(qml.display().to_string(), work.join("home"), 1);
         side.timeout = Duration::from_millis(200);
         let case = Rendered {

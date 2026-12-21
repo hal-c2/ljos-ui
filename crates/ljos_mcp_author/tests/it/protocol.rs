@@ -51,10 +51,26 @@ impl Fixture {
     /// A program a run can start, written into the project.
     #[cfg(unix)]
     fn script(&self, name: &str, body: &str) -> std::path::PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        self.write(name, &format!("#!/bin/sh\n{body}"));
+        // Written beside the project, and what runs is a copy a child
+        // process made and closed: a test thread that forks while this one
+        // writes keeps the write open in its child until that child's
+        // exec, and running the file meanwhile fails with "Text file busy"
+        // (#1548).
+        let source = self.root.with_file_name(format!("{name}.source"));
+        std::fs::write(&source, format!("#!/bin/sh\n{body}")).unwrap();
         let path = self.root.join(name);
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let installed = std::process::Command::new("install")
+            .args(["-m", "755"])
+            .arg(&source)
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            installed.status.success(),
+            "install the script {name}: {}",
+            String::from_utf8_lossy(&installed.stderr)
+        );
         path
     }
 }

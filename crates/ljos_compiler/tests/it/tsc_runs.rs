@@ -4,7 +4,7 @@
 
 #![cfg(unix)]
 
-use std::{os::unix::fs::PermissionsExt, path::Path};
+use std::path::Path;
 
 use ljos_compiler::ts::{self, Checker, TsError};
 
@@ -12,13 +12,28 @@ const GAUGE: &str = "import Ljos.Ui\nItem {\n    property real level: 0\n}\n";
 
 /// A `tsc` that prints `said` and exits with `status`.
 fn fake_tsc(dir: &Path, said: &str, status: i32) -> Checker {
-    let path = dir.join("tsc");
+    let source = dir.join("tsc.sh");
     std::fs::write(
-        &path,
+        &source,
         format!("#!/bin/sh\ncat <<'EOF'\n{said}\nEOF\nexit {status}\n"),
     )
     .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // What runs is a copy a child process made and closed: a test thread
+    // that forks while this one writes keeps the write open in its child
+    // until that child's exec, and running the file meanwhile fails with
+    // "Text file busy" (#1548).
+    let path = dir.join("tsc");
+    let installed = std::process::Command::new("install")
+        .args(["-m", "755"])
+        .arg(&source)
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        installed.status.success(),
+        "install the stand-in tsc: {}",
+        String::from_utf8_lossy(&installed.stderr)
+    );
     Checker::Tsc(path)
 }
 

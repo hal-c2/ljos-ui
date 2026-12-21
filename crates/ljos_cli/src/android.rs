@@ -2313,11 +2313,26 @@ esac
     /// this process wrote `script` to.
     #[cfg(unix)]
     fn stand_in(dir: &Path, name: &str, script: &str) -> (PathBuf, PathBuf) {
-        use std::os::unix::fs::PermissionsExt;
+        let source = dir.join(format!("{name}.sh"));
+        std::fs::write(&source, script).unwrap();
+        // The script this process writes is only read. What runs is a copy
+        // a child process made and closed, a file no descriptor of this
+        // process ever pointed at, so no fork can keep it busy (#718,
+        // #1548). Renaming would not do: the name changes, the open file
+        // is the same.
         let program = dir.join(name);
-        std::fs::write(&program, script).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        (program.clone(), program)
+        let installed = std::process::Command::new("install")
+            .args(["-m", "755"])
+            .arg(&source)
+            .arg(&program)
+            .output()
+            .unwrap();
+        assert!(
+            installed.status.success(),
+            "install the stand-in {name}: {}",
+            String::from_utf8_lossy(&installed.stderr)
+        );
+        (program, source)
     }
 
     /// The race behind #718, made certain: another test thread forked

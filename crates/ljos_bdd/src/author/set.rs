@@ -1095,14 +1095,33 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
 
 /// Copies the file `from` to `to` and makes it runnable.
 pub(super) fn copy_runnable(from: &Path, to: &Path) -> Result<(), String> {
-    fs::copy(from, to)
-        .map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))?;
+    // Scenarios run on threads of one process. One that forks while this
+    // one writes `to` keeps the write open in its child until that child's
+    // exec, and running `to` meanwhile fails with "Text file busy" (#1548).
+    // A child process writes it instead and closes it before it exits, so
+    // no descriptor of this process ever points at what runs.
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(to, fs::Permissions::from_mode(0o755))
-            .map_err(|e| format!("cannot make {} runnable: {e}", to.display()))?;
+        let installed = std::process::Command::new("install")
+            .args(["-m", "755"])
+            .arg(from)
+            .arg(to)
+            .output()
+            .map_err(|e| format!("cannot start install to copy {}: {e}", from.display()))?;
+        if !installed.status.success() {
+            return Err(format!(
+                "cannot copy {} to {}: install {}: {}",
+                from.display(),
+                to.display(),
+                installed.status,
+                String::from_utf8_lossy(&installed.stderr).trim()
+            ));
+        }
     }
+    // No fork, so no copy held open in another process.
+    #[cfg(not(unix))]
+    fs::copy(from, to)
+        .map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))?;
     Ok(())
 }
 
