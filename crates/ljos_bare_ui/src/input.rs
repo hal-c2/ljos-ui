@@ -12,13 +12,15 @@
 //!   `dragThreshold` along an axis; a move further than the system's
 //!   drag distance is no tap. A tap let go taps (twice within 400 ms and
 //!   10 px is a double tap), wherever it is let go under the default
-//!   `DragThreshold`; `WithinBounds` and `ReleaseWithinBounds` tap only
-//!   when let go over the target, and `WithinBounds` lets go once the
+//!   `DragThreshold`; the other policies tap only when let go over the
+//!   target, and `WithinBounds` and `DragWithinBounds` let go once the
 //!   pointer leaves it. A press held for `longPressThreshold` seconds is a
 //!   long press and no tap.
-//! - The crown is a wheel turned over the middle of the screen: a detent
-//!   is a notch of 120 eighths of a degree, clockwise read as the wheel
-//!   turned down, which a desktop's wheel calls +1 notch.
+//! - The crown is a mouse's wheel turned over the middle of the screen: a
+//!   detent is a notch of 120 eighths of a degree, clockwise read as the
+//!   wheel turned down, which a desktop's wheel calls +1 notch. Every
+//!   `Wheel` of an item that takes it hears it, the last declared first; a
+//!   `blocking` one keeps it from the items beneath.
 //! - A button is `Key.Escape`, delivered to the item with the active
 //!   focus and then to the items it is in until one accepts it.
 //!
@@ -119,6 +121,23 @@ const LEFT_BUTTON: i32 = 1;
 const ANY_MODIFIERS: i32 = -0x0200_0000;
 const ALL_DEVICES: i32 = 0x7FFF_FFFF;
 const ALL_POINTER_TYPES: i32 = 0x7FFF;
+/// What the panel and the crown are to a handler's `acceptedDevices` and
+/// `acceptedPointerTypes`, as the desktop has them: a finger on a touch
+/// screen, and a mouse's wheel.
+const FINGER: Source = Source {
+    device: 0x2,
+    pointer: 0x2,
+};
+const MOUSE: Source = Source {
+    device: 0x1,
+    pointer: 0x1,
+};
+
+#[derive(Clone, Copy)]
+struct Source {
+    device: i32,
+    pointer: i32,
+}
 const VERTICAL: i32 = 2;
 /// Bounds every walk up or down the tree, so a corrupt parent cycle
 /// cannot hang the device.
@@ -130,6 +149,7 @@ pub mod gesture_policy {
     pub const DRAG_THRESHOLD: i32 = 0;
     pub const WITHIN_BOUNDS: i32 = 1;
     pub const RELEASE_WITHIN_BOUNDS: i32 = 2;
+    pub const DRAG_WITHIN_BOUNDS: i32 = 3;
 }
 
 fn tap_enums() -> crate::EnumTable {
@@ -140,6 +160,7 @@ fn tap_enums() -> crate::EnumTable {
             ("DragThreshold", g::DRAG_THRESHOLD),
             ("WithinBounds", g::WITHIN_BOUNDS),
             ("ReleaseWithinBounds", g::RELEASE_WITHIN_BOUNDS),
+            ("DragWithinBounds", g::DRAG_WITHIN_BOUNDS),
         ]),
     )]
 }
@@ -622,8 +643,9 @@ struct State {
     drags: RefCell<Vec<ObjectId>>,
     dragging: Cell<Option<Dragging>>,
     last_taps: RefCell<Vec<LastTap>>,
-    /// The `Wheel` that is active, and the timer that ends it.
-    wheel: Cell<Option<(ObjectId, Option<TimerId>)>>,
+    /// Each active `Wheel` and the timer that ends it, none for a timeout
+    /// that never ends.
+    wheels: RefCell<Vec<(ObjectId, Option<TimerId>)>>,
     focus: Cell<Option<ObjectId>>,
 }
 
@@ -755,6 +777,16 @@ fn collect(
 }
 
 /// The handlers of type `T` an item has, in the order it was given them.
+/// Whether `h` takes what `source` did: its device and pointer, with no
+/// modifiers held, as a device has none.
+fn fits(engine: &Engine, h: ObjectId, source: Source) -> bool {
+    let read = |p: PropIndex| engine.read_number(h, p) as i32;
+    let modifiers = read(PointerHandler::ACCEPTED_MODIFIERS.index);
+    read(PointerHandler::ACCEPTED_DEVICES.index) & source.device != 0
+        && read(PointerHandler::ACCEPTED_POINTER_TYPES.index) & source.pointer != 0
+        && (modifiers == ANY_MODIFIERS || modifiers == 0)
+}
+
 fn handlers_of<T: LjosType>(engine: &Engine, item: ObjectId) -> Vec<ObjectId> {
     objects(engine.read(item, Item::RESOURCES.index))
         .into_iter()
@@ -806,10 +838,16 @@ fn press(engine: &Engine, root: ObjectId, pos: Point) -> bool {
     let mut any = false;
     for item in items_at(engine, root, pos) {
         for h in handlers_of::<DragHandler>(engine, item) {
+            if !fits(engine, h, FINGER) {
+                continue;
+            }
             st.drags.borrow_mut().push(h);
             any = true;
         }
         for h in handlers_of::<TapHandler>(engine, item) {
+            if !fits(engine, h, FINGER) {
+                continue;
+            }
             let timer = arm_long_press(engine, h);
             st.taps.borrow_mut().push(Held {
                 h,
@@ -864,13 +902,20 @@ fn policy(engine: &Engine, h: ObjectId) -> i32 {
     engine.read_number(h, TapHandler::GESTURE_POLICY.index) as i32
 }
 
-/// Whether `pos`, in the scene, is over the item `h` taps for.
+/// Whether `pos`, in the scene, is over the item `h` is declared in. As
+/// on the desktop, that is its `parent`, whatever its `target`: a tap with
+/// `target: null` still taps over its item.
 fn over_target(engine: &Engine, h: ObjectId, pos: Point) -> bool {
-    target_of(engine, h)
+    engine
+        .read(h, PointerHandler::PARENT.index)
+        .as_object()
+        .or_else(|| engine.owner(h))
+        .filter(|t| engine.is_alive(*t) && is_item(engine, *t))
         .is_some_and(|item| inside(engine, item, scene_transform(engine, item).inverse() * pos))
 }
 
-/// A `WithinBounds` tap lets go of the press once it leaves its target.
+/// A `WithinBounds` or `DragWithinBounds` tap lets go of the press once it
+/// leaves its target.
 fn leave_out_of_bounds(engine: &Engine, pos: Point) {
     let st = state(engine);
     let gone: Vec<Held> = {
@@ -878,7 +923,10 @@ fn leave_out_of_bounds(engine: &Engine, pos: Point) {
         let (out, kept): (Vec<Held>, Vec<Held>) =
             core::mem::take(&mut *taps).into_iter().partition(|t| {
                 engine.is_alive(t.h)
-                    && policy(engine, t.h) == gesture_policy::WITHIN_BOUNDS
+                    && matches!(
+                        policy(engine, t.h),
+                        gesture_policy::WITHIN_BOUNDS | gesture_policy::DRAG_WITHIN_BOUNDS
+                    )
                     && !over_target(engine, t.h, pos)
             });
         *taps = kept;
@@ -927,10 +975,34 @@ fn moved(engine: &Engine, pos: Point) -> bool {
         }
     }
     if d.hypot() > DRAG_DISTANCE {
-        // A drag is not a tap.
-        cancel_taps(engine);
+        moved_away(engine);
     }
     handled
+}
+
+/// The pointer went further than the drag distance. As on the desktop, a
+/// drag is no tap for a handler that only watches the press
+/// (`DragThreshold`); one that keeps the press keeps its tap, to be told
+/// on release by where it was let go, but its press is no longer long.
+fn moved_away(engine: &Engine) {
+    let st = state(engine);
+    let gone: Vec<Held> = {
+        let mut taps = st.taps.borrow_mut();
+        let (out, mut kept): (Vec<Held>, Vec<Held>) =
+            core::mem::take(&mut *taps).into_iter().partition(|t| {
+                !engine.is_alive(t.h) || policy(engine, t.h) == gesture_policy::DRAG_THRESHOLD
+            });
+        for t in &mut kept {
+            if let Some(timer) = t.timer.take() {
+                engine.cancel_call(timer);
+            }
+        }
+        *taps = kept;
+        out
+    };
+    for t in gone {
+        let_go(engine, &t);
+    }
 }
 
 fn activate(engine: &Engine, h: ObjectId, press: Point, d: Vec2) {
@@ -1130,25 +1202,47 @@ fn turn(engine: &Engine, root: ObjectId, detents: i16) -> bool {
         x: 0,
         y: -i32::from(detents) * NOTCH,
     };
+    let mut used = false;
     for item in items_at(engine, root, centre) {
         let local = scene_transform(engine, item).inverse() * centre;
-        for handler in handlers_of::<WheelHandler>(engine, item) {
-            wheel(engine, handler, local, angle);
-            if flag(engine, handler, WheelHandler::BLOCKING.index) {
-                return true;
+        let mut kept = false;
+        // As on the desktop: the last declared first, and every one that
+        // takes the turn hears it; `blocking` stops only the items beneath.
+        for handler in handlers_of::<WheelHandler>(engine, item).into_iter().rev() {
+            if !engine.is_alive(handler) || !takes_turn(engine, handler, angle) {
+                continue;
             }
+            wheel(engine, handler, local, angle);
+            used = true;
+            kept |= engine.is_alive(handler) && flag(engine, handler, WheelHandler::BLOCKING.index);
+        }
+        if kept {
+            return true;
         }
     }
-    false
+    used
+}
+
+/// How far `angle` turns the way `h` adds up.
+fn along(engine: &Engine, h: ObjectId, angle: IntPoint) -> i32 {
+    if engine.read_number(h, WheelHandler::ORIENTATION.index) as i32 == VERTICAL {
+        angle.y
+    } else {
+        angle.x
+    }
+}
+
+/// Whether `h` takes the crown's turn, as the desktop's handler takes a
+/// mouse's wheel: it is enabled (`handlers_of` asked), it takes a mouse,
+/// and the turn goes its way, or it is active and takes any turn.
+fn takes_turn(engine: &Engine, h: ObjectId, angle: IntPoint) -> bool {
+    fits(engine, h, MOUSE)
+        && (along(engine, h, angle) != 0 || flag(engine, h, PointerHandler::ACTIVE.index))
 }
 
 fn wheel(engine: &Engine, h: ObjectId, local: Point, angle: IntPoint) {
     let scale = engine.read_number(h, WheelHandler::ROTATION_SCALE.index);
-    let along = if engine.read_number(h, WheelHandler::ORIENTATION.index) as i32 == VERTICAL {
-        angle.y
-    } else {
-        angle.x
-    };
+    let along = along(engine, h, angle);
     let rotation = engine.read_number(h, WheelHandler::ROTATION.index);
     put(
         engine,
@@ -1179,40 +1273,33 @@ fn wheel(engine: &Engine, h: ObjectId, local: Point, angle: IntPoint) {
 }
 
 /// `active` from this turn until the crown has been still for
-/// `activeTimeout`: one timer, moved on by every turn.
+/// `activeTimeout`: one timer for each handler, moved on by every turn it
+/// takes, as the desktop keeps one for each.
 fn stay_active(engine: &Engine, h: ObjectId) {
     let st = state(engine);
-    if let Some((old, timer)) = st.wheel.take() {
-        if let Some(timer) = timer {
-            engine.cancel_call(timer);
-        }
-        if old != h {
-            put(
-                engine,
-                old,
-                PointerHandler::ACTIVE.index,
-                Value::Bool(false),
-            );
-        }
+    let earlier = {
+        let mut wheels = st.wheels.borrow_mut();
+        wheels.retain(|(o, _)| engine.is_alive(*o));
+        wheels
+            .iter()
+            .position(|(o, _)| *o == h)
+            .map(|at| wheels.remove(at))
+    };
+    if let Some((_, Some(timer))) = earlier {
+        engine.cancel_call(timer);
     }
     put(engine, h, PointerHandler::ACTIVE.index, Value::Bool(true));
     let seconds = engine
         .read_number(h, WheelHandler::ACTIVE_TIMEOUT.index)
         .max(0.0);
-    // A timeout past what can be armed never ends: the handler stays
-    // active until another handler's turn.
-    let Some(wait) = seconds_from_now(seconds) else {
-        st.wheel.set(Some((h, None)));
-        return;
-    };
-    let timer = engine.call_at(engine.now() + wait, move |e| {
-        let st = state(e);
-        if st.wheel.get().is_some_and(|(o, _)| o == h) {
-            st.wheel.set(None);
-        }
-        put(e, h, PointerHandler::ACTIVE.index, Value::Bool(false));
+    // A timeout past what can be armed never ends.
+    let timer = seconds_from_now(seconds).map(|wait| {
+        engine.call_at(engine.now() + wait, move |e| {
+            state(e).wheels.borrow_mut().retain(|(o, _)| *o != h);
+            put(e, h, PointerHandler::ACTIVE.index, Value::Bool(false));
+        })
     });
-    st.wheel.set(Some((h, Some(timer))));
+    st.wheels.borrow_mut().push((h, timer));
 }
 
 // ------------------------------------------------------------ keys and focus
@@ -1280,6 +1367,23 @@ fn set_active_focus(engine: &Engine, item: Option<ObjectId>) {
     }
 }
 
+/// `focus` was written (its change hook). As on the desktop, an item that
+/// asks for the focus once it is made takes it from the one that had it,
+/// and one that gives it up loses the active focus. A file's own
+/// `focus: true` is found when a key first asks ([`active_focus_item`]).
+pub(crate) fn focus_written(cx: &Cx<'_>, _: PropIndex) {
+    let (engine, obj) = (cx.engine, cx.this);
+    if !crate::item::initialised(engine, obj) {
+        return;
+    }
+    let held = state(engine).focus.get() == Some(obj);
+    match (flag(engine, obj, Item::FOCUS.index), held) {
+        (true, false) => focus(engine, obj),
+        (false, true) => set_active_focus(engine, None),
+        _ => {}
+    }
+}
+
 /// Gives `item` the focus, as `forceActiveFocus()` does: it asks for it
 /// and has it.
 pub fn focus(engine: &Engine, item: ObjectId) {
@@ -1305,7 +1409,10 @@ pub fn deliver_key(engine: &Engine, root: ObjectId, key: i32, pressed: bool) -> 
         };
         // Read first: a handler may move the item.
         let parent = engine.visual_parent(item);
-        if item_key(engine, item, key, pressed, 0) {
+        // Within one item's turn each item hears the key once, however many
+        // `forwardTo` lists name it: the depth alone would let lists that
+        // name each other call 8⁸ handlers for one key.
+        if item_key(engine, item, key, pressed, 0, &mut Vec::new()) {
             return true;
         }
         cur = parent;
@@ -1322,7 +1429,18 @@ fn keys_of(engine: &Engine, item: ObjectId) -> Option<ObjectId> {
 /// How deep `Keys.forwardTo` is followed.
 const FORWARD_DEPTH: usize = 8;
 
-fn item_key(engine: &Engine, item: ObjectId, key: i32, pressed: bool, depth: usize) -> bool {
+fn item_key(
+    engine: &Engine,
+    item: ObjectId,
+    key: i32,
+    pressed: bool,
+    depth: usize,
+    seen: &mut Vec<ObjectId>,
+) -> bool {
+    if seen.contains(&item) {
+        return false;
+    }
+    seen.push(item);
     let Some(att) = keys_of(engine, item) else {
         return false;
     };
@@ -1330,7 +1448,7 @@ fn item_key(engine: &Engine, item: ObjectId, key: i32, pressed: bool, depth: usi
         for t in objects(engine.read(att, KeysAttached::FORWARD_TO.index)) {
             if engine.is_alive(t)
                 && is_item(engine, t)
-                && item_key(engine, t, key, pressed, depth + 1)
+                && item_key(engine, t, key, pressed, depth + 1, seen)
             {
                 return true;
             }
