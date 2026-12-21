@@ -154,7 +154,7 @@ Feature: An application offers its own tools and resources to agents
           "properties": {"id": {"type": "string"}},
           "required": ["id"],
           "patternProperties": {
-            "^(?:-?(?:0|[1-9][0-9]*)(?:\\.[0-9]*[1-9])?(?:e[+-][1-9][0-9]*)?|-?Infinity|NaN)$": {"type": "number"},
+            "^(?:0|NaN|-?Infinity|-?(?:[1-9][0-9]{0,14}(?:0{1,6})?|[1-9][0-9]{0,6}\\.[0-9]{0,6}[1-9]|0\\.0{0,5}[1-9](?:[0-9]{0,8}[1-9])?|[1-9](?:\\.[0-9]{0,13}[1-9])?e(?:\\+(?:2[1-9]|[3-9][0-9]|[12][0-9]{2}|30[0-7])|-(?:[7-9]|[1-9][0-9]|[12][0-9]{2}|30[0-7]))))$": {"type": "number"},
             "^data-": {"type": "string"}
           },
           "additionalProperties": false
@@ -219,9 +219,9 @@ Feature: An application offers its own tools and resources to agents
 
     # A pattern is a regular expression, and some keys of a template are past what one says
     # exactly: "1e400" is no number, and ".1.2" is no `${number}.${number}`, as its first hole reads
-    # "". Such a key is held to what else it is, here the string index, and a key the pattern says
-    # for sure is held to the template's value alone.
-    Scenario: A key only near a template index's pattern is held to what else it is
+    # "". The pattern a schema gives is the one that finds only keys of the template, so a key near
+    # it is held to what else it is: here the string index.
+    Scenario: A key only near a template index's pattern is held to the string index
       Given the QML:
         """ljos
         import Ljos.Mcp
@@ -240,18 +240,121 @@ Feature: An application offers its own tools and resources to agents
         {".1.2": "ok", "1.2": 3, "row-1": 2, "row-1e400": "far", "other": "x"}
         """
       Then the answer's "/value" is null
+
+    Scenario Outline: A key a template index reads for sure is held to that index's value alone
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "rows"
+            description: "Fills the rows."
+            call: (args: { ".1.2": string; [key: string]: string | number; [row: `row-${number}`]: number; [at: `${number}.${number}`]: number }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
       When the agent calls the tool "rows" with:
         """json
-        {".1.2": "ok", "row-1": "x"}
+        {".1.2": "ok", "<key>": "x"}
         """
       Then the agent is refused with "invalid_argument"
-      And the refusal mentions "/row-1"
-      When the agent calls the tool "rows" with:
+      And the refusal mentions "/<key>"
+
+      Examples:
+        | key   |
+        | row-1 |
+        | 1.2   |
+
+    # tsc: "1e400.5" and "row-1e400" are no key of any index signature here, and no member: TS2353,
+    # as the first hole of each reads a number that is not finite. A member's name near a template,
+    # ".1.2", lets by no other key near it, and another index's value holds no key of none.
+    Scenario Outline: A key near a template index's pattern, with no string index, is no argument
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "near"
+            description: "Fills the cells."
+            call: (args: { ".1.2": string; [at: `${number}.${number}`]: number; [row: `row-${number}`]: number; [other: `other-${string}`]: string }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "near" with:
         """json
-        {".1.2": "ok", "1.2": "x"}
+        {".1.2": "ok", "1.2": 3, "row-1": 2, "other-x": "y"}
+        """
+      Then the answer's "/value" is null
+      When the agent calls the tool "near" with:
+        """json
+        {".1.2": "ok", "<key>": "x"}
         """
       Then the agent is refused with "invalid_argument"
-      And the refusal mentions "/1.2"
+      And the refusal mentions "<key>"
+
+      Examples:
+        | key       |
+        | 1e400.5   |
+        | row-1e400 |
+
+    # tsc: `row-${number}` takes "row-1" and not "row-1e400", whose number is not finite.
+    Scenario: A template type is held to the pattern that finds only its strings
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "open"
+            description: "Opens a row."
+            call: (args: { id: `row-${number}` }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "open" with:
+        """json
+        {"id": "row-1"}
+        """
+      Then the answer's "/value" is null
+      When the agent calls the tool "open" with:
+        """json
+        {"id": "row-1e400"}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "/id"
+
+    # tsc reads a number index only for a key JavaScript writes of a number: "-0", "1e+5", "01"
+    # and "12345678901234567890" are none, so the string index alone holds them, and "1" is one.
+    Scenario: A key that only looks like a number is held to the string index, not the number one
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "cells"
+            description: "Fills the cells."
+            call: (args: { [key: string]: string | number; [at: number]: number }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "cells" with:
+        """json
+        {"-0": "x", "1e+5": "x", "01": "x", "12345678901234567890": "x", "1": 2}
+        """
+      Then the answer's "/value" is null
+      When the agent calls the tool "cells" with:
+        """json
+        {"1": "x"}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "/1"
 
     Scenario: A tool that gives one of several records gives it as it is
       Given the QML:
