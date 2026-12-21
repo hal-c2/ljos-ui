@@ -564,11 +564,14 @@ impl Rig {
             }
             let mut text = text_of(source);
             text.push('\n');
-            fs::write(&path, &text).map_err(failed)?;
-            #[cfg(unix)]
-            if name.ends_with(".sh") || text.starts_with("#!") {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).map_err(failed)?;
+            if cfg!(unix) && (name.ends_with(".sh") || text.starts_with("#!")) {
+                // A program the scenario runs is not written in place:
+                // see `copy_runnable`.
+                let written = tempfile::NamedTempFile::new().map_err(failed)?;
+                fs::write(written.path(), &text).map_err(failed)?;
+                set::copy_runnable(written.path(), &path)?;
+            } else {
+                fs::write(&path, &text).map_err(failed)?;
             }
             self.written.insert(name.clone(), source.clone());
         }
