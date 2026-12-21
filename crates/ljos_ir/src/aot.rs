@@ -224,6 +224,9 @@ pub fn content_key(file: &CompiledFile) -> [u8; 32] {
     // having, and gets one nothing matches.
     match without_docs(file) {
         Ok(bytes) => {
+            #[cfg(target_arch = "xtensa")]
+            update_by_chunks(&mut hasher, &bytes);
+            #[cfg(not(target_arch = "xtensa"))]
             hasher.update(&bytes);
         }
         Err(_) => {
@@ -233,6 +236,20 @@ pub fn content_key(file: &CompiledFile) -> [u8; 32] {
         }
     }
     *hasher.finalize().as_bytes()
+}
+
+/// Feeds `bytes` to `hasher` at most one blake3 chunk (1 KiB) at a time:
+/// the same hash, as blake3 defines it, without the path that hashes many
+/// chunks in one call. Built by the Xtensa toolchain (`opt-level = "s"`),
+/// that path writes its subtrees' outputs past a slice it took as empty
+/// and panics, or, inlined otherwise, comes out with another hash: a
+/// device's key then matches no compiled code made on the desktop.
+#[cfg_attr(not(any(target_arch = "xtensa", test)), allow(dead_code))]
+fn update_by_chunks(hasher: &mut blake3::Hasher, bytes: &[u8]) {
+    const CHUNK: usize = 1024;
+    for piece in bytes.chunks(CHUNK) {
+        hasher.update(piece);
+    }
 }
 
 /// The serialised file as it would be with no descriptions. `docs` is the
@@ -259,6 +276,28 @@ fn without_docs(file: &CompiledFile) -> Result<Vec<u8>, postcard::Error> {
             let mut stripped = file.clone();
             stripped.strip_docs();
             postcard::to_allocvec(&stripped)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A device's key is the desktop's: fed a chunk at a time, after the
+    /// version's few bytes as `content_key` feeds it, the hash is the one
+    /// of a single call, across chunk and subtree boundaries.
+    #[test]
+    fn chunk_by_chunk_hashes_as_one_call() {
+        let bytes: Vec<u8> = (0..70_000u32).map(|i| (i % 251) as u8).collect();
+        for len in [0, 1, 1020, 1024, 1025, 4096, 14_061, 70_000] {
+            let mut whole = blake3::Hasher::new();
+            whole.update(&IR_VERSION.to_le_bytes());
+            whole.update(&bytes[..len]);
+            let mut chunked = blake3::Hasher::new();
+            chunked.update(&IR_VERSION.to_le_bytes());
+            update_by_chunks(&mut chunked, &bytes[..len]);
+            assert_eq!(whole.finalize(), chunked.finalize(), "{len} bytes");
         }
     }
 }
