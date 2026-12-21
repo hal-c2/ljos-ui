@@ -147,6 +147,177 @@ fn a_file_that_imports_a_script_is_refused_and_names_the_script() {
     assert_eq!(h.engine.object_count(), 0);
 }
 
+/// Main, which imports a script, compiled; and an engine that has it.
+#[cfg(not(feature = "js"))]
+fn scripted() -> (support::Harness, ljos_ir::CompiledFile) {
+    use ljos_compiler::{Project, compile_file};
+    use ljos_engine::MapSource;
+    use ljos_front::QtTypeOracle;
+
+    let mut project = Project::new(QtTypeOracle);
+    project.add_script("logic.js", "function twice(x) { return x * 2 }\n");
+    project.add(
+        "Main",
+        "import QtQuick\nimport \"logic.js\" as Logic\n\nItem { width: Logic.twice(5) }\n",
+    );
+    let compiled = compile_file(&project, "Main").expect("Main compiles");
+    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    let ir = compiled.file.clone();
+    let mut source = MapSource::new();
+    source.insert("Main", compiled.file);
+    let h = support::engine();
+    h.engine.set_component_source(source);
+    (h, ir)
+}
+
+/// Compiled code for a file whose content key is `content`, with `exprs`
+/// expressions, none of them compiled, and the scripts `scripts`.
+#[cfg(not(feature = "js"))]
+fn code_for(
+    content: [u8; 32],
+    exprs: usize,
+    scripts: &[&str],
+) -> &'static [&'static ljos_engine::aot::File] {
+    let scripts: Vec<&'static str> = scripts
+        .iter()
+        .map(|s| &*Box::leak(String::from(*s).into_boxed_str()))
+        .collect();
+    let file: &'static ljos_engine::aot::File = Box::leak(Box::new(ljos_engine::aot::File {
+        name: "Main.qml",
+        content,
+        context: "Main",
+        texts: &[],
+        props: &[],
+        signals: &[],
+        methods: &[],
+        exprs: Box::leak(vec![None; exprs].into_boxed_slice()),
+        scripts: Box::leak(scripts.into_boxed_slice()),
+    }));
+    Box::leak(Box::new([file]))
+}
+
+/// The refusal of Main, and that nothing of it was made.
+#[cfg(not(feature = "js"))]
+fn refusal(h: &support::Harness) -> String {
+    let err = h
+        .engine
+        .create_from_url("Main", None, Vec::new())
+        .expect_err("Main cannot load without QuickJS or its script's code");
+    assert_eq!(h.engine.object_count(), 0);
+    let text = err.to_string();
+    assert!(text.contains("script \"logic.js\""), "{text}");
+    text
+}
+
+/// Each reason compiled code did not stand in for a script is told apart:
+/// a build whose code is there but does not match (the Xtensa content
+/// keys that came out wrong) reads differently from one with none.
+#[cfg(not(feature = "js"))]
+#[test]
+fn compiled_code_turned_off_is_named_as_the_reason() {
+    let (h, ir) = scripted();
+    let key = ir.scripts[0].key.as_str();
+    h.engine
+        .register_compiled(code_for(
+            ljos_ir::aot::content_key(&ir),
+            ir.exprs.len(),
+            &[key],
+        ))
+        .unwrap();
+    h.engine.set_aot(false);
+    let text = refusal(&h);
+    assert!(text.contains("compiled code is turned off"), "{text}");
+}
+
+#[cfg(not(feature = "js"))]
+#[test]
+fn compiled_code_made_from_other_files_is_named_with_the_files_content_key() {
+    let (h, ir) = scripted();
+    let key = ir.scripts[0].key.as_str();
+    h.engine
+        .register_compiled(code_for([7; 32], ir.exprs.len(), &[key]))
+        .unwrap();
+    let text = refusal(&h);
+    let content = ljos_ir::aot::content_key(&ir);
+    let short: String = content[..4].iter().map(|b| format!("{b:02x}")).collect();
+    assert!(
+        text.contains(&format!(
+            "none of the 1 compiled files registered was made from this file as it \
+             loaded (content key {short}…)"
+        )),
+        "{text}"
+    );
+}
+
+#[cfg(not(feature = "js"))]
+#[test]
+fn compiled_code_with_another_count_of_expressions_is_named_with_both_counts() {
+    let (h, ir) = scripted();
+    let key = ir.scripts[0].key.as_str();
+    let n = ir.exprs.len();
+    h.engine
+        .register_compiled(code_for(ljos_ir::aot::content_key(&ir), n + 1, &[key]))
+        .unwrap();
+    let text = refusal(&h);
+    assert!(
+        text.contains(&format!(
+            "its compiled code has {} expressions, the file {n}",
+            n + 1
+        )),
+        "{text}"
+    );
+}
+
+#[cfg(not(feature = "js"))]
+#[test]
+fn compiled_code_that_left_the_script_out_says_so() {
+    let (h, ir) = scripted();
+    h.engine
+        .register_compiled(code_for(
+            ljos_ir::aot::content_key(&ir),
+            ir.exprs.len(),
+            &[],
+        ))
+        .unwrap();
+    let text = refusal(&h);
+    assert!(
+        text.contains("its compiled code left the script out"),
+        "{text}"
+    );
+}
+
+/// A refused file leaves nothing on record that ran without compiled code,
+/// so code given after the refusal is taken, and the next load finds the
+/// script in it: the "registered after the file first ran" case needs a file
+/// that loaded, and registration refuses that order itself.
+#[cfg(not(feature = "js"))]
+#[test]
+fn compiled_code_given_after_a_refusal_is_taken_and_has_the_script_next_time() {
+    let (h, ir) = scripted();
+    let key = ir.scripts[0].key.as_str();
+    let first = refusal(&h);
+    assert!(first.contains("no compiled code is registered"), "{first}");
+    h.engine
+        .register_compiled(code_for(
+            ljos_ir::aot::content_key(&ir),
+            ir.exprs.len(),
+            &[key],
+        ))
+        .expect("the refused file did not stay loaded");
+    // The code here has no expressions of its own, so the load now stops
+    // at the binding that calls the script, past the script itself.
+    let text = h
+        .engine
+        .create_from_url("Main", None, Vec::new())
+        .expect_err("the binding has no code of its own")
+        .to_string();
+    assert!(!text.contains("script \"logic.js\""), "{text}");
+    assert!(
+        text.contains("binding, which the compiler lowered to neither"),
+        "{text}"
+    );
+}
+
 /// An object literal is a record either way; a binding reads its fields,
 /// nested ones too, with no JS engine to ask.
 const RECORD: &str = r#"
