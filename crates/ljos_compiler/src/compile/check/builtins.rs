@@ -267,6 +267,48 @@ pub(super) fn primitive_member(
     Some(arena.intern(Kind::Method(receiver, Method::Primitive(found))))
 }
 
+/// Whether a string, a number or a boolean has the method `name`, as
+/// `primitive_member` gives it, without making its type.
+pub(super) fn primitive_method(primitive: Primitive, name: &str) -> bool {
+    match primitive {
+        Primitive::String => STRING_METHODS.contains(&name),
+        Primitive::Number => NUMBER_METHODS.contains(&name),
+        Primitive::Boolean => name == "toString",
+    }
+}
+
+/// The name of a method that a string, a number or a boolean has, as
+/// `primitive_member` gives them.
+pub(super) fn primitive_method_name(name: &str) -> Option<&'static str> {
+    STRING_METHODS
+        .iter()
+        .chain(NUMBER_METHODS)
+        .find(|known| **known == name)
+        .copied()
+}
+
+/// The method `name` of each primitive (`Ty::STRING`, `Ty::NUMBER`,
+/// `Ty::BOOLEAN`) that has it, as the function it is as a value
+/// (`method_sig`): what `Checker::primitive_shape_takes` holds a field
+/// `name` to, as tsc holds `{ toFixed: () => number }` to `toFixed`'s
+/// signature where a number is given.
+pub(super) fn primitive_member_values(arena: &mut Arena, name: &'static str) -> Vec<(Ty, Ty)> {
+    let mut made = Vec::new();
+    for (receiver, primitive) in [
+        (Ty::STRING, Primitive::String),
+        (Ty::NUMBER, Primitive::Number),
+        (Ty::BOOLEAN, Primitive::Boolean),
+    ] {
+        if !primitive_method(primitive, name) {
+            continue;
+        }
+        if let Some(sig) = method_sig(arena, receiver, Method::Primitive(name)) {
+            made.push((receiver, arena.function(sig)));
+        }
+    }
+    made
+}
+
 pub(super) const ARRAY_READ: &[&str] = &[
     "concat", "every", "filter", "find", "forEach", "includes", "indexOf", "join", "map", "reduce",
     "slice", "some",

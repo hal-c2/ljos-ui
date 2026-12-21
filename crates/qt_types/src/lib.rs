@@ -543,6 +543,17 @@ impl Type {
         found
     }
 
+    /// The module Ljós's own table has the type in, where Qt's table
+    /// describes it too: `Easing` is in Qt's pseudo-module `QML`, and in
+    /// `QtQuick` in Ljós's own. A file that imports that module has this
+    /// type by its name, as it was matched by that name.
+    pub fn own_module(&'static self) -> Option<&'static str> {
+        self.added
+            .iter()
+            .find(|own| own.name == self.name)
+            .map(|own| own.module)
+    }
+
     /// Whether the type is, or inherits, one of `classes`. The same type has
     /// one class in Qt's table and another in Ljós's own (`QQuickImage`,
     /// `QtQuick.Image`), so whoever asks names both.

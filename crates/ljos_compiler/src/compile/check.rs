@@ -56,7 +56,7 @@ use ljos_syntax::{
 
 use super::Compiler;
 use crate::{Code, Diagnostic};
-use ty::{Arena, Field, Index, Kind, Param, Pattern, Sig, Ty, article, is_number_name};
+use ty::{Arena, Field, Index, Kind, Param, Pattern, Sig, Tuple, Ty, article, is_number_name};
 
 /// The module of Ljós's items. A `.qml` file that imports it is written
 /// for Ljós, which is `qml-ljos-syntax`; the import makes no file one of
@@ -504,6 +504,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     context_reads: Vec<Span>,
     /// Above 0, nothing is reported: a path is read again for a fact.
     quiet: u32,
+    /// Whether a type read since it was cleared is `typeof` a `let` or
+    /// `const` not yet bound (`Checker::bind_ahead_reading`).
+    dead_query: bool,
     /// The generic function the last call of one was made, by the module
     /// and span of the call: what its guard narrows to is what its
     /// arguments made of it as they were read, not as reading them again
@@ -637,6 +640,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             module_found: Vec::new(),
             context_reads: Vec::new(),
             quiet: 0,
+            dead_query: false,
             generic_call: None,
             locals: Vec::new(),
             next_local: 0,
@@ -2474,12 +2478,19 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// error, which lets by what stands there, where they say nothing
     /// that settles it.
     fn takes_in(&self, target: Ty, source: Ty, strict: bool, put: &mut Vec<(Ty, Ty)>) -> bool {
+        // `NoInfer<T>` is `T` but to inference.
+        if let Kind::NoInfer(param) = *self.arena.kind(target) {
+            return self.takes_in(param, source, strict, put);
+        }
+        if let Kind::NoInfer(param) = *self.arena.kind(source) {
+            return self.takes_in(target, param, strict, put);
+        }
         // Only with nothing put: what a type parameter stands for changes
         // the verdict. One under way is taken as taken, as `meets` takes it.
         let memo = put.is_empty()
             && matches!(
                 self.arena.kind(target),
-                Kind::Function(_) | Kind::Record(_) | Kind::Array { .. }
+                Kind::Function(_) | Kind::Record(_) | Kind::Array { .. } | Kind::Tuple(_)
             );
         if !memo {
             return self.takes_fresh(target, source, strict, put);
@@ -2539,6 +2550,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 | Kind::Record(_)
                 | Kind::Indexed(_)
                 | Kind::Array { .. }
+                | Kind::Tuple(_)
                 | Kind::Map { .. }
                 | Kind::Function(_)
                 | Kind::Method(..)
@@ -2581,7 +2593,31 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 self.shape_takes(wanted, given, interface, strict, loose)
             }
             (target @ (Kind::Record(_) | Kind::Indexed(_)), Kind::Array { elem, readonly }) => {
-                self.array_shape_takes(target, source, *elem, *readonly, strict, loose)
+                self.array_shape_takes(target, source, *elem, *readonly, None, strict, loose)
+            }
+            (target @ (Kind::Record(_) | Kind::Indexed(_)), Kind::Tuple(tuple)) => self
+                .array_shape_takes(
+                    target,
+                    tuple.array,
+                    tuple.elem,
+                    tuple.readonly,
+                    Some(tuple),
+                    strict,
+                    loose,
+                ),
+            (
+                target @ (Kind::Record(_) | Kind::Indexed(_)),
+                Kind::String
+                | Kind::Str(_)
+                | Kind::Color
+                | Kind::Number
+                | Kind::Num(_)
+                | Kind::Boolean
+                | Kind::Bool(_),
+            ) => self.primitive_shape_takes(target, source, strict, loose),
+            (Kind::Tuple(t), Kind::Tuple(s)) => self.tuple_takes(t, s, strict, loose),
+            (Kind::Array { .. }, Kind::Tuple(tuple)) => {
+                self.takes_in(target, tuple.array, strict, loose)
             }
             (
                 Kind::Array {
@@ -2879,12 +2915,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// given. An array has a number index signature, `length` and its
     /// methods, and no string index signature. Where every field of the
     /// target is optional, the array must have one of them (tsc's TS2559).
+    #[allow(clippy::too_many_arguments)]
     fn array_shape_takes(
         &self,
         target: &Kind,
         array: Ty,
         elem: Ty,
         readonly: bool,
+        tuple: Option<&Tuple>,
         strict: bool,
         loose: &mut Vec<(Ty, Ty)>,
     ) -> bool {
@@ -2918,7 +2956,30 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         for field in fields {
             let fits = if field.named("length") {
                 shared = true;
-                self.takes_in(field.ty, Ty::NUMBER, strict, loose)
+                let length = tuple.map_or(Ty::NUMBER, |tuple| tuple.length);
+                self.takes_in(field.ty, length, strict, loose)
+            } else if let Some(tuple) =
+                tuple.filter(|_| is_number_name(&field.name) && !field.symbol)
+            {
+                // A tuple has a member for each place before its rest, as
+                // `meets_fields` reads it, which may be missing only where
+                // the place is optional; it has none for one at or past its
+                // rest (`[number, ...string[], boolean]` has no `1`), which
+                // only an optional field lets by, and which is no member it
+                // shares with the object type.
+                match field
+                    .name
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|at| tuple.member(at))
+                {
+                    Some((held, may_lack)) => {
+                        shared = true;
+                        (field.optional || !may_lack)
+                            && self.takes_in(field.ty, held, strict, loose)
+                    }
+                    None => field.optional,
+                }
             } else if let Some(member) = self.arena.member_of_array(array, &field.name) {
                 // Held to what it takes and gives, as `meets` holds it: a
                 // method's parameters either way, as TypeScript compares a
@@ -2941,12 +3002,124 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     )
                 })
             } else if is_number_name(&field.name) {
-                // An array may be shorter: only an optional one is let by.
-                field.optional && self.takes_in(field.ty, elem, strict, loose)
+                // An array has no member a number names, so only an
+                // optional field is let by, whatever its elements are: tsc
+                // takes a `string[]` for `{ 1?: number; length: number }`.
+                field.optional
             } else if builtins::untyped_array_member(&field.name) {
                 // DECISION: let by, as `meets` lets it: the checker cannot
                 // say whether the array's own goes there; tsc may yet
                 // refuse it.
+                shared = true;
+                true
+            } else {
+                field.optional
+            };
+            if !fits {
+                return false;
+            }
+        }
+        shared || fields.is_empty()
+    }
+
+    /// `takes_in` of a tuple where one is wanted: as many elements as it
+    /// requires and no more than it allows, each where its place's goes,
+    /// an optional one only where that may be missing, and a mutable one
+    /// held to its own types as a mutable array is (`ts-variance`).
+    fn tuple_takes(&self, t: &Tuple, s: &Tuple, strict: bool, loose: &mut Vec<(Ty, Ty)>) -> bool {
+        if (!t.readonly && s.readonly) || !t.holds_count(s) {
+            return false;
+        }
+        s.elems.iter().enumerate().all(|(at, elem)| {
+            let Some(want) = t.place_of(at, s.elems.len()) else {
+                return false;
+            };
+            (want.place != ty::Place::Required || elem.place == ty::Place::Required)
+                && self.takes_in(want.ty, elem.ty, strict, loose)
+                && (t.readonly || !strict || self.takes_in(elem.ty, want.ty, strict, loose))
+        })
+    }
+
+    /// `takes_in` of an object type where a string, a number or a boolean
+    /// is given: by the members of its apparent type (`String`'s `length`
+    /// and methods), as TypeScript compares it. A string's number index
+    /// gives a string; it has no string or symbol index, and no member
+    /// named by a number. A method goes where a function does, as an
+    /// array's does: `meets` holds it to its signature where the value is
+    /// given whole. Where every field is optional, it must have one of
+    /// them (tsc's TS2559).
+    fn primitive_shape_takes(
+        &self,
+        target: &Kind,
+        source: Ty,
+        strict: bool,
+        loose: &mut Vec<(Ty, Ty)>,
+    ) -> bool {
+        use builtins::Primitive as P;
+        let (Some((fields, string, number)), Some(keyed)) = (target.shape(), target.keyed()) else {
+            return false;
+        };
+        let primitive = match self.arena.kind(source) {
+            Kind::String | Kind::Str(_) | Kind::Color => P::String,
+            Kind::Number | Kind::Num(_) => P::Number,
+            _ => P::Boolean,
+        };
+        let text = primitive == P::String;
+        if string.is_some()
+            || keyed.symbol.is_some()
+            || !keyed
+                .patterns
+                .iter()
+                .all(|(pattern, _)| text && pattern.is_number())
+        {
+            return false;
+        }
+        let numbers: Vec<Index> = number
+            .into_iter()
+            .chain(keyed.patterns.iter().map(|(_, index)| *index))
+            .collect();
+        if !numbers.is_empty()
+            && !(text
+                && numbers
+                    .iter()
+                    .all(|index| self.takes_in(index.value, Ty::STRING, strict, loose)))
+        {
+            return false;
+        }
+        let untyped: &[&str] = match primitive {
+            P::String => builtins::STRING_UNTYPED,
+            P::Number => builtins::NUMBER_UNTYPED,
+            P::Boolean => &[],
+        };
+        let mut shared = !numbers.is_empty();
+        for field in fields {
+            let name = &*field.name;
+            let fits = if field.symbol {
+                field.optional
+            } else if text && name == "length" {
+                shared = true;
+                self.takes_in(field.ty, Ty::NUMBER, strict, loose)
+            } else if builtins::primitive_method(primitive, name)
+                || matches!(name, "toString" | "toLocaleString")
+            {
+                shared = true;
+                // Held to the method's own signature, as tsc holds
+                // `{ toFixed: () => number }` to `toFixed`: its parameters
+                // either way, as `meets` compares a method's. One the arena
+                // has none for (a primitive's `toLocaleString`) is any
+                // object's.
+                let receiver = match primitive {
+                    P::String => Ty::STRING,
+                    P::Number => Ty::NUMBER,
+                    P::Boolean => Ty::BOOLEAN,
+                };
+                let method = self
+                    .arena
+                    .member_of_primitive(receiver, name)
+                    .unwrap_or_else(|| self.arena.to_string());
+                self.takes_in(field.ty, method, false, loose)
+            } else if untyped.contains(&name) || builtins::OBJECT_UNTYPED.contains(&name) {
+                // DECISION: let by, as `meets` lets it.
                 shared = true;
                 true
             } else {
@@ -3196,11 +3369,49 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             self.report(Code::TsAssignType, message, at);
             return;
         }
+        if let Some((at, want, got)) = self.element_refused(target, given) {
+            let want_word = self.word(want);
+            let (want, got) = self.told_apart(want, want_word, got);
+            self.report(
+                Code::TsAssignType,
+                format!("`{name}[{at}]` is {want}; this gives it {got}"),
+                span,
+            );
+            return;
+        }
         self.report(
             Code::TsAssignType,
             format!("`{name}` is {word}; this gives it {given_word}"),
             at,
         );
+    }
+
+    /// For a tuple given where a tuple of as many elements goes, the first
+    /// element the place does not take: its index, what the place wants
+    /// there, and what is given. None where the lengths do not fit, which
+    /// is said of the whole tuple.
+    fn element_refused(&mut self, target: Ty, given: Ty) -> Option<(usize, Ty, Ty)> {
+        let (Kind::Tuple(want), Kind::Tuple(got)) =
+            (self.arena.kind(target), self.arena.kind(given))
+        else {
+            return None;
+        };
+        let (want, got) = ((**want).clone(), (**got).clone());
+        if got.required() < want.required()
+            || want
+                .most()
+                .is_some_and(|most| got.most().is_none_or(|given| given > most))
+        {
+            return None;
+        }
+        for (at, elem) in got.elems.iter().enumerate() {
+            let (wanted, _) = want.at(at)?;
+            let wanted = self.arena.union(wanted);
+            if !self.takes(wanted, elem.ty) {
+                return Some((at, wanted, elem.ty));
+            }
+        }
+        None
     }
 
     /// For an object given where one of another object type goes, the

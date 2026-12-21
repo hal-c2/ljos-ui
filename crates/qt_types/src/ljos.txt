@@ -10999,6 +10999,7 @@ module QtQuick.Controls.FluentWinUI3
 	ScrollBar QtQuick/Controls/FluentWinUI3/ScrollBar.qml
 	ScrollIndicator QtQuick/Controls/FluentWinUI3/ScrollIndicator.qml
 	ScrollView QtQuick/Controls/FluentWinUI3/ScrollView.qml
+	SearchField QtQuick/Controls/FluentWinUI3/SearchField.qml
 	SelectionRectangle QtQuick/Controls/FluentWinUI3/SelectionRectangle.qml
 	Slider QtQuick/Controls/FluentWinUI3/Slider.qml
 	SpinBox QtQuick/Controls/FluentWinUI3/SpinBox.qml
@@ -11105,6 +11106,12 @@ module QtQuick.Controls.FluentWinUI3
 		prototype QtQuick.Templates.ScrollIndicator named
 	type QtQuick/Controls/FluentWinUI3/ScrollView.qml ScrollView
 		prototype QtQuick.Templates.ScrollView named
+	type QtQuick/Controls/FluentWinUI3/SearchField.qml SearchField
+		prototype QtQuick.Templates.SearchField named
+		prop fluentTokens QtQml.var named readonly
+		prop buttonSpace QtQml.real named readonly
+		signal fluentTokensChanged
+		signal buttonSpaceChanged
 	type QtQuick/Controls/FluentWinUI3/SelectionRectangle.qml SelectionRectangle
 		prototype QtQuick.Templates.SelectionRectangle named
 	type QtQuick/Controls/FluentWinUI3/Slider.qml Slider
@@ -11675,6 +11682,7 @@ module QtQuick.Controls.Material
 	ScrollBar QtQuick/Controls/Material/ScrollBar.qml
 	ScrollIndicator QtQuick/Controls/Material/ScrollIndicator.qml
 	ScrollView QtQuick/Controls/Material/ScrollView.qml
+	SearchField QtQuick/Controls/Material/SearchField.qml
 	SelectionRectangle QtQuick/Controls/Material/SelectionRectangle.qml
 	Slider QtQuick/Controls/Material/Slider.qml
 	SpinBox QtQuick/Controls/Material/SpinBox.qml
@@ -11803,6 +11811,12 @@ module QtQuick.Controls.Material
 		signal __darkChanged
 	type QtQuick/Controls/Material/ScrollView.qml ScrollView
 		prototype QtQuick.Templates.ScrollView named
+	type QtQuick/Controls/Material/SearchField.qml SearchField
+		prototype QtQuick.Templates.SearchField named
+		prop __dark QtQml.bool named readonly
+		prop buttonSpace QtQml.real named readonly
+		signal __darkChanged
+		signal buttonSpaceChanged
 	type QtQuick/Controls/Material/SelectionRectangle.qml SelectionRectangle
 		prototype QtQuick.Templates.SelectionRectangle named
 	type QtQuick/Controls/Material/Slider.qml Slider
@@ -12254,6 +12268,7 @@ module QtQuick.Controls.Windows
 	ScrollBar QtQuick/Controls/Windows/ScrollBar.qml
 	ScrollIndicator QtQuick/Controls/Windows/ScrollIndicator.qml
 	ScrollView QtQuick/Controls/Windows/ScrollView.qml
+	SearchField QtQuick/Controls/Windows/SearchField.qml
 	SelectionRectangle QtQuick/Controls/Windows/SelectionRectangle.qml
 	Slider QtQuick/Controls/Windows/Slider.qml
 	SpinBox QtQuick/Controls/Windows/SpinBox.qml
@@ -12357,6 +12372,12 @@ module QtQuick.Controls.Windows
 		prototype QtQuick.Templates.ScrollIndicator named
 	type QtQuick/Controls/Windows/ScrollView.qml ScrollView
 		prototype QtQuick.Templates.ScrollView named
+	type QtQuick/Controls/Windows/SearchField.qml SearchField
+		prototype QtQuick.Templates.SearchField named
+		prop buttonSpace QtQml.real named readonly
+		prop glyphColor QtQuick.color named readonly
+		signal buttonSpaceChanged
+		signal glyphColorChanged
 	type QtQuick/Controls/Windows/SelectionRectangle.qml SelectionRectangle
 		prototype QtQuick.Templates.SelectionRectangle named
 	type QtQuick/Controls/Windows/Slider.qml Slider
@@ -12673,6 +12694,7 @@ module QtQuick.Controls.iOS
 	ScrollBar QtQuick/Controls/iOS/ScrollBar.qml
 	ScrollIndicator QtQuick/Controls/iOS/ScrollIndicator.qml
 	ScrollView QtQuick/Controls/iOS/ScrollView.qml
+	SearchField QtQuick/Controls/iOS/SearchField.qml
 	SelectionRectangle QtQuick/Controls/iOS/SelectionRectangle.qml
 	Slider QtQuick/Controls/iOS/Slider.qml
 	SpinBox QtQuick/Controls/iOS/SpinBox.qml
@@ -12777,6 +12799,10 @@ module QtQuick.Controls.iOS
 		prototype QtQuick.Templates.ScrollIndicator named
 	type QtQuick/Controls/iOS/ScrollView.qml ScrollView
 		prototype QtQuick.Templates.ScrollView named
+	type QtQuick/Controls/iOS/SearchField.qml SearchField
+		prototype QtQuick.Templates.SearchField named
+		prop buttonSpace QtQml.real named readonly
+		signal buttonSpaceChanged
 	type QtQuick/Controls/iOS/SelectionRectangle.qml SelectionRectangle
 		prototype QtQuick.Templates.SelectionRectangle named
 	type QtQuick/Controls/iOS/Slider.qml Slider
@@ -13372,6 +13398,7 @@ module QtQuick.Controls.macOS
 	ScrollBar QtQuick/Controls/macOS/ScrollBar.qml
 	ScrollIndicator QtQuick/Controls/macOS/ScrollIndicator.qml
 	ScrollView QtQuick/Controls/macOS/ScrollView.qml
+	SearchField QtQuick/Controls/macOS/SearchField.qml
 	SelectionRectangle QtQuick/Controls/macOS/SelectionRectangle.qml
 	Slider QtQuick/Controls/macOS/Slider.qml
 	SpinBox QtQuick/Controls/macOS/SpinBox.qml
@@ -13596,6 +13623,14 @@ module QtQuick.Controls.macOS
 		signal lookChanged
 	type QtQuick/Controls/macOS/ScrollView.qml ScrollView
 		prototype QtQuick.Templates.ScrollView named
+	type QtQuick/Controls/macOS/SearchField.qml SearchField
+		prototype QtQuick.Templates.SearchField named
+		prop look QtQml.var named readonly
+		prop metrics QtQml.var named readonly
+		prop buttonSpace QtQml.real named readonly
+		signal lookChanged
+		signal metricsChanged
+		signal buttonSpaceChanged
 	type QtQuick/Controls/macOS/SelectionRectangle.qml SelectionRectangle
 		prototype QtQuick.Templates.SelectionRectangle named
 		prop look QtQml.var named readonly

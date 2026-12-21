@@ -170,6 +170,9 @@ pub(crate) struct Field {
     /// Keyed by a symbol (`[Symbol.dispose]`), which `name` spells: no
     /// string key is it, though one may be written as that text.
     pub(crate) symbol: bool,
+    /// Written as a number (`{ 0: string }`): `keyof` names it by the
+    /// number `0`, where one written `"0"` it names by the string.
+    pub(crate) numeric: bool,
 }
 
 impl Field {
@@ -546,6 +549,127 @@ pub(crate) struct Sig {
     pub(crate) guard: Option<Guard>,
 }
 
+/// A tuple type: what it holds at each place, and whether it is readonly.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Tuple {
+    pub(crate) elems: Box<[Elem]>,
+    pub(crate) readonly: bool,
+    /// What any of its elements is, an optional one's `undefined` too: the
+    /// element type of the array it is read as where no place is known
+    /// (`for … of`, `map`, a spread, an array type it goes to).
+    pub(crate) elem: Ty,
+    /// The array of `elem`, readonly where the tuple is.
+    pub(crate) array: Ty,
+    /// What its `length` is: each count it may hold, or `number` where a
+    /// rest element makes any.
+    pub(crate) length: Ty,
+}
+
+/// One place of a tuple.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Elem {
+    /// A rest element's is that of each element it stands for.
+    pub(crate) ty: Ty,
+    pub(crate) place: Place,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Place {
+    Required,
+    /// `string?`: it may be left out, and is no `undefined` where it is
+    /// given (`exactOptionalPropertyTypes`).
+    Optional,
+    /// `...string[]`: any number of them.
+    Rest,
+}
+
+impl Tuple {
+    /// How many elements it holds at least.
+    pub(crate) fn required(&self) -> usize {
+        self.elems
+            .iter()
+            .filter(|elem| elem.place == Place::Required)
+            .count()
+    }
+
+    /// How many it holds at most, or None where a rest element makes any
+    /// number.
+    pub(crate) fn most(&self) -> Option<usize> {
+        let rest = self.elems.iter().any(|elem| elem.place == Place::Rest);
+        (!rest).then_some(self.elems.len())
+    }
+
+    /// Where its rest element is, if it has one: the places before it are
+    /// counted from the start, those after it from the end.
+    fn rest(&self) -> Option<usize> {
+        self.elems.iter().position(|elem| elem.place == Place::Rest)
+    }
+
+    /// What it may hold at `at`, and whether it may be missing there: None
+    /// where no element of it is.
+    pub(crate) fn at(&self, at: usize) -> Option<(Vec<Ty>, bool)> {
+        match self.rest() {
+            // Each element after a rest is counted from the end, so an
+            // index past the rest's start may be any of them. It is there
+            // while it is short of every place but the rest
+            // (`[number, ...string[], boolean]` has a second).
+            Some(start) if at >= start => Some((
+                self.elems[start..].iter().map(|elem| elem.ty).collect(),
+                // Not `at + 1`: an index as large as `1e20` saturates to
+                // usize::MAX.
+                at >= self.elems.len() - 1,
+            )),
+            _ => self
+                .elems
+                .get(at)
+                .map(|elem| (vec![elem.ty], elem.place != Place::Required)),
+        }
+    }
+
+    /// Its member named by the index `at`, and whether it is optional:
+    /// only a place before a rest is one, as TypeScript gives a tuple a
+    /// member for each place it counts from the start
+    /// (`[number, ...string[]]` has no `1`).
+    pub(crate) fn member(&self, at: usize) -> Option<(Ty, bool)> {
+        self.elems
+            .get(at)
+            .filter(|_| self.rest().is_none_or(|start| at < start))
+            .map(|elem| (elem.ty, elem.place != Place::Required))
+    }
+
+    /// The place that the element at `at` of `given` elements goes into,
+    /// as TypeScript lines up two tuples: those before its rest from the
+    /// start, those after it from the end, and the rest takes what is
+    /// left between them.
+    pub(crate) fn place_of(&self, at: usize, given: usize) -> Option<Elem> {
+        let Some(start) = self.rest() else {
+            return self.elems.get(at).copied();
+        };
+        let end = self.elems.len() - start - 1;
+        let from_end = given.checked_sub(at)?.checked_sub(1)?;
+        let place = match (at < start, from_end < end) {
+            (true, _) => at,
+            (false, true) => self.elems.len() - 1 - from_end,
+            (false, false) => start,
+        };
+        self.elems.get(place).copied()
+    }
+
+    /// Whether a tuple of `given`'s places has as many elements as this
+    /// one needs and no more than it takes, each place where its own
+    /// goes being left to `place_of`.
+    pub(crate) fn holds_count(&self, given: &Tuple) -> bool {
+        if given.required() < self.required() {
+            return false;
+        }
+        match (self.most(), given.most()) {
+            (Some(_), None) => false,
+            (Some(most), Some(count)) => count <= most,
+            (None, _) => true,
+        }
+    }
+}
+
 /// `v is T` (a type guard, which returns a boolean) or `asserts v is T`
 /// (an assertion function, which returns only when it holds).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -605,6 +729,8 @@ pub(crate) enum Kind {
         elem: Ty,
         readonly: bool,
     },
+    /// A TypeScript tuple: `[number, string?, ...boolean[]]`.
+    Tuple(Box<Tuple>),
     Map {
         key: Ty,
         value: Ty,
@@ -643,6 +769,10 @@ pub(crate) enum Kind {
         name: Box<str>,
         constraint: Ty,
     },
+    /// `NoInfer<T>`: the type parameter `T` (a `Param`), which a call
+    /// infers nothing from where it stands, and puts what it infers
+    /// elsewhere in its place (`Arena::substitute`). Elsewhere it is `T`.
+    NoInfer(Ty),
 }
 
 impl Kind {
@@ -700,6 +830,13 @@ pub(crate) struct Arena {
     /// is wanted; that object type was made first, so its names are
     /// wanted.
     array_members: HashMap<Ty, Vec<(&'static str, Ty)>>,
+    /// Each primitive's method (`Ty::STRING`, `Ty::NUMBER`, `Ty::BOOLEAN`)
+    /// that an object type made so far has a field of, as the function it
+    /// is as a value: made here for `Checker::takes`, which makes no type,
+    /// as `array_members` are.
+    primitive_members: HashMap<(Ty, &'static str), Ty>,
+    /// The names `primitive_members` has made.
+    primitive_wanted: Vec<&'static str>,
     /// `() => string`: any object's `toString`, made with the arena for
     /// `Checker::takes`, which makes no type.
     to_string: Ty,
@@ -721,6 +858,8 @@ impl Arena {
             arrays: Vec::new(),
             wanted: Vec::new(),
             array_members: HashMap::new(),
+            primitive_members: HashMap::new(),
+            primitive_wanted: Vec::new(),
             to_string: Ty::ERROR,
             interfaces: HashMap::new(),
             declared: HashMap::new(),
@@ -794,6 +933,20 @@ impl Arena {
                     .filter_map(|field| super::builtins::array_member_name(&field.name))
                     .filter(|name| !self.wanted.contains(name))
                     .collect();
+                let primitive: Vec<&'static str> = fields
+                    .iter()
+                    .filter_map(|field| super::builtins::primitive_method_name(&field.name))
+                    .filter(|name| !self.primitive_wanted.contains(name))
+                    .collect();
+                for name in primitive {
+                    if self.primitive_wanted.contains(&name) {
+                        continue;
+                    }
+                    self.primitive_wanted.push(name);
+                    for (receiver, member) in super::builtins::primitive_member_values(self, name) {
+                        self.primitive_members.insert((receiver, name), member);
+                    }
+                }
                 for name in names {
                     if self.wanted.contains(&name) {
                         continue;
@@ -825,6 +978,14 @@ impl Arena {
         }
     }
 
+    /// The method `name` of the primitive `receiver` (`Ty::STRING`,
+    /// `Ty::NUMBER` or `Ty::BOOLEAN`) as the function it is as a value,
+    /// where an object type made so far has a field `name`.
+    pub(crate) fn member_of_primitive(&self, receiver: Ty, name: &str) -> Option<Ty> {
+        let name = super::builtins::primitive_method_name(name)?;
+        self.primitive_members.get(&(receiver, name)).copied()
+    }
+
     /// `array.name`, of an array with no type parameter in it, as the
     /// function it is as a value, and its `toString`, where an object type
     /// made so far has a field `name`.
@@ -839,7 +1000,7 @@ impl Arena {
     fn has_param(&self, kind: &Kind) -> bool {
         let of = |ty: &Ty| self.generic[ty.0 as usize];
         match kind {
-            Kind::Param { .. } => true,
+            Kind::Param { .. } | Kind::NoInfer(_) => true,
             Kind::Union(parts) => parts.iter().any(of),
             Kind::Record(fields) => fields.iter().any(|f| of(&f.ty)),
             Kind::Indexed(indexed) => {
@@ -847,6 +1008,7 @@ impl Arena {
                     || indexed.indexes().any(|index| of(&index.value))
             }
             Kind::Array { elem, .. } => of(elem),
+            Kind::Tuple(tuple) => tuple.elems.iter().any(|elem| of(&elem.ty)),
             Kind::Map { key, value } => of(key) || of(value),
             Kind::Promise(value) => of(value),
             Kind::Function(sig) => {
@@ -967,6 +1129,42 @@ impl Arena {
         self.substitute_under(ty, with, &mut Vec::new())
     }
 
+    /// `NoInfer<ty>`: each type parameter in `ty` one a call infers
+    /// nothing from, as tsc's `NoInfer` blocks inference through all of
+    /// what it wraps.
+    pub(crate) fn no_infer(&mut self, ty: Ty) -> Ty {
+        if !self.is_generic(ty) {
+            return ty;
+        }
+        let params = std::cell::RefCell::new(Vec::new());
+        self.substitute(ty, &|param| {
+            params.borrow_mut().push(param);
+            None
+        });
+        let mut blocked: Vec<(Ty, Ty)> = Vec::new();
+        for param in params.into_inner() {
+            if matches!(self.kind(param), Kind::Param { .. }) {
+                let wrapped = self.intern(Kind::NoInfer(param));
+                blocked.push((param, wrapped));
+            }
+        }
+        self.substitute(ty, &|param| {
+            blocked
+                .iter()
+                .find(|(open, _)| *open == param)
+                .map(|(_, blocked)| *blocked)
+        })
+    }
+
+    /// `ty` with each `NoInfer<T>` in it `T` again: what a function's
+    /// body reads its parameters as.
+    pub(crate) fn open(&mut self, ty: Ty) -> Ty {
+        if !self.is_generic(ty) {
+            return ty;
+        }
+        self.substitute(ty, &|param| Some(param))
+    }
+
     // `dyn`: a signature's own type parameters whose bounds change are put
     // by a closure over `with`, which a generic `with` would make a new
     // function of at each depth.
@@ -982,6 +1180,8 @@ impl Arena {
         match self.kind(ty).clone() {
             Kind::Param { .. } if bound.contains(&ty) => ty,
             Kind::Param { .. } => with(ty).unwrap_or(ty),
+            Kind::NoInfer(param) if bound.contains(&param) => ty,
+            Kind::NoInfer(param) => with(param).unwrap_or(ty),
             Kind::Union(parts) => {
                 let parts: Vec<Ty> = parts
                     .iter()
@@ -1006,6 +1206,17 @@ impl Arena {
             Kind::Array { elem, readonly } => {
                 let elem = self.substitute_under(elem, with, bound);
                 self.array(elem, readonly)
+            }
+            Kind::Tuple(tuple) => {
+                let elems = tuple
+                    .elems
+                    .iter()
+                    .map(|elem| Elem {
+                        ty: self.substitute_under(elem.ty, with, bound),
+                        ..*elem
+                    })
+                    .collect();
+                self.tuple(elems, tuple.readonly)
             }
             Kind::Map { key, value } => {
                 let key = self.substitute_under(key, with, bound);
@@ -1163,6 +1374,77 @@ impl Arena {
         self.intern(Kind::Array { elem, readonly })
     }
 
+    /// The tuple of `elems`: an array where it is only a rest element.
+    pub(crate) fn tuple(&mut self, elems: Vec<Elem>, readonly: bool) -> Ty {
+        if let [
+            Elem {
+                ty,
+                place: Place::Rest,
+            },
+        ] = elems[..]
+        {
+            return self.array(ty, readonly);
+        }
+        let mut parts = Vec::new();
+        for elem in &elems {
+            parts.push(elem.ty);
+            if elem.place == Place::Optional {
+                parts.push(Ty::UNDEFINED);
+            }
+        }
+        let elem = self.union(parts);
+        let array = self.array(elem, readonly);
+        let rest = elems.iter().any(|elem| elem.place == Place::Rest);
+        let length = if rest {
+            Ty::NUMBER
+        } else {
+            let least = elems
+                .iter()
+                .filter(|elem| elem.place == Place::Required)
+                .count();
+            let counts: Vec<Ty> = (least..=elems.len())
+                .map(|count| self.num(count as f64))
+                .collect();
+            self.union(counts)
+        };
+        self.intern(Kind::Tuple(Box::new(Tuple {
+            elems: elems.into_boxed_slice(),
+            readonly,
+            elem,
+            array,
+            length,
+        })))
+    }
+
+    /// The array a tuple is read as where no place is known; any other
+    /// type itself.
+    pub(crate) fn as_array(&self, ty: Ty) -> Ty {
+        match self.kind(ty) {
+            Kind::Tuple(tuple) => tuple.array,
+            _ => ty,
+        }
+    }
+
+    /// Whether `ty` is written in parentheses before a `[]` or `?` that
+    /// follows it: `(string | number)[]`, `(() => void)?`, and
+    /// `(readonly number[])[]` or `...(readonly [string])[]`, where
+    /// `readonly` unwrapped would read as the outer array's or the place's.
+    fn wrapped_before_suffix(&self, ty: Ty) -> bool {
+        match self.kind(ty) {
+            Kind::Union(_) | Kind::Function(_) => true,
+            _ => self.elem_of(ty).is_some_and(|(_, readonly)| readonly),
+        }
+    }
+
+    /// The element type of an array, or of the array a tuple is read as.
+    pub(crate) fn elem_of(&self, ty: Ty) -> Option<(Ty, bool)> {
+        match self.kind(ty) {
+            Kind::Array { elem, readonly } => Some((*elem, *readonly)),
+            Kind::Tuple(tuple) => Some((tuple.elem, tuple.readonly)),
+            _ => None,
+        }
+    }
+
     /// `indexed` with the type of each field and each index signature's
     /// value put through `map`.
     pub(crate) fn map_indexed(
@@ -1205,6 +1487,7 @@ impl Arena {
     pub(crate) fn readonly(&mut self, ty: Ty) -> Ty {
         match self.kind(ty).clone() {
             Kind::Array { elem, .. } => self.array(elem, true),
+            Kind::Tuple(tuple) => self.tuple(tuple.elems.to_vec(), true),
             Kind::Union(parts) => {
                 let parts: Vec<Ty> = parts.iter().map(|part| self.readonly(*part)).collect();
                 self.union(parts)
@@ -1470,6 +1753,7 @@ impl Arena {
             | Kind::Record(_)
             | Kind::Indexed(_)
             | Kind::Array { .. }
+            | Kind::Tuple(_)
             | Kind::Map { .. }
             | Kind::Promise(_)
             | Kind::Web(_)
@@ -1521,6 +1805,10 @@ impl Arena {
             Kind::Array { elem: inner, .. } | Kind::Promise(inner) => {
                 self.written_within(*inner, budget)
             }
+            Kind::Tuple(tuple) => tuple
+                .elems
+                .iter()
+                .all(|elem| self.written_within(elem.ty, budget)),
             Kind::Map { key, value } => {
                 self.written_within(*key, budget) && self.written_within(*value, budget)
             }
@@ -1631,14 +1919,7 @@ impl Arena {
             }
             Kind::Array { elem, readonly } => {
                 let elem_text = self.display(*elem, object);
-                // `(readonly number[])[]`: unwrapped, `readonly` would be
-                // the outer array's.
-                let wrapped = match self.kind(*elem) {
-                    Kind::Union(_) | Kind::Function(_) => true,
-                    Kind::Array { readonly, .. } => *readonly,
-                    _ => false,
-                };
-                let elem_text = if wrapped {
+                let elem_text = if self.wrapped_before_suffix(*elem) {
                     format!("({elem_text})")
                 } else {
                     elem_text
@@ -1648,6 +1929,26 @@ impl Arena {
                 } else {
                     format!("{elem_text}[]")
                 }
+            }
+            Kind::Tuple(tuple) => {
+                let elems: Vec<String> = tuple
+                    .elems
+                    .iter()
+                    .map(|elem| {
+                        let text = self.display(elem.ty, object);
+                        let text = match elem.place {
+                            Place::Required => return text,
+                            _ if self.wrapped_before_suffix(elem.ty) => format!("({text})"),
+                            _ => text,
+                        };
+                        match elem.place {
+                            Place::Optional => format!("{text}?"),
+                            _ => format!("...{text}[]"),
+                        }
+                    })
+                    .collect();
+                let readonly = if tuple.readonly { "readonly " } else { "" };
+                format!("{readonly}[{}]", elems.join(", "))
             }
             Kind::Map { key, value } => format!(
                 "Map<{}, {}>",
@@ -1693,6 +1994,7 @@ impl Arena {
             }
             Kind::Key { object: o, key } => format!("{}.{key}", object(*o)),
             Kind::Param { name, .. } => name.to_string(),
+            Kind::NoInfer(param) => format!("NoInfer<{}>", self.display(*param, object)),
             Kind::Method(_, method) => match method {
                 Method::Primitive(name)
                 | Method::Array(name)
@@ -1745,7 +2047,7 @@ impl Arena {
                 // An object type is named by its members, as TypeScript
                 // names it, where they stay within a message.
                 Kind::Record(_) | Kind::Indexed(_) => self.object_word(*part, object),
-                Kind::Array { .. } => article(&self.display(*part, object)),
+                Kind::Array { .. } | Kind::Tuple(_) => article(&self.display(*part, object)),
                 Kind::Map { .. } => "a Map".into(),
                 Kind::Promise(_) => article(&self.display(*part, object)),
                 Kind::Web(web) => article(web.name()),
@@ -1759,6 +2061,7 @@ impl Arena {
                 Kind::Global(Global::Promise) => "the class Promise".into(),
                 Kind::Global(global) => global.name().into(),
                 Kind::Param { name, .. } => format!("a `{name}`"),
+                Kind::NoInfer(param) => format!("a `NoInfer<{}>`", self.display(*param, object)),
                 Kind::Union(_) => unreachable!("a union's parts are not unions"),
             };
             if !words.contains(&word) {
@@ -1819,6 +2122,7 @@ mod tests {
             optional: false,
             readonly: false,
             symbol: false,
+            numeric: false,
         };
         arena.intern(Kind::Record(Box::new([field])));
     }

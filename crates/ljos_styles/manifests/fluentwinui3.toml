@@ -172,6 +172,10 @@ name = "ScrollView"
 supported = true
 
 [[controls]]
+name = "SearchField"
+supported = true
+
+[[controls]]
 name = "SelectionRectangle"
 supported = true
 

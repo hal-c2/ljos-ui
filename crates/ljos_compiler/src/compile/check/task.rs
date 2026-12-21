@@ -150,6 +150,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             optional: false,
             readonly: true,
             symbol: false,
+            numeric: false,
         };
         let field = |name: &str, ty: Ty| Field {
             name: name.into(),
@@ -157,6 +158,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             optional: false,
             readonly: true,
             symbol: false,
+            numeric: false,
         };
         let initial = Kind::Record(Box::new([status(self, "initial")]));
         let pending = Kind::Record(Box::new([status(self, "pending"), field("value", maybe)]));

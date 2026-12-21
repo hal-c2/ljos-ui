@@ -584,8 +584,12 @@ impl Api {
             keys: own.iter().map(|(key, _)| *key).collect(),
             // What else the namespace declares: a singleton's members.
             members: if ty.is_singleton {
-                let properties = ty.properties.iter().map(|p| p.name);
-                properties.chain(ty.methods.iter().copied()).collect()
+                singleton_parts(ty)
+                    .flat_map(|part| {
+                        let properties = part.properties.iter().map(|p| p.name);
+                        properties.chain(part.methods.iter().copied())
+                    })
+                    .collect()
             } else {
                 HashSet::new()
             },
@@ -757,7 +761,7 @@ impl Api {
             .chain(enums.iter().map(|enumeration| enumeration.name))
             .collect();
         if ty.is_singleton {
-            self.write_members(out, &mut statics, ty, std::iter::once(ty), &mut keys);
+            self.write_members(out, &mut statics, ty, singleton_parts(ty), &mut keys);
         }
         // `ListView.isCurrentItem`: QML reads what the type attaches to the
         // object a script is in through the type's name. The attached type's
@@ -1158,6 +1162,16 @@ fn held_keys<'a>(
         }
     }
     inherited
+}
+
+/// The types a singleton's members are read from: its own and those of
+/// its bases but the root (`QtObject`), whose members no script reads
+/// through the singleton's name. Qt's table gives `Application` its
+/// `arguments` through its base `QQmlApplication`, Ljós's own table gives
+/// them to `Application` itself: TypeScript reads both the same way.
+fn singleton_parts(ty: &'static Type) -> impl Iterator<Item = &'static Type> + Clone {
+    std::iter::successors(Some(ty), |part| part.prototype())
+        .filter(move |part| std::ptr::eq(*part, ty) || part.prototype().is_some())
 }
 
 /// Declares each of `own`, a key and the name of its enum, in the
