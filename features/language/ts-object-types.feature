@@ -16,9 +16,9 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
   `{ … }`, it has no index signature it was not given. An object written
   where an object type goes may have only the members that type knows of.
   `Record`, `Partial`, `Required`, `Readonly`, `Pick`, `Omit`, `Exclude`,
-  `Extract` and `NonNullable` make the types TypeScript's library says. An
-  index signature's key may be a template literal type, `symbol`, or a
-  union of keys.
+  `Extract` and `NonNullable` make the types TypeScript's library says, and
+  `keyof` names an object type's keys. An index signature's key may be a
+  template literal type, `symbol`, or a union of keys.
 
   Background:
     Given the file "Use.ljos":
@@ -561,6 +561,69 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:6:14: error: `either.a` is a number or a string; this gives it a boolean [ts-assign-type]
         2 files, 3 errors, 0 warnings
         ljos: 3 errors
+        """
+
+    # TypeScript: TS2322 at 3 and 8, TS2741 at 5 and 7; 4 and 6 are accepted.
+    Scenario: Pick of an array keeps the array's members by name
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const xs: number[] = [1]
+        const rs: readonly number[] = [1]
+        export const pushed: Pick<string[], "push"> = xs
+        export const both: Pick<number[], "push" | "length"> = xs
+        export const first: Pick<number[], 0> = xs
+        export const sized: Pick<readonly number[], "length"> = xs
+        export const frozen: Pick<number[], "push"> = rs
+        export const shaped: Pick<number[], "length"> = { length: "a" }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:47: error: `pushed` is an object; this gives it a number[] [ts-assign-type]
+        objects.ts:5:41: error: `first` is an object; this gives it a number[] [ts-assign-type]
+        objects.ts:7:47: error: `frozen` is an object; this gives it a readonly number[] [ts-assign-type]
+        objects.ts:8:49: error: `shaped.length` is a number; this gives it a string [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+    # TypeScript: TS2322 at 5, 7, 9, 10, 12, 13 and 16, TS2741 at 6 and 11; 8, 14 and 15 are accepted.
+    Scenario: keyof names an object type's keys, which Record, Pick and Omit read
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type O = { a: number; b: string }
+        type S = { [k: string]: number; a: number }
+        type N = { [k: number]: string; a: number; b: boolean }
+        type U = { a: number } | { a: string; b: number }
+        export const all: Record<keyof O, boolean> = { a: true, b: 1 }
+        export const half: Record<keyof O, boolean> = { a: true }
+        export const picked: Pick<O, keyof O> = { a: 1, b: 2 }
+        export const odd: Omit<S, "a"> = { x: 1, a: 2 }
+        export const text: Omit<S, "a"> = { x: "s" }
+        export const kept: Omit<N, "a"> = { b: true, 0: 1 }
+        export const lost: Omit<N, "a"> = { 0: "x" }
+        export const key: keyof O = "c"
+        export const shared: keyof U = "b"
+        export const wide: keyof S = 3
+        export function read(o: O, k: keyof O): number | string { return o[k] }
+        export function named(k: keyof S): string { return k }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:5:46: error: `all.b` is a boolean; this gives it a number [ts-assign-type]
+        objects.ts:6:47: error: `half.b` is a boolean, and this leaves it out [ts-assign-type]
+        objects.ts:7:41: error: `picked.b` is a string; this gives it a number [ts-assign-type]
+        objects.ts:9:35: error: `text` is `{ [key: string]: number }`; this gives it `{ x: "s" }` [ts-assign-type]
+        objects.ts:10:35: error: `kept` is `{ [key: number]: string; b: boolean }`; this gives it `{ b: true; 0: 1 }` [ts-assign-type]
+        objects.ts:11:35: error: `lost.b` is a boolean, and this leaves it out [ts-assign-type]
+        objects.ts:12:29: error: `key` is `"a" | "b"`; this gives it `"c"` [ts-assign-type]
+        objects.ts:13:32: error: `shared` is `"a"`; this gives it `"b"` [ts-assign-type]
+        objects.ts:16:52: error: this function returns a string; this gives it a number or a string [ts-assign-type]
+        2 files, 9 errors, 0 warnings
+        ljos: 9 errors
         """
 
     # TypeScript: TS2322 at 2 and 4; 1 and 3 are accepted.
