@@ -318,7 +318,7 @@ pub(super) const ARRAY_UNTYPED: &[&str] = &[
 /// Whether `name` is a member every array has that the checker gives no
 /// type: [`ARRAY_UNTYPED`] and [`OBJECT_UNTYPED`], and the `toString` and
 /// `toLocaleString` of an array of a type parameter, which has no members
-/// made (`array_members`).
+/// made (`array_member_value`).
 pub(super) fn untyped_array_member(name: &str) -> bool {
     ARRAY_UNTYPED.contains(&name)
         || OBJECT_UNTYPED.contains(&name)
@@ -381,24 +381,39 @@ pub(super) fn array_member(arena: &mut Arena, receiver: Ty, name: &str) -> Optio
     Some(arena.intern(Kind::Method(receiver, Method::Array(found))))
 }
 
-/// Each method of the array `receiver` (a readonly one's, where it is
-/// readonly), and its `toString` and `toLocaleString`, as the function it
-/// is as a value (`value_sig`): what `Checker::meets` holds each to where
-/// an object type is wanted.
-pub(super) fn array_members(arena: &mut Arena, receiver: Ty) -> Box<[(&'static str, Ty)]> {
+/// `name` as the member of an array it names: a method of a mutable
+/// array's ([`ARRAY_READ`], [`ARRAY_WRITE`]), or its `toString` or
+/// `toLocaleString`. What `Arena` makes an array's members for, where an
+/// object type names one.
+pub(super) fn array_member_name(name: &str) -> Option<&'static str> {
+    ARRAY_READ
+        .iter()
+        .chain(ARRAY_WRITE)
+        .chain(&["toString", "toLocaleString"])
+        .find(|known| **known == name)
+        .copied()
+}
+
+/// The member `name` of the array `receiver` (not a readonly one's
+/// writes) as the function it is as a value (`value_sig`), or its
+/// `toString`: what `Checker::meets` holds it to where an object type is
+/// wanted.
+pub(super) fn array_member_value(
+    arena: &mut Arena,
+    receiver: Ty,
+    name: &'static str,
+) -> Option<Ty> {
     let Kind::Array { readonly, .. } = *arena.kind(receiver) else {
-        return Box::default();
+        return None;
     };
-    let writes = if readonly { &[][..] } else { ARRAY_WRITE };
-    let mut members = Vec::with_capacity(ARRAY_READ.len() + writes.len() + 2);
-    for &name in ARRAY_READ.iter().chain(writes) {
-        if let Some(sig) = value_sig(arena, receiver, Method::Array(name)) {
-            members.push((name, arena.function(sig)));
-        }
+    if matches!(name, "toString" | "toLocaleString") {
+        return Some(to_string(arena));
     }
-    let to_string = to_string(arena);
-    members.extend([("toString", to_string), ("toLocaleString", to_string)]);
-    members.into_boxed_slice()
+    if !ARRAY_READ.contains(&name) && (readonly || !ARRAY_WRITE.contains(&name)) {
+        return None;
+    }
+    let sig = value_sig(arena, receiver, Method::Array(name))?;
+    Some(arena.function(sig))
 }
 
 const MAP_METHODS: &[&str] = &["clear", "delete", "get", "has", "set"];
