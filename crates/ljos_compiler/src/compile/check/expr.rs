@@ -19,7 +19,7 @@ use ljos_syntax::{
 };
 use oxc_ast_visit::Visit;
 
-use super::module::{Space, bases_first, listed};
+use super::module::{Space, bases_first, is_value, listed};
 use super::shadow::{Between, Shadows};
 use super::ty::{
     Arena, Elem, Field, Global, Guard, Index, IndexKey, Indexed, Kind, Method, Param, Pattern,
@@ -7600,8 +7600,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             .collect();
         let ahead = bases_first(declarations);
         let mut pending = Vec::new();
+        self.bind_values_ahead(&ahead);
         for &declaration in &ahead {
-            if self.bind_ahead_reading(declaration) {
+            if !is_value(declaration) && self.bind_ahead_reading(declaration) {
                 pending.push(declaration);
             }
         }
@@ -9586,12 +9587,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 continue;
             }
-            // An array may be shorter than a field named by a number: only
-            // an optional one, which its elements go into, is let by.
-            if let Kind::Array { elem, .. } = *self.arena.kind(value)
-                && is_number_name(&field.name)
-            {
-                if !field.optional || !self.fits(field.ty, elem) {
+            // An array has no member a number names: only an optional
+            // field is let by, whatever its elements are (tsc takes a
+            // `string[]` for `{ 1?: number; length: number }`).
+            if matches!(self.arena.kind(value), Kind::Array { .. }) && is_number_name(&field.name) {
+                if !field.optional {
                     return false;
                 }
                 continue;

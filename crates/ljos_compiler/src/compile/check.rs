@@ -2961,15 +2961,22 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             } else if let Some(tuple) =
                 tuple.filter(|_| is_number_name(&field.name) && !field.symbol)
             {
-                // A tuple has each element it holds as a member of its own,
-                // which may be missing only where the element is optional.
-                shared = true;
-                match field.name.parse::<usize>().ok().and_then(|at| tuple.at(at)) {
+                // A tuple has a member for each place before its rest, as
+                // `meets_fields` reads it, which may be missing only where
+                // the place is optional; it has none for one at or past its
+                // rest (`[number, ...string[], boolean]` has no `1`), which
+                // only an optional field lets by, and which is no member it
+                // shares with the object type.
+                match field
+                    .name
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|at| tuple.member(at))
+                {
                     Some((held, may_lack)) => {
+                        shared = true;
                         (field.optional || !may_lack)
-                            && held
-                                .iter()
-                                .all(|&held| self.takes_in(field.ty, held, strict, loose))
+                            && self.takes_in(field.ty, held, strict, loose)
                     }
                     None => field.optional,
                 }
@@ -2995,8 +3002,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     )
                 })
             } else if is_number_name(&field.name) {
-                // An array may be shorter: only an optional one is let by.
-                field.optional && self.takes_in(field.ty, elem, strict, loose)
+                // An array has no member a number names, so only an
+                // optional field is let by, whatever its elements are: tsc
+                // takes a `string[]` for `{ 1?: number; length: number }`.
+                field.optional
             } else if builtins::untyped_array_member(&field.name) {
                 // DECISION: let by, as `meets` lets it: the checker cannot
                 // say whether the array's own goes there; tsc may yet
