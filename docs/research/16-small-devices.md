@@ -91,6 +91,7 @@ Each step lands as its own PR with `mise run bench:size` before and after.
 | E7 | a renderer for 16-bit targets that draws damaged lines into a caller's buffer | a picture test on the host |
 | E8 | a general host for no_std targets: display, touch, button and timer seams, and a loop that sleeps when nothing is due | the host-side memory gate |
 | E9 | the board: panel and touch bring-up, the smartwatch compiled ahead of time, flashed, its RAM logged | the scenarios of the last rule, `mise run check:esp32` |
+| E10 | the whole `examples/smartwatch` compiled ahead of time with no JS engine, on the emulated ESP32-S3 and at the board's seam, held to the desktop's picture | `small-devices.feature`'s face, `esp32:qemu --program smartwatch` |
 
 ## Booting in QEMU
 
@@ -284,8 +285,7 @@ ljos_bare` finds no path).
   `ljos_render`'s `TileRenderer` it draws the scene into an `Rgb565Target` over the band's pixels,
   and the gate then measures a renderer's tables too.
 - **The engine's clock without JS (#1483, landed).** The gate's face runs the smartwatch's own
-  `WallClock.ljos`, compiled ahead of time; the whole of `examples/smartwatch` replaces the face
-  when the expressions only JS runs are compiled.
+  `WallClock.ljos`, compiled ahead of time. The whole of `examples/smartwatch` now runs too (E10).
 - **Baked glyphs (#1484, landed).** `ljos_glyphs` becomes the renderer's `GlyphMasks`, so text costs its
   subset's bitmaps and no font engine.
 - **The board (E9).** Its panel over the RGB interface, touch on I2C and the knob implement the
@@ -334,8 +334,13 @@ How each seam is met:
   program's deadline, set in legs the comparator can hold.
 - **Wait.** `rsil` masks interrupts to level 5, `ready` is asked, and `waiti 0` unmasks and sleeps
   in one instruction, so an interrupt that lands after the question still ends the sleep.
-- **Heap.** All in internal SRAM (160 KiB): esp-alloc notes that atomics in PSRAM do not work
-  on the S3, and an allocator cannot tell which allocations hold one. PSRAM holds the frame only.
+- **Heap.** Two regions: 160 KiB of internal SRAM, and the PSRAM the frame leaves (some 7.6 MB).
+  An allocation of 16 KiB or more is tried in PSRAM first, anything smaller goes to SRAM, and
+  either falls back to the other. The gate's program fits in SRAM alone; the smartwatch needs
+  megabytes (E10). esp-alloc notes that atomics in PSRAM do not work on the S3, and an allocator
+  cannot tell which allocations hold one, so a type holding an atomic must stay under 16 KiB and
+  SRAM must not fill: once it does, small allocations spill into PSRAM too. QEMU's PSRAM keeps
+  atomics, so whether the watch stays clear of that is for the board to show.
 - **What it says.** Over USB-Serial-JTAG: what it found at boot, then once a minute, on a turn it
   ran anyway, the heap's high-water mark by owner, the stack it never used (painted at boot), and
   the loop's wakes by cause, frames, bands and lines.
@@ -367,6 +372,63 @@ The heap the program reaches is the gate's, since it is the same program and all
 262,144) and 26,952 B for the app, 152,086 B together, under the 160 KiB the board gives its heap. The board's own
 figures (heap by owner, the stack left unpainted, wakes by cause) come over USB-Serial-JTAG once
 it is flashed, which this step does not do.
+
+## E10: the whole smartwatch on the chip
+
+`examples/smartwatch/device` builds `examples/smartwatch` (the watch on ljos.dev) for a device: its
+build compiles every file ahead of time, TypeScript included, bakes its glyphs, and links no parser,
+no font engine and no QuickJS. `tests/picture.rs` draws it on the host through the same
+`ljos_bare_ui` path the chip takes and holds it to the desktop's picture
+(`features/tooling/small-devices/smartwatch-0941.png`); `small-devices.feature`'s face scenario is
+that test. `mise run esp32:qemu --program smartwatch` boots it on the emulated ESP32-S3 at 454×454,
+the round panel of the watch on the site, and compares QEMU's panel with the same picture
+(`LJOS_ESP_WATCH_PICTURE` names another). On the board it sits at the program's seam, centred on
+the 480×480 panel.
+
+![QEMU's panel above, the desktop below: awake at 09:41, always-on at 20 s and at 62 s](16-small-devices/qemu-vs-desktop.png)
+
+QEMU's panel against the desktop at three moments of the same start time, pixels that differ by more
+than RGB565's banding:
+
+| moment | differs | why |
+|---|---:|---|
+| awake, 09:41 | 0.90 % | the second hand: the desktop's picture is taken 1.5 s in, QEMU's first frame at :00 |
+| always-on, 20 s (asleep after the `idle` timer's 15 s) | 0.04 % | anti-aliased edges |
+| always-on, 62 s (the minute's tick, the burn-in shift moved) | 0.05 % | anti-aliased edges |
+
+Two things looked like the device's fault and were not:
+
+- **The content key on Xtensa.** blake3 1.8.9 hashes an input longer than one 1 KiB chunk wrongly when the esp
+  Xtensa toolchain builds it at `opt-level = "s"`, so `ljos_ir::aot::content_key` of `logic/dial.ts`
+  on the chip did not match the build's and the engine refused the file. On `xtensa` the key is now
+  fed in 1 KiB pieces, which gives the same hash (a host test holds the two equal). The refusal now
+  says why compiled code missed a script (none registered, none made from this file as it loaded,
+  a different count of expressions, the script left out), which is how this was found.
+- **QEMU's picture.** `screendump` pads each line of its PPM to a multiple of four bytes and the header
+  does not say so: a 454-pixel line is 1,364 bytes, not 1,362. Read where the header puts them, the
+  lines slide by two thirds of a pixel each line down and their colours rotate, which looks like a
+  sheared, discoloured watch. The 480-pixel bands are 1,440 bytes, a multiple of four, which is why the
+  bands never showed it. `esp32:qemu` now writes each picture again without the padding.
+
+**Speed.** QEMU runs the chip's code some 200 times slower than the host runs the same program: load
+and the first frame take 6.7 to 7.9 s in QEMU and 37 ms on the host (load 20.7 ms). A tick on the host
+advances the scene in 0.2 to 0.4 ms, finds the damage in 0.2 to 0.3 ms and draws all 29 bands in 15 to
+18 ms; in QEMU the awake watch's one-second tick cannot keep up, so its frames follow each other with
+no wait between, and the task counts frames drawn back to back as one. After 15 s the watch sleeps
+and ticks once a minute, so `--shots <dir> --count 3` with `LJOS_ESP_QEMU_TIMEOUT=90` takes the three
+moments above; more frames take a minute each. QEMU's speed says nothing of the chip's.
+
+**Memory.** The runtime the memory gate measures is unchanged (`check:memory`: 125,134 B of
+262,144). The watch itself is far bigger than the gate's program: on the host 9.07 MB live after
+load in some 53,000 allocations (high-water 9.47 MB); in QEMU a high-water mark of 6.93 MB with some
+96,000 allocations live, 3.17 MB of it charged to the runtime and 3.76 MB to the app, with esp-alloc
+using 7.23 MB of 8.55 MB. So the QEMU example and the board give the heap the PSRAM the frame leaves
+(E9's Heap). What fills it, and how much of it a device must keep, is the next step's work.
+
+**Flash** (2026-12-21, esp toolchain, release). With the watch, QEMU's app image is 3,721,344 B of
+the 4,128,768 B factory partition (90.13 %). The board's image is 3,693,485 B (.text 2,333,413,
+.rodata 1,317,436, 42,636 copied to RAM), a quarter of its 16 MB, with 209,380 B of internal SRAM
+statics and 132,376 B left for the stack. The baked glyphs are some 700 KB of it (below).
 
 ## Decisions
 
