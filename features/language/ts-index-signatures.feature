@@ -152,9 +152,9 @@ Feature: Index signatures and number keys in a TypeScript module's object types
     When the files are checked
     Then the check reports:
       """
-      keys.ts:10:38: error: `b` is a number or undefined; this gives it a number or a string or undefined [ts-assign-type]
-      keys.ts:12:36: error: `d` is `undefined | true`; this gives it `undefined | boolean` [ts-assign-type]
-      keys.ts:14:50: error: this function returns a number; this gives it a string or undefined [ts-assign-type]
+      keys.ts:10:14: error: `b` is a number or undefined; this gives it a number or a string or undefined [ts-assign-type]
+      keys.ts:12:14: error: `d` is `true | undefined`; this gives it `boolean | undefined` [ts-assign-type]
+      keys.ts:14:43: error: this function returns a number; this gives it a string or undefined [ts-assign-type]
       keys.ts:15:38: error: `plain[other]` has no type: `{ x: number }` has no index signature of the keys of `x-${string}` [ts-no-any]
       keys.ts:16:62: error: `plain[mark]` has no type: `{ x: number }` has no index signature of symbol keys [ts-no-any]
       2 files, 5 errors, 0 warnings
@@ -277,9 +277,9 @@ Feature: Index signatures and number keys in a TypeScript module's object types
     When the files are checked
     Then the check reports:
       """
-      keys.ts:5:16: error: `both["ab"]` is a string of `${string}y`; this gives it a string [ts-assign-type]
-      keys.ts:7:15: error: `both[key]` is a string of `x${string}`; this gives it a string [ts-assign-type]
-      keys.ts:8:17: error: `apart["ab"]` is a string of `y${string}`; this gives it a string [ts-assign-type]
+      keys.ts:5:3: error: `both["ab"]` is a string of `${string}y`; this gives it a string [ts-assign-type]
+      keys.ts:7:3: error: `both[key]` is a string of `x${string}`; this gives it a string [ts-assign-type]
+      keys.ts:8:3: error: `apart["ab"]` is a string of `y${string}`; this gives it a string [ts-assign-type]
       2 files, 3 errors, 0 warnings
       ljos: 3 errors
       """
@@ -300,7 +300,7 @@ Feature: Index signatures and number keys in a TypeScript module's object types
     When the files are checked
     Then the check reports:
       """
-      keys.ts:4:13: error: `ab` is a string of `${string}y`; this gives it a string [ts-assign-type]
+      keys.ts:4:3: error: `ab` is a string of `${string}y`; this gives it a string [ts-assign-type]
       2 files, 1 errors, 0 warnings
       ljos: 1 errors
       """
