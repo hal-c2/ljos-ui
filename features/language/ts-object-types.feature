@@ -224,6 +224,72 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 1 errors
         """
 
+    # TypeScript: TS2353 at 1, twice at 2 and 3, three times at 4, at 5: each key is said for the type
+    # of the chain that does not name it, however deep in the chain that type is.
+    Scenario: A key a chain of satisfies does not name is said for each type the chain holds the literal to
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const same = ({ a: 1, extra: 2 } satisfies { a: number }) satisfies { a: number }
+        export const declared: { extra: number } = ({ a: 1, extra: 2 } satisfies { a: number })
+        export const chain = ({ a: 1, extra: 2 } satisfies { a: number }) satisfies { extra: number }
+        export const thrice = (({ a: 1, b: 2, c: 3 } satisfies { a: number; b: number }) satisfies { b: number; c: number }) satisfies { a: number; c: number }
+        export const named = ({ a: 1, extra: 2 } satisfies { a: number; extra: number }) satisfies { a: number }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:30: error: this satisfies `{ a: number }`, which has no `extra` [ts-assign-type]
+        objects.ts:2:47: error: `declared` is `{ extra: number }`, which has no `a` [ts-assign-type]
+        objects.ts:2:53: error: this satisfies `{ a: number }`, which has no `extra` [ts-assign-type]
+        objects.ts:3:25: error: this satisfies `{ extra: number }`, which has no `a` [ts-assign-type]
+        objects.ts:3:31: error: this satisfies `{ a: number }`, which has no `extra` [ts-assign-type]
+        objects.ts:4:27: error: this satisfies `{ b: number; c: number }`, which has no `a` [ts-assign-type]
+        objects.ts:4:33: error: this satisfies `{ a: number; c: number }`, which has no `b` [ts-assign-type]
+        objects.ts:4:39: error: this satisfies `{ a: number; b: number }`, which has no `c` [ts-assign-type]
+        objects.ts:5:31: error: this satisfies `{ a: number }`, which has no `extra` [ts-assign-type]
+        2 files, 9 errors, 0 warnings
+        ljos: 9 errors
+        """
+
+    # TypeScript: TS1360 twice at 1, 2 and 6; TS2322 at 3; TS2322 and TS1360 at 4 and 5; TS1360 at 7;
+    # TS2741 and TS1360 at 8; TS2304 at 9 alone, as what is not in scope has no type to hold.
+    Scenario: Each satisfies of a chain is checked, though one it wraps is refused
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const c1 = (({ xs: "a" } satisfies { xs: string }) satisfies { xs: number }) satisfies { xs: boolean }
+        export const c4 = (1 satisfies string) satisfies boolean
+        export const c5 = ({ a: 1 } satisfies { a: string }) satisfies { a: number }
+        export const c8 = [({ a: 1 } satisfies { a: string }) satisfies { a: boolean }]
+        export const e1 = { m: (1 satisfies string) } satisfies { m: boolean }
+        export const f4 = (((x: number) => "s") satisfies (x: number) => number) satisfies (x: number) => boolean
+        export const e5 = (((x: number) => "s") satisfies (x: number) => number) satisfies (x: number) => string
+        export const c10 = ({ a: "x" } satisfies { a: string; b: number }) satisfies { a: number }
+        export const c12 = (nope satisfies string) satisfies number
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:19: error: this is to satisfy `{ xs: boolean }`; its `xs` is a string, not a boolean [ts-assign-type]
+        objects.ts:1:20: error: this is to satisfy `{ xs: number }`; its `xs` is a string, not a number [ts-assign-type]
+        objects.ts:2:19: error: this is to satisfy a boolean; it is a number [ts-assign-type]
+        objects.ts:2:20: error: this is to satisfy a string; it is a number [ts-assign-type]
+        objects.ts:3:20: error: this is to satisfy `{ a: string }`; its `a` is a number, not a string [ts-assign-type]
+        objects.ts:4:20: error: this is to satisfy `{ a: boolean }`; its `a` is a number, not a boolean [ts-assign-type]
+        objects.ts:4:21: error: this is to satisfy `{ a: string }`; its `a` is a number, not a string [ts-assign-type]
+        objects.ts:5:19: error: this is to satisfy `{ m: boolean }`; its `m` is a number, not a boolean [ts-assign-type]
+        objects.ts:5:25: error: this is to satisfy a string; it is a number [ts-assign-type]
+        objects.ts:6:19: error: this is to satisfy `(x: number) => boolean`; it is `(x: number) => string` [ts-assign-type]
+        objects.ts:6:36: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:7:36: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:8:20: error: this is to satisfy `{ a: number }`; its `a` is a string, not a number [ts-assign-type]
+        objects.ts:8:21: error: this is to satisfy `{ a: string; b: number }`; it has no `b` [ts-assign-type]
+        objects.ts:9:21: error: `nope` has no type: it is not in scope [ts-no-any]
+        2 files, 15 errors, 0 warnings
+        ljos: 15 errors
+        """
+
     # TypeScript: TS2353 at 1; 2 is accepted.
     Scenario: Each element of a literal array is held to what every array of a union of arrays holds
       Given the file "objects.ts" without its indentation:
@@ -268,6 +334,60 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:9:41: error: `i` is `{ a: number }`, which has no `extra` [ts-assign-type]
         2 files, 8 errors, 0 warnings
         ljos: 8 errors
+        """
+
+  Rule: A member written where a union of object types is wanted is wanted as what each of them has it
+
+    # TypeScript: all accepted. A member's wanted type is the union of what each object type of the
+    # union has it as; an empty array there is `never[]`, which goes into whichever array it is, and a
+    # union of functions whose parameters are the same gives an arrow those parameters.
+    Scenario: An empty array, an object, a literal and a function's parameters are typed in a member of a union
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const text: string = "x"
+        export const r: { a: number[] } | { a: string[] } = { a: [] }
+        export const o: { a: number[] }[] | { a: string[] }[] = [{ a: [] }, { a: ["a"] }]
+        export const n: { a: { b: number[] } } | { a: { b: string[] } } = { a: { b: [] } }
+        export const m: { a: number[] } | { b: string[] } = { a: [] }
+        export const e: { a: {} } | { a: { x?: number } } = { a: {} }
+        export const k: { o: { k: "x" } } | { o: { k: "y" } } = { o: { k: "y" } }
+        export const i: { a: { b: number[]; c: number } } | { a: { b: string[]; c: string } } = { a: { b: [], c: "x" } }
+        export const b: { a: number[]; b: number } | { a: string[]; b: string } = { a: [], b: text }
+        export const p: { a: number[]; n: 1 }[] | { a: string[]; n: 2 }[] = [{ a: [], n: 2 }]
+        export const f: { f: (x: number) => void } | { f: (x: number) => string } = { f: (x) => x.toFixed() }
+        export const g: ((x: number) => void) | ((x: number) => string) = (x) => { x.toFixed() }
+        export const h: ((x: number) => void) | ((x: number) => string) = (x) => 1
+        function call(cb: ((x: number) => void) | undefined): number { return cb === undefined ? 0 : 1 }
+        export const count: number = call((x) => { x.toFixed() })
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        2 files, 0 errors, 0 warnings
+        """
+
+    # TypeScript: TS7006 at 2, TS2322 at 3, 4 and 5. Ljós says the arrow at 5 where it goes too, as
+    # it does an arrow given one function type.
+    Scenario: A member of a union is still held to the union, and functions whose parameters differ give an arrow none
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const flag: boolean = true
+        export const g: { cb: (x: number) => void } | { cb: (x: string) => void } = { cb: (x) => { } }
+        export const b: { a: number[]; b: number } | { a: string[]; b: string } = { a: [], b: flag }
+        export const a: { a: number[] } | { a: string[] } = { a: [1, "x"] }
+        export const s: ((x: number) => number) | ((x: number) => string) = (x) => true
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:84: error: `x` has no type: write its type (`x: number`, say) [ts-no-any]
+        objects.ts:3:75: error: `b` is `{ a: number[]; b: number } | { a: string[]; b: string }`; this gives it `{ a: number[]; b: boolean }` [ts-assign-type]
+        objects.ts:4:53: error: `a` is `{ a: number[] } | { a: string[] }`; this gives it `{ a: (number | string)[] }` [ts-assign-type]
+        objects.ts:5:69: error: `s` is `((x: number) => number) | ((x: number) => string)`; this gives it `(x: number) => boolean` [ts-assign-type]
+        objects.ts:5:76: error: this function returns a number or a string; this gives it a boolean [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
         """
 
   Rule: The library's utility types make the object types TypeScript says
