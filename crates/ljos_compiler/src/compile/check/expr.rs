@@ -5252,7 +5252,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     self.expr(&assignment.right, None);
                     return self.name(id);
                 }
-                // The further index signatures a computed key writes into.
+                // The further index signatures a key writes into.
                 let mut also: Vec<Ty> = Vec::new();
                 let place = match &assignment.left {
                     AssignmentTarget::AssignmentTargetIdentifier(id) => self.place_name(id),
@@ -5271,6 +5271,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         {
                             return self.expr(&assignment.right, None);
                         }
+                        // A key after a dot is a string literal key, and
+                        // goes into each index signature of it, as in
+                        // brackets.
+                        let literal = self.arena.str(name);
+                        also = self.index_writes(object, literal);
                         let key = self
                             .root_local(&m.object)
                             .map(|local| (self.text(m.span), local));
@@ -11180,7 +11185,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// for `never`. A value's hole of a type no template takes is any
     /// string; a type's is said, as tsc's TS2322, and lets the template by.
     /// A hole of a type parameter is let by where its constraint holds only
-    /// what a hole takes, as a parameter is elsewhere. A type of more than
+    /// what a hole takes, as a parameter is elsewhere, and the holes after
+    /// it are still checked. A hole of `never` makes the template `never`,
+    /// however many patterns the holes before it make. A type of more than
     /// `MOST_PATTERNS` patterns is said at `span`, as tsc's TS2590; a
     /// value's is a string.
     fn templated(&mut self, texts: &[&str], holes: Vec<Hole>, lenient: bool, span: Span) -> Ty {
@@ -11191,8 +11198,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let mut past: Option<usize> = None;
         // tsc says each hole that does not fit, so one does not stop the rest.
         let mut misfit = false;
+        // A hole of a type parameter: the template is let by once the rest
+        // of its holes are checked.
+        let mut generic = false;
         for (hole, text) in holes.into_iter().zip(&texts[1..]) {
             let mut options: Vec<Vec<Piece>> = Vec::new();
+            let mut param = false;
             match hole {
                 Hole::BigInt => options.push(vec![Piece::BigInt]),
                 Hole::Of(ty, span) => {
@@ -11220,7 +11231,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             Kind::Null => options.push(written("null")),
                             Kind::Never if !lenient => {}
                             _ if lenient => options.push(vec![Piece::String]),
-                            Kind::Param { .. } if self.hole_param(part, 0) => return Ty::ERROR,
+                            Kind::Param { .. } if self.hole_param(part, 0) => param = true,
                             _ => {
                                 let word = self.word(ty);
                                 self.report(
@@ -11238,7 +11249,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     }
                 }
             }
-            if misfit {
+            if misfit || param {
+                generic |= param;
+                continue;
+            }
+            if options.is_empty() {
+                // `never`: no string, of however many before it.
+                patterns.clear();
+                past = None;
                 continue;
             }
             let made = past.unwrap_or(patterns.len()).saturating_mul(options.len());
@@ -11258,7 +11276,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 })
                 .collect();
         }
-        if misfit {
+        if misfit || generic {
             return Ty::ERROR;
         }
         if let Some(made) = past {
@@ -11317,7 +11335,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// The member a computed key of an object type names: a well-known
     /// symbol's, as `[Symbol.dispose]`, by its name in a record.
-    fn symbol_key(&self, key: &PropertyKey<'a>) -> Option<&'static str> {
+    pub(super) fn symbol_key(&self, key: &PropertyKey<'a>) -> Option<&'static str> {
         let PropertyKey::StaticMemberExpression(member) = key else {
             return None;
         };

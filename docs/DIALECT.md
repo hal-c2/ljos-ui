@@ -4648,9 +4648,16 @@ is offered as taking
 - An index signature says what the keys it reads take. A string one is
   the `additionalProperties`; a number one and a template one
   (`` [key: `data-${string}`]: string ``) are `patternProperties`, each
-  under a regular expression of its keys, so a key is held to every one
-  it is of, as the checker holds it. A template type alone is a string
-  with that `pattern`.
+  under a regular expression that finds only keys it reads, so a key is
+  held to every one it is of, as the checker holds it. A template type
+  alone is a string with that `pattern`. A regular expression cannot find
+  every such key (a number name of more than 15 significant digits, a
+  `${number}` of more than 200 digits): one it leaves out is held to the
+  string index, or with none refused, as a key near one is (`-0`,
+  `row-1e400`). A number's key is the text JavaScript writes of it, so
+  `1e21` is the key `1e+21`, never `1000000000000000000000`. The server reads a pattern with ECMA-262's `u` flag, as
+  JSON Schema has it, and refuses a value a pattern it cannot read would
+  decide.
 - The property holds the schema of the types as they are; the server
   shapes it for MCP (`ljos_mcp_core::schema`). MCP's structured content
   is an object, so a `call` that returns something else (`boolean`,

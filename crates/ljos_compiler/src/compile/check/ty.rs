@@ -304,46 +304,23 @@ impl Pattern {
     }
 
     /// The pattern as a JSON Schema (ECMA-262) regular expression that
-    /// finds every key of it. A hole that runs to a text of one character
-    /// holds none of that character, as tsc reads it, so it ends where tsc
-    /// ends it; one that runs to a longer text is anything, the least of it
-    /// first, which lets by keys tsc reads otherwise; and a `${number}` is
-    /// told by its characters only, so `1e400` is let by. It never leaves
-    /// out a key of the pattern.
+    /// finds only keys of it: a `${number}` hole's digits are bounded so
+    /// that each is finite, and a hole that runs to a longer text holds
+    /// none of that text's first character, so the text is found where the
+    /// hole ends. It leaves out a few keys of the pattern, a number of more
+    /// than 200 digits among them.
+    pub(crate) fn sure_regex(&self) -> String {
+        self.expression(true)
+    }
+
+    /// A regular expression that finds every key of the pattern, and some
+    /// that are none: a hole that runs to a longer text is anything, the
+    /// least of it first, and a `${number}` is told by its characters only,
+    /// so `1e400` is let by. The tests hold `sure_regex` and the checker
+    /// between this and nothing.
+    #[cfg(test)]
     pub(crate) fn regex(&self) -> String {
         self.expression(false)
-    }
-
-    /// A regular expression that finds only keys of the pattern, where
-    /// `regex` would find others too: a `${number}` hole's digits are
-    /// bounded so that each is finite, and a hole that runs to a longer
-    /// text holds none of that text's first character, so the text is
-    /// found where the hole ends. `None` where `regex` finds only keys of
-    /// the pattern already.
-    pub(crate) fn sure_regex(&self) -> Option<String> {
-        let sure = self.expression(true);
-        (sure != self.regex()).then_some(sure)
-    }
-
-    /// Whether `name` holds this pattern's texts in order, the first at its
-    /// start and the last at its end, which every key `regex` finds does.
-    pub(crate) fn has_texts(&self, name: &str) -> bool {
-        let (texts, _) = self.split();
-        let (first, rest) = texts.split_first().expect("one text");
-        let (last, middle) = rest.split_last().unwrap_or((first, &[]));
-        let Some(name) = name.strip_prefix(first.as_str()) else {
-            return false;
-        };
-        let Some(mut name) = name.strip_suffix(last.as_str()) else {
-            return false;
-        };
-        for text in middle {
-            match name.find(text.as_str()) {
-                Some(at) => name = &name[at + text.len()..],
-                None => return false,
-            }
-        }
-        true
     }
 
     fn expression(&self, sure: bool) -> String {
@@ -2797,11 +2774,36 @@ pub(crate) fn article(word: &str) -> String {
     }
 }
 
+/// The text JavaScript writes of a finite, nonzero number
+/// (Number::toString, ECMA-262 §6.1.6.1.20): Rust's `{:e}` has the shortest
+/// digits that read back, laid out as the spec does, with an exponent from
+/// 21 digits before the point or 6 zeros after it (`1e+21`, `1e-7`). A
+/// key a number index covers is this text, so `{ "1e+21": 1 }` fits one and
+/// `{ "1000000000000000000000": 1 }` does not.
+// DECISION: the shortest digits are Rust's, which round a tie up where the
+// spec takes the even one (ljos_engine's `number_to_string` does that); a
+// number of 17 digits exactly halfway between two may differ in its last.
 fn number_text(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 1e15 {
-        format!("{}", value as i64)
+    if value < 0.0 {
+        return format!("-{}", number_text(-value));
+    }
+    let sci = format!("{value:e}");
+    let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let k = digits.len() as i32;
+    let n = exp.parse::<i32>().unwrap_or(0) + 1;
+    if k <= n && n <= 21 {
+        format!("{digits}{}", "0".repeat((n - k) as usize))
+    } else if 0 < n && n <= 21 {
+        let (whole, part) = digits.split_at(n as usize);
+        format!("{whole}.{part}")
+    } else if -6 < n && n <= 0 {
+        format!("0.{}{digits}", "0".repeat((-n) as usize))
     } else {
-        value.to_string()
+        let (lead, rest) = digits.split_at(1);
+        let point = if rest.is_empty() { "" } else { "." };
+        let sign = if n > 0 { "+" } else { "-" };
+        format!("{lead}{point}{rest}e{sign}{}", (n - 1).unsigned_abs())
     }
 }
 
@@ -2823,6 +2825,36 @@ mod tests {
             numeric: false,
         };
         arena.intern(Kind::Record(Box::new([field])));
+    }
+
+    /// A number's key is the text JavaScript writes of it: an exponent from
+    /// 21 digits before the point or 6 zeros after it (node's `String(x)`).
+    #[test]
+    fn a_number_key_is_written_as_javascript_writes_it() {
+        for (value, text) in [
+            (1e21, "1e+21"),
+            (-1e21, "-1e+21"),
+            (1e20, "100000000000000000000"),
+            (123e19, "1.23e+21"),
+            (1e-7, "1e-7"),
+            (1e-6, "0.000001"),
+            (2.0717e-89, "2.0717e-89"),
+            (-2.5e-30, "-2.5e-30"),
+            (1.5, "1.5"),
+            (0.1, "0.1"),
+            (16.0, "16"),
+            (123456789012345680000.0, "123456789012345680000"),
+            (1.7976931348623157e308, "1.7976931348623157e+308"),
+            (5e-324, "5e-324"),
+            (0.0, "0"),
+            (-0.0, "0"),
+        ] {
+            assert_eq!(number_key(value), text, "{value:e}");
+        }
+        assert!(is_number_name("1e+21"));
+        assert!(!is_number_name("1000000000000000000000"));
+        assert!(!is_number_name("1e21"));
+        assert!(!is_number_name("0.0000001"));
     }
 
     #[test]
@@ -3045,11 +3077,12 @@ mod tests {
         assert!(full(&exponent).is_match("0x1e1"));
         assert!(exponent.matches("0x1e1"));
         let row = pattern(&[text("row-"), Piece::Number]);
-        let sure = regex::Regex::new(&row.sure_regex().expect("a number is bounded")).unwrap();
+        let sure = regex::Regex::new(&row.sure_regex()).unwrap();
         assert!(sure.is_match("row-1.5e99"));
         assert!(!sure.is_match("row-1e400"));
         assert!(full(&row).is_match("row-1e400"));
-        assert_eq!(pattern(&[text("data-"), Piece::String]).sure_regex(), None);
+        let data = pattern(&[text("data-"), Piece::String]);
+        assert_eq!(data.sure_regex(), data.regex());
         let patterns = [
             dotted,
             signed,
@@ -3091,15 +3124,13 @@ mod tests {
         ];
         for pattern in &patterns {
             let full = full(pattern);
-            let sure = pattern
-                .sure_regex()
-                .map(|sure| regex::Regex::new(&sure).expect("a regular expression"));
+            let exact = pattern.sure_regex() == pattern.regex();
+            let sure = regex::Regex::new(&pattern.sure_regex()).expect("a regular expression");
             for key in keys {
                 let of = pattern.matches(key);
                 assert!(!of || full.is_match(key), "{pattern} reads {key:?}");
-                if let Some(sure) = &sure {
-                    assert!(of || !sure.is_match(key), "{pattern} does not read {key:?}");
-                } else {
+                assert!(of || !sure.is_match(key), "{pattern} does not read {key:?}");
+                if exact {
                     assert_eq!(of, full.is_match(key), "{pattern} and {key:?}");
                 }
             }

@@ -9,12 +9,13 @@
 //! `enum`, `const`, `anyOf` and `pattern`; those are what is checked here.
 //! Any other keyword is left unchecked, which lets a value through rather
 //! than refusing it: the application still sees it, typed as its code
-//! reads it. A regular expression is read as ECMA-262 reads it, which is
-//! what JSON Schema says a pattern is. One this crate cannot read (a
-//! lookaround or a back reference, or any without the `server` or `inspect`
-//! feature, which bring the `regex` crate) matches nothing it is sure of: a
-//! string held to it is refused, and a key it is for is held to
-//! `properties` and `additionalProperties` as a key no pattern matches.
+//! reads it. A regular expression is read as ECMA-262 reads it with the `u`
+//! flag, which is what JSON Schema 2020-12 (§6.4) says a pattern is. One
+//! that flag refuses (`\x{41}`, `\a`), one this crate cannot read (a
+//! lookaround or a back reference), and any without the `server` or
+//! `inspect` feature, which bring the `regex` crate, matches nothing it is
+//! sure of: a string held to it is refused, and a key it is for is held
+//! to `properties` and `additionalProperties` as a key no pattern matches.
 
 use serde_json::{Map, Value};
 
@@ -432,12 +433,14 @@ fn matches(pattern: &str, text: &str) -> Option<bool> {
 #[cfg(any(feature = "server", feature = "inspect"))]
 const SPACE: &str = r"\t\n\x0B\f\r \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF";
 
-/// `pattern`, an ECMA-262 regular expression, written as the `regex` crate
-/// reads the same strings. That crate's `\d`, `\w`, `\s` and `\b` are
-/// Unicode's and its `.` stops only at `\n`, where ECMAScript's (without
-/// the `u` flag) are ASCII and its line ends; in a class `[` is itself and
-/// `&&`, `--` and `~~` are no operators. What either cannot read, a
-/// lookaround or a back reference, is left for the crate to refuse.
+/// `pattern`, an ECMA-262 regular expression read with the `u` flag, as
+/// JSON Schema 2020-12 (§6.4) has a pattern read, written as the `regex`
+/// crate reads the same strings; `None` for one the flag refuses (`\x{41}`,
+/// `\a`, a lone `}`), which is no pattern. The crate's `\d`, `\w`, `\s` and
+/// `\b` are Unicode's and its `.` stops only at `\n`, where ECMAScript's are
+/// ASCII and its line ends; in a class `[` is itself and `&&`, `--` and `~~`
+/// are no operators. What the crate cannot read, a lookaround or a back
+/// reference, is left for it to refuse.
 #[cfg(any(feature = "server", feature = "inspect"))]
 fn ecma(pattern: &str) -> Option<String> {
     const WORD: &str = "0-9A-Za-z_";
@@ -446,7 +449,30 @@ fn ecma(pattern: &str) -> Option<String> {
     let mut class = false;
     // The source character before this one in a class, for `--`.
     let mut last = None;
+    // Whether what is before is something a count repeats, which the flag
+    // wants (`^*` and `a**` it refuses), and whether it is a count, which a
+    // `?` makes lazy.
+    let mut repeats = false;
+    let mut counted = false;
     while let Some(c) = chars.next() {
+        if !class {
+            if matches!(c, '*' | '+' | '?' | '{') {
+                if c == '?' && counted {
+                    counted = false;
+                    out.push('?');
+                    continue;
+                }
+                if !repeats {
+                    return None;
+                }
+                repeats = false;
+                counted = true;
+            } else {
+                counted = false;
+                repeats = !matches!(c, '^' | '$' | '|' | '(')
+                    && !(c == '\\' && matches!(chars.peek(), Some('b' | 'B')));
+            }
+        }
         match (class, c) {
             (_, '\\') => {
                 let escaped = chars.next()?;
@@ -468,7 +494,46 @@ fn ecma(pattern: &str) -> Option<String> {
                     (true, 'S') => format!("[^{SPACE}]"),
                     (true, 'b') => r"\x08".to_owned(),
                     (_, '0') if !digit => r"\x00".to_owned(),
-                    (_, other) => format!("\\{other}"),
+                    // The flag lets a character be escaped for itself only
+                    // where it is one of the syntax's, or `/`, or `-` in a
+                    // class.
+                    (
+                        _,
+                        '^' | '$' | '\\' | '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{'
+                        | '}' | '|',
+                    ) => format!("\\{escaped}"),
+                    (_, '/') => "/".to_owned(),
+                    (true, '-') => r"\-".to_owned(),
+                    (_, 'f' | 'n' | 'r' | 't' | 'v') => format!("\\{escaped}"),
+                    (_, 'c') => {
+                        let letter = chars.next_if(char::is_ascii_alphabetic)?;
+                        format!(r"\x{:02X}", u32::from(letter) % 32)
+                    }
+                    (_, 'x') => format!(r"\x{}", hex(&mut chars, 2)?),
+                    (_, 'u') if chars.next_if_eq(&'{').is_some() => {
+                        let digits: String =
+                            std::iter::from_fn(|| chars.next_if(char::is_ascii_hexdigit)).collect();
+                        chars.next_if_eq(&'}')?;
+                        let point = u32::from_str_radix(&digits, 16).ok()?;
+                        char::from_u32(point)?;
+                        format!(r"\x{{{point:X}}}")
+                    }
+                    (_, 'u') => format!(r"\u{}", hex(&mut chars, 4)?),
+                    (_, 'p' | 'P') => {
+                        chars.next_if_eq(&'{')?;
+                        let name: String = std::iter::from_fn(|| {
+                            chars.next_if(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '=')
+                        })
+                        .collect();
+                        chars.next_if_eq(&'}')?;
+                        if name.is_empty() {
+                            return None;
+                        }
+                        format!("\\{escaped}{{{name}}}")
+                    }
+                    // An identity escape of a letter, `\k` and a back
+                    // reference, which the crate cannot read either.
+                    _ => return None,
                 };
                 out.push_str(&spelled);
                 last = (class && escaped != '-').then_some(escaped);
@@ -499,6 +564,33 @@ fn ecma(pattern: &str) -> Option<String> {
                 out.push('\\');
                 out.push(c);
             }
+            // A bracket or brace that closes nothing, or a brace that is
+            // no count, the flag refuses.
+            (false, ']' | '}') => return None,
+            (false, '{') => {
+                let low: String =
+                    std::iter::from_fn(|| chars.next_if(char::is_ascii_digit)).collect();
+                if low.is_empty() {
+                    return None;
+                }
+                out.push('{');
+                out.push_str(&low);
+                if chars.next_if_eq(&',').is_some() {
+                    out.push(',');
+                    out.extend(std::iter::from_fn(|| chars.next_if(char::is_ascii_digit)));
+                }
+                chars.next_if_eq(&'}')?;
+                out.push('}');
+            }
+            // A group is one the flag reads: `(?:`, a name, or a look.
+            (false, '(') if chars.peek() == Some(&'?') => {
+                chars.next();
+                let next = chars.peek().copied()?;
+                if !matches!(next, ':' | '<' | '=' | '!') {
+                    return None;
+                }
+                out.push_str("(?");
+            }
             // A `-` after a range's `-` is that range's end.
             (true, '-') if last == Some('-') => out.push_str(r"\-"),
             _ => out.push(c),
@@ -506,6 +598,15 @@ fn ecma(pattern: &str) -> Option<String> {
         last = class.then_some(c);
     }
     Some(out)
+}
+
+/// The next `count` characters of `chars`, if each is a hex digit.
+#[cfg(any(feature = "server", feature = "inspect"))]
+fn hex(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, count: usize) -> Option<String> {
+    let digits: String = (0..count)
+        .map_while(|_| chars.next_if(char::is_ascii_hexdigit))
+        .collect();
+    (digits.len() == count).then_some(digits)
 }
 
 #[cfg(not(any(feature = "server", feature = "inspect")))]
@@ -826,6 +927,64 @@ mod tests {
         assert!(!fits(r"^a[]", "a"));
         assert!(fits(r"^[^]$", "\n"));
         assert!(fits(r"^\0$", "\u{0}"));
+    }
+
+    /// JSON Schema 2020-12 §6.4 has a pattern read with ECMA-262's `u`
+    /// flag, as Ajv reads one, and `node -e 'new RegExp(p, "u")'` agrees
+    /// with each line here. What the flag refuses to read is no pattern:
+    /// read as none, it fails closed.
+    #[cfg(any(feature = "server", feature = "inspect"))]
+    #[test]
+    fn a_pattern_reads_as_the_u_flag_reads_it() {
+        let reads = |pattern: &str, text: &str| matches(pattern, text);
+        // Escapes the flag reads.
+        assert_eq!(reads(r"^\u{1F600}$", "\u{1F600}"), Some(true));
+        assert_eq!(reads(r"^\u0041$", "A"), Some(true));
+        assert_eq!(reads(r"^\x41$", "A"), Some(true));
+        assert_eq!(reads(r"^\cA$", "\u{1}"), Some(true));
+        assert_eq!(reads(r"^\ca$", "\u{1}"), Some(true));
+        assert_eq!(reads(r"^a\/b$", "a/b"), Some(true));
+        assert_eq!(reads(r"^[\-]$", "-"), Some(true));
+        assert_eq!(reads(r"^[\/]$", "/"), Some(true));
+        assert_eq!(reads(r"^\p{L}+$", "é"), Some(true));
+        assert_eq!(reads(r"^\P{L}$", "1"), Some(true));
+        assert_eq!(reads(r"^\{\}\[\]\(\)\|$", "{}[]()|"), Some(true));
+        assert_eq!(reads(r"^\t\n\v\f\r$", "\t\n\u{b}\u{c}\r"), Some(true));
+        assert_eq!(reads(r"^a{2}b{1,}c{1,2}$", "aabcc"), Some(true));
+        assert_eq!(reads("^.$", "\u{1F600}"), Some(true));
+        assert_eq!(reads("^(?<word>a)$", "a"), Some(true));
+        assert_eq!(reads("^a*?b+?c??d{1}?$", "bd"), Some(true));
+        assert_eq!(reads("^(?:ab)+[a-c]*$", "abc"), Some(true));
+        // What it refuses: `\x{41}` (without the flag, 41 `x`s), an identity
+        // escape of a letter or `_`, `\-` outside a class, and a brace or
+        // bracket that opens or closes nothing. A back reference it reads,
+        // and this crate cannot.
+        for unread in [
+            r"^\x{41}$",
+            r"^\x4$",
+            r"^\a$",
+            r"^\e$",
+            r"^\_$",
+            r"^\k$",
+            r"^\-$",
+            r"^(a)\1$",
+            r"^\u{110000}$",
+            r"^\c1$",
+            r"^\p$",
+            "^a}$",
+            "^a]$",
+            "^a{$",
+            "^a{,2}$",
+            "^{1}$",
+            "^*a$",
+            "a**",
+            "(?:|*)",
+            r"a\b+",
+            "a*??",
+            "(?i)a",
+        ] {
+            assert_eq!(reads(unread, "a"), None, "{unread:?} is no `u` pattern");
+        }
     }
 
     #[test]
