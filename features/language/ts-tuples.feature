@@ -79,6 +79,45 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
         ljos: 3 errors
         """
 
+    # TypeScript: TS2322 at 5, 6, 7, 8, 9, 11, 13 and 14, TS7015 at 10 and 12, TS2493 at 15.
+    Scenario: An array, a tuple or a string read by a string key reads the member of that name
+      Given the file "objects.ts" without its indentation:
+        """ts
+        declare const arr: string[]
+        declare const pair: [number, string]
+        declare const rest: [number, ...string[]]
+        declare const s: string
+        export const a1: string = arr["length"]
+        export const a2: number = arr["0"]
+        export const a3: string = s["length"]
+        export const a4: number = pair["1"]
+        export const a5: number = rest["1"]
+        export const a6: number = pair["01"]
+        export const a7: (x: number) => number = arr["push"]
+        export const a8: number = arr["nope"]
+        export const a9: number = "ab"["0"]
+        export const a10: 3 = pair["length"]
+        export const far: string | undefined = pair["5"]
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:5:14: error: `a1` is a string; this gives it a number [ts-assign-type]
+        objects.ts:6:14: error: `a2` is a number; this gives it a string or undefined [ts-assign-type]
+        objects.ts:7:14: error: `a3` is a string; this gives it a number [ts-assign-type]
+        objects.ts:8:14: error: `a4` is a number; this gives it a string [ts-assign-type]
+        objects.ts:9:14: error: `a5` is a number; this gives it a string or undefined [ts-assign-type]
+        objects.ts:10:27: error: `pair["01"]` has no type: `[number, string]` has no member `01`; index it by a number [ts-no-any]
+        objects.ts:11:14: error: `a7` is `(x: number) => number`; this gives it `(...rest: string[]) => number` [ts-assign-type]
+        objects.ts:12:27: error: `arr["nope"]` has no type: `string[]` has no member `nope`; index it by a number [ts-no-any]
+        objects.ts:13:14: error: `a9` is a number; this gives it a string or undefined [ts-assign-type]
+        objects.ts:14:14: error: `a10` is `3`; this gives it `2` [ts-assign-type]
+        objects.ts:15:40: error: `pair["5"]` has no type: `[number, string]` has no element at index 5 [ts-no-any]
+        2 files, 11 errors, 0 warnings
+        ljos: 11 errors
+        """
+
   Rule: An element may be optional or the rest, and a tuple may be readonly
 
     # TypeScript: TS4104 at 2 and 9, TS2322 at 5 and 7; 3, 4, 6 and 8 are accepted.
@@ -204,6 +243,67 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
         objects.ts:15:14: error: `fourth` is a number; this gives it a [number | undefined, ...boolean[]] [ts-assign-type]
         2 files, 8 errors, 0 warnings
         ljos: 8 errors
+        """
+
+    # TypeScript: TS2322 at 4; 3 and 5 are accepted.
+    Scenario: An index past any count reads the rest
+      Given the file "objects.ts" without its indentation:
+        """ts
+        declare const t: [number, ...string[]]
+        declare const ends: [number, ...string[], boolean]
+        export const big: string | undefined = t[1e20]
+        export const wrong: number = t[1e20]
+        export const far: string | boolean | undefined = ends[1e20]
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:14: error: `wrong` is a number; this gives it a string or undefined [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    # TypeScript: TS2322 at 9; 6, 7 and 8 are accepted.
+    Scenario: A call infers each type parameter from the place it stands in, around a rest
+      Given the file "objects.ts" without its indentation:
+        """ts
+        declare function last<T>(x: [...string[], T]): T
+        declare function head<T>(x: [T, ...string[]]): T
+        declare function both<A, B>(x: [A, ...string[], B]): [A, B]
+        declare const input: [string, string, number]
+        declare const wide: [number, string, string, boolean]
+        export const r: number = last(input)
+        export const h: number = head([1, "a"])
+        export const ab: [number, boolean] = both(wide)
+        export const wrong: string = last(input)
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:9:14: error: `wrong` is a string; this gives it a number [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    # TypeScript: TS2353 at 1 and 2, TS2322 at 3, each at the member its place has not.
+    Scenario: Each element of an array written for a tuple is held to its own place
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const t: [{ a: number }, { b: number }] = [{ a: 1, b: 2 }, { b: 3 }]
+        export const u: [{ a: number }, { b: number }] = [{ a: 1 }, { b: 3, a: 4 }]
+        export const v: [{ a: number }, ...{ b: number }[]] = [{ a: 1 }, { b: 2 }, { b: 3, a: 1 }]
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:59: error: `t[0]` is `{ a: number }`, which has no `b` [ts-assign-type]
+        objects.ts:2:69: error: `u[1]` is `{ b: number }`, which has no `a` [ts-assign-type]
+        objects.ts:3:84: error: `v[2]` is `{ b: number }`, which has no `a` [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
         """
 
   Rule: A tuple goes where an array of its elements, or an object of its members, is wanted

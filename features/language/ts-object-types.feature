@@ -626,6 +626,32 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 9 errors
         """
 
+    # TypeScript: TS2322 at 3, 5 and 10; 2, 6, 8 and 9 are accepted.
+    Scenario: keyof names a key written as a number by that number
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type K = keyof { 0: string }
+        export const k1: K = 0
+        export const k2: K = "0"
+        type Q = keyof { "0": string }
+        export const q1: Q = 0
+        export const q2: Q = "0"
+        type M = keyof { 1: string; b: number }
+        export const m1: M = 1
+        export const m2: M = "b"
+        export const m3: M = "1"
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:14: error: `k2` is `0`; this gives it `"0"` [ts-assign-type]
+        objects.ts:5:14: error: `q1` is `"0"`; this gives it `0` [ts-assign-type]
+        objects.ts:10:14: error: `m3` is `1 | "b"`; this gives it `"1"` [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
     # TypeScript: TS2322 at 2 and 4; 1 and 3 are accepted.
     Scenario: Exclude and Extract read a boolean as `true | false`
       Given the file "objects.ts" without its indentation:

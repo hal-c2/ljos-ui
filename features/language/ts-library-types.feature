@@ -79,6 +79,36 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         ljos: 2 errors
         """
 
+    # TypeScript: TS2322 at 3, 6, 10 and 13.
+    Scenario: typeof in a type alias reads a value declared before it in the block
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const value = 1
+        type T = typeof value
+        export const x: T = "s"
+        let other = "a"
+        type U = typeof other
+        export const y: U = 2
+        function inner(): void {
+          const local = true
+          type V = typeof local
+          const z: V = false
+        }
+        interface Held { v: typeof value }
+        export const held: Held = { v: 2 }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:14: error: `x` is `1`; this gives it `"s"` [ts-assign-type]
+        objects.ts:6:14: error: `y` is a string; this gives it a number [ts-assign-type]
+        objects.ts:10:9: error: `z` is `true`; this gives it `false` [ts-assign-type]
+        objects.ts:13:14: error: `held.v` is `1`; this gives it `2` [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
     # TypeScript (`--lib es2024,dom`): TS2322 at 2 and 3; 1 is accepted.
     Scenario: InstanceType and ConstructorParameters read a web class
       Given the file "objects.ts" without its indentation:
@@ -98,6 +128,30 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         """
 
   Rule: Awaited, NoInfer, ThisType and the this-parameter types say what TypeScript's library says
+
+    # TypeScript: TS2345 at 4 and 6, TS2322 at 8; 5 and 7 are accepted.
+    Scenario: NoInfer keeps a parameter's place out of what a call infers
+      Given the file "objects.ts" without its indentation:
+        """ts
+        function f<T>(x: T, y: NoInfer<T>): T { return x }
+        function g<T extends string>(xs: T[], y: NoInfer<T>): T { return y }
+        function m<T extends string>(xs: T[], y: T): T { return y }
+        export const a = f("a", "b")
+        export const b = f<string>("a", "b")
+        export const c = g(["a", "b"], "c")
+        export const d: "a" | "b" = g(["a", "b"], "b")
+        export const e: "a" | "b" = m(["a", "b"], "c")
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:25: error: `y` is `"a"`; this gives it `"b"` [ts-assign-type]
+        objects.ts:6:32: error: `y` is `"a" | "b"`; this gives it `"c"` [ts-assign-type]
+        objects.ts:8:14: error: `e` is `"a" | "b"`; this gives it `"a" | "b" | "c"` [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
 
     # TypeScript: TS2322 at 1, 3, 4, 5, 7 and 10; 2, 8 and 9 are accepted.
     Scenario: Awaited unwraps promises, and the others keep the type they are given
@@ -194,6 +248,31 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         objects.ts:5:14: error: `exact` is `{ length: 3 }`; this gives it a string [ts-assign-type]
         objects.ts:8:14: error: `weak` is `{ foo?: number }`; this gives it a string [ts-assign-type]
         objects.ts:9:14: error: `keyed` is `{ [key: string]: string }`; this gives it a string [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+    # TypeScript: TS2322 at 1, 3, 4 and 5; 6, 7 and 8 are accepted.
+    Scenario: A primitive goes where an object type wants a method only by the method's signature
+      Given the file "objects.ts" without its indentation:
+        """ts
+        function bad(): { toFixed: () => number } { return 1 }
+        function accept(x: { toFixed: () => number }): void {}
+        accept(1)
+        export const nested: { v: { toFixed: () => number } } = { v: 1 }
+        export const indexed: { [n: number]: string; charAt: (n: number) => number } = "abc"
+        export const fine: { toFixed: (digits?: number) => string } = 1
+        export const also: { v: { charAt: (n: number) => string } } = { v: "a" }
+        export const flag: { valueOf: () => boolean } = true
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:45: error: this function returns `{ toFixed: () => number }`; this gives it a number [ts-assign-type]
+        objects.ts:3:8: error: `x` is `{ toFixed: () => number }`; this gives it a number [ts-assign-type]
+        objects.ts:4:14: error: `nested.v` is `{ toFixed: () => number }`; this gives it a number [ts-assign-type]
+        objects.ts:5:14: error: `indexed` is `{ [key: number]: string; charAt: (n: number) => number }`; this gives it a string [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
