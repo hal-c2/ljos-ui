@@ -532,6 +532,7 @@ Feature: The Material style, in Qt's API and in Ljós's
         | RoundButton       |
         | ScrollBar         |
         | ScrollView        |
+        | SearchField       |
         | Slider            |
         | SpinBox           |
         | SplitButton       |
