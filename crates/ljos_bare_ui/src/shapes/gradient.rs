@@ -125,6 +125,8 @@ impl Gradient {
         let mut first = true;
         cx.engine.effect_in(obj, move |e| {
             let _ = stops(e, obj);
+            // A Rectangle's gradient is painted down or across by it.
+            let _ = e.read(obj, Gradient::ORIENTATION.index);
             if !core::mem::take(&mut first) {
                 let _ = e.emit_by_name(obj, "updated", &[]);
             }

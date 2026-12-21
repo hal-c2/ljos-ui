@@ -199,3 +199,21 @@ Rectangle {
     assert!(warnings(&engine).is_empty());
     assert!(engine.read_by_name(root, "gradient").is_null());
 }
+
+#[test]
+fn a_gradient_turned_the_other_way_says_it_was_updated() {
+    let (engine, root) = load("Main.ljos", &graded("Vertical", RED_TO_BLUE));
+    let gradient = engine
+        .read_by_name(root, "gradient")
+        .as_object()
+        .expect("a gradient");
+    let told = Rc::new(std::cell::Cell::new(0));
+    let count = told.clone();
+    engine
+        .connect_by_name(gradient, "updated", move |_, _| count.set(count.get() + 1))
+        .expect("updated");
+    engine
+        .write_by_name(gradient, "orientation", Value::Real(1.0))
+        .expect("orientation");
+    assert_eq!(told.get(), 1, "a new orientation paints something else");
+}
