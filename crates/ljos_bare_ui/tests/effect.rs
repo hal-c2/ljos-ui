@@ -165,6 +165,7 @@ Rectangle {
     }
     Item {
         id: lit
+        objectName: "lit"
         anchors.fill: parent
         visible: false
         Rectangle {
@@ -584,4 +585,174 @@ fn a_shadow_scaled_to_nothing_or_below_is_not_drawn() {
             assert_eq!(panel.green(x, y), 0, "{scale}: no glow at {x},{y}");
         }
     }
+}
+
+/// A source taken out of the scene takes its shadow with it, though the
+/// effect's parameters, and where the copy was drawn, stay the same.
+#[test]
+fn a_source_taken_out_of_the_scene_leaves_no_shadow() {
+    let (engine, root) = load(SQUARE);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    scene.frame();
+    let panel = Panel::draw(&scene, 120, 80);
+    assert_eq!(panel.at(60, 40), 0xffff, "the square");
+    assert!(panel.green(71, 40) > 0, "its glow");
+
+    let lit = find(&engine, root, "lit");
+    engine
+        .write_by_name(lit, "parent", Value::Null)
+        .expect("parent");
+    assert!(!scene.frame().is_empty(), "the source left");
+    let panel = Panel::draw(&scene, 120, 80);
+    assert_eq!(panel.at(60, 40), 0, "no square");
+    for (x, y) in [(71, 40), (48, 40), (60, 51), (60, 29)] {
+        assert_eq!(panel.green(x, y), 0, "no glow at {x},{y}");
+    }
+}
+
+/// A 20 px square lit by a shadow moved 20 px right, by an effect of the
+/// same size.
+const MOVED: &str = r##"
+import Ljos.Ui
+
+Rectangle {
+    width: 120
+    height: 80
+    fill: "black"
+    Item {
+        id: lit
+        x: 20
+        y: 20
+        width: 20
+        height: 20
+        visible: false
+        Rectangle {
+            anchors.fill: parent
+            fill: "white"
+        }
+    }
+    MultiEffect {
+        objectName: "effect"
+        x: 20
+        y: 20
+        width: 20
+        height: 20
+        source: lit
+        shadowEnabled: true
+        shadowColor: "#00ff00"
+        shadowBlur: 0.5
+        blurMax: 16
+        shadowHorizontalOffset: 20
+    }
+}
+"##;
+
+/// As on the desktop, which draws an effect into a canvas the size of its
+/// `itemRect`, nothing is drawn outside it: not without padding, and as
+/// far as `paddingRect` reaches with it.
+#[test]
+fn an_effect_draws_only_inside_its_item_rect() {
+    let (engine, root) = load(MOVED);
+    let effect = find(&engine, root, "effect");
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    scene.frame();
+    let panel = Panel::draw(&scene, 120, 80);
+    assert_eq!(panel.at(30, 30), 0xffff, "the square");
+    assert!(panel.green(50, 30) > 0, "its shadow, padded by blurMax");
+    assert_eq!(panel.green(60, 30), 0, "past the padding of 16");
+
+    engine
+        .write_by_name(effect, "autoPaddingEnabled", Value::Bool(false))
+        .expect("autoPaddingEnabled");
+    scene.frame();
+    let panel = Panel::draw(&scene, 120, 80);
+    assert_eq!(panel.at(30, 30), 0xffff, "the square");
+    for x in [40, 45, 50, 55] {
+        assert_eq!(panel.green(x, 30), 0, "no shadow outside the effect at {x}");
+    }
+
+    engine
+        .write_by_name(
+            effect,
+            "paddingRect",
+            Value::Rect(Arc::new(ljos_engine::Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 40.0,
+                height: 0.0,
+            })),
+        )
+        .expect("paddingRect");
+    scene.frame();
+    let panel = Panel::draw(&scene, 120, 80);
+    assert!(panel.green(50, 30) > 0, "padded on the right by 40");
+    assert_eq!(panel.green(50, 45), 0, "not below");
+}
+
+/// SQUARE's effect, hidden, drawn by a second effect that uses it as its
+/// source, and that second one by a third: a chain of three, declared
+/// last first.
+const CHAIN: &str = r##"
+import Ljos.Ui
+
+Rectangle {
+    width: 120
+    height: 80
+    fill: "black"
+    MultiEffect {
+        objectName: "last"
+        anchors.fill: parent
+        source: middle
+    }
+    MultiEffect {
+        id: middle
+        anchors.fill: parent
+        source: first
+        visible: false
+    }
+    Item {
+        id: lit
+        anchors.fill: parent
+        visible: false
+        Rectangle {
+            x: 50
+            y: 30
+            width: 20
+            height: 20
+            fill: "white"
+        }
+    }
+    MultiEffect {
+        id: first
+        anchors.fill: lit
+        source: lit
+        visible: false
+        shadowEnabled: true
+        shadowColor: "#00ff00"
+        shadowBlur: 0.5
+        blurMax: 16
+    }
+}
+"##;
+
+/// An effect drawn by another is brought up to date first, though hidden
+/// itself, as a hidden source is: the shown end of a chain draws the
+/// square and its glow from the first frame on.
+#[test]
+fn an_effect_drawn_by_another_is_brought_up_to_date_first_though_hidden() {
+    let (engine, root) = load(CHAIN);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    scene.frame();
+    let panel = Panel::draw(&scene, 120, 80);
+    assert_eq!(panel.at(60, 40), 0xffff, "the square, through two effects");
+    assert!(panel.green(71, 40) > 0, "its glow, made by a hidden effect");
+    assert!(scene.frame().is_empty(), "then still");
+
+    let last = find(&engine, root, "last");
+    engine
+        .write_by_name(last, "visible", Value::Bool(false))
+        .expect("visible");
+    scene.frame();
+    let panel = Panel::draw(&scene, 120, 80);
+    assert_eq!(panel.at(60, 40), 0, "nothing shows the chain");
 }

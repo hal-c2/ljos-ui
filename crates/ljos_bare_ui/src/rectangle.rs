@@ -147,8 +147,15 @@ pub fn color_of(v: &Value) -> Color {
 pub fn paint(engine: &Engine, obj: ObjectId, size: Size, out: &mut DisplayListBuilder) {
     let [border_width, border_color] = border_props();
     let radius = engine.read(obj, Rectangle::RADIUS.index).to_number();
-    let assigned =
-        |p: PropIndex| !matches!(engine.provenance(obj, p), Some(Provenance::Default) | None);
+    // Tracked: which branch is drawn hangs on whether a property was ever
+    // given, and its first value may equal its default (`antialiasing:
+    // false`), which no read of the value would hear.
+    let assigned = |p: PropIndex| {
+        !matches!(
+            engine.provenance_tracked(obj, p),
+            Some(Provenance::Default) | None
+        )
+    };
     let corner = |p: PropIndex| match engine.read_unless_bound_on_read(obj, p) {
         Some(v) if assigned(p) => v.to_number(),
         _ => radius,
