@@ -336,7 +336,7 @@ fn a_layer_has_the_desktops_defaults() {
     assert!(!read("mipmap").to_boolean());
     assert!(!read("smooth").to_boolean());
     assert_eq!(read("samplerName").to_js_string().as_str(), "source");
-    assert!(read("effect").is_null());
+    assert!(matches!(read("effect"), Value::Null));
 }
 
 /// A layer whose item fills a path with another layer's picture: the

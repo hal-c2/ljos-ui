@@ -197,7 +197,7 @@ Rectangle {
         .write_by_name(root, "gradient", Value::Null)
         .expect("gradient");
     assert!(warnings(&engine).is_empty());
-    assert!(engine.read_by_name(root, "gradient").is_null());
+    assert!(matches!(engine.read_by_name(root, "gradient"), Value::Null));
 }
 
 #[test]
