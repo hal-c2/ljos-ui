@@ -1408,6 +1408,34 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 5 errors
         """
 
+    # TypeScript: TS2430 at 4, TS2413 at 6 and 7; 3 is accepted. `A` takes its string index from
+    # `B` and its number index from `C`, which do not fit each other, yet tsc says nothing there:
+    # `C` has both, so TS2413 leaves the pair to TS2430, and TS2430 holds each base's signature
+    # alone, which `A` fits. Where no base has both, as for `G`, or the narrower one is its own,
+    # as for `F`, TS2413 is said.
+    Scenario: An interface whose inherited indexes come from two bases is held as tsc holds it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface B { [k: string]: string }
+        interface C { [k: string]: unknown; [k: number]: boolean }
+        interface A extends B, C {}
+        interface D extends C, B {}
+        interface E { [k: number]: boolean }
+        interface G extends B, E {}
+        interface F extends B, C { [k: number]: boolean }
+        export type All = A | D | G | F
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:11: error: a string key of `D` is an unknown value, and every string key of `B`, which it extends, is a string [ts-assign-type]
+        objects.ts:6:11: error: a number key of this object type is a boolean, and every string key is a string: a number key is a string key too [ts-assign-type]
+        objects.ts:7:28: error: a number key of this object type is a boolean, and every string key is a string: a number key is a string key too [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
     # TypeScript: TS2413 at 5, and twice at 7, once for each template of the union. An index
     # signature written with an alias or a union of keys is said where it is written, one finding
     # at a place, tsc's first.
