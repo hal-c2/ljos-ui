@@ -663,6 +663,58 @@ pub fn run_qt(files: &[QmlFile], run: &TestRun) -> Result<TestReport> {
     })
 }
 
+/// Set in the child [`run_refusing_builds`] starts.
+#[cfg(test)]
+const REFUSING_CHILD_VAR: &str = "LJOS_BDD_REFUSING_BUILDS_CHILD";
+
+/// Whether this test is the child [`run_refusing_builds`] started.
+#[cfg(test)]
+pub(crate) fn refusing_builds_child() -> bool {
+    std::env::var_os(REFUSING_CHILD_VAR).is_some()
+}
+
+/// Runs the test `name` of this binary again, alone, as a ledger run under
+/// `LJOS_FEATURES_NO_BUILD=1` with nothing built named: no set, no
+/// programs. The environment is the process's, which a test cannot change
+/// for itself while others run, so the steps are asked in a child. Its
+/// `cargo` fails at once, so a step that would build reaches it in no time
+/// and says so, rather than starting a build of minutes.
+#[cfg(all(test, unix))]
+pub(crate) fn run_refusing_builds(name: &str) {
+    let bin = tempfile::tempdir().expect("a directory for the stand-in cargo");
+    let cargo = bin.path().join("cargo");
+    std::fs::write(
+        &cargo,
+        "#!/bin/sh\necho \"cargo was run: $*\" >&2\nexit 97\n",
+    )
+    .expect("write the stand-in cargo");
+    std::fs::set_permissions(&cargo, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("make the stand-in cargo runnable");
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut paths = vec![bin.path().to_path_buf()];
+    paths.extend(std::env::split_paths(&path));
+    let out = Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", name, "--nocapture", "--test-threads=1"])
+        .env(REFUSING_CHILD_VAR, "1")
+        .env(NO_BUILD, "1")
+        .env("PATH", std::env::join_paths(paths).expect("a PATH"))
+        .env_remove("CARGO")
+        .env_remove("LJOS_DYLIB_SET")
+        .env_remove("LJOS_DYLIB_PROGRAMS")
+        .env_remove("LJOS_DYLIB_PROGRAMS_OUT")
+        .stdin(Stdio::null())
+        .output()
+        .expect("run the child");
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{said}");
+    // `--exact` with a name no test has runs nothing, and passes.
+    assert!(said.contains("1 passed"), "{said}");
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

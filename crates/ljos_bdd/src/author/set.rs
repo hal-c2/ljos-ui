@@ -1560,9 +1560,42 @@ impl Thread {
 #[cfg(test)]
 mod tests {
     use super::{
-        Dynamic, MODULE_HEADER, RUNTIME, STD, Thread, Threads, is_library, key, loaded_in_log,
-        of_another_build, pattern_of,
+        Dynamic, MODULE_HEADER, RUNTIME, STD, Thread, Threads, is_library, key, laid_out,
+        loaded_in_log, of_another_build, pattern_of, provide,
     };
+    use crate::backend::testrun;
+
+    // Asked in a ledger run under LJOS_FEATURES_NO_BUILD=1 with nothing
+    // built named, the set a scenario reads and a program it lays out are
+    // refused before the bundle runs, each naming what names a built one.
+    #[cfg(unix)]
+    #[test]
+    fn a_set_or_its_program_is_not_laid_out_when_builds_are_refused() {
+        if !testrun::refusing_builds_child() {
+            testrun::run_refusing_builds(
+                "author::set::tests::a_set_or_its_program_is_not_laid_out_when_builds_are_refused",
+            );
+            return;
+        }
+        let err = laid_out().expect_err("the set is refused");
+        assert!(
+            err.starts_with(
+                "LJOS_FEATURES_NO_BUILD=1, and the set the scenario reads would be built here"
+            ) && err.ends_with("name it with LJOS_DYLIB_SET"),
+            "{err}"
+        );
+        let project = tempfile::tempdir().unwrap();
+        let set = tempfile::tempdir().unwrap();
+        let err = provide(project.path(), ".", &["--dylib".to_owned()], set.path())
+            .expect_err("the program is refused");
+        assert!(
+            err.starts_with(
+                "LJOS_FEATURES_NO_BUILD=1, and the program built with [\"--dylib\"] would be built here"
+            ) && err.ends_with("name it with LJOS_DYLIB_PROGRAMS"),
+            "{err}"
+        );
+        assert!(!set.path().join("bin").exists(), "nothing is laid out");
+    }
 
     #[test]
     fn readelf_and_objdump_say_the_same_section_the_same() {
