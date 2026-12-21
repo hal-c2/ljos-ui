@@ -20,9 +20,10 @@ Feature: A checker message names the types as TypeScript writes them, where Type
   the name a declaration gives, at `return`, at the place an assignment
   writes and at the `satisfies` keyword; at each member's key, each
   element and an arrow's body where an object, an array or an arrow is
-  written out; where a call's arguments are missing or past the last; at
-  a readonly member's name; at a predicate's type; and at what is read
-  where it may have no members.
+  written out, the arrow one of an expression whose parameters are not
+  typed, any other function said once where it goes; where a call's
+  arguments are missing or past the last; at a readonly member's name; at
+  a predicate's type; and at what is read where it may have no members.
 
   Background:
     Given the file "Messages.ljos":
@@ -290,4 +291,33 @@ Feature: A checker message names the types as TypeScript writes them, where Type
       messages.ts:4:9: error: `w` is `number | "a" | "b" | boolean | T | string[] | Named | { a: number } | undefined`; this gives it `"c"` [ts-assign-type]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
+      """
+
+  # TypeScript: TS2322 at 2:14, 3:14, 4:51 and 8:24; TS2345 at 5:28 and 6:32; TS1360 at 7:42; 9 is
+  # accepted, as a literal returned where literals are wanted keeps its type.
+  Scenario: A function whose body is not elaborated is said once, where it goes
+    Given the file "messages.ts" without its indentation:
+      """ts
+      function call(cb: (x: number) => number): number { return cb(1) }
+      export const typed: (x: number) => number = (x: number) => "s"
+      export const block: (x: number) => number = (x) => { return "s" }
+      export const method: { m(x: number): number } = { m(x) { return "s" } }
+      export const passed = call((x: number) => "s")
+      export const expression = call(function (x) { return "s" })
+      export const kept = ((x: number) => "s") satisfies (x: number) => number
+      export const listed = [(x: number) => "s"] satisfies ((x: number) => number)[]
+      export const literal: () => "a" | "b" = () => { return "a" }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      messages.ts:2:14: error: `typed` is `(x: number) => number`; this gives it `(x: number) => string` [ts-assign-type]
+      messages.ts:3:14: error: `block` is `(x: number) => number`; this gives it `(x: number) => string` [ts-assign-type]
+      messages.ts:4:51: error: `method.m` is `(x: number) => number`; this gives it `(x: number) => string` [ts-assign-type]
+      messages.ts:5:28: error: `cb` is `(x: number) => number`; this gives it `(x: number) => string` [ts-assign-type]
+      messages.ts:6:32: error: `cb` is `(x: number) => number`; this gives it `(x: number) => string` [ts-assign-type]
+      messages.ts:7:42: error: this is to satisfy `(x: number) => number`; it is `(x: number) => string` [ts-assign-type]
+      messages.ts:8:24: error: `[0]` is `(x: number) => number`; this gives it `(x: number) => string` [ts-assign-type]
+      2 files, 7 errors, 0 warnings
+      ljos: 7 errors
       """
