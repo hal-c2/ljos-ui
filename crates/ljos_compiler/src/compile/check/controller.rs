@@ -104,6 +104,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     optional: false,
                     readonly: true,
                     symbol: false,
+                    numeric: false,
                 });
             }
             self.quiet -= 1;

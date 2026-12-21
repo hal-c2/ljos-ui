@@ -802,8 +802,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 other => other.as_declaration(),
             })
             .collect();
-        for declaration in bases_first(declarations) {
-            self.bind_ahead(declaration);
+        let ahead = bases_first(declarations);
+        let mut pending = Vec::new();
+        for &declaration in &ahead {
+            if self.bind_ahead_reading(declaration) {
+                pending.push(declaration);
+            }
             if module.declarations {
                 self.bind_declared(declaration);
             }
@@ -828,6 +832,15 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 other => {
                     self.statement(other);
                 }
+            }
+            let binds = match statement {
+                Statement::ExportDeclaration(export) => {
+                    matches!(export.declaration, Declaration::VariableDeclaration(_))
+                }
+                other => matches!(other, Statement::VariableDeclaration(_)),
+            };
+            if binds {
+                self.rebind_ahead(&mut pending, &ahead);
             }
         }
         self.exports(module)
@@ -943,6 +956,45 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             }
             _ => {}
         }
+    }
+
+    /// `bind_ahead`, true where it is a type that reads `typeof` a `let`
+    /// or `const` not yet bound, which is bound again once that is
+    /// (`rebind_ahead`): tsc reads `type T = typeof value` as `value`'s
+    /// type wherever `value` is declared in the scope.
+    pub(super) fn bind_ahead_reading(&mut self, declaration: &Declaration<'a>) -> bool {
+        let before = std::mem::replace(&mut self.dead_query, false);
+        self.bind_ahead(declaration);
+        let reads = std::mem::replace(&mut self.dead_query, before);
+        reads && is_type(declaration)
+    }
+
+    /// Binds again each type of `pending` (`bind_ahead_reading`), now that
+    /// a `let` or `const` has been bound, quietly, as what it says was said
+    /// when it was first bound. Where one of them reads it now, each type
+    /// of `ahead` (the scope's, bases first) is bound again too, so that
+    /// one naming it (`type Rows = T[]`) is what it is now. Those that
+    /// still read one not yet bound stay.
+    pub(super) fn rebind_ahead<'b>(
+        &mut self,
+        pending: &mut Vec<&'b Declaration<'a>>,
+        ahead: &[&'b Declaration<'a>],
+    ) {
+        if pending.is_empty() {
+            return;
+        }
+        self.quiet += 1;
+        let before = pending.len();
+        pending.retain(|declaration| self.bind_ahead_reading(declaration));
+        if pending.len() < before {
+            pending.clear();
+            for declaration in ahead {
+                if is_type(declaration) && self.bind_ahead_reading(declaration) {
+                    pending.push(declaration);
+                }
+            }
+        }
+        self.quiet -= 1;
     }
 
     /// Binds what `declaration` declares before it runs, as a block does:
@@ -1242,6 +1294,15 @@ fn declared<'a>(declaration: &Declaration<'a>) -> Vec<(&'a str, &'static str)> {
 /// interfaces and type aliases written before it that it names, which in
 /// its place it read as declared. A cycle, which TypeScript refuses for
 /// `extends`, is broken where it closes.
+/// Whether `declaration` declares a type: one `bind_ahead` binds again
+/// (`Checker::rebind_ahead`).
+fn is_type(declaration: &Declaration<'_>) -> bool {
+    matches!(
+        declaration,
+        Declaration::TSTypeAliasDeclaration(_) | Declaration::TSInterfaceDeclaration(_)
+    )
+}
+
 pub(super) fn bases_first<'d, 'a>(
     declarations: Vec<&'d Declaration<'a>>,
 ) -> Vec<&'d Declaration<'a>> {
