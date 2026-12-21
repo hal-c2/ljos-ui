@@ -774,7 +774,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 let reached = reached(directory, path);
                 if let Some(script) = self.bare_javascript(directory, path, reached.as_deref()) {
                     for specifier in import.specifiers.iter().flatten() {
-                        self.import_bare(specifier, &script);
+                        self.import_bare(specifier, &script, import.source.span);
                     }
                     continue;
                 }
@@ -902,20 +902,25 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
 
     /// Binds what a module imports from the JavaScript file `script`, which
     /// has no declarations: a namespace whose members are each
-    /// `ts-boundary`, and a name it picks is `ts-boundary` where it picks
-    /// it.
-    fn import_bare(&mut self, specifier: &ImportDeclarationSpecifier<'a>, script: &str) {
+    /// `ts-boundary`, and a name it picks is `ts-boundary` at `from`, the
+    /// file named, where tsc says a file without declarations is.
+    fn import_bare(
+        &mut self,
+        specifier: &ImportDeclarationSpecifier<'a>,
+        script: &str,
+        from: Span,
+    ) {
         match specifier {
             ImportDeclarationSpecifier::ImportNamespaceSpecifier(it) => {
                 let ty = self.arena.intern(Kind::Script(script.into()));
                 self.bind(it.local.name.as_str(), ty, Binding::Import);
             }
             ImportDeclarationSpecifier::ImportDefaultSpecifier(it) => {
-                self.boundary(script, "default", it.local.span);
+                self.boundary(script, "default", from);
                 self.bind(it.local.name.as_str(), Ty::ERROR, Binding::Import);
             }
             ImportDeclarationSpecifier::ImportSpecifier(it) => {
-                self.boundary(script, it.imported.name().as_str(), it.imported.span());
+                self.boundary(script, it.imported.name().as_str(), from);
                 self.bind(it.local.name.as_str(), Ty::ERROR, Binding::Import);
             }
         }
@@ -1209,7 +1214,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     {
                         for specifier in &export.specifiers {
                             let name = specifier.local.name();
-                            self.boundary(&script, name.as_str(), specifier.local.span());
+                            self.boundary(&script, name.as_str(), export.source.span);
                         }
                         continue;
                     }

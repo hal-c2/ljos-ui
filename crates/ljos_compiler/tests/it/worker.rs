@@ -94,8 +94,14 @@ fn a_module_a_worker_module_imports_is_shipped_with_it() {
 fn what_the_file_sends_is_checked_against_on_message_s_parameter() {
     let main = "import Ljos.Core\nimport Ljos.Ui\nItem {\n    Worker { id: sorter; module: \"./sort.lts\" }\n    function sort() { sorter.postMessage({ items: [\"b\", \"a\"] }) }\n}\n";
     let found = errors(main, &[("sort.lts", SORT)]);
-    assert_eq!(codes(&found), [Code::TsAssignType], "{found:?}");
-    assert!(found[0].2.contains("message.items"), "{found:?}");
+    // Each element that does not fit is said, as tsc says each.
+    assert_eq!(
+        codes(&found),
+        [Code::TsAssignType, Code::TsAssignType],
+        "{found:?}"
+    );
+    assert!(found[0].2.contains("message.items[0]"), "{found:?}");
+    assert!(found[1].2.contains("message.items[1]"), "{found:?}");
 }
 
 #[test]
@@ -392,7 +398,12 @@ fn a_component_built_on_a_worker_holds_its_users_to_its_module() {
     let found = sorter_errors(main);
     assert_eq!(
         codes(&found),
-        [Code::TsNoAny, Code::TsAssignType, Code::TsAssignType],
+        [
+            Code::TsNoAny,
+            Code::TsAssignType,
+            Code::TsAssignType,
+            Code::TsAssignType
+        ],
         "{found:?}"
     );
     assert!(

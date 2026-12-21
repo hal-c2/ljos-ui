@@ -10,9 +10,9 @@ use ljos_syntax::{
         Argument, ArrayExpressionElement, ArrowFunctionBody, AssignmentOperator, AssignmentTarget,
         AssignmentTargetMaybeDefault, AssignmentTargetProperty, BinaryOperator, BindingPattern,
         CallExpression, ChainElement, Expression, FormalParameters, Function, IdentifierReference,
-        LogicalOperator, ObjectPropertyKind, PropertyKey, SimpleAssignmentTarget, SpreadElement,
-        Statement, StaticMemberExpression, TSLiteral, TSSignature, TSTupleElement, TSType,
-        TSTypeAnnotation, TSTypeName, TSTypeOperatorOperator, TSTypeParameterDeclaration,
+        LogicalOperator, MemberExpression, ObjectPropertyKind, PropertyKey, SimpleAssignmentTarget,
+        SpreadElement, Statement, StaticMemberExpression, TSLiteral, TSSignature, TSTupleElement,
+        TSType, TSTypeAnnotation, TSTypeName, TSTypeOperatorOperator, TSTypeParameterDeclaration,
         TSTypeParameterInstantiation, TSTypePredicateName, TSTypeQuery, TSTypeQueryExprName,
         UnaryOperator, VariableDeclaration, VariableDeclarationKind,
     },
@@ -447,10 +447,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             let (name, word, to) = (param.name.clone(), self.word(param.ty), self.word(guard.ty));
             let span = annotation.type_annotation.span();
             let text = self.text(span).trim_start_matches("asserts ").to_string();
+            // Said at the type narrowed to, as tsc says it.
+            let at = match &annotation.type_annotation {
+                TSType::TSTypePredicate(predicate) => predicate
+                    .type_annotation
+                    .as_ref()
+                    .map_or(span, |written| written.type_annotation.span()),
+                _ => span,
+            };
             self.report(
                 Code::TsAssignType,
                 format!("`{text}` narrows `{name}`, {word}, to what it cannot be: {to}"),
-                span,
+                at,
             );
         }
         if asynchronous
@@ -544,7 +552,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     if let Some(declared) = declared {
                         let said = checker.returns_said();
                         let excess = declared_written.is_some()
-                            && checker.excess(expression, declared, given, &said);
+                            && (checker.excess(expression, declared, given, &said)
+                                || checker.elaborate(expression, declared, given, &said));
                         if !excess {
                             checker.check_return(declared, given, expression.span());
                         }
@@ -1727,7 +1736,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     Kind::Null => format!("`{of}` may be null: compare it with `null` first"),
                     _ => format!("{} has no member of that name", self.word(part)),
                 };
-                return self.untyped(name, &fix, property.span);
+                // What is unknown or may be null is said at the value read,
+                // as tsc says it; a member it has not is said at its name.
+                let at = match self.arena.kind(part) {
+                    Kind::Unknown | Kind::NonNullish | Kind::Null => object.span(),
+                    _ => property.span,
+                };
+                return self.untyped(name, &fix, at);
             }
         }
         self.member(receiver, name)
@@ -1936,7 +1951,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     return Ty::ERROR;
                 }
                 let mut reads = Reads::default();
-                let ty = self.index(object, index, m.span, &mut reads);
+                let ty = self.index(object, index, m.span, m.expression.span(), &mut reads);
                 // The desugar reads an item of an array pattern after it
                 // tested the array's length.
                 if self.desugared(m.expression.span().start) {
@@ -2002,9 +2017,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.arena.without_undefined(value)
     }
 
-    /// `object[index]`, written at `span`; `reads` is told what gave the
-    /// read undefined.
-    fn index(&mut self, object: Ty, index: Ty, span: Span, reads: &mut Reads) -> Ty {
+    /// `object[index]`, written at `span` with the key at `key`; `reads` is
+    /// told what gave the read undefined.
+    fn index(&mut self, object: Ty, index: Ty, span: Span, key: Span, reads: &mut Reads) -> Ty {
         let parts = self.arena.members(object);
         let mut found = Vec::new();
         let mut refused = false;
@@ -2035,12 +2050,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 Kind::Record(_) | Kind::Indexed(_) => match self.keyed_by(part, index, reads) {
                     Ok(ty) => ty,
-                    // tsc's TS7053 and TS7015: what it reads is `any`.
+                    // tsc's TS7053 and TS7015: what it reads is `any`. A
+                    // text key of what has only number keys is TS7015,
+                    // said at the key as tsc says it.
                     Err(fix) => {
                         if !refused {
                             refused = true;
                             let text = self.text(span);
-                            self.untyped(text, &fix, span);
+                            let numbered =
+                                matches!(self.arena.kind(part).shape(), Some((_, None, Some(_))));
+                            let at = match numbered && self.arena.is_string(index) {
+                                true => key,
+                                false => span,
+                            };
+                            self.untyped(text, &fix, at);
                         }
                         Ty::ERROR
                     }
@@ -2350,11 +2373,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let sends = receiver.is_some_and(|(object, name)| self.worker_sends(object, name));
         match self.arena.kind(callee).clone() {
             Kind::Function(_) if sends => {
-                let (ty, given) = self.apply_with(callee, &call.arguments, call.span);
+                let (ty, given) =
+                    self.apply_with_at(callee, &call.arguments, call.span, call_name(call));
                 self.worker_sent(&given, &call.arguments);
                 ty
             }
-            Kind::Function(_) => self.apply(callee, &call.arguments, call.span),
+            Kind::Function(_) => self.apply_call(callee, call),
             // The methods typed here are those `builtins::typed_at_call`
             // names; change both together.
             Kind::Method(receiver, Method::Array("map")) => self.map(receiver, call),
@@ -2384,7 +2408,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 match builtins::method_sig(&mut self.arena, receiver, method) {
                     Some(sig) => {
                         let f = self.arena.function(sig);
-                        self.apply(f, &call.arguments, call.span)
+                        self.apply_call(f, call)
                     }
                     None => self.loose_args(&call.arguments),
                 }
@@ -2392,7 +2416,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Kind::Global(global) => match builtins::global_call(&mut self.arena, global) {
                 Some(sig) => {
                     let f = self.arena.function(sig);
-                    self.apply(f, &call.arguments, call.span)
+                    self.apply_call(f, call)
                 }
                 None => {
                     self.loose_args(&call.arguments);
@@ -2444,8 +2468,27 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.apply_with(f, arguments, span).0
     }
 
+    /// `apply` of a call written `call`, whose arguments too few are said
+    /// at the name it calls.
+    fn apply_call(&mut self, f: Ty, call: &CallExpression<'a>) -> Ty {
+        self.apply_with_at(f, &call.arguments, call.span, call_name(call))
+            .0
+    }
+
     /// `apply`, with the types of the arguments given.
     fn apply_with(&mut self, f: Ty, arguments: &[Argument<'a>], span: Span) -> (Ty, Vec<Ty>) {
+        self.apply_with_at(f, arguments, span, span)
+    }
+
+    /// `apply_with`, where arguments too few are said at `named`, and too
+    /// many at those past the last the function takes, as tsc says them.
+    fn apply_with_at(
+        &mut self,
+        f: Ty,
+        arguments: &[Argument<'a>],
+        span: Span,
+        named: Span,
+    ) -> (Ty, Vec<Ty>) {
         let mut f = f;
         let mut read = None;
         if !self.arena.generics(f).is_empty() {
@@ -2466,13 +2509,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             self.report(
                 Code::TsAssignType,
                 format!("this call takes {count} arguments, and is given {given}"),
-                span,
+                past(arguments, count),
             );
         } else if !spread && given < required {
             self.report(
                 Code::TsAssignType,
                 format!("this call needs {required} arguments, and is given {given}"),
-                span,
+                named,
             );
         }
         let mut given_types = Vec::with_capacity(arguments.len());
@@ -2480,7 +2523,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             let want = self.sig_param(f, at).map(|(ty, _)| ty);
             let ty = match &read {
                 Some(types) => types[at],
-                None => self.argument(argument, want),
+                None => self.placed(Some(argument.span()), |this| this.argument(argument, want)),
             };
             given_types.push(ty);
             if let Some(want) = want {
@@ -2498,8 +2541,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     None => false,
                 };
                 if !excess && !self.takes(want, ty) {
-                    let wanted = self.word(want);
-                    self.check_assign(&name, want, &wanted, ty, argument.span());
+                    let said = Said::Named(name.clone());
+                    let elaborated = match argument.as_expression() {
+                        Some(argument) => self.elaborate(argument, want, ty, &said),
+                        None => false,
+                    };
+                    if !elaborated {
+                        let wanted = self.word(want);
+                        self.check_assign(&name, want, &wanted, ty, argument.span());
+                    }
                 }
             }
         }
@@ -2749,7 +2799,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             return self.loose_args(&call.arguments);
         };
         let f = self.arena.function(sig);
-        let (ret, given) = self.apply_with(f, &call.arguments, call.span);
+        let (ret, given) = self.apply_with_at(f, &call.arguments, call.span, call_name(call));
         let Kind::Array { elem, .. } = *self.arena.kind(receiver) else {
             return ret;
         };
@@ -2825,7 +2875,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             self.report(
                 Code::TsAssignType,
                 format!("this call takes {count} type arguments, and is given {given}"),
-                written.span,
+                listed_span(written),
             );
             return self.arena.erase(f);
         }
@@ -3266,7 +3316,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             self.report(
                 Code::TsAssignType,
                 "this call needs 1 arguments, and is given 0".to_string(),
-                call.span,
+                call_name(call),
             );
             return Ty::ERROR;
         };
@@ -3277,7 +3327,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     "this call takes 2 arguments, and is given {}",
                     call.arguments.len()
                 ),
-                call.span,
+                past(&call.arguments, 2),
             );
         }
         let given = self.argument(items, None);
@@ -3498,7 +3548,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     "this call takes 1 type argument, and is given {}",
                     written.params.len()
                 ),
-                written.span,
+                listed_span(written),
             );
             self.loose_args(&call.arguments);
             return Ty::ERROR;
@@ -3600,7 +3650,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     "this call takes {count} arguments, and is given {}",
                     call.arguments.len()
                 ),
-                call.span,
+                past(&call.arguments, count),
             );
         }
         let mut gives = Vec::with_capacity(count);
@@ -3647,7 +3697,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     "this call takes 1 type argument, and is given {}",
                     written.params.len()
                 ),
-                written.span,
+                listed_span(written),
             );
             self.loose_args(&call.arguments);
             return Ty::ERROR;
@@ -3709,7 +3759,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             self.report(
                 Code::TsAssignType,
                 format!("this call takes {count} arguments, and is given {given}"),
-                call.span,
+                past(&call.arguments, count),
             );
         }
     }
@@ -3730,7 +3780,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     self.report(
                         Code::TsAssignType,
                         "this call needs 1 arguments, and is given 0".to_string(),
-                        call.span,
+                        call_name(call),
                     );
                     ty
                 }
@@ -3801,7 +3851,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             self.report(
                 Code::TsAssignType,
                 "this call needs 1 arguments, and is given 0".to_string(),
-                call.span,
+                call_name(call),
             );
             return Ty::ERROR;
         };
@@ -4625,7 +4675,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     let wanted = want.and_then(|want| self.member_want(want, name, symbol));
                     let field_want = wanted.map(|field| field.0);
                     self.own_literal = own;
-                    let ty = self.expr(&property.value, field_want);
+                    let key = match property.computed {
+                        true => Span::new(property.span.start, property.key.span().end + 1),
+                        false => property.key.span(),
+                    };
+                    let ty = self.placed(Some(key), |this| this.expr(&property.value, field_want));
                     // What `satisfies` is given keeps its own type, which
                     // is a literal only where one is wanted (`{ n: 1 }`
                     // satisfying `{ n: number }` has a `number`).
@@ -4846,7 +4900,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         let name = m.property.name.as_str();
                         self.renamed_write(object, name, m);
                         if self.forbid_member(name, m.property.span)
-                            || self.write_member(object, name, m.property.span)
+                            || self.write_member(object, name, m.property.span, m.span)
                         {
                             return self.expr(&assignment.right, None);
                         }
@@ -4871,7 +4925,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         if self.write_key(object, index, m.span) {
                             return self.expr(&assignment.right, None);
                         }
-                        let ty = self.index(object, index, m.span, &mut Reads::default());
+                        let key = m.expression.span();
+                        let ty = self.index(object, index, m.span, key, &mut Reads::default());
                         let ty = self.arena.without_undefined(ty);
                         // Named by what is written, so the value given is
                         // checked against what the key holds, as tsc does.
@@ -4897,13 +4952,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 };
                 let given = match assignment.operator {
                     AssignmentOperator::Assign => {
+                        let target = Some(assignment.left.span());
+                        let want = place.exact.unwrap_or(place.ty);
                         let given =
-                            self.expr(&assignment.right, Some(place.exact.unwrap_or(place.ty)));
+                            self.placed(target, |this| this.expr(&assignment.right, Some(want)));
                         if let Some(exact) = place.exact
                             && self.arena.has_undefined(given)
                             && !self.arena.has_undefined(exact)
                         {
-                            self.optional_exact(&place.name, assignment.right.span());
+                            self.optional_exact(&place.name, assignment.left.span());
                             return given;
                         }
                         given
@@ -4930,7 +4987,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         place.ty
                     };
                     let said = Said::Named(place.name.to_string());
-                    if !self.excess(&assignment.right, takes, given, &said) {
+                    if !self.excess(&assignment.right, takes, given, &said)
+                        && !self.elaborate(&assignment.right, takes, given, &said)
+                    {
                         // Said at the target, as TypeScript says it.
                         self.check_assign_at(
                             &place.name,
@@ -5261,7 +5320,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // A member the type does not name is said once, as tsc says
                 // it in place of the type the value does not go into.
                 let excess = self.excess(&satisfies.expression, want, checked, &Said::Satisfies);
-                if clean && !excess {
+                let was = std::mem::replace(&mut self.satisfying, true);
+                let elaborated = clean
+                    && !excess
+                    && self.elaborate(&satisfies.expression, want, checked, &Said::Satisfies);
+                self.satisfying = was;
+                if clean && !excess && !elaborated {
                     // Said at the keyword, as TypeScript says it.
                     let (end, start) = (
                         satisfies.expression.span().end,
@@ -5319,7 +5383,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             let object = self.expr(member.object(), None);
                             match member.static_property_name() {
                                 Some(name) => {
-                                    self.write_member(object, name, member.span());
+                                    let named = match member {
+                                        MemberExpression::StaticMemberExpression(m) => {
+                                            m.property.span
+                                        }
+                                        member => member.span(),
+                                    };
+                                    self.write_member(object, name, named, member.span());
                                     self.member(object, name)
                                 }
                                 None => {
@@ -5654,6 +5724,272 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             _ => false,
         }
+    }
+
+    /// Whether `given` does not go where `target` is wanted, as
+    /// `check_assign_at` judges it.
+    pub(super) fn refuses(&mut self, target: Ty, given: Ty) -> bool {
+        let taken = match self.goes_by_members(target, given) {
+            Some(met) => met,
+            None if self.satisfying => self.takes_as(target, given, false),
+            None => self.takes(target, given),
+        };
+        !taken
+            && !self.names_a_state(target, given)
+            && !(self.satisfying && self.meets_some(target, given))
+    }
+
+    /// tsc's elaboration: where `e`, read as `given`, does not go where
+    /// `target` is wanted, and is a literal written in place, the mismatch
+    /// is said where tsc says it: at each member whose value does not fit
+    /// (its key), each element that does not (itself), and the expression
+    /// an arrow function returns, as far down as a literal is written. A
+    /// function whose call would fit is said at itself. True where it said
+    /// something; the place is then said nothing of.
+    pub(super) fn elaborate(
+        &mut self,
+        e: &Expression<'a>,
+        target: Ty,
+        given: Ty,
+        said: &Said,
+    ) -> bool {
+        if !self.refuses(target, given) {
+            return false;
+        }
+        // Most likely a call left out: tsc says it at the function.
+        if let (Kind::Function(sig), Said::Named(name)) = (self.arena.kind(given), said) {
+            let ret = sig.ret;
+            if sig.guard.is_none()
+                && !matches!(self.arena.kind(ret), Kind::Error | Kind::Never)
+                && self.takes(target, ret)
+            {
+                let name = name.clone();
+                let word = self.word(target);
+                self.check_assign(&name, target, &word, given, e.span());
+                return true;
+            }
+        }
+        match e {
+            Expression::ParenthesizedExpression(inner) => {
+                self.elaborate(&inner.expression, target, given, said)
+            }
+            Expression::TSAsExpression(cast) if is_const(&cast.type_annotation) => {
+                self.elaborate(&cast.expression, target, given, said)
+            }
+            Expression::SequenceExpression(sequence) => match sequence.expressions.last() {
+                Some(last) => self.elaborate(last, target, given, said),
+                None => false,
+            },
+            Expression::AssignmentExpression(assignment)
+                if assignment.operator == AssignmentOperator::Assign =>
+            {
+                self.elaborate(&assignment.right, target, given, said)
+            }
+            Expression::ObjectExpression(object) => self.elaborate_object(object, target, said),
+            Expression::ArrayExpression(array) => self.elaborate_array(array, target, said),
+            Expression::ArrowFunctionExpression(arrow) => {
+                self.elaborate_arrow(arrow, target, given, said)
+            }
+            _ => false,
+        }
+    }
+
+    /// What `value`, read quietly as it is where `want` is wanted, is: a
+    /// member's or an element's own type, which the literal's type has
+    /// lost (`[xs, words]` is a `(number[] | string[])[]`).
+    fn read_quietly(&mut self, value: &Expression<'a>, want: Ty) -> Ty {
+        self.quiet += 1;
+        let ty = self.expr(value, Some(want));
+        self.quiet -= 1;
+        ty
+    }
+
+    /// A member or element that does not fit, said at `at`: further down
+    /// where its value is a literal, else there.
+    fn elaborate_at(
+        &mut self,
+        value: Option<&Expression<'a>>,
+        want: Ty,
+        got: Ty,
+        said: &Said,
+        at: Span,
+    ) {
+        if let Some(value) = value
+            && self.elaborate(value, want, got, said)
+        {
+            return;
+        }
+        let name = match said {
+            Said::Named(name) => name.clone(),
+            _ => String::new(),
+        };
+        let word = self.word(want);
+        let span = value.map_or(at, |value| value.span());
+        self.check_assign_at(&name, want, &word, got, span, at);
+    }
+
+    fn elaborate_object(
+        &mut self,
+        object: &oxc_ast::ast::ObjectExpression<'a>,
+        target: Ty,
+        said: &Said,
+    ) -> bool {
+        let target = self.arena.without_undefined(target);
+        let target = self.discriminant(target, object);
+        let parts: Vec<Ty> = self
+            .arena
+            .members(target)
+            .into_iter()
+            .filter(|&part| !self.arena.is_primitive(part))
+            .collect();
+        let mut said_any = false;
+        for property in &object.properties {
+            // A spread's keys are not written here, nor are an accessor's
+            // values: tsc says them at the place.
+            let ObjectPropertyKind::ObjectProperty(property) = property else {
+                continue;
+            };
+            if property.kind != oxc_ast::ast::PropertyKind::Init {
+                continue;
+            }
+            let Some((name, symbol)) = self.literal_key(property) else {
+                continue;
+            };
+            // What the member reads as: an optional one may be missing,
+            // so `undefined` given for it is no mismatch of the member's
+            // (`exactOptionalPropertyTypes` says that of the whole).
+            let mut wants: Vec<Ty> = Vec::with_capacity(parts.len());
+            for part in &parts {
+                if let Some((ty, optional)) = self.record_key(*part, &name, symbol) {
+                    wants.push(match optional {
+                        true => self.arena.or(ty, Ty::UNDEFINED),
+                        false => ty,
+                    });
+                }
+            }
+            if wants.is_empty() {
+                continue;
+            }
+            let want = self.arena.union(wants);
+            let got = self.read_quietly(&property.value, want);
+            if !self.refuses(want, got) {
+                continue;
+            }
+            said_any = true;
+            // A computed key is said with its brackets, as tsc says it.
+            let key = property.key.span();
+            let at = match property.computed {
+                true => Span::new(property.span.start, key.end + 1),
+                false => key,
+            };
+            let value = (!property.method && !property.shorthand).then_some(&property.value);
+            self.elaborate_at(value, want, got, &said.member(&name), at);
+        }
+        said_any
+    }
+
+    fn elaborate_array(
+        &mut self,
+        array: &oxc_ast::ast::ArrayExpression<'a>,
+        target: Ty,
+        said: &Said,
+    ) -> bool {
+        let target = self.arena.without_undefined(target);
+        let parts = self.arena.members(target);
+        let mut said_any = false;
+        for (at, element) in array.elements.iter().enumerate() {
+            if matches!(
+                element,
+                ArrayExpressionElement::SpreadElement(_) | ArrayExpressionElement::Elision(_)
+            ) {
+                continue;
+            }
+            let element = element.to_expression();
+            // What each array of the target holds, and what each object
+            // type gives the index, as tsc reads `target[at]`: its member
+            // of that name, else its number or string index signature. A
+            // template one (`${number}`) tsc does not read by a number, so
+            // what only it covers is said of the whole.
+            let key = at.to_string();
+            let mut wants: Vec<Ty> = Vec::with_capacity(parts.len());
+            for part in &parts {
+                let kind = self.arena.kind(*part);
+                let want = match (kind, kind.shape()) {
+                    (Kind::Array { elem, .. }, _) => Some((*elem, false)),
+                    (_, Some((fields, string, number))) => {
+                        match fields.iter().find(|field| field.named(&key)) {
+                            Some(field) => Some((field.ty, field.optional)),
+                            None => number.or(string).map(|index| (index.value, false)),
+                        }
+                    }
+                    _ => None,
+                };
+                wants.extend(want.map(|(ty, optional)| match optional {
+                    true => self.arena.or(ty, Ty::UNDEFINED),
+                    false => ty,
+                }));
+            }
+            if wants.is_empty() {
+                continue;
+            }
+            let want = self.arena.union(wants);
+            let got = self.read_quietly(element, want);
+            if !self.refuses(want, got) {
+                continue;
+            }
+            said_any = true;
+            self.elaborate_at(
+                Some(element),
+                want,
+                got,
+                &said.at(&format!("[{at}]")),
+                element.span(),
+            );
+        }
+        said_any
+    }
+
+    /// An arrow function that returns an expression, with no parameter
+    /// annotated, is said at what it returns where that does not fit.
+    fn elaborate_arrow(
+        &mut self,
+        arrow: &oxc_ast::ast::ArrowFunctionExpression<'a>,
+        target: Ty,
+        given: Ty,
+        said: &Said,
+    ) -> bool {
+        if matches!(arrow.body, ArrowFunctionBody::FunctionBody(_))
+            || arrow
+                .params
+                .items
+                .iter()
+                .any(|param| param.type_annotation.is_some())
+        {
+            return false;
+        }
+        let body = arrow.body.to_expression();
+        let Kind::Function(sig) = self.arena.kind(given) else {
+            return false;
+        };
+        let got = sig.ret;
+        let rets: Vec<Ty> = self
+            .arena
+            .members(target)
+            .into_iter()
+            .filter_map(|part| match self.arena.kind(part) {
+                Kind::Function(sig) => Some(sig.ret),
+                _ => None,
+            })
+            .collect();
+        if rets.is_empty() {
+            return false;
+        }
+        let want = self.arena.union(rets);
+        if !self.refuses(want, got) {
+            return false;
+        }
+        self.elaborate_at(Some(body), want, got, &said.at("()"), body.span());
+        true
     }
 
     /// The members of the union `want` an object literal is by its
@@ -6059,27 +6395,32 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 
-    /// A write to the member `name` of `object`: whether a part of it
-    /// declares the member readonly, which is reported.
-    fn write_member(&mut self, object: Ty, name: &str, span: Span) -> bool {
-        let readonly = self.arena.members(object).into_iter().any(|part| {
+    /// A write to the member `name` of `object`, named at `span` in the
+    /// target `whole`: whether a part of it declares the member readonly,
+    /// which is reported. A readonly field is said at its name and a
+    /// readonly index signature at the target, as tsc says them (TS2540,
+    /// TS2542).
+    fn write_member(&mut self, object: Ty, name: &str, span: Span, whole: Span) -> bool {
+        let mut at = None;
+        for part in self.arena.members(object) {
             let kind = self.arena.kind(part);
-            match kind.shape() {
-                Some((fields, ..)) => match fields.iter().find(|f| f.named(name)) {
-                    Some(field) => field.readonly,
-                    None => kind.index_readonly(name) == Some(true),
-                },
-                None => false,
+            let Some((fields, ..)) = kind.shape() else {
+                continue;
+            };
+            match fields.iter().find(|f| f.named(name)) {
+                Some(field) if field.readonly => at = Some(span),
+                Some(_) => {}
+                None if kind.index_readonly(name) == Some(true) => at = at.or(Some(whole)),
+                None => {}
             }
-        });
-        if readonly {
-            self.report(
-                Code::TsReadonly,
-                format!("`{name}` is readonly: build a new object with the value it should have"),
-                span,
-            );
         }
-        readonly
+        let Some(at) = at else { return false };
+        self.report(
+            Code::TsReadonly,
+            format!("`{name}` is readonly: build a new object with the value it should have"),
+            at,
+        );
+        true
     }
 
     /// A write to an element of `object`, written at `span`: whether it is
@@ -6144,13 +6485,24 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         readonly
     }
 
-    /// An optional member given `undefined`, written at `span`.
+    /// An optional member given `undefined`, written at `span`: said where
+    /// the object goes, as tsc says it, when that is known.
     fn optional_exact(&mut self, name: &str, span: Span) {
+        let at = self.exact_at.unwrap_or(span);
         self.report(
             Code::TsOptionalExact,
             format!("`{name}` is optional: leave it out rather than set it to undefined"),
-            span,
+            at,
         );
+    }
+
+    /// Runs `read` with `at` as where what it reads goes, and then puts
+    /// back the place before.
+    fn placed<T>(&mut self, at: Option<Span>, read: impl FnOnce(&mut Self) -> T) -> T {
+        let before = std::mem::replace(&mut self.exact_at, at);
+        let read = read(self);
+        self.exact_at = before;
+        read
     }
 
     /// What a value of type `given` written to a place of type `declared`
@@ -6856,7 +7208,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 return self.loose_args(&call.arguments);
             };
             let f = self.arena.function(sig);
-            return self.apply(f, &call.arguments, call.span);
+            return self.apply_call(f, call);
         };
         self.quiet += 1;
         let ty = self.expr(value, None);
@@ -6881,7 +7233,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             ret: ty,
             guard: None,
         });
-        let ret = self.apply(f, &call.arguments, call.span);
+        let ret = self.apply_call(f, call);
         if name == "use" {
             self.disposable(ty, asynchronous, &format!("`{name}`"), value.span());
         }
@@ -7939,7 +8291,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .map(|annotation| self.annot(&annotation.type_annotation));
             let ty = match &declarator.init {
                 Some(init) => {
-                    let given = self.expr(init, written);
+                    let id = declarator.id.span();
+                    let at = (written.is_some() && !self.desugared(id.start)).then_some(id);
+                    let given = self.placed(at, |this| this.expr(init, written));
                     if let Some(asynchronous) = using {
                         self.disposable(
                             given,
@@ -7956,7 +8310,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         Some(written) => {
                             let name = pattern_name(&declarator.id);
                             let said = Said::Named(name.to_string());
-                            if !self.excess(init, written, given, &said) {
+                            if !self.excess(init, written, given, &said)
+                                && !self.elaborate(init, written, given, &said)
+                            {
                                 let word = self.word(written);
                                 // Said at the name, as TypeScript says it,
                                 // but for a name the desugar wrote.
@@ -8199,8 +8555,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Statement::ReturnStatement(statement) => {
                 let declared = self.fns.last().and_then(|ctx| ctx.ret);
                 let want = declared.or(self.fns.last().and_then(|ctx| ctx.hint));
+                let start = statement.span.start;
+                let keyword = (declared.is_some()
+                    && !self.desugared(start)
+                    && self.text(statement.span).get(..6) == Some("return"))
+                .then(|| Span::new(start, start + "return".len() as u32));
                 let given = match &statement.argument {
-                    Some(argument) => self.expr(argument, want),
+                    Some(argument) => self.placed(keyword, |this| this.expr(argument, want)),
                     None => Ty::UNDEFINED,
                 };
                 let given = if self.fns.last().is_some_and(|ctx| ctx.asynchronous) {
@@ -8228,6 +8589,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         Some(argument) if written => {
                             let said = self.returns_said();
                             self.excess(argument, declared, given, &said)
+                                || self.elaborate(argument, declared, given, &said)
                         }
                         _ => false,
                     };
@@ -10156,6 +10518,33 @@ enum Items {
 }
 
 /// `as const`, which asserts nothing the value is not.
+/// Where tsc says a call's arguments are too few: the name it calls, a
+/// member's own (`resolve` of `Promise.resolve()`), else what it calls.
+fn call_name(call: &CallExpression<'_>) -> Span {
+    match &call.callee {
+        Expression::StaticMemberExpression(member) => member.property.span,
+        callee => callee.span(),
+    }
+}
+
+/// Where tsc says arguments are too many: from the first past the `count`
+/// a function takes to the last.
+fn past(arguments: &[Argument<'_>], count: usize) -> Span {
+    match (arguments.get(count), arguments.last()) {
+        (Some(first), Some(last)) => Span::new(first.span().start, last.span().end),
+        _ => Span::default(),
+    }
+}
+
+/// The type arguments written, without their brackets, where tsc says
+/// they are not as many as a function declares.
+fn listed_span(written: &TSTypeParameterInstantiation<'_>) -> Span {
+    match (written.params.first(), written.params.last()) {
+        (Some(first), Some(last)) => Span::new(first.span().start, last.span().end),
+        _ => written.span,
+    }
+}
+
 fn is_const(annotation: &TSType<'_>) -> bool {
     matches!(annotation, TSType::TSTypeReference(reference)
         if matches!(&reference.type_name, TSTypeName::IdentifierReference(id) if id.name == "const"))
