@@ -573,14 +573,35 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// Reports `name`, read off the JavaScript file at `key`, which has no
     /// declarations, at `span`.
     pub(super) fn boundary(&mut self, key: &str, name: &str, span: Span) {
+        let name = [format!("`{name}`")];
+        self.boundary_of(key, &name, &name, span);
+    }
+
+    /// Reports what a declaration reads off the JavaScript file at `key`,
+    /// which has no declarations, once at `span`: `read` is each name it
+    /// reads, `declaring` what the declarations beside the file would have
+    /// to say for it, each written out. tsc says such a file once per
+    /// import or re-export, however many names it picks (TS7016), so every
+    /// name is said there, not only the first.
+    fn boundary_of(&mut self, key: &str, read: &[String], declaring: &[String], span: Span) {
         let declarations = erase::declarations_of(key).unwrap_or_default();
         let declarations = declarations.rsplit('/').next().unwrap_or_default();
+        let what = match read {
+            [] => format!("{key} has"),
+            [_] => format!("{} of {key} has", listed(read)),
+            _ => format!("{} of {key} have", listed(read)),
+        };
+        let declaring = if declaring.is_empty() {
+            "what it exports".to_string()
+        } else {
+            listed(declaring)
+        };
         self.report(
             Code::TsBoundary,
             format!(
-                "`{name}` of {key} has no type: {key} has no declarations; write {declarations} \
-                 beside it, declaring `{name}` (and what has no fixed shape as `unknown`, for a \
-                 decoder to narrow)"
+                "{what} no type: {key} has no declarations; write {declarations} beside it, \
+                 declaring {declaring} (and what has no fixed shape as `unknown`, for a decoder \
+                 to narrow)"
             ),
             span,
         );
@@ -773,8 +794,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 }
                 let reached = reached(directory, path);
                 if let Some(script) = self.bare_javascript(directory, path, reached.as_deref()) {
-                    for specifier in import.specifiers.iter().flatten() {
-                        self.import_bare(specifier, &script, import.source.span);
+                    // `import "./x.js"` reads nothing off the file, and
+                    // tsc says nothing of it; `import {} from` it does.
+                    if let Some(specifiers) = &import.specifiers {
+                        self.import_bare(specifiers, &script, import.source.span);
                     }
                     continue;
                 }
@@ -901,29 +924,37 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     }
 
     /// Binds what a module imports from the JavaScript file `script`, which
-    /// has no declarations: a namespace whose members are each
-    /// `ts-boundary`, and a name it picks is `ts-boundary` at `from`, the
-    /// file named, where tsc says a file without declarations is.
+    /// has no declarations, each name as nothing known, and says the
+    /// import once at `from`, the file named, where tsc says a file
+    /// without declarations is: a namespace too, which is said there and
+    /// not again at each member read of it.
     fn import_bare(
         &mut self,
-        specifier: &ImportDeclarationSpecifier<'a>,
+        specifiers: &[ImportDeclarationSpecifier<'a>],
         script: &str,
         from: Span,
     ) {
-        match specifier {
-            ImportDeclarationSpecifier::ImportNamespaceSpecifier(it) => {
-                let ty = self.arena.intern(Kind::Script(script.into()));
-                self.bind(it.local.name.as_str(), ty, Binding::Import);
+        let mut read = Vec::new();
+        let mut declaring = Vec::new();
+        for specifier in specifiers {
+            match specifier {
+                ImportDeclarationSpecifier::ImportNamespaceSpecifier(it) => {
+                    read.push(format!("`{}`", it.local.name));
+                    declaring.push(format!("what `{}` reads", it.local.name));
+                }
+                ImportDeclarationSpecifier::ImportDefaultSpecifier(_) => {
+                    read.push("`default`".to_string());
+                    declaring.push("`default`".to_string());
+                }
+                ImportDeclarationSpecifier::ImportSpecifier(it) => {
+                    let name = format!("`{}`", it.imported.name());
+                    declaring.push(name.clone());
+                    read.push(name);
+                }
             }
-            ImportDeclarationSpecifier::ImportDefaultSpecifier(it) => {
-                self.boundary(script, "default", from);
-                self.bind(it.local.name.as_str(), Ty::ERROR, Binding::Import);
-            }
-            ImportDeclarationSpecifier::ImportSpecifier(it) => {
-                self.boundary(script, it.imported.name().as_str(), from);
-                self.bind(it.local.name.as_str(), Ty::ERROR, Binding::Import);
-            }
+            self.bind(specifier.local().name.as_str(), Ty::ERROR, Binding::Import);
         }
+        self.boundary_of(script, &read, &declaring, from);
     }
 
     /// Binds what a declaration of a JavaScript file's declarations says
@@ -1212,10 +1243,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     let reached = reached(directory, path);
                     if let Some(script) = self.bare_javascript(directory, path, reached.as_deref())
                     {
-                        for specifier in &export.specifiers {
-                            let name = specifier.local.name();
-                            self.boundary(&script, name.as_str(), export.source.span);
-                        }
+                        let read: Vec<String> = export
+                            .specifiers
+                            .iter()
+                            .map(|specifier| format!("`{}`", specifier.local.name()))
+                            .collect();
+                        self.boundary_of(&script, &read, &read, export.source.span);
                         continue;
                     }
                     let from = reached.and_then(|key| self.module_at(&key));
