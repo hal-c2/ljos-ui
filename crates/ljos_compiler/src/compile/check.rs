@@ -514,6 +514,10 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// Whether what is elaborated is what `satisfies` is given, which is
     /// held to what it is and goes into no place (`check_satisfies`).
     pub(super) satisfying: bool,
+    /// Whether the literal being elaborated is one a later spread writes
+    /// over, so that its members are what the whole gives them, as tsc
+    /// reads them (`elaborate_object`).
+    pub(super) spread_over: bool,
     /// The generic function the last call of one was made, by the module
     /// and span of the call: what its guard narrows to is what its
     /// arguments made of it as they were read, not as reading them again
@@ -650,6 +654,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             dead_query: false,
             exact_at: None,
             satisfying: false,
+            spread_over: false,
             generic_call: None,
             locals: Vec::new(),
             next_local: 0,
