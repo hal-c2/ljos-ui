@@ -34,6 +34,8 @@ impl Ty {
     /// `undefined`, as `v !== null` leaves it with `undefined` beside it.
     /// Nothing can be read off it, but `typeof` still narrows it.
     pub(crate) const NON_NULLISH: Ty = Ty(13);
+    /// `symbol`: what keys a `[key: symbol]` index signature reads.
+    pub(crate) const SYMBOL: Ty = Ty(14);
 }
 
 /// A built-in global of TYPES.md.
@@ -214,8 +216,6 @@ pub(crate) struct Index {
     pub(crate) readonly: bool,
 }
 
-/// The key of a template literal type: ``data-${string}`` is the text
-/// `data-` and then any string.
 /// A key an index signature or `Record<K, V>` is written with.
 pub(crate) enum IndexKey {
     String,
@@ -229,6 +229,8 @@ pub(crate) enum IndexKey {
     Numeral(Box<str>),
 }
 
+/// A template literal type: ``data-${string}`` is the text `data-` and
+/// then any string.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Pattern(pub(crate) Box<[Piece]>);
 
@@ -239,6 +241,9 @@ pub(crate) enum Piece {
     String,
     /// `${number}`: text JavaScript reads as a finite number.
     Number,
+    /// `${bigint}`: text JavaScript reads as a bigint written in place,
+    /// without its `n`: `12`, `-0x1f`.
+    BigInt,
 }
 
 impl Pattern {
@@ -271,6 +276,73 @@ impl Pattern {
     /// signature reads as tsc sees them.
     pub(crate) fn is_number(&self) -> bool {
         matches!(&*self.0, [Piece::Number])
+    }
+
+    /// The pattern made of `pieces` as tsc makes a template literal type:
+    /// texts side by side are one, a pattern of no hole is the string it
+    /// writes, and one of `${string}` holes alone (`${string}${string}`)
+    /// is `string`.
+    pub(crate) fn normal(pieces: Vec<Piece>) -> Result<Pattern, Normal> {
+        let mut merged: Vec<Piece> = Vec::with_capacity(pieces.len());
+        for piece in pieces {
+            match (merged.last_mut(), piece) {
+                (_, Piece::Text(text)) if text.is_empty() => {}
+                (Some(Piece::Text(last)), Piece::Text(text)) => {
+                    *last = format!("{last}{text}").into();
+                }
+                (_, piece) => merged.push(piece),
+            }
+        }
+        match merged.as_slice() {
+            [] => Err(Normal::Text("".into())),
+            [Piece::Text(text)] => Err(Normal::Text(text.clone())),
+            holes if holes.iter().all(|piece| matches!(piece, Piece::String)) => {
+                Err(Normal::String)
+            }
+            _ => Ok(Pattern(merged.into_boxed_slice())),
+        }
+    }
+
+    /// The pattern as a JSON Schema (ECMA-262) regular expression that
+    /// finds every key of it. A hole that runs to a text of one character
+    /// is anything but that character, as tsc reads it; one that runs to a
+    /// longer text is anything, the least of it first, which lets by keys
+    /// tsc reads otherwise; a `${number}` is told by its characters only,
+    /// so `1e400` is let by, and a `${number}` or `${bigint}` hole that
+    /// runs to a text may run past where tsc stops. It never leaves out a
+    /// key of the pattern.
+    pub(crate) fn regex(&self) -> String {
+        let (texts, holes) = self.split();
+        let mut regex = String::from("^");
+        push_escaped(&mut regex, &texts[0], false);
+        for (at, hole) in holes.iter().enumerate() {
+            let after = &texts[at + 1];
+            let last = at + 1 == holes.len();
+            let hole = match hole {
+                // The rest, which a pattern that ends there need not say.
+                Piece::String if last && after.is_empty() => return regex,
+                Piece::String if last => "[\\s\\S]*".to_string(),
+                Piece::String if after.is_empty() => "[\\s\\S]".to_string(),
+                Piece::String => match single(after) {
+                    Some(c) => {
+                        let mut class = String::from("[^");
+                        push_escaped(&mut class, &c.to_string(), true);
+                        class.push_str("]*");
+                        class
+                    }
+                    None => "[\\s\\S]*?".to_string(),
+                },
+                Piece::Number if !last && after.is_empty() => format!("[0-9{SPACE}]"),
+                Piece::Number => number_regex(),
+                Piece::BigInt if !last && after.is_empty() => "[0-9]".to_string(),
+                Piece::BigInt => BIGINT_TEXT.to_string(),
+                Piece::Text(_) => unreachable!("a hole is no text"),
+            };
+            regex.push_str(&hole);
+            push_escaped(&mut regex, after, false);
+        }
+        regex.push('$');
+        regex
     }
 
     /// The pattern as tsc keeps a template: texts around its holes, one
@@ -346,17 +418,62 @@ impl Pattern {
             .iter()
             .zip(read)
             .all(|(hole, ((s0, a0), (s1, a1)))| match hole {
+                Piece::String | Piece::Text(_) => true,
                 Piece::Number if s0 == s1 => is_number_text(&text(s0)[a0..a1]),
-                // A template reads as a number only where it is one
-                // `${number}` hole and no text.
-                Piece::Number => {
+                Piece::BigInt if s0 == s1 => is_bigint_text(&text(s0)[a0..a1]),
+                // A template's hole reads as a number only where it is one
+                // `${number}` hole and no text, and so for a bigint.
+                _ => {
                     s1 == s0 + 1
                         && a0 == text(s0).len()
                         && a1 == 0
-                        && matches!(source_holes.get(s0), Some(Piece::Number))
+                        && source_holes.get(s0).is_some_and(|source| *source == *hole)
                 }
-                _ => true,
             })
+    }
+}
+
+/// What a template literal type of no pattern is.
+pub(crate) enum Normal {
+    /// The string it writes.
+    Text(Box<str>),
+    /// `string`.
+    String,
+}
+
+/// JavaScript's white space and line ends, as a regular expression's class
+/// holds them: what `+text` drops around a number.
+const SPACE: &str =
+    "\\t\\n\\x0B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF";
+
+/// A regular expression of `is_number_text`'s texts, but that it lets
+/// by a number too big to be finite.
+fn number_regex() -> String {
+    format!(
+        "(?:[{SPACE}]*(?:[+-]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?\
+         |0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+)[{SPACE}]*|[{SPACE}]+)"
+    )
+}
+
+/// A regular expression of exactly `is_bigint_text`'s texts.
+const BIGINT_TEXT: &str = "-?(?:0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+|0|[1-9][0-9]*)";
+
+/// The one character `text` is, if it is one.
+fn single(text: &str) -> Option<char> {
+    let mut chars = text.chars();
+    chars.next().filter(|_| chars.next().is_none())
+}
+
+/// `text` into `regex`, each character a regular expression gives a
+/// meaning to behind a backslash, which ECMA-262's unicode mode and Rust's
+/// `regex` both read as the character itself: `-` only in a class, where
+/// it means something, as unicode mode refuses `\-` elsewhere.
+fn push_escaped(regex: &mut String, text: &str, in_class: bool) {
+    for c in text.chars() {
+        if "^$\\.*+?()[]{}|".contains(c) || (in_class && c == '-') {
+            regex.push('\\');
+        }
+        regex.push(c);
     }
 }
 
@@ -368,6 +485,7 @@ impl std::fmt::Display for Pattern {
                 Piece::Text(text) => f.write_str(text)?,
                 Piece::String => f.write_str("${string}")?,
                 Piece::Number => f.write_str("${number}")?,
+                Piece::BigInt => f.write_str("${bigint}")?,
             }
         }
         f.write_str("`")
@@ -421,6 +539,21 @@ fn is_number_text(text: &str) -> bool {
         !e.is_empty() && digits(e)
     });
     mantissa_ok && exponent_ok && text.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
+/// Whether JavaScript reads `text` followed by `n` as a bigint written in
+/// place, a minus before it allowed, as tsc holds a `${bigint}` hole to:
+/// `0`, `-12`, `0x1f`, not `01`, `1.0`, ` 1`, `+1`, `1_0` nor ``.
+fn is_bigint_text(text: &str) -> bool {
+    let text = text.strip_prefix('-').unwrap_or(text);
+    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
+        if text.len() > 2 && text[..2].eq_ignore_ascii_case(prefix) {
+            return text[2..].chars().all(|c| c.is_digit(radix));
+        }
+    }
+    text == "0"
+        || (text.starts_with(|c: char| ('1'..='9').contains(&c))
+            && text.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// A member's key as TypeScript writes it in an object type: quoted
@@ -507,6 +640,56 @@ impl Indexed {
     /// Whether it has an index signature.
     pub(crate) fn has_index(&self) -> bool {
         self.indexes().next().is_some()
+    }
+
+    /// The index signatures by their keys: string, number, symbol, then
+    /// the patterns.
+    pub(crate) fn keyed_indexes(&self) -> Vec<(Keys<'_>, Index)> {
+        let mut keyed: Vec<(Keys<'_>, Index)> = Vec::new();
+        keyed.extend(self.string.map(|index| (Keys::String, index)));
+        keyed.extend(self.number.map(|index| (Keys::Number, index)));
+        keyed.extend(self.symbol.map(|index| (Keys::Symbol, index)));
+        keyed.extend(
+            self.patterns
+                .iter()
+                .map(|(pattern, index)| (Keys::Pattern(pattern), *index)),
+        );
+        keyed
+    }
+}
+
+/// The keys of one index signature.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Keys<'a> {
+    String,
+    Number,
+    Symbol,
+    Pattern(&'a Pattern),
+}
+
+impl Keys<'_> {
+    /// The key as an index signature is written with it.
+    pub(crate) fn name(&self) -> String {
+        match self {
+            Keys::String => "string".into(),
+            Keys::Number => "number".into(),
+            Keys::Symbol => "symbol".into(),
+            Keys::Pattern(pattern) => pattern.to_string(),
+        }
+    }
+
+    /// Whether the index signature of `narrow`'s keys is held to this one
+    /// (tsc's TS2413), as `isApplicableIndexType` tells: a string one
+    /// holds a number one and every pattern, a number one
+    /// `` `${number}` ``, and a pattern each other pattern it covers. A
+    /// symbol is no other key.
+    pub(crate) fn holds(&self, narrow: &Keys<'_>) -> bool {
+        match (self, narrow) {
+            (Keys::String, Keys::Number | Keys::Pattern(_)) => true,
+            (Keys::Number, Keys::Pattern(pattern)) => pattern.is_number(),
+            (Keys::Pattern(wide), Keys::Pattern(narrow)) => wide != narrow && wide.covers(narrow),
+            _ => false,
+        }
     }
 }
 
@@ -706,9 +889,13 @@ pub(crate) enum Kind {
     Null,
     /// TypeScript's `{}`.
     NonNullish,
+    /// `symbol`.
+    Symbol,
     /// A number literal type, by its bits.
     Num(u64),
     Str(Box<str>),
+    /// A template literal type with a hole: the strings of its pattern.
+    Template(Pattern),
     /// Two or more, flat, without duplicates, in order of [`Ty`].
     Union(Box<[Ty]>),
     /// An object of a QML type, by its place in the checker's objects.
@@ -901,6 +1088,7 @@ impl Arena {
             Kind::NonPrimitive,
             Kind::Null,
             Kind::NonNullish,
+            Kind::Symbol,
         ] {
             arena.intern(kind);
         }
@@ -1414,6 +1602,17 @@ impl Arena {
         self.intern(Kind::Str(value.into()))
     }
 
+    /// The template literal type of `pieces`, as `Pattern::normal` makes
+    /// it: the string it writes where it has no hole, `string` where it is
+    /// `${string}`.
+    pub(crate) fn template(&mut self, pieces: Vec<Piece>) -> Ty {
+        match Pattern::normal(pieces) {
+            Ok(pattern) => self.intern(Kind::Template(pattern)),
+            Err(Normal::Text(text)) => self.str(&text),
+            Err(Normal::String) => Ty::STRING,
+        }
+    }
+
     pub(crate) fn boolean(&mut self, value: bool) -> Ty {
         if value { Ty::TRUE } else { Ty::FALSE }
     }
@@ -1644,13 +1843,16 @@ impl Arena {
     }
 
     /// The keys of an index signature, or of `Record<K, V>`, the type
-    /// `key` says, into `keys`: `string`, `number`, and string and number
-    /// literals, of a union each of its members'. False for any other.
+    /// `key` says, into `keys`: `string`, `number`, `symbol`, a template
+    /// literal type, and string and number literals, of a union each of its
+    /// members'. False for any other.
     pub(crate) fn index_keys_of(&self, key: Ty, keys: &mut Vec<IndexKey>) -> bool {
         for &part in self.parts(key) {
             keys.push(match self.kind(part) {
                 Kind::String => IndexKey::String,
                 Kind::Number => IndexKey::Number,
+                Kind::Symbol => IndexKey::Symbol,
+                Kind::Template(pattern) => IndexKey::Pattern(pattern.clone()),
                 Kind::Str(name) => IndexKey::Literal(name.clone()),
                 Kind::Num(bits) => IndexKey::Numeral(number_key(f64::from_bits(*bits)).into()),
                 Kind::Never => continue,
@@ -1768,12 +1970,28 @@ impl Arena {
         let number = has(&flat, Ty::NUMBER);
         let string = has(&flat, Ty::STRING);
         let kinds = &self.kinds;
-        flat.retain(|ty| match &kinds[ty.0 as usize] {
-            Kind::Bool(_) => !boolean,
-            Kind::Num(_) => !number,
-            Kind::Str(_) | Kind::Color => !string,
-            _ => true,
-        });
+        // tsc's `removeStringLiteralsMatchedByTemplateLiterals`: a string
+        // goes into a template it is of, as into `string`.
+        let patterns: Vec<&Pattern> = flat
+            .iter()
+            .filter_map(|ty| match &kinds[ty.0 as usize] {
+                Kind::Template(pattern) => Some(pattern),
+                _ => None,
+            })
+            .collect();
+        let of_a_pattern = |name: &str| patterns.iter().any(|pattern| pattern.matches(name));
+        let kept: Vec<Ty> = flat
+            .iter()
+            .copied()
+            .filter(|ty| match &kinds[ty.0 as usize] {
+                Kind::Bool(_) => !boolean,
+                Kind::Num(_) => !number,
+                Kind::Str(name) => !string && !of_a_pattern(name),
+                Kind::Color | Kind::Template(_) => !string,
+                _ => true,
+            })
+            .collect();
+        flat = kept;
         flat.sort_unstable();
         flat.dedup();
         match flat.len() {
@@ -1877,6 +2095,7 @@ impl Arena {
                     | Kind::Bool(_)
                     | Kind::Num(_)
                     | Kind::Str(_)
+                    | Kind::Template(_)
             )
         })
     }
@@ -1891,9 +2110,12 @@ impl Arena {
     }
 
     pub(crate) fn is_string(&self, ty: Ty) -> bool {
-        self.parts(ty)
-            .iter()
-            .all(|p| matches!(self.kind(*p), Kind::String | Kind::Color | Kind::Str(_)))
+        self.parts(ty).iter().all(|p| {
+            matches!(
+                self.kind(*p),
+                Kind::String | Kind::Color | Kind::Str(_) | Kind::Template(_)
+            )
+        })
     }
 
     pub(crate) fn is_boolean(&self, ty: Ty) -> bool {
@@ -1908,7 +2130,8 @@ impl Arena {
             Kind::Undefined | Kind::Void => "undefined",
             Kind::Boolean | Kind::Bool(_) => "boolean",
             Kind::Number | Kind::Num(_) | Kind::Enum { .. } | Kind::Key { .. } => "number",
-            Kind::String | Kind::Color | Kind::Str(_) => "string",
+            Kind::String | Kind::Color | Kind::Str(_) | Kind::Template(_) => "string",
+            Kind::Symbol => "symbol",
             Kind::Function(_) | Kind::Method(..) => "function",
             Kind::Object(_)
             | Kind::Record(_)
@@ -2011,8 +2234,10 @@ impl Arena {
             Kind::NonPrimitive => "object".into(),
             Kind::Null => "null".into(),
             Kind::NonNullish => "{}".into(),
+            Kind::Symbol => "symbol".into(),
             Kind::Num(bits) => number_text(f64::from_bits(*bits)),
             Kind::Str(s) => format!("\"{s}\""),
+            Kind::Template(pattern) => pattern.to_string(),
             // `string | (() => number)`: unwrapped, the union would be the
             // function's result.
             Kind::Union(parts) => self
@@ -2316,6 +2541,8 @@ impl Arena {
                 Kind::Boolean | Kind::Bool(_) => "a boolean".into(),
                 Kind::Number | Kind::Num(_) => "a number".into(),
                 Kind::String | Kind::Str(_) => "a string".into(),
+                Kind::Template(pattern) => format!("a string of {pattern}"),
+                Kind::Symbol => "a symbol".into(),
                 Kind::Color => "a color".into(),
                 Kind::NonPrimitive => "an object".into(),
                 Kind::Null => "null".into(),
@@ -2544,5 +2771,80 @@ mod tests {
         ] {
             assert!(!is_number_text(not), "{not:?} is not a number");
         }
+    }
+
+    #[test]
+    fn a_bigint_hole_reads_what_javascript_writes_before_its_n() {
+        for bigint in ["0", "12", "-12", "0x1f", "0X1F", "-0o7", "0b101"] {
+            assert!(is_bigint_text(bigint), "{bigint:?} is a bigint");
+        }
+        for not in ["", "01", "1.0", " 1", "+1", "1_0", "0x", "0b2", "-", "1e3"] {
+            assert!(!is_bigint_text(not), "{not:?} is not a bigint");
+        }
+        let id = pattern(&[Piece::BigInt, text("n")]);
+        assert!(id.matches("-12n"));
+        assert!(!id.matches("1.5n"));
+    }
+
+    /// A template's regular expression, which an MCP schema holds a key to,
+    /// lets by every key the checker reads as of it.
+    #[test]
+    fn a_template_regex_leaves_out_no_key_of_the_template() {
+        let patterns = [
+            (pattern(&[text("data-"), Piece::String]), "^data-"),
+            (pattern(&[text("row-"), Piece::Number]), "^row-(?:"),
+            (pattern(&[Piece::BigInt, text("n")]), ""),
+            (
+                pattern(&[Piece::String, text("-"), Piece::Number]),
+                "^[^\\-]*-",
+            ),
+            (
+                pattern(&[Piece::String, text(".a"), Piece::String, text("$")]),
+                "",
+            ),
+            (pattern(&[Piece::Number, Piece::String]), "^[0-9"),
+        ];
+        let keys = [
+            "data-", "data-x", "row-1", "row-1.5", "row-0x10", "row- 1", "row-x", "-12n", "0x1fn",
+            "1.5n", "a-1", "a-b-1", "x.a.b$", "x.ab$", "1x", "1", "x", "",
+        ];
+        for (pattern, starts) in &patterns {
+            let regex = pattern.regex();
+            assert!(regex.starts_with(starts), "{pattern}: {regex}");
+            let compiled = regex::Regex::new(&regex).expect("a regular expression");
+            for key in keys {
+                if pattern.matches(key) {
+                    assert!(
+                        compiled.is_match(key),
+                        "{pattern} reads {key:?}, {regex} does not"
+                    );
+                }
+            }
+        }
+        let dashed = regex::Regex::new(&patterns[3].0.regex()).expect("a regular expression");
+        assert!(!dashed.is_match("ab"));
+        assert!(
+            !regex::Regex::new(&patterns[1].0.regex())
+                .unwrap()
+                .is_match("row-x")
+        );
+    }
+
+    #[test]
+    fn a_wider_index_holds_the_keys_of_a_narrower_one() {
+        let number = pattern(&[Piece::Number]);
+        let data = pattern(&[text("data-"), Piece::String]);
+        let data_number = pattern(&[text("data-"), Piece::Number]);
+        assert!(Keys::String.holds(&Keys::Number));
+        assert!(Keys::String.holds(&Keys::Pattern(&data)));
+        assert!(!Keys::String.holds(&Keys::Symbol));
+        assert!(!Keys::String.holds(&Keys::String));
+        assert!(Keys::Number.holds(&Keys::Pattern(&number)));
+        assert!(!Keys::Number.holds(&Keys::Pattern(&data_number)));
+        assert!(!Keys::Pattern(&number).holds(&Keys::Number));
+        assert!(Keys::Pattern(&data).holds(&Keys::Pattern(&data_number)));
+        assert!(!Keys::Pattern(&data_number).holds(&Keys::Pattern(&data)));
+        assert!(!Keys::Pattern(&data).holds(&Keys::Pattern(&data)));
+        assert!(!Keys::Symbol.holds(&Keys::String));
     }
 }

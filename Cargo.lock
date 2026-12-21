@@ -4768,6 +4768,7 @@ dependencies = [
  "oxc_syntax",
  "qml_compat",
  "qt_types",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

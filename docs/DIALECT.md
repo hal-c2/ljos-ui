@@ -4645,6 +4645,12 @@ is offered as taking
   `items`, a literal is a `const`, a union of strings is an `enum` and another union is
   `anyOf`. `undefined` in a union is dropped: a field that may be left
   out is optional instead.
+- An index signature says what the keys it reads take. A string one is
+  the `additionalProperties`; a number one and a template one
+  (`` [key: `data-${string}`]: string ``) are `patternProperties`, each
+  under a regular expression of its keys, so a key is held to every one
+  it is of, as the checker holds it. A template type alone is a string
+  with that `pattern`.
 - The property holds the schema of the types as they are; the server
   shapes it for MCP (`ljos_mcp_core::schema`). MCP's structured content
   is an object, so a `call` that returns something else (`boolean`,

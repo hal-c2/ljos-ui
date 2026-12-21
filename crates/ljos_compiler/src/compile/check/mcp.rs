@@ -137,6 +137,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let of = |name: &str| Some(Literal::Object(vec![("type".into(), text(name))]));
         match self.arena.kind(ty).clone() {
             Kind::String | Kind::Color => of("string"),
+            Kind::Template(pattern) => Some(Literal::Object(vec![
+                ("type".into(), text("string")),
+                ("pattern".into(), text(&pattern.regex())),
+            ])),
             Kind::Number => of("number"),
             Kind::Boolean => of("boolean"),
             Kind::Null => of("null"),
@@ -177,30 +181,33 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 // TypeScript's object types are open, but an argument the
                 // tool never reads is a mistake the agent should hear of.
-                // An index signature reads every other key; JSON's keys are
-                // all strings, so a number index stands for one too.
-                // DECISION: no `propertyNames` pattern for number keys.
-                // DECISION: a template one (`data-${string}`) has no
-                // `patternProperties` here, as that needs its pattern as a
-                // regular expression (#1538); a symbol one stands for no key
-                // JSON has. With no string index, every other key is then
-                // held to what one of the number and template indexes
-                // takes: never a value TypeScript lets by refused, and a
-                // number key's value still checked where the template's
-                // values do not take it.
-                let index = match &kind {
-                    Kind::Indexed(indexed) if string.is_none() && !indexed.patterns.is_empty() => {
-                        let values: Vec<Ty> = number
-                            .iter()
-                            .chain(indexed.patterns.iter().map(|(_, index)| index))
-                            .map(|index| index.value)
-                            .collect();
-                        Some(self.arena.union(values))
+                // A key a number or template index signature reads is held
+                // to what it takes, each one's at once, as tsc reads the key
+                // by each that covers it; every other key to what the string
+                // index takes, and with none it is no argument. A symbol
+                // index stands for no key JSON has.
+                let mut patterns: Vec<(String, Literal)> = Vec::new();
+                if let Some(number) = number {
+                    let value = self
+                        .schema(number.value, depth + 1)
+                        .unwrap_or_else(|| Literal::Object(Vec::new()));
+                    patterns.push((NUMBER_KEY.into(), value));
+                }
+                if let Kind::Indexed(indexed) = &kind {
+                    for (pattern, index) in indexed.patterns.iter() {
+                        let value = self
+                            .schema(index.value, depth + 1)
+                            .unwrap_or_else(|| Literal::Object(Vec::new()));
+                        patterns.push((pattern.regex(), value));
                     }
-                    _ => string.or(number).map(|index| index.value),
-                };
-                let rest = match index {
-                    Some(value) => self.schema(value, depth + 1).unwrap_or(Literal::Bool(true)),
+                }
+                if !patterns.is_empty() {
+                    schema.push(("patternProperties".into(), Literal::Object(patterns)));
+                }
+                let rest = match string {
+                    Some(index) => self
+                        .schema(index.value, depth + 1)
+                        .unwrap_or(Literal::Bool(true)),
                     None => Literal::Bool(false),
                 };
                 schema.push(("additionalProperties".into(), rest));
@@ -259,6 +266,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 }
+
+/// The keys a number index signature reads, as a regular expression: the
+/// text JavaScript makes of a number (`is_number_name`). It lets by a few
+/// that are none (`-0`, `1e5`), whose values it then holds to the number
+/// index's where tsc would say they are no member; it leaves out no key
+/// that is one.
+const NUMBER_KEY: &str =
+    "^(?:-?(?:0|[1-9][0-9]*)(?:\\.[0-9]*[1-9])?(?:e[+-][1-9][0-9]*)?|-?Infinity|NaN)$";
 
 fn text(s: &str) -> Literal {
     Literal::String(s.to_string())

@@ -30,7 +30,7 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_span::SourceType;
 
 use super::expr::covering;
-use super::ty::{Field, Index, Indexed, Kind, Ty, number_key};
+use super::ty::{Field, Index, Indexed, Keys, Kind, Ty, number_key};
 use super::{Binding, Checker};
 use crate::{
     CONTEXT_DECLARATIONS, Code, Project,
@@ -1156,6 +1156,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         fields.extend(own.fields.iter().cloned());
         members.fields = fields.into_boxed_slice();
         self.inherited_fit(&members, &own, &bases, interface);
+        self.inherited_index_fit(&members, &own, &bases, interface);
         self.arena.object(members)
     }
 
@@ -1206,6 +1207,55 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 message,
                 span.unwrap_or(interface.id.span),
             );
+        }
+    }
+
+    /// tsc's TS2413 where a base is in it: each index signature of the
+    /// interface `members` is held to each wider one, where one of the two
+    /// is inherited. Said where `inherited_fit` says a member's, with the
+    /// narrower signature in the member's place.
+    fn inherited_index_fit(
+        &mut self,
+        members: &Indexed,
+        own: &Indexed,
+        bases: &[Indexed],
+        interface: &TSInterfaceDeclaration<'a>,
+    ) {
+        let keyed = members.keyed_indexes();
+        let owned: Vec<Keys<'_>> = own.keyed_indexes().into_iter().map(|(k, _)| k).collect();
+        for (narrow, narrow_index) in &keyed {
+            // The nearest wider one first, as `index_members_fit` says it.
+            for (wide, wide_index) in keyed.iter().rev() {
+                if !wide.holds(narrow) {
+                    continue;
+                }
+                let (own_narrow, own_wide) = (owned.contains(narrow), owned.contains(wide));
+                if own_narrow && own_wide {
+                    continue;
+                }
+                let span = if own_narrow {
+                    self.index_span(&interface.body.body, &narrow.name())
+                } else if own_wide {
+                    self.index_span(&interface.body.body, &wide.name())
+                } else if bases.iter().any(|base| {
+                    let theirs: Vec<Keys<'_>> =
+                        base.keyed_indexes().into_iter().map(|(k, _)| k).collect();
+                    theirs.contains(narrow) && theirs.contains(wide)
+                }) {
+                    continue;
+                } else {
+                    Some(interface.id.span)
+                };
+                let Some(message) = self.index_misfit((narrow, *narrow_index), (wide, *wide_index))
+                else {
+                    continue;
+                };
+                self.report(
+                    Code::TsAssignType,
+                    message,
+                    span.unwrap_or(interface.id.span),
+                );
+            }
         }
     }
 

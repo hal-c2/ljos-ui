@@ -5,10 +5,14 @@
 //! the application is asked, so a call with the wrong arguments is refused
 //! with where and why and runs nothing (§19.7). The schemas Ljós writes
 //! from a call's TypeScript types use only `type`, `properties`,
-//! `required`, `additionalProperties`, `items`, `enum`, `const` and
-//! `anyOf`; those are what is checked here. Any other keyword is left
-//! unchecked, which lets a value through rather than refusing it: the
-//! application still sees it, typed as its code reads it.
+//! `patternProperties`, `required`, `additionalProperties`, `items`,
+//! `enum`, `const`, `anyOf` and `pattern`; those are what is checked here.
+//! Any other keyword is left unchecked, which lets a value through rather
+//! than refusing it: the application still sees it, typed as its code
+//! reads it. So is a regular expression this crate cannot read (one only
+//! ECMAScript has, or any without the `server` feature, which brings the
+//! `regex` crate): a key it is for counts as one it matches, and a string
+//! is not held to it.
 
 use serde_json::{Map, Value};
 
@@ -257,6 +261,17 @@ fn check(schema: &Map<String, Value>, value: &Value, at: &mut String) -> Result<
             ),
         );
     }
+    if let (Some(Value::String(pattern)), Value::String(text)) = (schema.get("pattern"), value)
+        && matches(pattern, text) == Some(false)
+    {
+        return fail(
+            at,
+            format!(
+                "expected a string that matches `{pattern}`, got {}",
+                shown(value)
+            ),
+        );
+    }
     if let Some(Value::Array(options)) = schema.get("anyOf") {
         let mut first = None;
         for option in options.iter().filter_map(Value::as_object) {
@@ -308,23 +323,44 @@ fn object(
         }
     }
     let properties = schema.get("properties").and_then(Value::as_object);
+    let patterns = schema.get("patternProperties").and_then(Value::as_object);
     for (name, value) in fields {
         let len = at.len();
         at.push('/');
         // A JSON pointer escapes `~` and `/` in a name (RFC 6901).
         at.push_str(&name.replace('~', "~0").replace('/', "~1"));
+        // Every pattern a key matches holds its value, a property or not;
+        // `additionalProperties` is for a key neither names.
+        let mut patterned = false;
+        for (pattern, held) in patterns.into_iter().flatten() {
+            let matched = matches(pattern, name);
+            if matched == Some(false) {
+                continue;
+            }
+            patterned = true;
+            if let (Some(true), Value::Object(held)) = (matched, held) {
+                check(held, value, at)?;
+            }
+        }
         match (
             properties.and_then(|p| p.get(name)),
             schema.get("additionalProperties"),
         ) {
             (Some(Value::Object(property)), _) => check(property, value, at)?,
             (Some(_), _) => {}
+            (None, _) if patterned => {}
             (None, Some(Value::Bool(false))) => {
                 at.truncate(len);
-                let mut known: Vec<&str> = properties
-                    .map(|p| p.keys().map(String::as_str).collect())
+                let mut known: Vec<String> = properties
+                    .map(|p| p.keys().cloned().collect())
                     .unwrap_or_default();
                 known.sort_unstable();
+                known.extend(
+                    patterns
+                        .into_iter()
+                        .flat_map(|p| p.keys())
+                        .map(|pattern| format!("a key that matches `{pattern}`")),
+                );
                 let takes = if known.is_empty() {
                     "it takes none".to_owned()
                 } else {
@@ -338,6 +374,21 @@ fn object(
         at.truncate(len);
     }
     Ok(())
+}
+
+/// Whether `text` matches the regular expression `pattern`, or `None` when
+/// it is one this crate cannot read.
+#[cfg(any(feature = "server", feature = "inspect"))]
+fn matches(pattern: &str, text: &str) -> Option<bool> {
+    // DECISION: a schema's patterns are compiled each time it is checked.
+    // A tool's are few and short and its calls come from an agent, not a
+    // loop; a cache would be state the checker otherwise has none of.
+    regex::Regex::new(pattern).ok().map(|re| re.is_match(text))
+}
+
+#[cfg(not(any(feature = "server", feature = "inspect")))]
+fn matches(_pattern: &str, _text: &str) -> Option<bool> {
+    None
 }
 
 #[cfg(test)]
@@ -529,6 +580,42 @@ mod tests {
         let point = schema(json!({"const": {"x": 1, "at": [2]}}));
         assert_eq!(validate(&point, &json!({"x": 1.0, "at": [2.0]})), Ok(()));
         assert!(validate(&point, &json!({"x": 1, "at": [2], "y": 0})).is_err());
+    }
+
+    #[cfg(any(feature = "server", feature = "inspect"))]
+    #[test]
+    fn a_key_a_pattern_matches_is_held_to_it_and_no_other_is_let_by() {
+        let flags = schema(json!({
+            "type": "object",
+            "properties": {"id": {"type": "string"}},
+            "patternProperties": {
+                "^data-": {"type": "string"},
+                "^[0-9]+$": {"type": "number"},
+                "^d": {"type": "string", "pattern": "^on$"}
+            },
+            "additionalProperties": false
+        }));
+        assert_eq!(
+            validate(&flags, &json!({"id": "a", "data-x": "on", "3": 1})),
+            Ok(())
+        );
+        let wrong = validate(&flags, &json!({"data-x": 1})).unwrap_err();
+        assert_eq!(wrong.at, "/data-x");
+        // Each pattern the key matches holds it, not only the first.
+        let unmatched = validate(&flags, &json!({"data-x": "off"})).unwrap_err();
+        assert_eq!(unmatched.at, "/data-x");
+        assert!(unmatched.message.contains("^on$"), "{}", unmatched.message);
+        let other = validate(&flags, &json!({"colour": "red"})).unwrap_err();
+        assert_eq!(other.at, "");
+        assert!(other.message.contains("`colour`"), "{}", other.message);
+        assert!(other.message.contains("^data-"), "{}", other.message);
+        // A pattern this crate cannot read lets its keys by unchecked.
+        let lookahead = schema(json!({
+            "type": "object",
+            "patternProperties": {"^(a)\\1$": {"type": "number"}},
+            "additionalProperties": false
+        }));
+        assert_eq!(validate(&lookahead, &json!({"a": "x"})), Ok(()));
     }
 
     #[test]
