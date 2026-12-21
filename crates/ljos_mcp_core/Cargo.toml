@@ -13,7 +13,9 @@ default = ["server"]
 # `rmcp` and `tokio`: the glue that serves or calls a surface. Without it the
 # crate is the protocol alone (`protocol`, the tool descriptions), for a program
 # with a transport of its own, and builds for wasm32-unknown-unknown.
-server = ["dep:rmcp", "dep:tokio"]
+# `regex`: a schema's `pattern` and `patternProperties`, which an argument
+# or an answer is checked against.
+server = ["dep:rmcp", "dep:tokio", "dep:regex"]
 # The engine-neutral half of the live inspector (§19.4): the snapshot
 # outline, the ref table and locators.
 inspect = ["dep:regex"]

@@ -2675,7 +2675,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
         match (arena.kind(target), arena.kind(source)) {
             (Kind::Number, Kind::Num(_) | Kind::Enum { .. } | Kind::Key { .. }) => true,
-            (Kind::String | Kind::Color, Kind::String | Kind::Str(_) | Kind::Color) => true,
+            (
+                Kind::String | Kind::Color,
+                Kind::String | Kind::Str(_) | Kind::Color | Kind::Template(_),
+            ) => true,
+            (Kind::Template(pattern), Kind::Str(name)) => pattern.matches(name),
+            (Kind::Template(wide), Kind::Template(narrow)) => wide.covers(narrow),
             (Kind::Boolean, Kind::Bool(_)) => true,
             (
                 Kind::NonPrimitive,
@@ -3836,8 +3841,11 @@ mod tests {
             }
         }
         source.push_str("export const count: number = 0\n");
+        // The parameter's own index signatures that do not fit each other
+        // are TS2413, which tsc says beside what is asked here.
         let refused: std::collections::BTreeSet<usize> = findings(&source, Code::TsAssignType)
             .into_iter()
+            .filter(|(.., message)| !message.contains("key of this object type is"))
             .map(|(line, ..)| line)
             .collect();
         for (at, (takes, case)) in cases.iter().enumerate() {

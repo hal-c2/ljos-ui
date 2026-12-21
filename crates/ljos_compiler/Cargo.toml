@@ -53,6 +53,8 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage
 ljos_i18n = { path = "../ljos_i18n" }
 insta.workspace = true
 ljos_edit = { path = "../ljos_edit" }
+# Only to hold a template's regular expression to the keys the checker reads.
+regex.workspace = true
 
 [lints]
 workspace = true
