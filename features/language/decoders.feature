@@ -467,6 +467,49 @@ Feature: Decoders: what is unknown is narrowed before it is used
         ljos: 2 errors
         """
 
+    # TypeScript 7.0.2, the same functions in a module: TS2322 at 6 and 7. Two functions that call
+    # each other, but return neither call, each still infer their guard.
+    Scenario: Functions that call each other are each read once and keep the guards they return
+      Given the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function ping(v: unknown) { if (v === 0) { pong(1) } return isText(v) }
+          function pong(v: unknown) { if (v === 0) { ping(1) } return typeof v === "number" }
+          function isText(v: unknown) { return typeof v === "string" }
+          function early(): boolean { const g: (v: unknown) => v is number = ping; return g(1) }
+          function late(): boolean { const g: (v: unknown) => v is string = pong; return g(1) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:6:78: error: `g` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
+        Show.ljos:7:77: error: `g` is `(v: unknown) => v is string`; this gives it `(v: unknown) => v is number` [ts-assign-type]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+    # TypeScript 7.0.2, with `o` an object in a module: TS2322 at 5. Reading another object's member
+    # of the same name is no call of the function.
+    Scenario: A member of another object spelt as a function is not that function
+      Given the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          Item { id: o; property bool early: true }
+          function isText(v: unknown) { if (o.early) {} return typeof v === "string" }
+          function early() { const g: (v: unknown) => v is number = isText; return g(1) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:5:69: error: `g` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     Scenario: A handler decodes what it is given with a guard and an assertion
       Given the QML:
         """ljos
