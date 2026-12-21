@@ -307,7 +307,7 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       """
 
   # TypeScript: TS2353 at 3; 2, 4 and 5 are accepted. JavaScript writes a number
-  # of 21 digits or more before the point, or 6 zeros or more after it, with an
+  # of 22 digits or more before the point, or 6 zeros or more after it, with an
   # exponent (Number::toString), so that is the key a number index covers.
   Scenario: A number key is the text JavaScript writes of it, with an exponent past 21 digits
     Given the file "keys.ts" without its indentation:
