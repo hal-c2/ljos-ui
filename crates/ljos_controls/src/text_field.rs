@@ -18,7 +18,14 @@ use crate::text_control::{self, FieldState, Props};
 
 /// `TextField`.
 #[derive(Debug, LjosObject)]
-#[ljos(module = "QtQuick.Templates", name = "TextField", extends = TextInput)]
+// A control's implicit size takes in its padding and background, and a
+// program may set it, as a text input's own may not be.
+#[ljos(
+    module = "QtQuick.Templates",
+    name = "TextField",
+    extends = TextInput,
+    writable_inherited(implicit_width, implicit_height)
+)]
 pub struct TextField {
     #[ljos(base)]
     pub input: TextInput,

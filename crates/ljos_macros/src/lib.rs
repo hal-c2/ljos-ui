@@ -36,6 +36,10 @@
 //! - `object_inherited(reading = "AccelerometerReading")`: an object
 //!   property the base declares holds that narrower class in this type and
 //!   its subtypes (as a field's `object = "Name"` says of its own).
+//! - `readonly_inherited(implicit_width, implicit_height)`: properties the
+//!   base declares writable are read-only in this type and its subtypes
+//!   (an item that works out its implicit size keeps it to itself);
+//!   `writable_inherited(…)` makes them writable again further down.
 //! - `unseal_base`: the base's `final` properties are not final in this
 //!   type or its subtypes (a `Window` is a `Rectangle` only underneath).
 //!

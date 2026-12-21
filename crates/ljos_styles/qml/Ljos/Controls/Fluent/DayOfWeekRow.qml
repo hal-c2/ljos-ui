@@ -23,17 +23,24 @@ T.AbstractDayOfWeekRow {
     topPadding: control.FluentLook.scheme.spacingSmall
     bottomPadding: control.FluentLook.scheme.spacingSmall
 
+    // A cell around the name: a text keeps its implicit size to itself,
+    // and the cell is 40 px whatever the name measures.
     delegate: Component {
-        Text {
+        Item {
+            id: cell
             required property string shortName
 
             implicitWidth: 40
             implicitHeight: control.FluentLook.scheme.controlHeight
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            text: shortName
-            font: control.FluentLook.scheme.captionFont
-            color: control.FluentLook.scheme.textSecondary
+
+            Text {
+                anchors.fill: parent
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                text: cell.shortName
+                font: control.FluentLook.scheme.captionFont
+                color: control.FluentLook.scheme.textSecondary
+            }
         }
     }
 

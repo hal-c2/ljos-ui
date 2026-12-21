@@ -23,17 +23,24 @@ T.AbstractWeekNumberColumn {
     rightPadding: host.FluentLook.scheme.spacingSmall
     font: host.FluentLook.scheme.captionFont
 
+    // A cell around the number: a text keeps its implicit size to itself,
+    // and the cell is 40 px square whatever the number measures.
     delegate: Component {
-        Text {
+        Item {
+            id: cell
             required property int weekNumber
 
             implicitWidth: 40
             implicitHeight: 40
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            text: weekNumber
-            font: host.font
-            color: host.FluentLook.scheme.textSecondary
+
+            Text {
+                anchors.fill: parent
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                text: cell.weekNumber
+                font: host.font
+                color: host.FluentLook.scheme.textSecondary
+            }
         }
     }
 

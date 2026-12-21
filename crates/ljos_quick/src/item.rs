@@ -1275,8 +1275,10 @@ pub(crate) fn is_a<T: LjosType>(engine: &Engine, obj: ObjectId) -> bool {
     engine.inherits(obj, T::static_meta())
 }
 
-/// Writes a property from native code without breaking a binding the user
-/// put on it later. Used for values Ljós computes (implicit sizes).
+/// Writes a value Ljós works out (an implicit size, a status, a count). As
+/// a type's own setter does in Qt, it leaves a binding the program put on
+/// the property, which gives the value again when what it reads changes
+/// (features/layouts/implicit-size-binding.feature).
 pub(crate) fn write_computed(
     engine: &Engine,
     obj: ObjectId,
@@ -1286,7 +1288,7 @@ pub(crate) fn write_computed(
     if engine.untrack(|| engine.read(obj, p)).change_equals(&v) {
         return Ok(());
     }
-    engine.write_internal(obj, p, v, WriteKind::Imperative)
+    engine.write_internal(obj, p, v, WriteKind::Layout)
 }
 
 /// Writes what a layout or a positioner chose for a child: its position,

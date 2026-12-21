@@ -76,7 +76,8 @@ const ELSEWHERE_STREAK: u32 = 8;
     module = "QtQuick",
     name = "Loader",
     extends = Item,
-    enums = crate::enums::loader_enums
+    enums = crate::enums::loader_enums,
+    readonly_inherited(implicit_width, implicit_height)
 )]
 pub struct Loader {
     #[ljos(base)]

@@ -164,7 +164,8 @@ fn all_padding(engine: &Engine, obj: ObjectId, _side: ljos_engine::PropIndex) ->
     name = "TextEditorBase",
     extends = Item,
     enums = super::editor_enums,
-    uncreatable
+    uncreatable,
+    readonly_inherited(implicit_width, implicit_height)
 )]
 pub struct TextEditor {
     #[ljos(base)]

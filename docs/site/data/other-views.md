@@ -60,11 +60,14 @@ TableView {
         TableModelColumn { display: "size" }
         rows: [ { name: "a.txt", size: 1 }, { name: "b.txt", size: 2 } ]
     }
-    delegate: Text {
-        color: palette.windowText
-        text: display
+    delegate: Item {
+        required property string display
         implicitWidth: 100
         implicitHeight: 20
+        Text {
+            color: palette.windowText
+            text: parent.display
+        }
     }
 }
 ```

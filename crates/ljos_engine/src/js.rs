@@ -480,7 +480,7 @@ fn extends(meta: &crate::meta::MetaObject, base: &crate::meta::MetaObject) -> bo
         && meta.properties[..props]
             .iter()
             .zip(&base.properties)
-            .all(|(a, b)| Arc::ptr_eq(a, b))
+            .all(|(a, b)| same_accessor(a, b))
         && meta.signals[..signals]
             .iter()
             .zip(&base.signals)
@@ -489,6 +489,16 @@ fn extends(meta: &crate::meta::MetaObject, base: &crate::meta::MetaObject) -> bo
             .iter()
             .zip(&base.methods)
             .all(|(a, b)| a.name == b.name)
+}
+
+/// Whether an inherited entry gives a script the base's accessor: the
+/// base's own entry, or one a type narrowed (`readonly_inherited`,
+/// `object_inherited`). The engine holds a write to what the entry says,
+/// not the accessor, so a text, whose implicit size is read-only, keeps
+/// the item's accessors rather than making every one of them again on the
+/// script heap.
+fn same_accessor(a: &Arc<crate::PropertyInfo>, b: &Arc<crate::PropertyInfo>) -> bool {
+    Arc::ptr_eq(a, b) || (a.name == b.name && writable(a) == writable(b))
 }
 
 /// Whether a script may assign to the property: a group only when it is
@@ -3198,5 +3208,25 @@ impl Engine {
         if self.inner.reload.tracking.get() {
             self.reload_note_assigned(id, p);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extends;
+    use crate::TypeTag;
+    use crate::meta::{MetaBuilder, PropertyFlags};
+
+    #[test]
+    fn a_type_that_narrows_an_inherited_property_keeps_its_base_accessors() {
+        let base = MetaBuilder::new("Base")
+            .property("implicitWidth", TypeTag::Var, PropertyFlags::empty(), true)
+            .property("anchors", TypeTag::Var, PropertyFlags::GROUP, true)
+            .build_shared();
+        let narrowed = MetaBuilder::new("Narrowed")
+            .base(base.clone())
+            .readonly_inherited("implicitWidth", true)
+            .build();
+        assert!(extends(&narrowed, &base));
     }
 }

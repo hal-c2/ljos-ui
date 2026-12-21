@@ -2141,7 +2141,10 @@ impl Engine {
         // number to a number property with no setter of its own. One look
         // says so, and nothing between would change it.
         if internal
-            && matches!(how, WriteKind::Animation | WriteKind::Imperative)
+            && matches!(
+                how,
+                WriteKind::Animation | WriteKind::Imperative | WriteKind::Layout
+            )
             && let Some(at) = self.plain_number(obj, prop, &v, how)
         {
             return match at {
