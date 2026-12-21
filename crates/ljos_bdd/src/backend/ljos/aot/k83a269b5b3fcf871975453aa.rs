@@ -156,7 +156,7 @@ fn e8(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "horizontalCenter")?
     });
@@ -169,7 +169,7 @@ fn e9(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "bottom")?
     });
@@ -229,9 +229,9 @@ fn e13(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                 let l6 = {
                     let l5 = {
                         let l4 = p1.clone();
-                        f.get(&l4, "watch")?
+                        f.peek(&l4, "watch")?
                     };
-                    f.get(&l5, "rings")?
+                    f.peek(&l5, "rings")?
                 };
                 f.get(&l6, "move")?
             }
@@ -248,9 +248,9 @@ fn e13(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                     let l12 = {
                         let l11 = {
                             let l10 = p1.clone();
-                            f.get(&l10, "watch")?
+                            f.peek(&l10, "watch")?
                         };
-                        f.get(&l11, "rings")?
+                        f.peek(&l11, "rings")?
                     };
                     f.get(&l12, "exercise")?
                 }
@@ -259,9 +259,9 @@ fn e13(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                     let l15 = {
                         let l14 = {
                             let l13 = p1.clone();
-                            f.get(&l13, "watch")?
+                            f.peek(&l13, "watch")?
                         };
-                        f.get(&l14, "rings")?
+                        f.peek(&l14, "rings")?
                     };
                     f.get(&l15, "stand")?
                 }
@@ -287,7 +287,7 @@ fn e14(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             {
                 let l5 = {
                     let l4 = p1.clone();
-                    f.get(&l4, "theme")?
+                    f.peek(&l4, "theme")?
                 };
                 f.get(&l5, "magenta")?
             }
@@ -303,7 +303,7 @@ fn e14(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                 {
                     let l10 = {
                         let l9 = p1.clone();
-                        f.get(&l9, "theme")?
+                        f.peek(&l9, "theme")?
                     };
                     f.get(&l10, "green")?
                 }
@@ -311,7 +311,7 @@ fn e14(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                 {
                     let l12 = {
                         let l11 = p1.clone();
-                        f.get(&l11, "theme")?
+                        f.peek(&l11, "theme")?
                     };
                     f.get(&l12, "cyan")?
                 }
@@ -376,7 +376,7 @@ fn e16(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "muted")?
     });

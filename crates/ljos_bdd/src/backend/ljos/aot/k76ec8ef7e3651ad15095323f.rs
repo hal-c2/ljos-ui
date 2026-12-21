@@ -87,7 +87,7 @@ fn e0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "timerMinutes")?
         };
@@ -105,7 +105,7 @@ fn e1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l3 = {
                 let l2 = {
                     let l1 = p0.clone();
-                    f.get(&l1, "watch")?
+                    f.peek(&l1, "watch")?
                 };
                 f.get(&l2, "timerState")?
             };
@@ -120,7 +120,7 @@ fn e1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             {
                 let l7 = {
                     let l6 = p0.clone();
-                    f.get(&l6, "watch")?
+                    f.peek(&l6, "watch")?
                 };
                 f.get(&l7, "timerLeft")?
             }
@@ -136,7 +136,7 @@ fn e2(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "timerState")?
         };
@@ -244,7 +244,7 @@ fn e8(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             {
                 let l3 = {
                     let l2 = p0.clone();
-                    f.get(&l2, "theme")?
+                    f.peek(&l2, "theme")?
                 };
                 f.get(&l3, "amber")?
             }
@@ -252,7 +252,7 @@ fn e8(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             {
                 let l5 = {
                     let l4 = p0.clone();
-                    f.get(&l4, "theme")?
+                    f.peek(&l4, "theme")?
                 };
                 f.get(&l5, "cyan")?
             }
@@ -282,7 +282,7 @@ fn e10(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l3 = {
                 let l2 = {
                     let l1 = p0.clone();
-                    f.get(&l1, "watch")?
+                    f.peek(&l1, "watch")?
                 };
                 f.get(&l2, "timerState")?
             };
@@ -361,7 +361,7 @@ fn e14(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "horizontalCenter")?
     });
@@ -374,7 +374,7 @@ fn e15(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "verticalCenter")?
     });
@@ -388,7 +388,7 @@ fn e16(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "timerState")?
         };
@@ -414,7 +414,7 @@ fn e18(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let _ = {
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "watch")?
+            f.peek(&l1, "watch")?
         };
         let l4 = {
             let l3 = rt::Value::Real(1.0_f64);
@@ -459,7 +459,7 @@ fn e20(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             {
                 let l3 = {
                     let l2 = p0.clone();
-                    f.get(&l2, "theme")?
+                    f.peek(&l2, "theme")?
                 };
                 f.get(&l3, "amber")?
             }
@@ -467,7 +467,7 @@ fn e20(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             {
                 let l5 = {
                     let l4 = p0.clone();
-                    f.get(&l4, "theme")?
+                    f.peek(&l4, "theme")?
                 };
                 f.get(&l5, "text")?
             }
@@ -484,7 +484,7 @@ fn e21(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l3 = {
                 let l2 = {
                     let l1 = p0.clone();
-                    f.get(&l1, "watch")?
+                    f.peek(&l1, "watch")?
                 };
                 f.get(&l2, "timerState")?
             };
@@ -519,7 +519,7 @@ fn e22(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                 let l8 = {
                     let l7 = {
                         let l6 = p0.clone();
-                        f.get(&l6, "watch")?
+                        f.peek(&l6, "watch")?
                     };
                     f.get(&l7, "timerState")?
                 };
@@ -534,7 +534,7 @@ fn e22(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                     let l16 = {
                         let l15 = {
                             let l14 = p0.clone();
-                            f.get(&l14, "watch")?
+                            f.peek(&l14, "watch")?
                         };
                         f.get(&l15, "timerMinutes")?
                     };
@@ -545,7 +545,7 @@ fn e22(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                     let l19 = {
                         let l18 = {
                             let l17 = p0.clone();
-                            f.get(&l17, "watch")?
+                            f.peek(&l17, "watch")?
                         };
                         f.get(&l18, "timerState")?
                     };
@@ -619,7 +619,7 @@ fn e23(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "timerState")?
         };
@@ -645,7 +645,7 @@ fn e25(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let _ = {
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "watch")?
+            f.peek(&l1, "watch")?
         };
         let l3 = rt::Value::Real(1.0_f64);
         f.call(&l2, "turnCrown", &[l3], false)?
@@ -660,7 +660,7 @@ fn e26(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "horizontalCenter")?
     });
@@ -684,7 +684,7 @@ fn e28(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "timerState")?
         };
@@ -700,7 +700,7 @@ fn e29(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "muted")?
     });
@@ -713,7 +713,7 @@ fn e30(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "horizontalCenter")?
     });
@@ -726,7 +726,7 @@ fn e31(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "bottom")?
     });
@@ -757,7 +757,7 @@ fn e33(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l3 = {
                 let l2 = {
                     let l1 = p0.clone();
-                    f.get(&l1, "watch")?
+                    f.peek(&l1, "watch")?
                 };
                 f.get(&l2, "timerState")?
             };
@@ -771,7 +771,7 @@ fn e33(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                 let l7 = {
                     let l6 = {
                         let l5 = p0.clone();
-                        f.get(&l5, "watch")?
+                        f.peek(&l5, "watch")?
                     };
                     f.get(&l6, "timerState")?
                 };
@@ -799,7 +799,7 @@ fn e35(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let _ = {
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "watch")?
+            f.peek(&l1, "watch")?
         };
         f.call(&l2, "cancelTimer", &[], false)?
     };
@@ -815,7 +815,7 @@ fn e36(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l3 = {
                 let l2 = {
                     let l1 = p0.clone();
-                    f.get(&l1, "watch")?
+                    f.peek(&l1, "watch")?
                 };
                 f.get(&l2, "timerState")?
             };
@@ -829,7 +829,7 @@ fn e36(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                 let l7 = {
                     let l6 = {
                         let l5 = p0.clone();
-                        f.get(&l5, "watch")?
+                        f.peek(&l5, "watch")?
                     };
                     f.get(&l6, "timerState")?
                 };
@@ -859,7 +859,7 @@ fn e38(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l3 = {
                 let l2 = {
                     let l1 = p0.clone();
-                    f.get(&l1, "watch")?
+                    f.peek(&l1, "watch")?
                 };
                 f.get(&l2, "timerState")?
             };
@@ -894,7 +894,7 @@ fn e39(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l3 = {
                 let l2 = {
                     let l1 = p0.clone();
-                    f.get(&l1, "watch")?
+                    f.peek(&l1, "watch")?
                 };
                 f.get(&l2, "timerState")?
             };
@@ -927,7 +927,7 @@ fn e40(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let _ = {
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "watch")?
+            f.peek(&l1, "watch")?
         };
         f.call(&l2, "startTimer", &[], false)?
     };
@@ -942,7 +942,7 @@ fn e41(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "timerState")?
         };
@@ -968,7 +968,7 @@ fn e43(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let _ = {
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "watch")?
+            f.peek(&l1, "watch")?
         };
         f.call(&l2, "pauseTimer", &[], false)?
     };
@@ -999,7 +999,7 @@ fn e46(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "amber")?
     });
@@ -1012,7 +1012,7 @@ fn e47(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let _ = {
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "watch")?
+            f.peek(&l1, "watch")?
         };
         f.call(&l2, "cancelTimer", &[], false)?
     };
@@ -1382,6 +1382,7 @@ fn s0_f9(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
             f.bin(rt::BinaryOp::Sub, &l5, &l6)?
         };
         'l8: loop {
+            f.tick()?;
             if !rt::make::truthy(&{
                 let l15 = {
                     let l10 = l7.clone();
@@ -1433,6 +1434,7 @@ fn s0_f9(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
 }
 
 fn s0_c0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
+    f.shared()?;
     Ok(rt::make::list([
         rt::make::record([
             ("page", rt::make::text("health")),

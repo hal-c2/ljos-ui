@@ -70,7 +70,7 @@ fn e2(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                     {
                         let l3 = {
                             let l2 = p1.clone();
-                            f.get(&l2, "held")?
+                            f.peek(&l2, "held")?
                         };
                         f.get(&l3, "objectName")?
                     }
@@ -115,7 +115,7 @@ fn e4(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                         {
                             let l3 = {
                                 let l2 = p0.clone();
-                                f.get(&l2, "held")?
+                                f.peek(&l2, "held")?
                             };
                             f.get(&l3, "objectName")?
                         }
@@ -141,7 +141,7 @@ fn e4(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             {
                 let l13 = {
                     let l12 = p0.clone();
-                    f.get(&l12, "view")?
+                    f.peek(&l12, "view")?
                 };
                 f.get(&l13, "objectName")?
             }

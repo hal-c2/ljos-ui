@@ -46,7 +46,7 @@ fn e0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "cyan")?
     });
@@ -59,7 +59,7 @@ fn e1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "horizontalCenter")?
     });
@@ -131,7 +131,7 @@ fn e9(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "horizontalCenter")?
     });
@@ -166,7 +166,7 @@ fn e12(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             {
                 let l3 = {
                     let l2 = p0.clone();
-                    f.get(&l2, "theme")?
+                    f.peek(&l2, "theme")?
                 };
                 f.get(&l3, "text")?
             }
@@ -174,7 +174,7 @@ fn e12(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             {
                 let l5 = {
                     let l4 = p0.clone();
-                    f.get(&l4, "theme")?
+                    f.peek(&l4, "theme")?
                 };
                 f.get(&l5, "muted")?
             }

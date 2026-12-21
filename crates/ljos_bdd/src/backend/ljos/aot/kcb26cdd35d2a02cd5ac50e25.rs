@@ -220,6 +220,7 @@ fn e4(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     {
         let mut l8 = rt::Value::Real(0.0_f64);
         'l9: loop {
+            f.tick()?;
             if !rt::make::truthy(&{
                 let l11 = l8.clone();
                 let l12 = l3.clone();
@@ -288,6 +289,7 @@ fn e5(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     {
         let mut l5 = rt::Value::Real(0.0_f64);
         'l6: loop {
+            f.tick()?;
             if !rt::make::truthy(&{
                 let l8 = l5.clone();
                 let l9 = l1.clone();
@@ -468,7 +470,7 @@ fn e12(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                 let l6 = {
                     let l5 = {
                         let l4 = p0.clone();
-                        f.get(&l4, "translation")?
+                        f.peek(&l4, "translation")?
                     };
                     f.get(&l5, "x")?
                 };
@@ -489,7 +491,7 @@ fn e12(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l16 = {
                 let l15 = {
                     let l14 = p0.clone();
-                    f.get(&l14, "translation")?
+                    f.peek(&l14, "translation")?
                 };
                 f.get(&l15, "y")?
             };

@@ -494,7 +494,7 @@ fn e24(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                 let l4 = {
                     let l3 = {
                         let l2 = l1.clone();
-                        f.get(&l2, "angleDelta")?
+                        f.peek(&l2, "angleDelta")?
                     };
                     f.get(&l3, "y")?
                 };
@@ -518,7 +518,7 @@ fn e24(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                 let l14 = {
                     let l13 = {
                         let l12 = l1.clone();
-                        f.get(&l12, "angleDelta")?
+                        f.peek(&l12, "angleDelta")?
                     };
                     f.get(&l13, "y")?
                 };
@@ -801,6 +801,7 @@ fn s0_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
     {
         let mut l9 = rt::Value::Real(0.0_f64);
         'l10: loop {
+            f.tick()?;
             if !rt::make::truthy(&{
                 let l12 = l9.clone();
                 let l13 = l4.clone();
