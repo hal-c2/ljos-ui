@@ -211,6 +211,36 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 2 errors
         """
 
+    # TypeScript: TS2322 at 1, 2, 3, 5, 7 and 8, TS2353 at 4 and 9.
+    Scenario: A member that does not fit is reported before one the type does not know
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const a: { a: number } = { a: "x", extra: 1 }
+        export const b = { a: "x", extra: 1 } satisfies { a: number }
+        export const c = { xs: [1, 2, 3], extra: 1 } satisfies { xs: { 0: number; length: 2 } }
+        export const d = { xs: [1, 2], extra: 1 } satisfies { xs: { 0: number; length: 2 } }
+        export const e: { a: { b: number } } = { a: { b: "x", extra: 1 } }
+        function f(o: { a: number }): number { return o.a }
+        export const g = f({ a: "x", extra: 1 })
+        export function h(): { a: number } { return { a: "x", extra: 1 } }
+        export const i: { a: number } = { a: 1, extra: 1 }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:33: error: `a.a` is a number; this gives it a string [ts-assign-type]
+        objects.ts:2:18: error: this is to satisfy `{ a: number }`; its `a` is a string, not a number [ts-assign-type]
+        objects.ts:3:18: error: this is to satisfy `{ xs: { 0: number; length: 2 } }`; its `xs` is a number[], not an object [ts-assign-type]
+        objects.ts:4:32: error: this satisfies `{ xs: { 0: number; length: 2 } }`, which has no `extra` [ts-assign-type]
+        objects.ts:5:40: error: `e.a` is `{ b: number }`; this gives it `{ b: "x"; extra: number }` [ts-assign-type]
+        objects.ts:7:20: error: `o.a` is a number; this gives it a string [ts-assign-type]
+        objects.ts:8:45: error: this function returns `{ a: number }`; this gives it `{ a: "x"; extra: number }` [ts-assign-type]
+        objects.ts:9:41: error: `i` is `{ a: number }`, which has no `extra` [ts-assign-type]
+        2 files, 8 errors, 0 warnings
+        ljos: 8 errors
+        """
+
   Rule: The library's utility types make the object types TypeScript says
 
     # TypeScript: TS2322 at 1, 3 and 6, TS2741 at 2 and 4; 5, 7 and 8 are accepted.
@@ -468,6 +498,24 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 2 errors
         """
 
+    # TypeScript: TS2741 at 2; 4 is accepted.
+    Scenario: A symbol's member does not satisfy a string key spelt like it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const held = { [Symbol.dispose]() {} }
+        export const spelt = held satisfies { "[Symbol.dispose]": () => void }
+        const named = { "[Symbol.dispose]": () => {} }
+        export const symbolic = named satisfies { "[Symbol.dispose]": () => void }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:22: error: this is to satisfy `{ "[Symbol.dispose]": () => void }`; it has no `[Symbol.dispose]` [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     # TypeScript: TS2411 at 2, 4 and 7; 8 and 9 are accepted.
     Scenario: A member an interface has or inherits is held to each index signature it has or inherits
       Given the file "objects.ts" without its indentation:
@@ -532,4 +580,30 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:7:28: error: `b` is a string[]; this gives it a number[] [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
+        """
+
+    # TypeScript: TS2322 at 3, 4, 5 and 6, TS1360 at 7; 1, 2 and 8 are accepted.
+    Scenario: An array goes where a number index or a `${number}` one is wanted, and is a tuple only where a member 0 is
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const plain: { [key: `${number}`]: number } = [1]
+        export const both: { [key: number]: number; [key: `${number}`]: 1 | 2 } = [2]
+        export const outside: { [key: number]: number; [key: `${number}`]: 1 | 2 } = [3]
+        export const wrong: { [key: `${number}`]: string } = [1]
+        export const named: { [key: `a${number}`]: number } = [1]
+        export const sized: { [key: number]: number; length: 1 } = [1]
+        export const held = [1] satisfies { [key: `${number}`]: number; length: 1 }
+        export const tuple: { [key: `${number}`]: number; 0: number; length: 1 } = [1]
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:78: error: `outside` is an object; this gives it a 3[] [ts-assign-type]
+        objects.ts:4:54: error: `wrong` is an object; this gives it a number[] [ts-assign-type]
+        objects.ts:5:55: error: `named` is an object; this gives it a number[] [ts-assign-type]
+        objects.ts:6:60: error: `sized` is an object; this gives it a number[] [ts-assign-type]
+        objects.ts:7:21: error: this is to satisfy an object; it is a number[] [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
         """
