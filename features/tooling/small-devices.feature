@@ -363,6 +363,224 @@ Feature: A program runs on a small device in the runtime's 256 KB
       And the window is 100 by 70 pixels
       Then a device draws the window as the desktop does
 
+    Scenario Outline: A Rectangle filled with a <kind> gradient on a device is the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Rectangle {
+            x: 10; y: 10; width: 100; height: 60; radius: 8
+            border.width: 3; border.color: "white"
+            gradient: Gradient {
+              orientation: Gradient.<orientation>
+              GradientStop { position: <first>; color: "#e05030" }
+              GradientStop { position: 0.6; color: "#30e050" }
+              GradientStop { position: <last>; color: "#3050e0" }
+            }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 120 by 80 pixels
+      Then a device draws the window as the desktop does
+
+      Examples:
+        | kind                           | orientation | first | last |
+        | vertical                       | Vertical    | 0.0   | 1.0  |
+        | horizontal                     | Horizontal  | 0.0   | 1.0  |
+        | vertical, its stops off a side | Vertical    | 0.2   | 1.4  |
+
+    # In QML, whose rect and size a string gives as Qt's does: Ljós's
+    # `rect(…)` and `size(…)` are script, which a device runs only compiled
+    # ahead. `wrapMode` and `textureMirroring` are ShaderEffectSource's
+    # numbers: a device has no ShaderEffectSource to name them by.
+    Scenario Outline: A Shape filled with a layer <how> on a device is the desktop's
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Shapes
+        Rectangle {
+          color: "black"
+          Rectangle {
+            id: tile
+            width: 20; height: 20; color: "#3060e0"; visible: false
+            layer.enabled: true
+            <layer>
+            Rectangle { width: 10; height: 10; color: "#f0c020" }
+            Rectangle { x: 10; y: 10; width: 10; height: 10; color: "#30e050" }
+          }
+          Shape {
+            ShapePath {
+              strokeWidth: -1; fillColor: "red"; fillItem: tile
+              PathMove { x: 5; y: 5 }
+              PathLine { x: 75; y: 5 }
+              PathLine { x: 40; y: 55 }
+            }
+          }
+        }
+        """
+      When "Main.qml" is loaded
+      And the window is 80 by 60 pixels
+      Then a device draws the window as the desktop does
+
+      Examples:
+        | how                               | layer                                                                                                   |
+        | cut to its sourceRect             | layer.sourceRect: "5,5,10x10"                                                                           |
+        | sized down to its textureSize     | layer.textureSize: "8x8"                                                                                |
+        | sized up smoothly                 | layer.textureSize: "40x40"; layer.smooth: true                                                          |
+        | repeated both ways                | layer.wrapMode: 3                                                                                       |
+        | mirrored and repeated across      | layer.wrapMode: 1; layer.textureMirroring: 1                                                            |
+        | cut, sized, mirrored and repeated | layer.sourceRect: "0,0,15x15"; layer.textureSize: "10x10"; layer.wrapMode: 3; layer.textureMirroring: 3 |
+
+    Scenario: A Shape filled with a layer that is not live on a device keeps its first picture as the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Rectangle {
+            id: tile
+            width: 20; height: 20; fill: "#3060e0"; visible: false
+            layer.enabled: true; layer.live: false
+            Rectangle { id: spot; width: 10; height: 10; fill: "#f0c020" }
+          }
+          Shape {
+            ShapePath {
+              strokeWidth: -1; fillColor: "red"; fillItem: tile
+              PathMove { x: 5; y: 5 }
+              PathLine { x: 75; y: 5 }
+              PathLine { x: 40; y: 55 }
+            }
+          }
+          SequentialAnimation {
+            running: true
+            PauseAnimation { duration: 100 }
+            NumberAnimation { target: spot; property: "x"; to: 10; duration: 0 }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 80 by 60 pixels
+      And 300 milliseconds pass
+      Then a device draws the window as the desktop does
+
+    Scenario: A glow in a layer a Shape is filled with on a device is the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Item {
+            id: tile
+            width: 60; height: 40; visible: false
+            layer.enabled: true
+            Rectangle { id: lit; x: 15; y: 10; width: 30; height: 20; radius: 4; fill: "#e05030" }
+            MultiEffect {
+              anchors.fill: lit
+              source: lit
+              shadowEnabled: true; shadowColor: "#40c0f0"; shadowBlur: 0.6
+              shadowHorizontalOffset: 0; shadowVerticalOffset: 0; blurMax: 16
+            }
+          }
+          Shape {
+            ShapePath {
+              strokeWidth: -1; fillColor: "red"; fillItem: tile
+              PathMove { x: 5; y: 5 }
+              PathLine { x: 115; y: 5 }
+              PathLine { x: 115; y: 75 }
+              PathLine { x: 5; y: 75 }
+            }
+          }
+          SequentialAnimation {
+            running: true
+            PauseAnimation { duration: 100 }
+            NumberAnimation { target: lit; property: "width"; to: 20; duration: 0 }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 120 by 80 pixels
+      Then a device draws the window as the desktop does
+      When 300 milliseconds pass
+      Then a device draws the window as the desktop does
+
+    # A child with no width takes no place, so a width that changes is a
+    # child leaving (`move` for those after it) or joining (`add`), with no
+    # script for a device to run.
+    Scenario Outline: A <kind> on a device runs populate, add and move as the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Rectangle {
+          fill: "black"
+          <kind> {
+            x: 5; y: 5; spacing: 4<more>
+            populate: Transition { NumberAnimation { properties: "x,y"; from: 0; duration: 200 } }
+            add: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200 } }
+            move: Transition { NumberAnimation { properties: "x,y"; duration: 200 } }
+            Rectangle { id: first; width: 20; height: 20; fill: "#e05030" }
+            Rectangle { width: 20; height: 20; fill: "#30e050" }
+            Rectangle { width: 20; height: 20; fill: "#3050e0" }
+            Rectangle { id: late; width: 0; height: 20; fill: "#e0e030" }
+          }
+          SequentialAnimation {
+            running: true
+            PauseAnimation { duration: 300 }
+            NumberAnimation { target: first; property: "width"; to: 0; duration: 0 }
+            NumberAnimation { target: late; property: "width"; to: 20; duration: 0 }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 110 by 100 pixels
+      And 100 milliseconds pass
+      Then a device draws the window as the desktop does
+      When 300 milliseconds pass
+      Then a device draws the window as the desktop does
+      When 300 milliseconds pass
+      Then a device draws the window as the desktop does
+
+      Examples:
+        | kind   | more         |
+        | Row    |              |
+        | Column |              |
+        | Grid   | ; columns: 2 |
+        | Flow   | ; width: 50  |
+
+    Scenario: A Flow's children on a device know their places as the desktop's
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+          color: "black"
+          Flow {
+            x: 5; y: 5; width: 50; spacing: 4
+            Rectangle {
+              width: 20; height: 20; opacity: 0.4 + Positioner.index * 0.15
+              color: Positioner.isLastItem ? "#3050e0" : Positioner.isFirstItem ? "#e05030" : "#30e050"
+            }
+            Rectangle { width: 0; height: 20; color: "white" }
+            Rectangle {
+              width: 20; height: 20; opacity: 0.4 + Positioner.index * 0.15
+              color: Positioner.isLastItem ? "#3050e0" : Positioner.isFirstItem ? "#e05030" : "#30e050"
+            }
+            Rectangle {
+              width: 20; height: 20; opacity: 0.4 + Positioner.index * 0.15
+              color: Positioner.isLastItem ? "#3050e0" : Positioner.isFirstItem ? "#e05030" : "#30e050"
+            }
+            Rectangle {
+              width: 20; height: 20; opacity: 0.4 + Positioner.index * 0.15
+              color: Positioner.isLastItem ? "#3050e0" : Positioner.isFirstItem ? "#e05030" : "#30e050"
+            }
+          }
+        }
+        """
+      When "Main.qml" is loaded
+      And the window is 60 by 60 pixels
+      Then a device draws the window as the desktop does
+
   @backlog
   Rule: The runtime of a small device keeps within 256 KB
 
