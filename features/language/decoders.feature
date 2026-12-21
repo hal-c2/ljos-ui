@@ -372,13 +372,13 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        guards.ts:1:54: error: `always` is `(v: number) => v is 1`; this gives it `(v: number) => boolean` [ts-assign-type]
-        guards.ts:2:59: error: `other` is `(v: unknown) => v is string`; this gives it `(v: unknown) => v is number` [ts-assign-type]
-        guards.ts:4:59: error: `wider` is `(v: unknown) => v is string`; this gives it `(v: unknown) => v is number | string` [ts-assign-type]
-        guards.ts:6:71: error: `moved` is `(a: unknown, b: unknown) => b is string`; this gives it `(a: unknown, b: unknown) => a is string` [ts-assign-type]
-        guards.ts:7:71: error: `fewer` is `(a: unknown, b: unknown) => b is string`; this gives it `(b: unknown) => b is string` [ts-assign-type]
-        guards.ts:8:62: error: `asserted` is `(v: unknown) => v is string`; this gives it `(v: unknown) => asserts v is string` [ts-assign-type]
-        guards.ts:11:59: error: `named` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
+        guards.ts:1:22: error: `always` is `(v: number) => v is 1`; this gives it `(v: number) => boolean` [ts-assign-type]
+        guards.ts:2:22: error: `other` is `(v: unknown) => v is string`; this gives it `(v: unknown) => v is number` [ts-assign-type]
+        guards.ts:4:22: error: `wider` is `(v: unknown) => v is string`; this gives it `(v: unknown) => v is number | string` [ts-assign-type]
+        guards.ts:6:22: error: `moved` is `(a: unknown, b: unknown) => b is string`; this gives it `(a: unknown, b: unknown) => a is string` [ts-assign-type]
+        guards.ts:7:22: error: `fewer` is `(a: unknown, b: unknown) => b is string`; this gives it `(b: unknown) => b is string` [ts-assign-type]
+        guards.ts:8:22: error: `asserted` is `(v: unknown) => v is string`; this gives it `(v: unknown) => asserts v is string` [ts-assign-type]
+        guards.ts:11:22: error: `named` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
         2 files, 7 errors, 0 warnings
         ljos: 7 errors
         """
@@ -410,8 +410,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        guards.ts:4:60: error: `partly` is `(v: unknown) => v is string`; this gives it `(v: unknown) => boolean` [ts-assign-type]
-        guards.ts:5:62: error: `branches` is `(v: unknown) => v is string`; this gives it `(v: unknown) => boolean` [ts-assign-type]
+        guards.ts:4:22: error: `partly` is `(v: unknown) => v is string`; this gives it `(v: unknown) => boolean` [ts-assign-type]
+        guards.ts:5:22: error: `branches` is `(v: unknown) => v is string`; this gives it `(v: unknown) => boolean` [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -439,8 +439,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        guards.ts:2:40: error: `texts` is a string[]; this gives it a (number | string)[] [ts-assign-type]
-        guards.ts:4:39: error: `held` is a string[]; this gives it a (number | string)[] [ts-assign-type]
+        guards.ts:2:22: error: `texts` is a string[]; this gives it a (number | string)[] [ts-assign-type]
+        guards.ts:4:22: error: `held` is a string[]; this gives it a (number | string)[] [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -461,8 +461,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.ljos:3:78: error: `g` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
-        Show.ljos:6:77: error: `g` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
+        Show.ljos:3:45: error: `g` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
+        Show.ljos:6:44: error: `g` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -484,8 +484,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.ljos:6:78: error: `g` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
-        Show.ljos:7:77: error: `g` is `(v: unknown) => v is string`; this gives it `(v: unknown) => v is number` [ts-assign-type]
+        Show.ljos:6:45: error: `g` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
+        Show.ljos:7:44: error: `g` is `(v: unknown) => v is string`; this gives it `(v: unknown) => v is number` [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -505,7 +505,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.ljos:5:69: error: `g` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
+        Show.ljos:5:36: error: `g` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
