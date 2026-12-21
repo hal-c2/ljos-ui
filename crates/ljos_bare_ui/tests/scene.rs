@@ -256,3 +256,54 @@ fn a_radius_anti_aliases_by_default_though_every_corner_is_square() {
         "no blend when turned off: {hard:#06x}"
     );
 }
+
+/// What a rectangle is drawn with hangs on whether a property was ever
+/// given: a border given once it shows is drawn, and so is a first
+/// `antialiasing: false` though it is the value the property held.
+#[test]
+fn a_border_or_antialiasing_given_once_shown_is_drawn() {
+    let source = r#"
+import Ljos.Ui
+
+Rectangle {
+    id: root
+    width: 64
+    height: 48
+    fill: "black"
+    property bool framed: false
+    property bool sharp: false
+    onFramedChanged: card.border.width = 4
+    onSharpChanged: card.antialiasing = false
+    Rectangle {
+        id: card
+        x: 10.5; y: 8; width: 20; height: 20
+        fill: "white"
+        radius: 6
+        topLeftRadius: 0; topRightRadius: 0; bottomLeftRadius: 0; bottomRightRadius: 0
+    }
+}
+"#;
+    let (engine, root) = load(source);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), W, H).expect("scene");
+    scene.frame();
+    let px = draw(&scene);
+    let soft = at(&px, 10, 18);
+    assert!(soft != 0 && soft != WHITE, "anti-aliased: {soft:#06x}");
+    assert_eq!(at(&px, 13, 18), WHITE, "no border");
+
+    engine
+        .write_by_name(root, "sharp", Value::Bool(true))
+        .expect("sharp");
+    assert!(
+        !scene.frame().is_empty(),
+        "drawn again without anti-aliasing"
+    );
+    let hard = at(&draw(&scene), 10, 18);
+    assert!(hard == 0 || hard == WHITE, "no blend: {hard:#06x}");
+
+    engine
+        .write_by_name(root, "framed", Value::Bool(true))
+        .expect("framed");
+    assert!(!scene.frame().is_empty(), "the border is drawn");
+    assert_eq!(at(&draw(&scene), 13, 18), 0, "a black border");
+}

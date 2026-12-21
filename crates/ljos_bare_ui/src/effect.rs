@@ -244,6 +244,9 @@ pub(crate) struct Params {
     pub radius: f64,
     pub offset: Vec2,
     pub scale: f64,
+    /// `itemRect`, in the effect's coordinates: what it draws is cut to
+    /// it, as the desktop draws into a canvas of that size.
+    pub area: Rect,
 }
 
 impl Default for Params {
@@ -257,6 +260,7 @@ impl Default for Params {
             radius: 0.0,
             offset: Vec2::ZERO,
             scale: 1.0,
+            area: Rect::ZERO,
         }
     }
 }
@@ -290,6 +294,10 @@ pub(crate) fn params(e: &Engine, obj: ObjectId) -> Params {
             num(MultiEffect::SHADOW_VERTICAL_OFFSET.index),
         ),
         scale: num(MultiEffect::SHADOW_SCALE.index),
+        area: {
+            let r = item_rect(e, obj);
+            Rect::new(r.x, r.y, r.x + r.width, r.y + r.height)
+        },
     }
 }
 
@@ -336,19 +344,27 @@ impl Glow {
 
     /// Brings the shadow and the copy of the source up to date with
     /// `source`, the source's node (None when it is not shown), before a
-    /// frame is composed. Says whether it made a new picture.
+    /// frame is composed, when it is `needed`: shown, or drawn by an effect
+    /// that is. Says whether it made a new picture.
     pub(crate) fn update(
         &mut self,
         tree: &mut RenderTree,
         source: Option<NodeId>,
         maker: &mut MaskMaker,
+        needed: bool,
     ) -> bool {
-        if !shows(tree, self.node) {
+        if !needed {
             return false;
         }
         let Some(source) = source.filter(|s| tree.contains(*s)) else {
-            if let Some(copy) = self.copy.take() {
+            let copy = self.copy.take();
+            if let Some(copy) = copy {
                 let _ = tree.remove(copy);
+            }
+            // The shadow drawn last is of a source no longer there; with
+            // the same parameters and an identity map `draw` would keep it.
+            if copy.is_some() || self.picture.is_some() {
+                self.drawn = None;
             }
             self.picture = None;
             self.made_at = None;
@@ -421,12 +437,13 @@ impl Glow {
             _ => None,
         };
         tree.set_size(self.holder, p.size);
+        tree.set_clip(self.holder, Some(ClipSpec::rect(p.area)));
         tree.set_content(self.holder, content);
     }
 }
 
 /// Whether `node` and every node it is in are shown.
-fn shows(tree: &RenderTree, mut node: NodeId) -> bool {
+pub(crate) fn shows(tree: &RenderTree, mut node: NodeId) -> bool {
     loop {
         let Some(n) = tree.node(node) else {
             return false;
@@ -588,6 +605,17 @@ const MASK_TILE_PIXELS: usize = 1024;
 /// this wide hides the coarser edge.
 const HALF_SCALE_FROM: f64 = 4.0;
 
+/// How far, in the scene's pixels, the blur reaches each way at most: the
+/// desktop cuts its kernel there, and it bounds the mask a program's radius
+/// can ask for.
+const MAX_REACH: f64 = 256.0;
+
+/// How many of the mask's pixels a blur of radius `r` reaches each way,
+/// with the mask at `scale` of the scene.
+fn reach(r: f64, scale: f64) -> usize {
+    (libm::ceil(r) as usize).min(libm::ceil(MAX_REACH * scale) as usize)
+}
+
 /// Makes the scene's shadows: a renderer and buffers shared by every effect
 /// in it and kept from one picture to the next.
 #[derive(Debug)]
@@ -661,7 +689,8 @@ impl MaskMaker {
         }
         let scale = if radius >= HALF_SCALE_FROM { 0.5 } else { 1.0 };
         let r = radius * scale;
-        let pad = libm::ceil(r) as usize + 1;
+        let reach = reach(r, scale);
+        let pad = reach + 1;
         let x0 = libm::floor(painted.x0 * scale).max(0.0) as u32;
         let y0 = libm::floor(painted.y0 * scale).max(0.0) as u32;
         let x1 = libm::ceil(painted.x1 * scale) as u32;
@@ -683,7 +712,7 @@ impl MaskMaker {
             mw,
         );
         drop(snapshot);
-        self.blur(mw, mh, r);
+        self.blur(mw, mh, r, reach);
         let pixels = match reuse {
             Some(old) if old.holders() == 1 => old.into_data(),
             _ => Vec::new(),
@@ -746,9 +775,9 @@ impl MaskMaker {
     }
 
     /// Blurs the mask, `mw` by `mh`, along its rows and then its columns
-    /// with a Gaussian of radius `r`.
-    fn blur(&mut self, mw: usize, mh: usize, r: f64) {
-        kernel(&mut self.kernel, r);
+    /// with a Gaussian of radius `r` cut `reach` pixels each way.
+    fn blur(&mut self, mw: usize, mh: usize, r: f64, reach: usize) {
+        kernel(&mut self.kernel, r, reach);
         if self.kernel.len() <= 1 {
             return;
         }
@@ -787,14 +816,15 @@ fn green(p: u16) -> u8 {
 }
 
 /// The desktop's blur for radius `r`: a Gaussian of σ = r / 2, cut at ⌈r⌉
-/// and scaled to sum to one, as integers summing to `1 << 16`.
-fn kernel(out: &mut Vec<u32>, r: f64) {
+/// or at `reach`, whichever is nearer, and scaled to sum to one, as integers
+/// summing to `1 << 16`.
+fn kernel(out: &mut Vec<u32>, r: f64, reach: usize) {
     out.clear();
-    if r < 0.5 {
+    if r < 0.5 || reach == 0 {
         out.push(1 << 16);
         return;
     }
-    let half = libm::ceil(r) as i32;
+    let half = (libm::ceil(r) as usize).min(reach) as i32;
     let sigma = (r / 2.0).max(0.5);
     let weight = |i: i32| {
         let x = f64::from(i) / sigma;
@@ -834,18 +864,34 @@ mod tests {
     #[test]
     fn the_kernel_sums_to_one_and_falls_off_as_a_gaussian() {
         let mut k = Vec::new();
-        kernel(&mut k, 7.0);
+        kernel(&mut k, 7.0, usize::MAX);
         assert_eq!(k.len(), 15);
         assert_eq!(k.iter().sum::<u32>(), 1 << 16);
         assert!(k.windows(2).take(7).all(|w| w[0] <= w[1]));
-        kernel(&mut k, 0.0);
+        kernel(&mut k, 0.0, usize::MAX);
         assert_eq!(k, [1 << 16]);
+    }
+
+    #[test]
+    fn a_blur_wider_than_the_desktops_is_cut_where_the_desktop_cuts_it() {
+        assert_eq!(reach(3.0, 1.0), 3);
+        assert_eq!(reach(1000.0, 1.0), 256);
+        // A mask at half the scene's scale reaches as far across the scene.
+        assert_eq!(reach(1000.0, 0.5), 128);
+        assert_eq!(reach(f64::MAX, 0.5), 128);
+        let mut k = Vec::new();
+        kernel(&mut k, 1000.0, reach(1000.0, 1.0));
+        assert_eq!(k.len(), 2 * 256 + 1);
+        assert_eq!(k.iter().sum::<u32>(), 1 << 16);
+        // Still the Gaussian of the radius asked for, only cut: its σ is
+        // 500, so the weights 256 pixels out are still most of the centre's.
+        assert!(k[0] * 10 > k[256] * 7);
     }
 
     #[test]
     fn a_flat_line_stays_flat_and_an_edge_spreads_by_the_radius() {
         let mut k = Vec::new();
-        kernel(&mut k, 3.0);
+        kernel(&mut k, 3.0, usize::MAX);
         let half = k.len() / 2;
         let flat = [200u8; 16];
         let mut out = [0u8; 16];

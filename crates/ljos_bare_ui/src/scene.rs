@@ -191,9 +191,12 @@ impl Scene {
             masks,
             ..
         } = &mut *s;
-        for glow in glows.values_mut() {
+        for (obj, needed) in glow_order(tree, shown, glows) {
+            let Some(glow) = glows.get_mut(&obj) else {
+                continue;
+            };
             let source = glow.params.source.and_then(|o| shown.get(&o));
-            glow.update(tree, source.map(|o| o.node), masks);
+            glow.update(tree, source.map(|o| o.node), masks, needed);
         }
         let view = Rect::new(0.0, 0.0, f64::from(self.width), f64::from(self.height));
         let now = s.tree.compose(view, frame);
@@ -374,6 +377,79 @@ fn paint_effect(
         s.tree.set_content(node, content);
         s.changed = true;
     })
+}
+
+/// The effects in the order their shadows are brought up to date, each
+/// with whether anything draws it. An effect another one draws, as its
+/// source or inside it, comes before it, and is brought up to date though
+/// hidden itself, as a hidden source is drawn by the effect that uses it.
+/// A ring of effects drawing each other is cut where it closes: the effect
+/// there draws what the next one in the ring drew the frame before.
+fn glow_order(
+    tree: &RenderTree,
+    shown: &FxHashMap<ObjectId, Shown>,
+    glows: &FxHashMap<ObjectId, Glow>,
+) -> Vec<(ObjectId, bool)> {
+    let mut ids: Vec<ObjectId> = glows.keys().copied().collect();
+    ids.sort_unstable();
+    let node = |i: usize| glows[&ids[i]].node;
+    // feeds[i]: the effects that effect i draws.
+    let feeds: Vec<Vec<usize>> = (0..ids.len())
+        .map(|i| {
+            let source = glows[&ids[i]].params.source.and_then(|o| shown.get(&o));
+            let Some(source) = source.map(|s| s.node) else {
+                return Vec::new();
+            };
+            (0..ids.len())
+                .filter(|&j| j != i && within(tree, node(j), source))
+                .collect()
+        })
+        .collect();
+    // 0: not yet seen, 1: being ordered, 2: placed.
+    let mut mark = alloc::vec![0u8; ids.len()];
+    let mut order = Vec::with_capacity(ids.len());
+    for i in 0..ids.len() {
+        place(i, &feeds, &mut mark, &mut order);
+    }
+    let mut needed: Vec<bool> = (0..ids.len())
+        .map(|i| effect::shows(tree, node(i)))
+        .collect();
+    // Those that draw others are last in `order`: whether each is needed
+    // is known before what it draws is.
+    for &i in order.iter().rev() {
+        if needed[i] {
+            for &j in &feeds[i] {
+                needed[j] = true;
+            }
+        }
+    }
+    order.into_iter().map(|i| (ids[i], needed[i])).collect()
+}
+
+/// Puts effect `i` in `order` after the effects it draws.
+fn place(i: usize, feeds: &[Vec<usize>], mark: &mut [u8], order: &mut Vec<usize>) {
+    if mark[i] != 0 {
+        return;
+    }
+    mark[i] = 1;
+    for &j in &feeds[i] {
+        place(j, feeds, mark, order);
+    }
+    mark[i] = 2;
+    order.push(i);
+}
+
+/// Whether `node` is `top` or under it.
+fn within(tree: &RenderTree, mut node: NodeId, top: NodeId) -> bool {
+    loop {
+        if node == top {
+            return true;
+        }
+        match tree.node(node).and_then(|n| n.parent()) {
+            Some(p) => node = p,
+            None => return false,
+        }
+    }
 }
 
 /// What `obj`, a `MultiEffect`, draws: its source over the source's
