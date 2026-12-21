@@ -52,7 +52,7 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         objects.ts:4:44: error: `wrong[0]` is a number; this gives it a string [ts-assign-type]
         objects.ts:5:14: error: `many` is a [number, (string | undefined)?]; this gives it a [number, string, number] [ts-assign-type]
         objects.ts:6:14: error: `arrow` is a string; this gives it a number [ts-assign-type]
-        objects.ts:8:14: error: `spread` is a string[]; this gives it a (number | string)[] [ts-assign-type]
+        objects.ts:8:51: error: `spread[1]` is a string; this gives it a number [ts-assign-type]
         2 files, 5 errors, 0 warnings
         ljos: 5 errors
         """
@@ -74,7 +74,7 @@ Feature: The library's types of functions, promises, strings and array-likes in 
       Then the check reports:
         """
         objects.ts:3:14: error: `shown` is a [number, (string | undefined)?]; this gives it a [number, string, number] [ts-assign-type]
-        objects.ts:6:31: error: `p[1]` may be undefined, as `1` is optional: compare it with `undefined` first [ts-assign-type]
+        objects.ts:6:14: error: `p[1]` may be undefined, as `1` is optional: compare it with `undefined` first [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -104,7 +104,7 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         objects.ts:3:14: error: `x` is `1`; this gives it `"s"` [ts-assign-type]
         objects.ts:6:14: error: `y` is a string; this gives it a number [ts-assign-type]
         objects.ts:10:9: error: `z` is `true`; this gives it `false` [ts-assign-type]
-        objects.ts:13:14: error: `held.v` is `1`; this gives it `2` [ts-assign-type]
+        objects.ts:13:29: error: `held.v` is `1`; this gives it `2` [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
@@ -202,7 +202,7 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         """
         objects.ts:1:14: error: `n` is a number; this gives it a string [ts-assign-type]
         objects.ts:3:14: error: `plain` is a number; this gives it a string [ts-assign-type]
-        objects.ts:4:14: error: `either` is a number or a string; this gives it a boolean [ts-assign-type]
+        objects.ts:4:14: error: `either` is a string or a number; this gives it a boolean [ts-assign-type]
         objects.ts:5:14: error: `kept` is a number; this gives it a string [ts-assign-type]
         objects.ts:7:14: error: `same` is `(x: string) => number`; this gives it `(x: number) => number` [ts-assign-type]
         objects.ts:10:14: error: `empty` is an unknown value that is not null or undefined; this gives it undefined [ts-assign-type]
@@ -299,7 +299,7 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         """
         objects.ts:1:45: error: this function returns `{ toFixed: () => number }`; this gives it a number [ts-assign-type]
         objects.ts:3:8: error: `x` is `{ toFixed: () => number }`; this gives it a number [ts-assign-type]
-        objects.ts:4:14: error: `nested.v` is `{ toFixed: () => number }`; this gives it a number [ts-assign-type]
+        objects.ts:4:59: error: `nested.v` is `{ toFixed: () => number }`; this gives it a number [ts-assign-type]
         objects.ts:5:14: error: `indexed` is `{ [key: number]: string; charAt: (n: number) => number }`; this gives it a string [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
