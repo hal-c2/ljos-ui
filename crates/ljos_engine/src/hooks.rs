@@ -252,6 +252,19 @@ impl Engine {
         });
     }
 
+    /// Runs `f` as part of the change the binding of `prop` is making
+    /// ([`ljos_reactive::Graph::as_change_of`]). For what an interceptor
+    /// does with a binding's value once it is given
+    /// ([`Engine::after_binding`]): a handler that feeds the binding from
+    /// there is a binding loop, as on Qt.
+    pub fn as_change_of<R>(&self, obj: ObjectId, prop: PropIndex, f: impl FnOnce() -> R) -> R {
+        let (obj, prop) = self.redirect(obj, prop);
+        match self.node_if_any(obj, prop) {
+            Some(n) => self.inner.graph.as_change_of(n, f),
+            None => f(),
+        }
+    }
+
     /// The value `prop` last had, without running its binding. Usable
     /// where a read is not: inside the property's own binding.
     pub fn peek(&self, obj: ObjectId, prop: PropIndex) -> Value {
