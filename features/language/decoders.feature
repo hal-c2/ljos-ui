@@ -416,6 +416,57 @@ Feature: Decoders: what is unknown is narrowed before it is used
         ljos: 2 errors
         """
 
+    # TypeScript 7.0.2, as above: TS2322 at 2 and 4; 6 is accepted. A generator's call gives the
+    # generator, not what its body returns, so it is no guard and filters nothing out.
+    Scenario: A generator that returns a narrowing is no guard
+      Given the file "guards.ts":
+        """ts
+        const pick = function* (v: unknown) { return typeof v === "string" }
+        export const texts: string[] = [1, "a"].filter(pick)
+        const holder = { *pick(v: unknown) { return typeof v === "string" } }
+        export const held: string[] = [1, "a"].filter(holder.pick)
+        const plain = function (v: unknown) { return typeof v === "string" }
+        export const kept: string[] = [1, "a"].filter(plain)
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "guards.ts" as Guards
+        Item {
+          property int shown: Guards.kept.length
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        guards.ts:2:40: error: `texts` is a string[]; this gives it a (number | string)[] [ts-assign-type]
+        guards.ts:4:39: error: `held` is a string[]; this gives it a (number | string)[] [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+    # TypeScript 7.0.2, the same functions in a module: TS2322 at 3 and 6. A function infers its guard
+    # however late it is written, and one that returns another's guard has that guard too.
+    Scenario: A member function's guard is read before a function written above it uses it
+      Given the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function early(): boolean { const g: (v: unknown) => v is number = isText; return g(1) }
+          function first(v: unknown) { return isText(v) }
+          function isText(v: unknown) { return typeof v === "string" }
+          function late(): boolean { const g: (v: unknown) => v is number = first; return g(1) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:3:78: error: `g` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
+        Show.ljos:6:77: error: `g` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     Scenario: A handler decodes what it is given with a guard and an assertion
       Given the QML:
         """ljos
