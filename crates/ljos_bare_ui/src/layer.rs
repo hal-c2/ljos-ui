@@ -40,7 +40,7 @@ pub struct Layers {
 #[derive(Debug)]
 struct Taken {
     picture: ImageHandle,
-    given: Option<(How, Option<ImageHandle>)>,
+    given: Option<(How, Result<Option<ImageHandle>, NoRoom>)>,
 }
 
 impl Layers {
@@ -107,7 +107,7 @@ impl Layers {
             .flatten()
             .map(|t| {
                 let given = match &t.given {
-                    Some((_, Some(g))) if g.id() != t.picture.id() => g.byte_len(),
+                    Some((_, Ok(Some(g)))) if g.id() != t.picture.id() => g.byte_len(),
                     _ => 0,
                 };
                 t.picture.byte_len() + given
@@ -157,26 +157,63 @@ impl How {
     }
 
     /// `picture`, a pixel to a logical pixel, cut, sized and mirrored.
-    fn give(&self, picture: &ImageHandle) -> Option<ImageHandle> {
+    /// `picture`, as it is given: `Ok(None)` when it is cut to nothing,
+    /// [`NoRoom`] when the size it is given at cannot be held.
+    fn give(&self, picture: &ImageHandle) -> Result<Option<ImageHandle>, NoRoom> {
         let cut = match self.rect {
             Some([x, y, w, h]) => {
                 let at = |v: f64| libm::round(v.max(0.0)) as u32;
-                picture.cropped(at(x), at(y), at(w), at(h))?
+                match picture.cropped(at(x), at(y), at(w), at(h)) {
+                    Some(cut) => cut,
+                    None => return Ok(None),
+                }
             }
             None => picture.clone(),
         };
         let sized = match self.size {
             Some((w, h)) if (w, h) != (cut.width(), cut.height()) => {
-                if self.smooth {
-                    cut.resized(w, h)?
+                // The size is the app's, and what `resized` and `flipped`
+                // allocate aborts the device when it cannot be had, so it
+                // is asked for first: the picture, its mirrored copy and,
+                // smoothed, the row pass's four floats a pixel.
+                let out = (w as usize).checked_mul(h as usize).ok_or(NoRoom)?;
+                let rows = match self.smooth {
+                    true => (w as usize)
+                        .checked_mul(cut.height() as usize)
+                        .ok_or(NoRoom)?,
+                    false => 0,
+                };
+                let bytes = out
+                    .checked_mul(8)
+                    .zip(rows.checked_mul(16))
+                    .and_then(|(o, r)| o.checked_add(r))
+                    .ok_or(NoRoom)?;
+                room_for(bytes)?;
+                let sized = if self.smooth {
+                    cut.resized(w, h)
                 } else {
-                    nearest(&cut, w, h)?
+                    nearest(&cut, w, h)
+                };
+                match sized {
+                    Some(sized) => sized,
+                    None => return Ok(None),
                 }
             }
             _ => cut,
         };
-        Some(sized.flipped(self.flip[0], self.flip[1]))
+        Ok(Some(sized.flipped(self.flip[0], self.flip[1])))
     }
+}
+
+/// A picture given at a size the device cannot hold: the reader is left
+/// its fill colour and the UI goes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct NoRoom;
+
+/// Whether `bytes` can be had now.
+fn room_for(bytes: usize) -> Result<(), NoRoom> {
+    let mut probe: Vec<u8> = Vec::new();
+    probe.try_reserve_exact(bytes).map_err(|_| NoRoom)
 }
 
 /// `p` sized to `w` by `h`, each pixel the one nearest its centre: what an
@@ -186,8 +223,6 @@ fn nearest(p: &ImageHandle, w: u32, h: u32) -> Option<ImageHandle> {
     if sw == 0 || sh == 0 || w == 0 || h == 0 {
         return None;
     }
-    // The size is the app's: one past what the device holds leaves the
-    // reader waiting, as a cut to nothing does, and the UI running.
     let len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
     let mut data = Vec::new();
     data.try_reserve_exact(len).ok()?;
@@ -204,7 +239,8 @@ fn nearest(p: &ImageHandle, w: u32, h: u32) -> Option<ImageHandle> {
 /// What an item gives a reader that samples it.
 #[derive(Clone, Debug)]
 pub(crate) enum Texture {
-    /// Not a picture: its layer is not enabled, or it is no item.
+    /// Not a picture: its layer is not enabled, it is no item, or the
+    /// size its picture is given at cannot be held.
     None,
     /// A picture the scene has not taken yet, or one that is cut to
     /// nothing.
@@ -249,12 +285,13 @@ pub(crate) fn texture(engine: &Engine, reader: ObjectId, item: ObjectId) -> Text
         }
     };
     match image {
-        Some(image) => Texture::Picture {
+        Ok(Some(image)) => Texture::Picture {
             image,
             smooth: how.smooth,
             repeat: how.wrap,
         },
-        None => Texture::Pending,
+        Ok(None) => Texture::Pending,
+        Err(NoRoom) => Texture::None,
     }
 }
 

@@ -398,6 +398,12 @@ fn a_texture_size_past_memory_leaves_the_fill_colour() {
     sees(&at, &[(5, 5, RED), (30, 30, RED)]);
 }
 
+#[test]
+fn a_smooth_texture_size_past_memory_leaves_the_fill_colour() {
+    let at = filled("; layer.smooth: true; layer.textureSize: \"4000000000x4000000000\"");
+    sees(&at, &[(5, 5, RED), (30, 30, RED)]);
+}
+
 fn layer_bytes(engine: &Engine) -> usize {
     engine.extension::<ljos_bare_ui::layer::Layers>().bytes()
 }
