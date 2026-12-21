@@ -1273,7 +1273,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
 
     # TypeScript: TS2322 at 6; 2 to 5 are accepted. A `never` hole makes the template no string,
     # however many the holes before it would make; tsc says `never` before it counts. The checker
-    # says the error at the value.
+    # says the error at the name, as tsc does.
     Scenario: A template with a hole of `never` is never, and is no union of too many strings
       Given the file "objects.ts" without its indentation:
         """ts
@@ -1294,8 +1294,8 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         """
 
     # TypeScript: TS2322 at 2; 1 is accepted. A string member of an object that satisfies a type
-    # is held to the template its member wants, as a string literal is. The checker says it at the
-    # object.
+    # is held to the template its member wants, as a string literal is. tsc says it at the member;
+    # the checker says it at the `satisfies`, as it says every object that does not satisfy.
     Scenario: An object's string member satisfies a template it is of
       Given the file "objects.ts" without its indentation:
         """ts
@@ -1399,7 +1399,8 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
   Rule: A member of an object type may be keyed by a well-known symbol
 
     # TypeScript: TS2322 at 2, TS2741 at 3, 5 and 9, TS2418 at 7; 6, 10 and 12 are accepted. The
-    # checker says a member that does not fit at the object, as it does one with a name.
+    # checker says a member that is missing or does not fit at the name, as it does one with a
+    # name; tsc says 2, 3, 5 and 9 there too, and 7 at the member.
     Scenario: A type literal or interface that has a symbol's member wants it
       Given the file "objects.ts" without its indentation:
         """ts

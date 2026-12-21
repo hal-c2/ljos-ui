@@ -285,7 +285,8 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       """
 
   # TypeScript: TS2322 at 4; 3 and 5 are accepted. A key written after a dot reads what every
-  # index signature of it reads, as one written in brackets does. The checker says it at the value.
+  # index signature of it reads, as one written in brackets does. The checker says it at the
+  # target, as tsc does.
   Scenario: A write by a dot key two template index signatures cover goes into both
     Given the file "keys.ts" without its indentation:
       """ts
