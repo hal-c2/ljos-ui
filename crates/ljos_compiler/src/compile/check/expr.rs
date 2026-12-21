@@ -2059,7 +2059,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             };
             if let Kind::Tuple(tuple) = self.arena.kind(part) {
                 let tuple = (**tuple).clone();
-                let ty = self.tuple_index(part, &tuple, index, span, reads, &mut refused);
+                let ty = self.tuple_index(part, &tuple, index, span, key, reads, &mut refused);
                 found.push(ty);
                 continue;
             }
@@ -2155,12 +2155,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// holds at a number it has a place for, which may be missing where the
     /// place is optional or a rest; any of its elements by a number not
     /// known. A number past its last place is tsc's TS2493, reported.
+    #[allow(clippy::too_many_arguments)]
     fn tuple_index(
         &mut self,
         part: Ty,
         tuple: &Tuple,
         index: Ty,
         span: Span,
+        key_span: Span,
         reads: &mut Reads,
         refused: &mut bool,
     ) -> Ty {
@@ -2216,7 +2218,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 // `by_name` has read each string literal; a wider key
                 // reads it as its array.
-                None => self.index(tuple.array, key, span, reads),
+                None => self.index(tuple.array, key, span, key_span, reads),
             };
             found.push(ty);
         }
