@@ -33,11 +33,13 @@ Feature: Checking that Ljós still builds for iOS, from any machine
       """sh
       #!/bin/sh
       root=$(cd "$(dirname "$0")/.." && pwd -P)
+      # A linked worktree's task hands cargo its main checkout's settings
+      # first, before even --version.
+      while [ "$1" = --config ]; do shift 2; done
       [ "$1" = --version ] && { echo "cargo (stand-in)"; exit 0; }
       target=$(printf '%s\n' "$*" | sed -n 's/.*--target \([^ ]*\).*/\1/p')
       eval "cc=\${CC_$(printf '%s' "$target" | tr - _):-}"
-      # A linked worktree's task hands cargo its main checkout's settings.
-      echo "cargo $*" | sed 's/--config [^ ]* //g' >> "$root/built.log"
+      echo "cargo $*" >> "$root/built.log"
       echo "  C compiled by: ${cc:+$(basename "$cc")}" >> "$root/built.log"
       sdk=""
       if [ -n "${SDKROOT:-}" ] && [ "$SDKROOT" != / ] && [ -d "$SDKROOT" ]; then
