@@ -374,6 +374,21 @@ struct FnCtx {
     written: bool,
 }
 
+/// A function written with no return type, whose one `return` of a
+/// boolean may say what it keeps of a parameter (`v is string`), as
+/// TypeScript 5.5 infers a type predicate.
+struct Refine<'a> {
+    /// The length of `fns` while its body is walked.
+    depth: usize,
+    /// Each parameter written as a name: its index, name, local and type.
+    params: Vec<(usize, &'a str, u32, Ty)>,
+    returns: usize,
+    /// A `return` with no value, which returns no boolean.
+    bare: bool,
+    /// The guard its one return says, with the local it narrows.
+    guard: Option<(ty::Guard, u32)>,
+}
+
 /// A member a QML object declares, with its type and, for a property, the
 /// type as written.
 #[derive(Clone)]
@@ -445,6 +460,17 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// The facts assignments made, for where branches meet.
     assigned: Vec<Fact<'a>>,
     fns: Vec<FnCtx>,
+    /// The functions being walked that may infer a type predicate.
+    refines: Vec<Refine<'a>>,
+    /// The locals written while one is: a parameter that is written is
+    /// not one a predicate says anything of.
+    written_locals: Vec<u32>,
+    /// The spans of the `satisfies` (and casts) read within the one being
+    /// read: what one of them finds is its own, and leaves the type the
+    /// outer one checks.
+    levels: Vec<Span>,
+    /// How many `satisfies` are being read, within which a level is kept.
+    level_reads: u32,
     own: HashMap<(usize, &'a str), Own>,
     /// The file's `property alias`es, typed once every member they may
     /// name is declared.
@@ -554,6 +580,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             params: None,
             assigned: Vec::new(),
             fns: Vec::new(),
+            refines: Vec::new(),
+            written_locals: Vec::new(),
+            levels: Vec::new(),
+            level_reads: 0,
             own: HashMap::new(),
             aliases: Vec::new(),
             following: Vec::new(),
@@ -2430,8 +2460,25 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                                 || (!strict && self.takes_in(wanted, given, strict, loose))
                         })
                     });
-                let taken =
-                    rest_ok && (t.ret == Ty::VOID || self.takes_in(t.ret, s.ret, strict, loose));
+                // A wanted guard needs one on the same parameter, of the
+                // same kind, whose type goes into the wanted one, as tsc
+                // compares type predicates; a guard goes where a boolean is
+                // wanted. A wanted assertion returns `void`, which asks for
+                // nothing of what is given. A function declared without a
+                // written return type has none to compare (`Ty::ERROR`).
+                let taken = rest_ok
+                    && (t.ret == Ty::VOID
+                        || (self.takes_in(t.ret, s.ret, strict, loose)
+                            && match (t.guard, s.guard) {
+                                (None, _) => true,
+                                (Some(_), _) if s.ret == Ty::ERROR => true,
+                                (Some(_), None) => false,
+                                (Some(want), Some(given)) => {
+                                    want.asserts == given.asserts
+                                        && want.param == given.param
+                                        && self.takes_in(want.ty, given.ty, strict, loose)
+                                }
+                            }));
                 loose.truncate(depth);
                 taken
             }
