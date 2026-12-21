@@ -1538,19 +1538,22 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_packed_library_is_stripped_and_cargos_keeps_its_symbols() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("target/x86_64-linux-android/release");
         std::fs::create_dir_all(&out).unwrap();
         std::fs::write(out.join("libapp.so"), b"app and its symbols").unwrap();
         // A stand-in for llvm-strip that says what it was asked.
-        let strip = dir.path().join("llvm-strip");
-        std::fs::write(
-            &strip,
+        let (strip, written) = stand_in(
+            dir.path(),
+            "llvm-strip",
             "#!/bin/sh\necho \"$1 $(cat \"$4\" | cut -c1-3)\" > \"$3\"\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&strip, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
+        // The race behind #1548, made certain: another test thread forked
+        // while the stand-in was written, and its child still holds it.
+        let _held = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&written)
+            .unwrap();
         let package = Package {
             name: String::from("app"),
             lib: String::from("app"),
@@ -2301,20 +2304,20 @@ esac
             forwards = dir.join("forwards").display(),
             taken = dir.join("taken").display(),
         );
-        // The script this process writes is only read. What runs is a copy
-        // a child process made and closed, a file no descriptor of this
-        // process ever pointed at, so no fork can keep it busy. Renaming
-        // would not do: the name changes, the open file is the same.
-        let source = write("adb.sh", &script);
-        let adb = dir.join("adb");
-        let installed = std::process::Command::new("install")
-            .args(["-m", "755"])
-            .arg(&source)
-            .arg(&adb)
-            .status()
-            .unwrap();
-        assert!(installed.success(), "install the fake adb: {installed}");
+        let (adb, source) = stand_in(dir, "adb", &script);
+        written.push(source);
         (adb, written)
+    }
+
+    /// A stand-in program `name` in `dir` that runs `script`, and the file
+    /// this process wrote `script` to.
+    #[cfg(unix)]
+    fn stand_in(dir: &Path, name: &str, script: &str) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let program = dir.join(name);
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (program.clone(), program)
     }
 
     /// The race behind #718, made certain: another test thread forked
