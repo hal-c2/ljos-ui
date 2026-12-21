@@ -514,3 +514,180 @@ fn a_paused_animation_takes_no_frames() {
     app.frame(5100);
     close(app.number(app.root, "spin"), 20.0, "on from there");
 }
+
+const RELAY: &str = r#"
+import Ljos.Ui
+
+Rectangle {
+    id: root
+    width: 100
+    height: 100
+    property real a: 0
+    property real b: 0
+    property int stops: 0
+    NumberAnimation on a {
+        objectName: "first"
+        to: 10
+        duration: 100
+        onStopped: root.stops += 1
+        onFinished: second.start()
+    }
+    NumberAnimation {
+        id: second
+        objectName: "second"
+        target: root
+        property: "b"
+        to: 20
+        duration: 100
+    }
+}
+"#;
+
+/// A handler of the end of one run that starts another, as a relay does:
+/// the frame lets go of its runs before it calls the handler, so the new
+/// run is taken on and goes from the next frame.
+#[test]
+fn an_animation_started_when_another_finishes_runs() {
+    let app = load(RELAY, false);
+    app.frame(0);
+    app.frame(100);
+    close(app.number(app.root, "a"), 10.0, "the first at its end");
+    assert!(!app.running("first"));
+    assert_eq!(app.number(app.root, "stops"), 1.0);
+    assert!(app.running("second"), "started by the first's end");
+    app.frame(150);
+    app.frame(250);
+    close(app.number(app.root, "b"), 20.0, "the second at its end");
+    assert!(!app.running("second"));
+}
+
+const NEVER: &str = r#"
+import Ljos.Ui
+
+Rectangle {
+    id: root
+    width: 100
+    height: 100
+    property real h: 0
+    property string log: ""
+    NumberAnimation {
+        id: never
+        objectName: "never"
+        target: root
+        property: "h"
+        from: 50
+        to: 100
+        duration: 100
+        loops: 0
+        onStopped: root.log += "stopped "
+        onFinished: root.log += "finished "
+    }
+}
+"#;
+
+/// `loops: 0`, as on the desktop: the animation runs without end and
+/// without effect, and a run that changes nothing takes no frames.
+#[test]
+fn an_animation_with_no_loops_changes_nothing_though_it_reports_running() {
+    for to_end in [false, true] {
+        let app = load(NEVER, false);
+        let never = app.find("never");
+        app.engine
+            .write_by_name(never, "alwaysRunToEnd", Value::Bool(to_end))
+            .expect("alwaysRunToEnd");
+        app.engine
+            .write_by_name(never, "running", Value::Bool(true))
+            .expect("running");
+        assert_eq!(app.frame(0), None, "{to_end}: no frames");
+        app.frame(1000);
+        assert!(app.running("never"), "{to_end}");
+        close(app.number(app.root, "h"), 0.0, "neither from nor to");
+        app.engine
+            .write_by_name(never, "running", Value::Bool(false))
+            .expect("running");
+        assert!(!app.running("never"), "{to_end}");
+        app.frame(1100);
+        let log = app.engine.read_by_name(app.root, "log").to_js_string();
+        let want = if to_end {
+            "stopped finished "
+        } else {
+            "stopped "
+        };
+        assert_eq!(log.as_str(), want, "{to_end}");
+        assert_eq!(next_deadline(&app.engine), None, "{to_end}");
+    }
+}
+
+const BOUNCE: &str = r#"
+import Ljos.Ui
+
+Rectangle {
+    id: root
+    width: 100
+    height: 100
+    property real spot: 0
+    Behavior on spot {
+        id: follow
+        onTargetValueChanged: {
+            if (follow.targetValue === 50) {
+                root.spot = 80
+            }
+        }
+        NumberAnimation { objectName: "glide"; duration: 100 }
+    }
+}
+"#;
+
+/// A `targetValue` handler that writes the property hands the Behavior a
+/// newer value: the run goes there, and the older value does not take
+/// its place once the handler is done.
+#[test]
+fn a_value_written_while_the_target_changes_is_where_the_behavior_goes() {
+    let app = load(BOUNCE, false);
+    app.engine
+        .write_by_name(app.root, "spot", Value::Real(50.0))
+        .expect("spot is written");
+    assert!(app.running("glide"));
+    app.frame(0);
+    app.frame(100);
+    app.frame(200);
+    close(app.number(app.root, "spot"), 80.0, "the newer value");
+    assert!(!app.running("glide"));
+}
+
+const ELSEWHERE: &str = r#"
+import Ljos.Ui
+
+Rectangle {
+    id: root
+    width: 100
+    height: 100
+    property real spot: 0
+    property real other: 0
+    Behavior on spot {
+        NumberAnimation {
+            objectName: "aside"
+            target: root
+            property: "other"
+            to: 100
+            duration: 100
+        }
+    }
+}
+"#;
+
+/// A Behavior whose animation moves another property, as on the desktop:
+/// its own value goes in at once, and the animation still runs.
+#[test]
+fn a_behavior_animating_another_property_lets_its_own_through_and_runs() {
+    let app = load(ELSEWHERE, false);
+    app.engine
+        .write_by_name(app.root, "spot", Value::Real(30.0))
+        .expect("spot is written");
+    close(app.number(app.root, "spot"), 30.0, "at once");
+    assert!(app.running("aside"));
+    app.frame(0);
+    app.frame(100);
+    close(app.number(app.root, "other"), 100.0, "the other moved");
+    assert!(!app.running("aside"));
+}

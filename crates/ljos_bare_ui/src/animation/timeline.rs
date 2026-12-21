@@ -131,6 +131,11 @@ impl Timed {
         }
     }
 
+    /// `loops: 0` on the animation itself; a child with none simply ends.
+    pub(crate) fn is_inert(&self) -> bool {
+        self.loops == 0
+    }
+
     pub(crate) fn is_endless(&self) -> bool {
         self.total() >= FOREVER
     }
