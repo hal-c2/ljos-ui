@@ -160,7 +160,7 @@ fn e1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "watch")?
+            f.peek(&l1, "watch")?
         };
         f.get(&l2, "page")?
     });
@@ -349,7 +349,7 @@ fn e7(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l5 = {
             let l3 = {
                 let l2 = p1.clone();
-                f.get(&l2, "translation")?
+                f.peek(&l2, "translation")?
             };
             f.get(&l3, "x")?
         };
@@ -361,7 +361,7 @@ fn e7(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l10 = {
             let l8 = {
                 let l7 = p1.clone();
-                f.get(&l7, "translation")?
+                f.peek(&l7, "translation")?
             };
             f.get(&l8, "y")?
         };
@@ -382,7 +382,7 @@ fn e8(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let _ = {
             let l3 = {
                 let l2 = p1.clone();
-                f.get(&l2, "watch")?
+                f.peek(&l2, "watch")?
             };
             let l5 = {
                 let l4 = p1.clone();
@@ -410,7 +410,7 @@ fn e8(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let _ = {
             let l15 = {
                 let l14 = p1.clone();
-                f.get(&l14, "watch")?
+                f.peek(&l14, "watch")?
             };
             f.call(&l15, "touch", &[], false)?
         };
@@ -485,7 +485,7 @@ fn e15(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l3 = {
                 let l2 = {
                     let l1 = p0.clone();
-                    f.get(&l1, "watch")?
+                    f.peek(&l1, "watch")?
                 };
                 f.get(&l2, "page")?
             };
@@ -497,7 +497,7 @@ fn e15(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                 let l7 = {
                     let l6 = {
                         let l5 = p0.clone();
-                        f.get(&l5, "watch")?
+                        f.peek(&l5, "watch")?
                     };
                     f.get(&l6, "face")?
                 };
@@ -579,7 +579,7 @@ fn e22(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l3 = {
                 let l2 = {
                     let l1 = p0.clone();
-                    f.get(&l1, "watch")?
+                    f.peek(&l1, "watch")?
                 };
                 f.get(&l2, "page")?
             };
@@ -591,7 +591,7 @@ fn e22(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                 let l7 = {
                     let l6 = {
                         let l5 = p0.clone();
-                        f.get(&l5, "watch")?
+                        f.peek(&l5, "watch")?
                     };
                     f.get(&l6, "face")?
                 };
@@ -672,7 +672,7 @@ fn e29(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "page")?
         };
@@ -688,7 +688,7 @@ fn e30(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let _ = {
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "watch")?
+            f.peek(&l1, "watch")?
         };
         f.call(&l2, "nextFace", &[], false)?
     };
@@ -702,7 +702,7 @@ fn e31(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let _ = {
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "watch")?
+            f.peek(&l1, "watch")?
         };
         f.call(&l2, "nextFace", &[], false)?
     };
@@ -718,7 +718,7 @@ fn e32(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let _ = {
         let l4 = {
             let l3 = p0.clone();
-            f.get(&l3, "watch")?
+            f.peek(&l3, "watch")?
         };
         f.call(&l4, "touch", &[], false)?
     };
@@ -743,7 +743,7 @@ fn e34(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "page")?
         };
@@ -820,7 +820,7 @@ fn e41(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "page")?
         };
@@ -897,7 +897,7 @@ fn e48(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "page")?
         };
@@ -974,7 +974,7 @@ fn e55(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "page")?
         };
@@ -1051,7 +1051,7 @@ fn e62(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "page")?
         };
@@ -1128,7 +1128,7 @@ fn e69(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "page")?
         };
@@ -1205,7 +1205,7 @@ fn e76(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "page")?
         };
@@ -1282,7 +1282,7 @@ fn e83(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "page")?
         };
@@ -1359,7 +1359,7 @@ fn e90(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             f.get(&l2, "page")?
         };

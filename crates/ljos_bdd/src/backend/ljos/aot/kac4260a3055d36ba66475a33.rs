@@ -191,6 +191,7 @@ fn s0_f4(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
 }
 
 fn s0_c0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
+    f.shared()?;
     Ok(rt::make::list([
         rt::Value::Real(60.0_f64),
         rt::Value::Real(150.0_f64),

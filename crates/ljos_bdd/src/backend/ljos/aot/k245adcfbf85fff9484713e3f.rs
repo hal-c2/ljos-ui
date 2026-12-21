@@ -35,7 +35,7 @@ fn e0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "cyan")?
     });
@@ -58,7 +58,7 @@ fn e2(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok(rt::Value::Bool(!rt::make::truthy(&{
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "bloom")?
     })));
@@ -85,7 +85,7 @@ fn e5(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "bloom")?
     });
@@ -108,7 +108,7 @@ fn e7(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "glow")?
     });

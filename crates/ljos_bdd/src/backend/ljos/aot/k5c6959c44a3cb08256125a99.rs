@@ -84,7 +84,7 @@ fn e0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "clock")?
+            f.peek(&l1, "clock")?
         };
         f.get(&l2, "hours")?
     });
@@ -97,7 +97,7 @@ fn e1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "clock")?
+            f.peek(&l1, "clock")?
         };
         f.get(&l2, "minutes")?
     });
@@ -110,7 +110,7 @@ fn e2(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "clock")?
+            f.peek(&l1, "clock")?
         };
         f.get(&l2, "seconds")?
     });
@@ -123,7 +123,7 @@ fn e3(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "clock")?
+            f.peek(&l1, "clock")?
         };
         f.get(&l2, "weekday")?
     });
@@ -136,7 +136,7 @@ fn e4(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "clock")?
+            f.peek(&l1, "clock")?
         };
         f.get(&l2, "day")?
     });
@@ -149,7 +149,7 @@ fn e5(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "clock")?
+            f.peek(&l1, "clock")?
         };
         f.get(&l2, "month")?
     });
@@ -537,7 +537,7 @@ fn e14(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let mut l10 = {
         let l8 = {
             let l6 = p0.clone();
-            f.get(&l6, "inbox")?
+            f.peek(&l6, "inbox")?
         };
         let l9 = {
             let l7 = p0.clone();
@@ -723,7 +723,7 @@ fn e16(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "inbox")?
+            f.peek(&l1, "inbox")?
         };
         f.get(&l2, "length")?
     });
@@ -803,7 +803,7 @@ fn e19(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l12 = {
             let l9 = {
                 let l8 = p0.clone();
-                f.get(&l8, "gone")?
+                f.peek(&l8, "gone")?
             };
             let l10 = rt::make::list([l1.clone()]);
             f.call(&l9, "concat", &[l10], true)?
@@ -1537,7 +1537,7 @@ fn e39(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "lapTimes")?
+            f.peek(&l1, "lapTimes")?
         };
         f.get(&l2, "length")?
     });
@@ -1627,7 +1627,7 @@ fn e42(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l8 = {
             let l4 = {
                 let l3 = p0.clone();
-                f.get(&l3, "lapTimes")?
+                f.peek(&l3, "lapTimes")?
             };
             let l6 = rt::make::list([{
                 let l5 = p0.clone();
@@ -2000,12 +2000,13 @@ fn e50(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         };
         {
             'l15: loop {
+                f.tick()?;
                 if !rt::make::truthy(&{
                     let l19 = l14.clone();
                     let l20 = {
                         let l18 = {
                             let l17 = p0.clone();
-                            f.get(&l17, "nowPlaying")?
+                            f.peek(&l17, "nowPlaying")?
                         };
                         f.get(&l18, "seconds")?
                     };
@@ -2020,7 +2021,7 @@ fn e50(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                             let l24 = {
                                 let l22 = {
                                     let l21 = p0.clone();
-                                    f.get(&l21, "nowPlaying")?
+                                    f.peek(&l21, "nowPlaying")?
                                 };
                                 f.get(&l22, "seconds")?
                             };
@@ -3109,6 +3110,7 @@ fn s0_f9(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
             f.bin(rt::BinaryOp::Sub, &l5, &l6)?
         };
         'l8: loop {
+            f.tick()?;
             if !rt::make::truthy(&{
                 let l15 = {
                     let l10 = l7.clone();
@@ -3160,6 +3162,7 @@ fn s0_f9(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
 }
 
 fn s0_c0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
+    f.shared()?;
     Ok(rt::make::list([
         rt::make::record([
             ("page", rt::make::text("health")),
@@ -3296,6 +3299,7 @@ fn s1_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
             f.builtin(rt::Builtin::MathMax, &[l5, l11])?
         };
         'l13: loop {
+            f.tick()?;
             if !rt::make::truthy(&{
                 let l16 = l12.clone();
                 let l17 = {
@@ -3390,6 +3394,7 @@ fn s1_f2(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
     {
         let mut l26 = rt::Value::Real(0.0_f64);
         'l27: loop {
+            f.tick()?;
             if !rt::make::truthy(&{
                 let l30 = l26.clone();
                 let l31 = {
@@ -3578,6 +3583,7 @@ fn s1_f6(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
     {
         let mut l3 = rt::Value::Real(0.0_f64);
         'l4: loop {
+            f.tick()?;
             if !rt::make::truthy(&{
                 let l6 = l3.clone();
                 let l7 = l1.clone();
@@ -3646,6 +3652,7 @@ fn s2_f0(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
 }
 
 fn s2_c0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
+    f.shared()?;
     Ok(rt::make::list([
         rt::make::record([
             ("title", rt::make::text("Glass Rain")),
@@ -3671,6 +3678,7 @@ fn s2_c0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 }
 
 fn s2_c1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
+    f.shared()?;
     Ok(rt::make::record([
         ("title", rt::make::text("Glass Rain")),
         ("artist", rt::make::text("Kōri Static")),
@@ -3745,6 +3753,7 @@ fn s3_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
 }
 
 fn s3_c0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
+    f.shared()?;
     Ok(rt::make::list([
         rt::make::record([
             ("id", rt::Value::Real(1.0_f64)),
@@ -3778,6 +3787,7 @@ fn s3_c0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 }
 
 fn s3_c1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
+    f.shared()?;
     Ok(rt::make::record([
         ("id", rt::Value::Real(0.0_f64)),
         ("kind", rt::make::text("message")),

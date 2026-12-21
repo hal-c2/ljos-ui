@@ -74,7 +74,7 @@ fn e2(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l7 = {
             let l6 = {
                 let l5 = p0.clone();
-                f.get(&l5, "watch")?
+                f.peek(&l5, "watch")?
             };
             f.get(&l6, "battery")?
         };
@@ -89,7 +89,7 @@ fn e3(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "horizontalCenter")?
     });
@@ -118,7 +118,7 @@ fn e5(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "track")?
     });
@@ -134,14 +134,14 @@ fn e6(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l5 = {
                 let l2 = {
                     let l1 = p0.clone();
-                    f.get(&l1, "parent")?
+                    f.peek(&l1, "parent")?
                 };
                 f.get(&l2, "width")?
             };
             let l6 = {
                 let l4 = {
                     let l3 = p1.clone();
-                    f.get(&l3, "watch")?
+                    f.peek(&l3, "watch")?
                 };
                 f.get(&l4, "battery")?
             };
@@ -159,7 +159,7 @@ fn e7(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "height")?
     });
@@ -172,7 +172,7 @@ fn e8(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "green")?
     });
@@ -205,7 +205,7 @@ fn e11(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "watch")?
+            f.peek(&l1, "watch")?
         };
         f.get(&l2, "quiet")?
     });
@@ -218,7 +218,7 @@ fn e12(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "magenta")?
     });
@@ -236,7 +236,7 @@ fn e13(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l5 = rt::Value::Bool(!rt::make::truthy(&{
             let l3 = {
                 let l2 = p0.clone();
-                f.get(&l2, "watch")?
+                f.peek(&l2, "watch")?
             };
             f.get(&l3, "quiet")?
         }));
@@ -263,7 +263,7 @@ fn e15(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "watch")?
+            f.peek(&l1, "watch")?
         };
         f.get(&l2, "alwaysOn")?
     });
@@ -281,7 +281,7 @@ fn e16(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l5 = rt::Value::Bool(!rt::make::truthy(&{
             let l3 = {
                 let l2 = p0.clone();
-                f.get(&l2, "watch")?
+                f.peek(&l2, "watch")?
             };
             f.get(&l3, "alwaysOn")?
         }));
@@ -308,7 +308,7 @@ fn e18(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "watch")?
+            f.peek(&l1, "watch")?
         };
         f.get(&l2, "bloom")?
     });
@@ -321,7 +321,7 @@ fn e19(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "amber")?
     });
@@ -339,7 +339,7 @@ fn e20(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l5 = rt::Value::Bool(!rt::make::truthy(&{
             let l3 = {
                 let l2 = p0.clone();
-                f.get(&l2, "watch")?
+                f.peek(&l2, "watch")?
             };
             f.get(&l3, "bloom")?
         }));

@@ -73,7 +73,7 @@ fn e1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "horizontalCenter")?
     });
@@ -103,9 +103,9 @@ fn e3(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l3 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
-            f.get(&l2, "note")?
+            f.peek(&l2, "note")?
         };
         f.get(&l3, "glyph")?
     });
@@ -118,7 +118,7 @@ fn e4(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "cyan")?
     });
@@ -131,7 +131,7 @@ fn e5(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "horizontalCenter")?
     });
@@ -159,9 +159,9 @@ fn e7(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                     let l3 = {
                         let l2 = {
                             let l1 = p0.clone();
-                            f.get(&l1, "watch")?
+                            f.peek(&l1, "watch")?
                         };
-                        f.get(&l2, "note")?
+                        f.peek(&l2, "note")?
                     };
                     f.get(&l3, "from")?
                 };
@@ -173,15 +173,15 @@ fn e7(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l15 = {
             let l9 = {
                 let l8 = p0.clone();
-                f.get(&l8, "watch")?
+                f.peek(&l8, "watch")?
             };
             let l13 = {
                 let l12 = {
                     let l11 = {
                         let l10 = p0.clone();
-                        f.get(&l10, "watch")?
+                        f.peek(&l10, "watch")?
                     };
-                    f.get(&l11, "note")?
+                    f.peek(&l11, "note")?
                 };
                 f.get(&l12, "minutesAgo")?
             };
@@ -198,7 +198,7 @@ fn e8(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "muted")?
     });
@@ -240,15 +240,15 @@ fn e12(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l8 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             let l6 = {
                 let l5 = {
                     let l4 = {
                         let l3 = p0.clone();
-                        f.get(&l3, "watch")?
+                        f.peek(&l3, "watch")?
                     };
-                    f.get(&l4, "note")?
+                    f.peek(&l4, "note")?
                 };
                 f.get(&l5, "kind")?
             };
@@ -265,7 +265,7 @@ fn e13(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "text")?
     });
@@ -307,15 +307,15 @@ fn e17(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
         let l8 = {
             let l2 = {
                 let l1 = p0.clone();
-                f.get(&l1, "watch")?
+                f.peek(&l1, "watch")?
             };
             let l6 = {
                 let l5 = {
                     let l4 = {
                         let l3 = p0.clone();
-                        f.get(&l3, "watch")?
+                        f.peek(&l3, "watch")?
                     };
-                    f.get(&l4, "note")?
+                    f.peek(&l4, "note")?
                 };
                 f.get(&l5, "kind")?
             };
@@ -332,7 +332,7 @@ fn e18(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "theme")?
+            f.peek(&l1, "theme")?
         };
         f.get(&l2, "muted")?
     });
@@ -345,7 +345,7 @@ fn e19(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "horizontalCenter")?
     });
@@ -358,7 +358,7 @@ fn e20(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "parent")?
+            f.peek(&l1, "parent")?
         };
         f.get(&l2, "bottom")?
     });
@@ -397,7 +397,7 @@ fn e23(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let _ = {
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "watch")?
+            f.peek(&l1, "watch")?
         };
         f.call(&l2, "back", &[], false)?
     };
@@ -421,15 +421,15 @@ fn e25(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let _ = {
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "watch")?
+            f.peek(&l1, "watch")?
         };
         let l6 = {
             let l5 = {
                 let l4 = {
                     let l3 = p0.clone();
-                    f.get(&l3, "watch")?
+                    f.peek(&l3, "watch")?
                 };
-                f.get(&l4, "note")?
+                f.peek(&l4, "note")?
             };
             f.get(&l5, "id")?
         };

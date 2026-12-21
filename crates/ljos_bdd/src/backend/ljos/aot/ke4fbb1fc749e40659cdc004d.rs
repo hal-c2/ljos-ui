@@ -34,7 +34,7 @@ fn e1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l3 = {
                 let l2 = {
                     let l1 = p0.clone();
-                    f.get(&l1, "size")?
+                    f.peek(&l1, "size")?
                 };
                 f.get(&l2, "x")?
             };
@@ -45,7 +45,7 @@ fn e1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l8 = {
                 let l7 = {
                     let l6 = p0.clone();
-                    f.get(&l6, "size")?
+                    f.peek(&l6, "size")?
                 };
                 f.get(&l7, "y")?
             };
@@ -56,7 +56,7 @@ fn e1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
             let l13 = {
                 let l12 = {
                     let l11 = p0.clone();
-                    f.get(&l11, "size")?
+                    f.peek(&l11, "size")?
                 };
                 f.get(&l12, "z")?
             };
@@ -77,7 +77,7 @@ fn e2(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                 let l3 = {
                     let l2 = {
                         let l1 = p0.clone();
-                        f.get(&l1, "tint")?
+                        f.peek(&l1, "tint")?
                     };
                     f.get(&l2, "r")?
                 };
@@ -95,7 +95,7 @@ fn e2(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                 let l11 = {
                     let l10 = {
                         let l9 = p0.clone();
-                        f.get(&l9, "tint")?
+                        f.peek(&l9, "tint")?
                     };
                     f.get(&l10, "g")?
                 };
@@ -113,7 +113,7 @@ fn e2(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
                 let l19 = {
                     let l18 = {
                         let l17 = p0.clone();
-                        f.get(&l17, "tint")?
+                        f.peek(&l17, "tint")?
                     };
                     f.get(&l18, "b")?
                 };

@@ -73,7 +73,7 @@ fn e1(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     return Ok({
         let l2 = {
             let l1 = p0.clone();
-            f.get(&l1, "spot")?
+            f.peek(&l1, "spot")?
         };
         f.get(&l2, "x")?
     });
@@ -164,6 +164,7 @@ fn e6(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
 }
 
 fn s0_c0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
+    f.shared()?;
     Ok(rt::make::list([
         rt::make::text("a"),
         rt::make::text("b"),
