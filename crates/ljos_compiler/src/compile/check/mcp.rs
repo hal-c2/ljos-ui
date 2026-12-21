@@ -139,7 +139,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Kind::String | Kind::Color => of("string"),
             Kind::Template(pattern) => Some(Literal::Object(vec![
                 ("type".into(), text("string")),
-                ("pattern".into(), text(&pattern.regex())),
+                ("pattern".into(), text(&pattern.sure_regex())),
             ])),
             Kind::Number => of("number"),
             Kind::Boolean => of("boolean"),
@@ -186,6 +186,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // by each that covers it; every other key to what the string
                 // index takes, and with none it is no argument. A symbol
                 // index stands for no key JSON has.
+                //
+                // DECISION: each pattern finds only keys its index reads,
+                // never one near them: a regular expression cannot say
+                // exactly which texts are a finite `${number}` or a number's
+                // own name. A key near one is then held to the string index,
+                // or with none refused, as tsc holds one that is no key of
+                // the index; the few keys the pattern leaves out that are of
+                // it (a number of more than 15 digits) are held the same way.
                 let anything = || Literal::Object(Vec::new());
                 let string_value = string.map(|index| self.schema(index.value, depth + 1));
                 let mut patterns: Vec<(String, Literal)> = Vec::new();
@@ -196,62 +204,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     patterns.push((NUMBER_KEY.into(), value));
                 }
                 if let Kind::Indexed(indexed) = &kind {
-                    let values: Vec<Literal> = indexed
-                        .patterns
-                        .iter()
-                        .map(|(_, index)| {
-                            self.schema(index.value, depth + 1).unwrap_or_else(anything)
-                        })
-                        .collect();
-                    for (at, (pattern, _)) in indexed.patterns.iter().enumerate() {
-                        let value = values[at].clone();
-                        let full = pattern.regex();
-                        let Some(sure) = pattern.sure_regex() else {
-                            patterns.push((full, value));
-                            continue;
-                        };
-                        // A key the full expression finds and the sure one
-                        // does not may be no key of the template, and is
-                        // then held to what else it is: the string index,
-                        // another index, or a member of its name, which its
-                        // property holds.
-                        let member = fields.iter().any(|field| {
-                            !field.symbol
-                                && !pattern.matches(&field.name)
-                                && pattern.has_texts(&field.name)
-                        });
-                        let mut otherwise: Vec<Literal> = Vec::new();
-                        match &string_value {
-                            Some(Some(value)) => otherwise.push(value.clone()),
-                            Some(None) => otherwise.push(anything()),
-                            None => {}
-                        }
-                        if let Some((_, value)) =
-                            patterns.first().filter(|(key, _)| key == NUMBER_KEY)
-                        {
-                            otherwise.push(value.clone());
-                        }
-                        otherwise.extend(
-                            values
-                                .iter()
-                                .enumerate()
-                                .filter(|&(other, _)| other != at)
-                                .map(|(_, value)| value.clone()),
-                        );
-                        if member {
-                            otherwise.push(anything());
-                        }
-                        if otherwise.is_empty() {
-                            patterns.push((full, value));
-                            continue;
-                        }
-                        patterns.push((sure, value.clone()));
-                        let mut options = vec![value];
-                        options.extend(otherwise);
-                        patterns.push((
-                            full,
-                            Literal::Object(vec![("anyOf".into(), Literal::List(options))]),
-                        ));
+                    for (pattern, index) in indexed.patterns.iter() {
+                        let value = self.schema(index.value, depth + 1).unwrap_or_else(anything);
+                        patterns.push((pattern.sure_regex(), value));
                     }
                 }
                 if !patterns.is_empty() {
@@ -318,14 +273,24 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 }
 
-/// The keys a number index signature reads, as a regular expression: the
-/// text JavaScript makes of a number (`is_number_name`). It lets by a few
-/// that are none (`-0`, `1e+5`, which JavaScript writes `0` and `100000`),
-/// whose values it then holds to the number index's where tsc would say
-/// they are no member; it leaves out no key that is one. An exponent is
-/// signed, as JavaScript writes one, so `1e5` is not let by.
-const NUMBER_KEY: &str =
-    "^(?:-?(?:0|[1-9][0-9]*)(?:\\.[0-9]*[1-9])?(?:e[+-][1-9][0-9]*)?|-?Infinity|NaN)$";
+/// Keys a number index signature reads, as a regular expression: texts
+/// JavaScript makes of a number (`is_number_name`), and only those, so a
+/// key that only looks like one (`-0`, `1e+5`, `01`) is held to what else
+/// it is. It finds every one of at most 7 significant digits, every
+/// integer of at most 15 and every one written with an exponent of at most
+/// 15, between 1e-307 and 1e308. A longer one it leaves to what else the
+/// key is: which longer texts JavaScript writes, a regular expression
+/// cannot say.
+const NUMBER_KEY: &str = concat!(
+    r"^(?:0|NaN|-?Infinity|-?(?:",
+    r"[1-9][0-9]{0,14}(?:0{1,6})?",
+    r"|[1-9][0-9]{0,6}\.[0-9]{0,6}[1-9]",
+    r"|0\.0{0,5}[1-9](?:[0-9]{0,8}[1-9])?",
+    r"|[1-9](?:\.[0-9]{0,13}[1-9])?e(?:",
+    r"\+(?:2[1-9]|[3-9][0-9]|[12][0-9]{2}|30[0-7])",
+    r"|-(?:[7-9]|[1-9][0-9]|[12][0-9]{2}|30[0-7])",
+    r")))$",
+);
 
 fn text(s: &str) -> Literal {
     Literal::String(s.to_string())
@@ -333,37 +298,114 @@ fn text(s: &str) -> Literal {
 
 #[cfg(test)]
 mod tests {
-    use super::super::ty::number_key;
+    use super::super::ty::{is_number_name, number_key};
     use super::NUMBER_KEY;
 
-    /// A number index's pattern lets by every key JavaScript writes of a
-    /// number, and of the texts that are none only those its doc names.
+    /// How many significant digits a number's name has.
+    fn significant(name: &str) -> usize {
+        let digits: String = name
+            .trim_start_matches('-')
+            .split('e')
+            .next()
+            .unwrap_or("")
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect();
+        digits.trim_start_matches('0').trim_end_matches('0').len()
+    }
+
+    /// A number index's pattern finds only keys JavaScript writes of a
+    /// number (`is_number_name`, tsc's numeric name), so a key that only
+    /// looks like one is left to the string index; and it finds every one
+    /// of at most 7 significant digits, every integer of at most 15 and
+    /// every one written with an exponent of at most 15.
     #[test]
-    fn a_number_index_pattern_holds_every_key_javascript_writes() {
+    fn a_number_index_pattern_finds_only_number_names() {
         let pattern = regex::Regex::new(NUMBER_KEY).expect("a regular expression");
-        for value in [
-            0.0,
-            1.0,
-            -12.0,
-            1.5,
-            0.001,
-            1e-7,
-            1e21,
-            -2.5e-30,
-            f64::MAX,
-            f64::MIN_POSITIVE,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::NAN,
+        let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..50_000 {
+            let digits = 1 + (next() % 17) as usize;
+            let mut mantissa = String::new();
+            for at in 0..digits {
+                let low = if at == 0 { 1 } else { 0 };
+                mantissa.push(char::from(
+                    b'0' + low + (next() % u64::from(10 - low)) as u8,
+                ));
+            }
+            let exponent = (next() % 640) as i32 - 330;
+            let written = format!("{mantissa}e{exponent}");
+            let value: f64 = written.parse().expect("a number");
+            for value in [value, -value] {
+                let name = number_key(value);
+                let normal = value.abs() >= 1e-307 && value.abs() < 1e308;
+                let sure = significant(&name) <= 7
+                    || (significant(&name) <= 15 && !name.contains('.') && !name.contains('e'))
+                    || (significant(&name) <= 15 && name.contains('e'));
+                if normal && sure {
+                    assert!(pattern.is_match(&name), "{name:?} is a number's name");
+                }
+                let near = [
+                    name.clone(),
+                    written.clone(),
+                    format!("{name}0"),
+                    format!("0{name}"),
+                    format!("-{name}"),
+                    name.replace("e+", "e"),
+                    name.replace('e', "e+"),
+                    format!("{name}.0"),
+                    format!("{mantissa}{}", "0".repeat((next() % 12) as usize)),
+                    format!("0.{}{mantissa}", "0".repeat((next() % 8) as usize)),
+                    format!("{}.{}", &mantissa[..1], &mantissa[1..]),
+                ];
+                for key in near {
+                    if pattern.is_match(&key) {
+                        assert!(
+                            is_number_name(&key),
+                            "{key:?} is found and is no number's name"
+                        );
+                    }
+                }
+            }
+        }
+        for name in [
+            "0",
+            "NaN",
+            "Infinity",
+            "-Infinity",
+            "1",
+            "-12",
+            "1.5",
+            "0.001",
+            "1e-7",
         ] {
-            let key = number_key(value);
-            assert!(pattern.is_match(&key), "{key:?} is a number key");
+            assert!(pattern.is_match(name), "{name:?} is found");
         }
-        for loose in ["-0", "1e+5"] {
-            assert!(pattern.is_match(loose), "{loose:?} is let by");
+        for name in ["1e+21", "-2.5e-30", "100000000000000000000", "0.000001"] {
+            assert!(pattern.is_match(name), "{name:?} is found");
         }
-        for not in ["1e5", "1E+5", "01", "1.50", "+1", " 1", ".5", "1.", "x"] {
-            assert!(!pattern.is_match(not), "{not:?} is not let by");
+        for not in [
+            "-0",
+            "1e+5",
+            "1e5",
+            "1E+5",
+            "01",
+            "1.50",
+            "+1",
+            " 1",
+            ".5",
+            "1.",
+            "x",
+            "12345678901234567890",
+            "1e+400",
+            "5e-324",
+        ] {
+            assert!(!pattern.is_match(not), "{not:?} is not found");
         }
     }
 }

@@ -1191,7 +1191,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     && covering(base, field).iter().any(|(at, _)| *at == key)
             });
             let span = if local {
-                member_span(&interface.body.body, field)
+                self.member_span(&interface.body.body, field)
             } else if owned.iter().any(|(own, _)| *own == key) {
                 self.index_span(&interface.body.body, &key)
             } else if said {
@@ -1261,6 +1261,29 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 self.report(Code::TsAssignType, message, span);
             }
         }
+    }
+
+    /// Where the interface body `body` writes the member `field`: by its
+    /// name, or, for a member keyed by a well-known symbol, by that symbol,
+    /// never by a name spelled as it is.
+    fn member_span(&self, body: &[TSSignature<'a>], field: &Field) -> Option<Span> {
+        body.iter().find_map(|member| {
+            let (key, span) = match member {
+                TSSignature::TSPropertySignature(property) => (&property.key, property.span),
+                TSSignature::TSMethodSignature(method) => (&method.key, method.span),
+                _ => return None,
+            };
+            if field.symbol {
+                return (self.symbol_key(key) == Some(&*field.name)).then_some(span);
+            }
+            let name = match key {
+                PropertyKey::StaticIdentifier(id) => id.name.to_string(),
+                PropertyKey::StringLiteral(s) => s.value.to_string(),
+                PropertyKey::NumericLiteral(n) => number_key(n.value),
+                _ => return None,
+            };
+            (*name == *field.name).then_some(span)
+        })
     }
 
     /// Where the interface body `body` writes the index signature whose
@@ -1756,24 +1779,6 @@ fn imports_values(import: &ImportDeclaration<'_>) -> bool {
                 ImportDeclarationSpecifier::ImportDefaultSpecifier(_)
                 | ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => true,
             })
-}
-
-/// Where the interface body `body` writes the member `field`.
-fn member_span(body: &[TSSignature<'_>], field: &Field) -> Option<Span> {
-    body.iter().find_map(|member| {
-        let (key, span) = match member {
-            TSSignature::TSPropertySignature(property) => (&property.key, property.span),
-            TSSignature::TSMethodSignature(method) => (&method.key, method.span),
-            _ => return None,
-        };
-        let name = match key {
-            PropertyKey::StaticIdentifier(id) => id.name.to_string(),
-            PropertyKey::StringLiteral(s) => s.value.to_string(),
-            PropertyKey::NumericLiteral(n) => number_key(n.value),
-            _ => return None,
-        };
-        (!field.symbol && *name == *field.name).then_some(span)
-    })
 }
 
 /// Drops each of `list` from `since` on that one before it repeats.
