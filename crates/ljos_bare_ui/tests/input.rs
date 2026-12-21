@@ -717,3 +717,135 @@ fn a_long_press_or_crown_timeout_too_long_to_arm_never_ends() {
         assert_eq!(app.num("root", "notches"), 2.0, "{seconds}");
     }
 }
+
+/// An item that asks for the focus before anything looked for it still
+/// takes it from the one the file gave it to, which gives up its `focus`:
+/// once the asking item lets it go, the focus does not go back.
+#[test]
+fn an_item_that_asks_for_the_focus_first_takes_it_from_the_files_choice() {
+    let app = load(FOCUS);
+    let (a, b) = (app.find("a"), app.find("b"));
+    app.engine
+        .write_by_name(b, "focus", Value::Bool(true))
+        .expect("focus");
+    assert_eq!(app.read("a", "focus"), Value::Bool(false));
+    assert_eq!(active_focus_item(&app.engine, app.root), Some(b));
+    app.engine
+        .write_by_name(b, "focus", Value::Bool(false))
+        .expect("focus");
+    assert_ne!(active_focus_item(&app.engine, app.root), Some(a));
+    assert_eq!(app.read("a", "activeFocus"), Value::Bool(false));
+}
+
+/// An item reached first at the end of a long route, too deep to pass
+/// the key on, passes it on when a shorter route reaches it, and hears it
+/// only once.
+const ROUTES: &str = r#"
+import Ljos.Ui
+
+Item {
+    id: root
+    objectName: "root"
+    width: 100
+    height: 100
+    property int c: 0
+    property int d: 0
+
+    Item {
+        focus: true
+        Keys.forwardTo: [b, c]
+    }
+    Item { id: b; Keys.forwardTo: [x2] }
+    Item { id: x2; Keys.forwardTo: [x3] }
+    Item { id: x3; Keys.forwardTo: [x4] }
+    Item { id: x4; Keys.forwardTo: [x5] }
+    Item { id: x5; Keys.forwardTo: [x6] }
+    Item { id: x6; Keys.forwardTo: [x7] }
+    Item { id: x7; Keys.forwardTo: [c] }
+    Item {
+        id: c
+        Keys.forwardTo: [d]
+        Keys.onPressed: (event: KeyEvent) => {
+            root.c += 1
+            event.accepted = false
+        }
+    }
+    Item {
+        id: d
+        Keys.onPressed: (event: KeyEvent) => {
+            root.d += 1
+            event.accepted = true
+        }
+    }
+}
+"#;
+
+#[test]
+fn a_shorter_route_passes_the_key_on_from_an_item_a_longer_one_reached() {
+    let app = load(ROUTES);
+    assert!(ljos_bare_ui::input::deliver_key(
+        &app.engine,
+        app.root,
+        0x20,
+        true
+    ));
+    assert_eq!(app.num("root", "d"), 1.0, "d took it");
+    assert_eq!(app.num("root", "c"), 1.0, "c heard it once, at the long route's end");
+}
+
+/// A `Wheel` its sibling turns off while the turn is under way does not
+/// hear it, as on the desktop.
+#[test]
+fn a_wheel_turned_off_by_another_during_a_turn_does_not_hear_it() {
+    let app = load(
+        r#"
+import Ljos.Ui
+
+Item {
+    id: root
+    objectName: "root"
+    width: 200
+    height: 200
+    property string heard: ""
+    Wheel {
+        id: first
+        objectName: "first"
+        onWheel: root.heard += "first "
+    }
+    Wheel {
+        objectName: "second"
+        onWheel: {
+            root.heard += "second "
+            first.enabled = false
+        }
+    }
+}
+"#,
+    );
+    assert!(app.button(ButtonEvent::Turn(1)));
+    assert_eq!(app.read("root", "heard").to_js_string().as_str(), "second ");
+    assert_eq!(app.read("first", "active"), Value::Bool(false));
+    assert_eq!(app.num("first", "rotation"), 0.0);
+}
+
+/// A `Wheel` destroyed while active leaves no timer behind: nothing is
+/// left to wake the device for.
+#[test]
+fn a_wheel_destroyed_while_active_leaves_no_timer() {
+    let app = load(
+        r#"
+import Ljos.Ui
+
+Item {
+    width: 200
+    height: 200
+    Wheel { objectName: "wheel" }
+}
+"#,
+    );
+    let wheel = app.find("wheel");
+    assert!(app.button(ButtonEvent::Turn(1)));
+    assert!(app.engine.next_timer_deadline().is_some(), "its timeout");
+    assert!(app.engine.destroy_now(wheel));
+    assert_eq!(app.engine.next_timer_deadline(), None);
+}

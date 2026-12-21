@@ -646,6 +646,8 @@ struct State {
     /// Each active `Wheel` and the timer that ends it, none for a timeout
     /// that never ends.
     wheels: RefCell<Vec<(ObjectId, Option<TimerId>)>>,
+    /// Whether a destroyed `Wheel`'s timer is let go when it goes.
+    wheels_watched: Cell<bool>,
     focus: Cell<Option<ObjectId>>,
 }
 
@@ -1233,10 +1235,12 @@ fn along(engine: &Engine, h: ObjectId, angle: IntPoint) -> i32 {
 }
 
 /// Whether `h` takes the crown's turn, as the desktop's handler takes a
-/// mouse's wheel: it is enabled (`handlers_of` asked), it takes a mouse,
-/// and the turn goes its way, or it is active and takes any turn.
+/// mouse's wheel: it is enabled (asked again here, as a sibling heard
+/// first may have turned it off), it takes a mouse, and the turn goes its
+/// way, or it is active and takes any turn.
 fn takes_turn(engine: &Engine, h: ObjectId, angle: IntPoint) -> bool {
-    fits(engine, h, MOUSE)
+    flag(engine, h, PointerHandler::ENABLED.index)
+        && fits(engine, h, MOUSE)
         && (along(engine, h, angle) != 0 || flag(engine, h, PointerHandler::ACTIVE.index))
 }
 
@@ -1277,14 +1281,47 @@ fn wheel(engine: &Engine, h: ObjectId, local: Point, angle: IntPoint) {
 /// takes, as the desktop keeps one for each.
 fn stay_active(engine: &Engine, h: ObjectId) {
     let st = state(engine);
-    let earlier = {
+    if !st.wheels_watched.replace(true) {
+        // A handler destroyed while active must not leave its timer to
+        // wake the device.
+        engine.on_destroyed(|e, gone| {
+            let timers: Vec<TimerId> = {
+                let st = state(e);
+                let mut wheels = st.wheels.borrow_mut();
+                let mut timers = Vec::new();
+                wheels.retain(|&(o, t)| {
+                    let keep = !gone.contains(&o);
+                    if !keep {
+                        timers.extend(t);
+                    }
+                    keep
+                });
+                timers
+            };
+            for t in timers {
+                e.cancel_call(t);
+            }
+        });
+    }
+    let (dead, earlier) = {
         let mut wheels = st.wheels.borrow_mut();
-        wheels.retain(|(o, _)| engine.is_alive(*o));
-        wheels
+        let mut dead = Vec::new();
+        wheels.retain(|&(o, t)| {
+            let alive = engine.is_alive(o);
+            if !alive {
+                dead.extend(t);
+            }
+            alive
+        });
+        let earlier = wheels
             .iter()
             .position(|(o, _)| *o == h)
-            .map(|at| wheels.remove(at))
+            .map(|at| wheels.remove(at));
+        (dead, earlier)
     };
+    for t in dead {
+        engine.cancel_call(t);
+    }
     if let Some((_, Some(timer))) = earlier {
         engine.cancel_call(timer);
     }
@@ -1387,14 +1424,42 @@ pub(crate) fn focus_written(cx: &Cx<'_>, _: PropIndex) {
 /// Gives `item` the focus, as `forceActiveFocus()` does: it asks for it
 /// and has it.
 pub fn focus(engine: &Engine, item: ObjectId) {
-    if let Some(old) = state(engine).focus.get()
-        && old != item
-        && engine.is_alive(old)
-    {
-        put(engine, old, Item::FOCUS.index, Value::Bool(false));
+    match state(engine).focus.get().filter(|o| engine.is_alive(*o)) {
+        Some(old) if old != item => {
+            put(engine, old, Item::FOCUS.index, Value::Bool(false));
+        }
+        Some(_) => {}
+        // Nothing looked for the focus yet: the item a file gave it to,
+        // still to be found, gives it up all the same.
+        None => drop_focus(engine, top_item(engine, item), item, 0),
     }
     put(engine, item, Item::FOCUS.index, Value::Bool(true));
     set_active_focus(engine, Some(item));
+}
+
+/// The outermost item `item` is in.
+fn top_item(engine: &Engine, item: ObjectId) -> ObjectId {
+    let mut top = item;
+    for _ in 0..DEPTH {
+        match engine.visual_parent(top).filter(|p| is_item(engine, *p)) {
+            Some(p) => top = p,
+            None => break,
+        }
+    }
+    top
+}
+
+/// Takes `focus` from every item under `item`, but `keep`.
+fn drop_focus(engine: &Engine, item: ObjectId, keep: ObjectId, depth: usize) {
+    if depth >= DEPTH || !is_item(engine, item) {
+        return;
+    }
+    if item != keep && flag(engine, item, Item::FOCUS.index) {
+        put(engine, item, Item::FOCUS.index, Value::Bool(false));
+    }
+    for k in objects(engine.read(item, Item::CHILDREN.index)) {
+        drop_focus(engine, k, keep, depth + 1);
+    }
 }
 
 /// Delivers a key to the item with the active focus (or `root` when none
@@ -1411,7 +1476,9 @@ pub fn deliver_key(engine: &Engine, root: ObjectId, key: i32, pressed: bool) -> 
         let parent = engine.visual_parent(item);
         // Within one item's turn each item hears the key once, however many
         // `forwardTo` lists name it: the depth alone would let lists that
-        // name each other call 8⁸ handlers for one key.
+        // name each other call 8⁸ handlers for one key. An item reached
+        // again by a shorter route passes it on from there, as that route
+        // alone would, but does not hear it again.
         if item_key(engine, item, key, pressed, 0, &mut Vec::new()) {
             return true;
         }
@@ -1435,12 +1502,19 @@ fn item_key(
     key: i32,
     pressed: bool,
     depth: usize,
-    seen: &mut Vec<ObjectId>,
+    seen: &mut Vec<(ObjectId, usize)>,
 ) -> bool {
-    if seen.contains(&item) {
-        return false;
-    }
-    seen.push(item);
+    let heard = match seen.iter_mut().find(|(o, _)| *o == item) {
+        Some((_, at)) if *at <= depth => return false,
+        Some((_, at)) => {
+            *at = depth;
+            true
+        }
+        None => {
+            seen.push((item, depth));
+            false
+        }
+    };
     let Some(att) = keys_of(engine, item) else {
         return false;
     };
@@ -1454,7 +1528,7 @@ fn item_key(
             }
         }
     }
-    if !engine.is_alive(att) {
+    if heard || !engine.is_alive(att) {
         return false;
     }
     if !pressed {
