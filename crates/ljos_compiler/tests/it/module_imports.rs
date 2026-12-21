@@ -408,6 +408,45 @@ fn a_script_written_two_ways_is_compiled_ahead_of_time_once() {
 }
 
 #[test]
+fn code_made_for_an_engine_without_js_is_matched_to_the_file_without_its_scripts_text() {
+    let mut project = Project::new(Runtime::new());
+    project.add_script(
+        "logic.ts",
+        "export function twice(x: number): number { return x * 2 }\n",
+    );
+    project.add_ljos(
+        "Main",
+        "import * as Logic from \"./logic.ts\"\nItem {\n    width: Logic.twice(3)\n    \
+         property string label: t`Hands`\n}\n",
+    );
+    let compiled = compiled(&project, "Main");
+    assert!(!compiled.file.translations.is_empty());
+    let oracle = ljos_front::QtTypeOracle;
+    let whole = ljos_compiler::aot::generate(&compiled.file, &oracle, "::ljos::aot");
+    let (generated, stripped) =
+        ljos_compiler::aot::generate_stripped(&compiled.file, &oracle, "::ljos::aot");
+    assert!(stripped.scripts.iter().all(|s| s.source.is_empty()));
+    assert!(stripped.translations.is_empty());
+    // The module's text stays: the engine reads it when the file loads.
+    assert_eq!(stripped.js, compiled.file.js);
+    // The same code, only matched to the file that is shipped.
+    assert_eq!(generated.scripts, whole.scripts);
+    assert_eq!(generated.compiled(), whole.compiled());
+    let key =
+        |file: &ljos_ir::CompiledFile| format!("content: {:?},", ljos_ir::aot::content_key(file));
+    assert!(
+        generated.rust.contains(&key(&stripped)),
+        "{}",
+        generated.rust
+    );
+    assert!(whole.rust.contains(&key(&compiled.file)));
+    assert_eq!(
+        generated.rust.replace(&key(&stripped), ""),
+        whole.rust.replace(&key(&compiled.file), "")
+    );
+}
+
+#[test]
 fn a_method_compiled_code_does_not_run_is_refused_ahead_of_time() {
     // Compiled, `.split()` would stop on every string it meets: counted
     // as compiled code, run dynamically each time. A string's `slice`
