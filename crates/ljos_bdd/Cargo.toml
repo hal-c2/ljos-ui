@@ -68,6 +68,13 @@ ljos_design = { path = "../ljos_design" }
 # A theme file given before the application starts is put on the module.
 ljos_design_qml = { path = "../ljos_design_qml" }
 ljos_drive = { path = "../ljos_drive" }
+# A scenario drawn again as a device draws it, to hold a port to the
+# desktop's picture: the device's types and screen, its loop's seams, and
+# the glyphs its build bakes. The host's critical section is std's.
+ljos_bare_ui = { path = "../ljos_bare_ui" }
+ljos_bare = { path = "../ljos_bare" }
+ljos_glyphs_bake = { path = "../ljos_glyphs_bake" }
+critical-section = { workspace = true, features = ["std"] }
 # Hot reload scenarios run the dev loop's own pipeline (in memory, on the
 # virtual clock).
 ljos_dev = { path = "../ljos_dev", features = ["mcp"] }

@@ -4581,6 +4581,7 @@ name = "ljos_bdd"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "critical-section",
  "cucumber",
  "futures",
  "gherkin",
@@ -4590,6 +4591,8 @@ dependencies = [
  "ljos",
  "ljos_a11y",
  "ljos_audit",
+ "ljos_bare",
+ "ljos_bare_ui",
  "ljos_bench",
  "ljos_child",
  "ljos_compiler",
@@ -4601,6 +4604,7 @@ dependencies = [
  "ljos_engine",
  "ljos_folderlistmodel",
  "ljos_front",
+ "ljos_glyphs_bake",
  "ljos_i18n",
  "ljos_ir",
  "ljos_jsonmodel",
