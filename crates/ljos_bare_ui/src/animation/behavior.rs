@@ -44,10 +44,17 @@ pub struct Behavior {
     pub target_value: Value,
     #[ljos(group)]
     pub target_property: BehaviorTarget,
-    /// The value a binding handed over that the animation has yet to be
-    /// started for.
+    /// The ticket of the value a binding handed over that the animation
+    /// has yet to be started for. Tickets, not the values: two empty
+    /// lists are never equal, though one may be the same value handed on.
     #[ljos(skip)]
-    waiting: Option<Value>,
+    waiting: Option<u64>,
+    /// The ticket of the last value `targetValue` was given.
+    #[ljos(skip)]
+    target_ticket: u64,
+    /// The last ticket given out.
+    #[ljos(skip)]
+    tickets: u64,
 }
 
 impl Default for Behavior {
@@ -59,6 +66,8 @@ impl Default for Behavior {
             target_value: Value::Undefined,
             target_property: BehaviorTarget::default(),
             waiting: None,
+            target_ticket: 0,
+            tickets: 0,
         }
     }
 }
@@ -109,18 +118,28 @@ fn creating(e: &Engine, behavior: ObjectId) -> bool {
         .is_some_and(|f| f.contains(ObjectFlags::COMPLETED))
 }
 
+/// A value a binding handed over, to wait for its start: its ticket.
+fn hand_over(e: &Engine, behavior: ObjectId) -> u64 {
+    e.with_mut::<Behavior, _>(behavior, |b| {
+        b.tickets += 1;
+        b.waiting = Some(b.tickets);
+        b.tickets
+    })
+    .unwrap_or(0)
+}
+
 /// Whether the value a binding handed over that waits for its start is
-/// `to`.
-fn waiting_for(e: &Engine, behavior: ObjectId, to: &Value) -> bool {
-    e.with_mut::<Behavior, _>(behavior, |b| b.waiting.as_ref() == Some(to))
+/// the one with `ticket`.
+fn waiting_for(e: &Engine, behavior: ObjectId, ticket: u64) -> bool {
+    e.with_mut::<Behavior, _>(behavior, |b| b.waiting == Some(ticket))
         .unwrap_or(false)
 }
 
-/// Takes the value waiting for its start: any (`None`), or only `to`.
-/// True if one was taken.
-fn take_waiting(e: &Engine, behavior: ObjectId, to: Option<&Value>) -> bool {
+/// Takes the value waiting for its start: any (`None`), or only the one
+/// with `ticket`. True if one was taken.
+fn take_waiting(e: &Engine, behavior: ObjectId, ticket: Option<u64>) -> bool {
     e.with_mut::<Behavior, _>(behavior, |b| {
-        let take = b.waiting.is_some() && to.is_none_or(|to| b.waiting.as_ref() == Some(to));
+        let take = b.waiting.is_some() && ticket.is_none_or(|t| b.waiting == Some(t));
         if take {
             b.waiting = None;
         }
@@ -164,7 +183,9 @@ fn intercept(
     }
     let Some(anim) = anim else {
         // `targetValue` is the value that came, animated or not.
-        e.after_binding(move |e| note_target(e, behavior, &to));
+        e.after_binding(move |e| {
+            note_target(e, behavior, &to);
+        });
         return false;
     };
     // A value a binding handed over earlier in this step, whose animation
@@ -219,17 +240,19 @@ fn intercept(
     match how {
         Interception::Write => retarget(e, behavior, anim, &defaults),
         Interception::Binding => {
-            let _ = e.with_mut::<Behavior, _>(behavior, |b| b.waiting = Some(to.clone()));
+            let ticket = hand_over(e, behavior);
             e.after_binding(move |e| {
                 // Unless a later value, or a write, came in between.
-                if !waiting_for(e, behavior, &to) || !e.is_alive(anim) {
+                if !waiting_for(e, behavior, ticket) || !e.is_alive(anim) {
                     return;
                 }
                 // What `targetValue` changes runs at the batch's end, not
                 // inside the start: a handler may hand the binding a newer
                 // value, which is then started instead of this one.
-                e.batch(|| note_target(e, behavior, &to));
-                if take_waiting(e, behavior, Some(&to)) && e.is_alive(anim) {
+                e.batch(|| {
+                    note_target(e, behavior, &to);
+                });
+                if take_waiting(e, behavior, Some(ticket)) && e.is_alive(anim) {
                     driver::start_driven(e, anim, &defaults, None);
                 }
             });
@@ -238,23 +261,36 @@ fn intercept(
     true
 }
 
-fn note_target(e: &Engine, behavior: ObjectId, to: &Value) {
+/// Gives `targetValue` `to`: the ticket it is given it with, which a
+/// newer value given while its handlers run replaces.
+fn note_target(e: &Engine, behavior: ObjectId, to: &Value) -> u64 {
+    let ticket = e
+        .with_mut::<Behavior, _>(behavior, |b| {
+            b.tickets += 1;
+            b.target_ticket = b.tickets;
+            b.tickets
+        })
+        .unwrap_or(0);
     let _ = e.write_internal(
         behavior,
         Behavior::TARGET_VALUE.index,
         to.clone(),
         WriteKind::Imperative,
     );
+    ticket
 }
 
 /// Starts the animation towards `defaults.to` from the value the property
 /// shows now.
 fn retarget(e: &Engine, behavior: ObjectId, anim: ObjectId, defaults: &Defaults) {
     if let Some(to) = &defaults.to {
-        note_target(e, behavior, to);
+        let mine = note_target(e, behavior, to);
         // A `targetValue` handler that wrote the property started a run
         // to the newer value: this older one must not replace it.
-        if e.untrack(|| e.read(behavior, Behavior::TARGET_VALUE.index)) != *to {
+        let newer = e
+            .with_mut::<Behavior, _>(behavior, |b| b.target_ticket != mine)
+            .unwrap_or(true);
+        if newer {
             return;
         }
     }

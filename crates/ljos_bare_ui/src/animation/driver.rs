@@ -169,6 +169,11 @@ pub(crate) fn start(engine: &Engine, anim: ObjectId) {
         // Started again while running out after a stop: it is simply
         // running again.
         if run.finishing.replace(false) {
+            // One with no loops was put at its end by the stop: running
+            // again, it has no end.
+            if run.inert {
+                run.at_end.set(false);
+            }
             show(engine, anim, Animation::RUNNING.index, true);
         }
         return;
