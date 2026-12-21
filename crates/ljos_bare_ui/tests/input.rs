@@ -853,3 +853,104 @@ Item {
     assert!(app.engine.destroy_now(wheel));
     assert_eq!(app.engine.next_timer_deadline(), None);
 }
+
+/// A knob on a track: dragged along x only, between 0 and 100.
+const KNOB: &str = r#"
+import Ljos.Ui
+
+Item {
+    id: root
+    width: 200
+    height: 200
+    Item {
+        id: knob
+        objectName: "knob"
+        width: 20
+        height: 20
+        Drag {
+            id: drag
+            objectName: "drag"
+            xAxis.minimum: 0
+            xAxis.maximum: 100
+            yAxis.enabled: false
+        }
+    }
+}
+"#;
+
+#[test]
+fn a_drag_keeps_to_its_enabled_axis_and_within_its_limits() {
+    let app = load(KNOB);
+    app.touch(Phase::Down, 10, 10);
+    app.touch(Phase::Move, 10, 60);
+    assert_eq!(
+        app.read("drag", "active"),
+        Value::Bool(false),
+        "a move along the disabled axis alone takes nothing"
+    );
+    app.touch(Phase::Move, 40, 60);
+    assert_eq!(app.read("drag", "active"), Value::Bool(true));
+    assert_eq!(app.num("knob", "x"), 30.0);
+    assert_eq!(app.num("knob", "y"), 0.0, "y is not dragged along");
+    app.touch(Phase::Move, 300, 60);
+    assert_eq!(app.num("knob", "x"), 100.0, "held at xAxis.maximum");
+    app.touch(Phase::Up, 300, 60);
+    let drag = app.find("drag");
+    assert_eq!(
+        app.engine.read_by_name(drag, "persistentTranslation"),
+        Value::Vector2d(ljos_engine::Vector2d { x: 100.0, y: 0.0 }),
+        "as far as the knob went"
+    );
+}
+
+/// A knob dragged by a handler on the track, pressed beside it.
+fn snapping(mode: &str) -> String {
+    format!(
+        r#"
+import Ljos.Ui
+
+Item {{
+    width: 200
+    height: 200
+    Item {{
+        id: knob
+        objectName: "knob"
+        x: 50
+        y: 50
+        width: 20
+        height: 20
+    }}
+    Drag {{
+        target: knob
+        snapMode: Drag.{mode}
+    }}
+}}
+"#
+    )
+}
+
+#[test]
+fn a_drag_pressed_beside_its_target_brings_the_target_under_the_finger_by_its_snap_mode() {
+    for (mode, x, y) in [
+        ("SnapAuto", 110.0, 90.0),
+        ("SnapAlways", 110.0, 90.0),
+        ("SnapIfPressedOutsideTarget", 110.0, 90.0),
+        ("NoSnap", 70.0, 50.0),
+    ] {
+        let app = load(&snapping(mode));
+        app.touch(Phase::Down, 100, 100);
+        app.touch(Phase::Move, 120, 100);
+        assert_eq!(
+            (app.num("knob", "x"), app.num("knob", "y")),
+            (x, y),
+            "{mode}"
+        );
+    }
+    // Pressed on the target, only SnapAlways moves it.
+    for (mode, x) in [("SnapAlways", 65.0), ("SnapIfPressedOutsideTarget", 70.0)] {
+        let app = load(&snapping(mode));
+        app.touch(Phase::Down, 55, 60);
+        app.touch(Phase::Move, 75, 60);
+        assert_eq!(app.num("knob", "x"), x, "{mode}");
+    }
+}
