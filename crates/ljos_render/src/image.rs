@@ -54,6 +54,16 @@ pub enum ImageError {
         /// Bytes given.
         len: usize,
     },
+    /// The byte count of a [`CoverageImage`] is not `width * height`.
+    #[error("{len} bytes do not make a {width}x{height} coverage image")]
+    BadCoverageLength {
+        /// Claimed width.
+        width: u32,
+        /// Claimed height.
+        height: u32,
+        /// Bytes given.
+        len: usize,
+    },
     /// Zero wide or high.
     #[error("an image cannot be {width}x{height}")]
     Empty {
@@ -719,6 +729,100 @@ impl Taps {
             .iter()
             .enumerate()
             .map(move |(i, w)| (first + i, *w))
+    }
+}
+
+/// Shared, immutable coverage: one byte a pixel, row-major, top row first,
+/// drawn in one colour by [`DrawOp::Coverage`](crate::DrawOp::Coverage). A
+/// quarter of the memory of a white RGBA picture tinted to the same colour,
+/// which is what it draws as: a device's glow is one.
+///
+/// Cloning is cheap; two handles are equal when they are the same bytes.
+#[derive(Clone)]
+pub struct CoverageImage(Arc<Coverage>);
+
+struct Coverage {
+    width: u32,
+    height: u32,
+    data: Vec<u8>,
+}
+
+impl core::fmt::Debug for CoverageImage {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("CoverageImage")
+            .field("width", &self.0.width)
+            .field("height", &self.0.height)
+            .finish()
+    }
+}
+
+impl PartialEq for CoverageImage {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for CoverageImage {}
+
+impl CoverageImage {
+    /// Wraps `width * height` coverage bytes.
+    pub fn new(width: u32, height: u32, data: Vec<u8>) -> Result<Self, ImageError> {
+        if width == 0 || height == 0 {
+            return Err(ImageError::Empty { width, height });
+        }
+        let want = (width as usize).checked_mul(height as usize);
+        if want != Some(data.len()) {
+            return Err(ImageError::BadCoverageLength {
+                width,
+                height,
+                len: data.len(),
+            });
+        }
+        Ok(Self(Arc::new(Coverage {
+            width,
+            height,
+            data,
+        })))
+    }
+
+    /// Width in pixels.
+    pub fn width(&self) -> u32 {
+        self.0.width
+    }
+
+    /// Height in pixels.
+    pub fn height(&self) -> u32 {
+        self.0.height
+    }
+
+    /// The coverage bytes.
+    pub fn data(&self) -> &[u8] {
+        &self.0.data
+    }
+
+    /// Bytes of coverage.
+    pub fn byte_len(&self) -> usize {
+        self.0.data.len()
+    }
+
+    /// How many handles share these bytes: one means nothing draws them.
+    pub fn holders(&self) -> usize {
+        Arc::strong_count(&self.0)
+    }
+
+    /// The bytes, without a copy when this is their only handle.
+    pub fn into_data(self) -> Vec<u8> {
+        Arc::try_unwrap(self.0).map_or_else(|c| c.data.clone(), |c| c.data)
+    }
+
+    /// The whole image as a source rectangle.
+    pub fn rect(&self) -> Rect {
+        Rect::new(0.0, 0.0, f64::from(self.0.width), f64::from(self.0.height))
+    }
+
+    /// The coverage at pixel `(x, y)`.
+    pub fn pixel(&self, x: u32, y: u32) -> u8 {
+        self.0.data[y as usize * self.0.width as usize + x as usize]
     }
 }
 
