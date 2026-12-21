@@ -43,8 +43,10 @@ while [ $# -gt 0 ]; do
 done
 if [ -n "$count" ]; then
   [ -n "$shots" ] || die "$usage: --count says how many pictures --shots takes, and there is no --shots"
+  # A leading zero is named too: bash's arithmetic reads 010 as 8, and 08
+  # not at all, while test's -lt reads both as decimal.
   case "$count" in
-    '' | *[!0-9]* | 0) die "$usage: --count $count is not a whole number of pictures above 0" ;;
+    '' | *[!0-9]* | 0*) die "$usage: --count $count is not a whole number of pictures above 0, written without leading zeros" ;;
   esac
 fi
 count="${count:-4}"
@@ -80,7 +82,7 @@ if [ "$program" = smartwatch ]; then
 fi
 timeout="${LJOS_ESP_QEMU_TIMEOUT:-60}"
 case "$timeout" in
-  '' | *[!0-9]*) die "$(task_name): LJOS_ESP_QEMU_TIMEOUT=$timeout is not a whole number of seconds" ;;
+  '' | *[!0-9]* | 0?*) die "$(task_name): LJOS_ESP_QEMU_TIMEOUT=$timeout is not a whole number of seconds, written without leading zeros" ;;
 esac
 # The pictures are a second of the program's time apart (its timer ticks
 # once a second), so the wait grows by a second a picture, and one more
@@ -122,11 +124,13 @@ example="$ljos_root/examples/esp32s3-qemu"
 # The example builds into a target of its own in the checkout's corner. It
 # shares no artifact with the workspace (another toolchain and target), and
 # cargo locks a whole target directory, so a run whose image is up to date
-# would otherwise wait for every build of the workspace to finish.
+# would otherwise wait for every build of the workspace to finish. Each
+# program has its own: both make the same ELF, and a run of one would
+# otherwise flash the other's when their builds finish in between.
 corner="$(checkout_dir esp32-qemu)"
 mkdir -p "$corner"
-(cd "$example" && CARGO_TARGET_DIR="$corner/target" cargo build --release ${features:+--features "$features"})
-elf="$corner/target/xtensa-esp32s3-none-elf/release/esp32s3-qemu"
+(cd "$example" && CARGO_TARGET_DIR="$corner/target-$program" cargo build --release ${features:+--features "$features"})
+elf="$corner/target-$program/xtensa-esp32s3-none-elf/release/esp32s3-qemu"
 
 # One directory a run, so two runs at once keep their own UART logs. It is
 # removed when everything passed and kept, and named, when not.
@@ -141,15 +145,24 @@ monitor="$run/monitor"
 
 : >"$uart"
 mkfifo "$monitor"
+# The pictures are taken into the run's own directory and go to the
+# author's once they passed, so a picture QEMU did not write this time is
+# never one an earlier run left there.
 if [ -n "$shots" ]; then
   mkdir -p "$shots"
-  screen="$shots/shown-1.ppm"
+  screen="$run/shown-1.ppm"
 fi
+# Milliseconds since the epoch. GNU date's %N is a literal N on macOS and
+# the BSDs, and the bash 3.2 macOS ships has no EPOCHREALTIME; perl is on
+# all of them.
+now_ms() {
+  perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'
+}
 # No window and no display: the panel is read back with the monitor's
 # screendump, which is the display refresh that copies the guest's frame.
 # The board's PSRAM: 8 MB, octal (ESP32-S3R8), which the program adds to
 # its heap.
-started="$(date +%s%N)"
+started="$(now_ms)"
 "$qemu" -machine esp32s3 -m 8M -global driver=ssi_psram,property=is_octal,value=true \
   -drive "file=$image,if=mtd,format=raw" -display none \
   -serial "file:$uart" -monitor stdio -no-reboot \
@@ -167,7 +180,7 @@ while :; do
   while [ -n "$shots" ] && [ "$taken" -lt "$count" ] &&
     grep -qF "esp32s3-qemu: shown $((taken + 1)) at " "$uart"; do
     taken=$((taken + 1))
-    printf 'screendump %s\n' "$shots/shown-$taken.ppm" >&3
+    printf 'screendump %s\n' "$run/shown-$taken.ppm" >&3
   done
   # Read straight from the file: grep -q leaving a pipe early would fail
   # the pipe under pipefail.
@@ -204,7 +217,7 @@ if [ -r "/proc/$pid/stat" ]; then
   # the 12th and 13th fields after it.
   cpu="$(sed 's/^.*) //' "/proc/$pid/stat" | awk -v hz="$(getconf CLK_TCK)" '{ printf "%.2f", ($12 + $13) / hz }')" || cpu=
 fi
-ran="$(( ($(date +%s%N) - started) / 1000000 ))"
+ran="$(($(now_ms) - started))"
 printf 'quit\n' >&3 2>/dev/null || true
 exec 3>&-
 waited=0
@@ -314,6 +327,9 @@ def ppm(path):
         fields.append(data[at:end]); at = end
     w, h = int(fields[1]), int(fields[2])
     px = data[at + 1:at + 1 + w * h * 3]
+    # A picture cut short would be compared over the part there is.
+    if len(px) != w * h * 3:
+        sys.exit(f"the panel\x27s picture holds {len(px) // 3} of its {w}x{h} pixels")
     return w, h, [tuple(px[i:i + 3]) for i in range(0, len(px), 3)]
 
 def png(path):
@@ -330,6 +346,8 @@ def png(path):
         sys.exit("the reference is not an 8-bit, non-interlaced PNG")
     bpp = {0: 1, 2: 3, 4: 2, 6: 4}[colour]
     raw, stride, rows, prev = zlib.decompress(idat), w * bpp, [], bytearray(w * bpp)
+    if len(raw) < h * (stride + 1):
+        sys.exit(f"the desktop picture holds {len(raw) // (stride + 1)} of its {h} lines")
     for y in range(h):
         kind, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
         for x in range(stride):
@@ -436,7 +454,7 @@ unpad "$screen"
 if [ -n "$shots" ]; then
   n=2
   while [ "$n" -le "$count" ]; do
-    unpad "$shots/shown-$n.ppm"
+    unpad "$run/shown-$n.ppm"
     n=$((n + 1))
   done
 fi
@@ -452,6 +470,15 @@ fi
 [ "$magic" = P6 ] || fail "the panel's picture is not a binary PPM (P6): it starts with \"$magic\""
 ppm_size "$size" "the panel's picture"
 header=$((${#magic} + ${#size} + ${#depth} + 3))
+# A picture cut short passes a check of a few of its pixels, and would be
+# kept for the author as the panel; each one is whole or the run fails.
+whole() {
+  local bytes
+  bytes="$(wc -c <"$1" | tr -d ' ')"
+  [ "$bytes" -ge $((header + width * height * 3)) ] ||
+    fail "$2 holds $(((bytes - header) / 3)) of its ${width}x${height} pixels"
+}
+whole "$screen" "the panel's picture"
 case "$program" in
   bands) check_bands ;;
   smartwatch) check_watch ;;
@@ -464,7 +491,8 @@ if [ -n "$shots" ]; then
   woke=0
   n=1
   while [ "$n" -le "$count" ]; do
-    [ -s "$shots/shown-$n.ppm" ] || fail "QEMU wrote no picture of the panel for shown $n"
+    [ -s "$run/shown-$n.ppm" ] || fail "QEMU wrote no picture of the panel for shown $n"
+    whole "$run/shown-$n.ppm" "shown-$n.ppm"
     # shellcheck disable=SC2046 # the line's two numbers, one word each
     set -- $(printf '%s\n' "$transcript" | sed -n "s/.*esp32s3-qemu: shown $n at \([0-9]*\), wakes \([0-9]*\).*/\1 \2/p")
     [ $# -eq 2 ] || fail "the program's line for shown $n does not say \"at <ms>, wakes <n>\""
@@ -473,7 +501,7 @@ if [ -n "$shots" ]; then
       [ "$2" -le 2 ] ||
         fail "the core woke $2 times between shown $((n - 1)) and shown $n, where the program's timer asks for one wake a frame: something polls"
       woke=$((woke + $2))
-      cmp -s "$shots/shown-$((n - 1)).ppm" "$shots/shown-$n.ppm" &&
+      cmp -s "$run/shown-$((n - 1)).ppm" "$run/shown-$n.ppm" &&
         fail "shown-$n.ppm is the same picture as shown-$((n - 1)).ppm: the panel did not change between the frames"
     fi
     n=$((n + 1))
@@ -490,7 +518,7 @@ if [ -n "$shots" ]; then
   fi
   n=1
   while [ -n "$converted" ] && [ "$n" -le "$count" ]; do
-    ppm="$shots/shown-$n.ppm"
+    ppm="$run/shown-$n.ppm"
     case "$converted" in
       magick | convert) "$converted" "$ppm" "${ppm%.ppm}.png" || converted= ;;
       python3)
@@ -516,6 +544,18 @@ open(sys.argv[2], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(
   done
   as="as PPM"
   [ -z "$converted" ] || as="as PPM and PNG"
+  n=1
+  while [ "$n" -le "$count" ]; do
+    mv "$run/shown-$n.ppm" "$shots/shown-$n.ppm"
+    # A converter that failed part way left PNGs of some pictures only.
+    if [ -n "$converted" ]; then
+      mv "$run/shown-$n.png" "$shots/shown-$n.png"
+    else
+      rm -f "$run/shown-$n.png" "$shots/shown-$n.png"
+    fi
+    n=$((n + 1))
+  done
+  screen="$shots/shown-1.ppm"
   printf '%s: %s pictures in %s (shown-1 to shown-%s, %s), shown at %s ms; each differs from the one before, and the core woke %s times for %s frames\n' \
     "$(task_name)" "$count" "$shots" "$count" "$as" "$times" "$woke" "$((count - 1))"
   [ -z "$cpu" ] || printf '%s: QEMU used %s s of this machine'\''s CPU in %s ms\n' "$(task_name)" "$cpu" "$ran"
