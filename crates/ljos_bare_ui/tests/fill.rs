@@ -338,3 +338,62 @@ fn a_layer_has_the_desktops_defaults() {
     assert_eq!(read("samplerName").to_js_string().as_str(), "source");
     assert!(read("effect").is_null());
 }
+
+/// A layer whose item fills a path with another layer's picture: the
+/// outer picture has the inner one in it the frame both are first taken.
+#[test]
+fn a_layer_with_another_layers_picture_in_it_has_that_picture() {
+    let (engine, root) = load(
+        r##"
+import Ljos.Ui
+Rectangle {
+    width: 60; height: 40; fill: "black"
+    Rectangle {
+        id: outer
+        width: 20; height: 20; fill: "#3060e0"; visible: false
+        layer.enabled: true
+        Shape {
+            width: 10; height: 10
+            ShapePath {
+                strokeWidth: -1; fillColor: "red"; fillItem: inner
+                PathRectangle { width: 10; height: 10 }
+            }
+        }
+    }
+    Rectangle {
+        id: inner
+        width: 10; height: 10; fill: "#f0c020"; visible: false
+        layer.enabled: true
+    }
+    Shape {
+        anchors.fill: parent
+        ShapePath {
+            strokeWidth: -1; fillColor: "red"; fillItem: outer
+            PathRectangle { width: 60; height: 40 }
+        }
+    }
+}
+"##,
+    );
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+    scene.frame();
+    let px = draw(&scene, 60, 40);
+    assert!(
+        is(px[5 * 60 + 5], YELLOW),
+        "the inner picture: {:?}",
+        rgb(px[5 * 60 + 5])
+    );
+    assert!(
+        is(px[15 * 60 + 15], BLUE),
+        "the outer one: {:?}",
+        rgb(px[15 * 60 + 15])
+    );
+}
+
+/// A texture size past what a device holds leaves the fill colour, and
+/// the UI running.
+#[test]
+fn a_texture_size_past_memory_leaves_the_fill_colour() {
+    let at = filled("; layer.textureSize: \"4000000000x4000000000\"");
+    sees(&at, &[(5, 5, RED), (30, 30, RED)]);
+}

@@ -883,3 +883,31 @@ fn a_glow_in_a_layer_is_brought_up_to_date_before_the_picture_is_taken() {
         .count();
     assert_eq!(apart, 0, "pixels apart from a fresh scene's");
 }
+
+/// A glow inside a hidden mask is in the mask the effect draws by, so its
+/// shadow is made though nothing else shows it.
+#[test]
+fn an_effect_inside_a_mask_is_brought_up_to_date_though_hidden() {
+    let (engine, root) = load(
+        r##"
+import Ljos.Ui
+Rectangle {
+    width: 120; height: 80; fill: "black"
+    Rectangle { id: pic; width: 120; height: 80; fill: "white"; visible: false }
+    Item {
+        id: mask
+        width: 120; height: 80; visible: false
+        Rectangle { id: spot; x: 50; y: 30; width: 20; height: 20; fill: "white" }
+        MultiEffect {
+            anchors.fill: spot; source: spot
+            shadowEnabled: true; shadowColor: "#00ff00"; shadowBlur: 0.5; blurMax: 16
+        }
+    }
+    MultiEffect { anchors.fill: parent; source: pic; maskEnabled: true; maskSource: mask }
+}
+"##,
+    );
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    scene.frame();
+    assert_eq!(scene.glow_memory().made, 1, "the mask's glow");
+}

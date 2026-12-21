@@ -158,7 +158,11 @@ fn nearest(p: &ImageHandle, w: u32, h: u32) -> Option<ImageHandle> {
     if sw == 0 || sh == 0 || w == 0 || h == 0 {
         return None;
     }
-    let mut data = Vec::with_capacity(w as usize * h as usize * 4);
+    // The size is the app's: one past what the device holds leaves the
+    // reader waiting, as a cut to nothing does, and the UI running.
+    let len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    let mut data = Vec::new();
+    data.try_reserve_exact(len).ok()?;
     for y in 0..h {
         let sy = ((f64::from(y) + 0.5) * f64::from(sh) / f64::from(h)) as u32;
         for x in 0..w {

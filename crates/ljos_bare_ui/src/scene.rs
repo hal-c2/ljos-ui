@@ -202,7 +202,17 @@ impl Scene {
         // frame draws them; then again, for what paints again with a new
         // picture.
         self.update_glows(renderer);
-        self.take_layers(renderer);
+        // A layer with another's picture in it is taken again once that
+        // picture is in it: a round for each layer nested in another, and
+        // no more rounds than layers, for a ring of layers sampling each
+        // other.
+        let mut rounds = self
+            .engine
+            .upgrade()
+            .map_or(0, |e| e.extension::<Layers>().wanted().len());
+        while self.take_layers(renderer) && rounds > 1 {
+            rounds -= 1;
+        }
         self.update_glows(renderer);
         let mut s = self.state.borrow_mut();
         if !s.changed {
@@ -263,9 +273,10 @@ impl Scene {
     /// Takes the pictures of the layers something samples whose items
     /// paint differently since they were last taken, and tells what
     /// samples them, which paints again before the frame is composed.
-    fn take_layers<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) {
+    /// True when it took one.
+    fn take_layers<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) -> bool {
         let Some(engine) = self.engine.upgrade() else {
-            return;
+            return false;
         };
         let layers = engine.extension::<Layers>();
         let wanted = layers.wanted();
@@ -273,7 +284,7 @@ impl Scene {
         {
             let mut s = self.state.borrow_mut();
             if !s.changed || (wanted.is_empty() && s.layers.is_empty()) {
-                return;
+                return false;
             }
             let State {
                 tree,
@@ -320,9 +331,11 @@ impl Scene {
             }
         }
         // Out of the borrow: what samples a picture paints again at once.
+        let took = !taken.is_empty();
         for item in taken {
             let _ = engine.notify(item, LayerProps::get().enabled);
         }
+        took
     }
 
     /// Draws panel lines `top..top + rows` of the last frame into `pixels`
@@ -517,12 +530,14 @@ fn glow_order(
     // feeds[i]: the effects that effect i draws.
     let feeds: Vec<Vec<usize>> = (0..ids.len())
         .map(|i| {
-            let source = glows[&ids[i]].params.source.and_then(|o| shown.get(&o));
-            let Some(source) = source.map(|s| s.node) else {
-                return Vec::new();
-            };
+            // What it draws: its source, and the mask it draws by.
+            let params = &glows[&ids[i]].params;
+            let tops: Vec<NodeId> = [params.source, params.mask_source]
+                .into_iter()
+                .filter_map(|o| o.and_then(|o| shown.get(&o)).map(|s| s.node))
+                .collect();
             (0..ids.len())
-                .filter(|&j| j != i && drawn_within(tree, node(j), source))
+                .filter(|&j| j != i && tops.iter().any(|&t| drawn_within(tree, node(j), t)))
                 .collect()
         })
         .collect();
