@@ -267,6 +267,16 @@ pub(super) fn primitive_member(
     Some(arena.intern(Kind::Method(receiver, Method::Primitive(found))))
 }
 
+/// Whether a string, a number or a boolean has the method `name`, as
+/// `primitive_member` gives it, without making its type.
+pub(super) fn primitive_method(primitive: Primitive, name: &str) -> bool {
+    match primitive {
+        Primitive::String => STRING_METHODS.contains(&name),
+        Primitive::Number => NUMBER_METHODS.contains(&name),
+        Primitive::Boolean => name == "toString",
+    }
+}
+
 pub(super) const ARRAY_READ: &[&str] = &[
     "concat", "every", "filter", "find", "forEach", "includes", "indexOf", "join", "map", "reduce",
     "slice", "some",
