@@ -371,11 +371,20 @@ pub(crate) struct Arena {
     generic: Vec<bool>,
     /// The type parameters made so far, for the next one's `id`.
     params: u32,
-    /// Each array's members with no type parameter in it, as
-    /// `builtins::array_members` types them: made with the array, as
-    /// `Checker::takes` makes no type and holds an array's methods to
-    /// what they take and give where an object type is wanted.
-    array_members: HashMap<Ty, Box<[(&'static str, Ty)]>>,
+    /// The arrays with no type parameter in them made so far: each has
+    /// a member made for every name in `wanted`.
+    arrays: Vec<Ty>,
+    /// Each name of an array's member (`builtins::array_member_name`)
+    /// that an object type made so far has a field of. Only such a field
+    /// holds an array to one of its members, so no other is made.
+    wanted: Vec<&'static str>,
+    /// Each array's members named in `wanted`, as
+    /// `builtins::array_member_value` types them. They are made here, as
+    /// types are made, because `Checker::takes` makes no type and holds
+    /// an array's methods to what they take and give where an object type
+    /// is wanted; that object type was made first, so its names are
+    /// wanted.
+    array_members: HashMap<Ty, Vec<(&'static str, Ty)>>,
 }
 
 impl Arena {
@@ -386,6 +395,8 @@ impl Arena {
             index: HashMap::new(),
             generic: Vec::new(),
             params: 0,
+            arrays: Vec::new(),
+            wanted: Vec::new(),
             array_members: HashMap::new(),
         };
         for kind in [
@@ -423,17 +434,68 @@ impl Arena {
         self.alone.push(ty);
         self.generic.push(generic);
         self.index.insert(kind, ty);
-        // Only one with no type parameter: `map`'s `U[]` has a `map` of its
-        // own, and so on without end.
-        if !generic && matches!(self.kind(ty), Kind::Array { .. }) {
-            let members = super::builtins::array_members(self, ty);
-            self.array_members.insert(ty, members);
-        }
+        self.make_array_members(ty, generic);
         ty
     }
 
+    /// Makes the members of `ty`'s that some object type wants, if it is
+    /// an array, or each array's member `ty` is the first object type to
+    /// want, if it is one. Only an array with no type parameter: `map`'s
+    /// `U[]` has a `map` of its own, and so on without end.
+    fn make_array_members(&mut self, ty: Ty, generic: bool) {
+        match self.kind(ty) {
+            Kind::Array { .. } if !generic => {
+                self.arrays.push(ty);
+                // Indexed, as making one may want another name.
+                let mut at = 0;
+                while let Some(&name) = self.wanted.get(at) {
+                    self.make_array_member(ty, name);
+                    at += 1;
+                }
+            }
+            kind @ (Kind::Record(_) | Kind::Indexed(_)) => {
+                let Some((fields, _, _)) = kind.shape() else {
+                    return;
+                };
+                let names: Vec<&'static str> = fields
+                    .iter()
+                    .filter_map(|field| super::builtins::array_member_name(&field.name))
+                    .filter(|name| !self.wanted.contains(name))
+                    .collect();
+                for name in names {
+                    if self.wanted.contains(&name) {
+                        continue;
+                    }
+                    self.wanted.push(name);
+                    // Indexed, as making one may make another array.
+                    let mut at = 0;
+                    while let Some(&array) = self.arrays.get(at) {
+                        self.make_array_member(array, name);
+                        at += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn make_array_member(&mut self, array: Ty, name: &'static str) {
+        // An array made, or a name wanted, while one of its members is
+        // made makes the members it can already.
+        if self.member_of_array(array, name).is_some() {
+            return;
+        }
+        if let Some(member) = super::builtins::array_member_value(self, array, name) {
+            self.array_members
+                .entry(array)
+                .or_default()
+                .push((name, member));
+        }
+    }
+
     /// `array.name`, of an array with no type parameter in it, as the
-    /// function it is as a value, and its `toString`.
+    /// function it is as a value, and its `toString`, where an object type
+    /// made so far has a field `name`.
     pub(crate) fn member_of_array(&self, array: Ty, name: &str) -> Option<Ty> {
         let members = self.array_members.get(&array)?;
         members
@@ -1202,5 +1264,50 @@ fn number_text(value: f64) -> String {
         format!("{}", value as i64)
     } else {
         value.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn array(arena: &mut Arena, elem: Ty, readonly: bool) -> Ty {
+        arena.intern(Kind::Array { elem, readonly })
+    }
+
+    fn wants(arena: &mut Arena, name: &str) {
+        let field = Field {
+            name: name.into(),
+            ty: Ty::NUMBER,
+            optional: false,
+            readonly: false,
+        };
+        arena.intern(Kind::Record(Box::new([field])));
+    }
+
+    #[test]
+    fn an_array_has_made_only_the_members_an_object_type_names() {
+        let mut arena = Arena::new();
+        let before = arena.kinds.len();
+        let numbers = array(&mut arena, Ty::NUMBER, false);
+        assert_eq!(
+            arena.kinds.len(),
+            before + 1,
+            "an array alone makes no member"
+        );
+        assert_eq!(arena.member_of_array(numbers, "push"), None);
+
+        wants(&mut arena, "push");
+        assert!(arena.member_of_array(numbers, "push").is_some());
+        assert_eq!(arena.member_of_array(numbers, "map"), None);
+
+        let strings = array(&mut arena, Ty::STRING, false);
+        assert!(arena.member_of_array(strings, "push").is_some());
+        let frozen = array(&mut arena, Ty::STRING, true);
+        assert_eq!(arena.member_of_array(frozen, "push"), None);
+
+        wants(&mut arena, "toString");
+        assert!(arena.member_of_array(frozen, "toString").is_some());
+        assert!(arena.member_of_array(numbers, "toString").is_some());
     }
 }
