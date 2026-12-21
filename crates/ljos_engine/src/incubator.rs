@@ -2856,7 +2856,16 @@ impl Engine {
         let f = match file.function(self, b.js_fn) {
             Ok(f) => f,
             Err(e) => {
-                self.warn(e.to_string());
+                // Named where it is written, as a build without the JS
+                // engine names it: with the engine kept off, a stop of
+                // compiled code lands here and must not pass unseen.
+                self.warn(format!(
+                    "{}:{}:{}: {}: {e}",
+                    file.url,
+                    b.span.line,
+                    b.span.column,
+                    kind_label(b.kind)
+                ));
                 return None;
             }
         };

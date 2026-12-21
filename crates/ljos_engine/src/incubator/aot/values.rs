@@ -23,7 +23,7 @@ use crate::error::EngineError;
 use crate::ids::{MethodIndex, ObjectId};
 use crate::incubator::tier1::{
     Member, binary, builtin, builtin_takes, element, equals, field, member_named, normal,
-    record_field, resolve_arg, unary, writable_of,
+    record_field, resolve_arg, signed_zero, unary, writable_of,
 };
 use crate::value::Value;
 
@@ -45,9 +45,41 @@ impl Frame<'_> {
         if matches!(p.arg, Arg::Dynamic(_)) {
             return Err(self.stop());
         }
+        if self.held.is_some()
+            && self.effects.get()
+            && let Some(v) = self.held_param(&p.arg, function)?
+        {
+            return Ok(v);
+        }
         resolve_arg(self.e, self.inst, &p.arg, function)
             .map(|v| normal(self.e, v))
             .ok_or_else(|| self.stop())
+    }
+
+    /// A parameter read in a run whose writes are held: a property's is
+    /// the last write held back to it, as the run would read it once
+    /// made. One that names a property some other way (a context's, an
+    /// outer component's) is not known here.
+    fn held_param(&self, arg: &Arg, function: bool) -> Result<Option<Value>, Stop> {
+        match arg {
+            Arg::Property { object, name } => {
+                let o = self.inst.resolve(*object).ok_or(Stop::Inconclusive)?;
+                let p = self
+                    .e
+                    .property_index(o, name)
+                    .map_err(|_| Stop::Inconclusive)?;
+                match self.held_read(o, p)? {
+                    // The property's own list, handed on, is a write's.
+                    Some(Value::List(_)) if function && self.e.script_list(o, p).is_some() => {
+                        Err(Stop::Inconclusive)
+                    }
+                    Some(v) => Ok(Some(normal(self.e, v))),
+                    None => Ok(None),
+                }
+            }
+            Arg::Object(_) | Arg::Singleton(_) => Ok(None),
+            _ => Err(Stop::Inconclusive),
+        }
     }
 
     /// The argument `i` the function or handler was called with:
@@ -60,17 +92,32 @@ impl Frame<'_> {
 
     /// `v.name`.
     pub fn get(&self, v: &Value, name: &str) -> Result<Value, Stop> {
-        let out = match v {
-            Value::Object(o) => self.member(*o, name)?,
-            Value::Map(fields) => record_field(fields, name).ok_or_else(|| self.stop())?,
-            other => field(other, name).ok_or_else(|| self.stop())?,
-        };
-        Ok(normal(self.e, out))
+        self.get_as(v, name, false)
     }
 
-    fn member(&self, o: ObjectId, name: &str) -> Result<Value, Stop> {
-        // A read after a write held back may not see what it would.
-        if self.held.is_some() && self.effects.get() {
+    /// `v.name` where the code only looks into what it reads: a list a QML
+    /// property declares is read as a copy, which nothing there can tell
+    /// from the property's own list.
+    pub fn peek(&self, v: &Value, name: &str) -> Result<Value, Stop> {
+        self.get_as(v, name, true)
+    }
+
+    fn get_as(&self, v: &Value, name: &str, peek: bool) -> Result<Value, Stop> {
+        match v {
+            Value::Object(o) => Ok(normal(self.e, self.member(*o, name, peek)?)),
+            // A field of a record is what the code put there, or what was
+            // made normal as the record was read from a property.
+            Value::Map(fields) => record_field(fields, name).ok_or_else(|| self.stop()),
+            other => field(other, name)
+                .map(|v| normal(self.e, v))
+                .ok_or_else(|| self.stop()),
+        }
+    }
+
+    fn member(&self, o: ObjectId, name: &str, peek: bool) -> Result<Value, Stop> {
+        // What the cross-check reads after a write it held back may not be
+        // what a script would.
+        if self.checking && self.held.is_some() && self.effects.get() {
             return Err(Stop::Inconclusive);
         }
         let member = {
@@ -82,22 +129,35 @@ impl Frame<'_> {
             }
         };
         match member.ok_or_else(|| self.stop())? {
-            Member::Read(p) | Member::Leaf(p) => match self.e.try_read(o, p) {
-                // A `list<T>` declared in QML is the property's own list to
-                // a function that hands it on, not a copy.
-                Ok(Value::List(_))
-                    if self.binding().kind == BindingKind::Function
-                        && self.e.script_list(o, p).is_some() =>
-                {
-                    Err(self.stop())
-                }
-                Ok(v) => Ok(v),
-                Err(EngineError::DeadObject(_)) => Ok(Value::Undefined),
-                Err(_) => Err(self.stop()),
+            Member::Read(p) | Member::Leaf(p) => match self.held_read(o, p)? {
+                Some(v) => Ok(v),
+                None => self.read_member(o, p, peek),
             },
             Member::Parent => Ok(self.e.visual_parent(o).map_or(Value::Null, Value::Object)),
             // A group on its own is a JS object made for the occasion.
             Member::Group => Err(self.stop()),
+        }
+    }
+
+    fn read_member(
+        &self,
+        o: ObjectId,
+        p: crate::ids::PropIndex,
+        peek: bool,
+    ) -> Result<Value, Stop> {
+        match self.e.try_read(o, p) {
+            // A `list<T>` declared in QML is the property's own list to a
+            // function that hands it on, not a copy.
+            Ok(Value::List(_))
+                if !peek
+                    && self.binding().kind == BindingKind::Function
+                    && self.e.script_list(o, p).is_some() =>
+            {
+                Err(self.stop())
+            }
+            Ok(v) => Ok(v),
+            Err(EngineError::DeadObject(_)) => Ok(Value::Undefined),
+            Err(_) => Err(self.stop()),
         }
     }
 
@@ -126,16 +186,16 @@ impl Frame<'_> {
         {
             return self.get(v, name);
         }
-        element(v, i)
-            .map(|v| normal(self.e, v))
-            .ok_or_else(|| self.stop())
+        // An element is what the code put there, -0 with its sign: a list
+        // read from a property was made normal as it was read.
+        element(v, i).ok_or_else(|| self.stop())
     }
 
     /// A function the engine has in Rust, as tier 1 calls it.
     pub fn builtin(&self, f: Builtin, args: &[Value]) -> Result<Value, Stop> {
-        builtin(self.e, f, args)
-            .map(|v| normal(self.e, v))
-            .ok_or_else(|| self.stop())
+        // What a builtin makes is a value of the code's, as tier 1 has it:
+        // `Math.round(-0.4)` is -0.
+        builtin(self.e, f, args).ok_or_else(|| self.stop())
     }
 
     pub fn bin(&self, op: BinaryOp, a: &Value, b: &Value) -> Result<Value, Stop> {
@@ -162,10 +222,24 @@ impl Frame<'_> {
         crate::incubator::tier1::to_number(v).ok_or_else(|| self.stop())
     }
 
+    /// The read of a script's constant that is an array or a record. One
+    /// made again here is the same to compiled code, which can neither
+    /// change nor compare one; where JavaScript runs, the script's own one
+    /// may have been changed there, so the read is the script's. Without
+    /// it, linked and kept off or not linked at all, the constant is the
+    /// program's own: nothing below compiled code could read it instead.
+    pub fn shared(&self) -> Result<(), Stop> {
+        if self.e.without_js() {
+            Ok(())
+        } else {
+            Err(self.stop())
+        }
+    }
+
     /// `Date.now()`. A dry run on a clock that is not pinned reads
     /// another time than the run it is compared with.
     pub fn now(&self) -> Result<Value, Stop> {
-        if self.held.is_some() && self.e.wall_clock_ms().is_none() {
+        if self.checking && self.held.is_some() && self.e.wall_clock_ms().is_none() {
             return Err(Stop::Inconclusive);
         }
         Ok(Value::Real(self.e.wall_ms()))
@@ -234,7 +308,8 @@ impl Frame<'_> {
     /// array; anything else iterates as the script says.
     pub fn items(&self, v: &Value) -> Result<Vec<Value>, Stop> {
         match v {
-            Value::List(items) => Ok(items.iter().map(|v| normal(self.e, v.clone())).collect()),
+            // As an element is read: what the code put there.
+            Value::List(items) => Ok(items.as_ref().clone()),
             _ => Err(self.stop()),
         }
     }
@@ -304,6 +379,7 @@ impl Frame<'_> {
                 self.effects.set(true);
                 Ok(Value::Undefined)
             }
+            Callee::Script(_) if args.iter().any(holds_signed_zero) => Err(self.stop()),
             Callee::Script(m) if self.held.is_some() => self.dry_call(o, m, args),
             Callee::Native(m) => {
                 self.e.aot_spy_call(o, m, args);
@@ -319,7 +395,19 @@ impl Frame<'_> {
     /// A call that runs, as a script's: an exception in what it runs is
     /// this code's, which stops.
     fn invoke(&self, o: ObjectId, m: MethodIndex, args: &[Value]) -> Result<Value, Stop> {
-        let before = self.stop();
+        // Whether there is anything to run is asked first: an error of
+        // the same kind out of the call itself comes after a native
+        // method ran, which may have done something.
+        let there = {
+            let store = self.e.inner.store.borrow();
+            store
+                .objects
+                .get(o)
+                .is_some_and(|h| h.meta.method(m).is_some())
+        };
+        if !there {
+            return Err(self.stop());
+        }
         let faults = &self.e.inner.faults;
         let outer = faults.propagate.replace(true);
         faults.thrown.set(false);
@@ -328,8 +416,6 @@ impl Frame<'_> {
         faults.propagate.set(outer);
         let thrown = faults.thrown.take();
         match done {
-            // Nothing ran.
-            Err(EngineError::DeadObject(_) | EngineError::UnknownMethod { .. }) => Err(before),
             Ok(v) if !thrown => {
                 self.effects.set(true);
                 Ok(normal(self.e, v))
@@ -369,8 +455,14 @@ impl Frame<'_> {
             depth: self.depth + 1,
             effects: Cell::new(self.effects.get()),
             held: held.map(RefCell::new),
+            checking: self.checking,
+            // One clock for the whole run: a function's loops spend its time.
+            turns: Cell::new(self.turns.get()),
+            since: Cell::new(self.since.get()),
         };
         let done = code(&inner);
+        self.turns.set(inner.turns.get());
+        self.since.set(inner.since.get());
         if let (Some(mine), Some(theirs)) = (&self.held, inner.held) {
             *mine.borrow_mut() = theirs.into_inner();
         }
@@ -421,17 +513,20 @@ fn list_method(items: &Arc<Vec<Value>>, name: &str, args: &[Value]) -> Option<Va
         "indexOf" | "includes" => {
             let want = arg(0);
             let from = at(args.get(1), 0)?;
-            let found = items
-                .iter()
-                .skip(from)
-                .position(|v| {
-                    if name == "includes" {
-                        same_value_zero(v, &want)
-                    } else {
-                        equals(v, &want, true) == Some(true)
-                    }
-                })
-                .map(|i| i + from);
+            // An item the two cannot be compared with here (a script's
+            // object) leaves the answer to the script, never `false`.
+            let mut found = None;
+            for (i, v) in items.iter().enumerate().skip(from) {
+                let same = if name == "includes" {
+                    same_value_zero(v, &want)?
+                } else {
+                    equals(v, &want, true)?
+                };
+                if same {
+                    found = Some(i);
+                    break;
+                }
+            }
             Some(if name == "includes" {
                 Value::Bool(found.is_some())
             } else {
@@ -478,11 +573,22 @@ fn list_method(items: &Arc<Vec<Value>>, name: &str, args: &[Value]) -> Option<Va
     }
 }
 
-/// `SameValueZero`: `===`, but NaN is itself.
-fn same_value_zero(a: &Value, b: &Value) -> bool {
+/// `SameValueZero`: `===`, but NaN is itself. `None` where `===` does not
+/// know.
+fn same_value_zero(a: &Value, b: &Value) -> Option<bool> {
     match (a, b) {
-        (Value::Real(x), Value::Real(y)) if x.is_nan() && y.is_nan() => true,
-        _ => equals(a, b, true) == Some(true),
+        (Value::Real(x), Value::Real(y)) if x.is_nan() && y.is_nan() => Some(true),
+        _ => equals(a, b, true),
+    }
+}
+
+/// Whether a value handed to a function declared in QML holds a `-0`,
+/// itself, as a field or in a list: the call goes through the engine,
+/// whose arguments lose the sign, so it is the script's to make.
+fn holds_signed_zero(v: &Value) -> bool {
+    match v {
+        Value::List(items) => items.iter().any(holds_signed_zero),
+        other => signed_zero(other),
     }
 }
 

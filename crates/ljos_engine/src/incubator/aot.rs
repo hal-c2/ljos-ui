@@ -31,7 +31,10 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::{Cell, OnceCell, RefCell};
 use core::fmt::Write as _;
+use core::time::Duration;
+use ljos_runtime::Fault;
 use ljos_runtime::sync::OnceLock;
+use ljos_runtime::time::Instant;
 
 use crate::collections::FxHashMap;
 use ljos_ir::{BindingKind, CompIdx, ExprId, ObjIdx, ObjRef};
@@ -47,7 +50,7 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{MethodIndex, ObjectId, PropIndex, SignalIndex};
 use crate::incubator::Instance;
-use crate::incubator::tier1::{Noted, js_text, normal, same};
+use crate::incubator::tier1::{Noted, checked_same, js_text, normal};
 use crate::loader::LoadedFile;
 use crate::meta::{MetaRef, PropertyFlags};
 use crate::types::TypeTag;
@@ -56,6 +59,15 @@ use crate::value::Value;
 mod values;
 
 pub use values::make;
+
+/// Loop turns between two looks at the clock: a look is a system call, a
+/// turn of compiled code is a few nanoseconds.
+const TURNS_A_LOOK: u32 = 256;
+
+/// The time compiled code gets where there is no JS host to ask, as
+/// `ljos_js::Slice`'s hard limit by default: a debug build runs code
+/// several times slower.
+const SLICE: Duration = Duration::from_millis(if cfg!(debug_assertions) { 800 } else { 100 });
 
 /// What compiled code has done in one engine.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -234,8 +246,15 @@ pub struct Frame<'a> {
     depth: u8,
     /// Whether it has written or emitted.
     effects: Cell<bool>,
-    /// A dry run of the cross-check: the effects, held.
+    /// A run with its effects held: the cross-check's dry run, or the run
+    /// ahead of a real one ([`Engine::aot_eval`]).
     held: Option<RefCell<Vec<Effect>>>,
+    /// The held run is the cross-check's: a read after a held effect
+    /// cannot be compared. Ahead of a real run, it reads what was held.
+    checking: bool,
+    /// Loop turns, and when the first look at the clock was.
+    turns: Cell<u32>,
+    since: Cell<Option<Instant>>,
 }
 
 impl core::fmt::Debug for Frame<'_> {
@@ -251,11 +270,58 @@ impl core::fmt::Debug for Frame<'_> {
 
 impl Frame<'_> {
     fn stop(&self) -> Stop {
-        match (self.effects.get(), self.held.is_some()) {
-            (false, _) => Stop::Fallback,
-            (true, true) => Stop::Inconclusive,
-            (true, false) => Stop::Thrown,
+        match (self.effects.get(), self.held.is_some(), self.checking) {
+            (false, _, _) => Stop::Fallback,
+            (true, true, true) => Stop::Inconclusive,
+            // Ahead of a real run: nothing it held has been made.
+            (true, true, false) => Stop::Fallback,
+            (true, false, _) => Stop::Thrown,
         }
+    }
+
+    /// A loop's turn, between two of which compiled code may spin for good
+    /// as a script may: it gets the time a script gets.
+    pub fn tick(&self) -> Result<(), Stop> {
+        let n = self.turns.get().wrapping_add(1);
+        self.turns.set(n);
+        if !n.is_multiple_of(TURNS_A_LOOK) {
+            return Ok(());
+        }
+        let now = Instant::now();
+        let Some(since) = self.since.get() else {
+            self.since.set(Some(now));
+            return Ok(());
+        };
+        if now.saturating_duration_since(since) > self.e.aot_slice() {
+            Err(Stop::Interrupted)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// What a read of `p` on `o` gives after an effect this run held:
+    /// `None` reads the object. The cross-check cannot compare it; a run
+    /// ahead reads its own held write, coerced as the write would be.
+    fn held_read(&self, o: ObjectId, p: PropIndex) -> Result<Option<Value>, Stop> {
+        let Some(held) = &self.held else {
+            return Ok(None);
+        };
+        if !self.effects.get() {
+            return Ok(None);
+        }
+        if self.checking {
+            return Err(Stop::Inconclusive);
+        }
+        let last = held.borrow().iter().rev().find_map(|e| match e {
+            Effect::Write(q, r, v) if *q == o && *r == p => Some(v.clone()),
+            _ => None,
+        });
+        let Some(v) = last else {
+            return Ok(None);
+        };
+        let meta = self.meta(o)?;
+        let coerced = meta.property(p).and_then(|info| info.ty.coerce(&v).ok());
+        coerced.map(Some).ok_or(Stop::Inconclusive)
     }
 
     fn meta(&self, o: ObjectId) -> Result<MetaRef, Stop> {
@@ -346,11 +412,11 @@ impl Frame<'_> {
         }
     }
 
-    /// A read, tracked as the binding's dependency as any other. In a dry
-    /// run, a read after a held write may not see what it would.
+    /// A read, tracked as the binding's dependency as any other
+    /// ([`Frame::held_read`] after a held effect).
     fn read(&self, o: Obj, p: Prop) -> Result<Value, Stop> {
-        if self.held.is_some() && self.effects.get() {
-            return Err(Stop::Inconclusive);
+        if let Some(v) = self.held_read(o.0, p.0)? {
+            return Ok(v);
         }
         self.e.try_read(o.0, p.0).map_err(|_| self.stop())
     }
@@ -376,12 +442,12 @@ impl Frame<'_> {
 
     /// `o.p = v`, made as a script's write is.
     pub fn set(&self, o: Obj, p: Prop, v: Value) -> Result<(), Stop> {
-        self.e.note_written(o.0);
         if let Some(held) = &self.held {
             held.borrow_mut().push(Effect::Write(o.0, p.0, v));
             self.effects.set(true);
             return Ok(());
         }
+        self.e.note_written(o.0);
         self.e.tier1_spy(o.0, p.0, &v);
         let _nested = self.e.aot_nested();
         let plain = self.e.plain_script_write(o.0, p.0, &v);
@@ -480,43 +546,80 @@ fn observed(e: &Engine, v: Value) -> Value {
     }
 }
 
-/// A JS object as the record compiled code builds for the same literal, so
-/// an object a script made and one compiled code made compare by entries.
-fn as_record(e: &Engine, v: &Value) -> Value {
-    match v {
-        Value::Js(_) => Value::map(
-            e.js_object_entries(v)
-                .into_iter()
-                .map(|(k, v)| (Atom::from(k.as_str()), as_record(e, &v))),
-        ),
-        _ => v.clone(),
+/// Whether two values are the same as a script tells them apart. Compiled
+/// code builds a record where a script builds an object, at any depth: in
+/// a list, in a record's field, or at the top. As tier 1's cross-check
+/// does, the script's values are read as data, without running any of its
+/// code ([`checked_same`]). None: the check cannot tell.
+fn exact(e: &Engine, a: &Value, b: &Value) -> Option<bool> {
+    checked_same(e, a, b, |v| observed(e, v))
+}
+
+/// Of two parts of one comparison, what both say: a difference anywhere
+/// is one, and a part that cannot tell leaves the whole unable to.
+fn both(a: Option<bool>, b: impl FnOnce() -> Option<bool>) -> Option<bool> {
+    match a {
+        Some(false) => Some(false),
+        Some(true) => b(),
+        None => match b() {
+            Some(false) => Some(false),
+            _ => None,
+        },
     }
 }
 
-/// Whether two values are the same as a script tells them apart.
-fn exact(e: &Engine, a: &Value, b: &Value) -> bool {
-    let (a, b) = match (a, b) {
-        (Value::Map(_), Value::Js(_)) => (a.clone(), as_record(e, b)),
-        (Value::Js(_), Value::Map(_)) => (as_record(e, a), b.clone()),
-        _ => (a.clone(), b.clone()),
-    };
-    same(&observed(e, a), &observed(e, b))
+/// Whether all of `parts` are alike, as [`both`] combines two.
+fn all(parts: impl IntoIterator<Item = Option<bool>>) -> Option<bool> {
+    // Not `try_fold`: a part that cannot tell must not hide a later
+    // difference.
+    let mut known = true;
+    for part in parts {
+        match part {
+            Some(false) => return Some(false),
+            Some(true) => {}
+            None => known = false,
+        }
+    }
+    known.then_some(true)
 }
 
 /// Whether the compiled effects are the dynamic run's own, one for one and
 /// in order, once both are [`Engine::settled`].
-fn alike(e: &Engine, compiled: &[Effect], dynamic: &[Effect]) -> bool {
+fn alike(e: &Engine, compiled: &[Effect], dynamic: &[Effect]) -> Option<bool> {
+    let args = |a: &[Value], b: &[Value]| {
+        if a.len() != b.len() {
+            return Some(false);
+        }
+        all(a.iter().zip(b).map(|(x, y)| exact(e, x, y)))
+    };
     let matches = |c: &Effect, d: &Effect| match (c, d) {
-        (Effect::Write(o, p, v), Effect::Write(q, r, w)) => o == q && p == r && exact(e, v, w),
+        (Effect::Write(o, p, v), Effect::Write(q, r, w)) => {
+            if o == q && p == r {
+                exact(e, v, w)
+            } else {
+                Some(false)
+            }
+        }
         (Effect::Emit(o, s, a), Effect::Emit(q, t, b)) => {
-            o == q && s == t && a.len() == b.len() && a.iter().zip(b).all(|(x, y)| exact(e, x, y))
+            if o == q && s == t {
+                args(a, b)
+            } else {
+                Some(false)
+            }
         }
         (Effect::Call(o, m, a), Effect::Call(q, n, b)) => {
-            o == q && m == n && a.len() == b.len() && a.iter().zip(b).all(|(x, y)| exact(e, x, y))
+            if o == q && m == n {
+                args(a, b)
+            } else {
+                Some(false)
+            }
         }
-        _ => false,
+        _ => Some(false),
     };
-    compiled.len() == dynamic.len() && compiled.iter().zip(dynamic).all(|(c, d)| matches(c, d))
+    if compiled.len() != dynamic.len() {
+        return Some(false);
+    }
+    all(compiled.iter().zip(dynamic).map(|(c, d)| matches(c, d)))
 }
 
 /// What one run of an expression read: the nodes, and the properties
@@ -734,6 +837,19 @@ impl Engine {
         })
     }
 
+    /// The time compiled code gets before it is cut off: a script's.
+    pub(super) fn aot_slice(&self) -> Duration {
+        self.js_dispatch_slice().unwrap_or(SLICE)
+    }
+
+    /// Compiled code of `inst` at `line`:`column` cut off: reported as an
+    /// interrupted script is.
+    fn aot_interrupted(&self, inst: &Instance, line: u32, column: u32) {
+        let slice = self.aot_slice();
+        let at = format!("{}:{line}:{column}: compiled code", inst.url());
+        self.report_fault_in(self.running_origin(), Fault::JsInterrupted { slice }, &at);
+    }
+
     /// A read by `r` of `prop` of `obj`, which has no node.
     #[inline]
     pub(crate) fn aot_spy_field_read(&self, r: Reader, obj: ObjectId, prop: PropIndex) {
@@ -846,7 +962,7 @@ impl Engine {
         }
         let b = inst.file.ir.expr(expr);
         let handler = b.kind == BindingKind::Handler;
-        let mut frame = Frame {
+        let new_frame = |held: bool| Frame {
             e: self,
             inst,
             linked,
@@ -854,10 +970,28 @@ impl Engine {
             expr,
             depth: 0,
             effects: Cell::new(false),
-            held: check.then(RefCell::default),
+            held: held.then(RefCell::default),
+            checking: check,
+            turns: Cell::new(0),
+            since: Cell::new(None),
         };
+        // Always held first: what stops ahead has done nothing.
+        let mut frame = new_frame(true);
         if !check {
-            return match code(&frame) {
+            let ahead = code(&frame);
+            let held = frame
+                .held
+                .take()
+                .is_some_and(|h| !h.into_inner().is_empty());
+            let done = match ahead {
+                Ok(v) if !held => Ok(v),
+                // Its effects made for real, by a run of its own; one that
+                // throws makes what it made before it threw, as a script
+                // does, and throws again.
+                Ok(_) | Err(Stop::Inconclusive | Stop::Thrown) => code(&new_frame(false)),
+                Err(stop) => Err(stop),
+            };
+            return match done {
                 Ok(v) => {
                     st.count(|s| s.runs += 1);
                     Some(Some(if handler { Value::Undefined } else { v }))
@@ -866,10 +1000,21 @@ impl Engine {
                     st.count(|s| s.fallbacks += 1);
                     None
                 }
+                Err(Stop::Interrupted) => {
+                    // Not given to the dynamic tiers: a script of the same
+                    // expression spins the same way.
+                    st.count(|s| s.thrown += 1);
+                    self.aot_interrupted(inst, b.span.line, b.span.column);
+                    Some(None)
+                }
                 Err(Stop::Thrown) => {
                     st.count(|s| s.thrown += 1);
+                    // The run ahead got past where this one stopped: what
+                    // it read changed between the two, as an effect of
+                    // this one's (a handler of what it emitted) or of time.
                     let msg = format!(
-                        "{}:{}:{}: compiled code stopped after a write or an emit",
+                        "{}:{}:{}: compiled code stopped after a write or an emit, \
+                         where its run with them held went on",
                         inst.url(),
                         b.span.line,
                         b.span.column
@@ -907,7 +1052,9 @@ impl Engine {
                 st.count(|s| s.fallbacks += 1);
                 return None;
             }
-            Err(Stop::Thrown | Stop::Inconclusive) => {
+            // A dry run that spins is a script that spins: the dynamic
+            // tiers' own interrupt cuts it and says so.
+            Err(Stop::Thrown | Stop::Inconclusive | Stop::Interrupted) => {
                 if let Some(spy) = spy {
                     self.end_spy(spy, None);
                 }
@@ -929,7 +1076,6 @@ impl Engine {
             let _check = self.profile_cross_check();
             self.eval_expr_as(inst, expr, hint, args, propagate, kept)
         };
-        let js_plain = js.as_ref().map(|v| self.plain(v));
         st.skip.borrow_mut().truncate(depth);
         let dynamic_reads = spy.map(|spy| {
             let reads = self.spied_reads(&spy, false);
@@ -955,15 +1101,31 @@ impl Engine {
             _ => true,
         };
         let as_held = |v: &Value| hint.coerce(v).unwrap_or_else(|_| v.clone());
-        let agree = match &js_plain {
+        let agree = match &js {
             Some(v) => {
-                (handler || exact(self, &as_held(&value), &as_held(v)))
-                    && alike(self, &held, &seen)
-                    && reads_agree
+                let value = if handler {
+                    Some(true)
+                } else {
+                    exact(self, &as_held(&value), &as_held(v))
+                };
+                both(both(value, || alike(self, &held, &seen)), || {
+                    Some(reads_agree)
+                })
             }
             // A script that threw at an effect has made those before it,
             // and the one it threw at.
-            None => self.js_interrupted() || (!held.is_empty() && alike(self, &held, &seen)),
+            None if self.js_interrupted() => Some(true),
+            None if held.is_empty() => Some(false),
+            None => alike(self, &held, &seen),
+        };
+        // What could not be read without running the script once more is
+        // not compared, as a dry run that could not tell.
+        let Some(agree) = agree else {
+            st.count(|s| {
+                s.runs += 1;
+                s.inconclusive += 1;
+            });
+            return Some(js);
         };
         st.count(|s| {
             s.runs += 1;
@@ -1008,7 +1170,9 @@ impl Engine {
     /// `effect` as the engine makes it: a write is to what an alias stands
     /// for, of the value the property takes, and an emit's arguments are
     /// what the signal declares. A script's write and compiled code's are
-    /// told of at different points of making them.
+    /// told of at different points of making them. A script's own values
+    /// stay as they are: reading them could run its code, and [`exact`]
+    /// reads them as data.
     fn settled(&self, effect: &Effect) -> Effect {
         match effect {
             Effect::Write(o, p, v) => {
@@ -1020,7 +1184,7 @@ impl Engine {
                 let v = ty
                     .and_then(|t| t.coerce(v).ok())
                     .unwrap_or_else(|| v.clone());
-                Effect::Write(o, p, self.plain(&v))
+                Effect::Write(o, p, v)
             }
             Effect::Emit(o, s, args) => {
                 let params = self
@@ -1031,19 +1195,18 @@ impl Engine {
                     .iter()
                     .enumerate()
                     .map(|(i, a)| {
-                        let v = params
+                        params
                             .get(i)
                             .and_then(|(_, t)| t.coerce(a).ok())
-                            .unwrap_or_else(|| a.clone());
-                        self.plain(&v)
+                            .unwrap_or_else(|| a.clone())
                     })
                     .collect();
                 Effect::Emit(*o, *s, args)
             }
             // The arguments as the method takes them: its thunk converts.
-            Effect::Call(o, m, args) => {
-                Effect::Call(*o, *m, args.iter().map(|a| self.plain(a)).collect())
-            }
+            // A script's array among them is read as data when compared
+            // ([`exact`]), without running the script's code.
+            Effect::Call(..) => effect.clone(),
         }
     }
 
