@@ -1224,7 +1224,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         let keyed = members.keyed_indexes();
         let owned: Vec<Keys<'_>> = own.keyed_indexes().into_iter().map(|(k, _)| k).collect();
         for (narrow, narrow_index) in &keyed {
-            // The nearest wider one first, as `index_members_fit` says it.
+            // The nearest wider one first, as `index_members_fit` says it,
+            // and one finding at a place: each wider one written in this
+            // interface is a place of its own.
+            let mut said: Vec<Span> = Vec::new();
             for (wide, wide_index) in keyed.iter().rev() {
                 if !wide.holds(narrow) {
                     continue;
@@ -1246,15 +1249,16 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 } else {
                     Some(interface.id.span)
                 };
+                let span = span.unwrap_or(interface.id.span);
+                if said.contains(&span) {
+                    continue;
+                }
                 let Some(message) = self.index_misfit((narrow, *narrow_index), (wide, *wide_index))
                 else {
                     continue;
                 };
-                self.report(
-                    Code::TsAssignType,
-                    message,
-                    span.unwrap_or(interface.id.span),
-                );
+                said.push(span);
+                self.report(Code::TsAssignType, message, span);
             }
         }
     }

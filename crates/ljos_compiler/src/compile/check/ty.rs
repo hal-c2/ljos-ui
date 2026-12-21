@@ -547,7 +547,12 @@ fn is_number_text(text: &str) -> bool {
 fn is_bigint_text(text: &str) -> bool {
     let text = text.strip_prefix('-').unwrap_or(text);
     for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if text.len() > 2 && text[..2].eq_ignore_ascii_case(prefix) {
+        // `get` and not `[..2]`: a character of more than one byte may
+        // straddle the prefix's end, and is no digit of any radix.
+        if text.len() > 2
+            && let Some(head) = text.get(..2)
+            && head.eq_ignore_ascii_case(prefix)
+        {
             return text[2..].chars().all(|c| c.is_digit(radix));
         }
     }
@@ -2778,12 +2783,18 @@ mod tests {
         for bigint in ["0", "12", "-12", "0x1f", "0X1F", "-0o7", "0b101"] {
             assert!(is_bigint_text(bigint), "{bigint:?} is a bigint");
         }
-        for not in ["", "01", "1.0", " 1", "+1", "1_0", "0x", "0b2", "-", "1e3"] {
+        // A character of more than one byte ends no prefix in the middle.
+        for not in [
+            "", "01", "1.0", " 1", "+1", "1_0", "0x", "0b2", "-", "1e3", "€", "-€", "0€", "0x€",
+            "é1", "0xé",
+        ] {
             assert!(!is_bigint_text(not), "{not:?} is not a bigint");
         }
         let id = pattern(&[Piece::BigInt, text("n")]);
         assert!(id.matches("-12n"));
         assert!(!id.matches("1.5n"));
+        assert!(!id.matches("€n"));
+        assert!(!pattern(&[Piece::BigInt]).matches("€"));
     }
 
     /// A template's regular expression, which an MCP schema holds a key to,

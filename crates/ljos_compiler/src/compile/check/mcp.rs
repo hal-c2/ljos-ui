@@ -269,12 +269,50 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
 /// The keys a number index signature reads, as a regular expression: the
 /// text JavaScript makes of a number (`is_number_name`). It lets by a few
-/// that are none (`-0`, `1e5`), whose values it then holds to the number
-/// index's where tsc would say they are no member; it leaves out no key
-/// that is one.
+/// that are none (`-0`, `1e+5`, which JavaScript writes `0` and `100000`),
+/// whose values it then holds to the number index's where tsc would say
+/// they are no member; it leaves out no key that is one. An exponent is
+/// signed, as JavaScript writes one, so `1e5` is not let by.
 const NUMBER_KEY: &str =
     "^(?:-?(?:0|[1-9][0-9]*)(?:\\.[0-9]*[1-9])?(?:e[+-][1-9][0-9]*)?|-?Infinity|NaN)$";
 
 fn text(s: &str) -> Literal {
     Literal::String(s.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::ty::number_key;
+    use super::NUMBER_KEY;
+
+    /// A number index's pattern lets by every key JavaScript writes of a
+    /// number, and of the texts that are none only those its doc names.
+    #[test]
+    fn a_number_index_pattern_holds_every_key_javascript_writes() {
+        let pattern = regex::Regex::new(NUMBER_KEY).expect("a regular expression");
+        for value in [
+            0.0,
+            1.0,
+            -12.0,
+            1.5,
+            0.001,
+            1e-7,
+            1e21,
+            -2.5e-30,
+            f64::MAX,
+            f64::MIN_POSITIVE,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+        ] {
+            let key = number_key(value);
+            assert!(pattern.is_match(&key), "{key:?} is a number key");
+        }
+        for loose in ["-0", "1e+5"] {
+            assert!(pattern.is_match(loose), "{loose:?} is let by");
+        }
+        for not in ["1e5", "1E+5", "01", "1.50", "+1", " 1", ".5", "1.", "x"] {
+            assert!(!pattern.is_match(not), "{not:?} is not let by");
+        }
+    }
 }
