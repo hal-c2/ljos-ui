@@ -111,6 +111,16 @@ selection="${asked:-${globs[*]:-features/}}${filters[*]+ ${filters[*]}}"
 # headless and on its own bus, of its own here so that a sandbox someone drives is left alone.
 # It is started only when the selected files have such a scenario, and stopped after the run.
 # Without it the runner leaves them out and says why.
+# Where builds are rationed (one build slot for the machine, say), a run
+# outside a slot must build nothing: a build there competes with the slot's,
+# and on a target another checkout builds into it may link what that one
+# left. LJOS_FEATURES_NO_BUILD=1 turns each build below into a refusal that
+# names the variable that would have spared it; the ledger refuses its own
+# (backend/testrun.rs) on the same word.
+no_build() {
+  [ "${LJOS_FEATURES_NO_BUILD:-}" != 1 ] ||
+    die "features: LJOS_FEATURES_NO_BUILD=1, and $1 would be built here: build it where builds may run, and name it with $2"
+}
 # LJOS_BDD_CARGO_FEATURES picks optional features of ljos_bdd, as
 # `webengine`, which runs the @chromium scenarios on CEF; its helper is
 # built first, beside the test.
@@ -141,16 +151,6 @@ if [ -n "${LJOS_BDD_FEATURES_BIN:-}" ]; then
   bin="$(from_asked "$LJOS_BDD_FEATURES_BIN")"
   [ -x "$bin" ] || die "LJOS_BDD_FEATURES_BIN is $LJOS_BDD_FEATURES_BIN, which is not a program"
 fi
-# Where builds are rationed (one build slot for the machine, say), a run
-# outside a slot must build nothing: a build there competes with the slot's,
-# and on a target another checkout builds into it may link what that one
-# left. LJOS_FEATURES_NO_BUILD=1 turns each build below into a refusal that
-# names the variable that would have spared it; the ledger refuses its own
-# (backend/testrun.rs) on the same word.
-no_build() {
-  [ "${LJOS_FEATURES_NO_BUILD:-}" != 1 ] ||
-    die "features: LJOS_FEATURES_NO_BUILD=1, and $1 would be built here: build it where builds may run, and name it with $2"
-}
 [ -n "$bin" ] || no_build "ljos_bdd's features test" "LJOS_BDD_FEATURES_BIN (cargo test --no-run -p ljos_bdd --test features prints it)"
 # It takes the shell it runs in: run it in a subshell where there is
 # something to stop after it.
