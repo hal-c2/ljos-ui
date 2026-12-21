@@ -477,19 +477,14 @@ Feature: A program runs on a small device in the runtime's 256 KB
             layer.enabled: true
             Rectangle { id: lit; x: 15; y: 10; width: 30; height: 20; radius: 4; fill: "#e05030" }
             MultiEffect {
-              anchors.fill: lit
-              source: lit
-              shadowEnabled: true; shadowColor: "#40c0f0"; shadowBlur: 0.6
-              shadowHorizontalOffset: 0; shadowVerticalOffset: 0; blurMax: 16
+              anchors.fill: lit; source: lit
+              shadowEnabled: true; shadowColor: "#40c0f0"; shadowBlur: 0.6; blurMax: 16
             }
           }
           Shape {
             ShapePath {
               strokeWidth: -1; fillColor: "red"; fillItem: tile
-              PathMove { x: 5; y: 5 }
-              PathLine { x: 115; y: 5 }
-              PathLine { x: 115; y: 75 }
-              PathLine { x: 5; y: 75 }
+              PathRectangle { x: 5; y: 5; width: 110; height: 70 }
             }
           }
           SequentialAnimation {
