@@ -8599,18 +8599,29 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let mut made = Vec::with_capacity(parts.len());
                 for part in parts {
                     // Of a tuple, each place optional (`Partial`) or not
-                    // (`Required`); a rest stays one.
+                    // (`Required`), keeping a rest one. A rest is read as an
+                    // array is: `Partial` lets it hold `undefined`, and
+                    // `Required` takes `undefined` out of it and out of a
+                    // place it makes required, as TypeScript's `-?` does.
                     if let Kind::Tuple(tuple) = self.arena.kind(part).clone() {
                         let elems = tuple
                             .elems
                             .iter()
-                            .map(|elem| Elem {
-                                place: match (elem.place, optional) {
-                                    (Slot::Rest, _) => Slot::Rest,
-                                    (_, true) => Slot::Optional,
-                                    (_, false) => Slot::Required,
-                                },
-                                ..*elem
+                            .map(|elem| {
+                                let (place, ty) = match (elem.place, optional) {
+                                    (Slot::Rest, true) => {
+                                        (Slot::Rest, self.arena.or(elem.ty, Ty::UNDEFINED))
+                                    }
+                                    (Slot::Rest, false) => {
+                                        (Slot::Rest, self.arena.without_undefined(elem.ty))
+                                    }
+                                    (_, true) => (Slot::Optional, elem.ty),
+                                    (Slot::Optional, false) => {
+                                        (Slot::Required, self.arena.without_undefined(elem.ty))
+                                    }
+                                    (Slot::Required, false) => (Slot::Required, elem.ty),
+                                };
+                                Elem { ty, place }
                             })
                             .collect();
                         made.push(self.arena.tuple(elems, tuple.readonly));
