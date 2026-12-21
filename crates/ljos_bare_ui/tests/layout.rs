@@ -451,3 +451,81 @@ fn what_the_smartwatch_is_refused() {
         println!("{line}");
     }
 }
+
+/// An anchored item made and destroyed again and again, as a device's
+/// program does with its pages: the anchors forget each one it destroys.
+#[test]
+fn an_anchored_item_destroyed_is_followed_no_more() {
+    let engine = Engine::new();
+    ljos_bare_ui::register(&engine);
+    engine.set_clock(Rc::new(Arc::new(VirtualClock::new())));
+    let mut project = Project::new(QtTypeOracle);
+    project.add_ljos("Main", "import Ljos.Ui\nItem { width: 100; height: 100 }\n");
+    project.add_ljos("Pin", "import Ljos.Ui\nItem { anchors.fill: parent }\n");
+    let mut files = MapSource::new();
+    for key in ["Main", "Pin"] {
+        let c = compile_file(&project, key).unwrap_or_else(|d| panic!("{d:?}"));
+        assert!(!c.has_errors(), "{:?}", c.diagnostics);
+        files.insert(key, c.file);
+    }
+    engine.set_component_source(files);
+    let root = engine
+        .create_from_url("Main", None, Vec::new())
+        .expect("Main.ljos creates");
+    let before = ljos_bare_ui::anchors::followed(&engine);
+    for i in 0..16 {
+        let pin = engine
+            .create_from_url("Pin", Some(root), Vec::new())
+            .expect("Pin.ljos creates");
+        assert_eq!(
+            ljos_bare_ui::anchors::followed(&engine),
+            before + 1,
+            "made {i}"
+        );
+        assert!(engine.destroy_now(pin));
+        assert_eq!(
+            ljos_bare_ui::anchors::followed(&engine),
+            before,
+            "destroyed {i}"
+        );
+    }
+}
+
+/// An item placed by its right edge: its own `onWidthChanged` reads the
+/// `x` its new width gives, as on the desktop.
+#[test]
+fn an_items_own_size_handler_reads_where_its_anchors_put_it() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+Item {
+  width: 100
+  height: 100
+  Item {
+    id: pin
+    objectName: "pin"
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    width: 10
+    height: 10
+    property real seenX: -1
+    property real seenY: -1
+    onWidthChanged: pin.seenX = pin.x
+    onHeightChanged: pin.seenY = pin.y
+  }
+}
+"#,
+    );
+    expect(&e, root, &[("pin", "x", 90.0), ("pin", "y", 90.0)]);
+    set(&e, root, "pin", "width", Value::Real(20.0));
+    set(&e, root, "pin", "height", Value::Real(30.0));
+    expect(
+        &e,
+        root,
+        &[
+            ("pin", "seenX", 80.0),
+            ("pin", "seenY", 70.0),
+            ("pin", "x", 80.0),
+        ],
+    );
+}

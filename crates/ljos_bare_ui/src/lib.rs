@@ -85,6 +85,7 @@ pub fn register(engine: &Engine) {
     repeater::register_repeater(engine);
     input::register_input(engine);
     attached::register_attached(engine);
+    engine.on_destroyed(anchors::destroyed);
 }
 
 /// The painters of the types here, most derived first.
