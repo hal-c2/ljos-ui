@@ -483,8 +483,25 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let wanted = want.map(|want| self.sig_ret(want));
         let wanted = wanted.map(|ret| unwrap(self, ret));
         let declared_written = written.map(|ty| unwrap(self, ty));
-        let declared =
-            declared_written.or(wanted.filter(|ret| *ret != Ty::VOID && *ret != Ty::ERROR));
+        let contextual = wanted.filter(|ret| *ret != Ty::VOID && *ret != Ty::ERROR);
+        // tsc holds a body to the return it is wanted to have only for an
+        // arrow it elaborates, one of an expression and no parameter typed
+        // (`elaborate_arrow`); any other function is given that return as a
+        // hint, and the place it goes says what it does not take, once.
+        let elaborated = matches!(body, Body::Expression(_))
+            && params.items.iter().all(|p| p.type_annotation.is_none())
+            && params.rest.as_ref().is_none_or(|rest| rest.type_annotation.is_none());
+        let declared = declared_written.or(contextual.filter(|_| elaborated || !widen));
+        let soft = contextual.filter(|_| declared.is_none());
+        let hint = hint.or(soft);
+        // A literal returned where literals of its kind are wanted stays
+        // that literal, as tsc infers `() => "a"` as `() => "a"` for
+        // `() => "a" | "b"`.
+        let keeps_literal = |checker: &mut Self, given: Ty| {
+            contextual.is_some_and(|wanted| {
+                checker.arena.widen(wanted) != wanted && checker.takes(wanted, given)
+            })
+        };
         let mut inferred = Ty::VOID;
         let mut refined = None;
         let mut falls_through = false;
@@ -544,7 +561,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             match body {
                 Body::Expression(expression) => {
-                    let given = checker.expr(expression, declared);
+                    let given = checker.expr(expression, declared.or(soft));
                     let given = unwrap(checker, given);
                     if refining {
                         checker.refine_return(expression, given);
@@ -558,7 +575,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             checker.check_return(declared, given, expression.span());
                         }
                     }
-                    inferred = if widen {
+                    inferred = if widen && !keeps_literal(checker, given) {
                         checker.arena.widen(given)
                     } else {
                         given
@@ -574,7 +591,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             returns.push(Ty::UNDEFINED);
                         }
                         let all = checker.arena.union(returns);
-                        inferred = if widen { checker.arena.widen(all) } else { all };
+                        inferred = if widen && !keeps_literal(checker, all) {
+                            checker.arena.widen(all)
+                        } else {
+                            all
+                        };
                     }
                 }
                 Body::None => {}
@@ -5785,7 +5806,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             {
                 self.elaborate(&assignment.right, target, given, said)
             }
-            Expression::ObjectExpression(object) => self.elaborate_object(object, target, said),
+            Expression::ObjectExpression(object) => {
+                self.elaborate_object(object, target, given, said)
+            }
             Expression::ArrayExpression(array) => self.elaborate_array(array, target, said),
             Expression::ArrowFunctionExpression(arrow) => {
                 self.elaborate_arrow(arrow, target, given, said)
@@ -5799,7 +5822,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// lost (`[xs, words]` is a `(number[] | string[])[]`).
     fn read_quietly(&mut self, value: &Expression<'a>, want: Ty) -> Ty {
         self.quiet += 1;
+        // What is elaborated within the value is its own, not the spread's.
+        let over = std::mem::replace(&mut self.spread_over, false);
         let ty = self.expr(value, Some(want));
+        self.spread_over = over;
         self.quiet -= 1;
         ty
     }
@@ -5832,9 +5858,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         &mut self,
         object: &oxc_ast::ast::ObjectExpression<'a>,
         target: Ty,
+        given: Ty,
         said: &Said,
     ) -> bool {
         let target = self.arena.without_undefined(target);
+        let last_spread = object
+            .properties
+            .iter()
+            .rposition(|property| matches!(property, ObjectPropertyKind::SpreadProperty(_)));
         let target = self.discriminant(target, object);
         let parts: Vec<Ty> = self
             .arena
@@ -5843,7 +5874,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             .filter(|&part| !self.arena.is_primitive(part))
             .collect();
         let mut said_any = false;
-        for property in &object.properties {
+        for (place, property) in object.properties.iter().enumerate() {
             // A spread's keys are not written here, nor are an accessor's
             // values: tsc says them at the place.
             let ObjectPropertyKind::ObjectProperty(property) = property else {
@@ -5871,7 +5902,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 continue;
             }
             let want = self.arena.union(wants);
-            let got = self.read_quietly(&property.value, want);
+            // tsc reads a member from the whole, so one a later spread
+            // writes over is what the spread gives it, said at the key
+            // written here, and so is each member of a literal written
+            // there (`{ a: { b: [] }, ...{ a: { b: ["x"] } } }` is said at
+            // `b`).
+            let over = self.spread_over || last_spread.is_some_and(|spread| spread > place);
+            let whole = over
+                .then(|| self.record_key(given, &name, symbol))
+                .flatten();
+            let got = match whole {
+                Some((ty, _)) => ty,
+                None => self.read_quietly(&property.value, want),
+            };
             if !self.refuses(want, got) {
                 continue;
             }
@@ -5883,7 +5926,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 false => key,
             };
             let value = (!property.method && !property.shorthand).then_some(&property.value);
+            let was = std::mem::replace(&mut self.spread_over, whole.is_some());
             self.elaborate_at(value, want, got, &said.member(&name), at);
+            self.spread_over = was;
         }
         said_any
     }
