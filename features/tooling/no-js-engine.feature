@@ -20,6 +20,11 @@ Feature: A program whose QML is fully typed carries no JS engine
   is not, the first place that needs the engine is named. `--js` keeps
   the engine, and `--no-js` leaves it out whatever the QML needs.
 
+  Background:
+    # The author runs the task without mise, from the scenario's directory;
+    # the `mise run` this suite runs under must not say they were elsewhere.
+    Given the author's environment has no "MISE_ORIGINAL_CWD"
+
   Rule: The bundler leaves the JS engine out when every file is lowered
 
     Scenario: A fully typed program is bundled without the JS engine
@@ -80,7 +85,7 @@ Feature: A program whose QML is fully typed carries no JS engine
       When the author runs "mise-tasks/bundle . --dry --report --out app"
       Then the command exits with status 0
       And the command's output mentions "would also build it with the JS engine"
-      And the command's output mentions "into app.with-js.size.json, to say what leaving the engine out saves"
+      And the command's output mentions "/app.with-js.size.json, to say what leaving the engine out saves"
 
     Scenario: The author keeps the JS engine for a typed program
       Given the file "Main.qml":
