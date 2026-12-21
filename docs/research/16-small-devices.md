@@ -452,16 +452,18 @@ using 7.23 MB of 8.55 MB. So the QEMU example and the board give the heap the PS
 So the watch's heap is its live model: objects, nodes and bindings. It is not pictures and not
 text.
 
-**What a device keeps** (decision). A device keeps the live model. It does not keep two parts of
-the peak:
+**What a device keeps** (decision). A device should keep the live model and nothing more. Today
+it also keeps two parts of the peak, which it is not to keep:
 
 - **The room four tables leave by doubling.** The objects, render nodes and scopes tables and the
   node-to-property map make up 1.54 MB, and each can have up to twice what it holds. Without the
   standard library the graph's node pages already grow as they fill, which is part of why QEMU's
   peak, 6.93 MB, is below the host's.
-- **The decoded IR, 1.14 MB.** On a device it copies bytes that are already in flash.
+- **The decoded IR, 1.14 MB.** The device decodes both packs into compiled files, and the engine
+  its screen holds keeps them for as long as the screen runs: a copy of bytes already in flash.
 
-Both are #1585, which also adds a memory check in QEMU that catches either part coming back.
+Removing both is #1585's work, not yet done; it also adds a memory check in QEMU that catches
+either part coming back.
 
 **Flash** (2026-12-21, esp toolchain, release). With the watch, QEMU's app image is 3,721,344 B of
 the 4,128,768 B factory partition (90.13 %). The board's image is 3,693,485 B (.text 2,333,413,

@@ -2065,6 +2065,30 @@ if out="$(PATH="$fmtroot/fmt-bin:$PATH" bash "$fmtroot/mise-tasks/fmt" --check 2
 else
   bad "fmt --check failed in a checkout whose files are formatted" "$out"
 fi
+# A listing git cannot make (an unreadable index, say) fails the check: it
+# does not pass having formatted nothing. The stand-in git fails `ls-files`
+# alone and hands every other command to git.
+real_git="$(command -v git)"
+printf '#!/bin/sh\n[ "$1" = ls-files ] && { echo "fatal: index file corrupt" >&2; exit 128; }\nexec "%s" "$@"\n' "$real_git" >"$fmtroot/fmt-bin/git"
+chmod +x "$fmtroot/fmt-bin/git"
+if out="$(cd "$fmtroot" && PATH="$fmtroot/fmt-bin:$PATH" bash mise-tasks/fmt --check 2>&1)"; then
+  bad "fmt --check passed though git could not list the manifests" "$out"
+else
+  case "$out" in
+    *"git could not list the repository's manifests"*) ok "fmt --check fails when git cannot list the repository's manifests" ;;
+    *) bad "fmt --check failed, but not naming the listing git could not make" "$out" ;;
+  esac
+fi
+rm -f "$fmtroot/fmt-bin/git"
+# A workspace that excludes nothing is formatted as one that does.
+sed -i '/^exclude = \[/,/^\]/d' "$fmtroot/Cargo.toml"
+: >"$fmtroot/fmt-bin/asked.log"
+if out="$(PATH="$fmtroot/fmt-bin:$PATH" bash "$fmtroot/mise-tasks/fmt" --check 2>&1)" &&
+  grep -q "rustfmt --edition 2024 --check crates/own/src/main.rs" "$fmtroot/fmt-bin/asked.log"; then
+  ok "fmt --check in a workspace that excludes nothing formats a workspace of its own"
+else
+  bad "fmt --check failed in a workspace that excludes nothing" "$out"
+fi
 
 # --- The checkout is as it was ---------------------------------------------------
 

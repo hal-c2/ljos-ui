@@ -318,12 +318,37 @@ fn refused_build(
     kind: Built,
     name: &str,
 ) -> Option<String> {
-    (no_build? == "1").then(|| {
-        format!(
-            "{NO_BUILD}=1, and `{name}` would be built here (`cargo build -p {package} {} {name}`): build it where builds may run, and name it with {var}",
+    refusal(
+        no_build,
+        &format!(
+            "`{name}` would be built here (`cargo build -p {package} {} {name}`)",
             kind.flag()
-        )
+        ),
+        var,
+    )
+}
+
+/// Why `what` (a build a step makes, said as `<what> would be built here
+/// (<how>)`) is not made here, when [`NO_BUILD`] is `no_build`: `var` names
+/// what a run that may build made already.
+fn refusal(no_build: Option<&std::ffi::OsStr>, what: &str, var: &str) -> Option<String> {
+    (no_build? == "1").then(|| {
+        format!("{NO_BUILD}=1, and {what}: build it where builds may run, and name it with {var}")
     })
+}
+
+/// Why `what` is not built here, in this run's environment: every step
+/// that builds (a program, a set, a program the bundle makes from the
+/// scenario's files) asks this before it starts the build, so a filtered
+/// run, which `features:run` builds nothing for, refuses as a whole one.
+///
+/// # Errors
+/// [`NO_BUILD`] is set to 1.
+pub(crate) fn may_build(what: &str, var: &str) -> std::result::Result<(), String> {
+    match refusal(std::env::var_os(NO_BUILD).as_deref(), what, var) {
+        Some(refused) => Err(refused),
+        None => Ok(()),
+    }
 }
 
 /// `cargo build` of the one program a step runs, without what cargo told
@@ -659,6 +684,25 @@ mod tests {
         for no_build in [None, Some(OsStr::new("")), Some(OsStr::new("0"))] {
             assert_eq!(
                 super::refused_build(no_build, "LJOS_BIN", "ljos_cli", super::Built::Bin, "ljos"),
+                None,
+                "{no_build:?} refuses nothing"
+            );
+        }
+    }
+
+    #[test]
+    fn a_set_or_bundled_program_is_not_built_when_builds_are_refused() {
+        use std::ffi::OsStr;
+        let what = "the set from examples/packed-app/qml would be built here (`mise-tasks/bundle examples/packed-app/qml --dylib`)";
+        assert_eq!(
+            super::refusal(Some(OsStr::new("1")), what, "LJOS_DYLIB_SET").as_deref(),
+            Some(
+                "LJOS_FEATURES_NO_BUILD=1, and the set from examples/packed-app/qml would be built here (`mise-tasks/bundle examples/packed-app/qml --dylib`): build it where builds may run, and name it with LJOS_DYLIB_SET"
+            )
+        );
+        for no_build in [None, Some(OsStr::new("")), Some(OsStr::new("0"))] {
+            assert_eq!(
+                super::refusal(no_build, what, "LJOS_DYLIB_SET"),
                 None,
                 "{no_build:?} refuses nothing"
             );
