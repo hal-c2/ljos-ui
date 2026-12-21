@@ -48,7 +48,10 @@ fn vector_enums() -> EnumTable {
     module = "QtQuick.VectorImage",
     name = "VectorImage",
     extends = Image,
-    enums = vector_enums
+    enums = vector_enums,
+    // Qt 6.11: a vector image is no image to Qt, and lets a program set
+    // its implicit size.
+    writable_inherited(implicit_width, implicit_height)
 )]
 pub struct VectorImage {
     #[ljos(base)]

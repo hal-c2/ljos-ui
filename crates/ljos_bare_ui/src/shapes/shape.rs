@@ -172,7 +172,7 @@ fn write_computed(
     if engine.untrack(|| engine.read(obj, p)).change_equals(&v) {
         return Ok(());
     }
-    engine.write_internal(obj, p, v, WriteKind::Imperative)
+    engine.write_internal(obj, p, v, WriteKind::Layout)
 }
 
 /// The `ShapePath`s of a Shape in the order they are painted (tracked):

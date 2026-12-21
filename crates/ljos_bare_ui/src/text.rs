@@ -98,7 +98,13 @@ pub mod text_format {
 /// `Text` as `QtQuick` names it; `Ljos.Ui` has it as [`face`], with its
 /// alignment, wrapping and format called `align`, `wrap` and `format`.
 #[derive(Debug, LjosObject)]
-#[ljos(module = "QtQuick", name = "Text", extends = Item, enums = text_enums)]
+#[ljos(
+    module = "QtQuick",
+    name = "Text",
+    extends = Item,
+    enums = text_enums,
+    readonly_inherited(implicit_width, implicit_height)
+)]
 pub struct Text {
     #[ljos(base)]
     pub item: Item,
@@ -691,8 +697,10 @@ fn write_measured(engine: &Engine, obj: ObjectId, t: &Inputs) -> Result<(), Engi
     let content_was = engine.with(obj, |x: &Text| [x.content_width, x.content_height])?;
     engine.batch(|| -> Result<(), EngineError> {
         for (p, v) in MEASURED.into_iter().zip(values) {
+            // A binding the program put on one stays, as the desktop's
+            // (features/layouts/implicit-size-binding.feature).
             if !engine.read(obj, p).change_equals(&v) {
-                engine.write_internal(obj, p, v, WriteKind::Imperative)?;
+                engine.write_internal(obj, p, v, WriteKind::Layout)?;
             }
         }
         Ok(())

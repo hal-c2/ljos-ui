@@ -859,13 +859,14 @@ fn polish_layout(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     arrange(e, obj)
 }
 
-/// Writes a property from native code without breaking a binding the user
-/// put on it later: the implicit sizes a box works out.
+/// Writes the implicit sizes a box works out, leaving a binding the program
+/// put on them, as the desktop's `write_computed` does
+/// (features/layouts/implicit-size-binding.feature).
 fn write_computed(e: &Engine, obj: ObjectId, p: PropIndex, v: Value) -> Result<(), EngineError> {
     if e.untrack(|| e.read(obj, p)).change_equals(&v) {
         return Ok(());
     }
-    e.write_internal(obj, p, v, WriteKind::Imperative)
+    e.write_internal(obj, p, v, WriteKind::Layout)
 }
 
 /// Writes what a box chose for a child, its place or its size. As in Qt

@@ -411,3 +411,46 @@ Item {
         .expect("contains");
     assert_eq!((inside, outside), (Value::Bool(true), Value::Bool(false)));
 }
+
+/// features/layouts/implicit-size-binding.feature: the implicit size a
+/// Shape works out from its paths leaves a binding the program put on it,
+/// which gives the size again when what it reads changes.
+#[test]
+fn a_bound_implicit_size_follows_its_binding_again() {
+    let (engine, root) = load(
+        "Main.qml",
+        r##"
+import QtQuick
+import QtQuick.Shapes
+
+Item {
+    id: top
+    width: 64
+    height: 48
+    property real wanted: 10
+    property real reach: 30
+    Shape {
+        objectName: "shape"
+        implicitWidth: top.wanted
+        // No stroke, so the reach is the path's own and not half a
+        // stroke past it.
+        ShapePath { strokeWidth: 0; PathLine { x: top.reach; y: 10 } }
+    }
+}
+"##,
+    );
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 64, 48).expect("scene");
+    scene.frame();
+    let shape = find(&engine, root, "shape");
+    let implicit = || engine.read_by_name(shape, "implicitWidth").to_number();
+    engine
+        .write_by_name(root, "reach", Value::Real(40.0))
+        .expect("reach");
+    scene.frame();
+    assert_eq!(implicit(), 40.0, "the path's reach, worked out");
+    engine
+        .write_by_name(root, "wanted", Value::Real(70.0))
+        .expect("wanted");
+    scene.frame();
+    assert_eq!(implicit(), 70.0, "the binding, which the path left");
+}

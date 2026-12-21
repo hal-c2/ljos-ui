@@ -29,6 +29,10 @@ pub(crate) struct ContainerAttrs {
     pub(crate) object_inherited: Vec<(String, String)>,
     /// `unseal_base`: the base's `final` members are not final here.
     pub(crate) unseal_base: bool,
+    /// (camelCase name, read-only) for properties of the base that are
+    /// read-only here (`readonly_inherited`) or writable again
+    /// (`writable_inherited`).
+    pub(crate) readonly_inherited: Vec<(String, bool)>,
 }
 
 #[derive(Default)]
@@ -111,6 +115,15 @@ pub(crate) fn container_attrs(attrs: &[Attribute]) -> Result<ContainerAttrs> {
                     c.reset_inherited.push((camel(&field), reset));
                     Ok(())
                 })?;
+            } else if m.path.is_ident("readonly_inherited")
+                || m.path.is_ident("writable_inherited")
+            {
+                let readonly = m.path.is_ident("readonly_inherited");
+                m.parse_nested_meta(|n| {
+                    let field = n.path.require_ident()?.to_string();
+                    c.readonly_inherited.push((camel(&field), readonly));
+                    Ok(())
+                })?;
             } else if m.path.is_ident("object_inherited") {
                 m.parse_nested_meta(|n| {
                     let field = n.path.require_ident()?.to_string();
@@ -120,7 +133,7 @@ pub(crate) fn container_attrs(attrs: &[Attribute]) -> Result<ContainerAttrs> {
                 })?;
             } else {
                 return Err(m.error(
-                    "expected one of: name, module, extends, default, attached, uncreatable, plain_object, block, category, summary, enums, reset_inherited, object_inherited, unseal_base",
+                    "expected one of: name, module, extends, default, attached, uncreatable, plain_object, block, category, summary, enums, reset_inherited, object_inherited, readonly_inherited, writable_inherited, unseal_base",
                 ));
             }
             Ok(())
@@ -751,6 +764,10 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
         .object_inherited
         .iter()
         .map(|(name, class)| quote!(.object_inherited(#name, #class)));
+    let inherited_readonly = c
+        .readonly_inherited
+        .iter()
+        .map(|(name, readonly)| quote!(.readonly_inherited(#name, #readonly)));
     let attached_call = c
         .attached
         .as_ref()
@@ -801,6 +818,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
                         #(#builder)*
                         #(#inherited_resets)*
                         #(#inherited_objects)*
+                        #(#inherited_readonly)*
                         #default_call
                         #enums_call
                         #attached_call

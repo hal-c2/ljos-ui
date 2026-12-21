@@ -30,7 +30,12 @@ use crate::util::{check, is_a, num, object, set_computed};
 
 /// `WindowContainer`.
 #[derive(Debug, Default, LjosObject)]
-#[ljos(module = "QtQuick", name = "WindowContainer", extends = Item)]
+#[ljos(
+    module = "QtQuick",
+    name = "WindowContainer",
+    extends = Item,
+    readonly_inherited(implicit_width, implicit_height)
+)]
 pub struct WindowContainer {
     #[ljos(base)]
     pub item: Item,

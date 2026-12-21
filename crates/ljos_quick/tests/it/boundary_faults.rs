@@ -643,7 +643,14 @@ fn content_the_fallback_gives_as_it_is_made_is_shown_not_the_fallback() {
         r#"fallback: Text { objectName: "sorry"; Component.onCompleted: boundary.content = root.other }"#,
     );
     let (e, clock, _, boundary) = out_of_heap(&source);
-    assert_eq!(shown(&e, boundary), "other");
+    // What the boundary went through says why it shows something else.
+    assert_eq!(
+        shown(&e, boundary),
+        "other",
+        "failed: {}, warned: {:?}",
+        get(&e, boundary, "failed").to_boolean(),
+        e.take_warnings()
+    );
     assert!(!get(&e, boundary, "failed").to_boolean());
     assert!(e.set_script_heap_limit(None));
     settle(&e, &clock, boundary);
