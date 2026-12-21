@@ -133,6 +133,11 @@ impl Engine {
         v.clone()
     }
 
+    /// `v` itself: there is no script's value to read.
+    pub(crate) fn check_copy(&self, v: &Value) -> Option<Value> {
+        Some(v.clone())
+    }
+
     /// No script ever wrote.
     pub fn plain_script_writes(&self) -> u64 {
         0

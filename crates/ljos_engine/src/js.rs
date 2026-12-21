@@ -2002,6 +2002,47 @@ impl Engine {
             .unwrap_or_else(|| v.clone())
     }
 
+    /// [`Engine::deep_copy`] for a check that compares what two runs of
+    /// one expression gave, once both have had their effects: taken
+    /// without running any script ([`Scope::snapshot`]) and without
+    /// reporting anything, so the comparing can neither change state nor
+    /// end the run with a fault of its own. None when `v` holds what
+    /// cannot be read that way (an accessor, a proxy, a cycle, a value too
+    /// big to compare): the check cannot tell, rather than tells wrong.
+    pub(crate) fn check_copy(&self, v: &Value) -> Option<Value> {
+        if !holds_js(v) {
+            return Some(v.clone());
+        }
+        match v {
+            Value::Js(h) => {
+                if let Some(list) = self.face_list(&h.0) {
+                    return Some(list);
+                }
+            }
+            Value::List(items) => {
+                return items
+                    .iter()
+                    .map(|i| self.check_copy(i))
+                    .collect::<Option<Vec<_>>>()
+                    .map(Value::list);
+            }
+            Value::Map(fields) => {
+                return fields
+                    .iter()
+                    .map(|(k, v)| Some((k.clone(), self.check_copy(v)?)))
+                    .collect::<Option<Vec<_>>>()
+                    .map(Value::map);
+            }
+            _ => return Some(v.clone()),
+        }
+        let js = self.to_js(v);
+        let host = self.js().ok()?;
+        let (read, _) = self.enter_js(&host, "check copy", String::new, |s| {
+            Ok(s.snapshot(&js).map(|read| self.copied_to_value(s, read)))
+        });
+        read.ok().flatten()
+    }
+
     /// [`Engine::js_to_value`] for a value going where a script's array is
     /// kept as that array: a `var` property, an argument or the result of
     /// a function declared in QML (script_arrays.rs). A `var` of a native

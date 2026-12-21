@@ -21,6 +21,7 @@ mod answer;
 mod direct;
 mod live_list;
 mod signal_fn;
+mod snapshot;
 pub use direct::{DirectCall, DirectParam};
 
 use crate::{
