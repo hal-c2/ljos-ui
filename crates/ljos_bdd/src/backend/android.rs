@@ -16,7 +16,7 @@
 //! `mise run features:android` installs the application and names the
 //! device in `LJOS_BDD_ANDROID`, as `adb -s` takes it.
 
-use std::io::{Read as _, Write as _};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
