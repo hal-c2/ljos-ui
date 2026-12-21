@@ -691,3 +691,86 @@ fn a_behavior_animating_another_property_lets_its_own_through_and_runs() {
     close(app.number(app.root, "other"), 100.0, "the other moved");
     assert!(!app.running("aside"));
 }
+
+/// An animation with no loops, run to its end and started again before
+/// the next frame, as `restart()` does: it simply runs again, and the
+/// stop it was given is forgotten.
+#[test]
+fn an_animation_with_no_loops_started_again_after_a_stop_runs_on() {
+    let app = load(NEVER, false);
+    let never = app.find("never");
+    let set = |running: bool| {
+        app.engine
+            .write_by_name(never, "running", Value::Bool(running))
+            .expect("running");
+    };
+    app.engine
+        .write_by_name(never, "alwaysRunToEnd", Value::Bool(true))
+        .expect("alwaysRunToEnd");
+    set(true);
+    app.frame(0);
+    set(false);
+    set(true);
+    app.frame(100);
+    app.frame(1000);
+    assert!(app.running("never"));
+    let log = app.engine.read_by_name(app.root, "log").to_js_string();
+    assert_eq!(log.as_str(), "", "neither stopped nor finished");
+
+    set(false);
+    app.frame(1100);
+    let log = app.engine.read_by_name(app.root, "log").to_js_string();
+    assert_eq!(log.as_str(), "stopped finished ");
+}
+
+const EMPTIED: &str = r#"
+import Ljos.Ui
+
+Rectangle {
+    id: root
+    width: 100
+    height: 100
+    property list<int> marks: [1, 2]
+    property list<int> none: []
+    property bool cleared: false
+    property list<int> shown: cleared ? root.none : [3]
+    Behavior on marks {
+        PropertyAnimation { objectName: "swap"; duration: 100 }
+    }
+    Behavior on shown {
+        PropertyAnimation { objectName: "fade"; duration: 100 }
+    }
+}
+"#;
+
+fn length(app: &App, prop: &str) -> Option<usize> {
+    match app.engine.read_by_name(app.root, prop) {
+        Value::List(l) => Some(l.len()),
+        _ => None,
+    }
+}
+
+/// Every empty list is a new value, though no two compare equal: a
+/// Behavior still takes its property there, whether written or handed
+/// over by a binding.
+#[test]
+fn a_behavior_takes_its_property_to_an_empty_list() {
+    let app = load(EMPTIED, false);
+    app.engine
+        .write_by_name(app.root, "marks", Value::list(Vec::new()))
+        .expect("marks is written");
+    for ms in [0, 100, 200] {
+        app.frame(ms);
+    }
+    assert_eq!(length(&app, "marks"), Some(0), "written");
+    assert!(!app.running("swap"));
+
+    app.engine
+        .write_by_name(app.root, "cleared", Value::Bool(true))
+        .expect("cleared is written");
+    for ms in [300, 400, 500] {
+        app.frame(ms);
+    }
+    assert_eq!(length(&app, "shown"), Some(0), "from the binding");
+    assert!(!app.running("fade"));
+}
