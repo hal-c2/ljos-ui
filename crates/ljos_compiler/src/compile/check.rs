@@ -2890,6 +2890,21 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// `name`, of type `target` said as `word`, is: by the rule that
     /// refuses it.
     fn check_assign(&mut self, name: &str, target: Ty, word: &str, given: Ty, span: Span) {
+        self.check_assign_at(name, target, word, given, span, span);
+    }
+
+    /// `check_assign`, said at `at`: a declaration's name or an
+    /// assignment's target, where TypeScript says it, while what the value
+    /// reads (an index past the end) is still said at the value.
+    pub(super) fn check_assign_at(
+        &mut self,
+        name: &str,
+        target: Ty,
+        word: &str,
+        given: Ty,
+        span: Span,
+        at: Span,
+    ) {
         let by_members = self.goes_by_members(target, given);
         let taken = match by_members {
             Some(met) => met,
@@ -2927,7 +2942,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     format!(
                         "`{name}` may have its `{member}` written; this gives it one whose `{member}` is readonly: build a new object, or make the place readonly"
                     ),
-                    span,
+                    at,
                 );
                 return;
             }
@@ -2939,7 +2954,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             self.report(
                 Code::TsVariance,
                 format!("`{name}` is {word}; this gives it {given_word}, {why}"),
-                span,
+                at,
             );
             return;
         }
@@ -2952,7 +2967,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     format!(
                         "`{name}` is {word}; this gives it the interface `{interface}`, which has no index signature: declare it with `type`, or write one in it"
                     ),
-                    span,
+                    at,
                 );
                 return;
             }
@@ -2966,13 +2981,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 }
                 None => format!("`{name}.{field}` is {want_word}, and this leaves it out"),
             };
-            self.report(Code::TsAssignType, message, span);
+            self.report(Code::TsAssignType, message, at);
             return;
         }
         self.report(
             Code::TsAssignType,
             format!("`{name}` is {word}; this gives it {given_word}"),
-            span,
+            at,
         );
     }
 
