@@ -35,10 +35,19 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
     # A namespace's values are declarations, and a strict script may not declare
     # `arguments`: the singleton's type is a class too, with no constructor, whose statics
     # are the names its namespace cannot hold.
+    @no-qt-table
     Scenario: A member named as a word a strict script cannot declare is a static of its type
       When the declarations of Ljós's API are written
       Then the declarations have the line "declare class Application {"
       And the declarations have the line "static arguments: readonly unknown[];"
+
+    # Qt's table gives `Application` its `arguments` through the type it inherits, as a
+    # readonly list of strings: a member a singleton inherits is read through its name too.
+    @qt-table
+    Scenario: A member a singleton inherits named as a word a strict script cannot declare is a static of its type
+      When the declarations of Ljós's API are written
+      Then the declarations have the line "declare class Application {"
+      And the declarations have the line "static readonly arguments: readonly string[];"
 
   Rule: TypeScript reads a file in Ljós's API as the checker does
 
@@ -349,6 +358,7 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
     # TypeScript 7), and `default` or `delete` none may: such a member of a singleton is
     # no value of its namespace. It is still read through the singleton's name, with the
     # type the table gives it, and TypeScript reads the declarations without an error.
+    @no-qt-table
     Scenario: A singleton's member named as a word a strict script cannot declare is read through its name
       Given the file "Launcher.ljos":
         """ljos
@@ -361,6 +371,23 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       Then TypeScript reports the lines:
         """
         Launcher.ljos:3:34: error: Type 'readonly unknown[]' is not assignable to type 'string'. [TS2322]
+        """
+
+    # Qt's table has `arguments` on the type `Application` inherits, a readonly list of
+    # strings.
+    @qt-table
+    Scenario: A singleton's inherited member named as a word a strict script cannot declare is read through its name
+      Given the file "Launcher.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property string first: Application.arguments
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports the lines:
+        """
+        Launcher.ljos:3:34: error: Type 'readonly string[]' is not assignable to type 'string'. [TS2322]
         """
 
   Rule: A file in Qt's QML is not given to TypeScript
