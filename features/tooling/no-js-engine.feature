@@ -22,10 +22,12 @@ Feature: A program whose QML is fully typed carries no JS engine
   update made for a program built without the engine is refused when a
   file of it needs the engine.
 
-  Rule: The bundler leaves the JS engine out when every file is lowered
+  Background:
+    # The author runs the task without mise, from the scenario's directory;
+    # the `mise run` this suite runs under must not say they were elsewhere.
+    Given the author's environment has no "MISE_ORIGINAL_CWD"
 
-    Background:
-      Given the author's environment has no "MISE_ORIGINAL_CWD"
+  Rule: The bundler leaves the JS engine out when every file is lowered
 
     Scenario: A fully typed program is bundled without the JS engine
       Given the file "Main.qml":
@@ -161,7 +163,6 @@ Feature: A program whose QML is fully typed carries no JS engine
           height: width / 2
         }
         """
-      And the author's environment has no "MISE_ORIGINAL_CWD"
 
     Scenario: An update that needs the JS engine is refused up front, naming where, and nothing is written
       When the author runs "ljos check . --reaches --shake types --kept app.kept.json"
