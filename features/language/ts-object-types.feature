@@ -1016,6 +1016,34 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 1 errors
         """
 
+    # TypeScript: TS2322 at 5, 6, 7 and 10; 11 is accepted.
+    Scenario: A key named by an alias of symbol or of a template is the key the alias names
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Mark = symbol
+        type Keys = symbol | `data-${string}`
+        interface Marked { [key: Mark]: number }
+        type Either = { [key: Keys]: number }
+        export const marked: Marked = { [Symbol.dispose]() {} }
+        export const data: Either = { "data-a": "s" }
+        export const both: Either = { [Symbol.dispose]() {}, "data-b": 1 }
+        type Data = `data-${string}`
+        type Named = { [key: Data | `id-${number}`]: string }
+        export const named: Named = { "data-x": "a", "id-1": 2 }
+        export const fine: Either = { [Symbol.dispose]: 1, "data-c": 2 }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:5:31: error: `marked` is `{ [key: symbol]: number }`; this gives it `{ [Symbol.dispose]: () => void }` [ts-assign-type]
+        objects.ts:6:29: error: `data` is `{ [key: symbol]: number; [key: `data-${string}`]: number }`; this gives it `{ "data-a": "s" }` [ts-assign-type]
+        objects.ts:7:29: error: `both` is `{ [key: symbol]: number; [key: `data-${string}`]: number }`; this gives it `{ [Symbol.dispose]: () => void; "data-b": 1 }` [ts-assign-type]
+        objects.ts:10:29: error: `named` is `{ [key: `data-${string}`]: string; [key: `id-${number}`]: string }`; this gives it `{ "data-x": "a"; "id-1": 2 }` [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
     # TypeScript: TS2411 at 2, 4 and 7; 8 and 9 are accepted.
     Scenario: A member an interface has or inherits is held to each index signature it has or inherits
       Given the file "objects.ts" without its indentation:
@@ -1104,6 +1132,135 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:5:14: error: `named` is `{ [key: `a${number}`]: number }`; this gives it a number[] [ts-assign-type]
         objects.ts:6:14: error: `sized` is `{ [key: number]: number; length: 1 }`; this gives it a number[] [ts-assign-type]
         objects.ts:7:25: error: this is to satisfy `{ [key: `${number}`]: number; length: 1 }`; it is a number[] [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+  Rule: A template literal type is the strings its pattern holds
+
+    # TypeScript: TS2322 at 4, 7, 8, 10 and 13, TS2353 at 12; 5, 6, 9, 11, 14 and 15 are accepted.
+    Scenario: A string goes where a template is wanted only where it is of the template
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Data = `data-${string}`
+        type Id = `id-${number}`
+        type Big = `${bigint}`
+        export const word: Data = "x"
+        export const data: Data = "data-y"
+        export const id: Id = "id-1.5"
+        export const notId: Id = "id-x"
+        export const number: `${number}` = 1
+        export const wide: string = data
+        export const narrow: `data-${number}` = data
+        export const from: Data = `data-${1}`
+        export const big: { [key: Big]: number } = { "12": 1, "-0x1f": 2, "1.5": 3 }
+        export const off: Data = `x-${word}`
+        export const on: Data = `data-${word}`
+        export const sum: `${number}` = `${1 + 2}`
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:27: error: `word` is a string of `data-${string}`; this gives it a string [ts-assign-type]
+        objects.ts:7:26: error: `notId` is a string of `id-${number}`; this gives it a string [ts-assign-type]
+        objects.ts:8:36: error: `number` is a string of `${number}`; this gives it a number [ts-assign-type]
+        objects.ts:10:41: error: `narrow` is a string of `data-${number}`; this gives it a string of `data-${string}` [ts-assign-type]
+        objects.ts:12:67: error: `big` is `{ [key: `${bigint}`]: number }`, which has no `1.5` [ts-assign-type]
+        objects.ts:13:26: error: `off` is a string of `data-${string}`; this gives it a string of `x-data-${string}` [ts-assign-type]
+        2 files, 6 errors, 0 warnings
+        ljos: 6 errors
+        """
+
+  Rule: An index signature is held to each wider one whose keys hold its own
+
+    # TypeScript: TS2413 at 1, 2, 3 and 4, twice at the `k${number}` index of 5 and once at its
+    # `k${string}` one; 6 and 7 are accepted. A `${number}` index is held to a number one, and a
+    # template to `string` and to each template that holds it. The checker says one finding at a
+    # place, tsc's first.
+    Scenario: An index signature whose value does not fit a wider one's is an error
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type S = { [key: `k${string}`]: "b"; [key: `k${number}`]: string }
+        type D = { [key: string]: number; [key: `data-${string}`]: string }
+        type N = { [key: number]: "a"; [key: `${number}`]: "b" }
+        type Big = { [key: string]: "a"; [key: `${bigint}`]: "a" | "b" }
+        type Multi = { [key: string]: "a"; [key: `k${string}`]: "a" | "b"; [key: `k${number}`]: "c" }
+        type Fine = { [key: `k${string}`]: string; [key: `k${number}`]: "b"; [key: `${number}`]: number }
+        type Apart = { [key: `a${string}`]: "a"; [key: `${number}px`]: "b"; [key: number]: "c"; [key: symbol]: "d" }
+        export type All = S | D | N | Big | Multi | Fine | Apart
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:38: error: a `k${number}` key of this object type is `string`, and every `k${string}` key is `"b"`: a `k${number}` key is a `k${string}` key too [ts-assign-type]
+        objects.ts:2:35: error: a `data-${string}` key of this object type is a string, and every string key is a number: a `data-${string}` key is a string key too [ts-assign-type]
+        objects.ts:3:32: error: a `${number}` key of this object type is `"b"`, and every number key is `"a"`: a `${number}` key is a number key too [ts-assign-type]
+        objects.ts:4:34: error: a `${bigint}` key of this object type is `"b" | "a"`, and every string key is `"a"`: a `${bigint}` key is a string key too [ts-assign-type]
+        objects.ts:5:36: error: a `k${string}` key of this object type is `"b" | "a"`, and every string key is `"a"`: a `k${string}` key is a string key too [ts-assign-type]
+        objects.ts:5:68: error: a `k${number}` key of this object type is `"c"`, and every `k${string}` key is `"b" | "a"`: a `k${number}` key is a `k${string}` key too [ts-assign-type]
+        2 files, 6 errors, 0 warnings
+        ljos: 6 errors
+        """
+
+    # TypeScript: TS2413 at 2, 3, 6 and 9; 7 is accepted, as its base has said it. Said at an
+    # index signature the interface writes, else at its name.
+    Scenario: An interface's index signature is held to those it inherits, and inherited ones to each other
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface Wide { [key: `k${string}`]: "a" }
+        interface Narrow extends Wide { [key: `k${number}`]: "b" }
+        interface Wider extends Wide { [key: string]: "b" }
+        interface Left { [key: string]: "a" }
+        interface Right { [key: `k${string}`]: "b" }
+        interface Joined extends Left, Right {}
+        interface Again extends Narrow {}
+        interface Numbered { [key: number]: "c" }
+        interface Both extends Left, Numbered {}
+        export type All = Narrow | Wider | Joined | Again | Both
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:33: error: a `k${number}` key of this object type is `"b"`, and every `k${string}` key is `"a"`: a `k${number}` key is a `k${string}` key too [ts-assign-type]
+        objects.ts:3:32: error: a `k${string}` key of this object type is `"a"`, and every string key is `"b"`: a `k${string}` key is a string key too [ts-assign-type]
+        objects.ts:6:11: error: a `k${string}` key of this object type is `"b"`, and every string key is `"a"`: a `k${string}` key is a string key too [ts-assign-type]
+        objects.ts:9:11: error: a number key of this object type is `"c"`, and every string key is `"a"`: a number key is a string key too [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+  Rule: A member of an object type may be keyed by a well-known symbol
+
+    # TypeScript: TS2322 at 2, TS2741 at 3, 5 and 9, TS2418 at 7; 6, 10 and 12 are accepted. The
+    # checker says a member that does not fit at the object, as it does one with a name.
+    Scenario: A type literal or interface that has a symbol's member wants it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Disposable = { [Symbol.dispose](): void }
+        export const number: Disposable = 5
+        export const empty: Disposable = {}
+        interface Closer { [Symbol.asyncDispose]: () => Promise<void>; name: string }
+        export const closer: Closer = { name: "x" }
+        export const closed: Closer = { name: "x", async [Symbol.asyncDispose]() {} }
+        export const wrong: Disposable = { [Symbol.dispose]: "s" }
+        type Kept = Omit<{ "[Symbol.dispose]": string; [Symbol.dispose](): void }, "[Symbol.dispose]">
+        export const kept: Kept = {}
+        export const held: Kept = { [Symbol.dispose]() {} }
+        type Optional = { readonly [Symbol.dispose]?: () => void }
+        export const none: Optional = {}
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:35: error: `number` is an object; this gives it a number [ts-assign-type]
+        objects.ts:3:34: error: `empty.[Symbol.dispose]` is a function, and this leaves it out [ts-assign-type]
+        objects.ts:5:31: error: `closer.[Symbol.asyncDispose]` is a function, and this leaves it out [ts-assign-type]
+        objects.ts:7:34: error: `wrong.[Symbol.dispose]` is a function; this gives it a string [ts-assign-type]
+        objects.ts:9:27: error: `kept.[Symbol.dispose]` is a function, and this leaves it out [ts-assign-type]
         2 files, 5 errors, 0 warnings
         ljos: 5 errors
         """

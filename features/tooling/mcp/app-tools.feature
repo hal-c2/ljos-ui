@@ -133,7 +133,7 @@ Feature: An application offers its own tools and resources to agents
         }
         """
 
-    Scenario: A key a number index or a template index reads is held to what either takes
+    Scenario: A key a number index or a template index reads is held to what that index takes
       Given the QML:
         """ljos
         import Ljos.Mcp
@@ -153,15 +153,69 @@ Feature: An application offers its own tools and resources to agents
           "type": "object",
           "properties": {"id": {"type": "string"}},
           "required": ["id"],
-          "additionalProperties": {"anyOf": [{"type": "number"}, {"type": "string"}]}
+          "patternProperties": {
+            "^(?:-?(?:0|[1-9][0-9]*)(?:\\.[0-9]*[1-9])?(?:e[+-][1-9][0-9]*)?|-?Infinity|NaN)$": {"type": "number"},
+            "^data-": {"type": "string"}
+          },
+          "additionalProperties": false
         }
         """
+      When the agent calls the tool "mark" with:
+        """json
+        {"id": "a", "3": 1, "data-x": "on"}
+        """
+      Then the answer's "/value" is null
       When the agent calls the tool "mark" with:
         """json
         {"id": "a", "3": true}
         """
       Then the agent is refused with "invalid_argument"
       And the refusal mentions "/3"
+      When the agent calls the tool "mark" with:
+        """json
+        {"id": "a", "data-x": 1}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "/data-x"
+      And the refusal mentions "string"
+      When the agent calls the tool "mark" with:
+        """json
+        {"id": "a", "colour": "red"}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "colour"
+
+    Scenario: A template index's key is the text its holes read as the checker reads them
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "pick"
+            description: "Picks the rows."
+            call: (args: { [row: `row-${number}`]: boolean; [id: `${bigint}n`]: string }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "pick" with:
+        """json
+        {"row-1.5": true, "row-0x10": false, "-12n": "a"}
+        """
+      Then the answer's "/value" is null
+      When the agent calls the tool "pick" with:
+        """json
+        {"row-x": true}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "row-x"
+      When the agent calls the tool "pick" with:
+        """json
+        {"1.5n": "a"}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "1.5n"
 
     Scenario: A tool that gives one of several records gives it as it is
       Given the QML:
@@ -290,6 +344,41 @@ Feature: An application offers its own tools and resources to agents
       When the agent calls the tool "count"
       Then the agent is refused with "app_faulted"
       And the refusal mentions "/words"
+
+    Scenario: A tool's answer is held to the value of each template index its keys are of
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "flags"
+            description: "Gives the flags."
+            call: (args: {}): { [key: `data-${string}`]: boolean } => ({ "data-on": true })
+          }
+          McpTool {
+            name: "tags"
+            description: "Gives the tags."
+            outputSchema: '{"type": "object", "patternProperties": {"^data-": {"type": "string"}}, "additionalProperties": false}'
+            call: (args: {}) => ({ "data-one": 1 })
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      Then the tool "flags" answers with:
+        """json
+        {
+          "type": "object",
+          "properties": {},
+          "patternProperties": {"^data-": {"type": "boolean"}},
+          "additionalProperties": false
+        }
+        """
+      When the agent calls the tool "flags"
+      Then the answer's "/data-on" is true
+      When the agent calls the tool "tags"
+      Then the agent is refused with "app_faulted"
+      And the refusal mentions "/data-one"
 
     Scenario: An application's resource is read through its read
       Given the inspector is connected with the capabilities "app"
