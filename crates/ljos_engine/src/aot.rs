@@ -15,6 +15,13 @@
 //! that where the running program is not what the build saw it stops
 //! ([`Stop::Fallback`]) and the dynamic tiers run the expression whole.
 //!
+//! Never a part of an expression: the code first runs ahead with every
+//! write, emit and call it would make held back, so that a stop anywhere
+//! in it leaves nothing done. Only code that ran ahead to its end, or to
+//! a point the run ahead cannot see past, then runs for real; one that
+//! stops after an effect there all the same is reported as a script that
+//! throws ([`Stop::Thrown`]).
+//!
 //! `LJOS_AOT=0` (or [`Engine::set_aot`]) turns compiled code off. With the
 //! cross-check on (debug builds, or `LJOS_AOT_CHECK=1`), each compiled run
 //! is compared with the dynamic one: a binding's value, and the writes and
@@ -40,9 +47,15 @@ pub enum Stop {
     /// It failed after a write or an emit, which cannot be undone: as a
     /// script that throws there, the rest does not run.
     Thrown,
-    /// A dry run of the cross-check read what a write it held back would
-    /// have changed: the run is not compared.
+    /// A run with its effects held cannot see past one of them (a read the
+    /// cross-check cannot answer, a native call whose result is used): the
+    /// cross-check does not compare the run, and compiled code runs it for
+    /// real.
     Inconclusive,
+    /// A loop ran past the slice a script has (`ljos_js::Slice::hard`), and
+    /// was cut there as the interrupt cuts a script: the fault is reported
+    /// and the expression is not run again.
+    Interrupted,
 }
 
 /// A shipped file's compiled code.

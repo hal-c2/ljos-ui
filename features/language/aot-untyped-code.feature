@@ -264,3 +264,93 @@ Feature: Code the compiler cannot type is compiled ahead of time too
       And the property "row" of "root" is "0a1b2c"
       And the file "Main.ljos" ran compiled code
       And the log has no warning matching "compiled code and the dynamic tiers differ"
+
+  Rule: Compiled code runs a function whole or leaves all of it to the script, and a loop that never ends is cut off
+
+    # An array of objects the script made is the script's own: compiled
+    # code reading it leaves the function to the script. By then it has
+    # written `count`, but that write was held, so the script's run is the
+    # only one that makes it.
+    Scenario: A function compiled code leaves to the script after a write makes that write once
+      Given the file "spots.ts":
+        """ts
+        export interface Spot {
+            x: number
+            y: number
+        }
+
+        export const spots: readonly Spot[] = [{ x: 4, y: 5 }]
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import "spots.ts" as Spots
+        Item {
+            id: root
+            objectName: "root"
+            property int count: 0
+            property int first: 0
+            function mark() {
+                root.count = root.count + 1
+                root.first = Spots.spots[0]?.x ?? -1
+            }
+        }
+        """
+      And the files are compiled ahead of time
+      When "Main.ljos" is loaded
+      And the method "mark" of "root" is called
+      Then the property "count" of "root" is 1
+      And the property "first" of "root" is 4
+
+    # A module compiled whole: its constants are the program's own.
+    Scenario: Without the JavaScript engine a function that reads a module's constant runs compiled, whole
+      Given the file "spots.ts":
+        """ts
+        export const spots: readonly number[] = [4, 5]
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import "spots.ts" as Spots
+        Item {
+            id: root
+            objectName: "root"
+            property int count: 0
+            property int first: 0
+            function mark() {
+                root.count = root.count + 1
+                root.first = Spots.spots[0] ?? -1
+            }
+        }
+        """
+      And the files are compiled ahead of time
+      And the program is built without the JavaScript engine
+      When "Main.ljos" is loaded
+      And the method "mark" of "root" is called
+      Then the property "count" of "root" is 1
+      And the property "first" of "root" is 4
+      And the program carries no JavaScript engine
+
+    Scenario: A compiled loop that never ends is cut off as a script's would be
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+            id: root
+            objectName: "root"
+            property int count: 0
+            function spin() {
+                let n = 0
+                while (n >= 0) {
+                    n = n + 1
+                }
+                root.count = n
+            }
+        }
+        """
+      And the files are compiled ahead of time
+      And the program is built without the JavaScript engine
+      When "Main.ljos" is loaded
+      And the method "spin" of "root" is called
+      Then the application fault is a "JsInterrupted" matching "interrupted"
+      And the property "count" of "root" is 0

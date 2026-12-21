@@ -9,9 +9,11 @@
 use crate::support;
 
 use std::cell::Cell;
+use std::time::Duration;
 
-use ljos_engine::aot::{Code, File, Frame, Kind, PropSite, Stop, Value};
+use ljos_engine::aot::{Code, File, Frame, Kind, PropSite, Stop, Value, make};
 use ljos_engine::{Engine, ObjectId};
+use ljos_runtime::Fault;
 use support::{Harness, engine};
 
 const MAIN: &str = r#"import QtQuick
@@ -272,6 +274,160 @@ fn a_compiled_function_that_throws_throws_to_the_script_that_called_it() {
     assert_eq!(h.get(root, "order"), Value::from("caught"));
 }
 
+/// `go()`, stopping after its first write where the script would go on:
+/// on `null.x`, which compiled code leaves to the script.
+fn stops_after_a_write(f: &Frame<'_>) -> Result<Value, Stop> {
+    let o = f.object(0, 0)?;
+    let count = f.prop(o, COUNT_SET)?;
+    f.set(o, count, Value::Real(5.0))?;
+    f.get(&Value::Null, "x")?;
+    Ok(Value::Undefined)
+}
+
+#[test]
+fn compiled_code_that_stops_after_a_write_has_made_nothing_and_the_script_runs_it_all() {
+    let h = engine();
+    h.engine.set_aot_check(false);
+    h.files(&[("Main", MAIN), ("Caller", CALLER)]);
+    register(&h, "Main", &[(16, stops_after_a_write)]).unwrap();
+    let root = made(&h);
+    let caller = h
+        .engine
+        .create_from_url("Caller", None, Vec::new())
+        .unwrap();
+    h.set(caller, "target", Value::Object(root));
+    h.engine.invoke_by_name(caller, "tryGo", &[]).unwrap();
+    let stats = h.engine.aot_stats();
+    // Its write was held, never made: the script's run made both its own.
+    assert_eq!((stats.fallbacks, stats.thrown), (1, 0), "{stats:?}");
+    assert_eq!(h.num(root, "count"), 6.0);
+    assert_eq!(h.get(root, "order"), Value::from(""));
+}
+
+/// `MAIN` without what only QuickJS runs (its handlers), so that it loads
+/// with QuickJS kept off; `go()` is on line 10.
+const MAIN_WITHOUT_JS: &str = r#"import QtQuick
+Item {
+    id: root
+    property int count: 0
+    property real r: 0
+    property int a: 0
+    property int b: 0
+    property string order: ""
+    signal ping(int n)
+    function go() { count = 5; count = 6; return "made by no createObject" }
+}
+"#;
+
+// Without QuickJS a stop is handed to the lower tiers, and what they
+// cannot run either is refused where it is written: the write held in
+// the run ahead is never made on its own, so `count` is never the 5 of
+// half the function.
+#[test]
+fn without_the_javascript_engine_a_stop_after_a_write_makes_nothing_and_is_named() {
+    let h = engine();
+    h.engine
+        .set_without_js()
+        .expect("nothing has started QuickJS yet");
+    h.files(&[("Main", MAIN_WITHOUT_JS)]);
+    register(&h, "Main", &[(10, stops_after_a_write)]).unwrap();
+    let root = made(&h);
+    h.engine.invoke_by_name(root, "go", &[]).unwrap();
+    let stats = h.engine.aot_stats();
+    assert_eq!((stats.fallbacks, stats.runs), (1, 0), "{stats:?}");
+    let warnings = h.warnings();
+    assert_eq!(h.num(root, "count"), 0.0, "{warnings:?}");
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("Main.qml:10:") && w.contains("`js` feature")),
+        "{warnings:?}"
+    );
+}
+
+/// `go()`, spinning for good.
+fn spins(f: &Frame<'_>) -> Result<Value, Stop> {
+    loop {
+        f.tick()?;
+    }
+}
+
+#[test]
+fn compiled_code_that_spins_is_cut_off_and_reported_as_a_script_that_spins() {
+    let h = engine();
+    h.engine.set_aot_check(false);
+    h.files(&[("Main", MAIN)]);
+    register(&h, "Main", &[(16, spins)]).unwrap();
+    let root = made(&h);
+    h.engine
+        .set_js_dispatch_budget(Duration::from_millis(5), Duration::from_millis(20))
+        .unwrap();
+    let _ = h.engine.invoke_by_name(root, "go", &[]);
+    assert_eq!(h.engine.aot_stats().thrown, 1);
+    assert!(
+        h.engine
+            .faults()
+            .iter()
+            .any(|r| matches!(r.fault, Fault::JsInterrupted { .. })),
+        "{:?}",
+        h.engine.faults()
+    );
+    // Cut off before anything ran: it is not given to the script to spin
+    // once more.
+    assert_eq!(h.num(root, "count"), 0.0);
+}
+
+thread_local! {
+    static SIGNS: Cell<[bool; 4]> = const { Cell::new([false; 4]) };
+    static FOUND: Cell<Option<Result<bool, Stop>>> = const { Cell::new(None) };
+}
+
+fn negative(v: &Value) -> bool {
+    matches!(v, Value::Real(r) if *r == 0.0 && r.is_sign_negative())
+}
+
+/// `twice`, looking at what the code made on the way: `-0` taken from an
+/// array, a record, a `for of` and `Math.round`, then an array searched
+/// for a record, which only the script can compare.
+fn signs(f: &Frame<'_>) -> Result<Value, Stop> {
+    let zero = Value::Real(-0.0);
+    let indexed = f.index(&make::list([zero.clone()]), &Value::Real(0.0))?;
+    let field = f.get(&make::record([("z", zero.clone())]), "z")?;
+    let item = f.items(&make::list([zero]))?.remove(0);
+    let rounded = f.builtin(ljos_ir::Builtin::MathRound, &[Value::Real(-0.4)])?;
+    SIGNS.with(|s| {
+        s.set([
+            negative(&indexed),
+            negative(&field),
+            negative(&item),
+            negative(&rounded),
+        ])
+    });
+    let row = make::record([("a", Value::Real(1.0))]);
+    let found = f.call(&make::list([row.clone()]), "includes", &[row], true);
+    FOUND.with(|c| {
+        c.set(Some(match found {
+            Ok(Value::Bool(b)) => Ok(b),
+            Ok(_) => Ok(false),
+            Err(stop) => Err(stop),
+        }))
+    });
+    Ok(Value::Real(0.0))
+}
+
+#[test]
+fn a_minus_zero_the_code_made_keeps_its_sign_and_a_search_it_cannot_compare_is_the_scripts() {
+    let h = engine();
+    h.engine.set_aot_check(false);
+    h.files(&[("Main", MAIN)]);
+    register(&h, "Main", &[(11, signs)]).unwrap();
+    let root = made(&h);
+    assert_eq!(h.num(root, "twice"), 0.0);
+    assert_eq!(SIGNS.with(Cell::get), [true; 4]);
+    // Never `false`: whether the record is that one is not known here.
+    assert_eq!(FOUND.with(Cell::get), Some(Err(Stop::Fallback)));
+}
+
 thread_local! {
     static RAN: Cell<u32> = const { Cell::new(0) };
 }
@@ -449,4 +605,153 @@ fn an_object_looked_up_before_an_effect_that_destroys_it_is_still_there() {
         h.engine.process_deferred_deletes();
         assert!(!h.engine.is_alive(inner));
     }
+}
+
+/// Records inside lists and records: compiled code builds a record where
+/// the script builds an object, whatever holds it. Each reads `on`, so it
+/// is a binding of its own and not a literal folded as the file loads.
+const RECORDS: &str = r#"import QtQuick
+Item {
+    signal ping(int n)
+    property var rows: on ? [{ n: 1 }, { n: 2 }] : []
+    property var held: on ? ({ rows: [{ n: 1 }], at: { n: 2 } }) : null
+    property bool on: true
+}
+"#;
+
+/// The one property RECORDS' and GETTERS' bindings read.
+static ON_PROPS: &[PropSite] = &[PropSite {
+    name: "on",
+    kind: Kind::Bool,
+    write: false,
+}];
+
+/// `on`, read as each binding reads it first: compiled code that skipped
+/// the read would differ from the script on what it depends on.
+fn on(f: &Frame<'_>) -> Result<bool, Stop> {
+    let o = f.object(0, 0)?;
+    let on = f.prop(o, 0)?;
+    f.bool(o, on)
+}
+
+fn rows(f: &Frame<'_>) -> Result<Value, Stop> {
+    if !on(f)? {
+        return Ok(make::list([]));
+    }
+    Ok(make::list([
+        make::record([("n", Value::Real(1.0))]),
+        make::record([("n", Value::Real(2.0))]),
+    ]))
+}
+
+fn held(f: &Frame<'_>) -> Result<Value, Stop> {
+    if !on(f)? {
+        return Ok(Value::Null);
+    }
+    Ok(make::record([
+        (
+            "rows",
+            make::list([make::record([("n", Value::Real(1.0))])]),
+        ),
+        ("at", make::record([("n", Value::Real(2.0))])),
+    ]))
+}
+
+/// `rows` with the second record's field wrong.
+fn rows_wrong(f: &Frame<'_>) -> Result<Value, Stop> {
+    if !on(f)? {
+        return Ok(make::list([]));
+    }
+    Ok(make::list([
+        make::record([("n", Value::Real(1.0))]),
+        make::record([("n", Value::Real(3.0))]),
+    ]))
+}
+
+/// The file made, and both bindings read: a binding runs when it is
+/// first read.
+fn records(code: &[(u32, Code)]) -> Harness {
+    let h = engine();
+    h.engine.set_aot_check(true);
+    h.files(&[("Main", RECORDS)]);
+    register_sites(&h, "Main", ON_PROPS, code).unwrap();
+    let root = made(&h);
+    h.get(root, "rows");
+    h.get(root, "held");
+    h
+}
+
+#[test]
+fn records_in_lists_and_records_are_compared_by_their_entries() {
+    let h = records(&[(4, rows), (5, held)]);
+    assert_eq!(differ(&h.engine, &h.warnings()), 0);
+    assert!(
+        h.engine.aot_stats().checked >= 2,
+        "{:?}",
+        h.engine.aot_stats()
+    );
+}
+
+#[test]
+fn a_record_in_a_list_that_differs_is_a_mismatch() {
+    let h = records(&[(4, rows_wrong)]);
+    assert_eq!(differ(&h.engine, &h.warnings()), 1);
+}
+
+/// Values a script made whose fields only its own code can read: a getter
+/// that counts its reads, and one that throws.
+const GETTERS: &str = r#"import QtQuick
+Item {
+    id: root
+    property int reads: 0
+    property var trap: on ? ({ get n() { root.reads++; return 1 } }) : null
+    property var boom: on ? [{ get n() { throw new Error("read on the way") } }] : []
+    property bool on: true
+}
+"#;
+
+fn one_record(f: &Frame<'_>) -> Result<Value, Stop> {
+    if !on(f)? {
+        return Ok(Value::Null);
+    }
+    Ok(make::record([("n", Value::Real(1.0))]))
+}
+
+fn records_in_a_list(f: &Frame<'_>) -> Result<Value, Stop> {
+    if !on(f)? {
+        return Ok(make::list([]));
+    }
+    Ok(make::list([make::record([("n", Value::Real(1.0))])]))
+}
+
+// The check compares once both runs have had their effects: reading the
+// script's value then must run none of its code, or a getter would run
+// once more than the app's own code runs it, and what it threw would be
+// reported as the app's fault. What it cannot read so is not compared,
+// and counted as such.
+#[test]
+fn a_value_the_check_cannot_read_without_running_the_script_is_not_compared() {
+    let h = engine();
+    h.engine.set_aot_check(true);
+    h.files(&[("Main", GETTERS)]);
+    register_sites(
+        &h,
+        "Main",
+        ON_PROPS,
+        &[(5, one_record), (6, records_in_a_list)],
+    )
+    .unwrap();
+    let root = made(&h);
+    // A binding runs when it is first read.
+    h.get(root, "trap");
+    h.get(root, "boom");
+    assert_eq!(h.num(root, "reads"), 0.0, "the check ran a getter");
+    let warnings = h.warnings();
+    assert!(
+        !warnings.iter().any(|w| w.contains("read on the way")),
+        "{warnings:?}"
+    );
+    assert_eq!(differ(&h.engine, &warnings), 0);
+    let stats = h.engine.aot_stats();
+    assert_eq!((stats.inconclusive, stats.checked), (2, 0), "{stats:?}");
 }
