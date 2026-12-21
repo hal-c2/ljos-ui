@@ -53,7 +53,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:8:53: error: `fromPoint` is `{ [key: string]: number }`; this gives it the interface `Point`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
+        objects.ts:8:14: error: `fromPoint` is `{ [key: string]: number }`; this gives it the interface `Point`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -78,9 +78,9 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:9:51: error: `fromExt` is `{ [key: string]: number }`; this gives it the interface `Ext`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
-        objects.ts:10:53: error: `fromAlias` is `{ [key: string]: number }`; this gives it the interface `Ext`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
-        objects.ts:11:53: error: `fromEmpty` is `{ [key: string]: number }`; this gives it the interface `Empty`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
+        objects.ts:9:14: error: `fromExt` is `{ [key: string]: number }`; this gives it the interface `Ext`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
+        objects.ts:10:14: error: `fromAlias` is `{ [key: string]: number }`; this gives it the interface `Ext`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
+        objects.ts:11:14: error: `fromEmpty` is `{ [key: string]: number }`; this gives it the interface `Empty`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
         objects.ts:12:36: error: `values` is `{ [key: string]: number }`; this gives it the interface `Ext`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
@@ -100,7 +100,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:4:49: error: `keyed` is `{ [key: string]: string }`; this gives it the interface `Tagged`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
+        objects.ts:4:14: error: `keyed` is `{ [key: string]: string }`; this gives it the interface `Tagged`, which has no index signature: declare it with `type`, or write one in it [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -258,13 +258,13 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:1:33: error: `a.a` is a number; this gives it a string [ts-assign-type]
-        objects.ts:2:18: error: this is to satisfy `{ a: number }`; its `a` is a string, not a number [ts-assign-type]
-        objects.ts:3:18: error: this is to satisfy `{ xs: { 0: number; length: 2 } }`; its `xs` is a number[], not an object [ts-assign-type]
+        objects.ts:1:14: error: `a.a` is a number; this gives it a string [ts-assign-type]
+        objects.ts:2:39: error: this is to satisfy `{ a: number }`; its `a` is a string, not a number [ts-assign-type]
+        objects.ts:3:46: error: this is to satisfy `{ xs: { 0: number; length: 2 } }`; its `xs` is a number[], not `{ 0: number; length: 2 }` [ts-assign-type]
         objects.ts:4:32: error: this satisfies `{ xs: { 0: number; length: 2 } }`, which has no `extra` [ts-assign-type]
-        objects.ts:5:40: error: `e.a` is `{ b: number }`; this gives it `{ b: "x"; extra: number }` [ts-assign-type]
+        objects.ts:5:14: error: `e.a` is `{ b: number }`; this gives it `{ b: "x"; extra: number }` [ts-assign-type]
         objects.ts:7:20: error: `o.a` is a number; this gives it a string [ts-assign-type]
-        objects.ts:8:45: error: this function returns `{ a: number }`; this gives it `{ a: "x"; extra: number }` [ts-assign-type]
+        objects.ts:8:38: error: this function returns `{ a: number }`; this gives it `{ a: "x"; extra: number }`, whose `a` is a string, not a number [ts-assign-type]
         objects.ts:9:41: error: `i` is `{ a: number }`, which has no `extra` [ts-assign-type]
         2 files, 8 errors, 0 warnings
         ljos: 8 errors
@@ -289,10 +289,10 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:1:47: error: `counts` is `{ [key: string]: number }`; this gives it `{ a: "x" }` [ts-assign-type]
-        objects.ts:2:48: error: `pair.b` is a number, and this leaves it out [ts-assign-type]
-        objects.ts:3:48: error: `byIndex` is `{ [key: number]: string }`; this gives it `{ 0: 1 }` [ts-assign-type]
-        objects.ts:4:42: error: `none.a` is a number, and this leaves it out [ts-assign-type]
+        objects.ts:1:14: error: `counts` is `{ [key: string]: number }`; this gives it `{ a: "x" }` [ts-assign-type]
+        objects.ts:2:14: error: `pair.b` is a number, and this leaves it out [ts-assign-type]
+        objects.ts:3:14: error: `byIndex` is `{ [key: number]: string }`; this gives it `{ 0: 1 }` [ts-assign-type]
+        objects.ts:4:14: error: `none.a` is a number, and this leaves it out [ts-assign-type]
         objects.ts:6:30: error: `read["a"]` may be undefined, as the object may not have the key: check it first [ts-index-undefined]
         2 files, 5 errors, 0 warnings
         ljos: 5 errors
@@ -315,9 +315,9 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:37: error: `part.x` is a number; this gives it a string [ts-assign-type]
+        objects.ts:2:14: error: `part.x` is a number; this gives it a string [ts-assign-type]
         objects.ts:4:43: error: `x` is optional: leave it out rather than set it to undefined [ts-optional-exact]
-        objects.ts:5:60: error: `whole.y` is a number, and this leaves it out [ts-assign-type]
+        objects.ts:5:14: error: `whole.y` is a number, and this leaves it out [ts-assign-type]
         objects.ts:8:39: error: `x` is readonly: build a new object with the value it should have [ts-readonly]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
@@ -336,7 +336,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:1:55: error: `kept` is a number[]; this gives it a (undefined | number)[] [ts-assign-type]
+        objects.ts:1:14: error: `kept` is a number[]; this gives it a (number | undefined)[] [ts-assign-type]
         objects.ts:4:38: error: `push` changes the array, and it is a readonly number[]: build a new one [ts-readonly]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
@@ -360,12 +360,12 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:47: error: `picked.z` is a boolean; this gives it a number [ts-assign-type]
+        objects.ts:2:14: error: `picked.z` is a boolean; this gives it a number [ts-assign-type]
         objects.ts:3:48: error: `extra` is `{ x: number }`, which has no `y` [ts-assign-type]
-        objects.ts:5:40: error: `wrong.x` is a number; this gives it a string [ts-assign-type]
-        objects.ts:6:54: error: `some` is a string; this gives it undefined [ts-assign-type]
-        objects.ts:7:46: error: `kept` is `"b"`; this gives it `"a"` [ts-assign-type]
-        objects.ts:8:54: error: `found` is `"a" | "b"`; this gives it `1` [ts-assign-type]
+        objects.ts:5:14: error: `wrong.x` is a number; this gives it a string [ts-assign-type]
+        objects.ts:6:14: error: `some` is a string; this gives it undefined [ts-assign-type]
+        objects.ts:7:14: error: `kept` is `"b"`; this gives it `"a"` [ts-assign-type]
+        objects.ts:8:14: error: `found` is `"a" | "b"`; this gives it `1` [ts-assign-type]
         2 files, 6 errors, 0 warnings
         ljos: 6 errors
         """
@@ -385,9 +385,9 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:46: error: `wrong.x` is a number or a string; this gives it a boolean [ts-assign-type]
+        objects.ts:2:14: error: `wrong.x` is a number or a string; this gives it a boolean [ts-assign-type]
         objects.ts:4:37: error: `y` is readonly: build a new object with the value it should have [ts-readonly]
-        objects.ts:6:41: error: `either.a` is a number or a string; this gives it a boolean [ts-assign-type]
+        objects.ts:6:14: error: `either.a` is a number or a string; this gives it a boolean [ts-assign-type]
         2 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
@@ -405,8 +405,8 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:43: error: `no` is `false`; this gives it `true` [ts-assign-type]
-        objects.ts:4:58: error: `mixed` is `true | "s"`; this gives it `false` [ts-assign-type]
+        objects.ts:2:14: error: `no` is `false`; this gives it `true` [ts-assign-type]
+        objects.ts:4:14: error: `mixed` is `true | "s"`; this gives it `false` [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -423,9 +423,9 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:1:40: error: `none` is never; this gives it a string [ts-assign-type]
-        objects.ts:2:48: error: `nothing` is never; this gives it undefined [ts-assign-type]
-        objects.ts:3:49: error: `gone` is never; this gives it a string [ts-assign-type]
+        objects.ts:1:14: error: `none` is never; this gives it a string [ts-assign-type]
+        objects.ts:2:14: error: `nothing` is never; this gives it undefined [ts-assign-type]
+        objects.ts:3:14: error: `gone` is never; this gives it a string [ts-assign-type]
         2 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
@@ -444,7 +444,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:27: error: `none` is an unknown value that is not null or undefined; this gives it undefined [ts-assign-type]
+        objects.ts:2:14: error: `none` is an unknown value that is not null or undefined; this gives it undefined [ts-assign-type]
         objects.ts:3:30: error: `null` is not a value here: a value that may be missing is optional (`?`) [ts-no-null]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
@@ -473,14 +473,14 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:27: error: `data` is `{ [key: `data-${string}`]: string }`; this gives it `{ "data-x": 1 }` [ts-assign-type]
+        objects.ts:2:14: error: `data` is `{ [key: `data-${string}`]: string }`; this gives it `{ "data-x": 1 }` [ts-assign-type]
         objects.ts:3:30: error: `other` is `{ [key: `data-${string}`]: string }`, which has no `other` [ts-assign-type]
         objects.ts:5:29: error: `set["data-z"]` may be undefined, as the object may not have the key: check it first [ts-index-undefined]
-        objects.ts:6:74: error: `handlers` is `{ [key: `on${string}`]: () => void; x: number }`; this gives it `{ x: 1; onHover: 2 }` [ts-assign-type]
-        objects.ts:7:55: error: `ends` is `{ [key: `a${string}b`]: number }`; this gives it `{ axb: "s"; ab: 1 }` [ts-assign-type]
-        objects.ts:8:64: error: `ids` is `{ [key: number]: number; [key: `id-${number}`]: number }`; this gives it `{ 0: 1; "id-1": "x" }` [ts-assign-type]
-        objects.ts:9:57: error: `both` is `{ [key: string]: number; [key: number]: number }`; this gives it `{ a: "s" }` [ts-assign-type]
-        objects.ts:12:53: error: `wrongMark` is `{ [key: symbol]: number }`; this gives it `{ [Symbol.dispose]: "s" }` [ts-assign-type]
+        objects.ts:6:14: error: `handlers` is `{ [key: `on${string}`]: () => void; x: number }`; this gives it `{ x: 1; onHover: 2 }` [ts-assign-type]
+        objects.ts:7:14: error: `ends` is `{ [key: `a${string}b`]: number }`; this gives it `{ axb: "s"; ab: 1 }` [ts-assign-type]
+        objects.ts:8:14: error: `ids` is `{ [key: number]: number; [key: `id-${number}`]: number }`; this gives it `{ 0: 1; "id-1": "x" }` [ts-assign-type]
+        objects.ts:9:14: error: `both` is `{ [key: string]: number; [key: number]: number }`; this gives it `{ a: "s" }` [ts-assign-type]
+        objects.ts:12:14: error: `wrongMark` is `{ [key: symbol]: number }`; this gives it `{ [Symbol.dispose]: "s" }` [ts-assign-type]
         2 files, 8 errors, 0 warnings
         ljos: 8 errors
         """
@@ -534,9 +534,9 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:8:18: error: `both["data-x"]` is a number; this gives it a string [ts-assign-type]
-        objects.ts:10:35: error: `fromData` is `{ [key: `data-${number}`]: number }`; this gives it `{ [key: `data-${string}`]: string }` [ts-assign-type]
-        objects.ts:12:46: error: `spelt` is `{ [key: string]: number }`; this gives it `{ "[Symbol.dispose]": "wrong" }` [ts-assign-type]
+        objects.ts:8:1: error: `both["data-x"]` is a number; this gives it a string [ts-assign-type]
+        objects.ts:10:14: error: `fromData` is `{ [key: `data-${number}`]: number }`; this gives it `{ [key: `data-${string}`]: string }` [ts-assign-type]
+        objects.ts:12:14: error: `spelt` is `{ [key: string]: number }`; this gives it `{ "[Symbol.dispose]": "wrong" }` [ts-assign-type]
         2 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
@@ -563,7 +563,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:4:35: error: this function returns `{ [key: `k${number}`]: "b" }`; this gives it `{ [key: `k${string}`]: string; [key: `k${number}`]: "b" | "c" }` [ts-assign-type]
         objects.ts:5:35: error: this function returns `{ [key: `k${number}`]: "b" }`; this gives it `{ [key: `k${number}`]: "b" | "c"; [key: `k${string}`]: string }` [ts-assign-type]
         objects.ts:7:78: error: this function returns `{ [key: `data-${string}-x`]: boolean }`; this gives it `{ [key: `data-${string}`]: boolean | string; [key: `data-${string}-x`]: boolean | "a" }` [ts-assign-type]
-        objects.ts:9:51: error: this function returns `undefined | "b"`; this gives it `undefined | "a"` [ts-assign-type]
+        objects.ts:9:51: error: this function returns `"b" | undefined`; this gives it `"a" | undefined` [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
@@ -581,8 +581,8 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:29: error: `text` is a number; this gives it a string [ts-assign-type]
-        objects.ts:4:29: error: `kept` is a number; this gives it a string [ts-assign-type]
+        objects.ts:2:14: error: `text` is a number; this gives it a string [ts-assign-type]
+        objects.ts:4:14: error: `kept` is a number; this gives it a string [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -600,7 +600,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:22: error: this is to satisfy `{ "[Symbol.dispose]": () => void }`; it has no `[Symbol.dispose]` [ts-assign-type]
+        objects.ts:2:27: error: this is to satisfy `{ "[Symbol.dispose]": () => void }`; it has no `[Symbol.dispose]` [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -644,7 +644,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:33: error: `firsts` is a string[]; this gives it a number[] [ts-assign-type]
+        objects.ts:2:14: error: `firsts` is a string[]; this gives it a number[] [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -665,8 +665,8 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:6:28: error: `a` is a string[]; this gives it a number[] [ts-assign-type]
-        objects.ts:7:28: error: `b` is a string[]; this gives it a number[] [ts-assign-type]
+        objects.ts:6:14: error: `a` is a string[]; this gives it a number[] [ts-assign-type]
+        objects.ts:7:14: error: `b` is a string[]; this gives it a number[] [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -688,11 +688,11 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:3:78: error: `outside` is an object; this gives it a 3[] [ts-assign-type]
-        objects.ts:4:54: error: `wrong` is an object; this gives it a number[] [ts-assign-type]
-        objects.ts:5:55: error: `named` is an object; this gives it a number[] [ts-assign-type]
-        objects.ts:6:60: error: `sized` is an object; this gives it a number[] [ts-assign-type]
-        objects.ts:7:21: error: this is to satisfy an object; it is a number[] [ts-assign-type]
+        objects.ts:3:14: error: `outside` is `{ [key: number]: number; [key: `${number}`]: 1 | 2 }`; this gives it a 3[] [ts-assign-type]
+        objects.ts:4:14: error: `wrong` is `{ [key: `${number}`]: string }`; this gives it a number[] [ts-assign-type]
+        objects.ts:5:14: error: `named` is `{ [key: `a${number}`]: number }`; this gives it a number[] [ts-assign-type]
+        objects.ts:6:14: error: `sized` is `{ [key: number]: number; length: 1 }`; this gives it a number[] [ts-assign-type]
+        objects.ts:7:25: error: this is to satisfy `{ [key: `${number}`]: number; length: 1 }`; it is a number[] [ts-assign-type]
         2 files, 5 errors, 0 warnings
         ljos: 5 errors
         """

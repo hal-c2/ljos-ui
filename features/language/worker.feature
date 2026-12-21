@@ -363,7 +363,7 @@ Feature: A Worker runs a typed module on a thread of its own
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:6:49: error: `total` has no type: an object has no member of that name [ts-no-any]
+        Main.ljos:6:49: error: `total` has no type: `{ readonly sorted: readonly number[]; readonly handled: number }` has no member of that name [ts-no-any]
         Main.ljos:8:48: error: `message.items` is a readonly number[]; this gives it a string[] [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
@@ -471,7 +471,7 @@ Feature: A Worker runs a typed module on a thread of its own
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:5:68: error: `total` has no type: an object has no member of that name [ts-no-any]
+        Main.ljos:5:68: error: `total` has no type: `{ readonly sorted: readonly number[] }` has no member of that name [ts-no-any]
         Main.ljos:6:48: error: `message.items` is a readonly number[]; this gives it a string[] [ts-assign-type]
         Main.ljos:7:52: error: `message.items` is a readonly number[]; this gives it a boolean[] [ts-assign-type]
         4 files, 3 errors, 0 warnings

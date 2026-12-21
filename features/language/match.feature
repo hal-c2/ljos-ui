@@ -959,8 +959,8 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        pick.lts:6:33: error: `wrong` is a number; this gives it a string [ts-assign-type]
-        pick.lts:17:33: error: `wrong` is a number; this gives it a string [ts-assign-type]
+        pick.lts:6:17: error: `wrong` is a number; this gives it a string [ts-assign-type]
+        pick.lts:17:17: error: `wrong` is a number; this gives it a string [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """

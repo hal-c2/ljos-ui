@@ -67,7 +67,7 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       When the files are checked with TypeScript
       Then the check reports the lines:
         """
-        Gauge.ljos:4:38: error: `level` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:4:30: error: `level` is a real; this gives it a string [ts-assign-type]
         """
       And TypeScript reports the lines:
         """

@@ -67,7 +67,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
         Show.ljos:5:49: error: `label` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "label" in given`), or decode it with a type guard [ts-no-any]
         Show.ljos:6:50: error: `given` has no type: it is unknown, and `in` looks into an object: check `typeof given === "object" && given !== null` first [ts-no-any]
         Show.ljos:7:100: error: `label` has no type: `given` is an object not known to have it: check `"label" in given` first [ts-no-any]
-        Show.ljos:8:115: error: `label` is a string; this gives it an unknown value [ts-assign-type]
+        Show.ljos:8:107: error: `label` is a string; this gives it an unknown value [ts-assign-type]
         1 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
@@ -276,9 +276,9 @@ Feature: Decoders: what is unknown is narrowed before it is used
       Then the check reports:
         """
         Show.ljos:7:89: error: `count` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "count" in given`), or decode it with a type guard [ts-no-any]
-        Show.ljos:8:67: error: `shown` is a real; this gives it a string [ts-assign-type]
-        Show.ljos:9:92: error: `kept` is a readonly { tag: string; count: number }[]; this gives it a string[] [ts-assign-type]
-        bad.ts:1:65: error: this function returns a boolean; this gives it a number [ts-assign-type]
+        Show.ljos:8:59: error: `shown` is a real; this gives it a string [ts-assign-type]
+        Show.ljos:9:64: error: `kept` is a readonly Row[]; this gives it a string[] [ts-assign-type]
+        bad.ts:1:58: error: this function returns a boolean; this gives it a number [ts-assign-type]
         bad.ts:2:45: error: `v is number` narrows `v`, a string, to what it cannot be: a number [ts-assign-type]
         3 files, 5 errors, 0 warnings
         ljos: 5 errors
@@ -336,7 +336,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
       Then the check reports:
         """
         Show.ljos:6:44: error: `check` asserts, and TypeScript narrows by an assertion only through names declared with a type, which `check` is not (TS2775): move it into a TypeScript module the file imports [ts-assign-type]
-        Show.ljos:6:62: error: `shown` is a real; this gives it an unknown value [ts-assign-type]
+        Show.ljos:6:54: error: `shown` is a real; this gives it an unknown value [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -484,7 +484,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
         Show.ljos:2:16: warning: `lib.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `lib.ts`, which it holds as it holds this file [js-script]
         Show.ljos:3:16: warning: `util.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `util.ts`, which it holds as it holds this file [js-script]
         Show.ljos:8:52: error: `a` is a number; this gives it a string [ts-assign-type]
-        Show.ljos:8:69: error: `label` is a string; this gives it a number [ts-assign-type]
+        Show.ljos:8:61: error: `label` is a string; this gives it a number [ts-assign-type]
         Show.ljos:8:96: error: `sub` is not exported by lib.d.ts: it exports `add` and `unit` [unknown-member]
         Show.ljos:9:48: error: `add` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `add` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
         Show.ljos:9:72: error: `unit` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `unit` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
@@ -678,7 +678,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
       Then the check reports:
         """
         steps.ts:2:18: error: `add` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `add` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
-        steps.ts:3:59: error: this function returns a string; this gives it a number [ts-assign-type]
+        steps.ts:3:52: error: this function returns a string; this gives it a number [ts-assign-type]
         3 files, 2 errors, 0 warnings
         ljos: 2 errors
         """

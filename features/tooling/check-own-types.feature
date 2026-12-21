@@ -479,7 +479,7 @@ Feature: Checking files that use the modules Ljós adds
       When the files are checked
       Then the check reports:
         """
-        Fade.ljos:6:51: error: `reveal` is an int; this gives it a string [ts-assign-type]
+        Fade.ljos:6:36: error: `reveal` is an int; this gives it a string [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """

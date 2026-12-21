@@ -28,7 +28,7 @@ Feature: An editor reads Ljós through `ljos lsp`
     When the language server opens "Pad.ljos"
     Then the language server publishes for "Pad.ljos":
       """
-      4:29: error: `gap` is a real; this gives it a string [ts-assign-type]
+      4:23: error: `gap` is a real; this gives it a string [ts-assign-type]
       """
 
   Scenario: A component made from a computed address is told where the address is
@@ -258,7 +258,7 @@ Feature: An editor reads Ljós through `ljos lsp`
     When the language server opens "line.ts"
     Then the language server publishes for "line.ts":
       """
-      2:29: error: `wide` is a number; this gives it a string [ts-assign-type]
+      2:14: error: `wide` is a number; this gives it a string [ts-assign-type]
       """
 
   Scenario: Saving a module checks again the open files that import it
@@ -283,7 +283,7 @@ Feature: An editor reads Ljós through `ljos lsp`
     Then the language server publishes nothing for "width.lts"
     And the language server publishes for "line.ts":
       """
-      2:29: error: `wide` is a number; this gives it a string [ts-assign-type]
+      2:14: error: `wide` is a number; this gives it a string [ts-assign-type]
       """
 
   Scenario: Closing a module unsaved checks again the open files that import it

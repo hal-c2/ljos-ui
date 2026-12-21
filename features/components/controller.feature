@@ -450,7 +450,7 @@ Feature: Controllers: behaviour an item is given by declaring it
       When the files are checked
       Then the check reports:
         """
-        bad.ts:4:53: error: `widht` has no type: an object has no member of that name [ts-no-any]
+        bad.ts:4:53: error: `widht` has no type: `{ width: number; readonly wide: boolean }` has no member of that name [ts-no-any]
         bad.ts:6:11: error: a controller has `properties`, `bindings`, `attached`, `detached` and `updated`; `started` is none of them [ts-forbidden]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors

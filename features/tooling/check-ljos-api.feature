@@ -46,7 +46,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:4:38: error: `level` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:4:30: error: `level` is a real; this gives it a string [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -126,8 +126,8 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:5:78: error: `count` is a number; this gives it a string [ts-assign-type]
-        Gauge.ljos:5:92: error: `level` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:5:70: error: `count` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:5:84: error: `level` is a real; this gives it a string [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -159,7 +159,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:4:92: error: `level` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:4:84: error: `level` is a real; this gives it a string [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -181,9 +181,9 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:7:38: error: `name` is a string; this gives it a number [ts-assign-type]
-        Gauge.ljos:7:81: error: `level` is a real; this gives it a string [ts-assign-type]
-        Gauge.ljos:8:49: error: `width` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:7:31: error: `name` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:7:73: error: `level` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:8:36: error: `width` is a real; this gives it a string [ts-assign-type]
         1 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
@@ -248,7 +248,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Node.ljos:14:52: error: `up` is a Node; this gives it an Item [ts-assign-type]
+        Node.ljos:14:41: error: `up` is a Node; this gives it an Item [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -365,7 +365,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       Then the check reports:
         """
         Show.ljos:7:34: error: `label` is a string; this gives it a number [ts-assign-type]
-        Show.ljos:9:46: error: `f` is `(x: string) => string`; this gives it `(x: number) => number` [ts-assign-type]
+        Show.ljos:9:19: error: `f` is `(x: string) => string`; this gives it `(x: number) => number` [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -396,7 +396,7 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
         Show.ljos:5:43: error: `T` extends a string, and is given a number [ts-assign-type]
         Show.ljos:6:34: error: `label` is a string; this gives it a number [ts-assign-type]
-        Show.ljos:8:60: error: `f` is `undefined | ((x: number) => string)`; this gives it `(x: number) => number` [ts-assign-type]
+        Show.ljos:8:19: error: `f` is `((x: number) => string) | undefined`; this gives it `(x: number) => number` [ts-assign-type]
         2 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
@@ -437,7 +437,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Show.ljos:4:47: error: this function returns a `T`; this gives it a number [ts-assign-type]
+        Show.ljos:4:40: error: this function returns a `T`; this gives it a number [ts-assign-type]
         Show.ljos:6:43: error: `label` is a string; this gives it a number [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
@@ -513,8 +513,8 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:10:21: error: `total` is a real; this gives it a string [ts-assign-type]
-        Gauge.ljos:11:21: error: `label` is a string; this gives it a number[] [ts-assign-type]
+        Gauge.ljos:10:13: error: `total` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:11:13: error: `label` is a string; this gives it a number[] [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -569,11 +569,11 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:5:21: error: `label` is a string; this gives it a number[] [ts-assign-type]
-        Gauge.ljos:6:21: error: `label` is a string; this gives it a string[] [ts-assign-type]
-        Gauge.ljos:7:21: error: `label` is a string; this gives it a string[] [ts-assign-type]
-        Gauge.ljos:8:21: error: `label` is a string; this gives it undefined [ts-assign-type]
-        Gauge.ljos:9:49: error: `label` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:5:13: error: `label` is a string; this gives it a number[] [ts-assign-type]
+        Gauge.ljos:6:13: error: `label` is a string; this gives it a string[] [ts-assign-type]
+        Gauge.ljos:7:13: error: `label` is a string; this gives it a string[] [ts-assign-type]
+        Gauge.ljos:8:13: error: `label` is a string; this gives it undefined [ts-assign-type]
+        Gauge.ljos:9:41: error: `label` is a string; this gives it a number [ts-assign-type]
         1 files, 5 errors, 0 warnings
         ljos: 5 errors
         """
@@ -600,7 +600,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:10:40: error: `p` is a Promise<string>; this gives it a Promise<number> [ts-assign-type]
+        Gauge.ljos:10:19: error: `p` is a Promise<string>; this gives it a Promise<number> [ts-assign-type]
         Gauge.ljos:11:54: error: `value` is a number; this gives it a string [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
@@ -663,8 +663,8 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:5:102: error: `level` is a real; this gives it a number or undefined [ts-assign-type]
-        Gauge.ljos:6:86: error: `level` is a real; this gives it an unknown value [ts-assign-type]
+        Gauge.ljos:5:94: error: `level` is a real; this gives it a number or undefined [ts-assign-type]
+        Gauge.ljos:6:78: error: `level` is a real; this gives it an unknown value [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -681,7 +681,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:4:78: error: `level` is a real; this gives it a number or undefined [ts-assign-type]
+        Gauge.ljos:4:70: error: `level` is a real; this gives it a number or undefined [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -795,7 +795,7 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
         Gauge.ljos:8:32: error: `wrong` is a real; this gives it a string [ts-assign-type]
         Gauge.ljos:9:37: error: `Array.of()` has no type: write the type of what it holds (`Array.of<number>()`) [ts-no-any]
-        Gauge.ljos:12:45: error: this function returns a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:12:38: error: this function returns a string; this gives it a number [ts-assign-type]
         1 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
@@ -942,8 +942,8 @@ Feature: Checking the scripts of a file written in Ljós's API
       Then the check reports:
         """
         Gauge.ljos:5:13: error: `externalScale` is a constant of the root context, and keeps the value the program gives it: declare it with `let` in context.d.ts to assign it [ts-readonly]
-        Gauge.ljos:6:20: error: `zoom` is a number; this gives it a string [ts-assign-type]
-        Gauge.ljos:8:19: error: `pan` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:6:13: error: `zoom` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:8:13: error: `pan` is a number; this gives it a string [ts-assign-type]
         Gauge.ljos:10:13: error: `recenter` is a function of the root context, which a script calls and does not assign: declare it with `let` in context.d.ts to assign it [ts-readonly]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
@@ -1149,7 +1149,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:5:28: error: `label` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:5:20: error: `label` is a string; this gives it a number [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -1208,7 +1208,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Pad.ljos:4:49: error: `s` is a string; this gives it a number [ts-assign-type]
+        Pad.ljos:4:45: error: `s` is a string; this gives it a number [ts-assign-type]
         Pad.ljos:5:29: error: `button` has no type: it is not in scope [ts-no-any]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
@@ -1250,7 +1250,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:8:21: error: `label` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:8:13: error: `label` is a string; this gives it a number [ts-assign-type]
         Gauge.ljos:9:23: error: `...level` has no type: only an object of a `{ … }` type spreads [ts-no-any]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
@@ -1460,7 +1460,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:3:122: error: `next` may have its `id` written; this gives it one whose `id` is readonly: build a new object, or make the place readonly [ts-readonly]
+        Gauge.ljos:3:85: error: `next` may have its `id` written; this gives it one whose `id` is readonly: build a new object, or make the place readonly [ts-readonly]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -1573,7 +1573,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.ljos:3:86: error: `both` is a (number | string)[]; this gives it a number[], and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
+        Gauge.ljos:3:58: error: `both` is a (number | string)[]; this gives it a number[], and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
         Gauge.ljos:3:145: error: `f` is `(x: number | string) => void`; this gives it `(x: number) => void`, and a function must take everything its place may be given [ts-variance]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors

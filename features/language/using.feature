@@ -266,9 +266,9 @@ Feature: Disposing of a resource when its block ends, with using
       Then the check reports:
         """
         Pool.ljos:4:23: error: `using` disposes of what it is given, and this is a number with no `[Symbol.dispose]()` method: give an object with one, or `undefined` [ts-assign-type]
-        Pool.ljos:5:27: error: `using` disposes of what it is given, and this is an object with no `[Symbol.dispose]()` method: give an object with one, or `undefined` [ts-assign-type]
-        Pool.ljos:6:27: error: `using` disposes of what it is given at once, and this is an object disposed of asynchronously: write `await using`, or give it a `[Symbol.dispose]()` method [ts-assign-type]
-        Pool.ljos:8:23: error: `use` disposes of what it is given, and this is an object with no `[Symbol.dispose]()` method: give an object with one, or `undefined` [ts-assign-type]
+        Pool.ljos:5:27: error: `using` disposes of what it is given, and this is `{ close: () => void }` with no `[Symbol.dispose]()` method: give an object with one, or `undefined` [ts-assign-type]
+        Pool.ljos:6:27: error: `using` disposes of what it is given at once, and this is `{ [Symbol.asyncDispose]: () => Promise<void> }` disposed of asynchronously: write `await using`, or give it a `[Symbol.dispose]()` method [ts-assign-type]
+        Pool.ljos:8:23: error: `use` disposes of what it is given, and this is `{ name: string }` with no `[Symbol.dispose]()` method: give an object with one, or `undefined` [ts-assign-type]
         Pool.ljos:9:32: error: `for (using …)` disposes of what it is given, and this is a number with no `[Symbol.dispose]()` method: give an object with one, or `undefined` [ts-assign-type]
         Pool.ljos:10:13: error: this call needs 2 arguments, and is given 0 [ts-assign-type]
         1 files, 6 errors, 0 warnings
