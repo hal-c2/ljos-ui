@@ -425,6 +425,16 @@ pub struct Options {
     /// ([`linking`](Self::linking)), or none when the build script did not
     /// say: then nothing is checked.
     linked: Option<BTreeSet<Need>>,
+    /// Whether the program links the JS engine (QuickJS), which a kept set
+    /// of a [`linking`](Self::linking) build records among its needs: one
+    /// built without it refuses an update that needs it
+    /// ([`without_js`](Self::without_js)).
+    js: bool,
+    /// Whether an update this builds names the JS engine among what it
+    /// needs, when a file of it needs the engine: not for a program whose
+    /// kept set does not record it ([`Installed::records_js`]), which would
+    /// refuse the update though it links the engine.
+    update_names_js: bool,
     /// Whether the pack drops the files' descriptions
     /// ([`stripping_docs`](Self::stripping_docs)), or none when the build
     /// script did not say: then a shaken pack does.
@@ -589,6 +599,8 @@ impl Default for Options {
             styles: Vec::new(),
             crates: Vec::new(),
             linked: None,
+            js: true,
+            update_names_js: true,
             strip_docs: None,
             locales: None,
             subset: Vec::new(),
@@ -732,6 +744,18 @@ impl Options {
     #[must_use]
     pub fn linking(mut self, needs: impl IntoIterator<Item = Need>) -> Self {
         self.linked = Some(needs.into_iter().collect());
+        self
+    }
+
+    /// The program is built without the JS engine (`ljos`'s `js` feature
+    /// off; features/tooling/no-js-engine.feature): a kept set of a
+    /// [`linking`](Self::linking) build says so, and an update that needs
+    /// the engine is refused, its places named, before it is written. As
+    /// with [`linking`](Self::linking), the build script says it of the
+    /// program, as its own `ljos` is not the program's.
+    #[must_use]
+    pub fn without_js(mut self) -> Self {
+        self.js = false;
         self
     }
 
@@ -1732,10 +1756,14 @@ impl Options {
             .as_ref()
             .filter(|_| shake != Shake::None)
             .map(|linked| {
-                linked
+                let mut needs: BTreeSet<String> = linked
                     .iter()
                     .map(|need| need.feature().to_owned())
-                    .collect()
+                    .collect();
+                if self.js {
+                    needs.insert(ljos_engine::update::JS.to_owned());
+                }
+                needs
             });
         Installed {
             shake: shake.name().to_owned(),
@@ -1796,6 +1824,7 @@ impl Options {
         }
         options.strip_docs = installed.strip_docs;
         options.update_key = installed.update_key.clone();
+        options.update_names_js = installed.records_js();
         options
     }
 
@@ -1828,7 +1857,7 @@ impl Options {
             self.pack_shaken(source, dirs, &reach)?.0
         };
         let closure = self.closure(engine, &reach, oracle);
-        let wants = Wants {
+        let mut wants = Wants {
             sources: self.sources,
             types: reach.modules.clone(),
             style_files: self.style_files(&closure),
@@ -1848,6 +1877,25 @@ impl Options {
                 .collect(),
             ..Wants::default()
         };
+        // A program built without the JS engine refuses a file that needs
+        // it when the file loads: the update says so up front, and where.
+        // One that cannot tell (it does not shake, or has a worker) needs
+        // it, with no place to name.
+        let js = if self.update_names_js {
+            self.js_engine(source, engine, &reach, oracle)
+        } else {
+            JsEngine::Without
+        };
+        match js {
+            JsEngine::Without => {}
+            JsEngine::Needs(places) => {
+                wants.needs.insert(ljos_engine::update::JS.to_owned());
+                wants.js_places = places;
+            }
+            JsEngine::Keeps(_) => {
+                wants.needs.insert(ljos_engine::update::JS.to_owned());
+            }
+        }
         // The pack read back, so that what it reaches goes in beside its
         // files and its sources stay after them.
         let mut packed = MapSource::from_pack(&pack).map_err(BuildError::Pack)?;

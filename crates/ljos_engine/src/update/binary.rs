@@ -178,7 +178,7 @@ impl Installed {
             return Err(form.damaged("its update key is not 64 lower-case hex digits"));
         }
         form.close()?;
-        Ok((installed, after))
+        Ok((installed.of_its_format(), after))
     }
 
     /// The kept set a program's bytes (or a file holding its
@@ -252,6 +252,8 @@ impl Wants {
             },
             style_files: form.names()?,
             needs: form.names()?,
+            // The tool's, never in the form: the program names no place.
+            js_places: Vec::new(),
         };
         form.close()?;
         if after.is_empty() {

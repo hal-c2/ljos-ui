@@ -18,7 +18,9 @@ Feature: A program whose QML is fully typed carries no JS engine
   the program without the JS engine, and its report weighs the program
   with the engine too, so that what leaving it out saves is seen. When one
   is not, the first place that needs the engine is named. `--js` keeps
-  the engine, and `--no-js` leaves it out whatever the QML needs.
+  the engine, and `--no-js` leaves it out whatever the QML needs. An
+  update made for a program built without the engine is refused when a
+  file of it needs the engine.
 
   Background:
     # The author runs the task without mise, from the scenario's directory;
@@ -122,6 +124,77 @@ Feature: A program whose QML is fully typed carries no JS engine
       When the author runs "mise-tasks/bundle . --dry --js --no-js"
       Then the command exits with status 1
       And the command's output mentions "--js keeps the JS engine and --no-js leaves it out: one or the other"
+
+  Rule: A program built without the JS engine takes no update that needs it
+
+    A shaken program's kept set says whether it links the JS engine, as it
+    says which other dependencies it links. An update made for a program
+    built without the engine says up front, and writes nothing, when a
+    file of it needs the engine: `ljos update --for` and `mise run bundle
+    --update-for` refuse it with exit status 2, naming the first place as
+    `ljos check --reaches` does. The program refuses such an update too,
+    and runs the pack it has: it knows itself whether it links the
+    engine, whatever its build script said. `ljos check --kept` records
+    the program as the bundle builds it: without the engine when every
+    file it carries is lowered, unless `--with js` keeps it, as the
+    bundle's `--js` does.
+
+    Background:
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          width: 10
+          height: width * 2
+        }
+        """
+      And the file "regex/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          visible: /^a+$/.test("aaa")
+        }
+        """
+      And the file "typed/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          width: 20
+          height: width / 2
+        }
+        """
+
+    Scenario: An update that needs the JS engine is refused up front, naming where, and nothing is written
+      When the author runs "ljos check . --reaches --shake types --kept app.kept.json"
+      And the author runs "ljos update regex --for app.kept.json --out regex.pack"
+      Then the command exits with status 2
+      And the command's output mentions "does not fit app.kept.json"
+      And the command's output mentions "the JS engine (Main.qml:3:"
+      And the command's output mentions ": binding"
+      And the command's output mentions "(--js)"
+      And the command's output does not mention "the dependency js"
+      And the command's output does not mention "wrote regex.pack"
+
+    Scenario: The bundle refuses an update that needs the JS engine for a program built without it
+      When the author runs "ljos check . --reaches --shake types --kept app.kept.json"
+      And the author runs "mise-tasks/bundle regex --update-for app.kept.json --dry"
+      Then the command exits with status 2
+      And the command's output mentions "app.kept.json: the update reaches what this program was built without: the JS engine"
+      And the command's output mentions "the JS engine (Main.qml:3:"
+
+    Scenario: An update whose every file is lowered fits a program built without the JS engine
+      When the author runs "ljos check . --reaches --shake types --kept app.kept.json"
+      And the author runs "ljos update typed --for app.kept.json --out typed.pack"
+      Then the command exits with status 0
+      And the command's output mentions "fits app.kept.json (shaken as types)"
+      And the command's output mentions "wrote typed.pack"
+
+    Scenario: A program built with the JS engine kept takes an update that needs it
+      When the author runs "ljos check . --reaches --shake types --with js --kept app.kept.json"
+      And the author runs "ljos update regex --for app.kept.json --out regex.pack"
+      Then the command exits with status 0
+      And the command's output mentions "fits app.kept.json (shaken as types)"
+      And the command's output mentions "wrote regex.pack"
 
   Rule: A program without the JS engine refuses what only the engine runs
 
