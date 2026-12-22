@@ -12,10 +12,9 @@ use ljos_syntax::{
         CallExpression, ChainElement, Expression, FormalParameters, Function, IdentifierReference,
         LogicalOperator, MemberExpression, ObjectPropertyKind, PropertyKey, SimpleAssignmentTarget,
         SpreadElement, Statement, StaticMemberExpression, TSLiteral, TSQualifiedName, TSSignature,
-        TSTupleElement,
-        TSType, TSTypeAnnotation, TSTypeName, TSTypeOperatorOperator, TSTypeParameterDeclaration,
-        TSTypeParameterInstantiation, TSTypePredicateName, TSTypeQuery, TSTypeQueryExprName,
-        UnaryOperator, VariableDeclaration, VariableDeclarationKind,
+        TSTupleElement, TSType, TSTypeAnnotation, TSTypeName, TSTypeOperatorOperator,
+        TSTypeParameterDeclaration, TSTypeParameterInstantiation, TSTypePredicateName, TSTypeQuery,
+        TSTypeQueryExprName, UnaryOperator, VariableDeclaration, VariableDeclarationKind,
     },
 };
 use oxc_ast_visit::Visit;
@@ -3184,7 +3183,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         IndexKey::Number => !f.symbol && is_number_name(&f.name),
                         IndexKey::Symbol => f.symbol,
                         IndexKey::Pattern(pattern) => !f.symbol && pattern.matches(&f.name),
-                        IndexKey::Literal(_) => false,
+                        IndexKey::Literal(_) | IndexKey::Numeral(_) => false,
                     });
                     let numbers = keyed.patterns.iter().filter(|(q, _)| q.is_number());
                     let indexes: Vec<Index> = match &key {
@@ -3216,7 +3215,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                                 .chain(keyed.string.filter(|_| number.is_none() && !covering))
                                 .collect()
                         }
-                        IndexKey::Literal(_) => Vec::new(),
+                        IndexKey::Literal(_) | IndexKey::Numeral(_) => Vec::new(),
                     };
                     let given: Vec<Ty> = fields
                         .map(|f| f.ty)
@@ -9060,7 +9059,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 };
                 shared = Some(match shared {
                     None => keys,
-                    Some(was) => was.into_iter().filter(|key| keys.contains(key)).collect(),
+                    Some(was) => self.shared_keys(was, &keys),
                 });
                 continue;
             };
@@ -9091,20 +9090,39 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             shared = Some(match shared {
                 None => keys,
-                // Of a union, a key every member has: an index signature
-                // a member lacks takes no key out of another's names.
-                Some(was) => {
-                    if keys.contains(&Ty::STRING) || was.contains(&Ty::STRING) {
-                        return Ty::ERROR;
-                    }
-                    was.into_iter().filter(|key| keys.contains(key)).collect()
-                }
+                Some(was) => self.shared_keys(was, &keys),
             });
         }
         match shared {
             Some(keys) => self.arena.union(keys),
             None => Ty::ERROR,
         }
+    }
+
+    /// Of a union, the keys every member has, as tsc's `keyof (A | B)` is
+    /// `keyof A & keyof B`: a key of one either member has, or one that an
+    /// index signature of the other takes (`0` of `number`, `"at"` of
+    /// `string`).
+    fn shared_keys(&self, was: Vec<Ty>, keys: &[Ty]) -> Vec<Ty> {
+        let covers = |keys: &[Ty], key: Ty| {
+            keys.contains(&key)
+                || match self.arena.kind(key) {
+                    Kind::Str(_) | Kind::Number => keys.contains(&Ty::STRING),
+                    Kind::Num(_) => keys.contains(&Ty::NUMBER) || keys.contains(&Ty::STRING),
+                    _ => false,
+                }
+        };
+        let mut shared: Vec<Ty> = was
+            .iter()
+            .copied()
+            .filter(|key| covers(keys, *key))
+            .collect();
+        for &key in keys {
+            if covers(&was, key) && !shared.contains(&key) {
+                shared.push(key);
+            }
+        }
+        shared
     }
 
     /// The keys tsc's `keyof` gives an array or a tuple `part`: `number`,
@@ -9162,6 +9180,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if receiver == Ty::ERROR {
             return Ty::ERROR;
         }
+        // Read through, a value that may be undefined is refused as it is
+        // in an expression (tsc's TS2532); `typeof x.a` of an optional
+        // `a` reads none.
+        let receiver = self.defined(receiver, qualified.left.span());
         let name = qualified.right.name.as_str();
         for part in self.arena.members(receiver) {
             let checked = !matches!(
@@ -9347,7 +9369,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // for it; any other key with one in it lets by.
                 if let Some(param) = self.param_named(key) {
                     let value = self.annot(value);
-                    return Some(self.arena.mapped(param, value));
+                    return Some(self.arena.mapped(param, value, false, false));
                 }
                 let mut keys = Vec::new();
                 let typed = self.index_keys(key, &mut keys);
@@ -9402,38 +9424,23 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         made.push(self.arena.array(elem, readonly));
                         continue;
                     }
-                    let Some(mut indexed) = self.arena.indexed(part) else {
+                    // Of `Record<K, V>` waiting for its `K`, the record it
+                    // makes with its members optional, or not.
+                    if let Kind::Mapped {
+                        key,
+                        value,
+                        readonly,
+                        ..
+                    } = *self.arena.kind(part)
+                    {
+                        made.push(self.arena.mapped(key, value, optional, readonly));
+                        continue;
+                    }
+                    let Some(indexed) = self.arena.indexed(part) else {
                         made.push(part);
                         continue;
                     };
-                    let fields = indexed.fields.iter().map(|field| Field {
-                        optional,
-                        ..field.clone()
-                    });
-                    indexed.fields = fields.collect();
-                    // `Partial`'s index signature reads, and takes,
-                    // `undefined` too.
-                    if optional {
-                        let maybe = |arena: &mut Arena, index: &mut Index| {
-                            index.value = arena.or(index.value, Ty::UNDEFINED);
-                        };
-                        for index in [
-                            &mut indexed.string,
-                            &mut indexed.number,
-                            &mut indexed.symbol,
-                        ]
-                        .into_iter()
-                        .flatten()
-                        {
-                            maybe(&mut self.arena, index);
-                        }
-                        let mut patterns = indexed.patterns.to_vec();
-                        for (_, index) in &mut patterns {
-                            maybe(&mut self.arena, index);
-                        }
-                        indexed.patterns = patterns.into_boxed_slice();
-                    }
-                    made.push(self.arena.object(indexed));
+                    made.push(self.arena.fields_optional(indexed, optional));
                 }
                 self.arena.union(made)
             }
@@ -9448,7 +9455,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let names: Option<Vec<Box<str>>> = named
                     .into_iter()
                     .map(|key| match key {
-                        IndexKey::Literal(name) => Some(name),
+                        IndexKey::Literal(name) | IndexKey::Numeral(name) => Some(name),
                         _ => None,
                     })
                     .collect();
@@ -10420,7 +10427,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         IndexKey::Pattern(pattern) => indexed.add_pattern(pattern, index),
                         // A key of literals is a mapped type's, which the
                         // checker does not type: anything goes there.
-                        IndexKey::Literal(_) => return Ty::ERROR,
+                        IndexKey::Literal(_) | IndexKey::Numeral(_) => return Ty::ERROR,
                     }
                 }
                 continue;
