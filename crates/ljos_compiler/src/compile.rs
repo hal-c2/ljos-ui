@@ -1140,12 +1140,26 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         value: &LjosBindingValue<'_>,
         name_span: Span,
     ) -> bool {
-        let [name] = path else { return false };
-        // A state changes its target's properties, which says nothing of
-        // the PropertyChanges' own.
-        if self.special(owner) == Some(Special::PropertyChanges) {
-            return false;
-        }
+        let (owner, name) = match path {
+            // A state changes its target's properties, which says nothing
+            // of the PropertyChanges' own; one it names by `target:` is
+            // refused as the state is entered, as qml6 refuses it.
+            [_] if self.special(owner) == Some(Special::PropertyChanges) => return false,
+            [name] => (owner, name),
+            // `label.implicitWidth` in a PropertyChanges or a Binding, where
+            // `label` is no member of its own but an id: the id's object is
+            // given the value, and qml6 refuses the file as it would a
+            // binding written in that object. Neither lists its members in
+            // full (the lookup is undecided), so an id in sight wins unless
+            // a member of the name is found, as `member_type` reads it.
+            [id, name] if !matches!(self.tree.lookup(self.types, owner, id), Lookup::Found(_)) => {
+                match self.object_in_sight(owner, id) {
+                    Some(target) => (target, name),
+                    None => return false,
+                }
+            }
+            _ => return false,
+        };
         let object = &self.tree.objects[owner];
         if object.declared.contains_key(name) {
             return false;
@@ -1211,6 +1225,19 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 Diagnostic::warning(code, format!("{message} in Ljós's table of types"), span)
             }
         });
+    }
+
+    /// The object `id` names where `owner` is written: in its context, or
+    /// one it is in.
+    fn object_in_sight(&self, owner: usize, id: &str) -> Option<usize> {
+        let mut context = Some(self.tree.objects[owner].context);
+        while let Some(at) = context {
+            if let Some(object) = self.tree.id_in(at, id) {
+                return Some(object);
+            }
+            context = self.tree.contexts[at].outer;
+        }
+        None
     }
 
     /// [`check_member`](Self::check_member) for a member of a group
@@ -1584,14 +1611,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     /// The object `id` names from the object `owner`, nearest context first.
     fn id_in_sight(&self, owner: usize, id: &str) -> Option<ObjRef> {
-        let mut context = Some(self.tree.objects[owner].context);
-        while let Some(at) = context {
-            if let Some(object) = self.tree.id_in(at, id) {
-                return Some(self.place[object]);
-            }
-            context = self.tree.contexts[at].outer;
-        }
-        None
+        self.object_in_sight(owner, id)
+            .map(|object| self.place[object])
     }
 
     /// Where a member written `path` goes, and its name there.
