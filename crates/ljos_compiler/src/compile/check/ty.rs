@@ -300,10 +300,6 @@ impl Case {
         }
     }
 
-    fn keeps(self, text: &str) -> bool {
-        self.apply(text) == text
-    }
-
     /// `hole` in this case, as tsc's `getStringMappingType` makes it: a
     /// hole already in it is as it was.
     pub(crate) fn hole(self, hole: Piece) -> Piece {
@@ -372,21 +368,24 @@ impl Pattern {
     }
 
     /// The pattern as a JSON Schema (ECMA-262) regular expression that
-    /// finds only keys of it: a `${number}` hole's digits are bounded so
-    /// that each is finite, and a hole that runs to a longer text holds
-    /// none of that text's first character, so the text is found where the
-    /// hole ends. It leaves out a few keys of the pattern, a number of more
-    /// than 200 digits among them.
+    /// finds only keys of it, which a tool's arguments are held to: a
+    /// `${string}` hole reads exactly what tsc reads, a `${number}` hole's
+    /// digits are bounded so that each is finite, and a number, bigint or
+    /// cased hole that runs to a longer text holds none of that text's
+    /// first character, so the text is found where the hole ends. It leaves
+    /// out a few keys of the pattern, a number of more than 200 digits or
+    /// over 1e99 among them.
     pub(crate) fn sure_regex(&self) -> String {
         self.expression(true)
     }
 
     /// A regular expression that finds every key of the pattern, and some
-    /// that are none: a hole that runs to a longer text is anything, the
-    /// least of it first, and a `${number}` is told by its characters only,
-    /// so `1e400` is let by. The tests hold `sure_regex` and the checker
-    /// between this and nothing.
-    #[cfg(test)]
+    /// that are none, which a tool's answer is held to, so that nothing the
+    /// checker lets a call give is refused once it has run: a `${number}`
+    /// is told by its characters only, so `1e400` is let by, a number or
+    /// bigint hole that runs to a longer text reads anything of its
+    /// characters, and a cased hole what its inside reads. The tests hold
+    /// `sure_regex` and the checker between this and nothing.
     pub(crate) fn regex(&self) -> String {
         self.expression(false)
     }
@@ -418,6 +417,11 @@ impl Pattern {
                 Piece::String if last && after.is_empty() => return regex,
                 Piece::String if last => "[\\s\\S]*".to_string(),
                 Piece::String if after.is_empty() => "[\\s\\S]".to_string(),
+                // A hole that runs to a longer text: exactly the texts it
+                // reads, where that is not too long to write.
+                Piece::String if single(after).is_none() && until_regex(after).is_some() => {
+                    until_regex(after).expect("written")
+                }
                 Piece::String => match avoid {
                     Some(c) => {
                         let mut class = String::from("[^");
@@ -540,8 +544,34 @@ fn takes_text(hole: &Piece, text: &str) -> bool {
         Piece::String | Piece::Text(_) => true,
         Piece::Number => is_number_text(text),
         Piece::BigInt => is_bigint_text(text),
-        Piece::Cased(case, inner) => case.keeps(text) && takes_text(inner, text),
+        Piece::Cased(..) => {
+            let (cases, inner) = cases_of(hole);
+            mapped(&cases, text) == text && takes_text(inner, text)
+        }
     }
+}
+
+/// The cases of a cased `hole`, outermost first, and the hole inside them.
+fn cases_of(hole: &Piece) -> (Vec<Case>, &Piece) {
+    let mut cases: Vec<Case> = Vec::new();
+    let mut inner = hole;
+    while let Piece::Cased(case, of) = inner {
+        cases.push(*case);
+        inner = of;
+    }
+    (cases, inner)
+}
+
+/// `text` mapped by `cases` (outermost first) as tsc maps a string to a
+/// string mapping type of them: the innermost case first, each on what the
+/// one inside it made. Text is of the mappings when that leaves it as it is:
+/// `ABC` is of `Uppercase<Lowercase<string>>`, as `Lowercase` makes it
+/// `abc` and `Uppercase` `ABC` again, though `Lowercase` alone changes it.
+fn mapped(cases: &[Case], text: &str) -> String {
+    cases
+        .iter()
+        .rev()
+        .fold(text.to_string(), |text, case| case.apply(&text))
 }
 
 /// What a template literal type of no pattern is.
@@ -566,6 +596,239 @@ const SPACE: &[(char, char)] = &[
     ('\u{3000}', '\u{3000}'),
     ('\u{feff}', '\u{feff}'),
 ];
+
+/// The longest regular expression `until_regex` writes, and the longest
+/// text it writes one for: a longer one is left to a hole's other forms.
+const UNTIL_LONGEST: usize = 4096;
+const UNTIL_TEXT: usize = 64;
+
+/// A regular expression of exactly the texts a `${string}` hole reads
+/// before `text`, as tsc reads it: those `h` where `text` is first found in
+/// `h` and `text` at the end of `h`, so that tsc stops the hole there.
+/// `x${string}yz` reads `xyayz`, its hole `ya`. Written from the automaton
+/// that finds `text` (Knuth, Morris and Pratt's), whose states are how much
+/// of `text` the characters read so far end with: a hole's text never
+/// reaches all of it, and neither does `text` read after it, until its
+/// last character. `None` where it would be longer than `UNTIL_LONGEST`.
+fn until_regex(text: &str) -> Option<String> {
+    let d: Vec<char> = text.chars().collect();
+    let n = d.len();
+    if n == 0 || n > UNTIL_TEXT {
+        return None;
+    }
+    // The longest proper prefix of `d[..=i]` that ends it.
+    let mut border = vec![0usize; n];
+    for i in 1..n {
+        let mut k = border[i - 1];
+        while k > 0 && d[i] != d[k] {
+            k = border[k - 1];
+        }
+        if d[i] == d[k] {
+            k += 1;
+        }
+        border[i] = k;
+    }
+    let step = |mut q: usize, c: char| loop {
+        if q < n && d[q] == c {
+            break q + 1;
+        }
+        if q == 0 {
+            break 0;
+        }
+        q = border[q - 1];
+    };
+    let mut alphabet = d.clone();
+    alphabet.sort_unstable();
+    alphabet.dedup();
+    // The states, then the start and the end.
+    let (start, end) = (n, n + 1);
+    let mut edges: Vec<Vec<Option<Re>>> = vec![vec![None; n + 2]; n + 2];
+    edges[start][0] = Some(Re::Nil);
+    for (q, row) in edges.iter_mut().enumerate().take(n) {
+        let reads_on = d[..n - 1].iter().try_fold(q, |q, &c| {
+            let q = step(q, c);
+            (q < n).then_some(q)
+        });
+        if reads_on.is_some() {
+            row[end] = Some(Re::Nil);
+        }
+        let mut to: Vec<Vec<char>> = vec![Vec::new(); n];
+        for &c in &alphabet {
+            let next = step(q, c);
+            if next < n {
+                to[next].push(c);
+            }
+        }
+        for (next, chars) in to.into_iter().enumerate() {
+            let label = if next == 0 {
+                // Every character `text` does not hold starts it over.
+                let others: Vec<(char, char)> = alphabet
+                    .iter()
+                    .filter(|c| !chars.contains(c))
+                    .map(|&c| (c, c))
+                    .collect();
+                if others.is_empty() {
+                    "[\\s\\S]".to_string()
+                } else {
+                    let mut class = String::from("[^");
+                    for (c, _) in others {
+                        push_class_char(&mut class, c);
+                    }
+                    class.push(']');
+                    class
+                }
+            } else if chars.is_empty() {
+                continue;
+            } else {
+                let ranges: Vec<(char, char)> = chars.iter().map(|&c| (c, c)).collect();
+                class(&ranges, None).expect("a character")
+            };
+            row[next] = Re::or(row[next].take(), Re::Atom(label));
+        }
+    }
+    // Each state taken out, the last first, leaves the paths through it
+    // as the expressions of the edges around it.
+    for k in (0..n).rev() {
+        let looped = edges[k][k].take().map(Re::star).unwrap_or(Re::Nil);
+        for i in (0..n + 2).filter(|&i| i != k) {
+            let Some(into) = edges[i][k].take() else {
+                continue;
+            };
+            for j in (0..n + 2).filter(|&j| j != k) {
+                if let Some(out) = edges[k][j].clone() {
+                    let path = Re::then(vec![into.clone(), looped.clone(), out]);
+                    edges[i][j] = Re::or(edges[i][j].take(), path);
+                }
+            }
+        }
+        edges[k].fill(None);
+    }
+    let regex = edges[start][end].take()?.written();
+    (regex.len() <= UNTIL_LONGEST).then_some(regex)
+}
+
+/// A regular expression as `until_regex` builds it.
+#[derive(Clone, PartialEq)]
+enum Re {
+    /// The empty text.
+    Nil,
+    /// One character, or a class of them.
+    Atom(String),
+    Then(Vec<Re>),
+    Or(Vec<Re>),
+    Star(Box<Re>),
+}
+
+impl Re {
+    fn then(parts: Vec<Re>) -> Re {
+        let mut all: Vec<Re> = Vec::new();
+        for part in parts {
+            match part {
+                Re::Nil => {}
+                Re::Then(inner) => all.extend(inner),
+                part => all.push(part),
+            }
+        }
+        match all.len() {
+            0 => Re::Nil,
+            1 => all.pop().expect("one"),
+            _ => Re::Then(all),
+        }
+    }
+
+    fn or(was: Option<Re>, more: Re) -> Option<Re> {
+        let Some(was) = was else {
+            return Some(more);
+        };
+        let mut all: Vec<Re> = match was {
+            Re::Or(parts) => parts,
+            was => vec![was],
+        };
+        for part in match more {
+            Re::Or(parts) => parts,
+            more => vec![more],
+        } {
+            if !all.contains(&part) {
+                all.push(part);
+            }
+        }
+        Some(if all.len() == 1 {
+            all.pop().expect("one")
+        } else {
+            Re::Or(all)
+        })
+    }
+
+    fn star(self) -> Re {
+        match self {
+            Re::Nil => Re::Nil,
+            star @ Re::Star(_) => star,
+            // The empty text a star takes anyway.
+            Re::Or(parts) => {
+                let parts: Vec<Re> = parts.into_iter().filter(|p| *p != Re::Nil).collect();
+                match parts.len() {
+                    0 => Re::Nil,
+                    1 => Re::Star(Box::new(parts.into_iter().next().expect("one"))),
+                    _ => Re::Star(Box::new(Re::Or(parts))),
+                }
+            }
+            re => Re::Star(Box::new(re)),
+        }
+    }
+
+    fn written(&self) -> String {
+        let mut out = String::new();
+        self.write(&mut out);
+        out
+    }
+
+    /// Written to stand alone: a choice in a group.
+    fn write(&self, out: &mut String) {
+        match self {
+            Re::Nil => {}
+            Re::Atom(atom) => out.push_str(atom),
+            Re::Then(parts) => {
+                for part in parts {
+                    match part {
+                        Re::Or(_) => part.write_group(out),
+                        part => part.write(out),
+                    }
+                }
+            }
+            Re::Or(_) => self.write_group(out),
+            Re::Star(inner) => {
+                match &**inner {
+                    Re::Atom(atom) => out.push_str(atom),
+                    inner => inner.write_group(out),
+                }
+                out.push('*');
+            }
+        }
+    }
+
+    /// Written as one item, which a star or what follows cannot split:
+    /// a choice of the empty text is its other choices made optional.
+    fn write_group(&self, out: &mut String) {
+        let Re::Or(parts) = self else {
+            out.push_str("(?:");
+            self.write(out);
+            out.push(')');
+            return;
+        };
+        let kept: Vec<&Re> = parts.iter().filter(|p| **p != Re::Nil).collect();
+        out.push_str("(?:");
+        for (at, part) in kept.iter().enumerate() {
+            if at > 0 {
+                out.push('|');
+            }
+            part.write(out);
+        }
+        out.push(')');
+        if kept.len() < parts.len() {
+            out.push('?');
+        }
+    }
+}
 
 /// A regular expression of `is_number_text`'s texts that hold no `avoid`,
 /// but that it lets by a number too big to be finite, unless `finite`
@@ -616,12 +879,7 @@ fn bigint_regex(avoid: Option<char>) -> String {
 /// number or bigint, decimal digits, which no case changes. It leaves out
 /// the other keys of the hole, which a schema holds to its other rules.
 fn cased_regex(hole: &Piece, avoid: Option<char>, one: bool) -> String {
-    let mut cases: Vec<Case> = Vec::new();
-    let mut inner = hole;
-    while let Piece::Cased(case, of) = inner {
-        cases.push(*case);
-        inner = of;
-    }
+    let (cases, inner) = cases_of(hole);
     let digit = class(&[('0', '9')], avoid).expect("more than one digit");
     match inner {
         Piece::Number if one => digit,
@@ -637,16 +895,20 @@ fn cased_regex(hole: &Piece, avoid: Option<char>, one: bool) -> String {
             format!("(?:{})", forms.join("|"))
         }
         _ => {
-            // The ASCII characters every case leaves as they are, first or
-            // after it.
+            // The ASCII characters the cases, mapped one on another, leave
+            // as they are, first or after it: a case maps each of them to
+            // one character, and `Capitalize` and `Uncapitalize` only the
+            // first.
             let kept = |first: bool| -> Vec<(char, char)> {
+                let cases: Vec<Case> = cases
+                    .iter()
+                    .copied()
+                    .filter(|case| first || case.whole())
+                    .collect();
                 let mut ranges: Vec<(char, char)> = Vec::new();
                 for c in (0u8..=0x7f).map(char::from) {
                     let text = c.to_string();
-                    if cases
-                        .iter()
-                        .all(|case| (!first && !case.whole()) || case.keeps(&text))
-                    {
+                    if mapped(&cases, &text) == text {
                         match ranges.last_mut() {
                             Some((_, to)) if *to as u32 + 1 == c as u32 => *to = c,
                             _ => ranges.push((c, c)),
@@ -711,8 +973,8 @@ fn class(ranges: &[(char, char)], avoid: Option<char>) -> Option<String> {
     for &(from, to) in ranges {
         match avoid {
             Some(c) if from <= c && c <= to => {
-                let below = char::from_u32(c as u32 - 1).filter(|_| c > from);
-                let above = char::from_u32(c as u32 + 1).filter(|_| c < to);
+                let below = char_before(c).filter(|_| c > from);
+                let above = char_after(c).filter(|_| c < to);
                 if let Some(below) = below {
                     push(&mut out, from, below);
                 }
@@ -727,11 +989,34 @@ fn class(ranges: &[(char, char)], avoid: Option<char>) -> Option<String> {
     any.then_some(out)
 }
 
+/// The character before `c`, past the surrogates, which are none; none
+/// before NUL.
+fn char_before(c: char) -> Option<char> {
+    match c {
+        '\0' => None,
+        '\u{e000}' => Some('\u{d7ff}'),
+        c => char::from_u32(c as u32 - 1),
+    }
+}
+
+/// The character after `c`, past the surrogates; none after the last.
+fn char_after(c: char) -> Option<char> {
+    match c {
+        '\u{d7ff}' => Some('\u{e000}'),
+        c => char::from_u32(c as u32 + 1),
+    }
+}
+
+/// `c` in a class: `\uXXXX` in the Basic Multilingual Plane and `\u{X}`
+/// past it, both of which ECMA-262's unicode mode and Rust's `regex` read
+/// as one code point.
 fn push_class_char(out: &mut String, c: char) {
     if c.is_ascii_graphic() || c == ' ' {
         push_escaped(out, &c.to_string(), true);
-    } else {
+    } else if (c as u32) <= 0xffff {
         out.push_str(&format!("\\u{:04X}", c as u32));
+    } else {
+        out.push_str(&format!("\\u{{{:X}}}", c as u32));
     }
 }
 
@@ -1441,6 +1726,9 @@ pub(crate) struct Arena {
     /// `() => string`: any object's `toString`, made with the arena for
     /// `Checker::takes`, which makes no type.
     to_string: Ty,
+    /// `() => symbol`: a symbol's `valueOf`, made with the arena for the
+    /// same reason.
+    symbol_value_of: Ty,
     /// The name of each interface's type: a type of its own, apart from
     /// the type `{ … }` of the same members (see `interface`).
     interfaces: HashMap<Ty, Box<str>>,
@@ -1462,6 +1750,7 @@ impl Arena {
             primitive_members: HashMap::new(),
             primitive_wanted: Vec::new(),
             to_string: Ty::ERROR,
+            symbol_value_of: Ty::ERROR,
             interfaces: HashMap::new(),
             declared: HashMap::new(),
         };
@@ -1485,12 +1774,18 @@ impl Arena {
             arena.intern(kind);
         }
         arena.to_string = super::builtins::to_string(&mut arena);
+        arena.symbol_value_of = super::builtins::symbol_value_of(&mut arena);
         arena
     }
 
     /// `() => string`, what `toString` is on any object that has no other.
     pub(crate) fn to_string(&self) -> Ty {
         self.to_string
+    }
+
+    /// `() => symbol`, what `valueOf` is on a symbol.
+    pub(crate) fn symbol_value_of(&self) -> Ty {
+        self.symbol_value_of
     }
 
     pub(crate) fn kind(&self, ty: Ty) -> &Kind {
@@ -3443,6 +3738,127 @@ mod tests {
                 assert!(of || !sure.is_match(key), "{pattern} does not read {key:?}");
             }
         }
+    }
+
+    /// Case mappings one inside another map a text one after another, the
+    /// innermost first, as tsc does (checked against tsc 7.0.2): `ABC` is of
+    /// `Uppercase<Lowercase<string>>`, though `Lowercase` alone changes it.
+    #[test]
+    fn cases_one_inside_another_map_one_after_another() {
+        let of = |outer: Case, inner: Case| pattern(&[outer.hole(inner.hole(Piece::String))]);
+        let cases = [
+            (of(Case::Upper, Case::Lower), "ABC", "aBC"),
+            (of(Case::Lower, Case::Upper), "abc", "Abc"),
+            (of(Case::Capital, Case::Lower), "Abc", "ABc"),
+            (of(Case::Uncapital, Case::Upper), "aBC", "abc"),
+        ];
+        for (pattern, of, not) in &cases {
+            assert!(pattern.matches(of), "{pattern} reads {of:?}");
+            assert!(!pattern.matches(not), "{pattern} does not read {not:?}");
+            let sure = regex::Regex::new(&pattern.sure_regex()).expect("a regular expression");
+            let full = regex::Regex::new(&pattern.regex()).expect("a regular expression");
+            assert!(
+                sure.is_match(of),
+                "{pattern}: {} and {of:?}",
+                pattern.sure_regex()
+            );
+            for key in [
+                "", "A", "a", "ABC", "aBC", "abc", "Abc", "ABc", "a1", "\u{e9}",
+            ] {
+                let reads = pattern.matches(key);
+                assert!(!reads || full.is_match(key), "{pattern} reads {key:?}");
+                assert!(
+                    reads || !sure.is_match(key),
+                    "{pattern} does not read {key:?}"
+                );
+            }
+        }
+    }
+
+    /// A class leaves out a character at either end of a range, NUL and
+    /// those beside the surrogates among them, and writes one past the
+    /// Basic Multilingual Plane as one code point.
+    #[test]
+    fn a_class_leaves_out_any_character() {
+        assert_eq!(
+            class(&[('\0', 'z')], Some('\0')).as_deref(),
+            Some("[\\u0001-z]")
+        );
+        assert_eq!(class(&[('\0', '\0')], Some('\0')), None);
+        assert_eq!(
+            class(&[('\u{d000}', '\u{e100}')], Some('\u{e000}')).as_deref(),
+            Some("[\\uD000-\\uD7FF\\uE001-\\uE100]")
+        );
+        assert_eq!(
+            class(&[('\u{d000}', '\u{e100}')], Some('\u{d7ff}')).as_deref(),
+            Some("[\\uD000-\\uD7FE\\uE000-\\uE100]")
+        );
+        let wide = class(&[('a', '\u{1f600}')], Some('b')).expect("a class");
+        assert_eq!(wide, "[ac-\\u{1F600}]");
+        let wide = regex::Regex::new(&wide).expect("a regular expression");
+        assert!(wide.is_match("\u{1f600}"));
+        assert!(!wide.is_match("b"));
+        // A cased hole before a text that starts with NUL.
+        let nul = pattern(&[Case::Upper.hole(Piece::String), text("\0@"), Piece::String]);
+        let sure = regex::Regex::new(&nul.sure_regex()).expect("a regular expression");
+        assert!(nul.matches("AB\0@x"));
+        assert!(sure.is_match("AB\0@x"));
+        assert!(!sure.is_match("aB\0@x"));
+    }
+
+    /// A `${string}` hole that runs to a longer text reads exactly what tsc
+    /// reads, up to where that text is first found, in both expressions:
+    /// every text of up to two characters for the hole's text, and every
+    /// key of up to seven, of three letters.
+    #[test]
+    fn a_string_hole_runs_to_the_first_of_a_longer_text_exactly() {
+        let letters = ['a', 'b', 'c'];
+        let mut keys: Vec<String> = vec![String::new()];
+        let mut last: Vec<String> = vec![String::new()];
+        for _ in 0..7 {
+            last = last
+                .iter()
+                .flat_map(|key| letters.iter().map(move |c| format!("{key}{c}")))
+                .collect();
+            keys.extend(last.iter().cloned());
+        }
+        let mut texts: Vec<String> = Vec::new();
+        for len in 2..=4 {
+            texts.extend(
+                keys.iter()
+                    .filter(|k| k.len() == len && !k.contains('c'))
+                    .cloned(),
+            );
+        }
+        for after in &texts {
+            for pattern in [
+                pattern(&[Piece::String, text(after), Piece::String]),
+                pattern(&[text("c"), Piece::String, text(after)]),
+                pattern(&[Piece::String, text(after), Piece::Number]),
+            ] {
+                let full = regex::Regex::new(&pattern.regex()).expect("a regular expression");
+                let sure = regex::Regex::new(&pattern.sure_regex()).expect("a regular expression");
+                let exact = !pattern.0.contains(&Piece::Number);
+                for key in &keys {
+                    let reads = pattern.matches(key);
+                    assert!(!reads || full.is_match(key), "{pattern} reads {key:?}");
+                    assert!(
+                        reads || !sure.is_match(key),
+                        "{pattern} does not read {key:?}"
+                    );
+                    if exact {
+                        assert_eq!(reads, sure.is_match(key), "{pattern} and {key:?}");
+                    }
+                }
+            }
+        }
+        // The text after a `${number}`: the hole before it reads `ya`.
+        let value = pattern(&[text("x"), Piece::String, text("yz"), Piece::Number]);
+        let sure = regex::Regex::new(&value.sure_regex()).expect("a regular expression");
+        assert!(value.matches("xyayz1"));
+        assert!(sure.is_match("xyayz1"));
+        assert!(!sure.is_match("xyzyz1"));
+        assert!(!value.matches("xyzyz1"));
     }
 
     #[test]

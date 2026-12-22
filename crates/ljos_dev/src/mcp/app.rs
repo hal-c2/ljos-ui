@@ -480,8 +480,11 @@ fn called(
         Value::Object(_) => value,
         other => json!({ "value": other }),
     };
+    // The refusal names where the answer does not fit and never what it
+    // holds there: what a tool gives may be what only the application was
+    // to see, and the agent gets nothing of a refused answer.
     if let Some(schema) = output
-        && let Err(e) = schema::validate(schema, &value)
+        && let Err(e) = schema::validate_answer(schema, &value)
     {
         return Err(SurfaceError::new(
             ErrorCode::AppFaulted,
@@ -507,6 +510,7 @@ mod tests {
         let err = called("count", Ok(r#"{"n":"three"}"#.into()), Some(&schema)).unwrap_err();
         assert_eq!(err.code, ErrorCode::AppFaulted);
         assert!(err.message.contains("/n"), "{}", err.message);
+        assert!(!err.message.contains("three"), "{}", err.message);
     }
 
     #[test]

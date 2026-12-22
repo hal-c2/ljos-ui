@@ -81,7 +81,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             let input = match sig.params.first() {
                 Some(param) => {
                     let ty = self.arena.without_undefined(param.ty);
-                    self.schema(ty, 0)
+                    self.schema(ty, 0, Side::Argument)
                 }
                 None => None,
             };
@@ -125,12 +125,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         ) {
             return None;
         }
-        self.schema(ty, 0)
+        self.schema(ty, 0, Side::Answer)
     }
 
     /// The JSON Schema of `ty`; `None` where the types say nothing (any
-    /// value fits). `depth` stops a type that holds itself.
-    fn schema(&mut self, ty: Ty, depth: u32) -> Option<Literal> {
+    /// value fits). `depth` stops a type that holds itself. An argument's
+    /// lets by only what the checker takes, an answer's all of it (`Side`).
+    fn schema(&mut self, ty: Ty, depth: u32, side: Side) -> Option<Literal> {
         if depth > 16 {
             return None;
         }
@@ -139,7 +140,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Kind::String | Kind::Color => of("string"),
             Kind::Template(pattern) => Some(Literal::Object(vec![
                 ("type".into(), text("string")),
-                ("pattern".into(), text(&pattern.sure_regex())),
+                (
+                    "pattern".into(),
+                    text(&match side {
+                        Side::Argument => pattern.sure_regex(),
+                        Side::Answer => pattern.regex(),
+                    }),
+                ),
             ])),
             Kind::Number => of("number"),
             Kind::Boolean => of("boolean"),
@@ -165,7 +172,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 for field in fields.iter().filter(|field| !field.symbol) {
                     let ty = self.arena.without_undefined(field.ty);
                     let schema = self
-                        .schema(ty, depth + 1)
+                        .schema(ty, depth + 1, side)
                         .unwrap_or_else(|| Literal::Object(Vec::new()));
                     properties.push((field.name.to_string(), schema));
                     if !field.optional {
@@ -180,7 +187,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     schema.push(("required".into(), Literal::List(required)));
                 }
                 // TypeScript's object types are open, but an argument the
-                // tool never reads is a mistake the agent should hear of.
+                // tool never reads is a mistake the agent should hear of. An
+                // answer is as open as its type: a record the call gives may
+                // have members its type does not name, as `const r = { a: 1,
+                // b: 2 }; return r` gives `{ a: number }` its `b`.
                 // A key a number or template index signature reads is held
                 // to what it takes, each one's at once, as tsc reads the key
                 // by each that covers it; every other key to what the string
@@ -197,33 +207,41 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // whose size is under 1e-307 or 1e308 and over) are held the
                 // same way.
                 let anything = || Literal::Object(Vec::new());
-                let string_value = string.map(|index| self.schema(index.value, depth + 1));
+                let string_value = string.map(|index| self.schema(index.value, depth + 1, side));
                 let mut patterns: Vec<(String, Literal)> = Vec::new();
                 if let Some(number) = number {
                     let value = self
-                        .schema(number.value, depth + 1)
+                        .schema(number.value, depth + 1, side)
                         .unwrap_or_else(anything);
                     patterns.push((NUMBER_KEY.into(), value));
                 }
                 if let Kind::Indexed(indexed) = &kind {
                     for (pattern, index) in indexed.patterns.iter() {
-                        let value = self.schema(index.value, depth + 1).unwrap_or_else(anything);
+                        let value = self
+                            .schema(index.value, depth + 1, side)
+                            .unwrap_or_else(anything);
                         patterns.push((pattern.sure_regex(), value));
                     }
                 }
                 if !patterns.is_empty() {
                     schema.push(("patternProperties".into(), Literal::Object(patterns)));
                 }
-                let rest = match string_value {
-                    Some(value) => value.unwrap_or(Literal::Bool(true)),
-                    None => Literal::Bool(false),
+                // Every member of an answer fits its string index, as tsc
+                // holds each member, each index and each member of a
+                // record it is given to; with none, any member is let by.
+                let rest = match (string_value, side) {
+                    (Some(value), _) => Some(value.unwrap_or(Literal::Bool(true))),
+                    (None, Side::Argument) => Some(Literal::Bool(false)),
+                    (None, Side::Answer) => None,
                 };
-                schema.push(("additionalProperties".into(), rest));
+                if let Some(rest) = rest {
+                    schema.push(("additionalProperties".into(), rest));
+                }
                 Some(Literal::Object(schema))
             }
             Kind::Array { elem, .. } => {
                 let mut schema = vec![("type".into(), text("array"))];
-                if let Some(items) = self.schema(elem, depth + 1) {
+                if let Some(items) = self.schema(elem, depth + 1, side) {
                     schema.push(("items".into(), items));
                 }
                 Some(Literal::Object(schema))
@@ -239,7 +257,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     .filter(|&p| !matches!(self.arena.kind(p), Kind::Undefined | Kind::Void))
                     .collect();
                 if parts.len() == 1 {
-                    return self.schema(parts[0], depth);
+                    return self.schema(parts[0], depth, side);
                 }
                 let strings: Option<Vec<Literal>> = parts
                     .iter()
@@ -263,7 +281,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let mut options = Vec::new();
                 for part in parts {
                     // A part that says nothing lets anything by.
-                    options.push(self.schema(part, depth + 1)?);
+                    options.push(self.schema(part, depth + 1, side)?);
                 }
                 Some(Literal::Object(vec![(
                     "anyOf".into(),
@@ -307,6 +325,17 @@ const NUMBER_KEY: &str = concat!(
     r"|-(?:[7-9]|[1-9][0-9]|[12][0-9]{2}|30[0-7])",
     r")))$",
 );
+
+/// Which way a schema holds values. A tool's arguments are refused before
+/// it runs, so their schema lets by only what the checker takes, and leaves
+/// out what it cannot say exactly. Its answer is refused after the call has
+/// run, so its schema lets by all the checker lets the call give, and some
+/// that is none of it.
+#[derive(Clone, Copy)]
+enum Side {
+    Argument,
+    Answer,
+}
 
 fn text(s: &str) -> Literal {
     Literal::String(s.to_string())

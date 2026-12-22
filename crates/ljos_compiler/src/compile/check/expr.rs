@@ -8205,6 +8205,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     "number" => Ty::NUMBER,
                     "string" => Ty::STRING,
                     "boolean" => Ty::BOOLEAN,
+                    "symbol" => Ty::SYMBOL,
                     "undefined" => Ty::UNDEFINED,
                     "object" => self.arena.or(Ty::OBJECT, Ty::NULL),
                     "function" => self.any_function(),
@@ -8222,6 +8223,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                                 (true, "number") => Ty::NUMBER,
                                 (true, "string") => Ty::STRING,
                                 (true, "boolean") => Ty::BOOLEAN,
+                                (true, "symbol") => Ty::SYMBOL,
                                 (true, "object") => Ty::OBJECT,
                                 (true, "undefined") => Ty::NEVER,
                                 (true, "function") => self.any_function(),
@@ -8239,6 +8241,22 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             }
                         }
                         let of = self.arena.type_of(part);
+                        // An object type a primitive goes into, `{}` or
+                        // `{ length: number }`, is that primitive where
+                        // typeof says it is one, as tsc narrows it.
+                        let primitive = match name {
+                            "number" => Some(Ty::NUMBER),
+                            "string" => Some(Ty::STRING),
+                            "boolean" => Some(Ty::BOOLEAN),
+                            "symbol" => Some(Ty::SYMBOL),
+                            _ => None,
+                        };
+                        if equal
+                            && of == Some("object")
+                            && let Some(primitive) = primitive
+                        {
+                            return self.takes(part, primitive).then_some(primitive);
+                        }
                         let same = of.is_none_or(|of| of == name);
                         (same == equal || of.is_none()).then_some(part)
                     })

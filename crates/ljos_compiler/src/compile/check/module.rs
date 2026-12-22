@@ -1195,9 +1195,20 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 if self.all_take(index.value, &values, true, &mut Vec::new()) {
                     continue;
                 }
-                let (want, got) = {
-                    let want = self.word(index.value);
-                    self.told_apart(index.value, want, first.value)
+                // What it reads is named as tsc names it: the intersection
+                // where more than one object type is in it at once.
+                let (want, got) = match self.intersection(&values).as_slice() {
+                    [term] if term.len() > 1 => {
+                        let parts: Vec<String> = term
+                            .iter()
+                            .map(|&part| self.arena.display(part, &|o| self.obj_name(o)))
+                            .collect();
+                        (self.word(index.value), format!("`{}`", parts.join(" & ")))
+                    }
+                    _ => {
+                        let want = self.word(index.value);
+                        self.told_apart(index.value, want, first.value)
+                    }
                 };
                 let (key, name, base) = (keys.name(), interface.id.name.as_str(), self.word(ty));
                 self.report(
