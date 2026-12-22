@@ -486,6 +486,48 @@ Feature: Controllers: behaviour an item is given by declaring it
         ljos: 2 errors
         """
 
+    # TypeScript 7.0.2: TS1117 at 3:11, 6:37 and 9:13, TS2300 at 13:11 and 14:11.
+    Scenario: The checker reports what a controller writes twice
+      Given the file "made.ts":
+        """ts
+        export const Top = controller({
+          properties: { width: 600 },
+          properties: { height: 400 },
+        })
+        export const Inner = controller({
+          properties: { width: 600, width: 400 },
+          bindings: {
+            wide: () => true,
+            wide: () => false,
+          },
+        })
+        export const Hooks = controller({
+          attached() { },
+          attached() { },
+        })
+        """
+      And the file "Pick.ljos":
+        """ljos
+        import Ljos.Ui
+        import "made.ts" as Made
+        Item {
+          Made.Top {}
+          Made.Inner {}
+          Made.Hooks {}
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        made.ts:3:11: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        made.ts:6:37: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        made.ts:9:13: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        made.ts:13:11: error: Duplicate identifier 'attached'. [ts-duplicate-member]
+        made.ts:14:11: error: Duplicate identifier 'attached'. [ts-duplicate-member]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
   Rule: A Controller needs an item to act on
 
     Scenario: The checker reports a Controller declared outside an item
