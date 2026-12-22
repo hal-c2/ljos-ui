@@ -704,8 +704,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         // What `next` passes in is `any` where nothing types it, which
         // TypeScript says of a `yield` whose value is read where nothing
-        // else is wanted (TS7057).
-        if !unused && !self.fns[at].next_typed && want.is_none_or(|want| want == Ty::ERROR) {
+        // else is wanted (TS7057). A `yield*` is what it delegates to
+        // returns, which `next` has no say in.
+        if !unused
+            && !inner.delegate
+            && !self.fns[at].next_typed
+            && want.is_none_or(|want| want == Ty::ERROR)
+        {
             let start = inner.span.start;
             self.report(
                 Code::TsNoAny,
@@ -753,9 +758,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// Reads `e`, whose value nothing reads: a `yield` there asks no type
-    /// of what `next` passes in.
+    /// of what `next` passes in. A comma's value is its last expression's,
+    /// so that one is dropped with it (`void (f(), yield 1)`).
     fn expr_unused(&mut self, e: &Expression<'a>) -> Ty {
-        if let Expression::YieldExpression(inner) = e.without_parentheses() {
+        let mut dropped = e.without_parentheses();
+        while let Expression::SequenceExpression(sequence) = dropped
+            && let Some(last) = sequence.expressions.last()
+        {
+            dropped = last.without_parentheses();
+        }
+        if let Expression::YieldExpression(inner) = dropped {
             self.unused_yield = Some(inner.span.start);
         }
         let ty = self.expr(e, None);
@@ -5320,9 +5332,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let Some((last, before)) = sequence.expressions.split_last() else {
                     return Ty::UNDEFINED;
                 };
+                // The expressions before the last are read as dropped,
+                // which must not forget that the last may be too.
+                let unused = self.unused_yield;
                 for expression in before {
                     self.expr_unused(expression);
                 }
+                self.unused_yield = unused;
                 self.expr(last, want)
             }
             Expression::StaticMemberExpression(_)
