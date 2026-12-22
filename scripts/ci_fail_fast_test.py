@@ -26,9 +26,17 @@ HEAD = "a" * 40
 # with), `annotations_error` (one only the annotations read fails with), `create_error` and
 # `cancel_error` (one every check run creation, or the cancel, fails with: a fork's read-only
 # token is 403 for both). Every call is appended to CALLS, one JSON list per line.
+#
+# A check run this creates joins `checks`, as one of the current ATTEMPT. GitHub counts it as a
+# job of the run whose check suite it lands in, and while a rerun goes on `filter=latest` leaves
+# out what an earlier attempt of that run posted (seen on run 51049173653 and four others).
+# That `filter=all` still has it then is GitHub's documentation and what it answers once the
+# rerun is over; no rerun in progress was asked. A check with no `attempt` is one in another
+# run's suite, which `latest` does show.
 GH = textwrap.dedent('''\
     #!/usr/bin/env python3
     import json, os, subprocess, sys
+    from urllib.parse import parse_qs
     args = sys.argv[1:]
     with open(os.environ["CALLS"], "a") as f:
         f.write(json.dumps(args) + "\\n")
@@ -62,10 +70,18 @@ GH = textwrap.dedent('''\
             refuse(state["annotations_error"])
         answer(state.get("annotations", {}).get(path.split("/")[1], []))
     if path.endswith("/check-runs") and path.startswith("commits/"):
-        answer({"check_runs": state.get("checks", [])})
+        query = parse_qs(args[1].partition("?")[2])
+        found = [c for c in state.get("checks", []) if c["name"] == query["check_name"][0]]
+        if query.get("filter", ["latest"])[0] == "latest":
+            found = [c for c in found if c.get("attempt") in (None, int(os.environ["ATTEMPT"]))][-1:]
+        answer({"check_runs": found[::-1]})
     if path == "check-runs":
         if "create_error" in state:
             refuse(state["create_error"])
+        fields = dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "-f")
+        state.setdefault("checks", []).append(
+            {**fields, "attempt": int(os.environ["ATTEMPT"])})
+        json.dump(state, open(os.environ["STATE"], "w"))
         print('{"id": 1}')
         sys.exit(0)
     sys.exit(f"stand-in gh: no answer for {args}")
@@ -119,6 +135,81 @@ class FailFast(unittest.TestCase):
                         fields[k] = v
                 out.append(fields)
         return out
+
+    def attempt(self, number: int, **jobs: str) -> None:
+        """One attempt of the run, as ci.yml's jobs drive the script: each job in `jobs` reconciles
+        first and stops when it `fails`. A job `cancelled` is stopped by another's cancel before
+        its own fail-fast step, and a job left out was not rerun. When the attempt ends, GitHub
+        carries every job of the attempt before that this one has none of over to it, as it was,
+        and it counts a check run the script posted as one."""
+        for job in jobs:
+            out = self.run_script("reconcile", ATTEMPT=str(number), JOB=job)
+            self.assertEqual(out.returncode, 0, out.stderr)
+        for job, ending in jobs.items():
+            if ending == "fails":
+                out = self.run_script("stop", ATTEMPT=str(number), JOB=job)
+                self.assertEqual(out.returncode, 0, out.stderr)
+        state = json.loads((self.dir / "state.json").read_text())
+        checks = state.setdefault("checks", [])
+        have = {c["name"] for c in checks if c.get("attempt") == number}
+        before = {c["name"]: c for c in checks if c.get("attempt") == number - 1}
+        checks += [{**c, "attempt": number} for name, c in before.items() if name not in have]
+        self.given(**state)
+
+    def shown(self) -> dict[str, str]:
+        """What the pull request shows: the newest check run of each name."""
+        checks = json.loads((self.dir / "state.json").read_text()).get("checks", [])
+        return {c["name"]: c["conclusion"] for c in checks}
+
+    def test_a_job_that_passes_when_rerun_shows_no_failure(self) -> None:
+        self.attempt(1, features="fails")
+        self.assertEqual(self.shown(), {"failed: features": "failure"})
+        self.attempt(2, features="passes")
+        self.assertEqual(self.shown(), {"failed: features": "neutral"})
+
+    def test_a_job_that_passed_when_rerun_stays_clear_on_every_later_attempt(self) -> None:
+        # Attempt 3 reruns the whole run, attempt 4 another job alone.
+        self.attempt(1, features="fails", clippy="cancelled")
+        self.attempt(2, features="passes", clippy="passes")
+        self.attempt(3, features="passes", clippy="passes")
+        self.attempt(4, clippy="passes")
+        self.assertEqual(self.shown(), {"failed: features": "neutral"})
+
+    def test_a_job_that_passes_on_its_third_attempt_shows_no_failure(self) -> None:
+        self.attempt(1, features="fails")
+        self.attempt(2, features="fails")
+        self.attempt(3, features="passes")
+        self.assertEqual(self.shown(), {"failed: features": "neutral"})
+
+    def test_a_job_that_fails_again_when_rerun_shows_its_newest_failure(self) -> None:
+        self.attempt(1, features="fails")
+        self.attempt(2, features="fails")
+        self.assertEqual(self.shown(), {"failed: features": "failure"})
+        [first, superseded, second] = self.created()
+        self.assertEqual([c["conclusion"] for c in (first, superseded, second)], ["failure", "neutral", "failure"])
+
+    def test_a_job_that_passed_when_rerun_and_then_fails_shows_the_failure(self) -> None:
+        self.attempt(1, features="fails")
+        self.attempt(2, features="passes")
+        self.attempt(3, features="fails")
+        self.assertEqual(self.shown(), {"failed: features": "failure"})
+
+    def test_a_failed_job_that_is_not_rerun_keeps_its_failure(self) -> None:
+        # Two jobs failed at about the same time, and one alone is rerun.
+        self.attempt(1, clippy="fails", features="fails")
+        self.attempt(2, clippy="passes")
+        self.assertEqual(self.shown(), {"failed: clippy": "neutral", "failed: features": "failure"})
+        self.attempt(3, features="passes")
+        self.assertEqual(self.shown(), {"failed: clippy": "neutral", "failed: features": "neutral"})
+
+    def test_a_fail_fast_cancel_leaves_only_the_real_failure(self) -> None:
+        # features was stopped by clippy's cancel, so nothing says it failed; when clippy passes
+        # and features then fails, only that shows.
+        self.attempt(1, clippy="fails", features="cancelled")
+        self.assertTrue(self.cancelled())
+        self.assertEqual(self.shown(), {"failed: clippy": "failure"})
+        self.attempt(2, clippy="passes", features="fails")
+        self.assertEqual(self.shown(), {"failed: clippy": "neutral", "failed: features": "failure"})
 
     def test_a_failure_is_kept_as_a_check_run_before_the_cancel(self) -> None:
         self.given(

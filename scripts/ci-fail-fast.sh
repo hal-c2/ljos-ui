@@ -24,6 +24,13 @@
 #                               Not only a rerun lands on a head that has one: a pull request
 #                               closed and reopened, a dispatch, a new run of the same commit
 #                               all start at attempt 1 there.
+#
+# A rerun needs that write even when no failure shows. GitHub counts a check run posted here as a
+# job of the run, so a rerun hides the earlier attempt's `failed: <job>` while it goes on, and
+# when it ends copies over, red again, each job of the attempt before that it had none of itself:
+# a job that had passed on its rerun got its old failure back a second later (run 51049173653,
+# #1608). An attempt with a check run of that name of its own gets no copy. A job that is not
+# rerun runs no reconcile, so its failure is copied over and stays, as it should.
 # Environment: GH_TOKEN, REPO, RUN, ATTEMPT, JOB (the job's display name, as the jobs API
 #   gives it), HEAD_SHA; GITHUB_SERVER_URL and GITHUB_STEP_SUMMARY when set.
 set -euo pipefail
@@ -50,10 +57,12 @@ trap 'rm -f "$gh_err"' EXIT
 
 case "$mode" in
 reconcile)
-  # One read on every run, a write only when an earlier run left a failure here. The newest
-  # check run of a name is the one a pull request shows and a ruleset reads, so a neutral one
-  # over it clears the red.
-  if ! found=$(gh api "repos/$repo/commits/$head/check-runs?check_name=$(jq -rn --arg c "$check" '$c|@uri')&filter=latest" \
+  # One read on every run, a write only when an earlier run or attempt left a failure here. The
+  # newest check run of a name is the one a pull request shows and a ruleset reads, so a neutral
+  # one over it clears the red. `filter=all`, since `latest` leaves out what an earlier attempt
+  # of this run posted (above), and any failure counts, not only the newest check run: each
+  # attempt then has one of its own, and GitHub has nothing to copy over.
+  if ! found=$(gh api "repos/$repo/commits/$head/check-runs?check_name=$(jq -rn --arg c "$check" '$c|@uri')&filter=all&per_page=100" \
     --jq '[.check_runs[] | select(.conclusion == "failure")] | length' 2>"$gh_err"); then
     echo "::warning title=Fail fast::could not look for a '$check' an earlier run left on this head, so one there stays red until a later run supersedes it or a new head replaces it: $(refusal "$(<"$gh_err")")"
     exit 0
