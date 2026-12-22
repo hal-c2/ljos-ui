@@ -12,7 +12,7 @@ T.ToolSeparator {
                              implicitContentHeight + topPadding + bottomPadding)
 
     // More room across the line than along it.
-    horizontalPadding: vertical ? 6 : 2
+    padding: vertical ? 6 : 2
     verticalPadding: vertical ? 2 : 6
 
     contentItem: Component {

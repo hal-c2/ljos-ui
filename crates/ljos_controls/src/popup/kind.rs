@@ -8,11 +8,11 @@
 //! The popup asks its kind here rather than asking each control whether
 //! it is one.
 
-use ljos_engine::{Cx, Engine, EngineError, ObjectId};
+use ljos_engine::{Cx, Engine, EngineError, ObjectId, PropIndex};
 use ljos_quick::KeyEvent;
 
-use super::{POPUP, PopupState, state_of};
-use crate::containers::{host_append, host_insert};
+use super::{POPUP, Popup, PopupState, state_of};
+use crate::containers::{content_size, host_append, host_insert, own_size};
 use crate::util::is_a;
 
 /// The kind of a popup.
@@ -73,18 +73,14 @@ impl PopupKind {
         }
     }
 
-    /// How large the content is along one axis, where this kind knows
-    /// better than the content item's implicit size: a menu is as tall as
-    /// its items.
-    pub(super) fn content_extent(
-        self,
-        engine: &Engine,
-        popup: ObjectId,
-        horizontal: bool,
-    ) -> Option<f64> {
+    /// How large the content is along one axis (tracked): what the content
+    /// item asks for, or the one item in it. A menu's content item is the
+    /// view of its items, which speaks for itself: what is inside it is
+    /// not looked at.
+    pub(super) fn content_size(self, engine: &Engine, popup: ObjectId, size: PropIndex) -> f64 {
         match self {
-            Self::Menu => crate::menu::content_extent(engine, popup, horizontal),
-            _ => None,
+            Self::Menu => own_size(engine, popup, Popup::CONTENT_ITEM.index, size),
+            _ => content_size(engine, popup, POPUP, size),
         }
     }
 

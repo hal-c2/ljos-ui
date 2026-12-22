@@ -24,6 +24,7 @@ use ljos_quick::{
     object_model_rows, set_parent_item,
 };
 
+use crate::containers::own_size;
 use crate::control::Control;
 use crate::rows;
 use crate::util::{bind_default, check, is_a, num, object, set_computed};
@@ -107,7 +108,8 @@ fn content_asked(engine: &Engine, obj: ObjectId, size: PropIndex) -> Value {
 }
 
 /// How big the content wants to be along one axis (tracked): what a tab
-/// bar's buttons ask for together, or else what the content item asks.
+/// bar's buttons ask for together, what the current page of a swipe view
+/// asks for, or else what the content item asks.
 fn content_size(engine: &Engine, obj: ObjectId, horizontal: bool) -> f64 {
     if let Some(size) = crate::tab_bar::content_size(engine, obj, horizontal) {
         return size;
@@ -117,9 +119,25 @@ fn content_size(engine: &Engine, obj: ObjectId, horizontal: bool) -> f64 {
     } else {
         Item::IMPLICIT_HEIGHT
     };
-    object(engine, obj, Control::CONTENT_ITEM.index)
-        .filter(|c| is_item(engine, *c))
-        .map_or(0.0, |c| num(engine, c, size.index))
+    if let Some(size) = crate::swipe_view::page_size(engine, obj, size.index) {
+        return size;
+    }
+    own_size(engine, obj, Control::CONTENT_ITEM.index, size.index)
+}
+
+/// What `implicitContentWidth` and `implicitContentHeight` read (tracked):
+/// the content size, but for a swipe view, whose page says it whatever
+/// `contentWidth` was given.
+fn implicit_content(engine: &Engine, obj: ObjectId, horizontal: bool) -> Value {
+    let (size, implicit) = if horizontal {
+        (Container::CONTENT_WIDTH, Item::IMPLICIT_WIDTH)
+    } else {
+        (Container::CONTENT_HEIGHT, Item::IMPLICIT_HEIGHT)
+    };
+    Value::Real(
+        crate::swipe_view::page_size(engine, obj, implicit.index)
+            .unwrap_or_else(|| num(engine, obj, size.index)),
+    )
 }
 
 fn container_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
@@ -314,6 +332,12 @@ fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     })?;
     bind_default(e, me, Container::CONTENT_HEIGHT.index, move |e| {
         Value::Real(content_size(e, me, false))
+    })?;
+    e.bind_initial(me, Control::IMPLICIT_CONTENT_WIDTH.index, move |e| {
+        implicit_content(e, me, true)
+    })?;
+    e.bind_initial(me, Control::IMPLICIT_CONTENT_HEIGHT.index, move |e| {
+        implicit_content(e, me, false)
     })?;
     e.watch(me, Control::CONTENT_ITEM.index, move |e, _| {
         check(e, "contentItem", rehome(e, me));
@@ -675,8 +699,10 @@ fn rehome(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     Ok(())
 }
 
-/// Registers the templates of this wave's navigation controls. `Container`
-/// has no look of its own, so it is also what `QtQuick.Controls` names.
+/// Registers the templates of this wave's navigation controls. A
+/// `SplitHandle` is only what a handle reads, so it is also what
+/// `QtQuick.Controls` names; a `Container` there takes a size from its
+/// parts, which each style's file says.
 pub(crate) fn register(engine: &Engine) {
     use ljos_engine::{LjosType, MetaRef, Version};
     for meta in [
@@ -696,13 +722,8 @@ pub(crate) fn register(engine: &Engine) {
         );
     }
     for uri in crate::CONTROLS {
-        // Neither has a look of its own.
-        for meta in [
-            Container::static_meta(),
-            crate::split_view::SplitHandle::static_meta(),
-        ] {
-            engine.register_type(uri, Version::new(2, 15), MetaRef::Static(meta));
-        }
+        let handle = crate::split_view::SplitHandle::static_meta();
+        engine.register_type(uri, Version::new(2, 15), MetaRef::Static(handle));
     }
     crate::split_view::register(engine);
 }

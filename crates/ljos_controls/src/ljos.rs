@@ -18,8 +18,8 @@ use ljos_platform::{ColorDialog, FileDialog, FolderDialog, FontDialog, MessageDi
 use crate::style::BASIC;
 use crate::util;
 use crate::{
-    AbstractButton, Action, ActionGroup, ButtonGroup, Calendar, CalendarModel, Container,
-    ContextMenu, Control, Overlay, SplitHandle,
+    Action, ActionGroup, ButtonGroup, Calendar, CalendarModel, ContextMenu, Control, Overlay,
+    SplitHandle,
 };
 
 /// The module's name, as a file imports it.
@@ -27,12 +27,14 @@ pub const MODULE: &str = "Ljos.Controls.Basic";
 
 /// The controls the module has that the Basic style draws.
 pub const DRAWN: &[&str] = &[
+    "AbstractButton",
     "ApplicationWindow",
     "BusyIndicator",
     "Button",
     "CheckBox",
     "CheckDelegate",
     "ComboBox",
+    "Container",
     "Control",
     "DayOfWeekRow",
     "DelayButton",
@@ -99,18 +101,19 @@ pub const OWN_BASIC: &str = "Ljos/Controls/Basic";
 /// The templates the module has: they draw nothing, so they are the same
 /// types in every style. `Overlay` is what a popup attaches to reach its
 /// window's overlay (`parent: Overlay.overlay`). An `Action` and its
-/// `ActionGroup` are what a menu item or a button does; a `Container` is
-/// what a control of pages is built on; `SplitHandle` is what a
-/// `SplitView`'s handle attaches; `Calendar` and its `CalendarModel` are
-/// the months a calendar's grid shows; `ContextMenu` attaches the menu an
-/// item opens on a secondary press.
+/// `ActionGroup` are what a menu item or a button does; `SplitHandle` is
+/// what a `SplitView`'s handle attaches; `Calendar` and its
+/// `CalendarModel` are the months a calendar's grid shows; `ContextMenu`
+/// attaches the menu an item opens on a secondary press.
+///
+/// An `AbstractButton` and a `Container` draw nothing either, but take
+/// their size from the parts an author gives them, as `Control` does:
+/// that is Basic's file to say, so they are in [`DRAWN`].
 pub const TEMPLATES: &[fn() -> &'static MetaObject] = &[
-    AbstractButton::static_meta,
     ButtonGroup::static_meta,
     Overlay::static_meta,
     Action::static_meta,
     ActionGroup::static_meta,
-    Container::static_meta,
     SplitHandle::static_meta,
     Calendar::static_meta,
     CalendarModel::static_meta,

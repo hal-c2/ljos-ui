@@ -1180,24 +1180,6 @@ fn hold_places(e: &Engine, st: &MenuState, held: bool) -> Result<(), EngineError
     Ok(())
 }
 
-/// How big the content of a menu is along one axis, for a popup that is
-/// a menu: as high as its items together, and no width of its own.
-pub(crate) fn content_extent(e: &Engine, popup: ObjectId, horizontal: bool) -> Option<f64> {
-    let st = state_of(e, popup)?;
-    if horizontal {
-        return Some(0.0);
-    }
-    let _ = e.read(popup, Menu::COUNT.index);
-    let items: Vec<ObjectId> = st.entries.borrow().iter().map(|en| en.item).collect();
-    Some(
-        items
-            .into_iter()
-            .filter(|i| e.is_alive(*i))
-            .map(|i| num(e, i, Item::HEIGHT.index))
-            .sum(),
-    )
-}
-
 // ------------------------------------------------------- the current item
 
 /// Makes what the items show, and where the keyboard is, agree with

@@ -46,7 +46,7 @@ use ljos_engine::{
 use ljos_quick::focus::{FocusReason, force_active_focus};
 use ljos_quick::{Item, is_item, set_parent_item};
 
-use crate::containers::{Host, content_size, host_complete};
+use crate::containers::{Host, host_complete};
 use crate::control::Control;
 use crate::parts::settle_parts;
 use crate::util::{bind_default, check, flag, is_a, num, object, set_derived};
@@ -615,16 +615,10 @@ fn init_popup(e: &Engine, popup: ObjectId) -> Result<(), EngineError> {
     crate::inherit::attach(e, popup, crate::inherit::Kind::Popup, true)?;
     let kind = kind::of(e, popup, &state);
     bind_default(e, popup, Popup::CONTENT_WIDTH.index, move |e| {
-        Value::Real(
-            kind.content_extent(e, popup, true)
-                .unwrap_or_else(|| content_size(e, popup, POPUP, Item::IMPLICIT_WIDTH.index)),
-        )
+        Value::Real(kind.content_size(e, popup, Item::IMPLICIT_WIDTH.index))
     })?;
     bind_default(e, popup, Popup::CONTENT_HEIGHT.index, move |e| {
-        Value::Real(
-            kind.content_extent(e, popup, false)
-                .unwrap_or_else(|| content_size(e, popup, POPUP, Item::IMPLICIT_HEIGHT.index)),
-        )
+        Value::Real(kind.content_size(e, popup, Item::IMPLICIT_HEIGHT.index))
     })?;
 
     let item = item::create(e, popup)?;

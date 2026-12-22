@@ -20,12 +20,11 @@ pub use crate::style::{
     BASIC, FUSION, MACOS, MATERIAL, STYLES_URL_PREFIX, StyleLibrary, UNIVERSAL, embedded_pack,
     pack_entries, write_pack,
 };
-use crate::{AbstractButton, Action, ButtonGroup, Calendar, CalendarModel, ContextMenu, Overlay};
+use crate::{Action, ButtonGroup, Calendar, CalendarModel, ContextMenu, Overlay};
 
 /// The types every `QtQuick.Controls.<Style>` module has that no style
 /// draws: they are the templates themselves.
 pub const LOOKLESS: &[fn() -> &'static MetaObject] = &[
-    AbstractButton::static_meta,
     Action::static_meta,
     ButtonGroup::static_meta,
     Overlay::static_meta,

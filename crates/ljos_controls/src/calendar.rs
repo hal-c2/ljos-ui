@@ -501,8 +501,9 @@ fn make_cells(
     made
 }
 
-/// The content item asks for the room its cells ask for: the widest cell
-/// once per column and the tallest once per row, `spacing` apart.
+/// The content item asks for the room its cells ask for: the widest cell of
+/// each column and the tallest of each row, `spacing` apart. The cells are
+/// all given the same share of it ([`layout`]).
 ///
 /// It follows the cells' implicit sizes and the spacing, never the content
 /// item's own size. A control given no size (or one in a layout that has
@@ -517,23 +518,29 @@ fn make_cells(
 // with none asks for nothing.
 fn ask_for_room(e: &Engine, obj: ObjectId, content: ObjectId, kind: Kind, items: Rc<[ObjectId]>) {
     let (cols, rows) = kind.shape();
-    for (p, cell, n) in [
-        (Item::IMPLICIT_WIDTH, Item::IMPLICIT_WIDTH, cols),
-        (Item::IMPLICIT_HEIGHT, Item::IMPLICIT_HEIGHT, rows),
+    for (size, tracks, across) in [
+        (Item::IMPLICIT_WIDTH, cols, true),
+        (Item::IMPLICIT_HEIGHT, rows, false),
     ] {
         let items = items.clone();
         let room = move |e: &Engine| {
-            let mut live = items.iter().filter(|item| e.is_alive(**item)).peekable();
-            if live.peek().is_none() {
+            // The most asked for in each column, or in each row.
+            let mut most = vec![0.0_f64; tracks];
+            let mut any = false;
+            for (i, item) in items.iter().enumerate() {
+                if e.is_alive(*item) {
+                    any = true;
+                    let track = if across { i % cols } else { i / cols };
+                    most[track] = most[track].max(num(e, *item, size.index));
+                }
+            }
+            if !any {
                 return Value::Real(0.0);
             }
             let spacing = num(e, obj, Control::SPACING.index);
-            let most = live
-                .map(|item| num(e, *item, cell.index))
-                .fold(0.0_f64, f64::max);
-            Value::Real(n as f64 * most + spacing * (n - 1) as f64)
+            Value::Real(most.iter().sum::<f64>() + spacing * (tracks - 1) as f64)
         };
-        check(e, "content", e.bind_computed(content, p.index, room));
+        check(e, "content", e.bind_computed(content, size.index, room));
     }
 }
 

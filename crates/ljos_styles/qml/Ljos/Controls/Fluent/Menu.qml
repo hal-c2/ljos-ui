@@ -37,9 +37,11 @@ T.Menu {
     }
 
     // The widest row's own width, so a long label or shortcut widens the
-    // menu (within the bounds below) instead of being cut short.
+    // menu (within the bounds below) instead of being cut short. A content
+    // item of the author's own says the width it wants; the view here says
+    // none.
     contentWidth: {
-        let widest = 0
+        let widest = contentItem ? contentItem.implicitWidth : 0
         for (let i = 0; i < count; i++) {
             const item = itemAt(i)
             if (item)

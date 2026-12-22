@@ -123,8 +123,17 @@ fn attacher() -> MetaRef {
     MetaRef::Static(TabBar::static_meta())
 }
 
-/// What the bar's buttons ask for together along one axis (tracked): the
-/// widths one beside the other with the spacing between, or the highest
+/// The tab buttons of a bar, in order. Anything else declared in one
+/// stands among them at its own size: it has no part in the bar's size nor
+/// in how the bar shares its width out (qml6).
+fn tabs(engine: &Engine, bar: ObjectId) -> Vec<ObjectId> {
+    let mut items = container::items(engine, bar);
+    items.retain(|i| is_a::<TabButton>(engine, *i));
+    items
+}
+
+/// What the bar's tab buttons ask for together along one axis (tracked):
+/// the widths one beside the other with the spacing between, or the highest
 /// height. None for a container that is no tab bar.
 pub(crate) fn content_size(engine: &Engine, bar: ObjectId, horizontal: bool) -> Option<f64> {
     if !is_a::<TabBar>(engine, bar) {
@@ -132,7 +141,7 @@ pub(crate) fn content_size(engine: &Engine, bar: ObjectId, horizontal: bool) -> 
     }
     let _ = engine.read(bar, Container::COUNT.index);
     let held = state_of(engine, bar)?;
-    let items = container::items(engine, bar);
+    let items = tabs(engine, bar);
     let asked = |item: ObjectId, h: bool| -> f64 {
         let ours = held.held.borrow().get(&item).is_some_and(|x| {
             if h {
@@ -162,15 +171,15 @@ pub(crate) fn content_size(engine: &Engine, bar: ObjectId, horizontal: bool) -> 
     }
 }
 
-/// The buttons that were given no width share what the others leave of
-/// the bar; every button that was given no height is as high as the
+/// The tab buttons that were given no width share what the others leave
+/// of the bar; every one that was given no height is as high as the
 /// content.
 fn layout(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
     let Some(st) = state_of(e, bar) else {
         return Ok(());
     };
     let _ = e.read(bar, Container::COUNT.index);
-    let items = container::items(e, bar);
+    let items = tabs(e, bar);
     let available = num(e, bar, Control::AVAILABLE_WIDTH.index);
     let spacing = num(e, bar, Control::SPACING.index);
     let height = num(e, bar, Container::CONTENT_HEIGHT.index);
@@ -222,8 +231,8 @@ fn hold(e: &Engine, item: ObjectId, prop: PropIndex) -> Result<OverrideId, Engin
     e.push_override(item, prop, OverrideContent::Value(now))
 }
 
-/// The bar's items changed: each button knows where it is, and the bar
-/// holds the size of the new ones.
+/// The bar's items changed: each knows where it is, and the bar holds the
+/// size of the new tab buttons.
 pub(crate) fn items_changed(e: &Engine, bar: ObjectId) {
     let Some(st) = state_of(e, bar) else {
         return;
@@ -234,10 +243,11 @@ pub(crate) fn items_changed(e: &Engine, bar: ObjectId) {
         }
         let mut held = Held::default();
         let r = (|| -> Result<(), EngineError> {
-            if e.untrack(|| follows_implicit_size(e, item, true)) {
+            let is_tab = is_a::<TabButton>(e, item);
+            if is_tab && e.untrack(|| follows_implicit_size(e, item, true)) {
                 held.width = Some(hold(e, item, Item::WIDTH.index)?);
             }
-            if e.untrack(|| follows_implicit_size(e, item, false)) {
+            if is_tab && e.untrack(|| follows_implicit_size(e, item, false)) {
                 held.height = Some(hold(e, item, Item::HEIGHT.index)?);
             }
             if is_a::<AbstractButton>(e, item) {

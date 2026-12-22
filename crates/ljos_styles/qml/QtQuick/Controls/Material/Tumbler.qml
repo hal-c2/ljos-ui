@@ -15,9 +15,9 @@ T.Tumbler {
     id: control
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
-                            60 + leftPadding + rightPadding)
+                            implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
-                             200 + topPadding + bottomPadding)
+                             implicitContentHeight + topPadding + bottomPadding)
 
     delegate: Text {
         required property var modelData
@@ -36,6 +36,8 @@ T.Tumbler {
 
     // The rows are a path that turns when there are enough of them, and a
     // list that stops at its ends when there are not.
+    // Each view says the room it wants and binds no size of its own: the
+    // Loader would take that for the room wanted, and it sizes the view.
     contentItem: Component {
         Loader {
             sourceComponent: control.wrap ? turning : listed
@@ -45,8 +47,8 @@ T.Tumbler {
     Component {
         id: turning
         PathView {
-            width: control.availableWidth
-            height: control.availableHeight
+            implicitWidth: 60
+            implicitHeight: 200
             model: control.model
             delegate: control.delegate
             currentIndex: control.currentIndex
@@ -70,8 +72,8 @@ T.Tumbler {
     Component {
         id: listed
         ListView {
-            width: control.availableWidth
-            height: control.availableHeight
+            implicitWidth: 60
+            implicitHeight: 200
             model: control.model
             delegate: control.delegate
             currentIndex: control.currentIndex

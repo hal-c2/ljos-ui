@@ -6,6 +6,11 @@ import QtQuick.Templates as T
 T.SplitView {
     id: control
 
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                            contentWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                             contentHeight + topPadding + bottomPadding)
+
     // A handle is 6 across, as long as the view, and darker while it is
     // held.
     handle: Component {

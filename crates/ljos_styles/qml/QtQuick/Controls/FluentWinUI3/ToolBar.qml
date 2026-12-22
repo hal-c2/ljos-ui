@@ -18,8 +18,12 @@ T.ToolBar {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
+    // Qt 6.11: a bar has a padding for each side of its own, so `padding` and
+    // its two halves do nothing; `leftPadding` and the others do.
     leftPadding: 8
     rightPadding: 8
+    topPadding: 0
+    bottomPadding: 0
     spacing: 4
 
     background: Component {

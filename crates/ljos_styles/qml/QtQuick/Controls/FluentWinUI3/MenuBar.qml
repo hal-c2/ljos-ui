@@ -15,7 +15,12 @@ T.MenuBar {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: 4
+    // Qt 6.11: a bar has a padding for each side of its own, so `padding` and
+    // its two halves do nothing; `leftPadding` and the others do.
+    leftPadding: 4
+    rightPadding: 4
+    topPadding: 4
+    bottomPadding: 4
     spacing: 0
 
     delegate: MenuBarItem {}

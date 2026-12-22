@@ -30,7 +30,6 @@ T.ProgressBar {
         Item {
             id: track
 
-            implicitWidth: 200
             implicitHeight: 4
             clip: control.indeterminate
             opacity: control.enabled ? 1 : M3.disabledContentOpacity

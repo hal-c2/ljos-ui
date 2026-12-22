@@ -9,7 +9,8 @@ T.HorizontalHeaderView {
     id: control
 
     implicitWidth: syncView ? syncView.width : 0
-    implicitHeight: contentHeight
+    // A view of no size makes no section, and so would never have one.
+    implicitHeight: Math.max(1, contentHeight)
 
     delegate: HorizontalHeaderViewDelegate {}
 }

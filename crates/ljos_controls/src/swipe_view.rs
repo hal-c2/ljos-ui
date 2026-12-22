@@ -154,6 +154,20 @@ fn attacher() -> MetaRef {
     MetaRef::Static(SwipeView::static_meta())
 }
 
+/// What the current page asks for along one axis (tracked), its implicit
+/// size: the view holds its width and its height. None for a container
+/// that is no swipe view.
+// Qt 6.11: a view whose `currentIndex` is declared as a plain number asks
+// for nothing until the index or the page's implicit size changes. Here it
+// asks for the page's size from the start, as Qt's does in every other case.
+pub(crate) fn page_size(engine: &Engine, me: ObjectId, size: PropIndex) -> Option<f64> {
+    if !is_a::<SwipeView>(engine, me) {
+        return None;
+    }
+    let page = object(engine, me, Container::CURRENT_ITEM.index);
+    Some(page.map_or(0.0, |page| num(engine, page, size)))
+}
+
 /// Every item is as large as the view's content area, unless its author
 /// gave it a size.
 fn layout(e: &Engine, me: ObjectId) -> Result<(), EngineError> {

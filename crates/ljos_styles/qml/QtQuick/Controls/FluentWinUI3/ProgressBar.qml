@@ -27,7 +27,7 @@ T.ProgressBar {
 
             readonly property var theme: Tokens.of(host.palette)
 
-            implicitWidth: 200
+            implicitWidth: 48
             implicitHeight: theme.progressIndicator
             clip: host.indeterminate
 
