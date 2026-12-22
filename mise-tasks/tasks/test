@@ -602,6 +602,33 @@ if out="$(LJOS_FEATURES_NO_BUILD=1 features_run --input "$suite")"; then
 else
   bad "features:run with LJOS_FEATURES_NO_BUILD=1 failed though the ledger was built before" "$out"
 fi
+# Each step of scripts/set-steps.txt, by which CI keeps the file that builds the
+# set, has features:run build what it needs before the ledger; not a backlog
+# scenario's, which does not run.
+mkdir -p "$real/sets"
+while read -r kind step; do
+  case "$kind" in
+    '' | '#'*) continue ;;
+    set) names=LJOS_DYLIB_SET ;;
+    programs) names=LJOS_DYLIB_PROGRAMS ;;
+    *) bad "scripts/set-steps.txt has a kind features:run does not build" "$kind"; continue ;;
+  esac
+  printf 'Feature: s\n  Scenario: a\n    Given %s--dylib"\n' "$step" >"$real/sets/$kind.feature"
+  printf 'Feature: s\n  @backlog\n  Scenario: a\n    Given %s--dylib"\n' "$step" >"$real/sets/$kind-backlog.feature"
+  if out="$(LJOS_DYLIB_SET='' LJOS_DYLIB_PROGRAMS='' LJOS_FEATURES_NO_BUILD=1 features_run --input "$real/sets/$kind.feature")"; then
+    bad "features:run builds nothing for the listed step '$step'" "$out"
+  else
+    case "$out" in
+      *"would be built here"*"$names"*) ok "features:run builds what the listed step '$step' needs" ;;
+      *) bad "features:run failed on the listed step '$step', but not naming $names" "$out" ;;
+    esac
+  fi
+  if out="$(LJOS_DYLIB_SET='' LJOS_DYLIB_PROGRAMS='' LJOS_FEATURES_NO_BUILD=1 features_run --input "$real/sets/$kind-backlog.feature")"; then
+    ok "features:run builds nothing for a backlog scenario's '$step'"
+  else
+    bad "features:run would build for a backlog scenario's '$step'" "$out"
+  fi
+done <scripts/set-steps.txt
 # The @chromium path builds CEF's helper before anything else is read: the
 # refusal must be there before that build, and the build there without it.
 if out="$(PATH="$real/nobuild-bin:$PATH" LJOS_FEATURES_NO_BUILD=1 LJOS_BDD_CARGO_FEATURES=webengine features_run --input "$suite")"; then

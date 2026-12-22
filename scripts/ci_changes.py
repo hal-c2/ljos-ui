@@ -40,7 +40,8 @@ the change does not reach stays off. A field that is part of a job (`wasm`) is r
 `--quick` is the pull request's tier (a pull request and a merge group): the same work
 reached, in as few runner jobs as hold it, one test shard and one features shard, which
 also runs the lint. It leaves SET_PROGRAMS to the main check, unless the change is to what
-those scenarios are about (SET_RUNTIME). The main check keeps its shards.
+those scenarios are about (SET_RUNTIME) or another file it runs needs what they build
+(SET_STEPS). The main check keeps its shards.
 
 - A crate that changed, and every crate that depends on it (any kind of dependency, read
   from `cargo metadata`), is built, linted and tested.
@@ -98,6 +99,7 @@ FULL = (
     "scripts/ci_changes_test.py",
     # What every features job runs: the programs it builds.
     "scripts/ci-features-build.sh",
+    "scripts/set-steps.txt",
     # What every features job checks its downloaded programs against.
     "scripts/artifact_files.py",
     "scripts/artifact_files_test.py",
@@ -173,14 +175,47 @@ FEATURE_READERS = {
     "scripts/cua-sandbox.sh": ("tag", "@desktop"),
 }
 
-# A scenario that runs a program it builds (`Given a program built with "…"`, on a set's
-# runtime or static) cannot build it on a features shard, which has no Rust: CI's features-build job builds and
-# keeps those programs by running SET_PROGRAMS first, when it is among the files to run. A file
-# whose scenarios need one of them selects it too. (tooling/tree-shaking.feature keeps the
-# program its own scenario bundles the same way; no other file runs that one.)
+# A scenario that reads the set on the shared runtime, or runs a program it builds (`Given a
+# program built with "…"`, on a set's runtime or static), cannot build it on a features shard,
+# which has no Rust: CI's features-build job builds and keeps the set and those programs by
+# running SET_PROGRAMS first, when it is among the files to run. A file whose scenarios need
+# one of them selects it too. (tooling/tree-shaking.feature keeps the program its own scenario
+# bundles the same way; no other file runs that one.)
 SET_PROGRAMS = "features/tooling/runtime-modules.feature"
-SET_PROGRAM_STEP = re.compile(r'a program built with "')
-# With `--quick`, SET_PROGRAMS runs only for a change to one of these, or to the file itself:
+# The steps that need one: the list mise-tasks/features/run builds them by.
+SET_STEPS_FILE = Path(__file__).resolve().parent / "set-steps.txt"
+# What a step on it can need: the set, or the programs.
+SET_STEP_KINDS = ("set", "programs")
+
+
+def set_steps(text: str) -> list[tuple[str, str]]:
+    """The (kind, step) pairs of a list like SET_STEPS_FILE. One it cannot read is an error:
+    a step left out would select files whose set nobody built."""
+    steps = []
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        kind, step = (*line.split(None, 1), "")[:2]
+        step = step.strip()
+        if kind not in SET_STEP_KINDS or not step.endswith('"'):
+            kinds = ", ".join(SET_STEP_KINDS)
+            raise ValueError(f"{SET_STEPS_FILE.name}: not a kind ({kinds}) and a step up to its quote: {line}")
+        steps.append((kind, step))
+    if not steps:
+        raise ValueError(f"{SET_STEPS_FILE.name}: names no step")
+    return steps
+
+
+SET_STEPS = set_steps(SET_STEPS_FILE.read_text(encoding="utf-8"))
+
+
+def needs_set(text: str) -> bool:
+    """Whether a feature file has a step that needs the set or its programs."""
+    return any(step in text for _, step in SET_STEPS)
+
+
+# With `--quick`, SET_PROGRAMS runs only beside a file that needs it, or for a change to the
+# file itself or to one of these:
 # the shared runtime, the libraries it loads, what lays them out and the steps that read them.
 # Its programs were 29 to 40 of the 32 to 46 min a pull request's features job spent building,
 # for 13 scenarios that caught one pull request in two weeks, one that changed the bundle task
@@ -583,10 +618,10 @@ def select_features(c: Changes, ws: Workspace, features: dict[str, str]) -> tupl
             pattern = re.compile(rf"(^|\s){re.escape(value)}(\s|$)", re.M)
             chosen.update(f for f, text in features.items() if pattern.search(text))
     if SET_PROGRAMS in features and SET_PROGRAMS not in chosen:
-        needing = sorted(f for f in chosen if SET_PROGRAM_STEP.search(features[f]))
+        needing = sorted(f for f in chosen if needs_set(features[f]))
         if needing:
             chosen.add(SET_PROGRAMS)
-            notes.append(f"{', '.join(needing)}: runs set programs that {SET_PROGRAMS} builds")
+            notes.append(f"{', '.join(needing)}: needs the set or the programs that {SET_PROGRAMS} builds")
     return chosen, notes
 
 
@@ -606,7 +641,7 @@ def all_desktop(text: str) -> bool:
 def needs_set_programs(paths: list[str], files: set[str], features: dict[str, str]) -> bool:
     """Whether a pull request that runs `files` runs SET_PROGRAMS with them."""
     return any(path == SET_PROGRAMS or matches(path, SET_RUNTIME) for path in paths) or any(
-        SET_PROGRAM_STEP.search(features[f]) and not all_desktop(features[f])
+        needs_set(features[f]) and not all_desktop(features[f])
         for f in files - {SET_PROGRAMS}
     )
 
