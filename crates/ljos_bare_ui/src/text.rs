@@ -697,10 +697,8 @@ fn write_measured(engine: &Engine, obj: ObjectId, t: &Inputs) -> Result<(), Engi
     let content_was = engine.with(obj, |x: &Text| [x.content_width, x.content_height])?;
     engine.batch(|| -> Result<(), EngineError> {
         for (p, v) in MEASURED.into_iter().zip(values) {
-            // A binding the program put on one stays, as the desktop's
-            // (features/layouts/implicit-size-binding.feature).
             if !engine.read(obj, p).change_equals(&v) {
-                engine.write_internal(obj, p, v, WriteKind::Layout)?;
+                engine.write_internal(obj, p, v, WriteKind::Imperative)?;
             }
         }
         Ok(())

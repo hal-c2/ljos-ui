@@ -1128,8 +1128,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     }
 
     /// Whether `path` gives a value to a read-only property a component in
-    /// the object's type declares, which is reported at the value, as qml6
-    /// refuses the file there.
+    /// the object's type declares, or a read-only value a builtin type has,
+    /// which is reported at the value, as qml6 refuses the file there.
     /// Only the declaration gives such a property its value; the file that
     /// writes it may not name the type that declares it, so the message does.
     /// A list is left out: its declaration fixes the list, not what is in it.
@@ -1159,11 +1159,18 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         if !property.is_readonly || property.is_list {
             return false;
         }
-        // A builtin type's read-only group may be one Ljós gives whole
-        // (`icon: control.icon`), which its table marks read-only too.
-        let Some(declarer) = self.types.declaring_component(kind, name) else {
+        // A builtin type's read-only object may be one Ljós gives whole
+        // (`icon: control.icon`), which its table marks read-only too; a
+        // read-only value of one (an implicit size a text works out, a
+        // `real`) is refused as qml6 refuses it.
+        let declarer = self.types.declaring_component(kind, name);
+        if declarer.is_none()
+            && property
+                .value
+                .is_some_and(|ty| !self.types.oracle.is_value(ty))
+        {
             return false;
-        };
+        }
         let at = match value {
             LjosBindingValue::Expression(e) => e.span(),
             LjosBindingValue::Statement(s) => s.span(),
@@ -1171,13 +1178,14 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             LjosBindingValue::Objects(_) => name_span,
         };
         let span = self.span(at);
-        self.diagnostics.push(Diagnostic::error(
-            Code::InvalidAssignment,
-            format!(
+        let message = match declarer {
+            Some(declarer) => format!(
                 "Invalid property assignment: \"{name}\" is a read-only property of `{declarer}`"
             ),
-            span,
-        ));
+            None => format!("Invalid property assignment: \"{name}\" is a read-only property"),
+        };
+        self.diagnostics
+            .push(Diagnostic::error(Code::InvalidAssignment, message, span));
         true
     }
 
