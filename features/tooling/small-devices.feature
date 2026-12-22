@@ -521,6 +521,193 @@ Feature: A program runs on a small device in the runtime's 256 KB
       And 300 milliseconds pass
       Then a device draws the window as the desktop does
 
+    # A layer that is not live has the other pictures in it as the first
+    # frame shows them, whichever is declared first. The colours here are
+    # those Qt draws: that a device draws what the desktop does would not
+    # tell when both leave a picture out.
+    Scenario Outline: A layer that is not live on a device has another layer's picture in it, declared <when>
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          <before>
+          Rectangle {
+            id: outer
+            width: 40; height: 30; fill: "#205030"; visible: false
+            layer.enabled: true; layer.live: false
+            Shape { ShapePath { strokeWidth: -1; fillColor: "red"; fillItem: inner; PathRectangle { x: 5; y: 5; width: 30; height: 20 } } }
+          }
+          <after>
+          Shape { ShapePath { strokeWidth: -1; fillColor: "magenta"; fillItem: outer; PathRectangle { width: 80; height: 60 } } }
+          SequentialAnimation {
+            running: true
+            PauseAnimation { duration: 100 }
+            NumberAnimation { target: spot; property: "x"; to: 10; duration: 0 }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 80 by 60 pixels
+      Then the pixel at 8, 15 of the window is "#f0c020"
+      And the pixel at 18, 15 of the window is "#3060e0"
+      And a device draws the window as the desktop does
+      When 300 milliseconds pass
+      Then the pixel at 8, 15 of the window is "#f0c020"
+      And a device draws the window as the desktop does
+
+      Examples:
+        | when   | before                                                                                                                                                               | after                                                                                                                                                                |
+        | before | Rectangle { id: inner; width: 20; height: 20; fill: "#3060e0"; visible: false; layer.enabled: true; Rectangle { id: spot; width: 10; height: 20; fill: "#f0c020" } } |                                                                                                                                                                      |
+        | after  |                                                                                                                                                                      | Rectangle { id: inner; width: 20; height: 20; fill: "#3060e0"; visible: false; layer.enabled: true; Rectangle { id: spot; width: 10; height: 20; fill: "#f0c020" } } |
+
+    Scenario Outline: A layer that is not live on a device has the pictures <how many> layers deep in it
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Rectangle {
+            id: outer
+            width: 60; height: 50; fill: "#502030"; visible: false
+            layer.enabled: true; layer.live: false
+            Shape { ShapePath { strokeWidth: -1; fillColor: "red"; fillItem: <first>; PathRectangle { x: 5; y: 5; width: 50; height: 40 } } }
+          }
+          Rectangle {
+            id: middle
+            width: 50; height: 40; fill: "#205030"; visible: false
+            layer.enabled: true; layer.live: <live>
+            Shape { ShapePath { strokeWidth: -1; fillColor: "red"; fillItem: inner; PathRectangle { width: 40; height: 30 } } }
+          }
+          Rectangle { id: extra; width: 50; height: 40; fill: "#805030"; visible: false; layer.enabled: true; layer.live: false
+            Shape { ShapePath { strokeWidth: -1; fillColor: "red"; fillItem: middle; PathRectangle { width: 45; height: 35 } } } }
+          Rectangle { id: inner; width: 20; height: 20; fill: "#3060e0"; visible: false; layer.enabled: true; Rectangle { id: spot; width: 10; height: 20; fill: "#f0c020" } }
+          Shape { ShapePath { strokeWidth: -1; fillColor: "magenta"; fillItem: outer; PathRectangle { width: 80; height: 60 } } }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 80 by 60 pixels
+      Then the pixel at 2, 2 of the window is "#502030"
+      And the pixel at 8, 15 of the window is "#f0c020"
+      And the pixel at 18, 15 of the window is "#3060e0"
+      And a device draws the window as the desktop does
+
+      Examples:
+        | how many                   | first  | live  |
+        | two                        | middle | true  |
+        | two, neither of them live, | middle | false |
+        | three                      | extra  | true  |
+        | three, none of them live,  | extra  | false |
+
+    # The effect's source is filled with the inner layer, half of which each
+    # colour covers, and the two change places.
+    Scenario Outline: A layer with an effect of another layer's picture in it on a device is the desktop's, <kind>
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Rectangle {
+            id: outer
+            width: 40; height: 30; fill: "#205030"; visible: false
+            layer.enabled: true; layer.live: <live>
+            MultiEffect { x: 20; y: 5; width: 15; height: 20; source: lit; brightness: -0.4 }
+          }
+          Item {
+            id: lit
+            width: 15; height: 20; visible: false
+            Shape { ShapePath { strokeWidth: -1; fillColor: "red"; fillItem: inner; PathRectangle { width: 15; height: 20 } } }
+          }
+          Rectangle { id: inner; width: 20; height: 20; fill: "#3060e0"; visible: false; layer.enabled: true; Rectangle { id: spot; width: 10; height: 20; fill: "#f0c020" } }
+          Shape { ShapePath { strokeWidth: -1; fillColor: "magenta"; fillItem: outer; PathRectangle { width: 80; height: 60 } } }
+          SequentialAnimation {
+            running: true
+            PauseAnimation { duration: 100 }
+            NumberAnimation { target: spot; property: "x"; to: 10; duration: 0 }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 80 by 60 pixels
+      Then the pixel at 22, 15 of the window is within 4 of "#8a5a00"
+      And the pixel at 32, 15 of the window is within 4 of "#00007a"
+      And a device draws the window as the desktop does
+      When 300 milliseconds pass
+      Then the pixel at 22, 15 of the window is within 4 of "<later>"
+      And a device draws the window as the desktop does
+
+      Examples:
+        | kind                          | live  | later   |
+        | not live, as it first was     | false | #8a5a00 |
+        | live, following what it is of | true  | #00007a |
+
+    # Without the other layer's picture the mask would cover all of the
+    # effect, not its left half.
+    Scenario: A layer that is not live on a device has an effect in it masked by another layer's picture
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Rectangle {
+            id: outer; width: 40; height: 30; fill: "#205030"; visible: false
+            layer.enabled: true; layer.live: false
+            MultiEffect { x: 5; y: 5; width: 30; height: 20; source: pic; maskEnabled: true; maskSource: hole }
+          }
+          Rectangle { id: pic; width: 30; height: 20; fill: "white"; visible: false; layer.enabled: true }
+          Item {
+            id: hole; width: 30; height: 20; visible: false; layer.enabled: true
+            Shape { ShapePath { strokeWidth: -1; fillColor: "red"; fillItem: half; PathRectangle { width: 30; height: 20 } } }
+          }
+          Item { id: half; width: 30; height: 20; visible: false; layer.enabled: true; Rectangle { width: 15; height: 20; fill: "white" } }
+          Shape { ShapePath { strokeWidth: -1; fillColor: "magenta"; fillItem: outer; PathRectangle { width: 80; height: 60 } } }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 80 by 60 pixels
+      Then the pixel at 8, 15 of the window is "#ffffff"
+      And the pixel at 28, 15 of the window is "#205030"
+      And a device draws the window as the desktop does
+
+    # What a layer that is not live was taken without stays out of it, as in
+    # Qt, also when it stops being live with the change that brings it.
+    Scenario Outline: A layer that is not live on a device stays without a picture that comes <when>
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          id: root
+          property real on: 0
+          fill: "black"
+          Rectangle {
+            id: outer
+            width: 40; height: 30; fill: "#205030"; visible: false
+            layer.enabled: true; layer.live: <live>
+            Shape { ShapePath { strokeWidth: -1; fillColor: "red"; fillItem: inner; PathRectangle { x: 5; y: 5; width: 30; height: 20 } } }
+          }
+          Rectangle { id: inner; width: 20; height: 20; fill: "#3060e0"; visible: false; layer.enabled: root.on > 0 }
+          Shape { ShapePath { strokeWidth: -1; fillColor: "magenta"; fillItem: outer; PathRectangle { width: 80; height: 60 } } }
+          SequentialAnimation {
+            running: true
+            PauseAnimation { duration: 100 }
+            NumberAnimation { target: root; property: "on"; to: 1; duration: 0 }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 80 by 60 pixels
+      Then the pixel at 8, 15 of the window is "#ff0000"
+      And a device draws the window as the desktop does
+      When 300 milliseconds pass
+      Then the pixel at 8, 15 of the window is "#ff0000"
+      And the pixel at 2, 2 of the window is "#205030"
+      And a device draws the window as the desktop does
+
+      Examples:
+        | when                   | live          |
+        | later                  | false         |
+        | as it stops being live | root.on === 0 |
+
     Scenario: A glow in a layer a Shape is filled with on a device is the desktop's
       Given the file "Main.ljos":
         """ljos

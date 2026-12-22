@@ -884,6 +884,87 @@ fn a_glow_in_a_layer_is_brought_up_to_date_before_the_picture_is_taken() {
     assert_eq!(apart, 0, "pixels apart from a fresh scene's");
 }
 
+/// An item whose layer fills the panel, with an effect in it of an item
+/// filled with another layer's picture: `ink`, darkened.
+fn effect_of_a_layer_in_a_layer(ink: &str, live: bool) -> String {
+    format!(
+        r##"
+import Ljos.Ui
+Rectangle {{
+    width: 60; height: 40; fill: "black"
+    Rectangle {{
+        id: outer
+        width: 60; height: 40; fill: "#3060e0"; visible: false
+        layer.enabled: true; layer.live: {live}
+        MultiEffect {{ width: 30; height: 40; source: lit; brightness: -0.25 }}
+    }}
+    Item {{
+        id: lit
+        width: 30; height: 40; visible: false
+        Shape {{
+            ShapePath {{
+                strokeWidth: -1; fillColor: "red"; fillItem: inner
+                PathRectangle {{ width: 30; height: 40 }}
+            }}
+        }}
+    }}
+    Rectangle {{
+        id: inner; objectName: "inner"
+        width: 10; height: 10; fill: "{ink}"; visible: false
+        layer.enabled: true
+    }}
+    Shape {{
+        ShapePath {{
+            strokeWidth: -1; fillColor: "red"; fillItem: outer
+            PathRectangle {{ width: 60; height: 40 }}
+        }}
+    }}
+}}
+"##
+    )
+}
+
+/// An effect between two layers is brought up to date after the inner one
+/// and before the outer one, in the one frame each change takes: a layer
+/// that is not live has the effect of the picture, and one that is follows
+/// it.
+#[test]
+fn an_effect_between_two_layers_is_made_after_the_one_and_before_the_other() {
+    let pixels = |scene: &Scene| Panel::draw(scene, 60, 40).pixels;
+    let started = |ink: &str| {
+        let (engine, root) = load(&effect_of_a_layer_in_a_layer(ink, true));
+        let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+        scene.frame();
+        scene.frame();
+        scene.frame();
+        pixels(&scene)
+    };
+    let (yellow, green) = (started("#f0c020"), started("#30e050"));
+    assert_ne!(yellow, green, "the ink shows");
+    for live in [true, false] {
+        let (engine, root) = load(&effect_of_a_layer_in_a_layer("#f0c020", live));
+        let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+        scene.frame();
+        let panel = Panel::draw(&scene, 60, 40);
+        assert!(
+            panel.green(15, 20) > 0,
+            "live: {live}: not the fill's red, {:?}",
+            panel.rgb(15, 20)
+        );
+        assert!(panel.pixels == yellow, "live: {live}: the first frame");
+        assert!(scene.frame().is_empty(), "live: {live}: nothing left to do");
+
+        let inner = find(&engine, root, "inner");
+        engine
+            .write_by_name(inner, "fill", Value::from("#30e050"))
+            .expect("fill");
+        scene.frame();
+        let want = if live { &green } else { &yellow };
+        assert!(pixels(&scene) == *want, "live: {live}: after the change");
+        assert!(scene.frame().is_empty(), "live: {live}: nothing left to do");
+    }
+}
+
 /// A glow inside a hidden mask is in the mask the effect draws by, so its
 /// shadow is made though nothing else shows it.
 #[test]

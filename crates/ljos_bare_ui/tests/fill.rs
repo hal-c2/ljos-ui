@@ -390,6 +390,243 @@ Rectangle {
     );
 }
 
+/// `depth` layers, each with the next one's picture in its left half, and
+/// the last a yellow item: `more` on each. The first is declared first, or
+/// last when `reversed`.
+fn nested(depth: usize, more: &str, reversed: bool) -> String {
+    let mut items: Vec<String> = (0..depth)
+        .map(|i| {
+            format!(
+                r##"
+    Rectangle {{
+        id: l{i}; objectName: "l{i}"
+        width: 20; height: 20; fill: "#3060e0"; visible: false
+        layer.enabled: true{more}
+        Shape {{
+            ShapePath {{
+                strokeWidth: -1; fillColor: "red"; fillItem: l{}
+                PathRectangle {{ width: 10; height: 20 }}
+            }}
+        }}
+    }}"##,
+                i + 1
+            )
+        })
+        .collect();
+    items.push(format!(
+        r##"
+    Rectangle {{
+        id: l{depth}; objectName: "last"
+        width: 20; height: 20; fill: "#f0c020"; visible: false
+        layer.enabled: true
+    }}"##
+    ));
+    if reversed {
+        items.reverse();
+    }
+    format!(
+        r##"
+import Ljos.Ui
+Rectangle {{
+    width: 60; height: 40; fill: "black"{}
+    Shape {{
+        ShapePath {{
+            strokeWidth: -1; fillColor: "red"; fillItem: l0
+            PathRectangle {{ width: 60; height: 40 }}
+        }}
+    }}
+}}
+"##,
+        items.concat()
+    )
+}
+
+/// A layer that is not live is taken once, so what it has in it is ready
+/// before it, however deep and in whichever order they are declared: each
+/// picture is taken once, in the first frame, and none after.
+#[test]
+fn a_frozen_layer_has_the_pictures_in_it_from_the_first_frame() {
+    for depth in 1..=4 {
+        for more in ["; layer.live: false", ""] {
+            for reversed in [false, true] {
+                let case = format!("{depth} deep, \"{more}\", reversed: {reversed}");
+                let (engine, root) = load(&nested(depth, more, reversed));
+                let scene =
+                    Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+                scene.frame();
+                let px = draw(&scene, 60, 40);
+                assert!(
+                    is(px[5 * 60 + 5], YELLOW),
+                    "{case}: {:?}",
+                    rgb(px[5 * 60 + 5])
+                );
+                assert!(
+                    is(px[5 * 60 + 15], BLUE),
+                    "{case}: {:?}",
+                    rgb(px[5 * 60 + 15])
+                );
+                assert_eq!(
+                    scene.glow_memory().made,
+                    depth as u64 + 1,
+                    "{case}: each once"
+                );
+                assert!(scene.frame().is_empty(), "{case}: nothing left to do");
+
+                // Live ones follow in the frame of the change; the others
+                // stay, and are not taken again.
+                let last = find(&engine, root, "last");
+                engine
+                    .write_by_name(last, "fill", Value::from("#30e050"))
+                    .expect("fill");
+                scene.frame();
+                let px = draw(&scene, 60, 40);
+                let want = if more.is_empty() { GREEN } else { YELLOW };
+                assert!(
+                    is(px[5 * 60 + 5], want),
+                    "{case}, changed: {:?}",
+                    rgb(px[5 * 60 + 5])
+                );
+                assert!(scene.frame().is_empty(), "{case}: nothing left to do");
+            }
+        }
+    }
+}
+
+/// An inner picture past the budget leaves its fill's colour in a layer
+/// that is not live: the outer one is taken once with it, nothing asks
+/// again while nothing changes, and a budget that holds the inner one later
+/// does not change what the outer one kept.
+#[test]
+fn a_frozen_layer_keeps_the_colour_of_a_refused_picture_and_rests() {
+    let main = nested(1, "; layer.live: false", false).replace(
+        "objectName: \"last\"\n        width: 20; height: 20",
+        "objectName: \"last\"\n        width: 50; height: 50",
+    );
+    assert!(main.contains("width: 50; height: 50"), "{main}");
+    let (engine, root) = load(&main);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+    // The outer picture is 1600 bytes, the inner one 10000.
+    scene.set_picture_budget(8000);
+    scene.frame();
+    let kept = |scene: &Scene, when: &str| {
+        let px = draw(scene, 60, 40);
+        assert!(is(px[5 * 60 + 5], RED), "{when}: {:?}", rgb(px[5 * 60 + 5]));
+        assert!(
+            is(px[5 * 60 + 15], BLUE),
+            "{when}: {:?}",
+            rgb(px[5 * 60 + 15])
+        );
+    };
+    kept(&scene, "refused");
+    assert_eq!(refusals(&engine).len(), 1, "warned once");
+    let made = scene.glow_memory().made;
+    for _ in 0..3 {
+        assert!(scene.frame().is_empty(), "nothing asks again");
+    }
+    assert_eq!(scene.glow_memory().made, made);
+    assert!(refusals(&engine).is_empty());
+
+    scene.set_picture_budget(ljos_bare_ui::DEFAULT_PICTURE_BYTES);
+    scene.frame();
+    assert_eq!(scene.picture_budget().expect("a budget").refused(), 0);
+    kept(&scene, "under a larger budget");
+    assert!(scene.frame().is_empty(), "nothing left to do");
+}
+
+/// Under any budget, layers in layers hold no more than it and end with a
+/// frame that asks for nothing more, also as what they show changes.
+#[test]
+fn under_any_budget_nested_layers_hold_no_more_than_it_and_rest() {
+    for more in ["; layer.live: false", ""] {
+        for limit in (0..=12000).step_by(400) {
+            let (engine, root) = load(&nested(3, more, false));
+            let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+            scene.set_picture_budget(limit);
+            let last = find(&engine, root, "last");
+            for ink in ["#f0c020", "#30e050", "#f0c020"] {
+                engine
+                    .write_by_name(last, "fill", Value::from(ink))
+                    .expect("fill");
+                scene.frame();
+                let held = scene.picture_budget().expect("a budget").held();
+                assert!(held <= limit, "\"{more}\" under {limit}: {held} held");
+                let made = scene.glow_memory().made;
+                assert!(
+                    scene.frame().is_empty(),
+                    "\"{more}\" under {limit}: nothing asks again"
+                );
+                assert_eq!(scene.glow_memory().made, made, "\"{more}\" under {limit}");
+            }
+        }
+    }
+}
+
+/// Layers that have each other's pictures in them, and one that has its
+/// own, are taken a bounded number of times and then rest.
+#[test]
+fn layers_drawn_in_a_ring_are_taken_and_rest() {
+    for (from, to) in [
+        ("fillItem: l2", "fillItem: l0"),
+        ("fillItem: l1", "fillItem: l0"),
+    ] {
+        for more in ["; layer.live: false", ""] {
+            let main = nested(2, more, false).replacen(from, to, 1);
+            assert!(!main.contains(from), "{main}");
+            let (engine, root) = load(&main);
+            let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+            scene.frame();
+            let px = draw(&scene, 60, 40);
+            assert!(
+                is(px[5 * 60 + 15], BLUE),
+                "{to}{more}: {:?}",
+                rgb(px[5 * 60 + 15])
+            );
+            let made = scene.glow_memory().made;
+            assert!(made <= 6, "{to}{more}: {made} made");
+            assert!(scene.frame().is_empty(), "{to}{more}: at rest");
+            assert_eq!(scene.glow_memory().made, made, "{to}{more}");
+        }
+    }
+}
+
+/// A picture that comes after a layer that is not live was taken stays out
+/// of it, also when the layer stops being live with the change that brings
+/// it.
+#[test]
+fn a_picture_that_comes_later_stays_out_of_a_frozen_layer() {
+    for live in ["false", "!root.on"] {
+        let main = nested(1, &format!("; layer.live: {live}"), false)
+            .replace(
+                "width: 60; height: 40; fill: \"black\"",
+                "id: root; property bool on: false; width: 60; height: 40; fill: \"black\"",
+            )
+            .replace(
+                "visible: false\n        layer.enabled: true\n    }",
+                "visible: false\n        layer.enabled: root.on\n    }",
+            );
+        assert!(
+            main.contains("property bool on") && main.contains("layer.enabled: root.on"),
+            "{main}"
+        );
+        let (engine, root) = load(&main);
+        let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+        scene.frame();
+        engine
+            .write_by_name(root, "on", Value::Bool(true))
+            .expect("on");
+        for _ in 0..2 {
+            scene.frame();
+            let px = draw(&scene, 60, 40);
+            assert!(
+                is(px[5 * 60 + 5], RED),
+                "live: {live}: {:?}",
+                rgb(px[5 * 60 + 5])
+            );
+            assert!(is(px[5 * 60 + 15], BLUE), "live: {live}");
+        }
+    }
+}
+
 /// A texture size past what a device holds leaves the fill colour, and
 /// the UI running.
 #[test]
