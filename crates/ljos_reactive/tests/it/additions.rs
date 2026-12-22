@@ -412,6 +412,24 @@ fn modify_changes_a_plain_value_where_it_is_and_notifies() {
 }
 
 #[test]
+fn a_change_in_place_is_journaled_as_a_write_is() {
+    let g: Graph<Vec<i64>> = Graph::new();
+    let list = g.property(g.root(), vec![1]).unwrap();
+    g.set_journaled(true);
+    assert_eq!(g.modify(list, |v| v.push(2)), Ok(true));
+    assert_eq!(g.modify_quietly(list, |v| v.push(3)), Ok(true));
+    let kept: Vec<_> = g
+        .take_journal()
+        .0
+        .into_iter()
+        .map(|c| (c.node, c.old, c.new))
+        .collect();
+    let told = (list, Some(vec![1]), vec![1, 2]);
+    let quiet = (list, Some(vec![1, 2]), vec![1, 2, 3]);
+    assert_eq!(kept, [told, quiet]);
+}
+
+#[test]
 fn modify_leaves_what_is_not_a_plain_value_alone() {
     let g: Graph<Vec<i64>> = Graph::new();
     let r = g.root();

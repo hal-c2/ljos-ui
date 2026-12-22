@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
-use ljos_quick::{PointerEvent, QuickScene};
+use ljos_quick::{Item, PointerEvent, QuickScene};
 use ljos_render::kurbo;
 use ljos_runtime::{Clock, Time, VirtualClock};
 
@@ -433,6 +433,81 @@ Item {
         .unwrap();
     insert(&mut s, 4, "e");
     said("first late a b c d e f");
+    assert_eq!(format!("{:?}", e.take_log()), "[]", "a warning");
+}
+
+/// A child that native code puts among the rows, as a script's cannot be:
+/// the next row puts them all in order again, wherever it goes.
+#[test]
+fn a_child_among_the_rows_of_a_combo_box_comes_before_them_at_the_next_row() {
+    let e = engine();
+    let root = load(
+        &e,
+        r#"
+import QtQuick
+import QtQml
+import QtQuick.Controls.Basic
+Item {
+    function rowsIn() { return column }
+    function insert(at, n) { m.insert(at, { n: n }) }
+    function remove(at) { m.remove(at) }
+    ListModel { id: m; ListElement { n: "b" } ListElement { n: "d" } }
+    Item { objectName: "x" }
+    Item { objectName: "y" }
+    Item { objectName: "z" }
+    ComboBox {
+        model: m
+        delegate: Item { required property string n; objectName: n; height: 1 }
+        popup: Popup { contentItem: Column { id: column } }
+        Component.onCompleted: popup.open()
+    }
+}
+"#,
+    );
+    let mut s = scene(&e, root);
+    settle(&mut s, &e, Time::ZERO);
+    let column = e.invoke_by_name(root, "rowsIn", &[]).unwrap();
+    let column = column.as_object().unwrap();
+    let said = |want: &str| {
+        for p in [Item::CHILDREN.index, Item::DATA.index] {
+            let Value::List(l) = e.read(column, p) else {
+                panic!("no list");
+            };
+            let names: Vec<String> = l
+                .iter()
+                .filter_map(Value::as_object)
+                .map(|o| text(&e, o, "objectName"))
+                .collect();
+            assert_eq!(names.join(" "), want);
+        }
+    };
+    let row = |s: &mut QuickScene, name: &str, args: &[Value]| {
+        e.invoke_by_name(root, name, args).unwrap();
+        settle(s, &e, Time::ZERO);
+    };
+    let among = |name: &str, before: &str| {
+        let (child, row) = (find(&e, root, name), find(&e, column, before));
+        assert!(e.list_insert(column, Item::DATA.index, child, row).unwrap());
+    };
+    said("b d");
+    among("x", "d");
+    said("b x d");
+    row(&mut s, "insert", &[Value::Int(1), Value::string("c")]);
+    said("x b c d");
+    // A row taken out leaves the others in order, and does not hide that
+    // something came among them.
+    row(&mut s, "remove", &[Value::Int(1)]);
+    said("x b d");
+    among("y", "d");
+    row(&mut s, "remove", &[Value::Int(0)]);
+    said("x y d");
+    row(&mut s, "insert", &[Value::Int(0), Value::string("a")]);
+    said("x y a d");
+    // Not beside where the next row goes.
+    among("z", "d");
+    said("x y a z d");
+    row(&mut s, "insert", &[Value::Int(2), Value::string("e")]);
+    said("x y z a d e");
     assert_eq!(format!("{:?}", e.take_log()), "[]", "a warning");
 }
 

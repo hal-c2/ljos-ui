@@ -2539,7 +2539,13 @@ impl<V: Clone + 'static> Graph<V> {
             let Some(v) = node.value.as_mut().filter(|_| plain) else {
                 return Ok(false);
             };
+            // Journaled, the value before is kept too: a copy, which is
+            // what the change in place saves everyone else.
+            let old = i.journal.is_some().then(|| v.clone());
             f(v);
+            if let Some(j) = i.journal.as_mut() {
+                j.keep(n, old, v);
+            }
             i.writer_becomes_eager(n);
             if let Kind::Property(p) = &mut i.nodes[n].kind {
                 p.base.provenance = Provenance::Assigned;

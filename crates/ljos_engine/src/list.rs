@@ -406,6 +406,25 @@ impl Engine {
         Ok(true)
     }
 
+    /// Takes `item` out wherever it is in the list, in one change.
+    /// `false`, and no change, when it is not in it.
+    pub fn list_remove_all(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        item: ObjectId,
+    ) -> Result<bool, EngineError> {
+        let is = |v: &Value| v.as_object() == Some(item);
+        let there = match self.untrack(|| self.read(obj, prop)) {
+            Value::List(l) => l.iter().rev().any(is),
+            _ => false,
+        };
+        if there {
+            self.list_edit(obj, prop, &|items| items.retain(|v| !is(v)))?;
+        }
+        Ok(there)
+    }
+
     /// Changes a list property through `edit`, which must change it.
     ///
     /// The list has two holders at most, the object's field and the
@@ -442,8 +461,9 @@ impl Engine {
                 .get_mut(obj)
                 .ok_or_else(|| EngineError::dead(obj))?;
             let node = match h.node(prop) {
-                None if h.read_without_node(prop) => {
-                    // A reader follows it: the edit goes through a node.
+                None if h.read_without_node(prop) || self.is_journaled() => {
+                    // A reader follows it, or the change is the graph's to
+                    // journal: the edit goes through a node.
                     drop(store);
                     self.ensure_node(obj, prop)?;
                     return self.list_edit(obj, prop, edit);

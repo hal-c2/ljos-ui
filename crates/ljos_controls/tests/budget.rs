@@ -278,25 +278,27 @@ fn a_closed_combo_box() {
 }
 
 /// Ways to give an item inside a control `n` children and to take them out
-/// again, each with `grow(n)` and `shrink()`. None of them are the content
-/// item's own: a control mirrors those lists whole into `contentChildren`
-/// and `contentData`.
+/// again, each with `grow(n)` and `shrink()`, and how many are there with
+/// `placed()`. None of them are the content item's own: a control mirrors
+/// those lists whole into `contentChildren` and `contentData`.
 const HOSTS: &[(&str, &str)] = &[
     (
         "Repeater in a Popup's column",
         "property int rows: 0
   function grow(n) { rows = n }
   function shrink() { rows = 0 }
-  Popup { Column { Repeater { model: root.rows; Item { height: 1 } } } }",
+  function placed() { return column.children.length - 1 }
+  Popup { Column { id: column; Repeater { model: root.rows; Item { height: 1 } } } }",
     ),
     (
         "rows of a ComboBox in a Flickable",
         "function grow(n) { for (var i = 0; i < n; i++) m.append({ n: i }) }
   function shrink() { while (m.count > 0) m.remove(m.count - 1) }
+  function placed() { return flickable.contentItem.children.length }
   ListModel { id: m }
   ComboBox {
     model: m; delegate: Item { height: 1 }
-    popup.contentItem: Flickable {}
+    popup.contentItem: Flickable { id: flickable }
     Component.onCompleted: popup.open()
   }",
     ),
@@ -325,13 +327,20 @@ fn asked_per_child(body: &str, n: i32) -> (i64, i64) {
         settle(&mut s, &e);
         (ASKED.with(Cell::get) - a) / i64::from(n)
     };
+    // Made is not enough: only a child put into the item costs what this
+    // measures.
+    let placed = || {
+        let n = e.invoke_by_name(root, "placed", &[]).unwrap();
+        n.to_number() as i32
+    };
     // Warm: the first child links what every later one shares.
     asked("grow", &[Value::Int(3)]);
     asked("shrink", &[]);
-    let objects = e.object_count();
+    assert_eq!(placed(), 0, "{body}");
     let grow = asked("grow", &[Value::Int(n)]);
-    assert!(e.object_count() >= objects + n as usize, "{body}");
+    assert_eq!(placed(), n, "{body}");
     let shrink = asked("shrink", &[]);
+    assert_eq!(placed(), 0, "{body}");
     (grow, shrink)
 }
 
