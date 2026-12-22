@@ -379,6 +379,63 @@ fn the_rows_of_a_combo_box_follow_its_model() {
     assert_eq!(format!("{:?}", e.take_log()), "[]", "a warning");
 }
 
+/// The rows stay in the model's order, after whatever else is in the item
+/// that holds them, wherever a row is put and whatever came between.
+#[test]
+fn the_rows_of_a_combo_box_stay_in_order_beside_other_children() {
+    let e = engine();
+    let root = load(
+        &e,
+        r#"
+import QtQuick
+import QtQml
+import QtQuick.Controls.Basic
+Item {
+    function insert(at, n) { m.insert(at, { n: n }) }
+    function other(n) { one.createObject(column, { objectName: n }) }
+    function names(list) {
+        var said = []
+        for (var i = 0; i < list.length; i++) said.push(list[i].objectName)
+        return said.join(" ")
+    }
+    function said() { return names(column.children) + " | " + names(column.data) }
+    ListModel { id: m; ListElement { n: "b" } ListElement { n: "d" } }
+    Component { id: one; Item {} }
+    ComboBox {
+        id: combo
+        model: m
+        delegate: Item { required property string n; objectName: n; height: 1 }
+        popup: Popup { contentItem: Column { id: column; Item { objectName: "first" } } }
+        Component.onCompleted: popup.open()
+    }
+}
+"#,
+    );
+    let mut s = scene(&e, root);
+    settle(&mut s, &e, Time::ZERO);
+    let said = |both: &str| {
+        let got = e.invoke_by_name(root, "said", &[]).unwrap();
+        assert_eq!(got.to_js_string().to_string(), format!("{both} | {both}"));
+    };
+    said("first b d");
+    let insert = |s: &mut QuickScene, at: i32, n: &str| {
+        let args = [Value::Int(at), Value::string(n)];
+        e.invoke_by_name(root, "insert", &args).unwrap();
+        settle(s, &e, Time::ZERO);
+    };
+    insert(&mut s, 1, "c");
+    said("first b c d");
+    insert(&mut s, 0, "a");
+    said("first a b c d");
+    insert(&mut s, 4, "f");
+    said("first a b c d f");
+    e.invoke_by_name(root, "other", &[Value::string("late")])
+        .unwrap();
+    insert(&mut s, 4, "e");
+    said("first late a b c d e f");
+    assert_eq!(format!("{:?}", e.take_log()), "[]", "a warning");
+}
+
 #[test]
 fn a_bound_index_outlives_the_model_change_that_ran_it() {
     let e = engine();

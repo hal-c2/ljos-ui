@@ -13,7 +13,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use ljos_engine::{Engine, ObjectId};
+use ljos_engine::{Engine, ObjectId, Value};
 use ljos_quick::QuickScene;
 use ljos_render::kurbo;
 use ljos_runtime::Time;
@@ -25,10 +25,14 @@ thread_local! {
     // the thread's locals are being torn down.
     static ALLOCS: Cell<u64> = const { Cell::new(0) };
     static LIVE: Cell<i64> = const { Cell::new(0) };
+    // Bytes asked for, freed since or not: a list copied and dropped is one
+    // call and keeps nothing, and only this grows with its length.
+    static ASKED: Cell<i64> = const { Cell::new(0) };
 }
 
 fn bump(bytes: i64) {
     let _ = ALLOCS.try_with(|c| c.set(c.get() + 1));
+    let _ = ASKED.try_with(|c| c.set(c.get() + bytes.max(0)));
     keep(bytes);
 }
 
@@ -271,4 +275,82 @@ fn a_closed_combo_box() {
         // `border.dash` was given: one value each, three here.
         [26, 107, 217, 114],
     );
+}
+
+/// Ways to give an item inside a control `n` children and to take them out
+/// again, each with `grow(n)` and `shrink()`. None of them are the content
+/// item's own: a control mirrors those lists whole into `contentChildren`
+/// and `contentData`.
+const HOSTS: &[(&str, &str)] = &[
+    (
+        "Repeater in a Popup's column",
+        "property int rows: 0
+  function grow(n) { rows = n }
+  function shrink() { rows = 0 }
+  Popup { Column { Repeater { model: root.rows; Item { height: 1 } } } }",
+    ),
+    (
+        "rows of a ComboBox in a Flickable",
+        "function grow(n) { for (var i = 0; i < n; i++) m.append({ n: i }) }
+  function shrink() { while (m.count > 0) m.remove(m.count - 1) }
+  ListModel { id: m }
+  ComboBox {
+    model: m; delegate: Item { height: 1 }
+    popup.contentItem: Flickable {}
+    Component.onCompleted: popup.open()
+  }",
+    ),
+];
+
+/// The bytes asked for to give a control `n` children, and to take them
+/// out, by the child.
+fn asked_per_child(body: &str, n: i32) -> (i64, i64) {
+    let e = engine();
+    let mut project = ljos_compiler::Project::new(ljos_front::QtTypeOracle);
+    project.add(
+        "Main",
+        format!(
+            "import QtQuick\nimport QtQml\nimport QtQuick.Controls.Basic\nItem {{\n  id: root\n  width: 400; height: 400\n  {body}\n}}\n"
+        ),
+    );
+    let c = ljos_compiler::compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
+    assert!(!c.has_errors(), "{:?}", c.diagnostics);
+    let mut files = ljos_engine::MapSource::new();
+    files.insert("Main", c.file);
+    e.set_component_source(files);
+    let (root, mut s) = make(&e, "Main");
+    let mut asked = |name: &str, args: &[Value]| {
+        let a = ASKED.with(Cell::get);
+        e.invoke_by_name(root, name, args).unwrap();
+        settle(&mut s, &e);
+        (ASKED.with(Cell::get) - a) / i64::from(n)
+    };
+    // Warm: the first child links what every later one shares.
+    asked("grow", &[Value::Int(3)]);
+    asked("shrink", &[]);
+    let objects = e.object_count();
+    let grow = asked("grow", &[Value::Int(n)]);
+    assert!(e.object_count() >= objects + n as usize, "{body}");
+    let shrink = asked("shrink", &[]);
+    (grow, shrink)
+}
+
+/// A child inside a control costs what it costs however many there are: the
+/// lists of the item it goes into are not copied to add one or to take one
+/// out. The threshold is that of `ljos_quick`'s test of the same name.
+#[test]
+fn a_child_costs_the_same_however_many_its_parent_has() {
+    let _alone = alone();
+    let mut wrong = Vec::new();
+    for (name, body) in HOSTS {
+        let (few, many) = (asked_per_child(body, 200), asked_per_child(body, 2000));
+        for (what, few, many) in [("added", few.0, many.0), ("taken out", few.1, many.1)] {
+            let said = format!("{name}, {what}: {few} bytes a child of 200, {many} of 2000");
+            eprintln!("{said}");
+            if many - few > 2_000 {
+                wrong.push(said);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

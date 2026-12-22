@@ -23,7 +23,8 @@ use ljos_engine::{
     ModelChange, ObjectId, Prop, PropIndex, RemovalOrder, Value, WriteKind,
 };
 use ljos_quick::{
-    DelegateModel, Item, ItemView, drive_delegate_model, is_item, set_parent_item, view_row_of,
+    DelegateModel, Item, ItemView, drive_delegate_model, is_item, set_parent_item,
+    set_parent_item_before, view_row_of,
 };
 
 use crate::button::AbstractButton;
@@ -447,6 +448,51 @@ struct Host {
 }
 
 impl Host {
+    /// Whether the lists of `content` end with a row of this control, as
+    /// [`order`] leaves them: a child put there since comes after it.
+    fn rows_are_last(&self, e: &Engine, content: ObjectId) -> bool {
+        let owners = e.extension::<RowOwners>();
+        let owners = owners.of.borrow();
+        [Item::CHILDREN.index, Item::DATA.index].iter().all(|p| {
+            let last = match e.untrack(|| e.read(content, *p)) {
+                Value::List(l) => l.last().and_then(Value::as_object),
+                _ => None,
+            };
+            last.and_then(|o| owners.get(&o))
+                .is_some_and(|(owner, _)| *owner == self.owner)
+        })
+    }
+
+    /// Makes `object` a child of `content`, before the row after it. Only
+    /// when something else came after the rows are all of them put in
+    /// order: done for each, a row would cost more the more there are.
+    fn put(
+        &self,
+        e: &Engine,
+        content: ObjectId,
+        object: ObjectId,
+        before: Option<ObjectId>,
+    ) -> Result<(), EngineError> {
+        let parent = |o| e.untrack(|| e.visual_parent(o));
+        let in_order = parent(object) != Some(content)
+            && before.is_none_or(|b| parent(b) == Some(content))
+            && self.rows_are_last(e, content);
+        if in_order {
+            let placed = match before {
+                Some(b) => set_parent_item_before(e, object, content, b)?,
+                None => {
+                    set_parent_item(e, object, Some(content))?;
+                    true
+                }
+            };
+            if placed {
+                return Ok(());
+            }
+        }
+        set_parent_item(e, object, Some(content))?;
+        order(e, content, &self.with(e, object, before))
+    }
+
     /// The delegates that exist, with `object` where row `index` puts it.
     fn with(&self, engine: &Engine, object: ObjectId, before: Option<ObjectId>) -> Vec<ObjectId> {
         let mut all = (self.kind.state)(engine, self.owner)
@@ -475,10 +521,7 @@ impl DelegateHost for Host {
         };
         // Before the delegate's bindings run, so that `parent` reads
         // right in them.
-        let placed = e.batch(|| {
-            set_parent_item(e, object, Some(content))?;
-            order(e, content, &self.with(e, object, before))
-        });
+        let placed = e.batch(|| self.put(e, content, object, before));
         check(e, "delegate", placed);
     }
 

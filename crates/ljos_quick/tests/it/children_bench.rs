@@ -1,6 +1,8 @@
 //! How the cost of building a tree grows with the number of children.
 //! Adding a child must not depend on how many the parent already has
-//! (creating n delegates is then linear).
+//! (creating n delegates is then linear). What holds it to that counts
+//! bytes and not time: `a_child_costs_the_same_however_many_its_parent_has`
+//! in `tests/budget.rs`.
 //!
 //! Ignored by default:
 //!
@@ -52,18 +54,4 @@ fn bench_repeater_10000_rows() {
             ms * 1e3 / rows as f64
         );
     }
-}
-
-/// The guard that runs with the other tests: ten times the rows may cost
-/// little more than ten times the time. Loose, so a busy machine does not
-/// fail it, but a quadratic add (100 times the time) does.
-#[test]
-fn creating_delegates_is_linear_in_their_number() {
-    create_ms(100);
-    let small = (0..3).map(|_| create_ms(400)).fold(f64::MAX, f64::min);
-    let large = (0..3).map(|_| create_ms(4_000)).fold(f64::MAX, f64::min);
-    assert!(
-        large < small * 40.0,
-        "400 rows took {small:.1} ms and 4000 rows {large:.1} ms"
-    );
 }

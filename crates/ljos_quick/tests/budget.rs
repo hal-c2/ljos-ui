@@ -54,10 +54,14 @@ thread_local! {
     // Bytes allocated and not yet freed: what an instance keeps, where
     // the count of calls cannot tell a small box from a large one.
     static LIVE: Cell<i64> = const { Cell::new(0) };
+    // Bytes asked for, freed since or not: a list copied and dropped is one
+    // call and keeps nothing, and only this grows with its length.
+    static ASKED: Cell<i64> = const { Cell::new(0) };
 }
 
 fn bump(bytes: i64) {
     let _ = ALLOCS.try_with(|c| c.set(c.get() + 1));
+    let _ = ASKED.try_with(|c| c.set(c.get() + bytes.max(0)));
     keep(bytes);
 }
 
@@ -843,4 +847,169 @@ fn hundred_canvas_cells_drawn_from_script() {
             bytes: got.bytes,
         }
     );
+}
+
+/// Ways to give a parent `n` children and to take them out again, each an
+/// item with `grow(n)` and `shrink()`.
+const PARENTS: &[(&str, &str)] = &[
+    (
+        "Repeater",
+        "property int rows: 0
+  function grow(n) { rows = n }
+  function shrink() { rows = 0 }
+  Column { Repeater { model: root.rows; Item { height: 1 } } }",
+    ),
+    (
+        "Repeater among siblings, appended to",
+        "function grow(n) { for (var i = 0; i < n; i++) m.append({ n: i }) }
+  function shrink() { while (m.count > 0) m.remove(m.count - 1) }
+  ListModel { id: m }
+  Item { Item {} Repeater { model: m; Item {} } Timer {} Item {} }",
+    ),
+    (
+        // Not at the front, where each row that arrives gives every later
+        // one another index.
+        "Repeater, rows put before the last",
+        "function grow(n) { for (var i = 0; i < n; i++) m.insert(Math.max(0, m.count - 1), { n: i }) }
+  function shrink() { while (m.count > 0) m.remove(Math.max(0, m.count - 2)) }
+  ListModel { id: m }
+  Item { Repeater { model: m; Item {} } }",
+    ),
+    (
+        "Repeater of Loaders",
+        "property int rows: 0
+  function grow(n) { rows = n }
+  function shrink() { rows = 0 }
+  Component { id: one; Item {} }
+  Item { Repeater { model: root.rows; Loader { sourceComponent: one } } }",
+    ),
+    (
+        "ListView",
+        "property int rows: 0
+  function grow(n) { rows = n }
+  function shrink() { rows = 0 }
+  ListView { width: 10; height: 1e6; model: root.rows; delegate: Item { width: 10; height: 1 } }",
+    ),
+    (
+        "GridView",
+        "property int rows: 0
+  function grow(n) { rows = n }
+  function shrink() { rows = 0 }
+  GridView {
+    width: 10; height: 1e6; cellWidth: 5; cellHeight: 1
+    model: root.rows; delegate: Item { width: 5; height: 1 }
+  }",
+    ),
+    (
+        "Instantiator",
+        "property int rows: 0
+  function grow(n) { rows = n }
+  function shrink() { rows = 0 }
+  Item {
+    id: box
+    Instantiator {
+      model: root.rows
+      Item {}
+      onObjectAdded: (i, o) => { o.parent = box }
+      onObjectRemoved: (i, o) => { o.parent = null }
+    }
+  }",
+    ),
+    (
+        "createObject",
+        "property var made: []
+  function grow(n) { for (var i = 0; i < n; i++) made.push(one.createObject(box)) }
+  function shrink() { while (made.length > 0) made.pop().destroy() }
+  Component { id: one; Item {} }
+  Item { id: box }",
+    ),
+    (
+        "children and data, by script",
+        "property var made: []
+  function grow(n) {
+    for (var i = 0; i < n; i++) {
+      var o = one.createObject(null)
+      made.push(o)
+      if (i % 2) box.children.push(o); else box.data.push(o)
+    }
+  }
+  function shrink() { while (made.length > 0) made.pop().parent = null }
+  Component { id: one; Item {} }
+  Item { id: box }",
+    ),
+];
+
+/// The bytes asked for to give a parent `n` children, and to take them
+/// out, by the child.
+fn asked_per_child(body: &str, n: i32) -> (i64, i64) {
+    let e = engine();
+    let root = load(
+        &e,
+        &format!("import QtQuick\nimport QtQml\nItem {{\n  id: root\n  {body}\n}}\n"),
+    );
+    let mut s = scene(&e, root, 100.0, 100.0);
+    settle(&mut s, &e, 0);
+    let mut from = 1000;
+    let mut asked = |name: &str, args: &[Value]| {
+        let a = ASKED.with(Cell::get);
+        e.invoke_by_name(root, name, args).unwrap();
+        settle(&mut s, &e, from);
+        from += 1000;
+        (ASKED.with(Cell::get) - a) / i64::from(n)
+    };
+    // Warm: the first child links what every later one shares.
+    asked("grow", &[Value::Int(3)]);
+    asked("shrink", &[]);
+    let objects = e.object_count();
+    let grow = asked("grow", &[Value::Int(n)]);
+    assert!(e.object_count() >= objects + n as usize, "{body}");
+    let shrink = asked("shrink", &[]);
+    (grow, shrink)
+}
+
+/// The bytes asked for to make an item with `n` children declared in it,
+/// by the child.
+fn asked_per_declared(n: usize) -> i64 {
+    let e = engine();
+    compile(
+        &e,
+        &[(
+            "Main",
+            &format!("import QtQuick\nItem {{\n{}}}\n", "  Item {}\n".repeat(n)),
+        )],
+    );
+    let _warm = e.create_from_url("Main", None, Vec::new()).unwrap();
+    let a = ASKED.with(Cell::get);
+    let root = e.create_from_url("Main", None, Vec::new()).unwrap();
+    assert_eq!(child_items(&e, root).len(), n);
+    (ASKED.with(Cell::get) - a) / n as i64
+}
+
+/// A child costs what it costs however many its parent has: nothing that
+/// adds one or takes one out copies the parent's `children` or `data`.
+/// Ten times the children, each may ask for a little more (the engine's
+/// tables grow in steps, so a step may fall on either side), but not for a
+/// list of them: 2,000 entries are 32,000 bytes.
+#[test]
+fn a_child_costs_the_same_however_many_its_parent_has() {
+    let _alone = alone();
+    let mut wrong = Vec::new();
+    let mut hold = |what: String, few: i64, many: i64| {
+        let said = format!("{what}: {few} bytes a child of 200, {many} of 2000");
+        eprintln!("{said}");
+        if many - few > 2_000 {
+            wrong.push(said);
+        }
+    };
+    for (name, body) in PARENTS {
+        let (few, many) = (asked_per_child(body, 200), asked_per_child(body, 2000));
+        hold(format!("{name}, added"), few.0, many.0);
+        hold(format!("{name}, taken out"), few.1, many.1);
+    }
+    hold(
+        "declared".into(),
+        asked_per_declared(200),
+        asked_per_declared(2000),
+    );
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
