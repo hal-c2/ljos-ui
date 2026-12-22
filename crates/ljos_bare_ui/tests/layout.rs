@@ -783,3 +783,69 @@ Item {{
         );
     }
 }
+
+/// An item cannot go inside itself: whichever way it is asked, the tree
+/// stays as it was, its `parent` says so, and a box asked to lay out goes
+/// through the tree once.
+#[test]
+fn an_item_put_inside_itself_stays_where_it_was() {
+    let (e, root) = load(&forced_source(
+        "Row",
+        r#"Column { objectName: "first"; Item { objectName: "inner"; implicitWidth: 30; implicitHeight: 10 } }"#,
+    ));
+    let [box_, first, inner] = ["box", "first", "inner"].map(|n| find(&e, root, n));
+    e.take_log();
+    e.write_by_name(first, "parent", Value::Object(inner))
+        .unwrap();
+    let log = e.take_log();
+    assert!(
+        log.iter().any(|l| l.message.contains("Cannot set parent")),
+        "{log:?}"
+    );
+    assert_eq!(e.read_by_name(first, "parent").as_object(), Some(box_));
+    let data = ljos_bare_ui::Item::DATA.index;
+    assert!(e.list_append(inner, data, first).is_err());
+    assert_eq!(e.visual_parent(first), Some(box_));
+    assert!(e.visual_children(inner).is_empty());
+
+    // The list alone, which has no say in who is whose parent.
+    let children = ljos_bare_ui::Item::CHILDREN.index;
+    e.list_push(inner, children, first).unwrap();
+    e.batch(|| {
+        e.write_by_name(inner, "implicitWidth", Value::Real(40.0))
+            .unwrap();
+        e.invoke_by_name(box_, "forceLayout", &[]).unwrap();
+        assert_eq!(num(&e, root, "second", "x"), 40.0);
+    });
+}
+
+/// A bound `parent` that gives an item inside reads the one the item has,
+/// and the next one it gives is taken.
+#[test]
+fn a_parent_bound_inside_the_item_itself_reads_the_one_it_has() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+Item {
+    id: root
+    objectName: "root"
+    property Item wanted: inner
+    Item { objectName: "other" }
+    Item {
+        objectName: "outer"
+        parent: root.wanted
+        Item { id: inner; objectName: "inner" }
+    }
+}
+"#,
+    );
+    let [other, outer, inner] = ["other", "outer", "inner"].map(|n| find(&e, root, n));
+    let parent = || e.read_by_name(outer, "parent").as_object();
+    assert_eq!(parent(), Some(root), "declared");
+    for (wanted, has) in [(other, other), (inner, other), (root, root)] {
+        e.write_by_name(root, "wanted", Value::Object(wanted))
+            .unwrap();
+        assert_eq!(parent(), Some(has));
+        assert_eq!(e.visual_parent(outer), Some(has));
+    }
+}

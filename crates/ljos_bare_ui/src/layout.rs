@@ -484,8 +484,14 @@ fn children(e: &Engine, obj: ObjectId) -> Vec<ObjectId> {
 /// a `Repeater` makes its new delegates first, and a box in a child, which
 /// lays itself out in its effect, has its new size when it is measured
 /// (#1628).
+///
+/// Only the items `obj` is the visual parent of, which the engine keeps a
+/// tree: a script that pushes to `children` changes the list alone, and
+/// could close a ring.
 pub(crate) fn up_to_date_within(e: &Engine, obj: ObjectId) {
-    for child in e.untrack(|| children(e, obj)) {
+    let mut within = e.untrack(|| children(e, obj));
+    within.retain(|c| e.untrack(|| e.visual_parent(*c)) == Some(obj));
+    for child in within {
         e.run_due_effects(child);
         up_to_date_within(e, child);
         // What the ones inside it did may reach it in turn: a box in it

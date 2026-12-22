@@ -1234,7 +1234,9 @@ impl Engine {
 
     /// Sets the Item parent, which does not change ownership. Observers of
     /// [`Engine::visual_parent`] and listeners added with
-    /// [`Engine::on_visual_parent_changed`] hear of it.
+    /// [`Engine::on_visual_parent_changed`] hear of it. Fails, with nothing
+    /// changed, on a dead object or if `parent` is `obj` or inside it (a
+    /// cycle, which whoever walks the tree would go round for ever).
     pub fn set_visual_parent(
         &self,
         obj: ObjectId,
@@ -1272,6 +1274,21 @@ impl Engine {
                 && !store.objects.contains_key(p)
             {
                 return Err(EngineError::DeadObject(p));
+            }
+            // An object with no children is above nothing but itself: a new
+            // one, which most are, is not looked for up the tree.
+            let mut above = parent;
+            while let Some(c) = above {
+                if c == obj {
+                    return Err(EngineError::WrongType {
+                        ty: "Item".into(),
+                        expected: "a parent outside the item's own subtree".into(),
+                    });
+                }
+                if store.objects[obj].visual_children.is_empty() {
+                    break;
+                }
+                above = store.objects.get(c).and_then(|h| h.visual_parent);
             }
             let old = core::mem::replace(&mut store.objects[obj].visual_parent, parent);
             if old == parent && anchor.is_none() {

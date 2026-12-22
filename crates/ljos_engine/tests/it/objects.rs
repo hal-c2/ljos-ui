@@ -695,6 +695,41 @@ fn an_object_is_going_once_it_or_its_owner_is_destroyed_now_or_at_turn_end() {
     assert!(e.is_going(child) && e.is_going(inner), "gone");
 }
 
+/// A parent inside the item's own subtree would close a ring, which
+/// whoever walks the tree goes round for ever: refused, with everything as
+/// it was, wherever in the subtree it is and however it is placed.
+#[test]
+fn a_visual_parent_inside_the_item_s_own_subtree_is_refused() {
+    let e = engine();
+    let [top, mid, leaf, other] = [(); 4].map(|()| rect(&e));
+    e.set_visual_parent(mid, Some(top)).unwrap();
+    e.set_visual_parent(leaf, Some(mid)).unwrap();
+    let heard = Rc::new(Cell::new(0));
+    let h = heard.clone();
+    e.on_visual_parent_changed(move |_, _, _| h.set(h.get() + 1));
+
+    for (item, parent) in [
+        (top, leaf),
+        (top, mid),
+        (mid, leaf),
+        (top, top),
+        (leaf, leaf),
+    ] {
+        assert!(e.set_visual_parent(item, Some(parent)).is_err());
+        assert!(e.set_visual_parent_before(item, parent, leaf).is_err());
+    }
+    assert_eq!(heard.get(), 0, "nobody hears of a refusal");
+    assert_eq!(e.visual_parent(top), None);
+    assert_eq!(e.visual_children(top), [mid]);
+    assert_eq!(e.visual_children(mid), [leaf]);
+    assert!(e.visual_children(leaf).is_empty());
+
+    // Out of the subtree, the same parent is one as any other.
+    e.set_visual_parent(leaf, Some(other)).unwrap();
+    e.set_visual_parent(top, Some(leaf)).unwrap();
+    assert_eq!(e.visual_children(leaf), [top]);
+}
+
 #[test]
 fn ownership_tree_and_deferred_delete() {
     let e = engine();

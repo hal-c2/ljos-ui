@@ -694,7 +694,7 @@ pub fn init_item(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
             if unset(Item::PARENT.index) {
                 sync_parent(engine, obj, actual)?;
             } else {
-                set_parent_item(engine, obj, declared)?;
+                take_parent(engine, obj, declared)?;
             }
         }
         Ok(())
@@ -714,15 +714,33 @@ fn parent_written(cx: &Cx<'_>, _: PropIndex) {
         return;
     }
     let p = e.read(obj, Item::PARENT.index).as_object();
-    if e.visual_parent(obj) != p
-        && let Err(err) = set_parent_item(e, obj, p)
-    {
-        e.log(
-            LogLevel::Warning,
-            "qml",
-            format!("Cannot set parent: {err}"),
-        );
+    if e.visual_parent(obj) != p {
+        // Failing to put `parent` back leaves only what it reads.
+        let _ = take_parent(e, obj, p);
     }
+}
+
+/// Moves `obj` to the `parent` it was given. One it cannot have (inside
+/// the item itself) is said and `parent` reads the one it has again, as in
+/// Qt.
+fn take_parent(e: &Engine, obj: ObjectId, parent: Option<ObjectId>) -> Result<(), EngineError> {
+    let Err(err) = set_parent_item(e, obj, parent) else {
+        return Ok(());
+    };
+    e.log(
+        LogLevel::Warning,
+        "qml",
+        format!("Cannot set parent: {err}"),
+    );
+    let has = e.untrack(|| e.visual_parent(obj));
+    sync_parent(e, obj, has)?;
+    // `sync_parent` leaves a bound `parent` at what the binding gave. The
+    // binding stays, for the next one it gives.
+    if e.untrack(|| e.read(obj, Item::PARENT.index)).as_object() == has {
+        return Ok(());
+    }
+    let has = has.map_or(Value::Null, Value::Object);
+    e.write_derived(obj, Item::PARENT.index, has)
 }
 
 /// Whether `obj` is an `Item`.
