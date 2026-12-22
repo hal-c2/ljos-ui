@@ -1,0 +1,12 @@
+{
+  "measure": "esp32:qemu, the heap once the program is loaded",
+  "target": "xtensa-esp32s3-none-elf",
+  "profile": "release",
+  "growth_percent": 2,
+  "programs": {
+    "smartwatch": {
+      "high_water_bytes": 6677116,
+      "live_allocations": 95745
+    }
+  }
+}

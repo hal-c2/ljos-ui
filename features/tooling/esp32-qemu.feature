@@ -61,7 +61,10 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
   instead, compiled ahead of time with no JavaScript engine, on a panel
   of the watch's own 454 by 454, and the task compares the panel with the
   desktop's picture of the same watch in CIELAB: at most 3 % of its
-  pixels may differ by more than ΔE 10.
+  pixels may differ by more than ΔE 10. A program the heap budget
+  (bench/baseline/esp32-heap.json) names is held to it: the heap's
+  high-water and the allocations live once it is loaded may each grow 2 %
+  past what the budget says, as `bench:size` holds the minimal app's size.
   Anything missing fails the task and names it.
 
   Background:
@@ -134,6 +137,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     And the author's environment has "CARGO_TARGET_DIR" set to "{project}/target"
     And the author's environment has no "LJOS_ESP_HOME"
     And the author's environment has no "LJOS_ESP_QEMU"
+    And the author's environment has no "LJOS_ESP_HEAP_BUDGET"
 
   Scenario: The example is built on the esp toolchain, booted in QEMU, and checked over UART and on the panel
     When the author runs "mise-tasks/esp32/qemu"
@@ -310,6 +314,9 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     When the author runs "mise-tasks/esp32/qemu --program smartwatch"
     Then the command exits with status 0
     And the command's output mentions "the panel shows the desktop's watch (0.00 % of its pixels differ by more than ΔE 10)"
+    # The repository's budget names the watch, so a run of it is always
+    # held: the stand-in's heap is far under it.
+    And the command's output mentions "under the budget for smartwatch"
     And the file "built.log" mentions "cargo build --release --features smartwatch in esp32s3-qemu on the toolchain esp"
     # Both programs make the same ELF: a build of its own keeps a run of
     # one from flashing the other's.
@@ -487,6 +494,98 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     Then the command exits with status 1
     And the command's output mentions "--build-only boots nothing, so there is no panel for --screenshot or --shots to picture"
     And the project has no "built.log"
+
+  # A table that grows by doubling, or a program's IR kept whole when the
+  # device runs only part of it, is a heap a board's PSRAM may not hold:
+  # both show in the heap's line after load, so that line is held to a
+  # budget and a change that brings either back fails the run.
+  Scenario: A program's heap within its budget passes, and the run says what it was held to
+    Given the file "budget.json":
+      """
+      {
+        "growth_percent": 2,
+        "programs": { "bands": { "high_water_bytes": 1800, "live_allocations": 21 } }
+      }
+      """
+    And the author's environment has "LJOS_ESP_HEAP_BUDGET" set to "{project}/budget.json"
+    When the author runs "mise-tasks/esp32/qemu"
+    Then the command exits with status 0
+    And the command's output mentions "the heap's high-water, 1830 B, and its 21 live allocations are within the budget for bands (1800 B and 21 allocations, 2 % more allowed)"
+
+  Scenario: A heap whose high-water grew past its budget fails the run and says by how much
+    Given the file "budget.json":
+      """
+      {
+        "growth_percent": 2,
+        "programs": { "bands": { "high_water_bytes": 1700, "live_allocations": 21 } }
+      }
+      """
+    And the author's environment has "LJOS_ESP_HEAP_BUDGET" set to "{project}/budget.json"
+    When the author runs "mise-tasks/esp32/qemu"
+    Then the command exits with status 1
+    And the command's output mentions "the heap's high-water, 1830 B, is 7.65 % past the budget for bands, 1700 B, where 2 % may be"
+
+  Scenario: More allocations live after load than the budget allows fail the run and say by how much
+    Given the file "budget.json":
+      """
+      {
+        "growth_percent": 2,
+        "programs": { "bands": { "high_water_bytes": 1830, "live_allocations": 20 } }
+      }
+      """
+    And the author's environment has "LJOS_ESP_HEAP_BUDGET" set to "{project}/budget.json"
+    When the author runs "mise-tasks/esp32/qemu"
+    Then the command exits with status 1
+    And the command's output mentions "21 allocations are live after load, 5.00 % past the budget for bands, 20, where 2 % may be"
+
+  # A budget that shrank out of sight lets a change take back what an
+  # earlier one saved, 2 % at a time.
+  Scenario: A heap well under its budget passes and asks for the budget to be lowered
+    Given the file "budget.json":
+      """
+      {
+        "growth_percent": 2,
+        "programs": { "bands": { "high_water_bytes": 4000, "live_allocations": 21 } }
+      }
+      """
+    And the author's environment has "LJOS_ESP_HEAP_BUDGET" set to "{project}/budget.json"
+    When the author runs "mise-tasks/esp32/qemu"
+    Then the command exits with status 0
+    And the command's output mentions "the heap's high-water, 1830 B, is 54.25 % under the budget for bands, 4000 B: lower the budget to it"
+
+  Scenario: A heap line that does not say its high-water and live allocations fails a run the budget holds
+    Given the file "budget.json":
+      """
+      {
+        "growth_percent": 2,
+        "programs": { "bands": { "high_water_bytes": 1800, "live_allocations": 21 } }
+      }
+      """
+    And the author's environment has "LJOS_ESP_HEAP_BUDGET" set to "{project}/budget.json"
+    And the file "uart":
+      """
+      esp32s3-qemu: boot
+      esp32s3-qemu: heap internal 160 KiB, psram 8192 KiB
+      esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
+      esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
+      esp32s3-qemu: heap high-water a lot
+      esp32s3-qemu: shown 1 at 412, wakes 0
+      esp32s3-qemu: panel 480x480 rgb565, 4 bands
+      esp32s3-qemu: idle
+      """
+    When the author runs "mise-tasks/esp32/qemu"
+    Then the command exits with status 1
+    And the command's output mentions "the heap's line does not say \"heap high-water <n> B ... live <n> B in <n> allocations\", which the budget for bands holds"
+
+  Scenario: A budget that cannot be read fails the run and names it
+    Given the file "budget.json":
+      """
+      { "programs": { "bands": { "high_water_bytes": "a lot" } } }
+      """
+    And the author's environment has "LJOS_ESP_HEAP_BUDGET" set to "{project}/budget.json"
+    When the author runs "mise-tasks/esp32/qemu"
+    Then the command exits with status 1
+    And the command's output mentions "budget.json does not give bands a whole high_water_bytes, live_allocations and growth_percent"
 
   Scenario: A program the example does not have is named before anything is built
     When the author runs "mise-tasks/esp32/qemu --program clock"

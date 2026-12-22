@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Build examples/esp32s3-qemu (Ljós's no_std core on an ESP32-S3) on the esp toolchain, boot it in Espressif's QEMU with 8 MB of octal PSRAM and no window, and check what it prints over UART and shows on QEMU's virtual panel: esp32:qemu [--program bands|smartwatch] [--build-only | --no-build] [--screenshot <file.ppm>] [--shots <dir> [--count N]]. --build-only builds the image and boots nothing, --no-build boots the image built before and builds nothing, so the build can take a build slot and the boot not (check:esp32 builds the bands' image where it is booted from). LJOS_ESP_HOME names an espup install (rustup/, cargo/, export-esp.sh), LJOS_ESP_QEMU Espressif's qemu-system-xtensa, LJOS_ESP_QEMU_TIMEOUT the seconds the boot may take (60; --shots adds a second a picture), LJOS_ESP_WATCH_PICTURE the PNG the smartwatch's panel is compared with (the desktop's, features/tooling/small-devices/smartwatch-0941.png)"
+#MISE description="Build examples/esp32s3-qemu (Ljós's no_std core on an ESP32-S3) on the esp toolchain, boot it in Espressif's QEMU with 8 MB of octal PSRAM and no window, and check what it prints over UART and shows on QEMU's virtual panel: esp32:qemu [--program bands|smartwatch] [--build-only | --no-build] [--screenshot <file.ppm>] [--shots <dir> [--count N]]. --build-only builds the image and boots nothing, --no-build boots the image built before and builds nothing, so the build can take a build slot and the boot not (check:esp32 builds the bands' image where it is booted from). LJOS_ESP_HOME names an espup install (rustup/, cargo/, export-esp.sh), LJOS_ESP_QEMU Espressif's qemu-system-xtensa, LJOS_ESP_QEMU_TIMEOUT the seconds the boot may take (60; --shots adds a second a picture), LJOS_ESP_WATCH_PICTURE the PNG the smartwatch's panel is compared with (the desktop's, features/tooling/small-devices/smartwatch-0941.png), LJOS_ESP_HEAP_BUDGET the heap budget a program it names is held to (bench/baseline/esp32-heap.json: the high-water and the allocations live after load, each with growth_percent to spare)"
 #MISE dir="{{config_root}}"
 #USAGE flag "--program <name>" help="What the panel shows: bands (four coloured bands and a mark that steps each second), or smartwatch (examples/smartwatch, compiled with no JS engine, at 09:41 on 2026-11-18)" default="bands"
 #USAGE flag "--build-only" help="Build the program's image, say where it is, and boot nothing"
@@ -94,6 +94,15 @@ if [ "$program" = smartwatch ] && [ "$build" != build-only ]; then
     die "$(task_name) --program smartwatch needs python3 to compare the panel with the desktop's picture of the watch"
   watch_picture="${LJOS_ESP_WATCH_PICTURE:-$ljos_root/features/tooling/small-devices/smartwatch-0941.png}"
   [ -f "$watch_picture" ] || die "$(task_name): LJOS_ESP_WATCH_PICTURE=$watch_picture is not a file; it names the PNG the watch's panel is compared with"
+fi
+# A program the heap budget names is held to it, which takes reading JSON.
+heap_budget="${LJOS_ESP_HEAP_BUDGET:-$ljos_root/bench/baseline/esp32-heap.json}"
+if [ -n "${LJOS_ESP_HEAP_BUDGET:-}" ]; then
+  [ -f "$heap_budget" ] || die "$(task_name): LJOS_ESP_HEAP_BUDGET=$heap_budget is not a file; it names the heap budget (bench/baseline/esp32-heap.json)"
+fi
+if [ -f "$heap_budget" ]; then
+  command -v python3 >/dev/null 2>&1 ||
+    die "$(task_name) needs python3 to read the heap budget, $heap_budget"
 fi
 timeout="${LJOS_ESP_QEMU_TIMEOUT:-60}"
 case "$timeout" in
@@ -303,6 +312,55 @@ for line in \
   esac
 done
 [ -z "$missing" ] || fail "the program did not print:$missing"
+
+# The heap once the program is loaded, against its budget: a table that
+# grows by doubling, or IR kept whole where the device runs only part of
+# it, comes back here as bytes or as allocations before it fills a board's
+# PSRAM. QEMU runs the same image the same way each time, so the margin is
+# for a change's own small growth, not for noise.
+if [ -f "$heap_budget" ]; then
+  held="$(python3 -I -c '
+import json, re, sys
+path, program, line = sys.argv[1:4]
+try:
+    with open(path) as f:
+        budget = json.load(f)
+except (OSError, ValueError) as e:
+    sys.exit(f"the heap budget {path} could not be read: {e}")
+programs = budget.get("programs") if isinstance(budget, dict) else None
+entry = programs.get(program) if isinstance(programs, dict) else None
+if entry is None:
+    sys.exit(0)
+def whole(v):
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+grow = budget.get("growth_percent")
+high, live = (entry.get("high_water_bytes"), entry.get("live_allocations")) if isinstance(entry, dict) else (None, None)
+if not (whole(high) and whole(live) and whole(grow)):
+    sys.exit(f"{path} does not give {program} a whole high_water_bytes, live_allocations and growth_percent")
+m = re.search(r"heap high-water (\d+) B .*live \d+ B in (\d+) allocations", line)
+if not m:
+    sys.exit(f"the heap\x27s line does not say \"heap high-water <n> B ... live <n> B in <n> allocations\", which the budget for {program} holds")
+got_high, got_live = int(m.group(1)), int(m.group(2))
+def off(got, want):
+    return 100 * abs(got - want) / want if want else float("inf")
+over = []
+if got_high * 100 > high * (100 + grow):
+    over.append(f"the heap\x27s high-water, {got_high} B, is {off(got_high, high):.2f} % past the budget for {program}, {high} B, where {grow} % may be")
+if got_live * 100 > live * (100 + grow):
+    over.append(f"{got_live} allocations are live after load, {off(got_live, live):.2f} % past the budget for {program}, {live}, where {grow} % may be")
+if over:
+    sys.exit("; ".join(over) + f" ({path})")
+print(f"the heap\x27s high-water, {got_high} B, and its {got_live} live allocations are within the budget for {program} ({high} B and {live} allocations, {grow} % more allowed)")
+if got_high * 100 < high * (100 - grow):
+    print(f"the heap\x27s high-water, {got_high} B, is {off(got_high, high):.2f} % under the budget for {program}, {high} B: lower the budget to it ({path})")
+if got_live * 100 < live * (100 - grow):
+    print(f"{got_live} allocations are live after load, {off(got_live, live):.2f} % under the budget for {program}, {live}: lower the budget to it ({path})")
+' "$heap_budget" "$program" "$(printf '%s\n' "$transcript" | grep -F 'esp32s3-qemu: heap high-water ' | head -n 1)" 2>&1)" ||
+    fail "$held"
+  [ -z "$held" ] || printf '%s\n' "$held" | while IFS= read -r said; do
+    printf '%s: %s\n' "$(task_name)" "$said"
+  done
+fi
 
 # The bands: four, red, green, blue and white from the top, each read in
 # its middle. A channel is on at 192 or more and off at 63 or less, so the
