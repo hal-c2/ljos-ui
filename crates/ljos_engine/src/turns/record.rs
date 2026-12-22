@@ -44,7 +44,8 @@ pub struct RecordedTurn {
     pub started_by: String,
     /// The script work it did ([`Engine::script_work`]).
     pub work: u64,
-    /// How long it took on the wall clock.
+    /// How long it took on the wall clock, or on the clock a test gave
+    /// ([`Engine::set_turn_clock`]).
     pub took: Duration,
     /// The handler in it that did the most script work.
     pub heaviest: Option<RecordedHandler>,
@@ -60,8 +61,8 @@ pub struct TurnRecord {
     /// The turns that did the most script work, most first; at most
     /// [`KEPT_TURNS`].
     pub heaviest: Vec<RecordedTurn>,
-    /// The turns that took longest on the wall clock, longest first; at
-    /// most [`KEPT_TURNS`].
+    /// The turns that took longest, longest first; at most
+    /// [`KEPT_TURNS`].
     pub slowest: Vec<RecordedTurn>,
 }
 
