@@ -293,6 +293,30 @@ Feature: A checker message names the types as TypeScript writes them, where Type
       ljos: 2 errors
       """
 
+  # TypeScript: TS2322 at 3:9 and 4:9, naming `symbol | 1 | T | Named | (() => void) | `a${string}` |
+  # `a${number}` | `b${string}` | Uppercase<string> | undefined` and `symbol | string[] | `x${string}` |
+  # `x${bigint}` | `x${string}y` | Lowercase<string> | undefined`.
+  Scenario: A union is written as TypeScript writes it, symbol before literals and templates after object types
+    Given the file "messages.ts" without its indentation:
+      """ts
+      interface Named { n: number }
+      export function order<T>(t: T): void {
+        const v: undefined | `b${string}` | Uppercase<string> | (() => void) | `a${number}` | `a${string}` | symbol | T | Named | 1 = true
+        const w: `x${bigint}` | undefined | `x${string}y` | `x${string}` | Lowercase<string> | symbol | string[] = 2
+        void v
+        void w
+        void t
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      messages.ts:3:9: error: `v` is `symbol | 1 | T | Named | (() => void) | `a${string}` | `a${number}` | `b${string}` | Uppercase<string> | undefined`; this gives it `true` [ts-assign-type]
+      messages.ts:4:9: error: `w` is a symbol or a string[] or a string of `x${string}` or a string of `x${bigint}` or a string of `x${string}y` or a string of `Lowercase<string>` or undefined; this gives it a number [ts-assign-type]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
   # TypeScript: TS2322 at 2:14, 3:14, 4:51 and 8:24; TS2345 at 5:28 and 6:32; TS1360 at 7:42; 9 is
   # accepted, as a literal returned where literals are wanted keeps its type.
   Scenario: A function whose body is not elaborated is said once, where it goes
