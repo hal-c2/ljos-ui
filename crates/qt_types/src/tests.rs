@@ -928,7 +928,10 @@ module QtQuick.Controls.Basic
 fn a_style_has_basic_from_the_table_that_describes_it() {
     let beside: &'static Table = Box::leak(Box::new(read(QT_BASIC, OWN)));
     // Each with a control it leaves to Basic; which those are moves as
-    // the native styles draw more of their own.
+    // the native styles draw more of their own. macOS's is the one
+    // `features/tooling/check-own-types.feature` misspells a member of, in a
+    // scenario only a build with Qt's table runs, so not a pull request's
+    // checks: when macOS draws it, move both to another.
     for (style, undrawn) in [
         ("QtQuick.Controls.Fusion", "ScrollView"),
         ("QtQuick.Controls.Material", "WeekNumberColumn"),
