@@ -95,6 +95,40 @@ Feature: A window with no screen still says when its picture was made
         PASS   : Inside::test_inside()
         """
 
+    Scenario: A window inside another window's item is told of its own pictures alone
+      Given the file "tst_nested.qml":
+        """qml
+        import QtQuick
+        import QtTest
+        TestCase {
+          name: "Nested"
+          Window {
+            id: outer; width: 100; height: 100; visible: true
+            Item {
+              visible: false
+              Window {
+                id: inner; width: 50; height: 50; visible: true
+                Rectangle { id: box; width: 10; height: 10; color: "red" }
+              }
+            }
+          }
+          SignalSpy { id: outerSwapped; target: outer; signalName: "frameSwapped" }
+          SignalSpy { id: innerSwapped; target: inner; signalName: "frameSwapped" }
+          function test_nested() {
+            tryVerify(() => outerSwapped.count > 0 && innerSwapped.count > 0)
+            wait(300)
+            const [around, inside] = [outerSwapped.count, innerSwapped.count]
+            for (let i = 1; i <= 3; i++) { box.width += 10; wait(100) }
+            compare([outerSwapped.count, innerSwapped.count], [around, inside + 3])
+          }
+        }
+        """
+      When the tests are run
+      Then the test report has the lines:
+        """
+        PASS   : Nested::test_nested()
+        """
+
   Rule: No new picture, no frameSwapped
 
     Scenario: A window at rest hears nothing
