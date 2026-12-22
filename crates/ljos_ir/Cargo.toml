@@ -13,6 +13,11 @@ default = ["std"]
 # program runs, and serde and thiserror know std's types. Without it the
 # crate needs only an allocator (mise run check:nostd).
 std = ["serde/std", "blake3/std", "thiserror/std"]
+# A compiled file may lie in the program's image and be read there
+# (`ljos_ir::placed`), instead of decoded into the heap: for a device, whose
+# files are known when it is built. The IR's text and lists are then types of
+# its own, not `String` and `Vec`, so no crate that makes IR turns it on.
+in-place = []
 
 [dependencies]
 serde = { workspace = true, features = ["alloc"] }

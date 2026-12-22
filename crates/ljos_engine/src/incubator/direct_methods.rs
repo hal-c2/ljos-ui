@@ -154,7 +154,7 @@ impl Engine {
                 if local(&p.name) {
                     String::new()
                 } else {
-                    p.name.clone()
+                    p.name.as_str().to_owned()
                 }
             })
             .collect();

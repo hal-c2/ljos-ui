@@ -791,6 +791,20 @@ impl MapSource {
         Ok(source)
     }
 
+    /// A source of files that are part of the program: what a build wrote
+    /// as Rust (`ljos_aot::place`) from the same files a pack would have
+    /// carried. With this crate's `in-place` feature they are read where
+    /// they are, in a device's flash, and take a few words each here;
+    /// without it each is copied, which a pack does as well.
+    pub fn from_placed(files: &[(&str, &'static CompiledFile)]) -> Self {
+        let mut source = Self::new();
+        for (key, file) in files {
+            source.insert(*key, CompiledFile::clone(file));
+        }
+        source.packed = true;
+        source
+    }
+
     /// The files of `pack`, the files it carries besides them (left in
     /// the pack, for the caller to copy or not), and what follows them.
     fn files_of_pack(pack: &[u8]) -> Result<PackParts<'_>, EngineError> {
@@ -1054,6 +1068,32 @@ pub(crate) struct Tier0 {
     pub(crate) leaves: Box<[crate::plan::Slot]>,
 }
 
+/// The functions of a file that are tier 0's, in the functions' order:
+/// those alone, since most functions are not.
+pub(crate) struct Tier0Table(Box<[(u32, Tier0)]>);
+
+impl Tier0Table {
+    /// The tier-0 form of the function at `f`.
+    pub(crate) fn get(&self, f: ljos_ir::FnIndex) -> Option<&Tier0> {
+        let i = self
+            .0
+            .binary_search_by_key(&f.index(), |(at, _)| *at as usize);
+        Some(&self.0[i.ok()?].1)
+    }
+
+    /// The bytes it holds.
+    fn bytes(&self) -> usize {
+        self.0
+            .iter()
+            .map(|(_, t)| {
+                size_of::<(u32, Tier0)>()
+                    + t.path.capacity() * size_of::<Atom>()
+                    + (t.steps.len() + t.leaves.len()) * size_of::<crate::plan::Slot>()
+            })
+            .sum()
+    }
+}
+
 pub(crate) struct LoadedFile {
     pub(crate) key: String,
     pub(crate) url: Atom,
@@ -1068,8 +1108,8 @@ pub(crate) struct LoadedFile {
     /// What its components and expressions are linked to: made again
     /// with [`LoadedFile::metas`] when those go.
     plans: RefCell<Rc<crate::plan::Plans>>,
-    /// Tier-0 form of each function, by `FnIndex`.
-    pub(crate) tier0: Vec<Option<Tier0>>,
+    /// The functions tier 0 runs.
+    pub(crate) tier0: Tier0Table,
     /// The tier-1 programs of the file's expressions.
     pub(crate) tier1: crate::incubator::tier1::Programs,
     /// The dev reload the file was loaded after; 0 without one. A JS
@@ -1089,7 +1129,7 @@ pub(crate) struct LoadedFile {
     /// for: a native type's keys are found by name once per file, not once
     /// per object a delegate makes.
     pub(crate) enum_numbers:
-        RefCell<crate::collections::FxHashMap<usize, (ljos_ir::TypeRef, String, i64)>>,
+        RefCell<crate::collections::FxHashMap<usize, (ljos_ir::TypeRef, ljos_ir::Text, i64)>>,
     /// What [`LoadedFile::bytes`] found: a file does not change once loaded.
     size: OnceCell<usize>,
     /// The compiled code the file was matched to, when it first ran an
@@ -1160,13 +1200,7 @@ impl LoadedFile {
             self.ir.to_bytes().map_or(0, |b| b.len())
                 + self.bytecode_bytes()
                 + self.plans.borrow().bytes()
-                + self.tier0.capacity() * core::mem::size_of::<Option<Tier0>>()
-                + self
-                    .tier0
-                    .iter()
-                    .flatten()
-                    .map(|t| t.path.capacity() * core::mem::size_of::<Atom>())
-                    .sum::<usize>()
+                + self.tier0.bytes()
         })
     }
 
@@ -1277,8 +1311,8 @@ impl LoadedFile {
 
 /// Finds the functions whose body is `return (p.a.b);` with `p` a
 /// parameter.
-pub(crate) fn tier0_table(ir: &CompiledFile) -> Vec<Option<Tier0>> {
-    let mut by_name: HashMap<&str, Tier0> = HashMap::new();
+pub(crate) fn tier0_table(ir: &CompiledFile) -> Tier0Table {
+    let mut by_name: HashMap<&str, (usize, Vec<&str>)> = HashMap::new();
     let src = &ir.js.source;
     let mut lines = src.lines().peekable();
     while let Some(line) = lines.next() {
@@ -1317,22 +1351,20 @@ pub(crate) fn tier0_table(ir: &CompiledFile) -> Vec<Option<Tier0>> {
         };
         let path: Vec<&str> = segs.collect();
         if path.iter().all(|s| is_ident(s)) {
-            by_name.insert(
-                name,
-                Tier0 {
-                    param,
-                    steps: path.iter().map(|_| Default::default()).collect(),
-                    leaves: path.iter().map(|_| Default::default()).collect(),
-                    path: path.into_iter().map(Atom::new).collect(),
-                },
-            );
+            by_name.insert(name, (param, path));
         }
     }
-    ir.js
-        .functions
-        .iter()
-        .map(|f| by_name.get(f.export.as_str()).cloned())
-        .collect()
+    let found = |f: &ljos_ir::JsFunction| {
+        let (param, path) = by_name.get(f.export.as_str())?;
+        Some(Tier0 {
+            param: *param,
+            steps: path.iter().map(|_| Default::default()).collect(),
+            leaves: path.iter().map(|_| Default::default()).collect(),
+            path: path.iter().copied().map(Atom::new).collect(),
+        })
+    };
+    let table = (0u32..).zip(ir.js.functions.iter());
+    Tier0Table(table.filter_map(|(i, f)| Some((i, found(f)?))).collect())
 }
 
 fn is_ident(s: &str) -> bool {
@@ -1834,7 +1866,10 @@ fn modules_of(ir: &CompiledFile) -> Vec<String> {
             ljos_ir::TypeRef::Native { module, .. } => Some(module),
             _ => None,
         });
-    let mut out: Vec<String> = imported.chain(made).cloned().collect();
+    let mut out: Vec<String> = imported
+        .chain(made)
+        .map(|uri| uri.as_str().to_owned())
+        .collect();
     out.sort_unstable();
     out.dedup();
     out

@@ -41,12 +41,13 @@
 //! script that assigns `Math.max` or `qsTr` is not followed.
 
 use crate::collections::HashSet;
+use alloc::borrow::ToOwned as _;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::{Rc, Weak};
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::cell::{Cell, RefCell};
+use core::cell::{Cell, OnceCell, RefCell};
 use core::fmt::Write as _;
 use ljos_runtime::sync::OnceLock;
 
@@ -246,12 +247,9 @@ impl Noted {
     /// program another may run in place: only those are worth a record.
     pub(crate) fn of(inst: &Rc<Instance>, expr: ExprId) -> Option<Noted> {
         let programs = &inst.file.tier1;
+        let pure = |b: &Binding| b.tier1.as_ref().is_some_and(|t| !t.writes());
         let worth = programs.guarded.contains(&expr)
-            || programs
-                .by_expr
-                .get(expr.index())
-                .and_then(Option::as_ref)
-                .is_some_and(|p| p.pure);
+            || (programs.has(expr.index()) && pure(inst.file.ir.expr(expr)));
         worth.then(|| Noted::new(inst, expr))
     }
 }
@@ -265,49 +263,152 @@ pub fn lowered(ir: &CompiledFile) -> Vec<bool> {
     ir.exprs
         .iter()
         .map(|b| {
-            let by_tier0 = b.kind == ljos_ir::BindingKind::Property
-                && tier0.get(b.js_fn.index()).is_some_and(Option::is_some);
+            let by_tier0 = b.kind == ljos_ir::BindingKind::Property && tier0.get(b.js_fn).is_some();
             by_tier0
                 || b.tier1
                     .as_ref()
-                    .is_some_and(|t| Program::new(b, t, ir.exprs.len()).is_some())
+                    .is_some_and(|t| is_sound(b, t, ir.exprs.len()))
         })
         .collect()
 }
 
-/// The programs of a file, ready to run.
+/// The programs of a file. Each is made ready when it first runs: most
+/// of what a file compiled to Rust has never runs here, and a device has
+/// no room for what it does not run.
 pub(crate) struct Programs {
-    by_expr: Vec<Option<Program>>,
+    /// By expression, the bit of each that has a sound program.
+    sound: Box<[u32]>,
+    /// By expression, its program once it has run.
+    ready: Box<[OnceCell<Box<Program>>]>,
     /// The functions some program has inlined.
     guarded: HashSet<ExprId>,
 }
 
 impl Programs {
     pub(crate) fn new(ir: &CompiledFile) -> Self {
-        let by_expr: Vec<Option<Program>> = ir
-            .exprs
-            .iter()
-            .map(|b| {
-                let t = b.tier1.as_ref()?;
-                Program::new(b, t, ir.exprs.len())
-            })
-            .collect();
+        let count = ir.exprs.len();
+        let mut sound = alloc::vec![0u32; count.div_ceil(32)].into_boxed_slice();
         let mut guarded = HashSet::new();
-        for (b, p) in ir.exprs.iter().zip(&by_expr) {
-            if let (Some(t), Some(_)) = (&b.tier1, p) {
-                for op in &t.code {
-                    if let Op::Guard { expr, .. } = op {
-                        guarded.insert(*expr);
-                    }
+        let mut any = false;
+        for (i, b) in ir.exprs.iter().enumerate() {
+            let Some(t) = b.tier1.as_ref().filter(|t| is_sound(b, t, count)) else {
+                continue;
+            };
+            any = true;
+            sound[i / 32] |= 1 << (i % 32);
+            for op in &t.code {
+                if let Op::Guard { expr, .. } = op {
+                    guarded.insert(*expr);
                 }
             }
         }
-        Programs { by_expr, guarded }
+        let ready = if any { count } else { 0 };
+        Programs {
+            sound,
+            ready: (0..ready).map(|_| OnceCell::new()).collect(),
+            guarded,
+        }
+    }
+
+    /// Whether the expression at `index` has a program that can run.
+    fn has(&self, index: usize) -> bool {
+        self.sound
+            .get(index / 32)
+            .is_some_and(|w| w & (1 << (index % 32)) != 0)
+    }
+
+    /// The program of `expr`, an expression of `ir`, the file these are
+    /// the programs of.
+    fn get(&self, ir: &CompiledFile, expr: ExprId) -> Option<&Program> {
+        let ready = self.ready.get(expr.index())?;
+        if let Some(p) = ready.get() {
+            return Some(p);
+        }
+        if !self.has(expr.index()) {
+            return None;
+        }
+        let t = ir.expr(expr).tier1.as_ref()?;
+        // Kept for as long as the file is, whichever object ran it first.
+        let _work = ljos_runtime::RuntimeWork::begin();
+        Some(ready.get_or_init(|| Box::new(Program::new(t))))
     }
 }
 
+/// Whether the bytecode of `b` can be run: every register is in the frame,
+/// every name, constant and parameter exists, no jump goes backwards. It
+/// is data read from a file, and the machine indexes by it.
+fn is_sound(b: &Binding, t: &Tier1, exprs: usize) -> bool {
+    let registers = usize::from(t.registers);
+    let reg = |r: Reg| usize::from(r) < registers;
+    let span = |base: Reg, count: usize| usize::from(base) + count <= registers;
+    let name = |n: u16| usize::from(n) < t.names.len();
+    let param = |n: u16| usize::from(n) < b.params.len() + t.args.len();
+    t.code.iter().enumerate().all(|(at, op)| {
+        let jump = |to: u32| (to as usize) > at && (to as usize) < t.code.len();
+        match *op {
+            Op::Const { dst, k } => reg(dst) && usize::from(k) < t.consts.len(),
+            Op::Move { dst, src } => reg(dst) && reg(src),
+            Op::Param { dst, param: n } => reg(dst) && param(n),
+            Op::Local { dst, .. } | Op::This { dst } | Op::Pass { reg: dst } => reg(dst),
+            Op::Get {
+                dst,
+                obj,
+                path,
+                len,
+            } => {
+                reg(dst)
+                    && reg(obj)
+                    && len > 0
+                    && usize::from(path) + usize::from(len) <= t.names.len()
+            }
+            Op::Index { dst, obj, index } => reg(dst) && reg(obj) && reg(index),
+            Op::EnumKey { dst, param: n, key } => reg(dst) && param(n) && name(key),
+            Op::QtKey { dst, key } => reg(dst) && name(key),
+            Op::Binary { dst, a, b, .. } => reg(dst) && reg(a) && reg(b),
+            Op::Unary { dst, src, .. } => reg(dst) && reg(src),
+            Op::Jump { to } => jump(to),
+            Op::JumpIf { cond, to } | Op::JumpIfNot { cond, to } => reg(cond) && jump(to),
+            Op::JumpIfNullish { src, to } => reg(src) && jump(to),
+            Op::Concat { dst, base, count } | Op::Array { dst, base, count } => {
+                reg(dst) && span(base, usize::from(count))
+            }
+            Op::Call {
+                dst, base, count, ..
+            } => reg(dst) && span(base, usize::from(count)),
+            Op::Check { src, .. } | Op::Nullish { src } => reg(src),
+            Op::Guard { obj, name: n, expr } => reg(obj) && name(n) && expr.index() < exprs,
+            Op::Target {
+                dst,
+                grouped,
+                obj,
+                name: n,
+            } => reg(dst) && reg(grouped) && reg(obj) && name(n),
+            Op::Set {
+                obj,
+                name: n,
+                val,
+                group,
+            } => {
+                let group_ok = match group {
+                    Some((flag, through)) => reg(flag) && name(through),
+                    None => true,
+                };
+                reg(obj) && name(n) && reg(val) && group_ok
+            }
+            Op::Return { src } => reg(src),
+            Op::Invoke {
+                dst,
+                obj,
+                name: n,
+                base,
+                count,
+            } => reg(dst) && reg(obj) && name(n) && span(base, usize::from(count)),
+        }
+    })
+}
+
 /// What the machine needs of one program besides its code, worked out
-/// when the file is loaded.
+/// when it first runs.
 pub(crate) struct Program {
     consts: Vec<Value>,
     /// `names[i].names[i + 1]`: the name of the property a member of a
@@ -354,98 +455,25 @@ enum Looked {
 const LOOKED_TYPES: usize = 4;
 
 impl Program {
-    /// `None` when the bytecode is not sound (a register past the frame, a
-    /// jump backwards): it is data read from a file, and the machine
-    /// indexes by it.
-    fn new(b: &Binding, t: &Tier1, exprs: usize) -> Option<Program> {
-        let registers = usize::from(t.registers);
-        let reg = |r: Reg| usize::from(r) < registers;
-        let span = |base: Reg, count: usize| usize::from(base) + count <= registers;
-        let name = |n: u16| usize::from(n) < t.names.len();
-        let param = |n: u16| usize::from(n) < b.params.len() + t.args.len();
+    /// The program of `t`, whose bytecode is sound ([`is_sound`]).
+    fn new(t: &Tier1) -> Program {
+        let name = |n: u16| &*t.names[usize::from(n)];
         let mut sets = Vec::new();
         let mut qt: Vec<(u16, Option<f64>)> = Vec::new();
         for (at, op) in t.code.iter().enumerate() {
-            let jump = |to: u32| (to as usize) > at && (to as usize) < t.code.len();
-            let sound = match *op {
-                Op::Const { dst, k } => reg(dst) && usize::from(k) < t.consts.len(),
-                Op::Move { dst, src } => reg(dst) && reg(src),
-                Op::Param { dst, param: n } => reg(dst) && param(n),
-                Op::Local { dst, .. } | Op::This { dst } | Op::Pass { reg: dst } => reg(dst),
-                Op::Get {
-                    dst,
-                    obj,
-                    path,
-                    len,
-                } => {
-                    reg(dst)
-                        && reg(obj)
-                        && len > 0
-                        && usize::from(path) + usize::from(len) <= t.names.len()
+            match *op {
+                Op::QtKey { key, .. } if !qt.iter().any(|(k, _)| *k == key) => {
+                    qt.push((key, qt_key(name(key))));
                 }
-                Op::Index { dst, obj, index } => reg(dst) && reg(obj) && reg(index),
-                Op::EnumKey { dst, param: n, key } => reg(dst) && param(n) && name(key),
-                Op::QtKey { dst, key } => {
-                    if name(key) && !qt.iter().any(|(k, _)| *k == key) {
-                        qt.push((key, qt_key(&t.names[usize::from(key)])));
-                    }
-                    reg(dst) && name(key)
-                }
-                Op::Binary { dst, a, b, .. } => reg(dst) && reg(a) && reg(b),
-                Op::Unary { dst, src, .. } => reg(dst) && reg(src),
-                Op::Jump { to } => jump(to),
-                Op::JumpIf { cond, to } | Op::JumpIfNot { cond, to } => reg(cond) && jump(to),
-                Op::JumpIfNullish { src, to } => reg(src) && jump(to),
-                Op::Concat { dst, base, count } | Op::Array { dst, base, count } => {
-                    reg(dst) && span(base, usize::from(count))
-                }
-                Op::Call {
-                    dst, base, count, ..
-                } => reg(dst) && span(base, usize::from(count)),
-                Op::Check { src, .. } | Op::Nullish { src } => reg(src),
-                Op::Guard { obj, name: n, expr } => reg(obj) && name(n) && expr.index() < exprs,
-                Op::Target {
-                    dst,
-                    grouped,
-                    obj,
-                    name: n,
-                } => reg(dst) && reg(grouped) && reg(obj) && name(n),
                 Op::Set {
-                    obj,
                     name: n,
-                    val,
-                    group,
+                    group: Some((_, through)),
+                    ..
                 } => {
-                    let group_ok = match group {
-                        Some((flag, through)) => {
-                            if name(n) && name(through) {
-                                sets.push((
-                                    at as u32,
-                                    format!(
-                                        "{}.{}",
-                                        t.names[usize::from(through)],
-                                        t.names[usize::from(n)]
-                                    )
-                                    .into_boxed_str(),
-                                ));
-                            }
-                            reg(flag) && name(through)
-                        }
-                        None => true,
-                    };
-                    reg(obj) && name(n) && reg(val) && group_ok
+                    let joined = format!("{}.{}", name(through), name(n));
+                    sets.push((at as u32, joined.into_boxed_str()));
                 }
-                Op::Return { src } => reg(src),
-                Op::Invoke {
-                    dst,
-                    obj,
-                    name: n,
-                    base,
-                    count,
-                } => reg(dst) && reg(obj) && name(n) && span(base, usize::from(count)),
-            };
-            if !sound {
-                return None;
+                _ => {}
             }
         }
         let consts = t
@@ -464,7 +492,7 @@ impl Program {
             .windows(2)
             .map(|w| format!("{}.{}", w[0], w[1]).into_boxed_str())
             .collect();
-        Some(Program {
+        Program {
             consts,
             pairs,
             sets,
@@ -473,7 +501,7 @@ impl Program {
             oks: Cell::new(0),
             bails: Cell::new(0),
             looked: t.names.iter().map(|_| RefCell::default()).collect(),
-        })
+        }
     }
 
     /// The property a [`Op::Set`] at `at` writes when its target is a
@@ -810,7 +838,7 @@ pub(crate) fn js_text(ir: &CompiledFile, b: &Binding) -> String {
     };
     let head = format!("export function {}(", function.export);
     let Some(start) = ir.js.source.find(&head) else {
-        return function.export.clone();
+        return function.export.as_str().to_owned();
     };
     let rest = &ir.js.source[start + "export ".len()..];
     let end = rest.find("\nexport function ").unwrap_or(rest.len());
@@ -867,9 +895,7 @@ impl Engine {
     /// Whether tier 1 has a program for the expression at `index` of
     /// `file` (`Engine::refuse_scripts`).
     pub(crate) fn tier1_covers(&self, file: &LoadedFile, index: usize) -> bool {
-        self.inner.tier1.enabled.get()
-            && file.tier1.by_expr.get(index).is_some_and(Option::is_some)
-            && file.ir.exprs.get(index).is_some_and(|b| b.tier1.is_some())
+        self.inner.tier1.enabled.get() && file.tier1.has(index)
     }
 
     /// Runs `expr` in tier 1. `None`: it has no program, or the program
@@ -888,7 +914,7 @@ impl Engine {
             return None;
         }
         let file = &inst.file;
-        let p = file.tier1.by_expr.get(expr.index())?.as_ref()?;
+        let p = file.tier1.get(&file.ir, expr)?;
         if p.gave_up() {
             return None;
         }

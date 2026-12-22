@@ -18,6 +18,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::sync::Arc;
+#[cfg(feature = "js")]
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
@@ -340,38 +341,44 @@ impl Engine {
         let key = format!("{uri}/{name}");
         let ir = ljos_ir::CompiledFile {
             version: ljos_ir::IR_VERSION,
-            file: key.clone(),
+            file: key.as_str().into(),
             dialect: ljos_ir::Dialect::Qml,
             source_hash: [0; 32],
-            imports: vec![ljos_ir::Import {
-                source: ljos_ir::ImportSource::Module(uri.to_owned()),
+            imports: [ljos_ir::Import {
+                source: ljos_ir::ImportSource::Module(uri.into()),
                 version: None,
                 alias: None,
                 in_project: false,
                 stands_in: false,
                 stood_in: None,
                 implicit: false,
-            }],
-            pragmas: Vec::new(),
-            components: vec![ljos_ir::ComponentDef {
-                name: name.to_owned(),
-                id: key.clone(),
+            }]
+            .into_iter()
+            .collect(),
+            pragmas: ljos_ir::List::new(),
+            components: [ljos_ir::ComponentDef {
+                name: name.into(),
+                id: key.as_str().into(),
                 kind: ljos_ir::ComponentKind::File,
-                objects: vec![ljos_ir::ObjectDef {
+                objects: [ljos_ir::ObjectDef {
                     ty: ljos_ir::TypeRef::Native {
-                        module: uri.to_owned(),
-                        name: name.to_owned(),
+                        module: uri.into(),
+                        name: name.into(),
                     },
                     ..Default::default()
-                }],
+                }]
+                .into_iter()
+                .collect(),
                 signature: ljos_ir::ComponentSignature([0; 32]),
-                ids: Vec::new(),
-            }],
-            exprs: Vec::new(),
-            translations: Vec::new(),
+                ids: ljos_ir::List::new(),
+            }]
+            .into_iter()
+            .collect(),
+            exprs: ljos_ir::List::new(),
+            translations: ljos_ir::List::new(),
             js: ljos_ir::JsModule::default(),
-            invocable: Vec::new(),
-            scripts: Vec::new(),
+            invocable: ljos_ir::List::new(),
+            scripts: ljos_ir::List::new(),
             stripped: None,
             docs: ljos_ir::Docs::default(),
         };

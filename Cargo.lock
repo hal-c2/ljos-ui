@@ -4525,6 +4525,8 @@ name = "ljos_aot"
 version = "0.0.0"
 dependencies = [
  "ljos_ir",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

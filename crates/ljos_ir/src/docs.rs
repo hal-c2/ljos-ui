@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 /// A file's descriptions, in the order the file has them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Docs {
-    pub entries: Vec<Doc>,
+    pub entries: crate::List<Doc>,
 }
 
 impl Docs {
@@ -255,8 +255,6 @@ fn trim_lines(text: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use alloc::vec;
-
     use super::*;
 
     #[test]
@@ -335,7 +333,7 @@ mod tests {
     #[test]
     fn a_member_is_found_by_its_name() {
         let docs = Docs {
-            entries: vec![
+            entries: [
                 Doc {
                     component: None,
                     member: None,
@@ -349,7 +347,9 @@ mod tests {
                     }),
                     text: DocText::parse(&["It grew."]).0,
                 },
-            ],
+            ]
+            .into_iter()
+            .collect(),
         };
         assert_eq!(
             docs.component(None).map(DocText::summary).as_deref(),

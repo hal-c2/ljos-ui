@@ -115,7 +115,9 @@ impl Engine {
         let (id, ir_key) = at
             .as_ref()
             .and_then(|at| {
-                self.with_object_def(at, |file, key, def| (def.id.clone(), ir_key(file, key)))
+                self.with_object_def(at, |file, key, def| {
+                    (def.id.as_deref().map(str::to_owned), ir_key(file, key))
+                })
             })
             .unwrap_or((None, None));
         Some(ObjectReport {
@@ -331,7 +333,7 @@ impl Engine {
                 continue;
             };
             let b = file.ir.expr(pb.expr);
-            let tier = if matches!(file.tier0.get(b.js_fn.index()), Some(Some(_))) {
+            let tier = if file.tier0.get(b.js_fn).is_some() {
                 BindingTier::Tier0
             } else if b.tier1.is_some() && self.tier1() {
                 BindingTier::Tier1

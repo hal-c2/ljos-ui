@@ -570,7 +570,7 @@ impl Engine {
         if let Some(p) = self.find_property(root, name) {
             return Ok((root, p, None, false));
         }
-        let mut path: Vec<String> = name.split('.').map(str::to_owned).collect();
+        let mut path: Vec<ljos_ir::Text> = name.split('.').map(ljos_ir::Text::from).collect();
         if path.len() < 2 {
             return Err(Missing::Property);
         }
@@ -588,7 +588,7 @@ impl Engine {
         if !through.is_empty()
             && let Some((t, _)) = self.value_target(obj, through)
         {
-            return Ok((t.obj, t.prop, Some(leaf.clone()), attached));
+            return Ok((t.obj, t.prop, Some(leaf.as_str().to_owned()), attached));
         }
         match self.member_target(obj, through, leaf) {
             Ok(t) => Ok((t.obj, t.prop, None, attached)),
@@ -599,7 +599,7 @@ impl Engine {
     }
 
     /// Whether each name of `through`, from `obj`, holds an object.
-    fn reaches_object(&self, obj: ObjectId, through: &[String]) -> bool {
+    fn reaches_object(&self, obj: ObjectId, through: &[ljos_ir::Text]) -> bool {
         through
             .iter()
             .try_fold(obj, |cur, seg| {

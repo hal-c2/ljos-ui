@@ -480,7 +480,7 @@ impl Run<'_> {
             (rec.weak.upgrade()?, rec.expr)
         };
         let file = &inst.file;
-        let p = file.tier1.by_expr.get(expr.index())?.as_ref()?;
+        let p = file.tier1.get(&file.ir, expr)?;
         if !p.pure || p.gave_up() {
             return None;
         }

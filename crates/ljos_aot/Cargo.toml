@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 ljos_ir = { path = "../ljos_ir" }
+serde.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

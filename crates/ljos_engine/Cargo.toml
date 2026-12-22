@@ -80,6 +80,9 @@ js = ["std", "dep:ljos_js"]
 # Counts lookups by name (`ljos_engine::lookups`) for budget tests. Off in
 # shipped builds: the counting calls then compile to nothing.
 lookup-counts = []
+# The compiled files' tables may lie in the program's image as constants
+# (`ljos_ir`'s feature of that name), which a device reads where they are.
+in-place = ["ljos_ir/in-place"]
 
 # CI also tests and lints the engine without `js` (scripts/ci_changes.py): the
 # build an app compiled whole ships, which no default build reaches. It keeps

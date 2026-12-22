@@ -394,7 +394,7 @@ impl Engine {
                 t.comment.as_deref().unwrap_or_default(),
                 n,
             ),
-            TranslationKind::NoOp => t.source.clone(),
+            TranslationKind::NoOp => t.source.as_str().to_owned(),
             TranslationKind::Message => self.message(
                 &t.context,
                 t.id.as_deref().unwrap_or(&t.source),

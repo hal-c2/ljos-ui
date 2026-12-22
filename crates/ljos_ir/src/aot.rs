@@ -225,35 +225,89 @@ pub enum Expr {
 pub fn content_key(file: &CompiledFile) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(&IR_VERSION.to_le_bytes());
+    // Nothing to leave out, as in every file a device has: hashed as it
+    // serialises, so no copy of the file is made to read its key.
+    let hashed = if file.docs.is_empty() {
+        postcard::serialize_with_flavor(file, Hashed::new(&mut hasher))
+    } else {
+        without_docs(file).map(|bytes| update_by_chunks(&mut hasher, &bytes))
+    };
     // The IR serialises: a file that did not would have no key worth
     // having, and gets one nothing matches.
-    match without_docs(file) {
-        Ok(bytes) => {
-            #[cfg(target_arch = "xtensa")]
-            update_by_chunks(&mut hasher, &bytes);
-            #[cfg(not(target_arch = "xtensa"))]
-            hasher.update(&bytes);
-        }
-        Err(_) => {
-            hasher.update(b"unserialisable");
-            hasher.update(file.file.as_bytes());
-            hasher.update(&file.source_hash);
-        }
+    if hashed.is_err() {
+        hasher = blake3::Hasher::new();
+        hasher.update(&IR_VERSION.to_le_bytes());
+        hasher.update(b"unserialisable");
+        hasher.update(file.file.as_bytes());
+        hasher.update(&file.source_hash);
     }
     *hasher.finalize().as_bytes()
 }
 
-/// Feeds `bytes` to `hasher` at most one blake3 chunk (1 KiB) at a time:
-/// the same hash, as blake3 defines it, without the path that hashes many
-/// chunks in one call. Built by the Xtensa toolchain (`opt-level = "s"`),
-/// that path writes its subtrees' outputs past a slice it took as empty
-/// and panics, or, inlined otherwise, comes out with another hash: a
-/// device's key then matches no compiled code made on the desktop.
-#[cfg_attr(not(any(target_arch = "xtensa", test)), allow(dead_code))]
+/// The most a hasher is fed at a time: one blake3 chunk.
+const CHUNK: usize = 1024;
+
+/// Feeds `bytes` to `hasher` at most one blake3 chunk (1 KiB) at a time on
+/// a device: the same hash, as blake3 defines it, without the path that
+/// hashes many chunks in one call. Built by the Xtensa toolchain
+/// (`opt-level = "s"`), that path writes its subtrees' outputs past a slice
+/// it took as empty and panics, or, inlined otherwise, comes out with
+/// another hash: a device's key then matches no compiled code made on the
+/// desktop. Elsewhere that path is the fast one, and is taken.
 fn update_by_chunks(hasher: &mut blake3::Hasher, bytes: &[u8]) {
-    const CHUNK: usize = 1024;
-    for piece in bytes.chunks(CHUNK) {
+    let most = if cfg!(any(target_arch = "xtensa", test)) {
+        CHUNK
+    } else {
+        bytes.len().max(1)
+    };
+    for piece in bytes.chunks(most) {
         hasher.update(piece);
+    }
+}
+
+/// Where postcard writes a file that is only hashed: a chunk's worth is
+/// gathered, since most of what a file serialises to is a byte or two at a
+/// time, and fed to the hasher when it is full.
+struct Hashed<'a> {
+    hasher: &'a mut blake3::Hasher,
+    held: [u8; CHUNK],
+    len: usize,
+}
+
+impl<'a> Hashed<'a> {
+    fn new(hasher: &'a mut blake3::Hasher) -> Self {
+        Hashed {
+            hasher,
+            held: [0; CHUNK],
+            len: 0,
+        }
+    }
+}
+
+impl postcard::ser_flavors::Flavor for Hashed<'_> {
+    type Output = ();
+
+    fn try_push(&mut self, byte: u8) -> postcard::Result<()> {
+        self.try_extend(&[byte])
+    }
+
+    fn try_extend(&mut self, mut bytes: &[u8]) -> postcard::Result<()> {
+        while !bytes.is_empty() {
+            let (now, later) = bytes.split_at(bytes.len().min(CHUNK - self.len));
+            self.held[self.len..self.len + now.len()].copy_from_slice(now);
+            self.len += now.len();
+            bytes = later;
+            if self.len == CHUNK {
+                self.hasher.update(&self.held);
+                self.len = 0;
+            }
+        }
+        Ok(())
+    }
+
+    fn finalize(self) -> postcard::Result<()> {
+        self.hasher.update(&self.held[..self.len]);
+        Ok(())
     }
 }
 
@@ -303,6 +357,48 @@ mod tests {
             chunked.update(&IR_VERSION.to_le_bytes());
             update_by_chunks(&mut chunked, &bytes[..len]);
             assert_eq!(whole.finalize(), chunked.finalize(), "{len} bytes");
+        }
+    }
+
+    /// A file is hashed as it serialises, and has the key its bytes in one
+    /// piece have: one with descriptions, whose bytes are made first, and
+    /// the same file without them.
+    #[test]
+    fn a_file_hashed_as_it_serialises_has_the_key_of_its_bytes() {
+        for sources in [0, 1, 40, 4000] {
+            let mut file = CompiledFile {
+                version: IR_VERSION,
+                file: "A.ljos".into(),
+                dialect: crate::Dialect::Ljos,
+                source_hash: [7; 32],
+                imports: Default::default(),
+                pragmas: Default::default(),
+                components: Default::default(),
+                exprs: Default::default(),
+                translations: Default::default(),
+                js: Default::default(),
+                invocable: Default::default(),
+                scripts: Default::default(),
+                stripped: None,
+                docs: Docs::default(),
+            };
+            file.js.source = "return (a.b);\n".repeat(sources).as_str().into();
+            let mut whole = blake3::Hasher::new();
+            whole.update(&IR_VERSION.to_le_bytes());
+            whole.update(&postcard::to_allocvec(&file).unwrap());
+            assert_eq!(content_key(&file), *whole.finalize().as_bytes());
+            let bare = content_key(&file);
+            file.docs = Docs {
+                entries: [crate::docs::Doc {
+                    component: None,
+                    member: None,
+                    text: crate::docs::DocText::parse(&["What the file is."]).0,
+                }]
+                .into_iter()
+                .collect(),
+            };
+            assert!(!file.docs.is_empty());
+            assert_eq!(content_key(&file), bare);
         }
     }
 }
