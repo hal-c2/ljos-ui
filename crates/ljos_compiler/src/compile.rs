@@ -346,6 +346,11 @@ fn compile_alone<O: TypeOracle>(
     // so does one `ljos migrate` wrote: the same text compiles the same.
     compiler.ljos_ui = ljos_ui;
     compiler.dialect = compiler.ljos_ui && !check::scripts_are_javascript(&parsed.document);
+    if !compiler.dialect {
+        let pragmas = &parsed.document.pragmas;
+        let behavior = pragmas.iter().find(|p| p.name == "ValueTypeBehavior");
+        compiler.casts = js::As::in_file(behavior.and_then(|p| p.value));
+    }
     if let Some(context) = translator(&parsed.document) {
         compiler.context = context.to_string();
     }
@@ -614,6 +619,8 @@ struct Compiler<'t, 'a, 'p, O: TypeOracle> {
     /// The file is written in Ljós's API, and its scripts are checked
     /// ([`check`]).
     dialect: bool,
+    /// What `as` is in the file's scripts.
+    casts: js::As,
     /// The file imports `Ljos.Ui`, whatever its scripts are.
     ljos_ui: bool,
     /// The TypeScript modules the file reaches, checked.
@@ -690,6 +697,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             qt,
             warned: HashSet::new(),
             dialect: false,
+            casts: js::As::Assertion,
             ljos_ui: false,
             modules: Vec::new(),
             stood_in: Vec::new(),
@@ -3398,6 +3406,10 @@ fn or_throw(free: &js::Free) -> String {
     }
 }
 
+/// `value as Type`, compiled: the value where it is one of the type, else
+/// null. The engine defines it.
+pub(crate) const CAST: &str = "__ljos_as";
+
 /// The global that gives what a type attached to an object. The engine
 /// defines it.
 pub(crate) const ATTACHED: &str = "__ljos_att";
@@ -3451,9 +3463,9 @@ const TR_IN: &str = "__ljos_qsTr";
 /// one scope: a module's export ([`AT`]) shadows a global of the same name
 /// ([`PLACE`]) in that module alone, so two of them alike would break only
 /// the files that use both.
-const HELPERS: [&str; 13] = [
-    VALUE_AT, VALUE_IN, VALUE_HELD, PLACE, NAMED, KNOWN, ATTACHED, SINGLETON, AT, QT_AT, TR_IN,
-    CORE, FILE_QT,
+const HELPERS: [&str; 14] = [
+    VALUE_AT, VALUE_IN, VALUE_HELD, PLACE, NAMED, KNOWN, CAST, ATTACHED, SINGLETON, AT, QT_AT,
+    TR_IN, CORE, FILE_QT,
 ];
 
 const _: () = assert!(
