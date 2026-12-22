@@ -50,6 +50,8 @@ pub use screen::{Drawn, Screen, ScreenError};
 /// The hash maps here: `hashbrown`'s, with the hasher `rustc-hash` has
 /// without `std`.
 pub(crate) type FxHashMap<K, V> = hashbrown::HashMap<K, V, rustc_hash::FxBuildHasher>;
+/// The hash sets here, as [`FxHashMap`].
+pub(crate) type FxHashSet<T> = hashbrown::HashSet<T, rustc_hash::FxBuildHasher>;
 
 /// A type's enumerations as `#[ljos(enums = …)]` takes them.
 pub(crate) type EnumTable = Vec<(&'static str, Vec<(&'static str, i64)>)>;

@@ -44,8 +44,8 @@ use core::cell::{Cell, RefCell};
 use core::hash::{Hash, Hasher};
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, PropIndex, Provenance, Value,
-    WriteKind, ljos_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, NodeId, ObjectId, PropIndex,
+    Provenance, Value, WriteKind, ljos_impl,
 };
 
 use crate::item::{Item, is_unset, num, size_follows_implicit};
@@ -53,7 +53,7 @@ use crate::layout_distribute::{
     Span, Total, Track, distribute, edges, round_half_up, total, tracks,
 };
 use crate::layout_place::{Slot, Want, place};
-use crate::{EnumTable, FxHashMap};
+use crate::{EnumTable, FxHashMap, FxHashSet};
 
 /// Qt's alignment flags a child's `Layout.alignment` holds.
 mod align {
@@ -103,7 +103,7 @@ impl Layout {
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let obj = cx.this;
         state(cx.engine, obj, |s| s.dirty = true)?;
-        cx.engine.effect_in(obj, move |e| {
+        let effect = cx.engine.effect_in(obj, move |e| {
             read_inputs(e, obj);
             if let Err(err) = polish(e, obj) {
                 e.log(
@@ -113,7 +113,7 @@ impl Layout {
                 );
             }
         })?;
-        Ok(())
+        state(cx.engine, obj, |s| s.effect = Some(effect))
     }
 }
 
@@ -485,15 +485,22 @@ fn children(e: &Engine, obj: ObjectId) -> Vec<ObjectId> {
 /// lays itself out in its effect, has its new size when it is measured
 /// (#1628).
 ///
-/// Only the items `obj` is the visual parent of, which the engine keeps a
-/// tree: a script that pushes to `children` changes the list alone, and
-/// could close a ring.
+/// A script that pushes to `children` changes the list alone, and a box
+/// measures that child too. The visual parents are a tree (the engine keeps
+/// them one), so a ring closed that way goes through a child that is only
+/// listed: each of those is gone into once, and the walk ends.
 pub(crate) fn up_to_date_within(e: &Engine, obj: ObjectId) {
-    let mut within = e.untrack(|| children(e, obj));
-    within.retain(|c| e.untrack(|| e.visual_parent(*c)) == Some(obj));
-    for child in within {
+    up_to_date_in(e, obj, &mut FxHashSet::default());
+}
+
+fn up_to_date_in(e: &Engine, obj: ObjectId, only_listed: &mut FxHashSet<ObjectId>) {
+    for child in e.untrack(|| children(e, obj)) {
+        let within = e.untrack(|| e.visual_parent(child)) == Some(obj);
+        if !within && !only_listed.insert(child) {
+            continue;
+        }
         e.run_due_effects(child);
-        up_to_date_within(e, child);
+        up_to_date_in(e, child, only_listed);
         // What the ones inside it did may reach it in turn: a box in it
         // laid out to a new size.
         e.run_due_effects(child);
@@ -685,6 +692,8 @@ type Geometry = [f64; 4];
 struct State {
     /// An input changed since the last measure.
     dirty: bool,
+    /// The effect that lays the box out.
+    effect: Option<NodeId>,
     /// The width and height every child had when the box first saw it.
     seen: FxHashMap<ObjectId, [f64; 2]>,
     plan: Option<Rc<Plan>>,
@@ -834,8 +843,18 @@ fn polish_layout(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
         && let Some(parent) = e.visual_parent(obj)
         && is_layout(e, parent)
     {
-        state(e, parent, |s| s.dirty = true)?;
-        polish_layout(e, parent)?;
+        let effect = state(e, parent, |s| {
+            s.dirty = true;
+            s.effect
+        })?;
+        if !e.is_frozen(parent) {
+            polish_layout(e, parent)?;
+        } else if let Some(n) = effect {
+            // A frozen one (this box being another owner's) waits for the
+            // thaw. Its effect is made due, as it reads no smallest or
+            // largest size of a box in it.
+            let _ = e.graph().refresh(n);
+        }
     }
     arrange(e, obj)
 }
@@ -1083,7 +1102,11 @@ fn measure(e: &Engine, obj: ObjectId) -> Result<bool, EngineError> {
         });
         let nested = is_layout(e, *c);
         let own = if nested {
-            measure(e, *c)?;
+            // A frozen one stays as it was planned, until the thaw.
+            let planned = state(e, *c, |s| s.plan.is_some() || s.lined.is_some())?;
+            if !planned || !e.is_frozen(*c) {
+                measure(e, *c)?;
+            }
             Some(state(e, *c, |s| s.hints)?)
         } else {
             None
@@ -1294,8 +1317,10 @@ fn arrange(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     });
     crate::positioner::end_pass(e, obj, pass, |id| placed.iter().any(|(c, _)| *c == id));
     done?;
+    // A frozen one is only given its size: its effect follows that, and
+    // shares it out at the thaw.
     for c in plan.cells.iter().filter(|c| c.layout) {
-        if e.is_alive(c.item) {
+        if e.is_alive(c.item) && !e.is_frozen(c.item) {
             arrange(e, c.item)?;
         }
     }

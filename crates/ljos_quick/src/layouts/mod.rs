@@ -843,8 +843,19 @@ fn polish_layout(e: &Engine, obj: ObjectId, kind: Kind) -> Result<(), EngineErro
     {
         // What this layout can take changed, so the parent has to share
         // its size out again; it arranges this layout when it has.
-        state(e, parent, |s| s.dirty = true)?;
-        polish_layout(e, parent, parent_kind)?;
+        let follower = state(e, parent, |s| {
+            s.dirty = true;
+            s.follower
+        })?;
+        if !e.is_frozen(parent) {
+            polish_layout(e, parent, parent_kind)?;
+        } else if let Some(n) = follower {
+            // A frozen one (a covered page's, while this layout is another
+            // owner's) waits for the thaw. Its effect is made due, as it
+            // reads no smallest or largest size of a layout in it. One that
+            // is gone was told of nothing: the next scene lays it out.
+            let _ = e.graph().refresh(n);
+        }
     }
     // Still to do when there is no parent layout, when the parent saw no
     // reason to arrange, and when this layout is hidden and so has no
@@ -1349,7 +1360,8 @@ fn left_out_sizes(
 
 /// Shares the layout's size out and writes the children's geometry, if the
 /// plan or the size changed; then does the same for the layouts among the
-/// children.
+/// children. A frozen one of those is only given its size: its effect
+/// follows that, and shares it out at the thaw.
 fn arrange(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     // Read after measuring: a layout nothing sized follows the implicit
     // size it was just given.
@@ -1419,7 +1431,7 @@ fn arrange(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     }
     done?;
     for c in plan.cells.iter().filter(|c| c.layout) {
-        if e.is_alive(c.item) {
+        if e.is_alive(c.item) && !e.is_frozen(c.item) {
             arrange(e, c.item)?;
         }
     }
