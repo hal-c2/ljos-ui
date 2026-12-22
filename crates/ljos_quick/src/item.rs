@@ -986,14 +986,7 @@ fn take_parent(e: &Engine, obj: ObjectId, parent: Option<ObjectId>) -> Result<()
         format!("Cannot set parent: {err}"),
     );
     let has = e.untrack(|| e.visual_parent(obj));
-    crate::tree::sync_parent(e, obj, has)?;
-    // `sync_parent` leaves a bound `parent` at what the binding gave. The
-    // binding stays, for the next one it gives.
-    if e.untrack(|| e.read(obj, Item::PARENT.index)).as_object() == has {
-        return Ok(());
-    }
-    let has = has.map_or(Value::Null, Value::Object);
-    e.write_derived(obj, Item::PARENT.index, has)
+    crate::tree::sync_parent(e, obj, has)
 }
 
 /// The union of the children's geometry, in this item's coordinates.
