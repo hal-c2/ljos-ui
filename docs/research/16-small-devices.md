@@ -486,15 +486,16 @@ program embeds leaves out its scripts' text and the translation catalogue list
 (`CompiledFile::translations`); the values the file translates stay where it uses them
 (`Literal::Translatable`), and so does the module's text, as the engine reads it at load. The file
 keeps a digest of what was dropped (`CompiledFile::stripped`, IR version 23), so its content key,
-which the compiled code is keyed to, still changes with a script's body. The watch's high-water in QEMU falls from
-7,119,114 B to 6,677,116 B (runtime 3,345,771 to 2,686,871 B; app 3,773,343 to 3,990,245 B, a
-shift of charge not yet traced), with 95,745 allocations live (95,872)
-and esp-alloc using 6,978,972 B (7,421,724). The panel is pixel for pixel what it was.
+which the compiled code is keyed to, still changes with a script's body. On the main the change
+was first made on, the watch's high-water in QEMU fell from 7,119,114 B to 6,677,116 B (runtime
+3,345,771 to 2,686,871 B; app 3,773,343 to 3,990,245 B, a shift of charge not yet traced), with
+esp-alloc using 6,978,972 B (7,421,724) and the panel pixel for pixel what it was. On top of #1597's
+drawing (8b3094bae) the watch's high-water is 6,866,928 B (runtime 2,963,831 B, app 3,903,097 B),
+with 53,011 allocations live of 96,230 made and esp-alloc using 7,170,892 B of 8,552,448 B.
 `check:memory`'s runtime falls to 123,118 B. `esp32:qemu` now holds a program that
 `bench/baseline/esp32-heap.json` names to its high-water and live allocations, 2 % more allowed.
 Until then the heap's lines (`esp32:qemu`, the board's and `check:memory`'s) counted every allocation
-made since boot as the allocations live; they now print the ones live and, after them, those made,
-and the counts above from before are of allocations made.
+made since boot as the allocations live; they now print the ones live and, after them, those made.
 
 ## E11: what the device drew differently from the desktop
 
