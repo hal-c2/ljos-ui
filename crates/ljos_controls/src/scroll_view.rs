@@ -193,6 +193,19 @@ impl ScrollView {
                     Value::Real(content_extent(e, obj, &st, i == 0))
                 })?;
             }
+            // The Flickable the view made has the view's content size
+            // whenever it is asked. What the effect below copies comes
+            // after the changes that made it, too late for a text area
+            // that scrolls to its cursor on a line it was just given.
+            if let Some(f) = st.made.get() {
+                e.bind_computed(f, of_flickable, move |e| {
+                    if flickable_of(e, obj) == Some(f) {
+                        e.read(obj, size)
+                    } else {
+                        e.peek(f, of_flickable)
+                    }
+                })?;
+            }
             // The content size of the view is the content size of its
             // Flickable, whichever of the two was given it.
             e.effect_in(obj, move |e| {

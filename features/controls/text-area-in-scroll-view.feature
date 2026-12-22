@@ -117,6 +117,13 @@ Feature: A TextArea that is the one item of a ScrollView
       When the property "cursorPosition" of "area" is set to 10
       Then the property "contentItem.contentX" of "view" is 53
 
+    Scenario: The view follows the cursor sideways as the line grows
+      When the property "cursorPosition" of "area" is set to 70
+      And the method "forceActiveFocus" of "area" is called
+      And the user types "mmmm"
+      Then the property "contentItem.contentX" of "view" is at least 283
+      And the property "contentItem.contentX" of "view" is at most 285
+
   Rule: Lines below the view
 
     Background:
@@ -159,6 +166,67 @@ Feature: A TextArea that is the one item of a ScrollView
       And the user types "x"
       Then the property "contentHeight" of "view" is 220
       And the property "contentItem.contentY" of "view" is 120
+
+    Scenario: The view follows the cursor to each line Return adds at the end
+      When the property "cursorPosition" of "area" is set to 62
+      And the method "forceActiveFocus" of "area" is called
+      And the user presses "Return"
+      Then the property "contentHeight" of "view" is 220
+      And the property "contentItem.contentY" of "view" is 120
+      When the user presses "Return"
+      Then the property "contentItem.contentY" of "view" is 136
+      When the user presses "Backspace"
+      Then the property "contentItem.contentY" of "view" is 120
+
+    Scenario: The view follows the cursor past the lines that are pasted, undone and done again
+      When the method "forceActiveFocus" of "area" is called
+      And the user presses "Ctrl+A"
+      And the user presses "Ctrl+C"
+      And the user presses "Ctrl+End"
+      And the user presses "Ctrl+V"
+      Then the property "contentHeight" of "view" is 380
+      And the property "contentItem.contentY" of "view" is 280
+      When the user presses "Ctrl+Z"
+      Then the property "contentItem.contentY" of "view" is 104
+      When the user presses "Ctrl+Shift+Z"
+      Then the property "contentItem.contentY" of "view" is 280
+
+    Scenario: The view follows the cursor to a line that typing wraps to
+      When the property "cursorPosition" of "area" is set to 62
+      And the method "forceActiveFocus" of "area" is called
+      And the user types " mmmmmmmmmmmmmm"
+      Then the property "contentHeight" of "view" is 220
+      And the property "contentItem.contentY" of "view" is 120
+
+    Scenario: The arrow keys take the view along in both directions
+      When the property "cursorPosition" of "area" is set to 62
+      And the method "forceActiveFocus" of "area" is called
+      And the user presses "Return"
+      And the user presses "Up"
+      Then the property "contentItem.contentY" of "view" is 120
+      When the user presses "Ctrl+Home"
+      Then the property "contentItem.contentY" of "view" is 0
+      When the user presses "Ctrl+End"
+      Then the property "contentItem.contentY" of "view" is 120
+
+    Scenario: Return after scrolling away brings the view back to the cursor
+      When the property "cursorPosition" of "area" is set to 62
+      And the method "forceActiveFocus" of "area" is called
+      And the property "contentItem.contentY" of "view" is set to 0
+      And the user presses "Return"
+      Then the property "contentItem.contentY" of "view" is 120
+
+    Scenario: Lines a script adds before the cursor leave it in view
+      When the property "cursorPosition" of "area" is set to 62
+      And the method "insert" of "area" is called with 0, "top\n"
+      Then the property "contentHeight" of "view" is 220
+      And the property "contentItem.contentY" of "view" is 120
+
+    Scenario: A larger font keeps the cursor in view
+      When the property "cursorPosition" of "area" is set to 62
+      And the property "font.pixelSize" of "area" is set to 20
+      Then the property "contentHeight" of "view" is 288
+      And the property "contentItem.contentY" of "view" is 188
 
   Rule: A view as tall as the area asks
 
