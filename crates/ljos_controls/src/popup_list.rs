@@ -163,18 +163,6 @@ pub(crate) fn notify_rows(k: &ListKind, engine: &Engine, owner: ObjectId) {
     check(engine, "delegateModel", r);
 }
 
-/// One role of a row. A row of a list of JS objects has its roles in the
-/// object.
-pub(crate) fn role_of(engine: &Engine, model: &dyn ItemModel, row: usize, role: &str) -> Value {
-    match model.data(engine, row, role) {
-        Value::Undefined => match model.model_data(engine, row) {
-            Some(data @ Value::Js(_)) => engine.js_member(&data, role).unwrap_or_default(),
-            _ => Value::Undefined,
-        },
-        v => v,
-    }
-}
-
 /// The text of a row: its text role, or the row itself where a row is
 /// one value. A row that has neither reads as no text.
 pub(crate) fn text_of(k: &ListKind, engine: &Engine, owner: ObjectId, row: usize) -> Atom {
@@ -188,14 +176,9 @@ pub(crate) fn text_of(k: &ListKind, engine: &Engine, owner: ObjectId, row: usize
     let v = if role.is_empty() {
         model.model_data(engine, row).unwrap_or_default()
     } else {
-        role_of(engine, &*model, row, role.as_str())
+        engine.row_role(&*model, row, role.as_str())
     };
-    match v {
-        Value::Undefined | Value::Null | Value::Object(_) | Value::Js(_) | Value::List(_) => {
-            Atom::EMPTY
-        }
-        v => engine.to_js_string(&v),
-    }
+    engine.role_text(&v)
 }
 
 fn set_count(k: &ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {

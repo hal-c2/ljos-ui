@@ -198,6 +198,63 @@ Feature: ComboBox
       When the property "currentValue" of "roles" is set to 20
       Then the property "seen" of "roles" is "2 1 [Beta] 20"
 
+  Rule: A role is read from whatever a row is
+
+    @api-QtQuick.Controls.ComboBox.textRole @api-QtQuick.Controls.ComboBox.valueRole
+    Scenario Outline: The rows of <rows> have their text and value by <role>
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          objectName: "root"
+          width: 400; height: 400
+          property string seen
+          function look() { seen = "[" + c.textAt(0) + "] [" + c.textAt(1) + "] " + c.valueAt(0) + " " + c.valueAt(1) }
+          QtObject { id: one; property string kind: "a" }
+          ListModel { id: names; ListElement { name: "a" } ListElement { name: "b" } }
+          ComboBox {
+            id: c
+            textRole: "<role>"; valueRole: "<role>"
+            model: <model>
+          }
+        }
+        """
+      When the method "look" of "root" is called
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples:
+        | rows                         | role      | seen                      | model                                                        |
+        | an array of points           | x         | [1] [3] 1 3               | [Qt.point(1, 2), Qt.point(3, 4)]                             |
+        | an array of strings          | modelData | [a] [b] a b               | ["a", "b"]                                                   |
+        | an array of numbers          | modelData | [1] [2] 1 2               | [1, 2]                                                       |
+        | a number                     | modelData | [0] [1] 0 1               | 2                                                            |
+        | a ListModel with one role    | modelData | [a] [b] a b               | names                                                        |
+        | QtObjects and objects in one | kind      | [a] [b] a b               | [one, { kind: "b" }]                                         |
+        | strings without the role     | length    | [] [] undefined undefined | ["a", "b"]                                                   |
+        | objects that inherit it      | kind      | [] [] undefined undefined | [Object.create({ kind: "a" }), Object.create({ kind: "b" })] |
+
+    @api-QtQuick.Controls.ComboBox.textAt
+    Scenario Outline: A row whose text role is <value> has no text
+      Given the QML:
+        """qml
+        import QtQuick.Controls.Basic
+        ComboBox {
+          objectName: "combo"
+          textRole: "of"
+          model: [{ of: <value>, id: 1 }]
+        }
+        """
+      Then the property "currentText" of "combo" is ""
+
+      Examples:
+        | value               |
+        | null                |
+        | [1, 2]              |
+        | { a: 1 }            |
+        | Qt.point(1, 2)      |
+        | Qt.rect(1, 2, 3, 4) |
+
   Rule: The combo box follows a model that changes
 
     Background:

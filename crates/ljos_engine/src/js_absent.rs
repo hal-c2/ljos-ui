@@ -163,6 +163,11 @@ impl Engine {
         None
     }
 
+    /// `undefined`: only a JS object has members.
+    pub(crate) fn js_own_member(&self, _v: &Value, _key: &str) -> Value {
+        Value::Undefined
+    }
+
     /// `None`: only a JS value prints through the JS host.
     pub fn js_text(&self, _v: &Value) -> Option<String> {
         None

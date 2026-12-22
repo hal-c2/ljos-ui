@@ -5,6 +5,12 @@ The rest is in `git log`.
 
 ## Unreleased
 
+- `section.property`, a DelegateChooser's `role` and a ComboBox's `textRole`
+  and `valueRole` read a row the same way, whatever the row is: a JavaScript
+  object's own fields, a value type's members, `modelData`. Sections now
+  group the rows of a JavaScript array, a field an object only inherits is
+  no role, and a point, size or rectangle has no text. A Rust view reads a
+  role with `Engine::row_role` and its text with `Engine::role_text`.
 - The network client, the validator's regular expressions and the
   Markdown reader are features now (`network`, `regex`, `markdown`), so
   that a shaken build links them only when its QML reaches them
