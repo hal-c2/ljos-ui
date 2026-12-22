@@ -25,6 +25,10 @@ struct Ty {
     /// the properties that are lists of their type, as Qt's table writes a
     /// `QStringList` (`QString`, a list)
     lists: Vec<&'static str>,
+    /// the properties a file may not give a value, as an implicit size
+    readonly: Vec<&'static str>,
+    /// its members are not listed in full, as a type a style writes in QML
+    loose: bool,
 }
 
 #[derive(Debug)]
@@ -292,6 +296,37 @@ impl Runtime {
                 returns: vec![("ticks", "real")],
                 ..Ty::default()
             },
+            // QtQml's `Binding`: what is written in it through an id is
+            // given to that id's object.
+            Ty {
+                name: "Binding",
+                module: "QtQml",
+                prototype: Some("QtObject"),
+                properties: vec![
+                    p("target", "QObject*"),
+                    p("property", "QString"),
+                    p("value", "QVariant"),
+                    p("when", "bool"),
+                ],
+                ..Ty::default()
+            },
+            // An item whose implicit width it works out itself, and one whose
+            // members are not all listed.
+            Ty {
+                name: "Sized",
+                module: "QtQuick",
+                prototype: Some("Item"),
+                properties: vec![p("implicitWidth", "double")],
+                readonly: vec!["implicitWidth"],
+                ..Ty::default()
+            },
+            Ty {
+                name: "Loose",
+                module: "QtQuick",
+                prototype: Some("Item"),
+                loose: true,
+                ..Ty::default()
+            },
             // Ljos.Core's `Worker`, as its table writes it: what it is sent
             // and posts back are `var` until the checker reads its module.
             Ty {
@@ -364,6 +399,10 @@ impl TypeOracle for Runtime {
         self.types[ty].singleton
     }
 
+    fn members_known(&self, ty: usize) -> bool {
+        !self.chain(ty).any(|ty| ty.loose)
+    }
+
     fn property(&self, ty: usize, name: &str) -> Option<Property<usize>> {
         let (_, type_name, value) = self.find_property(ty, name)?;
         Some(Property {
@@ -373,7 +412,7 @@ impl TypeOracle for Runtime {
             is_script: false,
             takes_key: false,
             is_list: self.chain(ty).any(|ty| ty.lists.contains(&name)),
-            is_readonly: false,
+            is_readonly: self.chain(ty).any(|ty| ty.readonly.contains(&name)),
             is_final: false,
             has_reset: false,
             value: value.and_then(|value| self.named(value)),
