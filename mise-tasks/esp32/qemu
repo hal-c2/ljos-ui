@@ -111,6 +111,8 @@ elif [ -f "$heap_budget" ]; then
     read_budget=1
   fi
 fi
+# A build that boots nothing has no heap to hold to it.
+[ "$build" != build-only ] || read_budget=
 if [ -n "$read_budget" ]; then
   command -v python3 >/dev/null 2>&1 ||
     die "$(task_name) needs python3 to read the heap budget for $program, $heap_budget"
