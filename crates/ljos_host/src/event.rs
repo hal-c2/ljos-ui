@@ -29,7 +29,9 @@ pub enum Event<'a, R, U> {
     AppState(AppState),
     /// The system is short of memory: caches go.
     MemoryPressure,
-    /// The application was asked to open this.
+    /// The application was asked to open this: a link of a scheme it
+    /// declares, whether the link started it or found it running (on
+    /// macOS an Apple event, on Android a VIEW intent).
     OpenUrl(String),
     /// The user opened the application again while it runs: on macOS a
     /// click on its icon in the Dock. With no window shown it is the time
