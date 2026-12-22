@@ -1,0 +1,182 @@
+//! `frameSwapped` for the windows no host shows.
+//!
+//! A host with a screen says when a window's picture reached it. Without
+//! one a window is drawn in the scene it is an item of (a test, an
+//! off-screen run), and its picture is made once the frame composed it:
+//! the scene tells [`picture_made`], which tells each shown window whose
+//! own items changed, in a turn of its own after the frame.
+//!
+//! Pictures are told of no faster than the display refreshes: a handler
+//! that changes what it is told of (a counter shown in the window) draws
+//! once a period, as on a screen, rather than asking for a frame at once
+//! for ever. Nothing is asked of a window nobody listens to.
+
+use std::cell::{Cell, RefCell};
+
+use ljos_engine::{Engine, ObjectId};
+use ljos_quick::{Item, Picture};
+use ljos_runtime::Time;
+
+use super::{Window, WindowSystem, stand_in_made, stand_in_root};
+use crate::util::{DEPTH, check, flag};
+
+#[derive(Default)]
+struct Swaps {
+    /// What each window told of a picture was last told of.
+    seen: RefCell<Vec<Seen>>,
+    /// The windows the queued turn tells, each with the item that holds
+    /// what it shows (the root, for a root's stand-in).
+    due: RefCell<Vec<(ObjectId, ObjectId)>>,
+    queued: Cell<bool>,
+    /// When the last windows were told.
+    last: Cell<Option<Time>>,
+    /// The windows looked at for a picture, kept: an animation makes one
+    /// a frame.
+    windows: RefCell<Vec<ObjectId>>,
+}
+
+struct Seen {
+    window: ObjectId,
+    /// The scene that drew it: an epoch is of one scene's changes.
+    scene: u64,
+    epoch: u64,
+}
+
+pub(super) fn register(engine: &Engine) {
+    ljos_quick::register_picture_made(engine, picture_made);
+}
+
+/// `Window.update()` without a host: the window is told of a picture
+/// once it is shown, though nothing in it changed.
+pub(super) fn asked(engine: &Engine, win: ObjectId) {
+    let shows = stand_in_root(engine, win).unwrap_or(win);
+    engine
+        .extension::<Swaps>()
+        .due
+        .borrow_mut()
+        .push((win, shows));
+    queue(engine);
+}
+
+fn picture_made(engine: &Engine, picture: &Picture<'_>) {
+    let sys = WindowSystem::of(engine);
+    // The host says it, of the pictures that reached its windows.
+    if sys.is_hosted() {
+        return;
+    }
+    let Some(root) = picture.root() else {
+        return;
+    };
+    let swaps = engine.extension::<Swaps>();
+    let (scene, epoch) = (picture.scene(), picture.epoch());
+    let stand_in = stand_in_made(engine, root).map(|w| (w, root));
+    // Taken while the windows are looked at: reading one's `visible` may
+    // run a binding that makes another.
+    let mut windows = std::mem::take(&mut *swaps.windows.borrow_mut());
+    sys.windows_into(engine, &mut windows);
+    let mut told = false;
+    {
+        let mut seen = swaps.seen.borrow_mut();
+        seen.retain(|s| engine.is_alive(s.window));
+        for (win, shows) in windows.iter().map(|w| (*w, *w)).chain(stand_in) {
+            if !listens(engine, win)
+                || !engine.untrack(|| flag(engine, win, Window::VISIBLE.index))
+                || !picture.shows(shows)
+            {
+                continue;
+            }
+            // A window first drawn here, or drawn by another scene before,
+            // is new to this one whatever its epochs say.
+            let new = match seen.iter_mut().find(|s| s.window == win) {
+                Some(s) if s.scene == scene => {
+                    let changed = picture.changed_since(shows, s.epoch);
+                    s.epoch = epoch;
+                    changed
+                }
+                Some(s) => {
+                    s.scene = scene;
+                    s.epoch = epoch;
+                    true
+                }
+                None => {
+                    seen.push(Seen {
+                        window: win,
+                        scene,
+                        epoch,
+                    });
+                    true
+                }
+            };
+            if new {
+                swaps.due.borrow_mut().push((win, shows));
+                told = true;
+            }
+        }
+    }
+    *swaps.windows.borrow_mut() = windows;
+    if told {
+        queue(engine);
+    }
+}
+
+/// Whether anything hears `win`'s `frameSwapped`.
+fn listens(engine: &Engine, win: ObjectId) -> bool {
+    engine
+        .signal_index(win, "frameSwapped")
+        .is_ok_and(|s| engine.signal_connected(win, s))
+}
+
+/// A turn that tells the due windows: at once after a rest, else one
+/// display period after the last.
+fn queue(engine: &Engine) {
+    let swaps = engine.extension::<Swaps>();
+    if swaps.queued.replace(true) {
+        return;
+    }
+    let now = engine.now();
+    let period = ljos_quick::animation_frame_period(engine);
+    let at = swaps
+        .last
+        .get()
+        .map_or(now, |last| (last + period).max(now));
+    engine.call_at(at, tell);
+}
+
+fn tell(engine: &Engine) {
+    let swaps = engine.extension::<Swaps>();
+    swaps.queued.set(false);
+    swaps.last.set(Some(engine.now()));
+    let due = std::mem::take(&mut *swaps.due.borrow_mut());
+    let mut told: Vec<ObjectId> = Vec::with_capacity(due.len());
+    for (win, shows) in due {
+        // Hidden, or gone, since the picture was made.
+        if told.contains(&win) || !shown(engine, win, shows) {
+            continue;
+        }
+        told.push(win);
+        check(
+            engine,
+            "Window",
+            engine.emit_by_name(win, "frameSwapped", &[]),
+        );
+    }
+}
+
+/// Whether `win` is shown and `shows`, what it draws, is drawn: neither
+/// it nor any item above it is hidden.
+fn shown(engine: &Engine, win: ObjectId, shows: ObjectId) -> bool {
+    if !engine.is_alive(win) || !engine.untrack(|| flag(engine, win, Window::VISIBLE.index)) {
+        return false;
+    }
+    let mut at = Some(shows);
+    for _ in 0..DEPTH {
+        let Some(item) = at else {
+            return true;
+        };
+        if !engine.is_alive(item) || !engine.untrack(|| flag(engine, item, Item::VISIBLE.index)) {
+            return false;
+        }
+        at = engine.visual_parent(item);
+    }
+    false
+}

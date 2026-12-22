@@ -264,6 +264,12 @@ impl RenderNode {
     pub fn last_visible_frame(&self) -> u64 {
         self.last_visible_frame
     }
+    /// The [epoch](RenderTree::composed_epoch) of the last change to this
+    /// node or to one below it: what it shows changed since a picture
+    /// composed at an earlier epoch.
+    pub fn changed(&self) -> u64 {
+        self.changed
+    }
     /// Pruned from paint and hit testing by its own state (`visible: false`).
     /// Opacity 0 is not here: such a node is not painted and still takes
     /// the pointer, as what is inside it does.
@@ -349,6 +355,13 @@ impl RenderTree {
     /// The root node.
     pub fn root(&self) -> NodeId {
         self.root
+    }
+
+    /// The epoch the last [`compose`](Self::compose) saw, `None` before the
+    /// first. A node whose [`changed`](RenderNode::changed) is later shows
+    /// something that picture did not.
+    pub fn composed_epoch(&self) -> Option<u64> {
+        self.cache.as_ref().map(|c| c.epoch)
     }
 
     /// Number of live nodes.

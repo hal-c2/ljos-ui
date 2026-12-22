@@ -21,6 +21,7 @@ mod app;
 mod container;
 mod restore;
 mod screen;
+mod swapped;
 mod system;
 
 use std::cell::Cell;
@@ -289,7 +290,9 @@ impl Window {
 
     /// A picture of the window reached the window system. None comes
     /// while the window system does not let the window draw (it is out
-    /// of sight), nor while nothing in the window changes.
+    /// of sight), nor while nothing in the window changes. Without a host
+    /// the picture is the scene's, once a frame composed what changed in
+    /// the window (`swapped`).
     #[ljos(signal, name = "frameSwapped")]
     fn frame_swapped();
 
@@ -297,7 +300,12 @@ impl Window {
     /// changed: `frameSwapped` follows once it is shown.
     #[ljos(invokable)]
     fn update(cx: &Cx) -> Result<(), EngineError> {
-        WindowSystem::of(cx.engine).request(cx.this, WindowRequest::Update);
+        let sys = WindowSystem::of(cx.engine);
+        if sys.is_hosted() {
+            sys.request(cx.this, WindowRequest::Update);
+        } else {
+            swapped::asked(cx.engine, cx.this);
+        }
         Ok(())
     }
 
@@ -755,6 +763,13 @@ pub(crate) fn stand_in_made(engine: &Engine, root: ObjectId) -> Option<ObjectId>
     made.iter().find(|(r, _)| *r == root).map(|(_, w)| *w)
 }
 
+/// The plain root `win` was made for, when it is a stand-in.
+pub(crate) fn stand_in_root(engine: &Engine, win: ObjectId) -> Option<ObjectId> {
+    let made = engine.extension::<StandIns>();
+    let made = made.made.borrow();
+    made.iter().find(|(_, w)| *w == win).map(|(r, _)| *r)
+}
+
 /// What `Window.window` is for a tree whose top is no `Window`: a real one
 /// to QML, whose host is the shell's window for the root. It is in no tree
 /// and no list of windows, so nothing shows it and no host opens a second
@@ -1197,6 +1212,7 @@ pub(crate) fn register(engine: &Engine) {
         state_of(e, w).is_some_and(|st| st.container.get().is_some())
     });
     ljos_quick::focus::register_focus_scope(engine, MetaRef::Static(Window::static_meta()));
+    swapped::register(engine);
     app::register(engine);
 }
 
