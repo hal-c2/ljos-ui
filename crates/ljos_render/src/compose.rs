@@ -829,6 +829,50 @@ mod tests {
         assert_eq!(snap.items.last().unwrap().node, after);
     }
 
+    /// Windows of their own are drawn in the order they were set alone,
+    /// however deep each is held and wherever it is moved to, but for one
+    /// that holds another: that one is under what it holds.
+    #[test]
+    fn nodes_drawn_alone_keep_the_order_they_were_set_in() {
+        let mut t = RenderTree::new();
+        let root = t.root();
+        let order = |t: &mut RenderTree, frame| -> Vec<NodeId> {
+            let snap = t.compose(Rect::new(0.0, 0.0, 100.0, 80.0), frame);
+            let composed: Vec<NodeId> = snap.items.iter().map(|i| i.node).collect();
+            let mut walked = Vec::new();
+            t.walk_paint_order(|n| walked.push(n));
+            let alone = |ids: Vec<NodeId>| -> Vec<NodeId> {
+                ids.into_iter().filter(|n| t.is_alone(*n)).collect()
+            };
+            let (composed, walked) = (alone(composed), alone(walked));
+            assert_eq!(composed, walked);
+            composed
+        };
+        let outer = t.add_child(root);
+        let holder = t.add_child(outer);
+        let a = t.add_child(holder);
+        let b = t.add_child(root);
+        let c = t.add_child(root);
+        for n in [a, b, c] {
+            t.set_size(n, Size::new(20.0, 10.0));
+            t.set_alone(n, true);
+        }
+        assert_eq!(order(&mut t, 1), [a, b, c]);
+        t.reparent(a, root, None).unwrap();
+        assert_eq!(order(&mut t, 2), [a, b, c]);
+        t.reparent(c, holder, None).unwrap();
+        assert_eq!(order(&mut t, 3), [a, b, c]);
+        // Set last, and holds `c` through another it also holds.
+        t.set_size(holder, Size::new(5.0, 5.0));
+        t.set_size(outer, Size::new(5.0, 5.0));
+        t.set_alone(holder, true);
+        t.set_alone(outer, true);
+        assert_eq!(order(&mut t, 4), [a, b, outer, holder, c]);
+        // Out of them, it goes back to where it was.
+        t.reparent(c, root, None).unwrap();
+        assert_eq!(order(&mut t, 5), [a, b, c, outer, holder]);
+    }
+
     /// Two trees take the same changes; one composes from its previous
     /// snapshot, the other from nothing. They must agree item for item.
     #[test]
