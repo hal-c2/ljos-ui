@@ -52,7 +52,7 @@ use crate::ids::{MethodIndex, ObjectId, PropIndex, SignalIndex};
 use crate::incubator::Instance;
 use crate::incubator::tier1::{Noted, checked_same, js_text, normal};
 use crate::loader::LoadedFile;
-use crate::meta::{MetaRef, PropertyFlags};
+use crate::meta::{MemberIndex, MetaRef, PropertyFlags};
 use crate::types::TypeTag;
 use crate::value::Value;
 
@@ -398,11 +398,8 @@ impl Frame<'_> {
         let s = self.linked.file.props.get(site).ok_or(Stop::Fallback)?;
         let meta = self.meta(o.0)?;
         let found = cached(&self.linked.props[site], &meta, || {
-            // As a script finds a member: a method of the name hides it.
-            if meta.method_index(s.name).is_some() {
-                return None;
-            }
-            let p = meta.property_index(s.name)?;
+            // As a script finds a member: another of the name may hide it.
+            let p = meta.member(s.name)?.property()?;
             let info = meta.property(p)?;
             let kind = match info.ty {
                 TypeTag::Real | TypeTag::Int => Kind::Number,
@@ -423,7 +420,9 @@ impl Frame<'_> {
         let name = *self.linked.file.signals.get(site).ok_or(Stop::Fallback)?;
         let meta = self.meta(o.0)?;
         let found = cached(&self.linked.signals[site], &meta, || {
-            let s = meta.signal_index(name)?;
+            let Some(MemberIndex::Signal(s)) = meta.member(name) else {
+                return None;
+            };
             meta.signal_is_script(s).then_some(s)
         });
         found.map(Sig).ok_or_else(|| self.stop())

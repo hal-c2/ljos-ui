@@ -47,7 +47,9 @@ use crate::foreign::{ForeignMember, ForeignValue};
 use crate::ids::{ContextId, ObjectId, PropIndex};
 use crate::introspect::SourcePlace;
 use crate::loader::LoadedFile;
-use crate::meta::{Declared, MetaBuilder, MetaRef, PropertyFlags, Reset};
+use crate::meta::{
+    Declared, MemberIndex, MetaBuilder, MetaRef, OBJECT_METHODS, PropertyFlags, Reset,
+};
 use crate::object::{BindingLoc, LjosType, Location};
 use crate::plan::{ArgPlan, MembersPlan, Slot};
 use crate::qtqml::{Component, Connections};
@@ -695,7 +697,8 @@ impl Engine {
         }
     }
 
-    /// Notes the declaration `obj` is made from: object `i` of `comp`.
+    /// Notes the declaration `obj` is made from: object `i` of `comp`. The
+    /// first is the root, which whoever makes the component answers for.
     fn set_made(&self, obj: ObjectId, file: &Rc<LoadedFile>, comp: CompIdx, i: usize) {
         if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(obj) {
             h.made = Some(crate::object::Made {
@@ -704,6 +707,9 @@ impl Engine {
                 obj: i as u32,
                 bound: 0,
             });
+            if i != 0 {
+                h.flags |= crate::object::ObjectFlags::SCRIPT_MAY_DESTROY;
+            }
         }
     }
 
@@ -3040,7 +3046,7 @@ impl Engine {
                     }
                     cur = self.read(o, p);
                 }
-                None if name.as_str() == "parent" => {
+                None if name.as_str() == "parent" && self.find_member(o, name).is_none() => {
                     cur = self.visual_parent(o).map_or(Value::Null, Value::Object);
                 }
                 None => return None,
@@ -3081,9 +3087,15 @@ impl Engine {
             Arg::Object(r) => Some(inst.resolve(*r).map_or(Value::Null, Value::Object)),
             Arg::Property { object, name } => {
                 let o = inst.resolve(*object)?;
-                match plan.and_then(|p| self.linked_property(o, &p.prop, name)) {
-                    Some(p) => Some(self.read(o, p)),
-                    None => Some(self.read_by_name(o, name)),
+                if let Some(p) = plan.and_then(|p| self.linked_property(o, &p.prop, name)) {
+                    return Some(self.read(o, p));
+                }
+                match self.find_member(o, name) {
+                    Some(MemberIndex::Property(p)) => Some(self.read(o, p)),
+                    Some(MemberIndex::Method(_) | MemberIndex::Signal(_)) => None,
+                    None if OBJECT_METHODS.contains(&name.as_str()) => None,
+                    None if self.is_alive(o) => Some(Value::Undefined),
+                    None => Some(Value::Null),
                 }
             }
             Arg::Context {
@@ -3126,10 +3138,10 @@ impl Engine {
     }
 
     #[cfg(feature = "js")]
-    /// `name` of the object `object` when it is a method and not a property:
-    /// the function, bound to the object. A name a delegate may have from
-    /// its model falls back to the root around it this way, and `add(1)`
-    /// written there calls the root's `add` with the root as `this`.
+    /// `name` of the object `object` when a script finds a function by it: a
+    /// signal as it is, and any other bound to the object. A name a delegate
+    /// may have from its model falls back to the root around it this way, and
+    /// `add(1)` written there calls the root's `add` with the root as `this`.
     fn method_js(
         &self,
         s: &Scope<'_>,
@@ -3139,11 +3151,20 @@ impl Engine {
     ) -> Option<JsValue> {
         use ljos_js::rquickjs::{Function, Value as Js, function::This};
         let o = inst.resolve(object)?;
-        if self.property_index(o, name).is_ok() || self.method_index(o, name).is_err() {
-            return None;
-        }
+        let signal = match self.find_member(o, name) {
+            Some(MemberIndex::Property(_)) => return None,
+            Some(MemberIndex::Signal(_)) => true,
+            Some(MemberIndex::Method(_)) => false,
+            None if OBJECT_METHODS.contains(&name) => false,
+            None => return None,
+        };
         let wrapper = s.to_value(&self.to_js(&Value::Object(o))).ok()?;
-        let f: Function = wrapper.as_object()?.get(name).ok()?;
+        let f: Js = wrapper.as_object()?.get(name).ok()?;
+        if signal {
+            // It knows its object, and `connect` is a member of it.
+            return s.from_value(&f).ok();
+        }
+        let f: Function = f.into_function()?;
         let bind: Function = f.get("bind").ok()?;
         let bound: Js = bind.call((This(f), wrapper)).ok()?;
         s.from_value(&bound).ok()
@@ -3320,6 +3341,7 @@ impl Engine {
             MetaRef::Static(<Component as LjosType>::static_meta()),
             owner,
         )?;
+        self.let_scripts_destroy(c);
         self.set_template(c, template);
         Ok(c)
     }

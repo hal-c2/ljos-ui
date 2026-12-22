@@ -21,7 +21,7 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{MethodIndex, ObjectId, PropIndex};
 use crate::incubator::Instance;
-use crate::meta::{MetaObject, PropertyFlags};
+use crate::meta::{MemberIndex, MetaObject, PropertyFlags};
 use crate::value::{Color, Value};
 
 /// What a program came to.
@@ -533,6 +533,10 @@ pub(crate) fn resolve_arg(e: &Engine, inst: &Instance, arg: &Arg, function: bool
     match arg {
         Arg::Property { object, name } => {
             let v = e.arg_value(inst, arg);
+            // The object is there: what it has by the name is a function.
+            if v.is_none() && inst.resolve(*object).is_some() {
+                return None;
+            }
             if function
                 && matches!(v, Some(Value::List(_)))
                 && let Some(o) = inst.resolve(*object)
@@ -577,11 +581,12 @@ pub(crate) fn resolve_arg(e: &Engine, inst: &Instance, arg: &Arg, function: bool
 /// What [`Run::member`] finds of `name` on objects of the type `meta`
 /// describes.
 pub(crate) fn member_of(meta: &MetaObject, name: &str, pair: Option<&str>) -> Option<Member> {
-    if meta.method_index(name).is_some() || name == "toString" || name == "destroy" {
+    if name == "toString" || name == "destroy" {
         return None;
     }
-    let Some(p) = meta.property_index(name) else {
-        return (name == "parent").then_some(Member::Parent);
+    let p = match meta.member(name) {
+        Some(found) => found.property()?,
+        None => return (name == "parent").then_some(Member::Parent),
     };
     if !meta.property(p)?.flags.contains(PropertyFlags::GROUP) {
         return Some(Member::Read(p));
@@ -599,20 +604,16 @@ pub(crate) fn member_of(meta: &MetaObject, name: &str, pair: Option<&str>) -> Op
 /// The property a write to the member `name` of objects of the type
 /// `meta` describes goes to.
 pub(crate) fn writable_of(meta: &MetaObject, name: &str) -> Option<PropIndex> {
-    if meta.method_index(name).is_some() {
-        return None;
-    }
-    let p = meta.property_index(name)?;
+    let p = meta.member(name)?.property()?;
     (!meta.property(p)?.flags.contains(PropertyFlags::GROUP)).then_some(p)
 }
 
 /// The method of a script that objects of the type `meta` describes have
-/// by `name`: not a property's name, nor a native method.
+/// by `name`: not one a property or a signal hides, nor a native method.
 pub(super) fn script_method_of(meta: &MetaObject, name: &str) -> Option<MethodIndex> {
-    if meta.property_index(name).is_some() {
+    let Some(MemberIndex::Method(m)) = meta.member(name) else {
         return None;
-    }
-    let m = meta.method_index(name)?;
+    };
     meta.method(m)?.thunk.is_none().then_some(m)
 }
 

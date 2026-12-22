@@ -200,6 +200,7 @@ impl Engine {
         running.scripted.borrow_mut().retain(|(h, _)| !h.is_done());
         // Whoever left the half-made object out looks again.
         if let Ok(obj) = made {
+            self.let_scripts_destroy(*obj);
             let listeners = self.inner.incubated_listeners.borrow().clone();
             for l in listeners {
                 l(self, *obj);

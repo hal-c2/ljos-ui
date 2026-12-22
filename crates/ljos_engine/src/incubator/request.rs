@@ -325,6 +325,7 @@ impl Engine {
     /// and a copy of the list would be an allocation each (the budget's
     /// `ten_plain_items`). A listener may still add one while it runs.
     fn script_made(&self, obj: ObjectId) {
+        self.let_scripts_destroy(obj);
         let mut at = 0;
         loop {
             let Some(l) = self.inner.script_made_listeners.borrow().get(at).cloned() else {

@@ -310,7 +310,10 @@ fn make_part(engine: &Engine, control: ObjectId, name: &str) {
         }
     });
     let value = match made {
-        Ok(part) => Value::Object(part),
+        Ok(part) => {
+            engine.let_scripts_destroy(part);
+            Value::Object(part)
+        }
         Err(err) => {
             warn(engine, format!("{name}: {err}"));
             Value::Null

@@ -22,7 +22,7 @@ use std::{
 use ljos_a11y::NodeKey;
 use ljos_compiler::{Project, compile_file, failure_reason};
 use ljos_drive::{Advance, Chord, DriveError, DriveState, Driver, Host, Wheel, parse_modifiers};
-use ljos_engine::{Engine, EngineError, MapSource, ObjectId, Value as LjosValue};
+use ljos_engine::{Engine, EngineError, MapSource, MemberIndex, ObjectId, Value as LjosValue};
 use ljos_front::project::{ControlsStyle, is_script, is_shader};
 use ljos_quick::{Modifiers, MouseButtons, PointerEvent, PointerId, QuickScene, WheelEvent};
 use ljos_render::RasterConfig;
@@ -1652,16 +1652,23 @@ impl Backend for LjosBackend {
             .iter()
             .map(|a| live.to_qml(a))
             .collect::<Result<Vec<_>>>()?;
+        let emit = || (live.engine.emit_by_name(obj, method, &args)).map(|()| LjosValue::Undefined);
         // A signal is called as a method is, and calling it emits it.
-        let out = match live.engine.invoke_by_name(obj, method, &args) {
-            Err(EngineError::UnknownMethod { .. })
-                if live.engine.signal_index(obj, method).is_ok() =>
-            {
-                live.engine
-                    .emit_by_name(obj, method, &args)
-                    .map(|()| LjosValue::Undefined)
+        let out = match live.engine.find_member(obj, method) {
+            Some(MemberIndex::Signal(_)) => emit(),
+            // The host's own, which goes past what a script is refused.
+            None if method == "destroy" => {
+                live.engine.destroy(obj);
+                Ok(LjosValue::Undefined)
             }
-            r => r,
+            _ => match live.engine.invoke_by_name(obj, method, &args) {
+                Err(EngineError::UnknownMethod { .. })
+                    if live.engine.signal_index(obj, method).is_ok() =>
+                {
+                    emit()
+                }
+                r => r,
+            },
         }
         .map_err(|e| failed(format!("cannot call {method}: {e}")))?;
         let out = live.to_json(&out);

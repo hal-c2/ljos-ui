@@ -251,9 +251,9 @@ pub use memory::{CompiledMemory, OwnerMemory, ScriptHolder, ScriptHolders, TypeM
 pub use meta::{
     AttachedTypeId, BlockInfo, ChangeHook, CompleteThunk, Declared, EnumInfo, Getter, GivenHook,
     GroupGet, GroupGetMut, ImplInfo, ListAppend, ListField, ListInsert, ListRemove, LjosImplInfo,
-    MetaBuilder, MetaObject, MetaRef, MethodDecl, MethodInfo, MethodThunk, Prop, PropertyAccess,
-    PropertyFlags, PropertyInfo, Reset, ResetApply, ResetValue, Setter, SignalDecl, SignalInfo,
-    WriteFilter,
+    MemberIndex, MetaBuilder, MetaObject, MetaRef, MethodDecl, MethodInfo, MethodThunk, Prop,
+    PropertyAccess, PropertyFlags, PropertyInfo, Reset, ResetApply, ResetValue, Setter, SignalDecl,
+    SignalInfo, WriteFilter,
 };
 pub use model::{
     DelegateFreed, DelegateGone, DelegateMade, DelegateRows, DelegateSource, LetGo, ObjectRows,
