@@ -2,7 +2,7 @@
 
 use crate::oracle;
 
-use ljos_compiler::{Severity, compile_project_with};
+use ljos_compiler::{Code, Severity, compile_project_with};
 use ljos_ir::{CompiledFile, ObjectValue, TypeRef};
 use oracle::Runtime;
 
@@ -454,4 +454,62 @@ fn only_the_context_d_ts_at_the_root_is_read() {
         .collect();
     let from_texts = ljos_compiler::Project::load_texts(&texts, None, Runtime::new());
     assert_eq!(read(&from_texts), want, "load_texts");
+}
+
+#[test]
+fn a_run_reads_the_ljos_file_of_two_of_one_name_and_a_check_is_told_the_clash() {
+    let dir = tempfile::tempdir().unwrap();
+    write_tree(
+        dir.path(),
+        &[
+            ("Pad.qml", "import QtQuick\nItem { }\n"),
+            ("Pad.ljos", "import Ljos.Ui\nItem { }\n"),
+        ],
+    );
+    let run = ljos_compiler::compile_roots_to_run(&[dir.path()], Runtime::new()).unwrap();
+    let (left_out, read): (Vec<_>, Vec<_>) = run.iter().partition(|r| r.replaced);
+    assert_eq!(read.len(), 1);
+    let compiled = read[0].result.as_ref().expect("the `.ljos` file compiles");
+    assert_eq!(compiled.diagnostics, []);
+    assert_eq!(left_out.len(), 1);
+    assert_eq!(left_out[0].name(), "Pad.qml");
+    let said = left_out[0].result.as_ref().unwrap_err();
+    assert_eq!(said.len(), 1);
+    assert!(said[0].severity == Severity::Warning, "{said:?}");
+    assert_eq!(said[0].message, "`Pad.ljos` is read in its place");
+
+    let check = ljos_compiler::compile_roots_with(&[dir.path()], Runtime::new()).unwrap();
+    assert_eq!(check.len(), 2);
+    for file in &check {
+        let said = match &file.result {
+            Ok(compiled) => &compiled.diagnostics,
+            Err(diagnostics) => diagnostics,
+        };
+        assert!(
+            said.iter()
+                .any(|d| d.severity == Severity::Error && d.code == Code::FileClash),
+            "{}: {said:?}",
+            file.name()
+        );
+    }
+}
+
+#[test]
+fn an_earlier_directorys_file_is_read_over_a_later_ones_whichever_extension_each_has() {
+    let top = tempfile::tempdir().unwrap();
+    write_tree(
+        top.path(),
+        &[
+            ("user/Pad.qml", "import QtQuick\nItem { }\n"),
+            ("app/Pad.ljos", "import Ljos.Ui\nItem { }\n"),
+        ],
+    );
+    let (user, app) = (top.path().join("user"), top.path().join("app"));
+    for (roots, name) in [([&user, &app], "Pad.qml"), ([&app, &user], "Pad.ljos")] {
+        let roots = roots.map(|r| r.as_path());
+        let run = ljos_compiler::compile_roots_to_run(&roots, Runtime::new()).unwrap();
+        let names: Vec<String> = run.iter().map(ljos_compiler::FileResult::name).collect();
+        assert_eq!(names, [name]);
+        assert!(run[0].result.is_ok());
+    }
 }

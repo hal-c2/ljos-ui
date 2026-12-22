@@ -4,8 +4,17 @@
 //!
 //! Here, and not in a parser crate, because the engine names a file by its
 //! URL and links no parser.
+//!
+//! Which file of a name a run reads is decided here too, for every way
+//! there is of reading files. Files come in *layers*: a directory, or a set
+//! of texts. Within one, `Name.ljos` is read and `Name.qml` is left out,
+//! which the run says ([`gives_way_to`], [`Dialect::READ_ORDER`],
+//! [`read_in_place`]). Between two, the one on top has the name whichever
+//! extension its file has ([`lay_over`]), as a user's file over the
+//! application's: what is under it is no clash, and is read again once the
+//! file on top is gone.
 
-use alloc::{format, string::String};
+use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +34,10 @@ pub enum Dialect {
 }
 
 impl Dialect {
+    /// The order one layer's files of a name are looked for in: the first
+    /// there is is the one read.
+    pub const READ_ORDER: [Self; 2] = [Self::Ljos, Self::Qml];
+
     /// The extension, without its dot.
     #[must_use]
     pub fn extension(self) -> &'static str {
@@ -83,9 +96,85 @@ pub fn is_component_extension(extension: &str) -> bool {
     extension == QML || extension == LJOS
 }
 
+/// The file of its own layer that is read in the place of the file `name`,
+/// where `has` says whether the layer has a file: `Card.ljos` for
+/// `Card.qml`. None for a file that is read.
+#[must_use]
+pub fn gives_way_to(name: &str, has: impl Fn(&str) -> bool) -> Option<String> {
+    let (stem, dialect) = split(name)?;
+    Dialect::READ_ORDER
+        .into_iter()
+        .take_while(|first| *first != dialect)
+        .map(|first| first.file_name(stem))
+        .find(|first| has(first))
+}
+
+/// Why a file is left out for `read`, the file of its layer that is read:
+/// a file's name, or its path.
+#[must_use]
+pub fn read_in_place(read: &str) -> String {
+    let name = read.rsplit(['/', '\\']).next().unwrap_or(read);
+    format!("`{name}` is read in its place")
+}
+
+/// Lays the files `over` over `under`, both by name: each replaces the file
+/// of its name, and a component file the one of the other extension too.
+/// Both files of a name in `over` are kept, for its reader to choose from
+/// and to say so.
+pub fn lay_over<T>(under: &mut BTreeMap<String, T>, over: impl IntoIterator<Item = (String, T)>) {
+    let over: Vec<(String, T)> = over.into_iter().collect();
+    for (name, _) in &over {
+        if let Some((stem, _)) = split(name) {
+            for dialect in Dialect::READ_ORDER {
+                under.remove(&dialect.file_name(stem));
+            }
+        }
+    }
+    under.extend(over);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_qml_file_gives_way_to_the_ljos_file_beside_it() {
+        let has = |name: &str| ["a/Card.ljos", "a/Card.qml", "Pad.qml"].contains(&name);
+        assert_eq!(
+            gives_way_to("a/Card.qml", has).as_deref(),
+            Some("a/Card.ljos")
+        );
+        assert_eq!(gives_way_to("a/Card.ljos", has), None);
+        assert_eq!(gives_way_to("Pad.qml", has), None);
+        assert_eq!(gives_way_to("a/Card.js", has), None);
+        assert_eq!(
+            read_in_place("a/Card.ljos"),
+            "`Card.ljos` is read in its place"
+        );
+    }
+
+    #[test]
+    fn the_layer_on_top_has_the_name_whichever_extension_its_file_has() {
+        let files = |names: &[&str]| -> BTreeMap<String, u8> {
+            names.iter().map(|n| (String::from(*n), 0)).collect()
+        };
+        let mut under = files(&["Card.qml", "Pad.ljos", "a/Card.qml", "calc.js"]);
+        lay_over(
+            &mut under,
+            ["Card.ljos", "Pad.qml", "Pad.ljos", "calc.js"].map(|n| (String::from(n), 1)),
+        );
+        let kept: Vec<(&str, u8)> = under.iter().map(|(n, v)| (n.as_str(), *v)).collect();
+        assert_eq!(
+            kept,
+            [
+                ("Card.ljos", 1),
+                ("Pad.ljos", 1),
+                ("Pad.qml", 1),
+                ("a/Card.qml", 0),
+                ("calc.js", 1),
+            ]
+        );
+    }
 
     #[test]
     fn the_extension_says_the_dialect() {

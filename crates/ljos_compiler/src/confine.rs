@@ -146,11 +146,19 @@ impl UserDir {
     }
 
     /// Whether the modules have a file named `name`, which hides the
-    /// root's of that name.
+    /// root's of that name; of a component file, one of either extension
+    /// ([`ljos_ir::files`]).
     fn module_has(&self, name: &str) -> bool {
-        self.modules
-            .as_ref()
-            .is_some_and(|modules| self.root.join(modules).join(name).is_file())
+        let Some(modules) = &self.modules else {
+            return false;
+        };
+        let dir = self.root.join(modules);
+        match ljos_ir::files::split(name) {
+            Some((stem, _)) => ljos_ir::Dialect::READ_ORDER
+                .iter()
+                .any(|dialect| dir.join(dialect.file_name(stem)).is_file()),
+            None => dir.join(name).is_file(),
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -597,6 +605,20 @@ mod tests {
         let (files, refused) = dir.list(|name| name.ends_with(".qml"));
         assert!(files.is_empty());
         assert_eq!(refused, vec![Refusal::LinkOut("Card.qml".to_owned())]);
+    }
+
+    #[test]
+    fn a_module_s_file_hides_the_root_s_of_its_name_whichever_extension_each_has() {
+        for (module, beside) in [("Card.qml", "Card.ljos"), ("Card.ljos", "Card.qml")] {
+            let root = tempfile::tempdir().unwrap();
+            std::fs::create_dir(root.path().join("qml")).unwrap();
+            std::fs::write(root.path().join("qml").join(module), "Rectangle {}").unwrap();
+            std::fs::write(root.path().join(beside), "Item {}").unwrap();
+            let dir = UserDir::new(root.path()).with_modules("qml");
+            let (files, refused) = dir.list(|name| name.starts_with("Card."));
+            assert_eq!(files.keys().collect::<Vec<_>>(), [module]);
+            assert!(refused.is_empty(), "{refused:?}");
+        }
     }
 
     #[cfg(unix)]

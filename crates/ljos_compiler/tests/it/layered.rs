@@ -11,6 +11,7 @@ use ljos_compiler::confine::UserDir;
 use ljos_compiler::sources::PackSources;
 use ljos_compiler::{FileSet, ReloadSession};
 use ljos_front::QtTypeOracle;
+use ljos_ir::Dialect;
 
 const MAIN: &str = "import QtQuick\nItem { Card { objectName: \"card\" } }\n";
 const CARD: &str = "import QtQuick\nRectangle { width: 10 }\n";
@@ -363,4 +364,68 @@ fn a_text_sees_the_seed_a_users_broken_file_runs_after_a_build_of_nothing() {
     assert!(makes_card(&mut s), "the seed runs");
     assert!(s.build().expect("nothing to compile").is_none());
     assert!(makes_card(&mut s), "the seed still runs");
+}
+
+const USERS_LJOS: &str = "import Ljos.Ui\nRectangle { width: 40 }\n";
+const USERS_QML: &str = "import QtQuick\nRectangle { width: 30 }\n";
+
+/// The files the session says it left out, each with why.
+fn left_out(s: &ReloadSession<QtTypeOracle>) -> Vec<(String, String)> {
+    s.left_out()
+        .into_iter()
+        .map(|f| (f.file, f.message))
+        .collect()
+}
+
+#[test]
+fn of_the_users_two_files_of_one_name_the_ljos_one_is_read_and_the_other_said() {
+    let files = [("Main", MAIN), ("Card", CARD)];
+    let pack = built(&files);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Card.ljos"), USERS_LJOS).unwrap();
+    std::fs::write(dir.path().join("Card.qml"), USERS_QML).unwrap();
+    let (s, _) = seeded(dir.path(), &files, &pack);
+    assert_eq!(s.dialect("Card"), Dialect::Ljos);
+    assert_eq!(s.source("Card"), Some(USERS_LJOS));
+    assert_eq!(
+        left_out(&s),
+        [(
+            "Card.qml".to_owned(),
+            "`Card.ljos` is read in its place".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn a_users_ljos_file_is_read_over_the_applications_qml_file_and_nothing_is_said() {
+    let files = [("Main", MAIN), ("Card", CARD)];
+    let pack = built(&files);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Card.ljos"), USERS_LJOS).unwrap();
+    let (s, _) = seeded(dir.path(), &files, &pack);
+    assert_eq!(s.dialect("Card"), Dialect::Ljos);
+    assert_eq!(s.source("Card"), Some(USERS_LJOS));
+    assert_eq!(left_out(&s), []);
+}
+
+#[test]
+fn a_users_qml_file_is_read_over_the_applications_ljos_file() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Card.qml"), USERS_QML).unwrap();
+    let base = Arc::new(PackSources {
+        files: [("Main.qml", MAIN), ("Card.ljos", USERS_LJOS)]
+            .map(|(name, text)| (name.to_owned(), text.to_owned()))
+            .into(),
+        style: None,
+    });
+    let mut s = ReloadSession::layered(UserDir::new(dir.path()), base, QtTypeOracle);
+    s.start();
+    assert_eq!(s.dialect("Card"), Dialect::Qml);
+    assert_eq!(s.source("Card"), Some(USERS_QML));
+    assert_eq!(left_out(&s), []);
+
+    std::fs::remove_file(dir.path().join("Card.qml")).unwrap();
+    s.remove_file("Card");
+    assert_eq!(s.dialect("Card"), Dialect::Ljos);
+    assert_eq!(s.source("Card"), Some(USERS_LJOS));
 }
