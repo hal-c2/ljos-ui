@@ -39,7 +39,8 @@ the change does not reach stays off. A field that is part of a job (`wasm`) is r
 
 `--quick` is the pull request's tier (a pull request and a merge group): the same work
 reached, in as few runner jobs as hold it, one test shard and one features shard, which
-also runs the lint. The main check keeps its shards.
+also runs the lint. It leaves SET_PROGRAMS to the main check, unless the change is to what
+those scenarios are about (SET_RUNTIME). The main check keeps its shards.
 
 - A crate that changed, and every crate that depends on it (any kind of dependency, read
   from `cargo metadata`), is built, linted and tested.
@@ -179,6 +180,24 @@ FEATURE_READERS = {
 # program its own scenario bundles the same way; no other file runs that one.)
 SET_PROGRAMS = "features/tooling/runtime-modules.feature"
 SET_PROGRAM_STEP = re.compile(r'a program built with "')
+# With `--quick`, SET_PROGRAMS runs only for a change to one of these, or to the file itself:
+# the shared runtime, the libraries it loads, what lays them out and the steps that read them.
+# Its programs were 29 to 40 of the 32 to 46 min a pull request's features job spent building,
+# for 13 scenarios that caught one pull request in two weeks, one that changed the bundle task
+# (2026-12-22).
+# Any other change that breaks them is the main check's to find.
+SET_RUNTIME = (
+    "crates/ljos_bdd/src/author/set.rs",
+    "crates/ljos_compiler_module/",
+    "crates/ljos_dylib/",
+    "crates/ljos_engine/src/module_header.rs",
+    "crates/ljos_engine/src/module_loader.rs",
+    "crates/ljos_engine/src/module_loader/",
+    "crates/ljos_engine/src/module_loader_absent.rs",
+    "crates/ljos_lottie_module/",
+    "examples/packed-app/",
+    "mise-tasks/bundle",
+)
 
 # Crates the features runner links whose behaviour only a QML module they serve shows:
 # a change to one runs the feature files that import that module, or sit in the named
@@ -571,6 +590,27 @@ def select_features(c: Changes, ws: Workspace, features: dict[str, str]) -> tupl
     return chosen, notes
 
 
+def all_desktop(text: str) -> bool:
+    """Whether @desktop is among the tags above a file's `Feature:`, so on all its scenarios.
+    The pull request's ledger has no desktop and skips those."""
+    tags = []
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("@"):
+            tags += s.split()
+        elif s and not s.startswith("#"):
+            break
+    return "@desktop" in tags
+
+
+def needs_set_programs(paths: list[str], files: set[str], features: dict[str, str]) -> bool:
+    """Whether a pull request that runs `files` runs SET_PROGRAMS with them."""
+    return any(path == SET_PROGRAMS or matches(path, SET_RUNTIME) for path in paths) or any(
+        SET_PROGRAM_STEP.search(features[f]) and not all_desktop(features[f])
+        for f in files - {SET_PROGRAMS}
+    )
+
+
 def split(weights: dict[str, int], shards: int) -> list[list[str]]:
     """Heaviest first, each onto the lightest shard; ties broken by name, so the split
     is the same for the same tree."""
@@ -658,6 +698,9 @@ def plan(
         log.extend(notes)
         lint = c.lint
         acceptance = c.acceptance or bool(c.crates & ws.linked_by(RUNNER))
+    if quick and mode == "pr" and SET_PROGRAMS in files and not needs_set_programs(paths, files, features):
+        files = files - {SET_PROGRAMS}
+        log.append(f"{SET_PROGRAMS}: left to the main check (SET_RUNTIME did not change)")
     built = ws.dependents(c.crates) if not c.full else set(ws.dirs)
 
     test_shards = []

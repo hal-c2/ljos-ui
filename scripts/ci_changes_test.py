@@ -136,6 +136,47 @@ class Plans(unittest.TestCase):
             feature_files(out), {"features/tooling/user-files.feature", cc.SET_PROGRAMS}
         )
 
+    def test_a_pull_request_leaves_the_set_programs_to_the_main_check(self):
+        features = dict(FEATURES)
+        features[cc.SET_PROGRAMS] = 'Feature: r\n  Scenario: a\n    Given a program built with "--dylib"\n'
+        observe = "features/tooling/observe-modules.feature"
+        features[observe] = (
+            '# Sources\n\n@ljos-only @desktop\nFeature: m\n  Scenario: a\n    Given a program built with "--dylib"\n'
+        )
+        ws = cc.Workspace.from_metadata(META)
+
+        def files(*paths, mode="pr", quick=True, features=features):
+            return feature_files(cc.plan(mode, list(paths), ws, features, quick=quick)[0])
+
+        rest = set(features) - {cc.SET_PROGRAMS}
+        # Every other file still runs, whether a path runs everything or a crate every file.
+        for path in ("Cargo.lock", ".github/workflows/ci.yml", "crates/ljos_engine/src/model.rs"):
+            self.assertEqual(files(path), rest, path)
+            self.assertEqual(files(path, quick=False), set(features), path)
+        # What cannot say what changed leaves nothing out.
+        self.assertEqual(files(mode="full"), set(features))
+        # @desktop scenarios are skipped on a pull request, so they need no programs there.
+        self.assertEqual(files(observe), {observe})
+        self.assertEqual(files(observe, quick=False), {observe, cc.SET_PROGRAMS})
+        # The file itself, and what its scenarios are about.
+        self.assertEqual(files(cc.SET_PROGRAMS), {cc.SET_PROGRAMS})
+        for path in ("crates/ljos_bdd/src/author/set.rs", "crates/ljos_engine/src/module_loader/mapped.rs"):
+            self.assertEqual(files(path), set(features), path)
+        self.assertEqual(files("Cargo.lock", "mise-tasks/bundle"), set(features))
+        # A file that would run here needs the programs, and runs the file that builds them.
+        features["features/tooling/user-files.feature"] = (
+            'Feature: u\n  @desktop\n  Scenario: a\n  Scenario: b\n    Given a program built with "--with user-qml"\n'
+        )
+        self.assertEqual(
+            files("features/tooling/user-files.feature"), {"features/tooling/user-files.feature", cc.SET_PROGRAMS}
+        )
+        self.assertEqual(files("Cargo.lock"), set(features))
+
+    def test_the_shared_runtime_paths_exist(self):
+        root = Path(__file__).resolve().parent.parent
+        for path in (*cc.SET_RUNTIME, cc.SET_PROGRAMS):
+            self.assertTrue((root / path).exists(), path)
+
     def test_a_deleted_feature_file_runs_only_the_lint(self):
         out = run("features/quick/gone.feature")
         self.assertEqual(out["features"], [])
