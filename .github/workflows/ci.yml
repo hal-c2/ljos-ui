@@ -379,18 +379,19 @@ jobs:
     needs: changes
     if: (needs.changes.outputs.features != '[]' || needs.changes.outputs.lint == 'true') && github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-latest
-    # The build takes up to 39 min (2026-12-14); each step's own bound below says which part ran
-    # out. The shaken program (a fat-LTO link and its scenario) has a step and a bound of its own:
-    # with both in one 50 min step, the step ran out in the link (#1448). This is their sum and
-    # the setup's.
-    timeout-minutes: 110
+    # The build takes up to 46 min with the set on the shared runtime, which is up to 40 of them
+    # (2026-12-22); each step's own bound below says which part ran out. The shaken program (a
+    # fat-LTO link and its scenario) has a step and a bound of its own: with both in one 50 min
+    # step, the step ran out in the link (#1448). The build's bound is the quick tier's 60: our
+    # crates at opt-level 1 add minutes to those 46. This is their sum and the setup's.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: scripts/ci-features-build.sh "$RUNNER_TEMP/bin" "$MODULES"
-        timeout-minutes: 50
+        timeout-minutes: 60
         env:
           MODULES: ${{ contains(needs.changes.outputs.features, 'runtime-modules.feature') && 'modules' || '' }}
       - if: contains(needs.changes.outputs.features, 'tree-shaking.feature')
@@ -440,10 +441,12 @@ jobs:
     name: features ${{ matrix.shard.name }}
     runs-on: ubuntu-latest
     # The quick tier's shard builds as `features-build` does, then runs every file reached:
-    # with the whole ledger reached that was 3 + 39 + 63 + 5 min (2026-12-14), close to the old
-    # 120; with runtime-modules.feature too the build ran to 44 min (#1448). Each long step has a
-    # bound of its own below, so a step that runs out fails as itself, with its cause in the log,
-    # before the job's bound ends the job with nothing said. This is their sum and the setup's.
+    # with the whole ledger reached the build ran to 46 min, the shaken program to 10 and the
+    # scenarios to the 75 they are stopped at, on a slow runner (2026-12-22). Since then the set on
+    # the shared runtime, up to 40 of those 46, is built only for a change to what it is made of
+    # (SET_RUNTIME in scripts/ci_changes.py). Each long step has a bound of its own below, so a
+    # step that runs out fails as itself, with its cause in the log, before the job's bound ends
+    # the job with nothing said. This is their sum and the setup's.
     timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 200 || 45 }}
     permissions:
       contents: read
@@ -495,13 +498,19 @@ jobs:
       # So does a run whose scenarios are each in time but together run past the step's
       # LEDGER_MINUTES: timeout(1) stops them first, and ljos-bdd says what ran then and how many
       # had (features/README.md, "The scenario deadline"). The step's own timeout-minutes is
-      # above that, for a stop that is not obeyed. The whole ledger took 39 to 63 min on the
-      # quick tier (2026-12-14), a main shard up to 16.
-      # The artifact drops file modes: the programs, the set's among them, are made runnable again.
+      # above that, for a stop that is not obeyed. The same ledger took 47 to 67 min on the quick
+      # tier's runners, and on the slowest was stopped at 75 with 99 % done (2026-12-22): the run is
+      # one process on one core, so its time is that core's speed. What made it shorter since is
+      # the opt-level in scripts/ci-features-build.sh, not a longer bound. `nproc` and the CPU's
+      # name are printed so that a slow run says what it ran on.
+      # The artifact drops file modes: the programs, and the set's when this run built one, are
+      # made runnable again.
       - if: matrix.shard.files != ''
         timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 80 || 35 }}
         run: |
-          chmod +x "$RUNNER_TEMP"/bin/* "$LJOS_DYLIB_SET"/bin/*
+          echo "$(nproc) cores, $(sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | head -n 1)"
+          chmod +x "$RUNNER_TEMP"/bin/*
+          [ ! -d "$LJOS_DYLIB_SET" ] || chmod +x "$LJOS_DYLIB_SET"/bin/*
           read -ra files <<< "$FILES"
           status=0
           timeout --kill-after=1m "${LEDGER_MINUTES}m" bash mise-tasks/features/run --backend ljos "${files[@]}" || status=$?

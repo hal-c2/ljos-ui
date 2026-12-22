@@ -3,7 +3,8 @@
 # `features-build` job uploads for the lint and every shard of the main check, and what a pull
 # request's one features job builds for itself. Some scenarios build a program from their own
 # files, which a shard with no Rust cannot; they run here and keep their programs in
-# <dir>/programs for the shard. With `modules`, the runtime-modules scenarios; with `shaken`, the
+# <dir>/programs for the shard. With `modules`, the runtime-modules scenarios and the set on the
+# shared runtime they read, which no other file reads; with `shaken`, the
 # tree-shaking scenarios whose program the bundle links as it ships one (LTO, stripped), and only
 # those: the file's others need no program of their own, and the shard runs them.
 #
@@ -30,26 +31,34 @@ for asked in "$@"; do
     *) echo "$usage: no programs are kept for $asked" >&2; exit 2 ;;
   esac
 done
+# Ljós's own crates at opt-level 1, where Cargo.toml leaves them at 0 for the debugger. The ledger
+# is one process on one core, and its time is their code's: 806 scenarios took 88 s of CPU at 0 and
+# 51 s at 1, the slowest scenario (a watch face whose glow is blurred every frame) 75 s and 55 s
+# (2026-12-22). Debug assertions stay on. "*" is every dependency: at the level it has in
+# Cargo.toml, so the cache the setup restores still holds.
+own=(--config 'profile.dev.opt-level=1' --config 'profile.dev.package."*".opt-level=0')
 build() {
   mkdir -p "$bin"
-  runner=$(cargo test -p ljos_bdd --test features --no-run --message-format=json \
+  runner=$(cargo "${own[@]}" test -p ljos_bdd --test features --no-run --message-format=json \
     | jq -r 'select(.reason == "compiler-artifact" and .target.name == "features" and .executable != null) | .executable')
   cp "$runner" "$bin/features"
   # One build, so that `ljos` is built once, with the features all of them need.
-  cargo build -p ljos_cli -p ljos_fuzz -p ljos_bdd -p ljos --bin ljos --bin ljos-fuzz \
+  cargo "${own[@]}" build -p ljos_cli -p ljos_fuzz -p ljos_bdd -p ljos --bin ljos --bin ljos-fuzz \
     --bin features-lint --example packed_log
   cp target/debug/ljos target/debug/ljos-fuzz target/debug/features-lint \
     target/debug/examples/packed_log "$bin/"
   # The set runtime-modules.feature reads and runs: a program, the shared runtime and Rust's
   # standard library, built as one ships. A debug runtime builds no faster and weighs 2.5 times
-  # as much in the artifact every shard downloads.
-  mise-tasks/bundle examples/packed-app/qml --dylib --out "$bin/set/packed-app"
+  # as much in the artifact every shard downloads. It takes longer than all of the above, so it
+  # is built only when that file runs. The bundle reads the QML with the `ljos` built above rather
+  # than build one of its own.
+  [ -z "$modules" ] || LJOS_BIN="$bin/ljos" mise-tasks/bundle examples/packed-app/qml --dylib --out "$bin/set/packed-app"
   ls -la "$bin"
 }
 if [ -z "$kept_only" ]; then
   build
 else
-  for built in features ljos packed_log set/packed-app; do
+  for built in features ljos packed_log ${modules:+set/packed-app}; do
     [ -e "$bin/$built" ] || { echo "$usage: --kept-only needs $bin/$built, which an earlier run builds" >&2; exit 2; }
   done
 fi

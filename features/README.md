@@ -653,7 +653,9 @@ relinks its program. A program the scenario builds (`Given a program built with`
 laid out from the scenario's own files, with every module library the bundle makes (`--with
 lottie`). A runner with no Rust copies it from `LJOS_DYLIB_PROGRAMS` instead, where a run that
 builds them and sets `LJOS_DYLIB_PROGRAMS_OUT` kept each program, named by its flags and files (CI's
-`features-build` runs the file so for the shards). Linux only, as the layout is.
+`features-build` runs the file so for the shards). A pull request leaves the file to the main check
+unless it changes what the set is made of (`SET_RUNTIME` in `scripts/ci_changes.py`): laying the set
+out takes a runner longer than building everything else the ledger runs. Linux only, as the layout is.
 
 | Step | Meaning |
 |---|---|
