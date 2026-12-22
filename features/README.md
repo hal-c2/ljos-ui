@@ -609,8 +609,7 @@ stripped; that build's time does not count against the scenario's deadline ("The
 deadline"). A runner with no Rust copies what the bundle wrote, and what it said, from
 `LJOS_DYLIB_PROGRAMS`'s `bundled/` instead, where a run that builds them and sets
 `LJOS_DYLIB_PROGRAMS_OUT` kept each build, named by its command, the author's environment and the
-project's files (CI's `features-build` runs those scenarios of `tooling/tree-shaking.feature` so for
-the shards).
+project's files. CI keeps them for any feature file, as it keeps the programs of a set (below).
 
 | Step | Meaning |
 |---|---|
@@ -652,12 +651,20 @@ builds the runtime and module libraries the scenarios' own programs link, so eac
 relinks its program. A program the scenario builds (`Given a program built with`) is
 laid out from the scenario's own files, with every module library the bundle makes (`--with
 lottie`). A runner with no Rust copies it from `LJOS_DYLIB_PROGRAMS` instead, where a run that
-builds them and sets `LJOS_DYLIB_PROGRAMS_OUT` kept each program, named by its flags and files (CI's
-`features-build` runs the file so for the shards). A pull request leaves the file to the main check
-unless it changes what the set is made of (`SET_RUNTIME` in `scripts/ci_changes.py`) or runs another
-file that needs the set: laying the set out takes a runner longer than building everything else the
-ledger runs. The steps that need it are listed in `scripts/set-steps.txt`, which `features:run` and
-CI's selection both read; a new step that reads the set goes there. Linux only, as the layout is.
+builds them and sets `LJOS_DYLIB_PROGRAMS_OUT` kept each program, named by its flags and files.
+Linux only, as the layout is.
+
+CI keeps what the feature files it runs need, whichever files those are: before the ledger,
+`scripts/ci-features-build.sh` runs the scenarios that build or bundle a program (in the job
+`features-build` on the main check, in `features` itself on a pull request), and
+`scripts/kept_programs.py` finds them, and whether the set is needed, by the steps
+`scripts/set-steps.txt` lists. A new feature file needs nothing more. A new step that reads the set
+or builds a program goes in `scripts/set-steps.txt`; until it does, `mise run ci:test` fails and
+prints the line to add. The ledger itself builds nothing in CI (`LJOS_FEATURES_NO_BUILD`), so a
+program nothing kept fails its scenario by name. A pull request leaves
+`tooling/runtime-modules.feature` to the main check unless it changes the file or what the set is
+made of (`SET_RUNTIME` in `scripts/ci_changes.py`): laying the set out takes a runner longer than
+building everything else the ledger runs.
 
 | Step | Meaning |
 |---|---|

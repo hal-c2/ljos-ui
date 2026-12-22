@@ -40,8 +40,7 @@ the change does not reach stays off. A field that is part of a job (`wasm`) is r
 `--quick` is the pull request's tier (a pull request and a merge group): the same work
 reached, in as few runner jobs as hold it, one test shard and one features shard, which
 also runs the lint. It leaves SET_PROGRAMS to the main check, unless the change is to what
-those scenarios are about (SET_RUNTIME) or another file it runs needs what they build
-(SET_STEPS). The main check keeps its shards.
+those scenarios are about (SET_RUNTIME). The main check keeps its shards.
 
 - A crate that changed, and every crate that depends on it (any kind of dependency, read
   from `cargo metadata`), is built, linted and tested.
@@ -99,6 +98,8 @@ FULL = (
     "scripts/ci_changes_test.py",
     # What every features job runs: the programs it builds.
     "scripts/ci-features-build.sh",
+    "scripts/kept_programs.py",
+    "scripts/kept_programs_test.py",
     "scripts/set-steps.txt",
     # What every features job checks its downloaded programs against.
     "scripts/artifact_files.py",
@@ -175,52 +176,15 @@ FEATURE_READERS = {
     "scripts/cua-sandbox.sh": ("tag", "@desktop"),
 }
 
-# A scenario that reads the set on the shared runtime, or runs a program it builds (`Given a
-# program built with "…"`, on a set's runtime or static), cannot build it on a features shard,
-# which has no Rust: CI's features-build job builds and keeps the set and those programs by
-# running SET_PROGRAMS first, when it is among the files to run. A file whose scenarios need
-# one of them selects it too. (tooling/tree-shaking.feature keeps the program its own scenario
-# bundles the same way; no other file runs that one.)
+# The file about the set on the shared runtime and the programs that load it. With `--quick` it
+# runs only for a change to the file itself or to one of SET_RUNTIME: the shared runtime, the
+# libraries it loads, what lays them out and the steps that read them. Its programs were 29 to 40
+# of the 32 to 46 min a pull request's features job spent building, for 13 scenarios that caught
+# one pull request in two weeks, one that changed the bundle task (2026-12-22). Any other change
+# that breaks them is the main check's to find.
+# No other file runs it for the programs it builds: scripts/ci-features-build.sh keeps what each
+# file that runs needs, read from the file's own steps (scripts/kept_programs.py).
 SET_PROGRAMS = "features/tooling/runtime-modules.feature"
-# The steps that need one: the list mise-tasks/features/run builds them by.
-SET_STEPS_FILE = Path(__file__).resolve().parent / "set-steps.txt"
-# What a step on it can need: the set, or the programs.
-SET_STEP_KINDS = ("set", "programs")
-
-
-def set_steps(text: str) -> list[tuple[str, str]]:
-    """The (kind, step) pairs of a list like SET_STEPS_FILE. One it cannot read is an error:
-    a step left out would select files whose set nobody built."""
-    steps = []
-    for line in text.splitlines():
-        if not line.strip() or line.startswith("#"):
-            continue
-        kind, step = (*line.split(None, 1), "")[:2]
-        step = step.strip()
-        if kind not in SET_STEP_KINDS or not step.endswith('"'):
-            kinds = ", ".join(SET_STEP_KINDS)
-            raise ValueError(f"{SET_STEPS_FILE.name}: not a kind ({kinds}) and a step up to its quote: {line}")
-        steps.append((kind, step))
-    if not steps:
-        raise ValueError(f"{SET_STEPS_FILE.name}: names no step")
-    return steps
-
-
-SET_STEPS = set_steps(SET_STEPS_FILE.read_text(encoding="utf-8"))
-
-
-def needs_set(text: str) -> bool:
-    """Whether a feature file has a step that needs the set or its programs."""
-    return any(step in text for _, step in SET_STEPS)
-
-
-# With `--quick`, SET_PROGRAMS runs only beside a file that needs it, or for a change to the
-# file itself or to one of these:
-# the shared runtime, the libraries it loads, what lays them out and the steps that read them.
-# Its programs were 29 to 40 of the 32 to 46 min a pull request's features job spent building,
-# for 13 scenarios that caught one pull request in two weeks, one that changed the bundle task
-# (2026-12-22).
-# Any other change that breaks them is the main check's to find.
 SET_RUNTIME = (
     "crates/ljos_bdd/src/author/set.rs",
     "crates/ljos_compiler_module/",
@@ -617,33 +581,12 @@ def select_features(c: Changes, ws: Workspace, features: dict[str, str]) -> tupl
         elif kind == "tag":
             pattern = re.compile(rf"(^|\s){re.escape(value)}(\s|$)", re.M)
             chosen.update(f for f, text in features.items() if pattern.search(text))
-    if SET_PROGRAMS in features and SET_PROGRAMS not in chosen:
-        needing = sorted(f for f in chosen if needs_set(features[f]))
-        if needing:
-            chosen.add(SET_PROGRAMS)
-            notes.append(f"{', '.join(needing)}: needs the set or the programs that {SET_PROGRAMS} builds")
     return chosen, notes
 
 
-def all_desktop(text: str) -> bool:
-    """Whether @desktop is among the tags above a file's `Feature:`, so on all its scenarios.
-    The pull request's ledger has no desktop and skips those."""
-    tags = []
-    for line in text.splitlines():
-        s = line.strip()
-        if s.startswith("@"):
-            tags += s.split()
-        elif s and not s.startswith("#"):
-            break
-    return "@desktop" in tags
-
-
-def needs_set_programs(paths: list[str], files: set[str], features: dict[str, str]) -> bool:
-    """Whether a pull request that runs `files` runs SET_PROGRAMS with them."""
-    return any(path == SET_PROGRAMS or matches(path, SET_RUNTIME) for path in paths) or any(
-        needs_set(features[f]) and not all_desktop(features[f])
-        for f in files - {SET_PROGRAMS}
-    )
+def about_the_set(paths: list[str]) -> bool:
+    """Whether a change to `paths` is one a pull request runs SET_PROGRAMS for."""
+    return any(path == SET_PROGRAMS or matches(path, SET_RUNTIME) for path in paths)
 
 
 def split(weights: dict[str, int], shards: int) -> list[list[str]]:
@@ -733,7 +676,7 @@ def plan(
         log.extend(notes)
         lint = c.lint
         acceptance = c.acceptance or bool(c.crates & ws.linked_by(RUNNER))
-    if quick and mode == "pr" and SET_PROGRAMS in files and not needs_set_programs(paths, files, features):
+    if quick and mode == "pr" and SET_PROGRAMS in files and not about_the_set(paths):
         files = files - {SET_PROGRAMS}
         log.append(f"{SET_PROGRAMS}: left to the main check (SET_RUNTIME did not change)")
     built = ws.dependents(c.crates) if not c.full else set(ws.dirs)
