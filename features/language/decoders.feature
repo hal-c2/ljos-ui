@@ -509,6 +509,114 @@ Feature: Decoders: what is unknown is narrowed before it is used
         ljos: 1 errors
         """
 
+    # TypeScript 7.0.2, as above: TS2322 at 1:56, 4 and 7; the rest is accepted. A function declared
+    # with no return type is a guard wherever it is used, before it is written or after, at the top
+    # of the module or in a block, and so is one that returns another's guard.
+    Scenario: A function declaration infers its guard, however late it is written
+      Given the file "guards.ts" without its indentation:
+        """ts
+        export function early(): (v: unknown) => v is number { return isText }
+        function isText(v: unknown) { return typeof v === "string" }
+        export function size(v: unknown): number { return isText(v) ? v.length : 0 }
+        export const wrong: (v: unknown) => v is number = isText
+        export function first(v: unknown) { return isNumber(v) }
+        function isNumber(v: unknown) { return typeof v === "number" }
+        export const late: (v: unknown) => v is string = first
+        export function inner(v: unknown): number {
+          if (v !== null) { return isWord(v) ? v.length : 0; function isWord(w: unknown) { return typeof w === "string" } }
+          return 0
+        }
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "guards.ts" as Guards
+        Item {
+          property real shown: Guards.size(1)
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        guards.ts:1:56: error: this function returns `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
+        guards.ts:4:14: error: `wrong` is `(v: unknown) => v is number`; this gives it `(v: unknown) => v is string` [ts-assign-type]
+        guards.ts:7:14: error: `late` is `(v: unknown) => v is string`; this gives it `(v: unknown) => v is number` [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
+    # TypeScript 7.0.2, as above: TS7023 at 1:10, 2:10, 4:10, 10:38, 11:17 and 12:31, TS7022 at
+    # 10:14, TS7024 at 11:54, TS2322 at 3; the rest is accepted. What a function returns that needs
+    # itself, through its own call or another function's, a variable or a function it passes, is
+    # `any`, and the return type is asked for; Ljós names that `any` `error`, as it names every type
+    # it could not read. A return of its own call alone, a name of itself and calls that are not
+    # returned need nothing.
+    Scenario: A function whose returns need itself asks for its return type, and is no guard
+      Given the file "guards.ts" without its indentation:
+        """ts
+        function a(v: unknown) { return typeof v === "string" && b(v) }
+        function b(v: unknown) { return a(v) }
+        export const ga: (v: unknown) => v is number = a
+        function loop(n: number) { return n > 0 ? loop(n - 1) : 0 }
+        export const l: string = loop(1)
+        export function down(n: number) { if (n > 0) { return down(n - 1) } return 1 }
+        export function self() { return self }
+        export function ping(v: unknown) { if (v === 0) { pong(1) } return 1 }
+        export function pong(v: unknown) { ping(v); return 2 }
+        export const held = hold(); function hold() { return held }
+        export function mapped(xs: number[]) { return xs.map((x) => mapped([x])) }
+        export const named = function n() { return named() }
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "guards.ts" as Guards
+        Item {
+          property real shown: Guards.down(1)
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        guards.ts:1:10: error: `a` has no return type, and what it returns depends on itself: write its return type [ts-no-any]
+        guards.ts:2:10: error: `b` has no return type, and what it returns depends on itself: write its return type [ts-no-any]
+        guards.ts:3:14: error: `ga` is `(v: unknown) => v is number`; this gives it `(v: unknown) => error` [ts-assign-type]
+        guards.ts:4:10: error: `loop` has no return type, and what it returns depends on itself: write its return type [ts-no-any]
+        guards.ts:10:14: error: `held` has no type, and its value depends on itself: write its type [ts-no-any]
+        guards.ts:10:38: error: `hold` has no return type, and what it returns depends on itself: write its return type [ts-no-any]
+        guards.ts:11:17: error: `mapped` has no return type, and what it returns depends on itself: write its return type [ts-no-any]
+        guards.ts:11:54: error: this function has no return type, and what it returns depends on itself: write its return type [ts-no-any]
+        guards.ts:12:31: error: `n` has no return type, and what it returns depends on itself: write its return type [ts-no-any]
+        2 files, 9 errors, 0 warnings
+        ljos: 9 errors
+        """
+
+    # TypeScript 7.0.2, the same functions in a module: TS7023 at 3, 4 and 6, TS2322 at 5, where
+    # Ljós names `any` `error` as above.
+    Scenario: A member function whose returns need itself asks for its return type, and is no guard
+      Given the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function a(v: unknown) { return typeof v === "string" && b(v) }
+          function b(v: unknown) { return a(v) }
+          function early(): boolean { const g: (v: unknown) => v is number = a; return g(1) }
+          function loop(n: number) { return n > 0 ? loop(n - 1) : 0 }
+          function down(n: number) { if (n > 0) { return down(n - 1) } return 1 }
+          property string l: loop(1)
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:3:20: error: `a` has no return type, and what it returns depends on itself: write its return type [ts-no-any]
+        Show.ljos:4:20: error: `b` has no return type, and what it returns depends on itself: write its return type [ts-no-any]
+        Show.ljos:5:45: error: `g` is `(v: unknown) => v is number`; this gives it `(v: unknown) => error` [ts-assign-type]
+        Show.ljos:6:20: error: `loop` has no return type, and what it returns depends on itself: write its return type [ts-no-any]
+        1 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
     Scenario: A handler decodes what it is given with a guard and an assertion
       Given the QML:
         """ljos

@@ -390,9 +390,9 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         """
 
     # TypeScript 7.0.2 (`--strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes`): TS2322 at
-    # 3, 4 and 5, where a spread writes the member again; 6 and 7 are accepted, a member a spread may
-    # leave out keeps the empty array beside what it gives, and one written after a spread replaces
-    # it. TypeScript also says the empty array is overwritten (TS2783), which Ljós does not yet.
+    # 3:39, 4:61 and 5:80, the member a spread writes again, and TS2783 at 3:39, 4:61 and 5:75, the
+    # member the spread overwrites; 6 and 7 are accepted, a member a spread may leave out keeps the
+    # empty array beside what it gives, and one written after a spread replaces it.
     Scenario: A member written empty and then again by a spread is held to what the spread gives it
       Given the file "objects.ts" without its indentation:
         """ts
@@ -409,17 +409,20 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       Then the check reports:
         """
         objects.ts:3:39: error: `one.a` is a number[]; this gives it a string[] [ts-assign-type]
+        objects.ts:3:39: error: `a` is given again by the spread after it, which always overwrites this one [ts-assign-type]
         objects.ts:4:61: error: `spread.a` is a number[] or a boolean[]; this gives it a string[] [ts-assign-type]
+        objects.ts:4:61: error: `a` is given again by the spread after it, which always overwrites this one [ts-assign-type]
+        objects.ts:5:75: error: `a` is given again by the spread after it, which always overwrites this one [ts-assign-type]
         objects.ts:5:80: error: `nested.a.b` is a number[] or a boolean[]; this gives it a string[] [ts-assign-type]
-        2 files, 3 errors, 0 warnings
-        ljos: 3 errors
+        2 files, 6 errors, 0 warnings
+        ljos: 6 errors
         """
 
     # TypeScript 7.0.2, as above: all accepted, as TypeScript lets a mutable array go where a wider
     # one is wanted. Ljós refuses that (ts-variance, docs/DIALECT.md) as it does beside no empty
     # array: the empty one takes its type from the object type the others fit, and they are held to
-    # that type as they were read. The array written out at 4 was read as the first array type it
-    # fits, as it is beside no empty array either (#1571).
+    # that type as they were read. The array written out at 4 is read again as the object type the
+    # empty one takes its type from wants it, so it is no mutable array of another type there.
     Scenario: A mutable array beside an array written empty is held to the object type it fits
       Given the file "objects.ts" without its indentation:
         """ts
@@ -434,10 +437,33 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       Then the check reports:
         """
         objects.ts:3:14: error: `shared` is `{ a: { xs: number[]; data: number[] }; tag: number }` or `{ a: { xs: string[]; data: (string | number)[] }; tag: string }`; this gives it `{ a: { xs: string[]; data: number[] }; tag: string }`, and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
-        objects.ts:4:14: error: `fresh` is `{ a: { xs: number[]; data: number[] }; tag: number }` or `{ a: { xs: string[]; data: (string | number)[] }; tag: string }`; this gives it `{ a: { xs: string[]; data: number[] }; tag: string }`, and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
         objects.ts:5:124: error: `data` is a string[] or a (string | number)[]; this gives it a number[], and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
-        2 files, 3 errors, 0 warnings
-        ljos: 3 errors
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+    # TypeScript 7.0.2, as above: TS2322 at 6:14; the rest is accepted. A literal written as a member
+    # widens to its primitive, but one `as const` keeps, in a name's object type, through a spread and
+    # in an array's elements alike.
+    Scenario: A member keeps a literal written as const, and widens one written bare
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const x = { t: 2 as const }
+        export const y: { t: 2 } = x
+        export const z: { a: number[], t: 2 } = { a: [], ...{ t: 2 as const } }
+        export const w: { t: 2 } = { ...{ t: 2 as const } }
+        const plain = { t: 2 }
+        export const p: { t: 2 } = plain
+        const listed = [1 as const, 2 as const]
+        export const l: (1 | 2)[] = listed
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:6:14: error: `p.t` is `2`; this gives it `number` [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
         """
 
   Rule: The library's utility types make the object types TypeScript says
