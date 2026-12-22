@@ -1439,6 +1439,8 @@ Source: 05 §3.1.
   - that a tab walk visits each focusable node once with no trap;
   - theme contrast of 4.5:1;
   - `size_of_set` on virtualised rows.
+
+  One rule, `health-turn-slow`, reads the machine's clock. A test that holds a scene to a clean report calls `ljos_audit::steady_turns` on the engine before the scene loads: its turns are then timed on a clock only the test moves (`Engine::set_turn_clock`), and the rule stays on.
 - **Static lints** in `ljos check` flag:
   - interactive items with no name;
   - images with no name or `ignored`;
