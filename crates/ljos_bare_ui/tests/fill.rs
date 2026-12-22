@@ -692,3 +692,63 @@ fn a_picture_let_go_after_a_budget_change_gives_back_its_bytes() {
     assert_eq!(layer_bytes(&engine), 0);
     assert_eq!(budget.held(), held - bytes, "what it held of the budget");
 }
+
+/// A picture taken again in the memory of the one before is counted in
+/// full, not only for what it grows by: under any budget, a layer whose
+/// item grows holds no more than it, and one that no longer fits leaves
+/// the path its colour.
+#[test]
+fn a_picture_taken_again_larger_is_counted_in_full() {
+    for limit in (2000..=6000).step_by(100) {
+        // The copy 40 by 40 is past every one of these budgets, so the
+        // picture is held by the layer alone and drawn over when taken
+        // again.
+        let (engine, root) = load_as("Main.qml", &quartered("; layer.textureSize: \"40x40\""));
+        let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+        scene.set_picture_budget(limit);
+        scene.frame();
+        let budget = scene.picture_budget().expect("a budget");
+        let held = budget.held();
+        assert!(held <= limit, "under {limit}: {held} held");
+        let tile = find(&engine, root, "tile");
+        engine
+            .write_by_name(tile, "height", Value::Real(30.0))
+            .expect("height");
+        scene.frame();
+        let held = budget.held();
+        assert!(
+            held <= limit,
+            "under {limit}, taken again 20 by 30: {held} held"
+        );
+        let px = draw(&scene, 60, 40);
+        assert!(
+            is(px[5 * 60 + 5], RED),
+            "under {limit}: the fill colour, {:?}",
+            rgb(px[5 * 60 + 5])
+        );
+    }
+}
+
+/// A path that stops filling with a picture and fills with it again before
+/// the next frame is given it in that frame, and what the picture held of
+/// the budget is counted once.
+#[test]
+fn a_path_that_lets_a_picture_go_and_asks_again_before_a_frame_is_given_it() {
+    let (engine, root) = load(TILED);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+    scene.frame();
+    let budget = scene.picture_budget().expect("a budget");
+    let held = budget.held();
+    let path = find(&engine, root, "path");
+    let tile = find(&engine, root, "tile");
+    engine
+        .write_by_name(path, "fillItem", Value::Null)
+        .expect("fillItem");
+    engine
+        .write_by_name(path, "fillItem", Value::Object(tile))
+        .expect("fillItem");
+    scene.frame();
+    let px = draw(&scene, 60, 40);
+    assert!(is(px[5 * 60 + 5], YELLOW), "{:?}", rgb(px[5 * 60 + 5]));
+    assert_eq!(budget.held(), held, "the picture, counted once");
+}

@@ -137,9 +137,10 @@ impl Scene {
         let weak = Rc::downgrade(&state);
         engine.on_destroyed(move |e, gone| {
             if let Some(state) = weak.upgrade() {
+                let budget = e.extension::<PictureBudget>();
                 for &obj in gone {
                     hide(e, &state, obj);
-                    e.extension::<Layers>().gone(obj);
+                    e.extension::<Layers>().gone(obj, &budget);
                 }
             }
         });
@@ -176,13 +177,18 @@ impl Scene {
 
     /// Sets the bytes its offscreen pictures may hold together (layers'
     /// pictures, effects' pictures and the buffers they are made in), which
-    /// starts at [`crate::DEFAULT_PICTURE_BYTES`]. Before the next frame,
-    /// under the new budget: a layer's picture that still fits is kept, a
-    /// frozen one too, and one that does not is refused; one refused is
-    /// taken again; each effect's pictures are made again from what its
-    /// source paints now, once the layers have theirs; and a lower budget
-    /// lets the buffers pictures are made in go. The same budget again
-    /// changes nothing.
+    /// starts at [`crate::DEFAULT_PICTURE_BYTES`]. At once, under the new
+    /// budget: a layer's picture that still fits is kept, a frozen one too,
+    /// and one that does not is refused; each effect lets its pictures go;
+    /// and a lower budget lets the buffers pictures are made in go. In the
+    /// next frame, in the order every frame takes, effects first since a
+    /// layer's picture has their pictures in it: each effect's pictures are
+    /// made again from what its source paints now, and then the layers'
+    /// pictures that were refused are taken again. So the pictures kept
+    /// come first, then the effects', then the layers' taken anew. What the
+    /// last frame still draws is counted until that frame is replaced, and
+    /// what did not fit beside it is asked for again once it is
+    /// ([`Self::frame_with`]). The same budget again changes nothing.
     pub fn set_picture_budget(&self, bytes: usize) {
         let Some(engine) = self.engine.upgrade() else {
             return;
@@ -203,7 +209,7 @@ impl Scene {
                 ..
             } = &mut *s;
             for (obj, glow) in glows.iter_mut() {
-                glow.let_go(tree);
+                glow.let_go(tree, &budget);
                 budget.release(Owner::Effect(*obj));
             }
             if lower {
@@ -263,7 +269,52 @@ impl Scene {
     /// [`Self::frame`], with the pictures of its effects drawn by
     /// `renderer`, the one that draws the panel, with its glyphs. Its
     /// background is put back.
+    ///
+    /// A picture refused while the frame before still held pictures let
+    /// go, which this one replaces, is asked for again once, and the frame
+    /// composed again with it: what it did not fit beside is freed by then.
     pub fn frame_with<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) -> Vec<PixelRect> {
+        if let Some(engine) = self.engine.upgrade() {
+            // Only what this frame frees asks again.
+            engine.extension::<PictureBudget>().take_freed();
+        }
+        let mut damage = self.pass(renderer);
+        if self.ask_again() {
+            damage.extend(self.pass(renderer));
+        }
+        damage
+    }
+
+    /// Lets each picture refused ask again when composing the frame freed
+    /// what the frame before held. Whether any does.
+    fn ask_again(&self) -> bool {
+        let Some(engine) = self.engine.upgrade() else {
+            return false;
+        };
+        let budget = engine.extension::<PictureBudget>();
+        if budget.take_freed() == 0 || budget.refused() == 0 {
+            return false;
+        }
+        let told = engine.extension::<Layers>().ask_again();
+        let asked = {
+            let mut s = self.state.borrow_mut();
+            let mut asked = !told.is_empty();
+            for glow in s.glows.values_mut() {
+                asked |= glow.ask_again();
+            }
+            s.changed |= asked;
+            asked
+        };
+        // Out of the borrow: what samples a copy refused paints again.
+        for item in told {
+            let _ = engine.notify(item, LayerProps::get().enabled);
+        }
+        asked
+    }
+
+    /// Brings the pictures up to date and composes what changed into a
+    /// frame. The pixels that look different from the frame before.
+    fn pass<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) -> Vec<PixelRect> {
         // The glows first, so a layer's picture has those in it as this
         // frame draws them; then again, for what paints again with a new
         // picture.
@@ -296,6 +347,11 @@ impl Scene {
             None => alloc::vec![PixelRect::whole(w, h)],
         };
         s.last = Some(now);
+        drop(s);
+        // What only the frame before drew goes with it.
+        if let Some(engine) = self.engine.upgrade() {
+            engine.extension::<PictureBudget>().prune();
+        }
         damage
     }
 
@@ -392,8 +448,7 @@ impl Scene {
             });
             for item in wanted {
                 if !layer::enabled(&engine, item) {
-                    layers.forget(item);
-                    budget.release(Owner::Layer(item));
+                    layers.forget(item, &budget);
                     if let Some(copy) = copies.remove(&item) {
                         let _ = tree.remove(copy);
                     }
@@ -415,13 +470,18 @@ impl Scene {
                     copy
                 });
                 let size = tree.node(node).map_or(Size::ZERO, |n| n.size());
-                if effect::copy_root(tree, node, copy, copy, size) || fresh {
-                    let mut room = Room::new(&engine, Owner::Layer(item), "layer");
+                // Wanted: a reader asked for it first, asked again after
+                // letting it go, or it was refused and may fit now.
+                if effect::copy_root(tree, node, copy, copy, size)
+                    || fresh
+                    || layers.is_wanted(item)
+                {
                     // The picture before is drawn over when nothing else
-                    // holds it, and counted while a reader still draws it.
-                    let image = layers.retake(item, &mut room).and_then(|reuse| {
-                        masks.layer_picture(tree, renderer, node, reuse, &mut room)
-                    });
+                    // holds it, and counted while a reader or the last
+                    // frame still draws it.
+                    let reuse = layers.retake(item, &budget);
+                    let mut room = Room::new(&engine, Owner::Layer(item), "layer");
+                    let image = masks.layer_picture(tree, renderer, node, reuse, &mut room);
                     let bytes = image.as_ref().map_or(0, ImageHandle::byte_len);
                     budget.settle(Owner::Layer(item), bytes, room.is_refused());
                     budget.settle(Owner::Work, masks.work_bytes(), false);
@@ -531,9 +591,11 @@ fn hide(engine: &Engine, state: &Rc<RefCell<State>>, obj: ObjectId) {
     }
     let budget = engine.extension::<PictureBudget>();
     budget.release(Owner::Effect(obj));
-    budget.release(Owner::Layer(obj));
+    engine.extension::<Layers>().let_go(obj, &budget);
     let mut s = state.borrow_mut();
-    s.glows.remove(&obj);
+    if let Some(mut glow) = s.glows.remove(&obj) {
+        glow.leave_all(&budget);
+    }
     // Taken again from a new copy if it is shown again.
     if let Some(copy) = s.layers.remove(&obj) {
         let _ = s.tree.remove(copy);
