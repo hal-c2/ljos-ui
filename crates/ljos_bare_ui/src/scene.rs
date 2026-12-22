@@ -9,6 +9,7 @@
 //! changed is gathered until the host asks for a frame ([`Scene::frame`]),
 //! and only the pixels that look different are drawn again.
 
+use alloc::boxed::Box;
 use alloc::rc::{Rc, Weak};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -20,6 +21,7 @@ use ljos_render::{
     ClipSpec, DisplayListBuilder, FrameSnapshot, FrameView, GlyphMasks, NodeId, PixelRect,
     RenderTree, Rgb565Target, TileRenderer, TileStats, frame_damage,
 };
+use ljos_runtime::slots::SecondaryTable;
 
 use crate::FxHashMap;
 use crate::effect::{self, Glow, GlowMemory, MaskMaker, MultiEffect};
@@ -70,14 +72,17 @@ struct Shown {
 #[derive(Debug)]
 struct State {
     tree: RenderTree,
-    shown: FxHashMap<ObjectId, Shown>,
+    /// By item. Each is a block of its own, so the table over them, which
+    /// has a place for every object of the program, is a word apiece.
+    shown: SecondaryTable<ObjectId, Box<Shown>>,
     /// Something in the tree changed since the last frame.
     changed: bool,
     last: Option<Arc<FrameSnapshot>>,
     frames: u64,
     /// The `MultiEffect`s shown, whose shadows are brought up to date
-    /// before a frame is composed.
-    glows: FxHashMap<ObjectId, Glow>,
+    /// before a frame is composed. Boxed, since one is 770 bytes
+    /// on a 32-bit device and a map keeps places it has no entry for.
+    glows: FxHashMap<ObjectId, Box<Glow>>,
     masks: MaskMaker,
     /// Hidden copies of the layers something samples, by item: they say
     /// when what the item paints changed ([`crate::layer`]).
@@ -119,7 +124,7 @@ impl Scene {
         let top = tree.root();
         let state = Rc::new(RefCell::new(State {
             tree,
-            shown: FxHashMap::default(),
+            shown: SecondaryTable::new(),
             changed: true,
             last: None,
             frames: 0,
@@ -257,14 +262,14 @@ impl Scene {
         } = &mut *s;
         let sampled: Vec<NodeId> = sampled
             .iter()
-            .filter_map(|item| shown.get(item))
+            .filter_map(|item| shown.get(*item))
             .map(|s| s.node)
             .collect();
         for (obj, needed) in glow_order(tree, shown, glows, &sampled) {
             let Some(glow) = glows.get_mut(&obj) else {
                 continue;
             };
-            let node = |o: Option<ObjectId>| o.and_then(|o| shown.get(&o)).map(|s| s.node);
+            let node = |o: Option<ObjectId>| o.and_then(|o| shown.get(o)).map(|s| s.node);
             let (source, mask) = (node(glow.params.source), node(glow.params.mask_source));
             glow.update(tree, source, mask, masks, renderer, needed);
         }
@@ -313,7 +318,7 @@ impl Scene {
                 if layers.has(item) && !layer::live(&engine, item) {
                     continue;
                 }
-                let Some(node) = shown.get(&item).map(|s| s.node) else {
+                let Some(node) = shown.get(item).map(|s| s.node) else {
                     continue;
                 };
                 let mut fresh = false;
@@ -379,11 +384,11 @@ fn attach(
         let node = s.tree.insert_child(parent, index);
         s.shown.insert(
             obj,
-            Shown {
+            Box::new(Shown {
                 node,
                 effects: Vec::new(),
                 kids: Vec::new(),
-            },
+            }),
         );
         s.changed = true;
         node
@@ -398,7 +403,7 @@ fn attach(
         effects.push(glow_effect(engine, state, obj, node)?);
     }
     effects.push(children_effect(engine, state, kinds, obj, node)?);
-    if let Some(shown) = state.borrow_mut().shown.get_mut(&obj) {
+    if let Some(shown) = state.borrow_mut().shown.get_mut(obj) {
         shown.effects = effects;
     }
     Ok(())
@@ -406,7 +411,7 @@ fn attach(
 
 /// Stops showing `obj` and what is in it.
 fn hide(engine: &Engine, state: &Rc<RefCell<State>>, obj: ObjectId) {
-    let Some(shown) = state.borrow_mut().shown.remove(&obj) else {
+    let Some(shown) = state.borrow_mut().shown.remove(obj) else {
         return;
     };
     for effect in shown.effects {
@@ -417,7 +422,7 @@ fn hide(engine: &Engine, state: &Rc<RefCell<State>>, obj: ObjectId) {
         let here = {
             let s = state.borrow();
             s.shown
-                .get(&kid)
+                .get(kid)
                 .and_then(|k| s.tree.node(k.node))
                 .is_some_and(|n| n.parent() == Some(shown.node))
         };
@@ -520,8 +525,8 @@ fn paint_effect(
 /// there draws what the next one in the ring drew the frame before.
 fn glow_order(
     tree: &RenderTree,
-    shown: &FxHashMap<ObjectId, Shown>,
-    glows: &FxHashMap<ObjectId, Glow>,
+    shown: &SecondaryTable<ObjectId, Box<Shown>>,
+    glows: &FxHashMap<ObjectId, Box<Glow>>,
     sampled: &[NodeId],
 ) -> Vec<(ObjectId, bool)> {
     let mut ids: Vec<ObjectId> = glows.keys().copied().collect();
@@ -534,7 +539,7 @@ fn glow_order(
             let params = &glows[&ids[i]].params;
             let tops: Vec<NodeId> = [params.source, params.mask_source]
                 .into_iter()
-                .filter_map(|o| o.and_then(|o| shown.get(&o)).map(|s| s.node))
+                .filter_map(|o| o.and_then(|o| shown.get(o)).map(|s| s.node))
                 .collect();
             (0..ids.len())
                 .filter(|&j| j != i && tops.iter().any(|&t| drawn_within(tree, node(j), t)))
@@ -614,7 +619,7 @@ fn glow_effect(
         let mut s = state.borrow_mut();
         let holder = s.tree.add_child(node);
         s.tree.set_z(holder, f32::MIN);
-        s.glows.insert(obj, Glow::new(node, holder));
+        s.glows.insert(obj, Box::new(Glow::new(node, holder)));
     }
     let state: Weak<RefCell<State>> = Rc::downgrade(state);
     engine.effect_in(obj, move |e| {
@@ -655,7 +660,7 @@ fn children_effect(
                 &mut state
                     .borrow_mut()
                     .shown
-                    .get_mut(&obj)
+                    .get_mut(obj)
                     .map(|s| core::mem::take(&mut s.kids))
                     .unwrap_or_default(),
             );
@@ -665,7 +670,7 @@ fn children_effect(
                 let elsewhere = {
                     let s = state.borrow();
                     s.shown
-                        .get(gone)
+                        .get(*gone)
                         .and_then(|g| s.tree.node(g.node))
                         .is_some_and(|n| n.parent() != Some(node))
                 };
@@ -674,7 +679,7 @@ fn children_effect(
                 }
             }
             for (i, &kid) in kids.iter().enumerate() {
-                let had = state.borrow().shown.get(&kid).map(|k| k.node);
+                let had = state.borrow().shown.get(kid).map(|k| k.node);
                 match had {
                     Some(kid_node) => {
                         let mut s = state.borrow_mut();
@@ -696,7 +701,7 @@ fn children_effect(
                     }
                 }
             }
-            if let Some(shown) = state.borrow_mut().shown.get_mut(&obj) {
+            if let Some(shown) = state.borrow_mut().shown.get_mut(obj) {
                 shown.kids = kids;
             }
         });

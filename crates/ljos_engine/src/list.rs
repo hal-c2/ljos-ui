@@ -17,6 +17,7 @@ use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
 use ljos_reactive::{NodeId, WriteKind};
+use ljos_runtime::room;
 
 use crate::cx::Cx;
 use crate::engine::Engine;
@@ -353,7 +354,9 @@ impl Engine {
         prop: PropIndex,
         item: ObjectId,
     ) -> Result<(), EngineError> {
-        self.list_edit(obj, prop, &|items| items.push(Value::Object(item)))
+        self.list_edit(obj, prop, &|items| {
+            room::push(items, Value::Object(item));
+        })
     }
 
     /// Puts `item` right before `anchor`, which is looked for from the end

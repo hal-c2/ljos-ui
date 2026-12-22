@@ -7,7 +7,11 @@
 //! objects, the render tree's nodes, the graph's scopes and the tables
 //! beside them were 1.5 MB of such room for one watch face (#1544).
 //!
-//! Here a table's room comes in pages of 1024 slots. A page of a primary
+//! Here a table's room comes in pages: of 1024 slots with the standard
+//! library, and without it of as many as fit [`PAGE_BYTES`], from 8 to 1024.
+//! A page of slots of any size would bound the slack in slots and not in
+//! bytes: one page of 1024 render nodes is 475,136 bytes, whatever part of it
+//! a face draws (#1585). A page of a primary
 //! table ([`Slots`]) whose values have all gone is kept until another page
 //! empties, so one value made and dropped over and over makes no page each
 //! time; then it goes back to the allocator, and the newly emptied page is
@@ -31,8 +35,30 @@ use core::marker::PhantomData;
 
 use slotmap::{Key, KeyData};
 
-const PAGE_BITS: u32 = 10;
-const PAGE: usize = 1 << PAGE_BITS;
+/// The most bytes a page of slots takes, unless 8 slots take more: a table
+/// has at most this much spare at its end. No bound with the standard
+/// library, where a page is 1024 slots of any size.
+#[cfg(feature = "std")]
+pub const PAGE_BYTES: usize = usize::MAX;
+/// The most bytes a page of slots takes, unless 8 slots take more: a table
+/// has at most this much spare at its end. The books of a page are 28 bytes
+/// on a 32-bit device, so 16 KiB keeps them under a five-hundredth.
+#[cfg(not(feature = "std"))]
+pub const PAGE_BYTES: usize = 16 * 1024;
+
+/// How many bits of a key's index name the slot in its page, for slots of
+/// `each` bytes in pages of at most `bytes`: a power of two, so a key is
+/// taken apart by a shift, from 8 slots to 1024.
+const fn page_bits(bytes: usize, each: usize) -> u32 {
+    let fit = bytes / each;
+    if fit < 8 {
+        3
+    } else if fit > 1024 {
+        10
+    } else {
+        fit.ilog2()
+    }
+}
 
 struct Slot<T> {
     /// Odd while it holds a value.
@@ -40,12 +66,12 @@ struct Slot<T> {
     value: Option<T>,
 }
 
-/// The slots made so far, at most `PAGE`.
+/// The slots made so far, at most [`Slots::PAGE`].
 type Page<T> = Vec<Slot<T>>;
 
 /// Values of type `T` under generational keys `K`, the room of an emptied
-/// page given back.
-pub struct Slots<K, T> {
+/// page given back. A page takes at most `BYTES` bytes ([`PAGE_BYTES`]).
+pub struct Slots<K, T, const BYTES: usize = PAGE_BYTES> {
     /// `None` for a page given back.
     pages: Vec<Option<Page<T>>>,
     /// Per page, its made slots that are empty, the next to fill last.
@@ -88,7 +114,13 @@ pub type SecondaryTable<K, V> = slotmap::SecondaryMap<K, V>;
 #[cfg(not(feature = "std"))]
 pub type SecondaryTable<K, V> = SecondarySlots<K, V>;
 
-impl<K: Key, T> Slots<K, T> {
+impl<K, T, const BYTES: usize> Slots<K, T, BYTES> {
+    const PAGE_BITS: u32 = page_bits(BYTES, core::mem::size_of::<Slot<T>>());
+    /// The slots of a page.
+    const PAGE: usize = 1 << Self::PAGE_BITS;
+}
+
+impl<K: Key, T, const BYTES: usize> Slots<K, T, BYTES> {
     /// Pages made whole with the standard library and as they fill
     /// without it.
     pub fn new() -> Self {
@@ -156,9 +188,9 @@ impl<K: Key, T> Slots<K, T> {
         let free = &mut self.free[p];
         let at = match free.pop() {
             Some(at) => usize::from(at),
-            None => make_slot(page, self.floors[p]),
+            None => make_slot(page, self.floors[p], Self::PAGE),
         };
-        let full = free.is_empty() && page.len() == PAGE;
+        let full = free.is_empty() && page.len() == Self::PAGE;
         let slot = &mut page[at];
         slot.version = slot.version.wrapping_add(1) | 1;
         slot.value = Some(value);
@@ -167,13 +199,13 @@ impl<K: Key, T> Slots<K, T> {
             self.set_open(p, false);
         }
         self.len += 1;
-        let index = u32::try_from(p << PAGE_BITS).expect("fewer than 2^22 pages") | at as u32;
+        let index = u32::try_from(p << Self::PAGE_BITS).expect("fewer than 2^32 slots") | at as u32;
         KeyData::from_ffi((u64::from(version) << 32) | u64::from(index)).into()
     }
 
     #[inline]
     pub fn get(&self, key: K) -> Option<&T> {
-        let (p, at, version) = parts(key);
+        let (p, at, version) = parts(key, Self::PAGE_BITS);
         let slot = self.pages.get(p)?.as_ref()?.get(at)?;
         if slot.version != version {
             return None;
@@ -183,7 +215,7 @@ impl<K: Key, T> Slots<K, T> {
 
     #[inline]
     pub fn get_mut(&mut self, key: K) -> Option<&mut T> {
-        let (p, at, version) = parts(key);
+        let (p, at, version) = parts(key, Self::PAGE_BITS);
         let slot = self.pages.get_mut(p)?.as_mut()?.get_mut(at)?;
         if slot.version != version {
             return None;
@@ -219,18 +251,18 @@ impl<K: Key, T> Slots<K, T> {
 
     #[inline]
     fn live_mut(&mut self, key: K) -> Option<&mut Slot<T>> {
-        let (p, at, version) = parts(key);
+        let (p, at, version) = parts(key, Self::PAGE_BITS);
         let slot = self.pages.get_mut(p)?.as_mut()?.get_mut(at)?;
         (slot.version == version && slot.value.is_some()).then_some(slot)
     }
 
     /// Books the slot of `key`, emptied, as free.
     fn vacated(&mut self, key: K) {
-        let (p, at, _) = parts(key);
+        let (p, at, _) = parts(key, Self::PAGE_BITS);
         self.len -= 1;
         let made = self.pages[p].as_ref().map_or(0, Vec::len);
         let free = &mut self.free[p];
-        let was_full = free.is_empty() && made == PAGE;
+        let was_full = free.is_empty() && made == Self::PAGE;
         free.push(at as u16);
         let empty = free.len() == made;
         if was_full {
@@ -271,12 +303,12 @@ impl<K: Key, T> Slots<K, T> {
         let mut page = Vec::new();
         if self.whole {
             let floor = self.floors[p];
-            page.reserve_exact(PAGE);
-            page.extend((0..PAGE).map(|_| Slot {
+            page.reserve_exact(Self::PAGE);
+            page.extend((0..Self::PAGE).map(|_| Slot {
                 version: floor,
                 value: None,
             }));
-            self.free[p] = (0..PAGE as u16).rev().collect();
+            self.free[p] = (0..Self::PAGE as u16).rev().collect();
         }
         self.pages[p] = Some(page);
     }
@@ -301,7 +333,7 @@ impl<K: Key, T> Slots<K, T> {
             .filter_map(|(p, page)| Some((p, page.as_ref()?.iter().enumerate())))
             .flat_map(|(p, slots)| {
                 slots.filter_map(move |(at, s)| {
-                    let index = ((p as u64) << PAGE_BITS) | at as u64;
+                    let index = ((p as u64) << Self::PAGE_BITS) | at as u64;
                     let key = KeyData::from_ffi((u64::from(s.version) << 32) | index).into();
                     Some((key, s.value.as_ref()?))
                 })
@@ -315,7 +347,7 @@ impl<K: Key, T> Slots<K, T> {
             .filter_map(|(p, page)| Some((p, page.as_mut()?.iter_mut().enumerate())))
             .flat_map(|(p, slots)| {
                 slots.filter_map(move |(at, s)| {
-                    let index = ((p as u64) << PAGE_BITS) | at as u64;
+                    let index = ((p as u64) << Self::PAGE_BITS) | at as u64;
                     let key = KeyData::from_ffi((u64::from(s.version) << 32) | index).into();
                     Some((key, s.value.as_mut()?))
                 })
@@ -347,19 +379,19 @@ impl<K: Key, T> Slots<K, T> {
     }
 }
 
-impl<K: Key, T> Default for Slots<K, T> {
+impl<K: Key, T, const BYTES: usize> Default for Slots<K, T, BYTES> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<K: Key, T: core::fmt::Debug> core::fmt::Debug for Slots<K, T> {
+impl<K: Key, T: core::fmt::Debug, const BYTES: usize> core::fmt::Debug for Slots<K, T, BYTES> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_map().entries(self.iter()).finish()
     }
 }
 
-impl<K: Key, T> core::ops::Index<K> for Slots<K, T> {
+impl<K: Key, T, const BYTES: usize> core::ops::Index<K> for Slots<K, T, BYTES> {
     type Output = T;
 
     #[inline]
@@ -368,7 +400,7 @@ impl<K: Key, T> core::ops::Index<K> for Slots<K, T> {
     }
 }
 
-impl<K: Key, T> core::ops::IndexMut<K> for Slots<K, T> {
+impl<K: Key, T, const BYTES: usize> core::ops::IndexMut<K> for Slots<K, T, BYTES> {
     #[inline]
     fn index_mut(&mut self, key: K) -> &mut T {
         self.get_mut(key).expect("a live key")
@@ -376,11 +408,11 @@ impl<K: Key, T> core::ops::IndexMut<K> for Slots<K, T> {
 }
 
 /// Makes the next slot of a page that has none empty, at the page's
-/// floor, and says where it is. The room doubles, never past `PAGE`.
+/// floor, and says where it is. The room doubles, never past `most` slots.
 #[cold]
-fn make_slot<T>(page: &mut Page<T>, floor: u32) -> usize {
+fn make_slot<T>(page: &mut Page<T>, floor: u32, most: usize) -> usize {
     if page.len() == page.capacity() {
-        let more = page.len().max(4).min(PAGE - page.len());
+        let more = page.len().max(4).min(most - page.len());
         page.reserve_exact(more);
     }
     page.push(Slot {
@@ -390,23 +422,25 @@ fn make_slot<T>(page: &mut Page<T>, floor: u32) -> usize {
     page.len() - 1
 }
 
-/// The page, the slot in it and the version a key names.
+/// The page, the slot in it and the version a key names, `bits` of its
+/// index being the slot's.
 #[inline]
-fn parts<K: Key>(key: K) -> (usize, usize, u32) {
+fn parts<K: Key>(key: K, bits: u32) -> (usize, usize, u32) {
     let ffi = key.data().as_ffi();
     let index = ffi as u32;
     (
-        (index >> PAGE_BITS) as usize,
-        (index as usize) & (PAGE - 1),
+        (index >> bits) as usize,
+        (index as usize) & ((1 << bits) - 1),
         (ffi >> 32) as u32,
     )
 }
 
-/// Values beside another table's keys, at most one a key, in pages of
-/// that table's: a page is made when a key first reaches it, its room
+/// Values beside another table's keys, at most one a key, in pages of its
+/// own size: a page is made when a key first reaches it, its room
 /// grows to the furthest slot a key names, doubling up to the page's size,
-/// and it goes back to the allocator when its last value goes.
-pub struct SecondarySlots<K, V> {
+/// and it goes back to the allocator when its last value goes. A page takes
+/// at most `BYTES` bytes ([`PAGE_BYTES`]).
+pub struct SecondarySlots<K, V, const BYTES: usize = PAGE_BYTES> {
     /// `None` for a page no key holds a value in.
     pages: Vec<Option<SecondaryPage<V>>>,
     /// Per page, how many values it holds.
@@ -415,7 +449,11 @@ pub struct SecondarySlots<K, V> {
     _key: PhantomData<fn(K) -> K>,
 }
 
-impl<K: Key, V> SecondarySlots<K, V> {
+impl<K, V, const BYTES: usize> SecondarySlots<K, V, BYTES> {
+    const PAGE_BITS: u32 = page_bits(BYTES, core::mem::size_of::<Option<(u32, V)>>());
+}
+
+impl<K: Key, V, const BYTES: usize> SecondarySlots<K, V, BYTES> {
     pub fn new() -> Self {
         SecondarySlots {
             pages: Vec::new(),
@@ -437,7 +475,7 @@ impl<K: Key, V> SecondarySlots<K, V> {
     /// key that names no value (null, or of a slot emptied since) takes
     /// none, and neither does one older than the key whose value is there.
     pub fn insert(&mut self, key: K, value: V) -> Option<V> {
-        let (p, at, version) = parts(key);
+        let (p, at, version) = parts(key, Self::PAGE_BITS);
         // The null key's slot is past every page: making room up to it
         // would take the heap.
         if key.is_null() || version & 1 == 0 {
@@ -449,7 +487,7 @@ impl<K: Key, V> SecondarySlots<K, V> {
         }
         let page = self.pages[p].get_or_insert_with(Vec::new);
         if at >= page.len() {
-            reach(page, at);
+            reach(page, at, 1 << Self::PAGE_BITS);
         }
         match &mut page[at] {
             Some((v, old)) if *v == version => Some(core::mem::replace(old, value)),
@@ -467,7 +505,7 @@ impl<K: Key, V> SecondarySlots<K, V> {
 
     #[inline]
     pub fn get(&self, key: K) -> Option<&V> {
-        let (p, at, version) = parts(key);
+        let (p, at, version) = parts(key, Self::PAGE_BITS);
         match self.pages.get(p)?.as_ref()?.get(at)? {
             Some((v, value)) if *v == version => Some(value),
             _ => None,
@@ -476,7 +514,7 @@ impl<K: Key, V> SecondarySlots<K, V> {
 
     #[inline]
     pub fn get_mut(&mut self, key: K) -> Option<&mut V> {
-        let (p, at, version) = parts(key);
+        let (p, at, version) = parts(key, Self::PAGE_BITS);
         match self.pages.get_mut(p)?.as_mut()?.get_mut(at)? {
             Some((v, value)) if *v == version => Some(value),
             _ => None,
@@ -489,7 +527,7 @@ impl<K: Key, V> SecondarySlots<K, V> {
     }
 
     pub fn remove(&mut self, key: K) -> Option<V> {
-        let (p, at, version) = parts(key);
+        let (p, at, version) = parts(key, Self::PAGE_BITS);
         let page = self.pages.get_mut(p)?.as_mut()?;
         let slot = page.get_mut(at)?;
         if !matches!(*slot, Some((v, _)) if v == version) {
@@ -513,13 +551,15 @@ impl<K: Key, V> SecondarySlots<K, V> {
     }
 }
 
-impl<K: Key, V> Default for SecondarySlots<K, V> {
+impl<K: Key, V, const BYTES: usize> Default for SecondarySlots<K, V, BYTES> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<K: Key, V: core::fmt::Debug> core::fmt::Debug for SecondarySlots<K, V> {
+impl<K: Key, V: core::fmt::Debug, const BYTES: usize> core::fmt::Debug
+    for SecondarySlots<K, V, BYTES>
+{
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SecondarySlots")
             .field("len", &self.len)
@@ -530,12 +570,12 @@ impl<K: Key, V: core::fmt::Debug> core::fmt::Debug for SecondarySlots<K, V> {
 /// A page of values, each beside the version of the key it was put under.
 type SecondaryPage<V> = Vec<Option<(u32, V)>>;
 
-/// Makes a page's slots up to `at`, the room doubling, never past `PAGE`.
+/// Makes a page's slots up to `at`, the room doubling, never past `most`.
 #[cold]
-fn reach<V>(page: &mut SecondaryPage<V>, at: usize) {
+fn reach<V>(page: &mut SecondaryPage<V>, at: usize, most: usize) {
     let want = at + 1;
     if want > page.capacity() {
-        let room = want.next_power_of_two().clamp(4, PAGE);
+        let room = want.next_power_of_two().clamp(4, most);
         page.reserve_exact(room - page.len());
     }
     page.resize_with(want, || None);
@@ -546,6 +586,9 @@ mod tests {
     use super::*;
 
     slotmap::new_key_type! { struct Id; }
+
+    /// The slots of a page with no bound on its bytes, as with std.
+    const PAGE: usize = 1024;
 
     #[test]
     fn a_page_whose_values_all_went_is_given_back() {
@@ -586,7 +629,7 @@ mod tests {
         s.remove(keys[5]);
         s.remove(keys[PAGE * 2 + 5]);
         let k = s.insert(7);
-        assert_eq!(parts(k).0, 0);
+        assert_eq!(parts(k, PAGE.ilog2()).0, 0);
         assert_eq!(s.remove(keys[5]), None);
         assert!(s.get(Id::null()).is_none());
     }
@@ -601,7 +644,7 @@ mod tests {
             s.insert([9; 8]);
         }
         assert_eq!(s.len(), PAGE);
-        assert_eq!(parts(s.insert([7; 8])).0, 1);
+        assert_eq!(parts(s.insert([7; 8]), PAGE.ilog2()).0, 1);
         assert_eq!(s[keys[2]], [2; 8]);
     }
 
@@ -613,7 +656,7 @@ mod tests {
         let mut s: Slots<Id, u32> = Slots::growing();
         let first: Vec<Id> = (0..PAGE as u32).map(|i| s.insert(i)).collect();
         let few: Vec<Id> = (0..5).map(|i| s.insert(i)).collect();
-        assert!(few.iter().all(|k| parts(*k).0 == 1));
+        assert!(few.iter().all(|k| parts(*k, PAGE.ilog2()).0 == 1));
         // Churn one slot so the half-made page's versions differ.
         for i in 0..3 {
             let k = s.insert(i);
@@ -679,7 +722,11 @@ mod tests {
         assert_eq!(beside.insert(a, 2), Some(1));
         s.remove(a);
         let b = s.insert(());
-        assert_eq!(parts(a).1, parts(b).1, "the slot is used again");
+        assert_eq!(
+            parts(a, PAGE.ilog2()).1,
+            parts(b, PAGE.ilog2()).1,
+            "the slot is used again"
+        );
         assert_eq!(beside.get(b), None);
         assert_eq!(beside.insert(b, 3), None);
         assert_eq!(beside.get(a), None, "the newer key's value replaced it");
@@ -714,5 +761,69 @@ mod tests {
         assert_eq!(beside.len(), 3);
         assert!(beside.contains_key(keys[2]));
         assert!(!beside.contains_key(keys[PAGE]));
+    }
+
+    /// A device's pages (these tests run with std, whose pages have no
+    /// bound).
+    const DEVICE: usize = 16 * 1024;
+
+    // One page of 1024 render nodes was 475,136 bytes on a watch, however
+    // few of them a face drew (#1585).
+    #[test]
+    fn a_page_is_bounded_in_bytes_whatever_a_slot_takes() {
+        fn spare<T: Clone>(value: &T) -> usize {
+            let mut s: Slots<Id, T, DEVICE> = Slots::growing();
+            let mut most = 0;
+            for made in 1..=3000 {
+                s.insert(value.clone());
+                most = most.max((s.capacity() - made) * core::mem::size_of::<Slot<T>>());
+            }
+            assert!(s.iter().all(|(k, _)| s.contains_key(k)));
+            most
+        }
+        assert!(spare(&0u32) <= DEVICE / 2);
+        assert!(spare(&[0u8; 200]) <= DEVICE / 2);
+        assert!(spare(&[0u64; 58]) <= DEVICE / 2);
+        // Eight slots at least, whatever they take.
+        assert!(spare(&[0u64; 512]) <= 4 * 4112);
+    }
+
+    #[test]
+    fn a_page_whose_slots_are_few_is_given_back_and_its_keys_stay_dead() {
+        let mut s: Slots<Id, [u64; 58], DEVICE> = Slots::growing();
+        let page = Slots::<Id, [u64; 58], DEVICE>::PAGE;
+        assert_eq!(page, 32);
+        let keys: Vec<Id> = (0..page as u64 * 3).map(|i| s.insert([i; 58])).collect();
+        let full = s.capacity();
+        for k in &keys[page..] {
+            assert!(s.delete(*k));
+        }
+        assert_eq!(s.capacity(), full - page, "one of the two emptied is kept");
+        assert_eq!(s[keys[page - 1]], [page as u64 - 1; 58]);
+        let again: Vec<Id> = (0..page as u64 * 2).map(|i| s.insert([i; 58])).collect();
+        assert!(keys[page..].iter().all(|k| s.get(*k).is_none()));
+        assert!(again.iter().all(|k| s.contains_key(*k)));
+        assert_eq!(s.len(), page * 3);
+    }
+
+    // A key is one number whatever table reads it: the pages of a table
+    // beside another are of its own values' size.
+    #[test]
+    fn a_table_beside_another_has_pages_of_its_own_size() {
+        let mut s: Slots<Id, [u64; 58], DEVICE> = Slots::growing();
+        let mut beside: SecondarySlots<Id, u32, DEVICE> = SecondarySlots::new();
+        let keys: Vec<Id> = (0..3000).map(|_| s.insert([0; 58])).collect();
+        for (i, k) in keys.iter().enumerate() {
+            assert_eq!(beside.insert(*k, i as u32), None);
+        }
+        assert_eq!(beside.len(), 3000);
+        for (i, k) in keys.iter().enumerate() {
+            assert_eq!(beside.get(*k), Some(&(i as u32)));
+        }
+        for k in &keys[1024..] {
+            assert!(beside.remove(*k).is_some());
+        }
+        assert_eq!(beside.pages.iter().flatten().count(), 1);
+        assert_eq!(beside.get(keys[1023]), Some(&1023));
     }
 }

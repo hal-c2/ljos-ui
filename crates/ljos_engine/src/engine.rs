@@ -35,6 +35,7 @@ use ljos_reactive::{
     Diagnostic, Graph, NodeId, ObserverHold, Options, OverrideId, OverrideValue, Provenance,
     RestoreMode, ScopeId, WriteKind,
 };
+use ljos_runtime::room;
 use ljos_runtime::slots::{SecondaryTable, Table};
 use slotmap::Key;
 use smallvec::SmallVec;
@@ -735,7 +736,7 @@ impl Engine {
         header.owner = owner;
         let id = store.objects.insert(header);
         if let Some(o) = owner {
-            store.objects[o].children.push(id);
+            room::push(&mut store.objects[o].children, id);
         }
         Ok(id)
     }
@@ -988,10 +989,8 @@ impl Engine {
                     continue;
                 };
                 h.flags |= ObjectFlags::DESTROYING;
-                if let Some(nodes) = &h.nodes {
-                    for n in nodes.iter().flatten() {
-                        s.node_keys.remove(*n);
-                    }
+                for n in h.nodes.iter() {
+                    s.node_keys.remove(n);
                 }
                 headers.push((*id, h));
             }
@@ -1187,7 +1186,7 @@ impl Engine {
             h.children.retain(|c| *c != obj);
         }
         if let Some(o) = owner {
-            store.objects[o].children.push(obj);
+            room::push(&mut store.objects[o].children, obj);
         }
         let scope = store.objects[obj].scope;
         let timer = downcast_chain_mut::<crate::qtqml::Timer>(&mut *store.objects[obj].native)
@@ -1285,7 +1284,7 @@ impl Engine {
                 let kids = &mut store.objects[p].visual_children;
                 match anchor.and_then(|a| kids.iter().rposition(|c| *c == a)) {
                     Some(at) => kids.insert(at, obj),
-                    None => kids.push(obj),
+                    None => room::push(kids, obj),
                 }
             }
             // Only its place among its siblings changed.
@@ -3110,8 +3109,8 @@ impl Engine {
     pub fn refresh_fields(&self, obj: ObjectId) {
         let nodes: Vec<NodeId> = {
             let store = self.inner.store.borrow();
-            match store.objects.get(obj).and_then(|h| h.nodes.as_ref()) {
-                Some(n) => n.iter().flatten().copied().collect(),
+            match store.objects.get(obj) {
+                Some(h) => h.nodes.iter().collect(),
                 None => return,
             }
         };
