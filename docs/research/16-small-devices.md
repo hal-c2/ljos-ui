@@ -483,8 +483,10 @@ before the layer's picture is taken (#1592). Each one has a scenario in
 `features/tooling/small-devices.feature` held to the desktop's picture by the step
 `Then a device draws the window as the desktop does`. That step compiles the scenario's files once,
 runs them on the device's engine without JavaScript on the same virtual time and input, draws them
-with T in 32-line bands, and fails when a handler needs JavaScript or more than 1 % of the pixels
-differ by more than ΔE 10.
+with T in 32-line bands, and lays both pictures over black and blurs each by its 3 by 3
+neighbourhood before it compares them. It fails when a handler needs JavaScript or when, after the
+blur, more than 1 % of the pixels (or the share the step names) differ by more than ΔE 10. So a pass
+says the two look alike, not that their pixels are identical.
 
 **Memory.**
 
