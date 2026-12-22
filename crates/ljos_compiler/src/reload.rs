@@ -188,6 +188,14 @@ pub struct ReloadSession<O> {
     named: BTreeMap<String, ljos_ir::Dialect>,
 }
 
+/// A component file as the disk has it ([`ReloadSession::on_disk`]).
+struct OnDisk {
+    path: PathBuf,
+    dialect: ljos_ir::Dialect,
+    /// A file of the other extension is beside it, and is not read.
+    clashes: bool,
+}
+
 /// An application's own files with its user's directory over them.
 #[derive(Debug)]
 struct Layer {
@@ -377,7 +385,8 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         let mut texts = layer.base.files.clone();
         if users {
             let (user, refused) = layer.dir.list(Self::users_file);
-            texts.extend(user);
+            let users: BTreeSet<String> = user.keys().cloned().collect();
+            ljos_ir::files::lay_over(&mut texts, user);
             // A file of the running session that is refused now keeps the
             // text it ran, as a save that does not compile does. At the
             // start there is none, and the application's file is used.
@@ -385,13 +394,23 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
                 let Refusal::LinkOut(name) = why else {
                     continue;
                 };
+                if ljos_ir::files::gives_way_to(name, |other| users.contains(other)).is_some() {
+                    // It would not be read if it were not refused.
+                    continue;
+                }
                 let key = if is_script(name) {
                     Some(name.as_str())
                 } else {
                     ljos_ir::files::split(name).map(|(key, _)| key)
                 };
-                if let Some(text) = key.and_then(|key| self.sources.get(key)) {
-                    texts.insert(name.clone(), text.clone());
+                if let Some((key, text)) = key.and_then(|key| self.sources.get_key_value(key)) {
+                    // What ran may have the other extension.
+                    let ran = if is_script(key) {
+                        key.clone()
+                    } else {
+                        self.project.file_name(key)
+                    };
+                    ljos_ir::files::lay_over(&mut texts, [(ran, text.clone())]);
                 }
             }
             layer.refused.extend(refused);
@@ -413,7 +432,10 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
                 .map(|(k, t)| (k.to_owned(), t.to_owned()))
                 .collect()
         };
-        self.project = Project::load_texts(&texts, style, self.oracle.clone());
+        let ran = std::mem::replace(
+            &mut self.project,
+            Project::load_texts(&texts, style, self.oracle.clone()),
+        );
         let sources: BTreeMap<String, String> = self
             .project
             .files()
@@ -424,7 +446,10 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             .collect();
         let mut changed = Vec::new();
         for (key, text) in &sources {
-            if self.sources.get(key) != Some(text) {
+            // The extension is the file's API, so the same text under the
+            // other one is another file.
+            if self.sources.get(key) != Some(text) || ran.dialect(key) != self.project.dialect(key)
+            {
                 self.dirty.insert(key.clone());
                 changed.push(key.clone());
             }
@@ -650,7 +675,11 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             .changed_script_names()
             .iter()
             .any(|name| source.contains(name.as_str()));
-        if !stale && self.sources.get(key).map(String::as_str) == Some(source) {
+        // The user's file may say the same under the other extension, which
+        // is another API.
+        let same = self.sources.get(key).map(String::as_str) == Some(source)
+            && self.project.dialect(key) == file.dialect;
+        if !stale && same {
             self.compiled.insert(key.to_owned(), file);
             self.dirty.remove(key);
         }
@@ -947,64 +976,113 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         ljos_ir::files::split(&text).map(|(key, _)| key.to_owned())
     }
 
-    /// The file the text of `key` is read from: under the first root
-    /// that has one, as the compiler finds it, so a save to a file
-    /// another root's hides is no change, and the file that was hidden
-    /// is what a key has once the one before it is gone. None for a
-    /// session over files in memory.
+    /// The file the text of `key` is read from: the one a run reads
+    /// ([`ljos_ir::files`]) under the first root that has one of either
+    /// extension, as the compiler finds it, so a save to a file another
+    /// hides is no change, and the file that was hidden is what a key has
+    /// once the one before it is gone. None for a session over files in
+    /// memory.
     pub fn path_of(&self, key: &str) -> Option<PathBuf> {
         if is_script(key) {
             return self.path_named(key);
         }
-        // The file the session has, else a `.ljos` one on disk, which a
-        // run reads in the place of a `.qml` one of its name.
-        let ljos = ljos_ir::Dialect::Ljos.file_name(key);
-        let qml = ljos_ir::Dialect::Qml.file_name(key);
-        if self.sources.contains_key(key) {
-            return self.path_named(&self.project.file_name(key));
-        }
-        match self.path_named(&ljos) {
-            Some(path) if path.is_file() => Some(path),
-            _ => self.path_named(&qml),
+        match self.on_disk(key) {
+            Some(file) => Some(file.path),
+            None => self.path_named(&self.project.file_name(key)),
         }
     }
 
-    /// [`path_of`](Self::path_of) a file named with its extension.
-    fn path_named(&self, name: &str) -> Option<PathBuf> {
+    /// Where a file of this name may be, the place that is read first
+    /// first.
+    fn paths_named(&self, name: &str) -> Vec<PathBuf> {
         if let Some(path) = self.mounts.iter().find_map(|m| m.path_of(name)) {
-            return Some(path);
+            return vec![path];
         }
         if let Some(layer) = &self.layer {
-            return Some(layer.dir.path_of(name));
+            return vec![layer.dir.path_of(name)];
         }
-        let mut paths = self.roots.iter().map(|root| root.join(name));
-        let first = paths.next()?;
-        if self.roots.len() == 1 || first.exists() {
-            return Some(first);
-        }
-        Some(paths.find(|p| p.exists()).unwrap_or(first))
+        self.roots.iter().map(|root| root.join(name)).collect()
     }
 
-    /// The extension the file `key` has on disk: `.ljos` when that file
-    /// is there (a run reads it in the place of a `.qml` one), else
-    /// `.qml` when that one is, else the extension
-    /// [`set_file_as`](Self::set_file_as) named, else what the session
-    /// last had, for a file given by [`set_file`](Self::set_file) alone.
-    fn dialect_on_disk(&self, key: &str) -> ljos_ir::Dialect {
-        let on_disk = |dialect: ljos_ir::Dialect| {
-            self.path_named(&dialect.file_name(key))
-                .is_some_and(|path| path.is_file())
-        };
-        if on_disk(ljos_ir::Dialect::Ljos) {
-            ljos_ir::Dialect::Ljos
-        } else if on_disk(ljos_ir::Dialect::Qml) {
-            ljos_ir::Dialect::Qml
-        } else {
-            self.named
-                .get(key)
-                .copied()
-                .unwrap_or_else(|| self.project.dialect(key))
+    /// The first of [`paths_named`](Self::paths_named) that is there, else
+    /// where it would be.
+    fn path_named(&self, name: &str) -> Option<PathBuf> {
+        let mut paths = self.paths_named(name);
+        let there = paths.iter().position(|p| p.exists()).unwrap_or(0);
+        (there < paths.len()).then(|| paths.swap_remove(there))
+    }
+
+    /// The component file `key` as it is on the disk now: the first place
+    /// that has a file of either extension says which.
+    fn on_disk(&self, key: &str) -> Option<OnDisk> {
+        let named = ljos_ir::Dialect::READ_ORDER
+            .map(|dialect| (dialect, self.paths_named(&dialect.file_name(key))));
+        (0..named[0].1.len()).find_map(|place| {
+            let mut here = named
+                .iter()
+                .map(|(dialect, paths)| (*dialect, &paths[place]))
+                .filter(|(_, path)| path.is_file());
+            let (dialect, path) = here.next()?;
+            Some(OnDisk {
+                path: path.clone(),
+                dialect,
+                clashes: here.next().is_some(),
+            })
+        })
+    }
+
+    /// The extension the file `key` has once it is saved: that of the file
+    /// a run reads from the disk, else `named`, for a file on none, else
+    /// the one [`set_file_as`](Self::set_file_as) last named, else what the
+    /// session last had, for a file given by [`set_file`](Self::set_file)
+    /// alone.
+    pub fn saved_dialect(&self, key: &str, named: Option<ljos_ir::Dialect>) -> ljos_ir::Dialect {
+        self.on_disk(key)
+            .map(|file| file.dialect)
+            .or(named)
+            .or_else(|| self.named.get(key).copied())
+            .unwrap_or_else(|| self.project.dialect(key))
+    }
+
+    /// Looks at what is beside the file `key` on the disk, for a save that
+    /// may be of a file no one reads: whether it is
+    /// [`left_out`](Self::left_out) from here on.
+    pub fn look_beside(&mut self, key: &str) {
+        if is_script(key) {
+            return;
         }
+        let plain = crate::project::plain_of(key);
+        let dir = ljos_front::project::directory(plain.as_deref().unwrap_or(key));
+        if !self.project.has_read(dir) {
+            return;
+        }
+        let clashes = match (self.on_disk(key), &self.layer) {
+            (Some(file), _) => file.clashes,
+            // The user has none: the application's own.
+            (None, Some(layer)) => ljos_ir::Dialect::READ_ORDER
+                .iter()
+                .all(|dialect| layer.base.files.contains_key(&dialect.file_name(key))),
+            (None, None) => false,
+        };
+        self.project.set_clash(key, clashes);
+    }
+
+    /// The files another of their layer is read in the place of, each with
+    /// why, for the host to say: `Card.qml` beside `Card.ljos`
+    /// ([`ljos_ir::files`]).
+    pub fn left_out(&self) -> Vec<CompileFault> {
+        self.project
+            .clashes()
+            .map(|key| {
+                let read = ljos_ir::Dialect::Ljos.file_name(key);
+                CompileFault {
+                    file: ljos_ir::Dialect::Qml.file_name(key),
+                    line: 0,
+                    column: 0,
+                    message: ljos_ir::files::read_in_place(&read),
+                }
+            })
+            .collect()
     }
 
     /// As [`set_file`](Self::set_file) for a file on no disk whose name
@@ -1031,7 +1109,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         }
         // Rederived on every change, as `Project::add_file` does: a file
         // renamed from `.qml` to `.ljos` keeps its key but not its API.
-        let dialect = self.dialect_on_disk(key);
+        let dialect = self.saved_dialect(key, None);
         if self.sources.get(key) == Some(&source) && self.project.dialect(key) == dialect {
             return;
         }
@@ -1154,10 +1232,10 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             let names = if is_script(key) {
                 vec![key.to_owned()]
             } else {
-                vec![
-                    ljos_ir::Dialect::Ljos.file_name(key),
-                    ljos_ir::Dialect::Qml.file_name(key),
-                ]
+                ljos_ir::Dialect::READ_ORDER
+                    .iter()
+                    .map(|dialect| dialect.file_name(key))
+                    .collect()
             };
             if let Some((name, text)) = names
                 .iter()

@@ -532,6 +532,11 @@ pub struct FileResult {
     pub dialect: ljos_ir::Dialect,
     /// The file it was read from.
     pub path: Option<PathBuf>,
+    /// Whether another file of the key is read in its place: a `.qml`
+    /// file beside the `.ljos` one of its name. The key is that other
+    /// file's, so there is nothing of this one to run, only its
+    /// diagnostics to say.
+    pub replaced: bool,
     pub result: Result<Compiled, Vec<Diagnostic>>,
 }
 
@@ -740,15 +745,31 @@ pub fn compile_project_with<O: TypeOracle>(
 
 /// Compiles every QML file under each of `roots` against the types
 /// `oracle` knows, each keyed from its own root ([`Project::load_roots`]).
+///
+/// This and the two above are a check: `Name.qml` beside `Name.ljos` is an
+/// error in both files. A run reads the one and says it left the other
+/// out: [`compile_roots_to_run`].
 pub fn compile_roots_with<O: TypeOracle>(
+    roots: &[&Path],
+    oracle: O,
+) -> Result<Vec<FileResult>, Error> {
+    let project = Project::load_roots(roots, oracle)?;
+    compile_project_files(project, false, Clash::Error)
+}
+
+/// [`compile_roots_with`] for a program about to run the files: of
+/// `Name.qml` and `Name.ljos` in one directory the `.ljos` file is
+/// compiled as if it were alone, and the `.qml` one is a
+/// [`replaced`](FileResult::replaced) result with a warning.
+pub fn compile_roots_to_run<O: TypeOracle>(
     roots: &[&Path],
     oracle: O,
 ) -> Result<Vec<FileResult>, Error> {
     compile_roots_compat(roots, oracle, false)
 }
 
-/// [`compile_roots_with`], with each file in Qt's QML lowered to Ljós's API
-/// first when `lower` is true ([`Project::set_compat`]): what
+/// [`compile_roots_to_run`], with each file in Qt's QML lowered to Ljós's
+/// API first when `lower` is true ([`Project::set_compat`]): what
 /// `--compat=lower` compiles.
 pub fn compile_roots_compat<O: TypeOracle>(
     roots: &[&Path],
@@ -756,10 +777,10 @@ pub fn compile_roots_compat<O: TypeOracle>(
     lower: bool,
 ) -> Result<Vec<FileResult>, Error> {
     let project = Project::load_roots(roots, oracle)?;
-    compile_project_files(project, lower)
+    compile_project_files(project, lower, Clash::LeftOut)
 }
 
-/// [`compile_roots_with`], with `style` behind `import QtQuick.Controls`
+/// [`compile_roots_to_run`], with `style` behind `import QtQuick.Controls`
 /// ([`Project::load_roots_styled`]): what a build compiles, whose style
 /// is its own ([`built_controls_style`]).
 pub fn compile_roots_styled<O: TypeOracle>(
@@ -768,12 +789,22 @@ pub fn compile_roots_styled<O: TypeOracle>(
     style: Option<ljos_front::project::ControlsStyle>,
 ) -> Result<Vec<FileResult>, Error> {
     let project = Project::load_roots_styled(roots, style, oracle)?;
-    compile_project_files(project, false)
+    compile_project_files(project, false, Clash::LeftOut)
+}
+
+/// What `Name.qml` beside `Name.ljos` is to whoever compiles them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Clash {
+    /// An error in both, as a check says (docs/DIALECT.md §4.23).
+    Error,
+    /// A file a run leaves out, and says so.
+    LeftOut,
 }
 
 fn compile_project_files<O: TypeOracle>(
     mut project: Project<O>,
     lower: bool,
+    clash: Clash,
 ) -> Result<Vec<FileResult>, Error> {
     project.set_compat(lower);
     let mut results: Vec<FileResult> = project
@@ -782,29 +813,37 @@ fn compile_project_files<O: TypeOracle>(
             key: key.to_string(),
             dialect: project.dialect(key),
             path: project.path(key).map(Path::to_owned),
+            replaced: false,
             result: compile_file(&project, key),
         })
         .collect();
-    // `Name.qml` beside `Name.ljos`: the `.ljos` file is compiled, and
-    // both are told the clash (docs/DIALECT.md §4.23).
+    // `Name.qml` beside `Name.ljos`: the `.ljos` file is compiled, and a
+    // check tells both the clash (docs/DIALECT.md §4.23).
     let clashes: Vec<String> = project.clashes().map(str::to_owned).collect();
     for key in &clashes {
-        let clash = file_clash(key);
-        if let Some(read) = results.iter_mut().find(|r| r.key == *key) {
-            match &mut read.result {
-                Ok(compiled) => compiled.diagnostics.insert(0, clash.clone()),
-                Err(diagnostics) => diagnostics.insert(0, clash.clone()),
+        let left_out = project.left_out().find(|(k, _, _)| k == key);
+        let said = match clash {
+            Clash::Error => {
+                let said = file_clash(key);
+                if let Some(read) = results.iter_mut().find(|r| r.key == *key) {
+                    match &mut read.result {
+                        Ok(compiled) => compiled.diagnostics.insert(0, said.clone()),
+                        Err(diagnostics) => diagnostics.insert(0, said.clone()),
+                    }
+                }
+                said
             }
-        }
-        let path = project
-            .left_out()
-            .find(|(k, _, _)| k == key)
-            .map(|(_, path, _)| path.to_owned());
+            Clash::LeftOut => {
+                let read = ljos_ir::files::read_in_place(&project.file_name(key));
+                left_out_of(left_out.map_or(read.as_str(), |(_, _, why)| why))
+            }
+        };
         results.push(FileResult {
             key: key.clone(),
             dialect: ljos_ir::Dialect::Qml,
-            path,
-            result: Err(vec![clash]),
+            path: left_out.map(|(_, path, _)| path.to_owned()),
+            replaced: true,
+            result: Err(vec![said]),
         });
     }
     // A file left out of one root that another has is that one's.
@@ -814,13 +853,16 @@ fn compile_project_files<O: TypeOracle>(
                 key: key.to_owned(),
                 dialect: ljos_ir::Dialect::of(&path.to_string_lossy()).unwrap_or_default(),
                 path: Some(path.to_owned()),
-                result: Err(vec![Diagnostic::warning(
-                    Code::LeftOut,
-                    why,
-                    SourceSpan::default(),
-                )]),
+                replaced: false,
+                result: Err(vec![left_out_of(why)]),
             });
         }
     }
     Ok(results)
+}
+
+/// `left-out`, for the reason `why`: what is told of a file a run does not
+/// read ([`Project::left_out`]).
+pub fn left_out_of(why: &str) -> Diagnostic {
+    Diagnostic::warning(Code::LeftOut, why, SourceSpan::default())
 }

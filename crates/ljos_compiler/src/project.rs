@@ -302,6 +302,16 @@ impl<O: TypeOracle> Project<O> {
         self.clashes.iter().map(String::as_str)
     }
 
+    /// Says whether `key` is one of [`clashes`](Self::clashes) now, for a
+    /// project whose files change after they were read.
+    pub(crate) fn set_clash(&mut self, key: &str, clashes: bool) {
+        if clashes {
+            self.clashes.insert(key.to_owned());
+        } else {
+            self.clashes.remove(key);
+        }
+    }
+
     /// Lowers each file written against Qt's API to Ljós's as it comes in,
     /// those already in too (docs/adr/0004-compat-lowering-before-the-ir.md).
     /// What the front end, the compiler and the IR see of such a file is
@@ -919,7 +929,14 @@ impl<O: TypeOracle> Project<O> {
             by_dir.entry(dir).or_default().push(name.to_owned());
         }
         for (path, text) in texts {
-            if file_names::is_component_file(path) {
+            if let Some(read) = file_names::gives_way_to(path, |name| texts.contains_key(name)) {
+                let key = file_names::stem(path).to_owned();
+                project.clashes.insert(key.clone());
+                project
+                    .left_out
+                    .entry(key)
+                    .or_insert((PathBuf::from(path), file_names::read_in_place(&read)));
+            } else if file_names::is_component_file(path) {
                 project.add_file(path, text.as_str());
             } else if is_script(path) {
                 project.add_script(path, text.as_str());
@@ -1050,20 +1067,22 @@ impl<O: TypeOracle> Project<O> {
         // its name is told apart from one an earlier root has.
         let mut read_here: HashMap<String, PathBuf> = HashMap::new();
         for (dir, names) in &dirs {
-            // `.ljos` first: of two files of one name, it is the one read.
-            let component_files = names
-                .iter()
-                .filter(|name| name.ends_with(".ljos"))
-                .chain(names.iter().filter(|name| name.ends_with(".qml")))
-                .filter(|name| file_names::is_component_file(name));
+            // Of two files of one name, the first is the one read.
+            let component_files = file_names::Dialect::READ_ORDER
+                .into_iter()
+                .flat_map(|dialect| {
+                    names
+                        .iter()
+                        .filter(move |name| file_names::Dialect::of(name) == Some(dialect))
+                });
             for name in component_files {
                 let path = dir.join(name);
                 let Some(key) = key(&path) else {
                     continue;
                 };
                 if let Some(read) = read_here.get(&key) {
-                    let read = read.file_name().unwrap_or_default().to_string_lossy();
-                    left_out.push((key.clone(), path, format!("`{read}` is read in its place")));
+                    let read = file_names::read_in_place(&read.to_string_lossy());
+                    left_out.push((key.clone(), path, read));
                     self.clashes.insert(key);
                     continue;
                 }
@@ -1413,8 +1432,12 @@ impl<O: TypeOracle> Project<O> {
             .map(|e| e.path())
             .filter(|p| is_component_path(p))
             .collect();
-        // `.ljos` first: of two files of one name, it is the one read.
-        paths.sort_by_key(|p| (!has_extension(p, file_names::LJOS), p.clone()));
+        // Of two files of one name, the first is the one read.
+        paths.sort_by_key(|p| {
+            let dialect = file_names::Dialect::of(&p.to_string_lossy());
+            let order = file_names::Dialect::READ_ORDER;
+            (order.iter().position(|d| Some(*d) == dialect), p.clone())
+        });
         let mut added = Vec::new();
         for path in paths {
             let Some(key) = key_under(base, prefix, &path) else {
@@ -1427,11 +1450,8 @@ impl<O: TypeOracle> Project<O> {
                     .is_some_and(|read| read.parent() == path.parent())
                 {
                     self.clashes.insert(key.clone());
-                    let read = self.file_name(&key);
-                    let read = read.rsplit('/').next().unwrap_or(&read);
-                    self.left_out
-                        .entry(key)
-                        .or_insert((path, format!("`{read}` is read in its place")));
+                    let read = file_names::read_in_place(&self.file_name(&key));
+                    self.left_out.entry(key).or_insert((path, read));
                 }
                 continue;
             }
