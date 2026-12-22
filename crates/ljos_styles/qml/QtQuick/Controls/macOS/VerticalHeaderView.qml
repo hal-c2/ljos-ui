@@ -13,7 +13,8 @@ import QtQuick.Controls.macOS.impl
 T.VerticalHeaderView {
     id: control
 
-    implicitWidth: contentWidth
+    // A view of no size makes no section, and so would never have one.
+    implicitWidth: Math.max(1, contentWidth)
     implicitHeight: syncView ? syncView.height : 0
 
     delegate: VerticalHeaderViewDelegate {}

@@ -346,16 +346,26 @@ pub(crate) fn host_complete(engine: &Engine, obj: ObjectId, host: Host) -> Resul
     Ok(())
 }
 
+/// What the content item itself asks for along one axis, whatever is
+/// inside it: nothing where there is none (tracked).
+pub(crate) fn own_size(
+    engine: &Engine,
+    obj: ObjectId,
+    content_item: PropIndex,
+    size: PropIndex,
+) -> f64 {
+    object(engine, obj, content_item)
+        .filter(|c| is_item(engine, *c))
+        .map_or(0.0, |c| num(engine, c, size))
+}
+
 /// How big the content of a host wants to be along one axis: what its
 /// content item asks for, or else what the one item inside it asks for.
 /// Several items say nothing; the author positions them and gives the
 /// size (checked on qml6).
 pub(crate) fn content_size(engine: &Engine, obj: ObjectId, host: Host, size: PropIndex) -> f64 {
-    let Some(ci) = object(engine, obj, host.content_item).filter(|c| is_item(engine, *c)) else {
-        return 0.0;
-    };
-    let own = num(engine, ci, size);
-    if own > 0.0 {
+    let own = own_size(engine, obj, host.content_item, size);
+    if own > 0.0 || object(engine, obj, host.content_item).is_none() {
         return own;
     }
     match content_children(engine, obj, host).as_slice() {

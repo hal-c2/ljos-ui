@@ -2063,11 +2063,15 @@ each of these too, drawn as the Basic style would (a card is Basic's
 frame), so the promise below holds both ways. It has every control
 `Ljos.Controls.Basic` has, so a file moves from one to the other by its
 import alone: it draws each of them in its own style, and `FileDialog`,
-`FolderDialog`, `AbstractButton`, `ButtonGroup` and the `Overlay` a
-popup attaches to reach its window's overlay are the same types in both.
+`FolderDialog`, `ButtonGroup` and the `Overlay` a popup attaches to
+reach its window's overlay are the same types in both.
 So is `AbstractControl`, the template the controls are built on, which
 a property that takes a control of any kind is typed with (`property
-Controls.AbstractControl held: button`). `Label`, `TextField` and
+Controls.AbstractControl held: button`). `AbstractButton` and
+`Container` draw nothing in either, and are as big as the parts an
+application gives them: a bare `AbstractButton` with a content item of
+120 by 40 has that room in a layout. As `Control` they are the module's
+own, so a `Button` is no kind of its `AbstractButton`. `Label`, `TextField` and
 `TextArea` are text items, as they are in Qt, so they are not of it. The module's `Control` is a
 styled one that sizes by its content, as Qt's is, and a `Button` is no
 kind of it (`// Qt 6.11:` refuses `property Control held: button` too).

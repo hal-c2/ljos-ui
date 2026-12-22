@@ -25,7 +25,8 @@ use std::rc::Rc;
 use ljos_a11y::accesskit::Role as AkRole;
 use ljos_a11y::{NodeData, Role};
 use ljos_engine::{
-    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Value, WriteKind, ljos_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, PropIndex, Value, WriteKind,
+    ljos_impl,
 };
 use ljos_quick::keys::{KeyItem, key, register_key_item};
 use ljos_quick::{AccessibleAction, AccessibleItem, register_accessible_item};
@@ -137,8 +138,13 @@ pub(crate) fn prepare(engine: &Engine, obj: ObjectId) -> Result<(), EngineError>
 /// in the Flickable the view made asks for. -1 when nothing says, which
 /// leaves it to the Flickable (tracked).
 fn content_extent(engine: &Engine, view: ObjectId, st: &ViewState, horizontal: bool) -> f64 {
+    let implicit = if horizontal {
+        Item::IMPLICIT_WIDTH.index
+    } else {
+        Item::IMPLICIT_HEIGHT.index
+    };
     let Some(f) = flickable_of(engine, view) else {
-        return -1.0;
+        return plain_extent(engine, view, implicit);
     };
     if st.made.get() != Some(f) {
         let size = if horizontal {
@@ -148,11 +154,6 @@ fn content_extent(engine: &Engine, view: ObjectId, st: &ViewState, horizontal: b
         };
         return num(engine, f, size);
     }
-    let implicit = if horizontal {
-        Item::IMPLICIT_WIDTH.index
-    } else {
-        Item::IMPLICIT_HEIGHT.index
-    };
     match items_in(engine, view).as_slice() {
         [one] => Some(num(engine, *one, implicit))
             .filter(|n| *n > 0.0)
@@ -161,9 +162,40 @@ fn content_extent(engine: &Engine, view: ObjectId, st: &ViewState, horizontal: b
     }
 }
 
+/// [`content_extent`] for a view that was given a content item that is no
+/// Flickable. Such a view scrolls nothing, but is as large as its content
+/// all the same: the one item declared in the view, or the content item
+/// itself when nothing was; several items ask for nothing (qml6).
+fn plain_extent(engine: &Engine, view: ObjectId, implicit: PropIndex) -> f64 {
+    let Some(content) = plain_content(engine, view) else {
+        return -1.0;
+    };
+    let one = match items_in(engine, view).as_slice() {
+        [] if declares(engine, view) => return -1.0,
+        [] => content,
+        [one] => *one,
+        _ => return 0.0,
+    };
+    Some(num(engine, one, implicit))
+        .filter(|n| *n > 0.0)
+        .unwrap_or(-1.0)
+}
+
+/// The content item of a view, where it is no Flickable (tracked).
+fn plain_content(engine: &Engine, view: ObjectId) -> Option<ObjectId> {
+    object(engine, view, Control::CONTENT_ITEM.index)
+        .filter(|c| is_item(engine, *c) && !flickable::is_flickable(engine, *c))
+}
+
 /// Whether anything was declared in the view (tracked).
-fn has_content(engine: &Engine, view: ObjectId) -> bool {
+fn declares(engine: &Engine, view: ObjectId) -> bool {
     matches!(engine.read(view, Pane::CONTENT_DATA.index), Value::List(l) if !l.is_empty())
+}
+
+/// Whether the view has content: something declared in it, or an item in
+/// place of what it scrolls (tracked).
+fn has_content(engine: &Engine, view: ObjectId) -> bool {
+    declares(engine, view) || plain_content(engine, view).is_some()
 }
 
 #[ljos_impl]

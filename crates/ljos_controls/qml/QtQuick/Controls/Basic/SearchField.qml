@@ -9,9 +9,10 @@ T.SearchField {
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
-                             implicitContentHeight + topPadding + bottomPadding,
-                             searchIndicator.implicitIndicatorHeight,
-                             clearIndicator.implicitIndicatorHeight)
+                             Math.max(implicitContentHeight,
+                                      searchIndicator.implicitIndicatorHeight,
+                                      clearIndicator.implicitIndicatorHeight)
+                             + topPadding + bottomPadding)
 
     // The text keeps clear of the buttons: the search button is always
     // there, the clear button only while there is text to clear.
@@ -101,9 +102,13 @@ T.SearchField {
     // assistive technology.
     contentItem: Component {
         TextField {
+            // The field scrolls its text: what is typed never widens it.
+            implicitWidth: 0
             text: control.text
             leftPadding: 6
             rightPadding: 6
+            topPadding: 6 - control.padding
+            bottomPadding: 6 - control.padding
 
             font: control.font
             color: control.palette.text

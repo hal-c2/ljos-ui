@@ -15,6 +15,11 @@ T.SplitView {
 
     readonly property var look: Aqua.roles(control.palette)
 
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                            contentWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                             contentHeight + topPadding + bottomPadding)
+
     handle: Component {
         Item {
             readonly property bool horizontal: control.orientation === Qt.Horizontal

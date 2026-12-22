@@ -84,6 +84,8 @@ T.ComboBox {
         TextField {
             id: field
 
+            // The field scrolls its text: a long row never widens the box.
+            implicitWidth: 0
             leftPadding: 0
             rightPadding: 0
             topPadding: 0

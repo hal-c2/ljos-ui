@@ -28,7 +28,7 @@ use ljos_quick::keys::{KeyItem, key, register_key_item};
 use ljos_quick::{Item, KeyEvent, Modifiers, child_items, is_item, set_parent_item};
 
 use crate::button::{AbstractButton, held_by_pointer};
-use crate::containers::{Host, content_size, host_complete};
+use crate::containers::{Host, host_complete};
 use crate::control::{Control, focus_policy, no_key, takes_input};
 use crate::menu::Menu;
 use crate::popup::{self, Popup, close_policy};
@@ -240,12 +240,33 @@ pub struct MenuBar {
 const CONTENT_ASKED: ljos_engine::Reset = ljos_engine::Reset::Follow(content_asked);
 
 fn content_asked(engine: &Engine, bar: ObjectId, size: ljos_engine::PropIndex) -> Value {
-    let asked = if size == MenuBar::CONTENT_WIDTH.index {
-        Item::IMPLICIT_WIDTH
+    Value::Real(content_size(
+        engine,
+        bar,
+        size == MenuBar::CONTENT_WIDTH.index,
+    ))
+}
+
+/// What the bar's items ask for together along one axis (tracked): their
+/// implicit widths one beside the other with the bar's spacing between, or
+/// the highest implicit height. The content item only places them, so what
+/// it asks for itself is not counted (qml6).
+fn content_size(engine: &Engine, bar: ObjectId, horizontal: bool) -> f64 {
+    let _ = engine.read(bar, MenuBar::COUNT.index);
+    let items = items(engine, bar);
+    if horizontal {
+        let gaps = items.len().saturating_sub(1) as f64;
+        let widths = items
+            .iter()
+            .map(|i| num(engine, *i, Item::IMPLICIT_WIDTH.index))
+            .sum::<f64>();
+        widths + gaps * num(engine, bar, Control::SPACING.index)
     } else {
-        Item::IMPLICIT_HEIGHT
-    };
-    Value::Real(content_size(engine, bar, BAR, asked.index))
+        items
+            .iter()
+            .map(|i| num(engine, *i, Item::IMPLICIT_HEIGHT.index))
+            .fold(0.0, f64::max)
+    }
 }
 
 impl Default for MenuBar {
@@ -463,10 +484,10 @@ fn init_bar(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
     changed(e, bar)?;
 
     bind_default(e, bar, MenuBar::CONTENT_WIDTH.index, move |e| {
-        Value::Real(content_size(e, bar, BAR, Item::IMPLICIT_WIDTH.index))
+        Value::Real(content_size(e, bar, true))
     })?;
     bind_default(e, bar, MenuBar::CONTENT_HEIGHT.index, move |e| {
-        Value::Real(content_size(e, bar, BAR, Item::IMPLICIT_HEIGHT.index))
+        Value::Real(content_size(e, bar, false))
     })?;
     e.bind_initial(bar, Control::IMPLICIT_CONTENT_WIDTH.index, move |e| {
         Value::Real(num(e, bar, MenuBar::CONTENT_WIDTH.index))

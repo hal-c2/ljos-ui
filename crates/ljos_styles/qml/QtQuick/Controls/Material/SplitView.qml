@@ -13,6 +13,11 @@ import QtQuick.Templates as T
 T.SplitView {
     id: control
 
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                            contentWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                             contentHeight + topPadding + bottomPadding)
+
     handle: Component {
         Item {
             implicitWidth: control.orientation === Qt.Horizontal ? 8 : control.width

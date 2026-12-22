@@ -11,6 +11,11 @@ import QtQuick.Templates as T
 T.SplitView {
     id: control
 
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                            contentWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                             contentHeight + topPadding + bottomPadding)
+
     // DECISION: only the line is lit, not the whole 5-pixel bar, which
     // would be a loud blue stripe for a pointer merely passing over it.
     handle: Component {

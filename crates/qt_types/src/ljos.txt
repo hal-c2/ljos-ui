@@ -221,7 +221,7 @@ module Ljos.Blocks
 		signal countChanged
 
 module Ljos.Controls
-	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractButton QtQuick/Controls/Basic/AbstractButton.qml
 	AbstractControl QtQuick.Templates.Control
 	Action QtQuick.Templates.Action
 	ActionGroup QtQuick.Templates.ActionGroup
@@ -237,7 +237,7 @@ module Ljos.Controls
 	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/ComboBox.qml
-	Container QtQuick.Templates.Container
+	Container QtQuick/Controls/Basic/Container.qml
 	ContextMenu QtQuick.Controls.ContextMenu
 	Control Ljos/Controls/Control.qml
 	DayOfWeekRow Ljos/Controls/DayOfWeekRow.qml
@@ -601,7 +601,7 @@ module Ljos.Controls
 		prototype QtQuick.Templates.AbstractWeekNumberColumn named
 
 module Ljos.Controls.Basic
-	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractButton QtQuick/Controls/Basic/AbstractButton.qml
 	AbstractControl QtQuick.Templates.Control
 	Action QtQuick.Templates.Action
 	ActionGroup QtQuick.Templates.ActionGroup
@@ -617,7 +617,7 @@ module Ljos.Controls.Basic
 	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox QtQuick/Controls/Basic/ComboBox.qml
-	Container QtQuick.Templates.Container
+	Container QtQuick/Controls/Basic/Container.qml
 	ContextMenu QtQuick.Controls.ContextMenu
 	Control QtQuick/Controls/Basic/Control.qml
 	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
@@ -731,7 +731,7 @@ module Ljos.Controls.Basic
 		signal iconNameChanged
 
 module Ljos.Controls.Fluent
-	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractButton QtQuick/Controls/Basic/AbstractButton.qml
 	Action QtQuick.Templates.Action
 	ActionGroup QtQuick.Templates.ActionGroup
 	Appearance Ljos.Design.Appearance
@@ -746,7 +746,7 @@ module Ljos.Controls.Fluent
 	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/Fluent/ComboBox.qml
-	Container QtQuick.Templates.Container
+	Container QtQuick/Controls/Basic/Container.qml
 	ContextMenu QtQuick.Controls.ContextMenu
 	Control Ljos/Controls/Fluent/Control.qml
 	DayOfWeekRow Ljos/Controls/Fluent/DayOfWeekRow.qml
@@ -1249,7 +1249,7 @@ module Ljos.Controls.Fluent.impl
 		signal schemeChanged
 
 module Ljos.Controls.Fusion
-	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractButton QtQuick/Controls/Basic/AbstractButton.qml
 	AbstractControl QtQuick.Templates.Control
 	Action QtQuick.Templates.Action
 	ActionGroup QtQuick.Templates.ActionGroup
@@ -1264,7 +1264,7 @@ module Ljos.Controls.Fusion
 	CheckBox QtQuick/Controls/Fusion/CheckBox.qml
 	CheckDelegate QtQuick/Controls/Fusion/CheckDelegate.qml
 	ComboBox QtQuick/Controls/Fusion/ComboBox.qml
-	Container QtQuick.Templates.Container
+	Container QtQuick/Controls/Basic/Container.qml
 	ContextMenu QtQuick.Controls.ContextMenu
 	Control QtQuick/Controls/Basic/Control.qml
 	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
@@ -1570,7 +1570,7 @@ module Ljos.Controls.LiquidGlass
 		method materialFor
 
 module Ljos.Controls.Material
-	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractButton QtQuick/Controls/Basic/AbstractButton.qml
 	Action QtQuick.Templates.Action
 	ActionGroup QtQuick.Templates.ActionGroup
 	Appearance Ljos.Design.Appearance
@@ -1585,7 +1585,7 @@ module Ljos.Controls.Material
 	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/Material/ComboBox.qml
-	Container QtQuick.Templates.Container
+	Container QtQuick/Controls/Basic/Container.qml
 	ContextMenu QtQuick.Controls.ContextMenu
 	Control Ljos/Controls/Material/Control.qml
 	DayOfWeekRow Ljos/Controls/Material/DayOfWeekRow.qml
@@ -2308,7 +2308,7 @@ module Ljos.Controls.Material.impl
 		signal lineWidthChanged
 
 module Ljos.Controls.Universal
-	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractButton QtQuick/Controls/Basic/AbstractButton.qml
 	AbstractControl QtQuick.Templates.Control
 	Action QtQuick.Templates.Action
 	ActionGroup QtQuick.Templates.ActionGroup
@@ -2323,7 +2323,7 @@ module Ljos.Controls.Universal
 	CheckBox QtQuick/Controls/Universal/CheckBox.qml
 	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ComboBox QtQuick/Controls/Basic/ComboBox.qml
-	Container QtQuick.Templates.Container
+	Container QtQuick/Controls/Basic/Container.qml
 	ContextMenu QtQuick.Controls.ContextMenu
 	Control QtQuick/Controls/Basic/Control.qml
 	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
@@ -2395,7 +2395,7 @@ module Ljos.Controls.Universal
 		prototype QtQuick.Controls.Universal.ApplicationWindow named
 
 module Ljos.Controls.Windows
-	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractButton QtQuick/Controls/Basic/AbstractButton.qml
 	Action QtQuick.Templates.Action
 	ActionGroup QtQuick.Templates.ActionGroup
 	Appearance Ljos.Design.Appearance
@@ -2410,7 +2410,7 @@ module Ljos.Controls.Windows
 	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/Windows/ComboBox.qml
-	Container QtQuick.Templates.Container
+	Container QtQuick/Controls/Basic/Container.qml
 	ContextMenu QtQuick.Controls.ContextMenu
 	Control Ljos/Controls/Windows/Control.qml
 	DayOfWeekRow Ljos/Controls/Windows/DayOfWeekRow.qml
@@ -3045,7 +3045,7 @@ module Ljos.Controls.Windows.impl
 		signal schemeChanged
 
 module Ljos.Controls.iOS
-	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractButton QtQuick/Controls/Basic/AbstractButton.qml
 	Action QtQuick.Templates.Action
 	ActionGroup QtQuick.Templates.ActionGroup
 	Appearance Ljos.Design.Appearance
@@ -3060,7 +3060,7 @@ module Ljos.Controls.iOS
 	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/iOS/ComboBox.qml
-	Container QtQuick.Templates.Container
+	Container QtQuick/Controls/Basic/Container.qml
 	ContextMenu QtQuick.Controls.ContextMenu
 	Control Ljos/Controls/iOS/Control.qml
 	DayOfWeekRow Ljos/Controls/iOS/DayOfWeekRow.qml
@@ -3586,7 +3586,7 @@ module Ljos.Controls.impl
 		prototype QtQuick.Item named
 
 module Ljos.Controls.macOS
-	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractButton QtQuick/Controls/Basic/AbstractButton.qml
 	Action QtQuick.Templates.Action
 	ActionGroup QtQuick.Templates.ActionGroup
 	Appearance Ljos.Design.Appearance
@@ -3601,7 +3601,7 @@ module Ljos.Controls.macOS
 	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/macOS/ComboBox.qml
-	Container QtQuick.Templates.Container
+	Container QtQuick/Controls/Basic/Container.qml
 	ContextMenu QtQuick.Controls.ContextMenu
 	Control Ljos/Controls/macOS/Control.qml
 	DayOfWeekRow Ljos/Controls/macOS/DayOfWeekRow.qml
@@ -10661,7 +10661,7 @@ module QtQuick
 		signal bottomChanged
 
 module QtQuick.Controls
-	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractButton QtQuick/Controls/Basic/AbstractButton.qml
 	Action QtQuick.Templates.Action
 	ActionGroup QtQuick.Templates.ActionGroup
 	ApplicationWindow QtQuick/Controls/Basic/ApplicationWindow.qml
@@ -10673,7 +10673,7 @@ module QtQuick.Controls
 	CheckBox QtQuick/Controls/Basic/CheckBox.qml
 	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ComboBox QtQuick/Controls/Basic/ComboBox.qml
-	Container QtQuick.Templates.Container
+	Container QtQuick/Controls/Basic/Container.qml
 	ContextMenu QtQuick.Controls.ContextMenu
 	Control QtQuick/Controls/Basic/Control.qml
 	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
@@ -10757,7 +10757,7 @@ module QtQuick.Controls
 		signal requested position:point
 
 module QtQuick.Controls.Basic
-	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractButton QtQuick/Controls/Basic/AbstractButton.qml
 	Action QtQuick.Templates.Action
 	ActionGroup QtQuick.Templates.ActionGroup
 	ApplicationWindow QtQuick/Controls/Basic/ApplicationWindow.qml
@@ -10769,7 +10769,7 @@ module QtQuick.Controls.Basic
 	CheckBox QtQuick/Controls/Basic/CheckBox.qml
 	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ComboBox QtQuick/Controls/Basic/ComboBox.qml
-	Container QtQuick.Templates.Container
+	Container QtQuick/Controls/Basic/Container.qml
 	ContextMenu QtQuick.Controls.ContextMenu
 	Control QtQuick/Controls/Basic/Control.qml
 	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
@@ -10829,6 +10829,8 @@ module QtQuick.Controls.Basic
 	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
 	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
 	WeekNumberColumn QtQuick/Controls/Basic/WeekNumberColumn.qml
+	type QtQuick/Controls/Basic/AbstractButton.qml AbstractButton
+		prototype QtQuick.Templates.AbstractButton named
 	type QtQuick/Controls/Basic/ApplicationWindow.qml ApplicationWindow
 		prototype QtQuick.Templates.ApplicationWindow named
 	type QtQuick/Controls/Basic/BusyIndicator.qml BusyIndicator
@@ -10841,6 +10843,8 @@ module QtQuick.Controls.Basic
 		prototype QtQuick.Templates.CheckDelegate named
 	type QtQuick/Controls/Basic/ComboBox.qml ComboBox
 		prototype QtQuick.Templates.ComboBox named
+	type QtQuick/Controls/Basic/Container.qml Container
+		prototype QtQuick.Templates.Container named
 	type QtQuick/Controls/Basic/Control.qml Control
 		prototype QtQuick.Templates.Control named
 	type QtQuick/Controls/Basic/DayOfWeekRow.qml DayOfWeekRow

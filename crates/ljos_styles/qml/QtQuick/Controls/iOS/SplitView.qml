@@ -6,6 +6,11 @@ import QtQuick.Controls.iOS.impl
 T.SplitView {
     id: host
 
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                            contentWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                             contentHeight + topPadding + bottomPadding)
+
     // DECISION: the handle takes 1 point of layout (the separator) and a
     // 44-point target through containmentMask, so panes keep their room.
     handle: Component {

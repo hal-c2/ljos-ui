@@ -14,9 +14,10 @@ T.AbstractDayOfWeekRow {
 
     readonly property var look: Aqua.roles(control.palette)
 
-    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+    // Qt 6.11: the calendar parts do not count the background's insets.
+    implicitWidth: Math.max(implicitBackgroundWidth,
                             implicitContentWidth + leftPadding + rightPadding)
-    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+    implicitHeight: Math.max(implicitBackgroundHeight,
                              implicitContentHeight + topPadding + bottomPadding)
 
     spacing: 6

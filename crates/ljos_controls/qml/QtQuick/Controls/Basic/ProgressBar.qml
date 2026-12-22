@@ -17,7 +17,8 @@ T.ProgressBar {
         Item {
             id: track
 
-            implicitWidth: 200
+            // Narrower than the groove, which gives the bar its width.
+            implicitWidth: 116
             implicitHeight: 6
             clip: control.indeterminate
 

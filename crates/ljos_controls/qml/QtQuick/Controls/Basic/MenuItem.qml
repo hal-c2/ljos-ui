@@ -23,16 +23,16 @@ T.MenuItem {
     // room for it.
     indicator: Component {
         Item {
-            implicitWidth: 28
-            implicitHeight: 28
+            implicitWidth: control.checkable ? 28 : 0
+            implicitHeight: control.checkable ? 28 : 0
             x: control.mirrored ? control.width - width - control.rightPadding : control.leftPadding
             y: control.topPadding + (control.availableHeight - height) / 2
             visible: control.checked
 
             // The mark is a filled square: a neutral drawing of our own.
             Rectangle {
-                x: (parent.width - width) / 2
-                y: (parent.height - height) / 2
+                x: 7
+                y: 7
                 width: 14
                 height: 14
                 radius: 2

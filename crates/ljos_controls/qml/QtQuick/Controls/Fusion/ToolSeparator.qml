@@ -11,7 +11,7 @@ T.ToolSeparator {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    horizontalPadding: vertical ? 6 : 2
+    padding: vertical ? 6 : 2
     verticalPadding: vertical ? 2 : 6
 
     // A groove: a dark line with a light one beside it.
