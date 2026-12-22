@@ -963,6 +963,8 @@ const SWAPPED: &str = r#"
 import QtQuick
 Item {
     id: top
+    // As a test's TestCase: what is above a window does not hide it.
+    visible: false
     width: 300; height: 300
     property int shown: 0
     property int unseen: 0
@@ -990,7 +992,8 @@ Item {
 "#;
 
 /// Without a host the scene's picture is each window's: a window hears
-/// `frameSwapped` when what it shows changed, and no other does.
+/// `frameSwapped` when what it shows changed, and no other does, whatever
+/// is above it.
 #[test]
 fn a_window_no_host_shows_hears_of_its_own_pictures() {
     let e = engine();
@@ -1003,8 +1006,12 @@ fn a_window_no_host_shows_hears_of_its_own_pictures() {
     assert_eq!(count("shown"), 0, "not shown yet");
     assert_eq!(count("beside"), 1, "shown from the start");
 
+    // A period after `other`'s picture, as on a screen: no time passed
+    // since it.
     e.write_by_name(win, "visible", Value::Bool(true)).unwrap();
     stage.drive().settle().unwrap();
+    assert_eq!(count("shown"), 0, "not before the next period");
+    stage.drive().advance(20).unwrap();
     assert_eq!(count("shown"), 1, "its first picture");
     assert_eq!(count("beside"), 1, "nothing of it changed");
 
@@ -1012,8 +1019,12 @@ fn a_window_no_host_shows_hears_of_its_own_pictures() {
     assert_eq!(count("shown"), 1, "no picture at rest");
 
     let box_ = find(&e, win, "box");
-    e.write_by_name(box_, "color", Value::String("green".into()))
-        .unwrap();
+    let seen = |obj| flag(&e, obj, "visible");
+    assert!(
+        !seen(top) && seen(win) && seen(box_),
+        "the item above hides no window"
+    );
+    e.write_by_name(box_, "width", Value::Int(40)).unwrap();
     stage.drive().advance(100).unwrap();
     assert_eq!(count("shown"), 2, "what it shows changed");
     assert_eq!(count("beside"), 1, "another window's change");
@@ -1027,6 +1038,12 @@ fn a_window_no_host_shows_hears_of_its_own_pictures() {
     assert_eq!(count("unseen"), 0, "a hidden window draws nothing");
     assert_eq!(count("shown"), 3);
     assert_eq!(count("beside"), 1);
+
+    e.write_by_name(win, "visible", Value::Bool(false)).unwrap();
+    stage.drive().advance(100).unwrap();
+    e.write_by_name(win, "visible", Value::Bool(true)).unwrap();
+    stage.drive().advance(100).unwrap();
+    assert_eq!(count("shown"), 4, "shown again, a picture again");
 }
 
 /// A handler that changes the window it is told of draws once a display

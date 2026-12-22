@@ -6,6 +6,10 @@
 //! the scene tells [`picture_made`], which tells each shown window whose
 //! own items changed, in a turn of its own after the frame.
 //!
+//! A window is a picture of its own, as on a screen: what is above it in
+//! the item tree does not hide it. A test's windows sit in its `TestCase`,
+//! which shows nothing.
+//!
 //! Pictures are told of no faster than the display refreshes: a handler
 //! that changes what it is told of (a counter shown in the window) draws
 //! once a period, as on a screen, rather than asking for a frame at once
@@ -14,7 +18,7 @@
 use std::cell::{Cell, RefCell};
 
 use ljos_engine::{Engine, ObjectId};
-use ljos_quick::{Item, Picture};
+use ljos_quick::Picture;
 use ljos_runtime::Time;
 
 use super::{Window, WindowSystem, stand_in_made, stand_in_root};
@@ -79,10 +83,13 @@ fn picture_made(engine: &Engine, picture: &Picture<'_>) {
         let mut seen = swaps.seen.borrow_mut();
         seen.retain(|s| engine.is_alive(s.window));
         for (win, shows) in windows.iter().map(|w| (*w, *w)).chain(stand_in) {
-            if !listens(engine, win)
-                || !engine.untrack(|| flag(engine, win, Window::VISIBLE.index))
-                || !picture.shows(shows)
+            if !listens(engine, win) || !engine.untrack(|| flag(engine, win, Window::VISIBLE.index))
             {
+                // Shown again, or heard again, it is given a picture.
+                seen.retain(|s| s.window != win);
+                continue;
+            }
+            if !picture.holds(shows) && top_of(engine, shows) != root {
                 continue;
             }
             // A window first drawn here, or drawn by another scene before,
@@ -117,6 +124,21 @@ fn picture_made(engine: &Engine, picture: &Picture<'_>) {
     if told {
         queue(engine);
     }
+}
+
+/// The item at the top of the tree `item` is in: a scene's root holds
+/// what it has not taken in yet, a hidden item's children say.
+fn top_of(engine: &Engine, item: ObjectId) -> ObjectId {
+    engine.untrack(|| {
+        let mut at = item;
+        for _ in 0..DEPTH {
+            match engine.visual_parent(at) {
+                Some(p) => at = p,
+                None => break,
+            }
+        }
+        at
+    })
 }
 
 /// Whether anything hears `win`'s `frameSwapped`.
@@ -162,21 +184,10 @@ fn tell(engine: &Engine) {
     }
 }
 
-/// Whether `win` is shown and `shows`, what it draws, is drawn: neither
-/// it nor any item above it is hidden.
+/// Whether `win` is shown, and `shows`, what it draws, is there. Only
+/// the window's own `visible` counts: the items above it do not hide it.
 fn shown(engine: &Engine, win: ObjectId, shows: ObjectId) -> bool {
-    if !engine.is_alive(win) || !engine.untrack(|| flag(engine, win, Window::VISIBLE.index)) {
-        return false;
-    }
-    let mut at = Some(shows);
-    for _ in 0..DEPTH {
-        let Some(item) = at else {
-            return true;
-        };
-        if !engine.is_alive(item) || !engine.untrack(|| flag(engine, item, Item::VISIBLE.index)) {
-            return false;
-        }
-        at = engine.visual_parent(item);
-    }
-    false
+    engine.is_alive(win)
+        && engine.is_alive(shows)
+        && engine.untrack(|| flag(engine, win, Window::VISIBLE.index))
 }

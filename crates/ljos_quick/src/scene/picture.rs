@@ -1,4 +1,4 @@
-//! Who is told that a scene made a new picture.
+//! Who is told of the picture each frame of a scene composed.
 //!
 //! A host with a screen knows when a picture reached it and says so
 //! itself. A scene drawn with no screen (a test, an off-screen run) has
@@ -12,9 +12,19 @@ use ljos_engine::{Engine, ObjectId};
 
 use super::QuickScene;
 
-/// What a frame's new picture shows, for a [`PictureMade`] hook.
+/// What a frame's picture holds, for a [`PictureMade`] hook.
 pub struct Picture<'a> {
     pub(super) scene: &'a QuickScene,
+}
+
+impl std::fmt::Debug for Picture<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Picture")
+            .field("scene", &self.scene.id)
+            .field("root", &self.scene.root)
+            .field("epoch", &self.epoch())
+            .finish()
+    }
 }
 
 impl Picture<'_> {
@@ -34,24 +44,10 @@ impl Picture<'_> {
         self.scene.tree.composed_epoch().unwrap_or(0)
     }
 
-    /// Whether `item` is drawn in this picture: it is in the scene, and
-    /// neither it nor anything above it is hidden.
-    pub fn shows(&self, item: ObjectId) -> bool {
-        let tree = &self.scene.tree;
-        let mut at = self.scene.node_of(item);
-        if at.is_none() {
-            return false;
-        }
-        while let Some(id) = at {
-            let Some(node) = tree.node(id) else {
-                return false;
-            };
-            if node.is_pruned() {
-                return false;
-            }
-            at = node.parent();
-        }
-        true
+    /// Whether `item` is one of this scene's: what it and the items below
+    /// it draw is kept in this scene's tree, shown or not.
+    pub fn holds(&self, item: ObjectId) -> bool {
+        self.scene.node_of(item).is_some()
     }
 
     /// Whether what `item` and the items below it draw changed after
@@ -65,14 +61,15 @@ impl Picture<'_> {
     }
 }
 
-/// Told, during the frame, of each new picture a scene composed. It runs
-/// no script there: what it has to say it says in a later turn.
+/// Told, during the frame, of the picture each frame of a scene composed,
+/// a new one or the last again. It runs no script there: what it has to
+/// say it says in a later turn.
 pub type PictureMade = fn(&Engine, &Picture<'_>);
 
 #[derive(Default)]
 struct Hook(Cell<Option<PictureMade>>);
 
-/// Tells `hook` of every new picture the engine's scenes compose. The
+/// Tells `hook` of every picture the engine's scenes compose. The
 /// window types live above this crate; they say from it when a window
 /// with no screen has been given a picture.
 pub fn register_picture_made(engine: &Engine, hook: PictureMade) {
