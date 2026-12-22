@@ -157,7 +157,8 @@ pub struct RenderNode {
     /// reuse their cached world transform and effective opacity.
     pub(crate) stamp: u64,
     pub(crate) parent_stamp: u64,
-    /// The epoch of the last change to this node or to one below it.
+    /// The epoch of the last change to this node or to one below it, those
+    /// in a node drawn alone left out.
     pub(crate) changed: u64,
     /// Where this node's subtree sat in the snapshot that last composed it.
     pub(crate) span: Span,
@@ -266,7 +267,8 @@ impl RenderNode {
     }
     /// The [epoch](RenderTree::composed_epoch) of the last change to this
     /// node or to one below it: what it shows changed since a picture
-    /// composed at an earlier epoch.
+    /// composed at an earlier epoch. What changes in a node drawn alone
+    /// ([`RenderTree::set_alone`]) is no change to those above it.
     pub fn changed(&self) -> u64 {
         self.changed
     }
@@ -413,11 +415,14 @@ impl RenderTree {
     }
 
     /// A change at `id`: a new epoch, and `id` and its ancestors remember it
-    /// so that compose walks down to it and copies what did not change.
+    /// so that compose walks down to it and copies what did not change. Not
+    /// past a node drawn alone: those above it show nothing of it, and
+    /// compose comes to it by itself.
     fn touch(&mut self, id: NodeId) {
         self.epoch += 1;
-        // Marks made since the last compose reach the root, so the first
-        // node found marked has marked ancestors.
+        // Marks made since the last compose reach the root, or the node
+        // drawn alone they are in, so the first node found marked has
+        // marked ancestors as far as that.
         let since = self.cache.as_ref().map_or(0, |c| c.epoch);
         let mut cur = Some(id);
         while let Some(c) = cur {
@@ -429,6 +434,9 @@ impl RenderTree {
             }
             n.changed = self.epoch;
             cur = n.parent;
+            if self.is_alone(c) {
+                return;
+            }
         }
     }
 
@@ -580,6 +588,7 @@ impl RenderTree {
         // each node looked up once: every item that moves comes here,
         // every frame.
         let since = self.cache.as_ref().map_or(0, |c| c.epoch);
+        let moved_alone = self.is_alone(id);
         let Some(n) = self.nodes.get_mut(id) else {
             return;
         };
@@ -597,6 +606,8 @@ impl RenderTree {
         if touching {
             n.changed = epoch;
         }
+        // As `touch` does, no mark goes past a node drawn alone.
+        touching &= !moved_alone;
         // The parent's subtree bounds depend on where this child sits.
         let mut cur = n.parent;
         let mut first = true;
@@ -612,6 +623,7 @@ impl RenderTree {
                     touching = false;
                 } else {
                     n.changed = epoch;
+                    touching = self.alone.is_empty() || !self.alone.iter().any(|a| a.node == c);
                 }
             }
             if bounds_marked && !touching {
@@ -682,6 +694,11 @@ impl RenderTree {
             return;
         }
         self.alone.retain(|a| a.node != id);
+        // Marked while it was alone, it left those above it unmarked, and
+        // they draw it again.
+        if !alone && let Some(p) = self.nodes[id].parent {
+            self.touch(p);
+        }
         if alone {
             let seq = self.next_alone;
             self.next_alone += 1;
