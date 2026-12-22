@@ -70,6 +70,11 @@ pub enum DevMsg {
     Failed(Vec<CompileFault>),
     /// The files are what the application runs again: nothing is wrong.
     Cleared,
+    /// The files that are not read because another of their directory is
+    /// (`Card.qml` beside `Card.ljos`), all of them, when they are others
+    /// than the last time: after the news of the save that made them so,
+    /// which may be none. The application goes on.
+    LeftOut(Vec<CompileFault>),
     /// These pictures were saved: the images that show them load them
     /// again. Comes before the news of the files saved with them.
     Pictures(Vec<PathBuf>),
@@ -91,6 +96,7 @@ impl DevMsg {
             DevMsg::ThemeFailed(_) => "theme_failed",
             DevMsg::Failed(_) => "failed",
             DevMsg::Cleared => "cleared",
+            DevMsg::LeftOut(_) => "left_out",
             DevMsg::Idle => "idle",
             DevMsg::Pictures(_) => "pictures",
             DevMsg::DataFiles(_) => "data_files",
@@ -759,6 +765,10 @@ impl<O: TypeOracle + Clone> Run<O> {
             self.debounce.flush();
         }
         if !self.build_files(flushed) {
+            return false;
+        }
+        let left_out = lock(&self.reloader).take_left_out();
+        if left_out.is_some_and(|files| !(self.sink)(DevMsg::LeftOut(files))) {
             return false;
         }
         if !flushed || self.flushing {

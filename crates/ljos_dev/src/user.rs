@@ -179,6 +179,8 @@ fn has_user_files(dir: &UserDir, theme: bool) -> bool {
 trait Layers {
     fn provide(&self, key: &str) -> Option<Result<Arc<CompiledFile>, String>>;
     fn take_refused(&self) -> Vec<CompileFault>;
+    /// [`Reloader::take_left_out`].
+    fn take_left_out(&self) -> Option<Vec<CompileFault>>;
     /// Starts the watcher over the files, and asks it to read them now
     /// when `flush`. It keeps a watch on the disk when `follow`, and
     /// otherwise reads only when asked.
@@ -206,6 +208,10 @@ where
 
     fn take_refused(&self) -> Vec<CompileFault> {
         lock(self).take_refused()
+    }
+
+    fn take_left_out(&self) -> Option<Vec<CompileFault>> {
+        lock(self).take_left_out()
     }
 
     fn spawn(&self, sink: Sink, flush: bool, follow: bool) -> Result<Watcher, WatchError> {
@@ -302,10 +308,9 @@ where
             Reloader::layered_base(dir.clone(), sources.clone(), oracle)
         };
         for (key, file) in seeds {
-            let text = [ljos_ir::Dialect::Ljos, ljos_ir::Dialect::Qml]
-                .into_iter()
-                .find_map(|d| sources.files.get(&d.file_name(&key)));
-            if let Some(text) = text {
+            // The text it was compiled from: the application may have one of
+            // either extension.
+            if let Some(text) = sources.files.get(&file.dialect.file_name(&key)) {
                 reloader.seed(&key, text, file);
             }
         }
@@ -679,7 +684,7 @@ impl LayeredSource {
     /// place of a `.qml` one of its name, as among the application's files
     /// (`file-clash`).
     fn plugin_file(&self, key: &str) -> Option<(String, &Path, PathBuf, ljos_ir::Dialect)> {
-        [ljos_ir::Dialect::Ljos, ljos_ir::Dialect::Qml]
+        ljos_ir::Dialect::READ_ORDER
             .into_iter()
             .find_map(|dialect| {
                 let url = self.pack.url_of(key, dialect);
@@ -705,7 +710,7 @@ impl LayeredSource {
             None => {}
         }
         // Either dialect's file: the key does not say which it is.
-        let (url, path) = [ljos_ir::Dialect::Ljos, ljos_ir::Dialect::Qml]
+        let (url, path) = ljos_ir::Dialect::READ_ORDER
             .into_iter()
             .find_map(|dialect| {
                 let url = self.pack.url_of(key, dialect);
@@ -876,6 +881,7 @@ const IDLE_KEY: CoalesceKey = CoalesceKey(0x006c_6a6f_7375_7375);
 const THEME_KEY: CoalesceKey = CoalesceKey(0x006c_6a6f_7375_7376);
 const PICTURES_KEY: CoalesceKey = CoalesceKey(0x006c_6a6f_7375_7377);
 const STOPPED_KEY: CoalesceKey = CoalesceKey(0x006c_6a6f_7375_7378);
+const LEFT_OUT_KEY: CoalesceKey = CoalesceKey(0x006c_6a6f_7375_7379);
 
 /// How far the session is.
 enum State {
@@ -963,6 +969,8 @@ pub struct UserSession {
     reloads: u64,
     /// Why the theme was refused, while it is.
     theme_fault: Option<ReloadFault>,
+    /// The files another is read in the place of, as told.
+    left_out: Vec<CompileFault>,
     /// Whether the directory's `theme.json` is a theme of Ljós.
     theme: bool,
     pictures: Arc<Mutex<Vec<PathBuf>>>,
@@ -1191,6 +1199,7 @@ impl UserSession {
             settling: false,
             reloads: 0,
             theme_fault: None,
+            left_out: Vec::new(),
             theme,
             pictures: Arc::default(),
             reading: None,
@@ -1341,6 +1350,8 @@ impl UserSession {
             self.read(Read::Files, Reread::Failed);
         }
         self.tell(engine, &faults);
+        let left_out = layers.take_left_out().unwrap_or_default();
+        self.tell_left_out(engine, left_out);
         // The first edit is read now whether or not saves are followed:
         // it is what brought the files in, as asked or as watched.
         let watcher = if self.watch || first_edit {
@@ -1368,6 +1379,7 @@ impl UserSession {
             };
             let key = match &msg {
                 DevMsg::Idle => IDLE_KEY,
+                DevMsg::LeftOut(_) => LEFT_OUT_KEY,
                 DevMsg::Theme { .. } | DevMsg::ThemeFailed(_) => THEME_KEY,
                 DevMsg::Pictures(paths) => {
                     lock(&pictures).extend(paths.iter().cloned());
@@ -1753,6 +1765,12 @@ impl UserSession {
     fn dev(&mut self, engine: &Engine, host: &mut dyn Host, msg: DevMsg, out: &mut Vec<Report>) {
         match msg {
             DevMsg::DataFiles(_) => {}
+            DevMsg::LeftOut(files) => {
+                let new = self.tell_left_out(engine, files);
+                if !new.is_empty() {
+                    out.push(Report::Warnings(new));
+                }
+            }
             DevMsg::Idle => {
                 // The first file's build answers what was asked: an answer
                 // sent before it began is not that one's.
@@ -1959,6 +1977,23 @@ impl UserSession {
                 watcher.reject(generation);
             }
         }
+    }
+
+    /// Logs the files another is read in the place of from now on, each
+    /// once while it is: those not told of before. Nothing is wrong with
+    /// what runs, so none is a fault.
+    fn tell_left_out(&mut self, engine: &Engine, files: Vec<CompileFault>) -> Vec<CompileFault> {
+        let before = std::mem::replace(&mut self.left_out, files);
+        let new: Vec<CompileFault> = self
+            .left_out
+            .iter()
+            .filter(|f| !before.contains(f))
+            .cloned()
+            .collect();
+        for file in &new {
+            engine.log(LogLevel::Warning, "ljos.user", fault_of(file).to_string());
+        }
+        new
     }
 
     /// Tells `faults`: the engine holds the first, the application's
@@ -2482,6 +2517,10 @@ mod tests {
             self.layers.take_refused()
         }
 
+        fn take_left_out(&self) -> Option<Vec<CompileFault>> {
+            self.layers.take_left_out()
+        }
+
         fn spawn(&self, sink: Sink, flush: bool, follow: bool) -> Result<Watcher, WatchError> {
             if follow {
                 self.tried.set(self.tried.get() + 1);
@@ -2825,6 +2864,10 @@ mod tests {
             Vec::new()
         }
 
+        fn take_left_out(&self) -> Option<Vec<CompileFault>> {
+            None
+        }
+
         fn spawn(&self, _: Sink, _: bool, _: bool) -> Result<Watcher, WatchError> {
             Err(WatchError::NoRoot)
         }
@@ -3014,6 +3057,10 @@ mod tests {
 
         fn take_refused(&self) -> Vec<CompileFault> {
             self.layers.take_refused()
+        }
+
+        fn take_left_out(&self) -> Option<Vec<CompileFault>> {
+            self.layers.take_left_out()
         }
 
         fn spawn(&self, mut sink: Sink, flush: bool, follow: bool) -> Result<Watcher, WatchError> {

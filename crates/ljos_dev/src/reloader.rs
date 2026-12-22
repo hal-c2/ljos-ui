@@ -16,7 +16,7 @@ use ljos_design::theme::Theme;
 use ljos_front::TypeOracle;
 use ljos_ir::{CompiledFile, ReloadPatch};
 
-use crate::fingerprint::Fingerprints;
+use crate::fingerprint::{Fingerprints, Said};
 
 /// What a build made of the saves since the last one.
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +57,8 @@ pub enum Build {
 pub struct Reloader<O> {
     session: ReloadSession<O>,
     prints: Fingerprints,
+    /// What [`take_left_out`](Self::take_left_out) last gave.
+    left_out: Vec<CompileFault>,
     /// Saves given as text, by key; None is a file that is gone.
     staged: BTreeMap<String, Option<String>>,
     /// The extension of a file saved by [`save_as`](Self::save_as).
@@ -207,6 +209,18 @@ impl<O: TypeOracle + Clone> Reloader<O> {
         faults
     }
 
+    /// The files that are not read because another of their layer is
+    /// ([`ReloadSession::left_out`]), all of them, when they are others
+    /// than the last time this was asked. A save of one changes nothing
+    /// that runs, so no build tells of it.
+    pub fn take_left_out(&mut self) -> Option<Vec<CompileFault>> {
+        let now = self.session.left_out();
+        (now != self.left_out).then(|| {
+            self.left_out.clone_from(&now);
+            now
+        })
+    }
+
     /// [`ReloadSession::take_refused`].
     pub fn take_refused(&mut self) -> Vec<CompileFault> {
         self.session.take_refused()
@@ -231,6 +245,7 @@ impl<O: TypeOracle + Clone> Reloader<O> {
         Self {
             session,
             prints: Fingerprints::new(),
+            left_out: Vec::new(),
             staged: BTreeMap::new(),
             named: BTreeMap::new(),
             touched: BTreeSet::new(),
@@ -577,8 +592,9 @@ impl<O: TypeOracle + Clone> Reloader<O> {
             };
             self.read.insert(path.clone());
             self.parked.remove(&path);
-            // With more than one root, the file that has the key may be
-            // another root's.
+            self.session.look_beside(&key);
+            // The file that has the key may be another root's, or the one
+            // of the other extension beside this one.
             let read = self.session.path_of(&key).unwrap_or_else(|| path.clone());
             match self.session.read_file(&read) {
                 Ok(text) if self.half_saved(&key, &text) => {
@@ -607,13 +623,16 @@ impl<O: TypeOracle + Clone> Reloader<O> {
                 waiting = true;
                 continue;
             }
-            if !self.prints.differs(&key, text.as_deref()) {
+            let named = self.named.get(&key).copied();
+            let dialect = self.session.saved_dialect(&key, named);
+            let said = text.as_deref().map(|text| (dialect, text));
+            if !self.prints.differs(&key, said) {
                 continue;
             }
-            self.prints.record(&key, text.as_deref());
+            self.prints.record(&key, said);
             match text {
-                Some(text) => match self.named.get(&key) {
-                    Some(&dialect) => self.session.set_file_as(&key, dialect, text),
+                Some(text) => match named {
+                    Some(dialect) => self.session.set_file_as(&key, dialect, text),
                     None => self.session.set_file(&key, text),
                 },
                 None => self.session.remove_file(&key),
@@ -709,13 +728,16 @@ impl<O: TypeOracle + Clone> Reloader<O> {
     }
 }
 
-/// Every file of the session by key with its text, the JavaScript files
-/// too.
-fn texts<O: TypeOracle + Clone>(session: &ReloadSession<O>) -> impl Iterator<Item = (&str, &str)> {
+/// Every file of the session by key with its extension and its text, the
+/// JavaScript files too.
+fn texts<O: TypeOracle + Clone>(
+    session: &ReloadSession<O>,
+) -> impl Iterator<Item = (&str, Said<'_>)> {
     session
         .files()
         .filter_map(|key| Some((key, session.source(key)?)))
         .chain(session.scripts())
+        .map(|(key, text)| (key, (session.dialect(key), text)))
 }
 
 /// What a path under a project's root is to a build.
