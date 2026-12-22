@@ -97,7 +97,9 @@ struct Run {
     cancelled: Cell<bool>,
     /// `stop()` with `alwaysRunToEnd`: `running` is false already.
     finishing: Cell<bool>,
-    /// The loops that stop cut, for a start while it runs out.
+    /// The loops it was given, for a start while it runs out after a
+    /// stop cut them: a second stop and start in the same pass must not
+    /// count from what the first start gave it.
     cut: Cell<i64>,
     /// `complete()` came from one of its own scripts.
     want_complete: Cell<bool>,
@@ -118,6 +120,9 @@ struct Run {
     /// transition between states, under the transition): it has no
     /// `running` of its own to show.
     silent: bool,
+    /// `loops: 0`: it runs without end and without effect, and a stop
+    /// with `alwaysRunToEnd` ends it with the next frame, not at a time.
+    inert: bool,
     done: Option<Done>,
 }
 
@@ -270,10 +275,30 @@ pub(crate) fn start(engine: &Engine, anim: ObjectId) {
         if !run.finishing.get() {
             return;
         }
+        if run.inert {
+            // Its end is the next frame: started again before that, it
+            // runs on however far the clock moved, so it is not caught up.
+            if let Ok(mut t) = run.timeline.try_borrow_mut()
+                && let Some(t) = t.as_mut()
+            {
+                t.loops_again(run.elapsed.get(), run.cut.get());
+            }
+            run.finishing.set(false);
+            show(engine, anim, Animation::RUNNING.index, true);
+            return;
+        }
         // Started again while running out after a stop: brought to now
         // first, as it may have reached its end between two frames.
         catch_up(engine, &d, &run);
-        if !run.cancelled.get() {
+        if run.cancelled.get() {
+            // It ended in the catch-up, and a handler of that end started
+            // it again: that run is the start asked for.
+            if d.find(anim)
+                .is_some_and(|r| !Rc::ptr_eq(&r, &run) && !r.cancelled.get())
+            {
+                return;
+            }
+        } else {
             let loops = run.cut.get();
             // Qt 6.11: a run of one loop begins again from `from`, with
             // `started` and no `stopped` for the run it replaces; one of
@@ -417,6 +442,7 @@ pub(crate) fn start_timeline(engine: &Engine, key: ObjectId, timeline: Timed, do
     if let Some(old) = d.find(key) {
         d.remove(engine, &old);
     }
+    let loops = timeline.loops();
     let run = Rc::new(Run {
         anim: key,
         finishes_when_stopped: false,
@@ -426,10 +452,11 @@ pub(crate) fn start_timeline(engine: &Engine, key: ObjectId, timeline: Timed, do
         paused: Cell::new(false),
         cancelled: Cell::new(false),
         finishing: Cell::new(false),
-        cut: Cell::new(1),
+        cut: Cell::new(loops),
         want_complete: Cell::new(false),
         driven: true,
         silent: true,
+        inert: false,
         done,
         resting: Cell::new(false),
         may_rest: Cell::new(None),
@@ -543,10 +570,12 @@ fn launch(
     done: Option<Done>,
     show_running: bool,
 ) {
-    if timeline.loops() == 0 {
+    let inert = timeline.loops() == 0;
+    if inert {
         // Qt runs such an animation without end and without effect.
         timeline = Timed::inert();
     }
+    let loops = timeline.loops();
     let run = Rc::new(Run {
         anim,
         finishes_when_stopped: timeline.finishes_when_stopped(),
@@ -557,10 +586,11 @@ fn launch(
         paused: Cell::new(false),
         cancelled: Cell::new(false),
         finishing: Cell::new(false),
-        cut: Cell::new(1),
+        cut: Cell::new(loops),
         want_complete: Cell::new(false),
         driven,
         silent: false,
+        inert,
         done,
         resting: Cell::new(false),
         may_rest: Cell::new(None),
@@ -820,7 +850,7 @@ pub(crate) fn stop(engine: &Engine, anim: ObjectId) {
         .untrack(|| engine.read(anim, Animation::ALWAYS_RUN_TO_END.index))
         .to_boolean();
     if to_end && let Some(timeline) = run.timeline.borrow_mut().as_mut() {
-        run.cut.set(timeline.end_after_pass(run.elapsed.get()));
+        timeline.end_after_pass(run.elapsed.get());
         run.finishing.set(true);
         show(engine, anim, Animation::RUNNING.index, false);
         engine.request_wake();

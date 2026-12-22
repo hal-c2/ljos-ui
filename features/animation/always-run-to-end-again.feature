@@ -79,6 +79,17 @@ Feature: Starting an animation again while it runs to its end
     Then the property "running" of "throughTwice" is true
     And the property "z" of "box" is at least 25
 
+  Scenario: With alwaysRunToEnd, an animation started again twice in one loop keeps the loops it was given
+    When the method "start" of "throughTwice" is called
+    And 300 milliseconds pass
+    And the method "stop" of "throughTwice" is called
+    And the method "start" of "throughTwice" is called
+    And the method "stop" of "throughTwice" is called
+    And the method "start" of "throughTwice" is called
+    And 400 milliseconds pass
+    Then the property "running" of "throughTwice" is false
+    And the property "log" of "root" is "started on off on off on off stopped finished "
+
   Scenario: With alwaysRunToEnd, an animation started again reports one start and one end
     When the method "start" of "throughTwice" is called
     And 100 milliseconds pass
