@@ -604,23 +604,34 @@ part of this.
 effect settles all draw from one budget, `PictureBudget` in `ljos_bare_ui`, which a `Screen` (or the
 board's program) sets with `Screen::set_picture_budget`. Its default, `DEFAULT_PICTURE_BYTES`, is
 768 KiB. On the watch's board PSRAM is 8,388,608 B; the 480×480 RGB565 frame takes 460,800 of it
-and a 32-line band 15,360, and E10 measured the watch's high-water mark at 6.93 MB with no picture
+and a 16-line band 15,360, and E10 measured the watch's high-water mark at 6.93 MB with no picture
 beyond the glow. That leaves about 0.98 MB; the budget keeps a fifth of it back for headroom, which
 the heap's own fragmentation needs.
 
 - Each size is computed with checked arithmetic and each buffer grows with `try_reserve_exact`, so a
-  picture too big for the heap is refused the same way as one past the budget: never an abort.
+  picture too big for the heap is refused the same way as one past the budget: never an abort. That
+  covers the work buffers too (the band an effect's source is drawn in, the blur's line and
+  kernels), and a blur's reach is capped in the picture's own pixels, so an effect box shrunk to
+  almost nothing cannot ask for a mask past counting.
 - A refused layer leaves the `ShapePath` its plain fill colour; a refused effect draws its source
   live, without the effect; a refused glow draws no glow. The engine warns once, under
   `ljos.device.pictures`, naming the item, the picture's size in pixels and bytes, the limit and what
   others hold. It does not ask again until the picture's size or the budget changes, so a refusal
   costs nothing per frame.
-- What an owner already holds is counted as free for its own new picture, so a picture that grows
-  in place is not refused for its own old size.
+- An owner is credited only with memory its new picture draws over or lets go: a shadow kept to be
+  reused, a layer's old picture that nothing else holds. What a frame still draws while the new
+  picture is made (the shadow shown now, a reader's copy of a layer) is counted against it, so what
+  is held never passes the budget, even between pictures.
+- A budget that changes keeps each layer picture that still fits, a frozen (`live: false`) one too,
+  and refuses one that does not; it takes again only what it had refused. Effects make their
+  pictures again from what their sources paint now, once the layers have theirs, and one not drawn
+  holds none. A lower budget lets the scene's work buffers go, and the budget forgets an item or
+  effect that is gone at the end of each frame.
 
 #1597's check of a texture's size against memory was a stand-in for this cap, and it now asks the
 same `PictureBudget`: the copy a `sourceRect`, `textureSize` or mirror makes is asked of the layer's
-`Room` (`Room::admit`, beside the picture it is made from) before anything is allocated. One past
+`Room` before anything is allocated: the cut and mirrored copies through `Room::pixels`, the smooth
+resize's buffers through `Room::admit`, with the picture they are made from held beside them. One past
 the budget, or one whose size overflows, leaves the reader its fill colour through the same refusal
 and its one warning, and there is no second check. So a device has one number that bounds every
 picture it keeps, wherever the picture came from.
