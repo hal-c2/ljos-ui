@@ -102,6 +102,13 @@ impl Geo {
         self.in_content(v0, self.view_main)
     }
 
+    /// Whether anything of the rows can be seen: a view without a length
+    /// shows none, nor does a grid without the width its lines are made to
+    /// fit.
+    pub fn sized(&self) -> bool {
+        self.view_main > 0.0 && (!self.grid || self.view_cross > 0.0)
+    }
+
     /// Where a cell is across the lines, in content coordinates.
     pub fn cross_of(&self, column: usize) -> f64 {
         let column = if self.cross_reversed {
@@ -135,7 +142,9 @@ pub(crate) fn position_target(mode: i32, pos: f64, size: f64, v0: f64, view: f64
         m::VISIBLE => {
             if end <= v0 {
                 Some(pos)
-            } else if pos >= v0 + view {
+            } else if pos > v0 + view {
+                // Qt 6.11: a row that starts right where the view ends is
+                // in sight already; one that ends where it starts is not.
                 Some(end - view)
             } else {
                 None
@@ -158,13 +167,59 @@ pub(crate) fn position_target(mode: i32, pos: f64, size: f64, v0: f64, view: f64
 /// Where a view that follows its highlight has to start. The highlight is
 /// on its way to the current row: the view goes with it, but never past
 /// the row it is heading for.
-pub(crate) fn follow_target(highlight: (f64, f64), current: (f64, f64), v0: f64, view: f64) -> f64 {
-    let (hp, he) = (highlight.0, highlight.0 + highlight.1);
-    let (cp, ce) = (current.0, current.0 + current.1);
-    if hp < v0 {
-        if cp > hp { cp.min(v0) } else { hp }
-    } else if he > v0 + view {
-        (if ce < he { ce.max(v0 + view) } else { he }) - view
+///
+/// `beyond` is what belongs in sight with the current row: before it its
+/// section heading and, when it is the first one, a header and a margin;
+/// after it, when it is the last, a footer and a margin.
+///
+/// A row longer than the view, as every row is in a view that has no
+/// length yet, is shown from its start: the end of the view is no place to
+/// put a row by when there is nothing between the two.
+pub(crate) fn follow_target(
+    highlight: (f64, f64),
+    current: (f64, f64),
+    beyond: (f64, f64),
+    v0: f64,
+    view: f64,
+) -> f64 {
+    let (before, after) = beyond;
+    // Where the view would start for a span at `from`: at the least, and at
+    // the most.
+    let starts = |(from, size): (f64, f64)| {
+        if size > view {
+            // Qt 6.11: what is after a last row this long moves its start
+            // out by as much.
+            let at = if before > 0.0 {
+                from - before
+            } else {
+                from + after
+            };
+            return (at, at);
+        }
+        let (first, last) = (from + size + after - view, from - before);
+        // Not all of it fits: what is beyond the row is shown to its edge.
+        if first <= last {
+            (first, last)
+        } else if before > 0.0 {
+            (last, last)
+        } else {
+            (first, first)
+        }
+    };
+    let (least, most) = starts(highlight);
+    let (row_least, row_most) = starts(current);
+    if most < v0 {
+        if row_most > most {
+            row_most.min(v0)
+        } else {
+            most
+        }
+    } else if least > v0 {
+        if row_least < least {
+            row_least.max(v0)
+        } else {
+            least
+        }
     } else {
         v0
     }
@@ -326,8 +381,17 @@ pub(crate) struct ViewState {
     pub auto_index: Cell<bool>,
     /// Where the current row is, logically: where the highlight goes.
     pub current_span: Cell<Option<(f64, f64)>>,
-    /// The current row changed: the view goes where the highlight goes.
+    /// The current row changed: the view goes where the highlight goes,
+    /// until the highlight is there, the row's place is no guess and the
+    /// view has a length to show it in.
     pub follow: Cell<bool>,
+    /// The view follows for the last two of these only: the highlight is
+    /// there, so whatever else moves the view has the last word.
+    pub arrived: Cell<bool>,
+    /// The highlight was made where the current row was guessed to be: it
+    /// is put where the row is, and does not travel there from the guess.
+    pub placing: Cell<bool>,
+    pub left: Cell<Option<Left>>,
     /// The view has been put at its beginning.
     pub positioned: Cell<bool>,
     /// A method put the view at its end (`true`) or its beginning, at
@@ -388,6 +452,17 @@ pub(crate) struct ViewState {
     /// The animations that move the highlight, and where each is going.
     pub movers: [Cell<Option<ObjectId>>; 2],
     pub mover_to: Cell<[Option<f64>; 2]>,
+}
+
+/// How a view was left by the last pass, or by what moved it since: what
+/// a pass that finds it longer, shorter or elsewhere goes by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Left {
+    /// The view's length along its rows.
+    pub length: f64,
+    pub position: f64,
+    /// See [`Geo::sized`].
+    pub sized: bool,
 }
 
 /// How a view stood towards its current row when a reload replaced it.
@@ -455,6 +530,9 @@ impl Default for ViewState {
             auto_index: Cell::new(false),
             current_span: Cell::new(None),
             follow: Cell::new(false),
+            arrived: Cell::new(false),
+            placing: Cell::new(false),
+            left: Cell::new(None),
             positioned: Cell::new(false),
             at_edge: Cell::new(None),
             steady: Cell::new(None),
@@ -511,6 +589,23 @@ impl ViewState {
             return false;
         }
         fresh.get(&o).is_none_or(|then| *then < now)
+    }
+
+    /// Where row `row` was measured, if the last pass laid it out.
+    pub fn slot_of(&self, g: &Geo, row: usize) -> Option<Slot> {
+        let line = g.line_of(row);
+        let slots = self.slots.borrow();
+        slots.iter().find(|s| s.line == line && s.measured).copied()
+    }
+
+    /// The view is at `position`, and its own code put it there or has
+    /// taken in that something else did.
+    pub fn leave(&self, g: &Geo, position: f64) {
+        self.left.set(Some(Left {
+            length: g.view_main,
+            position,
+            sized: g.sized(),
+        }));
     }
 
     pub fn delegates(&self) -> Option<ViewDelegates> {
@@ -619,33 +714,69 @@ mod tests {
         assert_eq!(at(m::VISIBLE, 25.0, 400.0), None);
         assert_eq!(at(m::CONTAIN, 30.0, 0.0), Some(320.0));
         assert_eq!(at(m::SNAP_POSITION, 40.0, 0.0), Some(800.0));
+        // Rows that only touch the view: the one after it is in sight, the
+        // one before it is not.
+        assert_eq!(at(m::VISIBLE, 15.0, 0.0), None);
+        assert_eq!(at(m::VISIBLE, 16.0, 0.0), Some(40.0));
+        assert_eq!(at(m::VISIBLE, 4.0, 100.0), Some(80.0));
+        assert_eq!(at(m::CONTAIN, 15.0, 0.0), Some(20.0));
     }
 
     #[test]
     fn the_view_goes_with_the_highlight_but_not_past_the_row() {
+        let to = |highlight, current, v0| {
+            follow_target((highlight, 20.0), (current, 20.0), (0.0, 0.0), v0, 300.0)
+        };
         // The highlight is far above and heads for a row above the view:
         // the view is at the row at once.
-        assert_eq!(
-            follow_target((3.7, 20.0), (800.0, 20.0), 1000.0, 300.0),
-            800.0
-        );
+        assert_eq!(to(3.7, 800.0, 1000.0), 800.0);
         // In sight: nothing moves.
-        assert_eq!(follow_target((64.0, 20.0), (600.0, 20.0), 0.0, 300.0), 0.0);
+        assert_eq!(to(64.0, 600.0, 0.0), 0.0);
         // Leaving at the end: the view keeps its end at the highlight's.
-        assert_eq!(
-            follow_target((290.0, 20.0), (600.0, 20.0), 0.0, 300.0),
-            10.0
-        );
+        assert_eq!(to(290.0, 600.0, 0.0), 10.0);
         // The highlight is far below and heads for a row below the view.
-        assert_eq!(
-            follow_target((1600.0, 20.0), (600.0, 20.0), 0.0, 300.0),
-            320.0
-        );
+        assert_eq!(to(1600.0, 600.0, 0.0), 320.0);
         // Coming back up past the start of the view.
-        assert_eq!(
-            follow_target((500.0, 20.0), (100.0, 20.0), 1000.0, 300.0),
-            500.0
-        );
+        assert_eq!(to(500.0, 100.0, 1000.0), 500.0);
+    }
+
+    #[test]
+    fn a_row_longer_than_the_view_is_shown_from_its_start() {
+        let to =
+            |at: f64, size, v0, view| follow_target((at, size), (at, size), (0.0, 0.0), v0, view);
+        // No view has a length before it is given one.
+        assert_eq!(to(0.0, 40.0, 0.0, 0.0), 0.0);
+        assert_eq!(to(200.0, 40.0, 0.0, 0.0), 200.0);
+        assert_eq!(to(200.0, 40.0, 440.0, 0.0), 200.0);
+        // And when it has one, the row is in sight from where that left it.
+        assert_eq!(to(200.0, 40.0, 200.0, 100.0), 200.0);
+        assert_eq!(to(200.0, 250.0, 0.0, 100.0), 200.0);
+        assert_eq!(to(200.0, 250.0, 460.0, 100.0), 200.0);
+        // As long as the view is not longer: either end of it does.
+        assert_eq!(to(200.0, 100.0, 0.0, 100.0), 200.0);
+        // On the way there, no further than the row.
+        let on_the_way = |highlight, current, v0| {
+            follow_target((highlight, 40.0), (current, 40.0), (0.0, 0.0), v0, 0.0)
+        };
+        assert_eq!(on_the_way(120.0, 280.0, 0.0), 120.0);
+        assert_eq!(on_the_way(300.0, 280.0, 0.0), 280.0);
+        assert_eq!(on_the_way(100.0, 40.0, 200.0), 100.0);
+    }
+
+    #[test]
+    fn the_first_and_the_last_row_bring_what_is_beyond_them() {
+        let to =
+            |at: f64, size, beyond, v0| follow_target((at, size), (at, size), beyond, v0, 100.0);
+        // 12 rows of 40: the numbers qml6 gives.
+        assert_eq!(to(0.0, 40.0, (30.0, 0.0), 140.0), -30.0);
+        assert_eq!(to(440.0, 40.0, (0.0, 30.0), 140.0), 410.0);
+        // More than fits: up to its edge, and there it stays.
+        assert_eq!(to(0.0, 40.0, (90.0, 0.0), 140.0), -90.0);
+        assert_eq!(to(0.0, 40.0, (90.0, 0.0), -90.0), -90.0);
+        assert_eq!(to(440.0, 40.0, (0.0, 90.0), 140.0), 470.0);
+        assert_eq!(to(440.0, 40.0, (0.0, 90.0), 470.0), 470.0);
+        // A last row that is longer than the view.
+        assert_eq!(to(650.0, 250.0, (0.0, 30.0), 100.0), 680.0);
     }
 
     #[test]

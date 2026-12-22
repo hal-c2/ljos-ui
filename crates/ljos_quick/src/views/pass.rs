@@ -964,6 +964,9 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
     let dir = flickable::dir(g.main);
     let first_pass = st.seen_index.get().is_none();
     let rows = d.count();
+    if over.is_none() {
+        current::resume(e, view, st, &g);
+    }
     let current = current::normalise(e, view, st, rows);
 
     // The direction the rows run in.
@@ -1534,6 +1537,9 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
     // What the view says about its rows.
     let span = current.and(current_span);
     current::sync(e, view, st, &g, content, span);
+    if over.is_none() {
+        st.leave(&g, rd(e, view, dir.position));
+    }
     let current = current_index(e, view);
     for &(row, o, ..) in &items {
         if let Some(att) = attached_of(e, view, o) {
@@ -1624,6 +1630,7 @@ fn keep_rows(e: &Engine, view: ObjectId, st: &ViewState) -> bool {
     {
         return false;
     }
+    current::resume(e, view, st, &g);
     let dir = flickable::dir(g.main);
     let v = g.viewport(rd(e, view, dir.position));
     let shown = (v - g.margin_begin, v + g.view_main + g.margin_end);
@@ -1675,6 +1682,7 @@ fn keep_rows(e: &Engine, view: ObjectId, st: &ViewState) -> bool {
     let first_shown = slots.iter().find(|s| s.end() > v).map(|s| s.line);
     drop(slots);
     current::sync(e, view, st, &g, content, s.span);
+    st.leave(&g, rd(e, view, dir.position));
     if !g.grid {
         let name = match Sections::read(e, view, st).as_mut() {
             Some(sections) => sections.of(e, &d, first_shown),
