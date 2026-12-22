@@ -70,3 +70,51 @@ fn a_pack_without_its_sources_carries_its_files_alone() {
         }
     );
 }
+
+#[test]
+fn a_pack_carries_of_each_name_the_file_it_compiled_from_the_first_directory_that_has_one() {
+    let top = tempfile::tempdir().unwrap();
+    let (first, second) = (top.path().join("first"), top.path().join("second"));
+    for (dir, name, text) in [
+        (&first, "Main.qml", MAIN),
+        (&first, "Card.qml", CARD),
+        (
+            &second,
+            "Card.ljos",
+            "import Ljos.Ui\nRectangle { width: 20 }\n",
+        ),
+    ] {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let pack = top.path().join("qml.pack");
+    ljos::build::Options::new()
+        .with_sources()
+        .compile_dirs(&[first.as_path(), second.as_path()], |_| {}, &pack)
+        .unwrap();
+    let source = ljos::MapSource::from_pack(&std::fs::read(&pack).unwrap()).unwrap();
+    let carried = PackSources::decode(source.trailer().expect("a trailer")).unwrap();
+    let names: Vec<&str> = carried.files.keys().map(String::as_str).collect();
+    assert_eq!(names, ["Card.qml", "Main.qml"]);
+}
+
+#[test]
+fn a_directory_with_two_files_of_one_name_is_built_from_the_ljos_one() {
+    let dir = qml_dir();
+    std::fs::write(
+        dir.path().join("Card.ljos"),
+        "import Ljos.Ui\nRectangle { width: 20 }\n",
+    )
+    .unwrap();
+    let pack = dir.path().join("qml.pack");
+    ljos::build::Options::new()
+        .compile_dirs(&[dir.path()], |_| {}, &pack)
+        .unwrap();
+    let source = ljos::MapSource::from_pack(&std::fs::read(&pack).unwrap()).unwrap();
+    let (engine, root) = ljos::App::new("Test")
+        .source(source)
+        .root("Main")
+        .build()
+        .unwrap();
+    assert_eq!(engine.read_by_name(root, "seen").to_number(), 20.0);
+}
