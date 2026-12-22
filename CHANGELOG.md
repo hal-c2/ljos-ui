@@ -33,6 +33,11 @@ The rest is in `git log`.
   `enumValueToString` and `enumValueToStrings`. `Qt.exit(code)` ends the
   program as `Qt.quit()` does; the code does not reach the process yet, and
   a warning says so.
+- A repeating `Timer` whose `interval` is 0 no longer triggers every
+  millisecond: as in Qt, there is no time between its runs, so there are
+  none but the one `triggeredOnStart` asks for. A program that counted on
+  it gives the timer an interval, or starts a single-shot one again from
+  its handler.
 - The network client, the validator's regular expressions and the
   Markdown reader are features now (`network`, `regex`, `markdown`), so
   that a shaken build links them only when its QML reaches them

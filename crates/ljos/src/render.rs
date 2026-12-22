@@ -30,7 +30,8 @@
 //!
 //! [`render_png`] is the same for the `(Engine, root)` that
 //! [`App::build`](crate::App::build) returns, with the time of the call
-//! as the clock's start.
+//! as the clock's start. It gives the Engine back the clock it had, so an
+//! application, or a test on a clock of its own, goes on as before.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -40,7 +41,7 @@ use ljos_quick::{QuickScene, TextEngine};
 
 use ljos_drive::{DriveState, Driver};
 use ljos_render::{RasterConfig, Rgba, kurbo};
-use ljos_runtime::VirtualClock;
+use ljos_runtime::{Clock, VirtualClock};
 
 pub use crate::scene_error::SceneError;
 
@@ -70,15 +71,37 @@ pub fn set_fonts(fonts: Fonts) {
 /// application time, as [`Picture::png`] does. The virtual clock starts
 /// at the time of the call; install a [`Picture`] before the root is
 /// made for its timers and animations to start on it too.
+///
+/// The Engine is back on the clock it had when this returns, with a
+/// picture or an error. The settle time has passed for the scene and not
+/// on that clock: a timer armed 50 ms on, at the end of a `settle_ms` of
+/// 500, comes due 550 ms after the call.
 pub fn render_png(
     engine: &Engine,
     root: ObjectId,
     size: (u32, u32),
     settle_ms: u64,
 ) -> Result<Vec<u8>, SceneError> {
+    let _clock = ClockKept {
+        engine,
+        clock: engine.clock(),
+    };
     let picture = Picture::new(size.0, size.1).settle(settle_ms);
     picture.install(engine);
     picture.png(engine, root)
+}
+
+/// Gives the Engine back the clock it had once dropped, however the work
+/// in between ends.
+struct ClockKept<'a> {
+    engine: &'a Engine,
+    clock: Rc<dyn Clock>,
+}
+
+impl Drop for ClockKept<'_> {
+    fn drop(&mut self) {
+        self.engine.set_clock(Rc::clone(&self.clock));
+    }
 }
 
 /// What a picture is taken at: a size, a time to let pass, and the
@@ -155,6 +178,10 @@ impl Picture {
     /// before the root is made for the root's timers and animations to
     /// start on it; a script's `Date` keeps the wall clock unless the
     /// Engine's wall-clock origin is pinned.
+    ///
+    /// The Engine stays on this clock: one that goes on after the picture
+    /// needs its own back, with [`Engine::clock`] asked before and
+    /// [`Engine::set_clock`] after, as [`render_png`] does.
     pub fn install(&self, engine: &Engine) {
         self.clock.set(engine.now());
         engine.set_clock(Rc::new(Arc::clone(&self.clock)));
@@ -238,7 +265,7 @@ impl Picture {
 
     /// The time on the picture's clock.
     pub fn now(&self) -> ljos_runtime::Time {
-        ljos_runtime::Clock::now(&*self.clock)
+        Clock::now(&*self.clock)
     }
 
     /// The picture's clock, which an installed engine's timers run on: a

@@ -278,13 +278,14 @@ impl FrameScheduler {
     /// Removes and yields every active timer whose deadline is `<= now`, in
     /// deadline order. Lazy: timers not yielded stay registered if the
     /// iterator is dropped early. Timers added by the loop body for a time
-    /// `<= now` are picked up too, so a handler can cascade within one frame.
+    /// `<= now` are picked up too, so a handler can cascade within one frame,
+    /// unless they are left for a later one ([`Due::but`]).
     pub fn due(&mut self, now: Time) -> Due<'_> {
         Due {
             sched: self,
             now,
             made: None,
-            later: TimerId(0)..TimerId(0),
+            later: None,
         }
     }
 
@@ -305,8 +306,16 @@ impl FrameScheduler {
             sched: self,
             now,
             made: Some((made, by)),
-            later: TimerId(0)..TimerId(0),
+            later: None,
         }
+    }
+
+    /// The timers added in `made` and still registered whose deadline is
+    /// `<= by`: what some work asked for that was due before it was done.
+    pub fn made_due(&self, made: Range<TimerId>, by: Time) -> impl Iterator<Item = TimerId> + '_ {
+        (made.start.0..made.end.0)
+            .map(TimerId)
+            .filter(move |id| self.timers.get(id).is_some_and(|e| e.deadline <= by))
     }
 
     /// The earliest deadline among the active timers first armed in
@@ -364,16 +373,17 @@ pub struct Due<'a> {
     sched: &'a mut FrameScheduler,
     now: Time,
     made: Option<(Range<TimerId>, Time)>,
-    later: Range<TimerId>,
+    later: Option<&'a BTreeSet<TimerId>>,
 }
 
-impl Due<'_> {
-    /// Leaves the timers first armed in `later` for the next frame: what
-    /// some work asked for before the frame's timers ran waits for it, as
-    /// a handler's 0 ms call does when that work is not one of them.
+impl<'a> Due<'a> {
+    /// Leaves the timers in `later` for the next frame, though they are
+    /// due: what a handler asked for at a time already past waits for it,
+    /// so that a handler which asks again each time it runs lets the frame
+    /// end.
     #[must_use]
-    pub fn but(mut self, later: Range<TimerId>) -> Self {
-        self.later = later;
+    pub fn but(mut self, later: &'a BTreeSet<TimerId>) -> Self {
+        self.later = Some(later);
         self
     }
 }
@@ -385,7 +395,7 @@ impl Iterator for Due<'_> {
         let s = &mut *self.sched;
         let now = self.now;
         let made = self.made.as_ref();
-        let later = &self.later;
+        let later = self.later;
         let last = made.map_or(now, |(_, by)| now.max(*by));
         let &(_, id) =
             s.by_deadline
@@ -393,7 +403,7 @@ impl Iterator for Due<'_> {
                 .find(|(deadline, id)| {
                     let e = &s.timers[id];
                     s.is_active(e)
-                        && !later.contains(&e.origin)
+                        && !later.is_some_and(|l| l.contains(id))
                         && (*deadline <= now
                             || made
                                 .is_some_and(|(ids, by)| ids.contains(&e.origin) && deadline <= by))
@@ -447,9 +457,12 @@ mod tests {
         let due = s.add_timer(ms(0), TimerKind::Timer);
         let mark = s.next_timer_id();
         let later = s.add_timer(ms(0), TimerKind::Timer);
+        let after = s.add_timer(ms(1), TimerKind::Timer);
         let armed = mark..s.next_timer_id();
-        let ran: Vec<_> = s.due(ms(0)).but(armed.clone()).map(|d| d.id).collect();
-        assert_eq!(ran, vec![due]);
+        let left: BTreeSet<_> = s.made_due(armed.clone(), ms(0)).collect();
+        assert_eq!(left.iter().copied().collect::<Vec<_>>(), vec![later]);
+        let ran: Vec<_> = s.due(ms(1)).but(&left).map(|d| d.id).collect();
+        assert_eq!(ran, vec![due, after]);
         assert_eq!(s.next_deadline_of(armed), Some(ms(0)), "it is still due");
         assert_eq!(s.due(ms(0)).map(|d| d.id).collect::<Vec<_>>(), vec![later]);
     }
