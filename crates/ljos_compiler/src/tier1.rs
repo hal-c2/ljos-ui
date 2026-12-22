@@ -46,7 +46,7 @@ use oxc_syntax::operator::{
     AssignmentOperator, BinaryOperator, LogicalOperator, UnaryOperator, UpdateOperator,
 };
 
-use crate::compile::{ATTACHED, PLACE, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN};
+use crate::compile::{ATTACHED, CAST, PLACE, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN};
 
 /// Functions of the file inlined inside one another, at most.
 const MAX_INLINE_DEPTH: usize = 4;
@@ -1690,6 +1690,7 @@ impl<'p, 'a> Gen<'p, 'a> {
                         return Err(Reason::new("write to a member of a value"));
                     }
                     ATTACHED => return Err(Reason::new("attached object of a value")),
+                    CAST => return Err(Reason::new("cast")),
                     _ => return Err(Reason::with("global function call", name)),
                 };
                 self.builtin(f, Lead::None, it, dst)
@@ -2091,6 +2092,7 @@ fn is_known_global(name: &str) -> bool {
             | VALUE_HELD
             | PLACE
             | ATTACHED
+            | CAST
             | SINGLETON
     )
 }

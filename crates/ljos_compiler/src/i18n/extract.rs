@@ -390,13 +390,14 @@ impl Scripts<'_> {
         // A script that does not parse is the compiler's to report.
         // A handler that is a function declares its own parameters, and a
         // name of the signal's it does not declare is the document's.
-        let analysis = js::analyze_with(text, form, args, &bound).and_then(|analysis| {
-            if analysis.is_function_value && !args.is_empty() {
-                js::analyze_with(text, form, &[], &bound)
-            } else {
-                Ok(analysis)
-            }
-        });
+        let analysis =
+            js::analyze_with(text, form, args, &bound, js::As::Assertion).and_then(|analysis| {
+                if analysis.is_function_value && !args.is_empty() {
+                    js::analyze_with(text, form, &[], &bound, js::As::Assertion)
+                } else {
+                    Ok(analysis)
+                }
+            });
         let Ok(analysis) = analysis else {
             return;
         };

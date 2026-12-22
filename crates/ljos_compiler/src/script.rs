@@ -84,7 +84,8 @@ const SCOPE: &str = "__ljos_scope";
 /// left as it is: running it tells what is wrong with it. No edit makes a
 /// line, so what the script throws is told at its own line.
 fn in_context(text: &str, scoped: bool) -> String {
-    let Ok(analysis) = crate::js::analyze(text, crate::js::Form::Statement, &[]) else {
+    let form = crate::js::Form::Statement;
+    let Ok(analysis) = crate::js::analyze_with(text, form, &[], &[], crate::js::As::Cast) else {
         return text.to_string();
     };
     let mut edits = analysis.edits.clone();
@@ -94,6 +95,19 @@ fn in_context(text: &str, scoped: bool) -> String {
             && !ljos_front::names::CORE_GLOBALS.contains(&name)
             && !name.starts_with("__ljos")
     };
+    // The types a script sees are those it imports: a cast to another, which
+    // its importer may have, leaves the value as it is.
+    let mut unseen: HashSet<u32> = HashSet::new();
+    for cast in &analysis.casts {
+        let start = cast.name.start;
+        let named = analysis.free.iter().find(|free| free.span.start == start);
+        if named.is_some_and(|free| through(&free.name)) {
+            unseen.insert(start);
+            edits.push(cast.erased(text));
+        } else {
+            edits.extend(cast.edits(text));
+        }
+    }
     let value_bases: HashSet<u32> = analysis
         .member_writes
         .iter()
@@ -103,6 +117,9 @@ fn in_context(text: &str, scoped: bool) -> String {
         })
         .collect();
     for free in analysis.free.iter().filter(|free| through(&free.name)) {
+        if unseen.contains(&free.span.start) {
+            continue;
+        }
         let name = &free.name;
         let text = if free.shorthand {
             format!("{name}: {SCOPE}.{name}")

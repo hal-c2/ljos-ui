@@ -8,6 +8,7 @@
 //! Offsets are kept relative to the script's text, which is where the edits
 //! apply.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use oxc_allocator::Allocator;
@@ -15,18 +16,20 @@ use oxc_ast::ast::{
     Argument, AssignmentTargetPropertyIdentifier, BinaryExpression, BindingPattern, CallExpression,
     ChainElement, ChainExpression, Expression, IdentifierReference, NewExpression, ObjectProperty,
     Program, SimpleAssignmentTarget, Statement, StaticMemberExpression, StringLiteral,
-    TSAsExpression, TSNonNullExpression, TSSatisfiesExpression, TSTypeAnnotation, TSTypeAssertion,
-    TSTypeParameterDeclaration, TSTypeParameterInstantiation, TaggedTemplateExpression,
-    UnaryExpression, VariableDeclaration, VariableDeclarationKind,
+    TSAsExpression, TSNonNullExpression, TSSatisfiesExpression, TSType, TSTypeAnnotation,
+    TSTypeAssertion, TSTypeName, TSTypeParameterDeclaration, TSTypeParameterInstantiation,
+    TaggedTemplateExpression, UnaryExpression, VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_ast_visit::{Visit, walk};
 
+use crate::compile::CAST;
 use crate::i18n::message::{self, MessageCall, MessageError};
 use oxc_parser::Parser;
 use oxc_semantic::{Scoping, SemanticBuilder};
 use oxc_span::{GetSpan, SourceType, Span};
 use oxc_syntax::operator::{BinaryOperator, UnaryOperator};
 use oxc_syntax::scope::{ScopeFlags, ScopeId};
+use oxc_syntax::symbol::SymbolId;
 
 /// How a script is written in QML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +40,32 @@ pub(crate) enum Form {
     Statement,
     /// `function name(a, b) { ... }`.
     Function,
+}
+
+/// What `value as Type` is in a script.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum As {
+    /// TypeScript's: it says what the value is and changes nothing, so it
+    /// goes with the types.
+    Assertion,
+    /// Qt's QML: the value where it is of the type, else null, so the
+    /// running program asks ([`Analysis::casts`]).
+    Cast,
+    /// [`As::Cast`] in a file whose `pragma ValueTypeBehavior` lets it cast
+    /// to value types (`5 as int`), which are the types of a small letter:
+    /// those casts leave the value as it is.
+    CastToObjects,
+}
+
+impl As {
+    /// What `as` is in a file of Qt's QML whose `pragma ValueTypeBehavior`
+    /// is `behavior`.
+    pub fn in_file(behavior: Option<&str>) -> As {
+        match behavior {
+            Some(b) if b.contains("Addressable") || b.contains("Assertable") => As::CastToObjects,
+            _ => As::Cast,
+        }
+    }
 }
 
 /// A free name, as written.
@@ -62,8 +91,9 @@ pub(crate) struct Free {
     /// `new Name.Kind()`): a call written in its place has to be put in
     /// parentheses, or `new` would take the call for the constructor.
     pub constructed: bool,
-    /// The name alone is what `instanceof` asks of (`x instanceof Name`):
-    /// a type that attaches is the type there, not what it attached.
+    /// The name alone is what `instanceof` or a cast asks of (`x instanceof
+    /// Name`, `x as Name`): a type that attaches is the type there, not what
+    /// it attached.
     pub instance_type: bool,
 }
 
@@ -218,6 +248,60 @@ pub(crate) struct Edit {
     pub text: String,
 }
 
+/// `value as Type`, `value as Alias.Type`: a cast the running program makes.
+#[derive(Debug, Clone)]
+pub(crate) struct Cast {
+    pub value: Span,
+    /// The type as named, without parentheses around it.
+    pub name: Span,
+    /// Where the cast ends, parentheses around the type and all.
+    pub end: u32,
+}
+
+impl Cast {
+    /// The edits that make it `__ljos_as(value, Type)`. They go before the
+    /// edits of what is inside it, and after those of what it is inside of:
+    /// both may start or end where the cast does.
+    pub fn edits(&self, text: &str) -> [Edit; 3] {
+        [
+            Edit {
+                span: Span::new(self.value.start, self.value.start),
+                text: format!("{CAST}("),
+            },
+            Edit {
+                span: Span::new(self.value.end, self.name.start),
+                text: format!(", {}", breaks(text, self.value.end, self.name.start)),
+            },
+            Edit {
+                span: Span::new(self.name.end, self.end),
+                text: format!("{})", breaks(text, self.name.end, self.end)),
+            },
+        ]
+    }
+
+    /// The edit that leaves the value alone, as [`As::Assertion`] does.
+    pub fn erased(&self, text: &str) -> Edit {
+        Edit {
+            span: Span::new(self.value.end, self.end),
+            text: breaks(text, self.value.end, self.end),
+        }
+    }
+}
+
+/// The ends of lines in a part of the script an edit writes over, so that
+/// what comes after it keeps its line.
+fn breaks(text: &str, start: u32, end: u32) -> String {
+    let lines = text[start as usize..end as usize].matches('\n').count();
+    "\n".repeat(lines)
+}
+
+/// The type of a cast, as [`Reader::cast_to`] reads it: a name, and the
+/// member of it where it is one through a namespace.
+struct CastTo {
+    name: Span,
+    member: Option<(String, Span)>,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Analysis {
     /// In order of appearance, every occurrence.
@@ -226,6 +310,9 @@ pub(crate) struct Analysis {
     pub locals: Vec<String>,
     /// What is TypeScript and has to go.
     pub edits: Vec<Edit>,
+    /// With [`As::Cast`], the casts the running program makes, outermost
+    /// first. The names of their types are in `free` like any other.
+    pub casts: Vec<Cast>,
     /// The script reads `arguments` of the function it is.
     pub uses_arguments: bool,
     /// The script is an expression that is a function: a handler written
@@ -269,7 +356,7 @@ pub(crate) struct Flat {
 
 /// `p = <init>` of a declaration, for [`Place`].
 struct Declarator {
-    symbol: oxc_syntax::symbol::SymbolId,
+    symbol: SymbolId,
     /// The `const` the declaration starts with.
     constant: Option<Span>,
     binding_start: u32,
@@ -293,17 +380,19 @@ pub(crate) const TRANSLATIONS: &[&str] = &[
 /// Reads one script. `args` are the parameters its function will have (a
 /// signal's), which it may use as locals. Errors are the parser's.
 pub(crate) fn analyze(text: &str, form: Form, args: &[String]) -> Result<Analysis, String> {
-    analyze_with(text, form, args, &[])
+    analyze_with(text, form, args, &[], As::Assertion)
 }
 
 /// [`analyze`], where `shadowed` are the names of `Ljos.Core`'s macros the
 /// document binds itself where the script is: a call of one is the
-/// document's, and a message holding it shows its value.
+/// document's, and a message holding it shows its value. `casts` is what the
+/// script's `as` is.
 pub(crate) fn analyze_with(
     text: &str,
     form: Form,
     args: &[String],
     shadowed: &[&str],
+    casts: As,
 ) -> Result<Analysis, String> {
     let (prefix, suffix) = match form {
         Form::Expression => (
@@ -332,6 +421,8 @@ pub(crate) fn analyze_with(
         wrapper,
         args,
         shadowed,
+        casts,
+        scopes: Vec::new(),
         chains: HashMap::new(),
         not_values: Vec::new(),
         chain_of: HashMap::new(),
@@ -573,26 +664,6 @@ impl<'b, 'a> Step<'b, 'a> {
     }
 }
 
-/// `expression` without the parentheses around it, which are noted, and
-/// TypeScript's assertions, which go anyway.
-fn unwrap<'b, 'a>(
-    mut expression: &'b Expression<'a>,
-    parens: &mut Vec<Span>,
-) -> &'b Expression<'a> {
-    loop {
-        expression = match expression {
-            Expression::ParenthesizedExpression(p) => {
-                parens.push(p.span);
-                &p.expression
-            }
-            Expression::TSNonNullExpression(n) => &n.expression,
-            Expression::TSAsExpression(n) => &n.expression,
-            Expression::TSSatisfiesExpression(n) => &n.expression,
-            _ => return expression,
-        };
-    }
-}
-
 struct Reader<'s, 'r> {
     scoping: &'s Scoping,
     /// The wrapped program's text.
@@ -603,6 +674,9 @@ struct Reader<'s, 'r> {
     args: &'r [String],
     /// Macro names the document binds itself here.
     shadowed: &'r [&'r str],
+    casts: As,
+    /// The scopes the visit is in, innermost last.
+    scopes: Vec<ScopeId>,
     /// The members read off a free name and where each ends, by where the
     /// name starts.
     chains: HashMap<u32, (Vec<String>, Vec<u32>)>,
@@ -687,6 +761,129 @@ impl Reader<'_, '_> {
         self.analysis.messages.push(site);
     }
 
+    /// `expression` without the parentheses around it, which are noted, and
+    /// TypeScript's assertions, which go anyway. A cast stays: what it gives
+    /// may be another value.
+    fn unwrap<'b, 'a>(
+        &self,
+        mut expression: &'b Expression<'a>,
+        parens: &mut Vec<Span>,
+    ) -> &'b Expression<'a> {
+        loop {
+            expression = match expression {
+                Expression::ParenthesizedExpression(p) => {
+                    parens.push(p.span);
+                    &p.expression
+                }
+                Expression::TSNonNullExpression(n) => &n.expression,
+                Expression::TSAsExpression(n) if self.cast_to(n).is_none() => &n.expression,
+                Expression::TSSatisfiesExpression(n) => &n.expression,
+                _ => return expression,
+            };
+        }
+    }
+
+    /// What `it` casts to, where the running program makes the cast: a name,
+    /// or a member of one. Any other type (`T[]`, `A | B`, `const`) is
+    /// TypeScript's alone, which Qt does not read.
+    fn cast_to(&self, it: &TSAsExpression<'_>) -> Option<CastTo> {
+        if self.casts == As::Assertion
+            || it.span.start < self.offset
+            // `(a as T) = 1` assigns to `a`.
+            || self.not_values.contains(&it.span)
+        {
+            return None;
+        }
+        let mut ty = &it.type_annotation;
+        while let TSType::TSParenthesizedType(inner) = ty {
+            ty = &inner.type_annotation;
+        }
+        let to = match ty {
+            // `const` is no name, though it is parsed as one.
+            TSType::TSTypeReference(named)
+                if named.type_arguments.is_none() && !named.type_name.is_const() =>
+            {
+                match &named.type_name {
+                    TSTypeName::IdentifierReference(id) => Some(CastTo {
+                        name: id.span,
+                        member: None,
+                    }),
+                    TSTypeName::QualifiedName(through) => {
+                        let TSTypeName::IdentifierReference(id) = &through.left else {
+                            return None;
+                        };
+                        let right = &through.right;
+                        Some(CastTo {
+                            name: id.span,
+                            member: Some((right.name.to_string(), right.span)),
+                        })
+                    }
+                    TSTypeName::ThisExpression(_) => None,
+                }
+            }
+            // The names of TypeScript's own types are names like any other
+            // to QML. `never` is what the compiler writes itself, for a
+            // `match` nothing is left of.
+            TSType::TSAnyKeyword(_)
+            | TSType::TSBigIntKeyword(_)
+            | TSType::TSBooleanKeyword(_)
+            | TSType::TSNumberKeyword(_)
+            | TSType::TSObjectKeyword(_)
+            | TSType::TSStringKeyword(_)
+            | TSType::TSSymbolKeyword(_)
+            | TSType::TSUndefinedKeyword(_)
+            | TSType::TSUnknownKeyword(_) => Some(CastTo {
+                name: ty.span(),
+                member: None,
+            }),
+            _ => None,
+        }?;
+        let named = to.member.as_ref().map_or(to.name, |(_, at)| *at);
+        let small = self.source[named.start as usize..].starts_with(|c: char| c.is_lowercase());
+        (self.casts != As::CastToObjects || !small).then_some(to)
+    }
+
+    /// The name of a cast's type, which the running program reads as a
+    /// value: a name of the script's own, or a free one.
+    fn cast_name(&mut self, to: CastTo) {
+        let name = &self.source[to.name.start as usize..to.name.end as usize];
+        let declared = self
+            .scopes
+            .last()
+            .and_then(|scope| self.scoping.find_binding(*scope, name.into()));
+        if let Some(symbol) = declared {
+            self.uses(symbol, name);
+            return;
+        }
+        let (chain, chain_ends): (Vec<String>, Vec<u32>) = to
+            .member
+            .map(|(member, at)| (member, at.end - self.offset))
+            .into_iter()
+            .unzip();
+        self.analysis.free.push(Free {
+            name: name.to_string(),
+            span: self.local(to.name),
+            chain,
+            chain_ends,
+            written: false,
+            shorthand: false,
+            asked: false,
+            constructed: false,
+            instance_type: true,
+        });
+    }
+
+    /// The script reads `name`, which is `symbol`: noted where it is a
+    /// parameter of the script's function.
+    fn uses(&mut self, symbol: SymbolId, name: &str) {
+        if self.wrapper == Some(self.scoping.symbol_scope_id(symbol))
+            && self.args.iter().any(|arg| arg == name)
+            && !self.analysis.locals.iter().any(|local| local == name)
+        {
+            self.analysis.locals.push(name.to_string());
+        }
+    }
+
     /// A span of the wrapped program as one of the script's text.
     fn local(&self, span: Span) -> Span {
         Span::new(
@@ -732,12 +929,7 @@ impl Reader<'_, '_> {
         match reference.symbol_id() {
             None => Some(reference.is_write()),
             Some(symbol) => {
-                if self.wrapper == Some(self.scoping.symbol_scope_id(symbol))
-                    && self.args.iter().any(|arg| arg == it.name.as_str())
-                    && !self.analysis.locals.iter().any(|l| l == it.name.as_str())
-                {
-                    self.analysis.locals.push(it.name.to_string());
-                }
+                self.uses(symbol, &it.name);
                 None
             }
         }
@@ -969,7 +1161,7 @@ impl Reader<'_, '_> {
                 // `(a?.b)?.c`: where the inner chain stops, so does this
                 // one, so the two are one chain.
                 let mut around = Vec::new();
-                let Expression::ChainExpression(inner) = unwrap(next, &mut around) else {
+                let Expression::ChainExpression(inner) = self.unwrap(next, &mut around) else {
                     return None;
                 };
                 if !optional || around.is_empty() {
@@ -1016,7 +1208,7 @@ impl Reader<'_, '_> {
     /// noted, to go) and TypeScript's assertions.
     fn this_of(&self, callee: &Expression<'_>, parens: &mut Vec<Span>) -> Option<This> {
         let mut around = Vec::new();
-        let (object, name_end) = match unwrap(callee, &mut around) {
+        let (object, name_end) = match self.unwrap(callee, &mut around) {
             Expression::StaticMemberExpression(m) => {
                 parens.extend(around.iter().map(|p| self.local(*p)));
                 (&m.object, Some(m.property.span.end))
@@ -1080,6 +1272,18 @@ impl Reader<'_, '_> {
 }
 
 impl<'a> Visit<'a> for Reader<'_, '_> {
+    fn enter_scope(&mut self, _flags: ScopeFlags, scope_id: &Cell<Option<ScopeId>>) {
+        // A scope with no id would leave the stack uneven: the one it is in
+        // stands for it.
+        if let Some(scope) = scope_id.get().or_else(|| self.scopes.last().copied()) {
+            self.scopes.push(scope);
+        }
+    }
+
+    fn leave_scope(&mut self) {
+        self.scopes.pop();
+    }
+
     fn visit_identifier_reference(&mut self, it: &IdentifierReference<'a>) {
         self.record(it, false);
     }
@@ -1333,8 +1537,19 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
     }
 
     fn visit_ts_as_expression(&mut self, it: &TSAsExpression<'a>) {
-        self.delete(it.expression.span().end, it.span.end);
+        let Some(to) = self.cast_to(it) else {
+            self.delete(it.expression.span().end, it.span.end);
+            self.visit_expression(&it.expression);
+            return;
+        };
+        let end = to.member.as_ref().map_or(to.name.end, |(_, at)| at.end);
+        self.analysis.casts.push(Cast {
+            value: self.local(it.expression.span()),
+            name: self.local(Span::new(to.name.start, end)),
+            end: it.span.end - self.offset,
+        });
         self.visit_expression(&it.expression);
+        self.cast_name(to);
     }
 
     fn visit_ts_satisfies_expression(&mut self, it: &TSSatisfiesExpression<'a>) {
@@ -1357,8 +1572,10 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
 /// that of the last expression statement it ran, as the completion value of
 /// a script is (Qt 6.11.2, by running qml6). The edits that make each such
 /// statement of `text` (a block) return its expression: the last statement
-/// of a block, of both branches of an `if` and of a label.
-pub(crate) fn completion_returns(text: &str) -> Vec<Edit> {
+/// of a block, of both branches of an `if` and of a label. What opens each
+/// is apart from what closes it: a cast that is all of the expression is
+/// inside both.
+pub(crate) fn completion_returns(text: &str) -> (Vec<Edit>, Vec<Edit>) {
     fn tails(statement: &Statement<'_>, out: &mut Vec<Span>) {
         match statement {
             Statement::ExpressionStatement(it) => out.push(it.expression.span()),
@@ -1383,13 +1600,13 @@ pub(crate) fn completion_returns(text: &str) -> Vec<Edit> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, &wrapped, SourceType::ts()).parse_qml_script();
     if !parsed.diagnostics.is_empty() {
-        return Vec::new();
+        return Default::default();
     }
     let Some(Statement::FunctionDeclaration(function)) = parsed.program.body.first() else {
-        return Vec::new();
+        return Default::default();
     };
     let Some(body) = &function.body else {
-        return Vec::new();
+        return Default::default();
     };
     let mut spans = Vec::new();
     if let Some(last) = body.statements.last() {
@@ -1398,9 +1615,9 @@ pub(crate) fn completion_returns(text: &str) -> Vec<Edit> {
     let shift = prefix.len() as u32;
     spans
         .into_iter()
-        .flat_map(|span| {
+        .map(|span| {
             let (start, end) = (span.start - shift, span.end - shift);
-            [
+            (
                 Edit {
                     span: Span::new(start, start),
                     text: "return (".into(),
@@ -1409,9 +1626,9 @@ pub(crate) fn completion_returns(text: &str) -> Vec<Edit> {
                     span: Span::new(end, end),
                     text: ")".into(),
                 },
-            ]
+            )
         })
-        .collect()
+        .unzip()
 }
 
 /// The script's text with the edits made. Edits must not overlap.
@@ -1539,6 +1756,82 @@ mod tests {
         // `I.J.K` is a member of a type, `m.n` of a value; `m` is marked,
         // and resolving it as a type changes nothing, as for `B`.
         assert_eq!(typed, ["B", "D", "F", "m"]);
+    }
+
+    #[test]
+    fn a_cast_is_asked_when_the_script_runs() {
+        let cast = |text: &str| {
+            let args = ["m".to_owned()];
+            let analysis = analyze_with(text, Form::Statement, &args, &[], As::Cast).unwrap();
+            let mut edits = analysis.edits.clone();
+            edits.extend(analysis.casts.iter().flat_map(|cast| cast.edits(text)));
+            let types: Vec<String> = analysis
+                .free
+                .iter()
+                .filter(|free| free.instance_type)
+                .map(|free| format!("{}{:?}", free.name, free.chain))
+                .collect();
+            (apply(text, &edits), types.join(" "), analysis.locals)
+        };
+        let made = |text: &str| cast(text).0;
+        assert_eq!(
+            cast("{ a as Item }"),
+            ("{ __ljos_as(a, Item) }".into(), "Item[]".into(), vec![])
+        );
+        // Through a namespace, and one cast of another.
+        assert_eq!(
+            cast("{ (a.b as Q.Text as (Item))?.c }"),
+            (
+                "{ (__ljos_as(__ljos_as(a.b, Q.Text), Item))?.c }".into(),
+                "Q[\"Text\"] Item[]".into(),
+                vec![]
+            )
+        );
+        // A name of the script's own, and one of its parameters.
+        assert_eq!(
+            cast("{ const T = Item; f(o => o as T); a as m }"),
+            (
+                "{ const T = Item; f(o => __ljos_as(o, T)); __ljos_as(a, m) }".into(),
+                String::new(),
+                vec!["m".into()]
+            )
+        );
+        // It binds as a comparison does, and names are QML's, not
+        // TypeScript's.
+        assert_eq!(
+            made("{ x = 1 + 2 as int === b as string }"),
+            "{ x = __ljos_as(1 + 2, int) === __ljos_as(b, string) }"
+        );
+        // The lines after it keep their numbers.
+        assert_eq!(
+            made("{ a as // of\n\n Item }"),
+            "{ __ljos_as(a, \n\nItem) }"
+        );
+        // What only TypeScript reads as a type goes, as does the type of
+        // what is assigned to.
+        assert_eq!(
+            made("{ f(a as const, b as Item[], c as A | B, d as Foo<int>, e as never) }"),
+            "{ f(a, b, c, d, e) }"
+        );
+        assert_eq!(
+            made("{ (a as Item) = b as Item }"),
+            "{ (a) = __ljos_as(b, Item) }"
+        );
+        // The value a cast gives is not the member it was read from.
+        let analysis =
+            analyze_with("(o.f as T)?.()", Form::Expression, &[], &[], As::Cast).unwrap();
+        assert_eq!(
+            analysis.optional_chains[0].links[0].kind,
+            LinkKind::Call(None)
+        );
+        // A file that casts to value types, which are left as they are.
+        let mode = As::in_file(Some("Addressable"));
+        let analysis =
+            analyze_with("[5 as int, a as Item]", Form::Expression, &[], &[], mode).unwrap();
+        assert_eq!(analysis.casts.len(), 1);
+        // TypeScript's own `as` asks nothing.
+        let analysis = analyze("a as Item", Form::Expression, &[]).unwrap();
+        assert!(analysis.casts.is_empty() && analysis.free.len() == 1);
     }
 
     #[test]

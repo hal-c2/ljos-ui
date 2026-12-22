@@ -17,7 +17,7 @@ use crate::collections::FxHashMap;
 
 use crate::atom::Atom;
 use crate::engine::Engine;
-use crate::meta::MetaRef;
+use crate::meta::{MetaObject, MetaRef};
 
 /// The name `__ljos_typeStatics` knows `meta` by: `module.name`.
 fn face_name(meta: &MetaRef) -> String {
@@ -49,13 +49,17 @@ pub(crate) struct TypeFaces {
 /// members made with that file's address: `Component.load`, which reads a
 /// relative address from the file whose script asks, as
 /// `Qt.createComponent` does. A file of Qt's QML has `Qt`, and none of them.
+/// `__ljos_as` is what the compiler writes for a cast (`value as Type`).
 pub(crate) const TYPE_FACES: &str = r#"
-globalThis.__ljos_typeFace = (enums, index) =>
+globalThis.__ljos_typeFace = (enums, index, root) =>
   Object.defineProperty(enums, Symbol.hasInstance, {
-    value: (v) => __ljos_instanceOf(v, index),
+    // A group (`rect.border`) is an object of its own to a script, though the
+    // engine keeps its members with the object that has it.
+    value: (v) => __ljos_instanceOf(v, index) ||
+      (root && v !== null && typeof v === "object" && Object.hasOwn(v, "__ljosGroupOf")),
   });
-globalThis.__ljos_typeFaceAt = (enums, index, name, url) => {
-  const face = __ljos_typeFace(enums, index);
+globalThis.__ljos_typeFaceAt = (enums, index, root, name, url) => {
+  const face = __ljos_typeFace(enums, index, root);
   const put = (statics) => {
     for (const [key, d] of Object.entries(Object.getOwnPropertyDescriptors(statics ?? {})))
       Object.defineProperty(face, key, { ...d, enumerable: false });
@@ -63,6 +67,18 @@ globalThis.__ljos_typeFaceAt = (enums, index, name, url) => {
   put(globalThis.__ljos_typeStatics?.[name]);
   if (url !== undefined) put(globalThis.__ljos_typeStaticsAt?.[name]?.(url));
   return face;
+};
+// Qt 6.11: `value as Type` is null where the value is not of the type, where
+// it is no object, and where what stands for the type is none. A singleton
+// type stands for its one object.
+globalThis.__ljos_as = (value, type) => {
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return null;
+  try {
+    if (value === type) return Object.hasOwn(type, Symbol.hasInstance) ? null : value;
+    return value instanceof type ? value : null;
+  } catch {
+    return null;
+  }
 };
 "#;
 
@@ -108,7 +124,7 @@ impl Engine {
             let enums = super::singletons::enum_keys(meta);
             let url = url.as_ref().map(ToString::to_string);
             let value: ljos_js::rquickjs::Value =
-                make.call((s.to_value(&enums)?, index, name, url))?;
+                make.call((s.to_value(&enums)?, index, is_root(meta), name, url))?;
             Ok::<_, ljos_js::rquickjs::Error>(s.keep(value))
         })();
         match made {
@@ -137,7 +153,8 @@ impl Engine {
             } else {
                 Homes::None
             };
-            let value: ljos_js::rquickjs::Value = make.call((s.to_value(&enums)?, index))?;
+            let value: ljos_js::rquickjs::Value =
+                make.call((s.to_value(&enums)?, index, is_root(meta)))?;
             Ok::<_, ljos_js::rquickjs::Error>((s.keep(value), homes))
         })();
         let (face, homes) = made.ok()?;
@@ -146,7 +163,9 @@ impl Engine {
     }
 
     /// `__ljos_instanceOf(value, index)`: whether `value` is an object of the
-    /// engine's whose type is the one at `index`, or derives from it.
+    /// engine's whose type is the one at `index`, or derives from it. Every
+    /// object is a `QtObject`, what a type attaches (`item.Keys`) too, whose
+    /// type names no base.
     pub(crate) fn instance_of(&self, value: &JsValue, index: usize) -> bool {
         let JsValue::Object(o) = value else {
             return false;
@@ -157,8 +176,13 @@ impl Engine {
             return false;
         };
         self.meta_of(crate::js::u64_to_obj(*o))
-            .is_some_and(|meta| meta.inherits(ty))
+            .is_some_and(|meta| is_root(ty) || meta.inherits(ty))
     }
+}
+
+/// Whether `meta` is `QtObject`, which every object is one of.
+fn is_root(meta: &MetaObject) -> bool {
+    meta.module.as_ref().is_some_and(|m| **m == *"QtQml") && meta.is_called("QtObject")
 }
 
 /// Whether the global table `table` has members of the type `name`.

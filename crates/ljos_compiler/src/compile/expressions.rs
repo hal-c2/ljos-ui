@@ -52,13 +52,15 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         // A handler that is a function declares its own parameters: a name
         // of the signal's it does not declare is the document's, as Qt has it.
         let shadowed = self.shadowed_macros(text, span.start);
-        let analysis = js::analyze_with(text, form, &known, &shadowed).and_then(|analysis| {
-            if kind == BindingKind::Handler && analysis.is_function_value && !known.is_empty() {
-                js::analyze_with(text, form, &[], &shadowed)
-            } else {
-                Ok(analysis)
-            }
-        });
+        let casts = self.casts;
+        let analysis =
+            js::analyze_with(text, form, &known, &shadowed, casts).and_then(|analysis| {
+                if kind == BindingKind::Handler && analysis.is_function_value && !known.is_empty() {
+                    js::analyze_with(text, form, &[], &shadowed, casts)
+                } else {
+                    Ok(analysis)
+                }
+            });
         let (params, refs, body_args, code) = match analysis {
             Ok(analysis) => self.function(
                 &export,
@@ -172,9 +174,16 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         let mut params: Vec<Param> = Vec::new();
         let mut refs: Vec<Ref> = Vec::new();
         let mut edits = analysis.edits.clone();
-        if form == Form::Statement && kind == BindingKind::Property {
-            edits.extend(js::completion_returns(text));
-        }
+        let (returns, returned) = if form == Form::Statement && kind == BindingKind::Property {
+            js::completion_returns(text)
+        } else {
+            Default::default()
+        };
+        // A cast that is all of what is returned is inside the `return`, and
+        // what else is written where a cast starts or ends is inside it.
+        edits.extend(returns);
+        edits.extend(analysis.casts.iter().flat_map(|cast| cast.edits(text)));
+        edits.extend(returned);
         // A macro's name is two things in a delegate: a message written out
         // is the macro's, any other read the model's role first.
         let messages: HashSet<u32> = analysis
