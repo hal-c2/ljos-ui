@@ -624,8 +624,30 @@ impl ImageHandle {
 
     /// A resampled copy of the given size. Shrinking averages every source
     /// pixel a destination pixel covers (no aliasing); growing interpolates
-    /// linearly. `None` for an empty size.
+    /// linearly. `None` for an empty size, or when the memory it is made in
+    /// cannot be had ([`Self::resize_bytes`] says how much that is).
     pub fn resized(&self, width: u32, height: u32) -> Option<Self> {
+        self.try_resized(width, height)
+    }
+
+    /// The most bytes [`Self::resized`] asks for to make a copy of the given
+    /// size, the copy's pixels among them; `None` past `usize`. Nothing for
+    /// an empty size or the same size, which make no copy.
+    pub fn resize_bytes(&self, width: u32, height: u32) -> Option<usize> {
+        if width == 0 || height == 0 || (width, height) == (self.0.width, self.0.height) {
+            return Some(0);
+        }
+        let (sw, sh) = (self.0.width as usize, self.0.height as usize);
+        let (dw, dh) = (width as usize, height as usize);
+        let mid = dw.checked_mul(sh)?.checked_mul(4 * size_of::<f32>())?;
+        let data = dw.checked_mul(dh)?.checked_mul(4)?;
+        let taps = Taps::bytes(sw, dw)?.checked_add(Taps::bytes(sh, dh)?)?;
+        mid.checked_add(data)?.checked_add(taps)
+    }
+
+    /// [`Self::resized`], every buffer asked for and none taken when it
+    /// cannot be had.
+    fn try_resized(&self, width: u32, height: u32) -> Option<Self> {
         if width == 0 || height == 0 {
             return None;
         }
@@ -635,8 +657,8 @@ impl ImageHandle {
         let (sw, sh) = (self.0.width as usize, self.0.height as usize);
         let (dw, dh) = (width as usize, height as usize);
         // Two passes: rows first, into floats, then columns.
-        let xs = Taps::new(sw, dw);
-        let mut mid = vec![0.0f32; dw * sh * 4];
+        let xs = Taps::try_new(sw, dw)?;
+        let mut mid = zeroed::<f32>(dw.checked_mul(sh)?.checked_mul(4)?)?;
         let pixels = self.data();
         for y in 0..sh {
             let row = &pixels[y * sw * 4..(y + 1) * sw * 4];
@@ -650,8 +672,8 @@ impl ImageHandle {
                 mid[(y * dw + x) * 4..(y * dw + x) * 4 + 4].copy_from_slice(&acc);
             }
         }
-        let ys = Taps::new(sh, dh);
-        let mut data = vec![0u8; dw * dh * 4];
+        let ys = Taps::try_new(sh, dh)?;
+        let mut data = zeroed::<u8>(dw.checked_mul(dh)?.checked_mul(4)?)?;
         for y in 0..dh {
             for x in 0..dw {
                 let mut acc = [0.0f32; 4];
@@ -684,11 +706,36 @@ struct Taps {
     weights: Vec<f32>,
 }
 
+/// `len` zeroes, or `None` when they cannot be had.
+fn zeroed<T: Copy + Default>(len: usize) -> Option<Vec<T>> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(len).ok()?;
+    v.resize(len, T::default());
+    Some(v)
+}
+
 impl Taps {
-    fn new(src: usize, dst: usize) -> Self {
+    /// The most weights one axis takes: a shrink covers each source pixel
+    /// once and at most two more at a destination pixel's edges, a stretch
+    /// two for each destination pixel.
+    fn most(src: usize, dst: usize) -> Option<usize> {
+        src.checked_add(dst.checked_mul(2)?)
+    }
+
+    /// The bytes [`Self::try_new`] asks for.
+    fn bytes(src: usize, dst: usize) -> Option<usize> {
+        let spans = dst.checked_mul(size_of::<(usize, usize, usize)>())?;
+        spans.checked_add(Self::most(src, dst)?.checked_mul(size_of::<f32>())?)
+    }
+
+    /// The weights, or `None` when the memory for them cannot be had.
+    fn try_new(src: usize, dst: usize) -> Option<Self> {
         let scale = src as f64 / dst as f64;
-        let mut spans = Vec::with_capacity(dst);
+        let mut spans = Vec::new();
+        spans.try_reserve_exact(dst).ok()?;
         let mut weights: Vec<f32> = Vec::new();
+        // Asked for whole, so the pushes below never grow it.
+        weights.try_reserve_exact(Self::most(src, dst)?).ok()?;
         for d in 0..dst {
             let start = weights.len();
             let first;
@@ -720,7 +767,7 @@ impl Taps {
             }
             spans.push((first, start, weights.len()));
         }
-        Self { spans, weights }
+        Some(Self { spans, weights })
     }
 
     fn of(&self, d: usize) -> impl Iterator<Item = (usize, f32)> + '_ {
@@ -1432,6 +1479,30 @@ mod tests {
             let [r, g, b, a] = wide.pixel(x, 0);
             assert!(r <= a && g <= a && b <= a, "pixel {x} is not premultiplied");
         }
+    }
+
+    #[test]
+    fn resizing_asks_for_no_more_than_it_says() {
+        // Shrinks by whole and odd steps, stretches, and one of each.
+        for (src, dst) in [(9, 2), (7, 3), (2, 9), (1, 5), (5, 1), (64, 17), (3, 3)] {
+            let taps = Taps::try_new(src, dst).unwrap();
+            assert!(
+                taps.weights.len() <= Taps::most(src, dst).unwrap(),
+                "{src} to {dst}: {} weights",
+                taps.weights.len()
+            );
+            let asked = taps.spans.capacity() * size_of::<(usize, usize, usize)>()
+                + taps.weights.capacity() * size_of::<f32>();
+            assert!(asked <= Taps::bytes(src, dst).unwrap(), "{src} to {dst}");
+        }
+        let img = ImageHandle::from_premultiplied(9, 7, vec![255; 9 * 7 * 4]).unwrap();
+        assert_eq!(img.resize_bytes(9, 7), Some(0));
+        assert_eq!(img.resize_bytes(0, 7), Some(0));
+        let (w, h) = (4usize, 11usize);
+        let most = img.resize_bytes(w as u32, h as u32).unwrap();
+        // The row pass, the copy, and each axis's spans and weights.
+        assert!(most >= w * 7 * 16 + w * h * 4);
+        assert_eq!(img.resize_bytes(u32::MAX, u32::MAX), None);
     }
 
     #[test]
