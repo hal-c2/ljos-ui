@@ -1277,3 +1277,64 @@ Item {
         "not held back by the turn that told no one"
     );
 }
+
+/// A window in a hidden item of another window is drawn on its own there
+/// and told of its own pictures, and the window around it is not. Taken in
+/// by a container it is part of that window, which is told instead, and
+/// given back it is told again.
+#[test]
+fn a_window_in_an_item_hears_of_its_own_pictures_and_the_one_around_it_does_not() {
+    let e = engine();
+    let mut stage = ljos_drive::Stage::new(&e, 400.0, 400.0);
+    let main = load(
+        &e,
+        r#"
+import QtQuick
+Window {
+    id: main
+    width: 300; height: 300
+    visible: true
+    property int around: 0
+    property int inside: 0
+    onFrameSwapped: around++
+    Item {
+        visible: false
+        Window {
+            objectName: "win"
+            width: 100; height: 100
+            visible: true
+            onFrameSwapped: main.inside++
+            Rectangle { objectName: "box"; width: 17; height: 9; color: "red" }
+        }
+    }
+    WindowContainer { objectName: "holder"; width: 100; height: 100 }
+}
+"#,
+    );
+    stage.scene.set_root(&e, main).unwrap();
+    stage.drive().settle().unwrap();
+    stage.drive().advance(100).unwrap();
+    let (win, holder) = (find(&e, main, "win"), find(&e, main, "holder"));
+    let box_ = find(&e, win, "box");
+    let count = |name| int(&e, main, name);
+    assert_eq!((count("around"), count("inside")), (1, 1), "first pictures");
+    assert!(draws(&stage.scene, 17.0, 9.0), "drawn, its item hidden");
+
+    // Which of the two hear of a change in the window.
+    let mut told = |width: i32| {
+        let before = (count("around"), count("inside"));
+        e.write_by_name(box_, "width", Value::Int(width)).unwrap();
+        stage.drive().advance(100).unwrap();
+        assert!(draws(&stage.scene, f64::from(width), 9.0));
+        (count("around") - before.0, count("inside") - before.1)
+    };
+    assert_eq!(told(20), (0, 1), "a window of its own");
+    assert_eq!(told(21), (0, 1), "each picture of it");
+    let give = |window| e.write_by_name(holder, "window", window).unwrap();
+    give(Value::Object(win));
+    told(22);
+    assert_eq!(told(23), (1, 0), "an item of the window around it");
+    give(Value::Null);
+    told(24);
+    assert_eq!(told(25), (0, 1), "its own again");
+}
