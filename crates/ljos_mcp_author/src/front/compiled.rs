@@ -8,30 +8,59 @@
 //! It is an error when the compiler's was one. Where the front end held
 //! back (a type some C++ registers, or a file importing a module it does not
 //! know, which may provide any name), the compiler's findings are held back
-//! too: it cannot know either. What only the compiler says has the
-//! compiler's code for its kind (`ljos_compiler::Code`), as `ljos check`
-//! shows it.
+//! too: it cannot know either. So are those for a file that a type reaches
+//! of which only the name is known ([`named`]). What only the compiler says
+//! has the compiler's code for its kind (`ljos_compiler::Code`), as
+//! `ljos check` shows it.
+//!
+//! The project is compiled with the front end's import path, so that a
+//! module both know is the same files to both.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
 };
 
 use ljos_compiler::{Project, compile_file};
 use ljos_front::{Code, QtTypeOracle};
 
+use super::{LjosFrontEnd, load, named};
 use crate::{Diagnostic, Severity, lint};
+
+/// The project as the program reads it: the files under its root, and those
+/// under each root of its import path. A root that cannot be read has no
+/// module to give, and the front end says so of the files that import one.
+fn load(front: &LjosFrontEnd) -> Option<Project<QtTypeOracle>> {
+    let import_path = front
+        .import_path
+        .iter()
+        .filter(|root| std::fs::read_dir(root).is_ok());
+    let roots: Vec<&Path> = std::iter::once(&front.root)
+        .chain(import_path)
+        .map(PathBuf::as_path)
+        .collect();
+    Project::load_roots(&roots, QtTypeOracle).ok()
+}
+
+/// The files and scripts of `project`, by key, of which the compiler can
+/// say nothing for certain.
+fn unverifiable(front: &LjosFrontEnd, project: &Project<QtTypeOracle>) -> HashSet<String> {
+    named::reached(
+        &load::named_types(&front.types, &front.import_path),
+        project,
+    )
+}
 
 /// `found` (the front end's findings for `files`, in their order) with the
 /// compiler's added in, each file's sorted by place. `held` are the places
 /// the front end held back on.
 pub(super) fn merge(
-    root: &Path,
+    front: &LjosFrontEnd,
     files: &[PathBuf],
     found: Vec<Diagnostic>,
     held: &[Diagnostic],
 ) -> Vec<Diagnostic> {
-    let compiled = compile(root, files);
+    let compiled = compile(front, files);
     let mut by_file: HashMap<String, Vec<Diagnostic>> = HashMap::new();
     for d in found {
         by_file.entry(d.file.clone()).or_default().push(d);
@@ -40,7 +69,7 @@ pub(super) fn merge(
     for (path, said) in files.iter().zip(compiled) {
         let name = path.to_string_lossy().into_owned();
         let mut mine = by_file.remove(&name).unwrap_or_default();
-        let front = mine.len();
+        let own = mine.len();
         let unverifiable = mine.iter().any(|f| f.code == Code::UnknownModule.as_str());
         for d in said.into_iter().filter(|_| !unverifiable) {
             if held
@@ -50,7 +79,7 @@ pub(super) fn merge(
                 continue;
             }
             // A lint at the place is about something else.
-            match mine[..front]
+            match mine[..own]
                 .iter_mut()
                 .find(|f| (f.line, f.column) == (d.line, d.column) && lint(&f.code).is_none())
             {
@@ -71,16 +100,16 @@ pub(super) fn merge(
     out
 }
 
-/// What the compiler says of each of `files`, compiled as the project under
-/// `root` compiles it. A file it cannot read was the front end's to report.
-fn compile(root: &Path, files: &[PathBuf]) -> Vec<Vec<Diagnostic>> {
-    let Ok(mut project) = Project::load(root, QtTypeOracle) else {
+/// What the compiler says of each of `files`, compiled as the project
+/// compiles it. A file it cannot read was the front end's to report.
+fn compile(front: &LjosFrontEnd, files: &[PathBuf]) -> Vec<Vec<Diagnostic>> {
+    let Some(mut project) = load(front) else {
         return vec![Vec::new(); files.len()];
     };
     let keys: Vec<Option<String>> = files
         .iter()
         .map(|path| {
-            let key = key(root, path)?;
+            let key = key(&front.root, path)?;
             let text = std::fs::read_to_string(path).ok()?;
             // A walk of the project leaves build output and hidden
             // directories out; a file that is named is checked wherever
@@ -94,11 +123,12 @@ fn compile(root: &Path, files: &[PathBuf]) -> Vec<Vec<Diagnostic>> {
             Some(key)
         })
         .collect();
+    let unverifiable = unverifiable(front, &project);
     files
         .iter()
         .zip(keys)
         .map(|(path, key)| {
-            let Some(key) = key else {
+            let Some(key) = key.filter(|key| !unverifiable.contains(key)) else {
                 return Vec::new();
             };
             let (failed, diagnostics) = match compile_file(&project, &key) {
@@ -132,11 +162,12 @@ fn compile(root: &Path, files: &[PathBuf]) -> Vec<Vec<Diagnostic>> {
 /// What the compiler says of the `.ts` and `.lts` modules at `paths`, as
 /// `ljos check` says it: each read with Ljós's syntax compiled away, and
 /// each finding at its place in the module as written.
-pub(super) fn modules(root: &Path, paths: &[PathBuf]) -> Vec<Diagnostic> {
+pub(super) fn modules(front: &LjosFrontEnd, paths: &[PathBuf]) -> Vec<Diagnostic> {
     if paths.is_empty() {
         return Vec::new();
     }
-    let Ok(mut project) = Project::load(root, QtTypeOracle) else {
+    let root = &front.root;
+    let Some(mut project) = load(front) else {
         return Vec::new();
     };
     let keys: Vec<(String, &PathBuf)> = paths
@@ -153,7 +184,12 @@ pub(super) fn modules(root: &Path, paths: &[PathBuf]) -> Vec<Diagnostic> {
             project.add_script(key, text);
         }
     }
-    let wanted: Vec<String> = keys.iter().map(|(key, _)| key.clone()).collect();
+    let unverifiable = unverifiable(front, &project);
+    let wanted: Vec<String> = keys
+        .iter()
+        .map(|(key, _)| key.clone())
+        .filter(|key| !unverifiable.contains(key))
+        .collect();
     let mut checked = ljos_compiler::check_modules(&project, &wanted);
     checked.sort_by(|a, b| a.key.cmp(&b.key));
     let mut out = Vec::new();

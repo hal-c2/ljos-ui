@@ -934,3 +934,124 @@ fn a_type_the_program_adds_is_no_type_of_the_table() {
     let found = LjosFrontEnd::new(&app).front_findings(&main, false);
     assert_eq!(with_code(&found, "unknown-property").len(), 4, "{found:?}");
 }
+
+/// The compiler reads the import path with the project, as the front end
+/// does: what a file has of a module there is known whole, and what is wrong
+/// in such a file is still said.
+#[test]
+fn the_compiler_reads_the_modules_of_the_import_path() {
+    let dir = project(&[
+        (
+            "path/Widgets/qmldir",
+            "module Widgets\nMeter 1.0 Meter.qml\n",
+        ),
+        (
+            "path/Widgets/Meter.qml",
+            "import QtQuick\nItem { property int level }\n",
+        ),
+        (
+            "app/Main.qml",
+            "import QtQuick\nimport Widgets\nItem {\n\
+             Meter { id: m; level: 2; onLevelChanged: level = 0 }\n\
+             Text { text: m.level; horizontalAlignment: \"left\" }\n}\n",
+        ),
+        (
+            "app/Own.ljos",
+            "import Widgets\nItem {\n  id: root\n  property int wide: 0\n  \
+             Meter { id: m; level: 3; onLevelChanged: root.wide = m.level }\n}\n",
+        ),
+    ]);
+    let app = dir.path().join("app");
+    let files = ["Main.qml", "Own.ljos"].map(|file| app.join(file));
+    // One that cannot be read has no module, and hides nothing of the rest.
+    let front = LjosFrontEnd::new(&app)
+        .with_import_path(["path", "missing"].map(|root| dir.path().join(root)));
+    let found = front.check(&files).unwrap();
+    assert_eq!(brief(&found), ["5:44 invalid-assignment"], "{found:?}");
+    let found = front.lint(&files).unwrap();
+    assert_eq!(
+        with_code(&found, "invalid-assignment").len(),
+        1,
+        "{found:?}"
+    );
+    assert!(
+        found
+            .iter()
+            .all(|d| d.severity != Severity::Error || d.code == "invalid-assignment"),
+        "{found:?}"
+    );
+}
+
+/// Of a type the program registers only the name is known, so the compiler
+/// is held back in each file that has one, itself or through a component
+/// that is one or gives one, and in no other.
+#[test]
+fn the_compiler_is_held_back_where_only_the_name_of_a_type_is_known() {
+    let uses = |name: &str, member: &str| {
+        format!(
+            "import \".\"\nItem {{\n  id: root\n  property int wide: 0\n  \
+             {name} {{ id: g }}\n  function go(): int {{ return g.{member} }}\n}}\n"
+        )
+    };
+    let dir = project(&[
+        (
+            "Main.qml",
+            "import QtQuick\nimport App.Gauges\nItem {\n\
+             Dial { id: d; level: 1; onPoked: level = 0 }\n\
+             Text { text: d.level }\n}\n",
+        ),
+        ("Gadget.qml", "import App.Gauges\nDial { }\n"),
+        ("Uses.ljos", uses("Gadget", "level").as_str()),
+        (
+            "Holds.qml",
+            "import QtQuick\nimport App.Gauges\nItem { property alias dial: d; Dial { id: d } }\n",
+        ),
+        ("Reads.ljos", uses("Holds", "dial.level").as_str()),
+        // Only holds one inside, and gives none.
+        (
+            "Leaf.qml",
+            "import QtQuick\nimport App.Gauges\nItem { property int turns; Dial { } }\n",
+        ),
+        (
+            "Other.qml",
+            "import QtQuick\nItem {\nLeaf { turns: 1 }\nText { horizontalAlignment: \"left\" }\n}\n",
+        ),
+    ]);
+    let files = [
+        "Main.qml",
+        "Gadget.qml",
+        "Uses.ljos",
+        "Holds.qml",
+        "Reads.ljos",
+        "Leaf.qml",
+        "Other.qml",
+    ]
+    .map(|file| dir.path().join(file));
+    let front =
+        LjosFrontEnd::new(dir.path()).with_types([("App.Gauges".to_owned(), "Dial".to_owned())]);
+    let found = front.check(&files).unwrap();
+    assert_eq!(brief(&found), ["4:29 invalid-assignment"], "{found:?}");
+    assert!(found[0].file.ends_with("Other.qml"), "{found:?}");
+}
+
+/// A script goes by the same: of two with one mistake, the one that names a
+/// type of which only the name is known is held back.
+#[test]
+fn a_script_that_names_a_type_known_by_name_alone_is_held_back() {
+    let dir = project(&[
+        ("Main.qml", "import QtQuick\nItem { }\n"),
+        (
+            "level.lts",
+            "import type { Dial } from \"App.Gauges\"\n\
+             export function level(dial: Dial): number { return dial.level }\n\
+             export const gap = [1].length\n",
+        ),
+        ("size.lts", "export const gap = [1].length\n"),
+    ]);
+    let files = ["level.lts", "size.lts"].map(|file| dir.path().join(file));
+    let front =
+        LjosFrontEnd::new(dir.path()).with_types([("App.Gauges".to_owned(), "Dial".to_owned())]);
+    let found = front.check(&files).unwrap();
+    assert_eq!(brief(&found), ["1:14 lts-export-type"], "{found:?}");
+    assert!(found[0].file.ends_with("size.lts"), "{found:?}");
+}
