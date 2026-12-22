@@ -601,7 +601,8 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     And the author's environment has "LJOS_ESP_HEAP_BUDGET" set to "{project}/budget.json"
     When the author runs "mise-tasks/esp32/qemu"
     Then the command exits with status 0
-    And the command's output mentions "the heap was not checked: budget.json names no budget for bands"
+    And the command's output mentions "the heap was not checked: "
+    And the command's output mentions "/budget.json names no budget for bands"
 
   # A machine without python3 runs a program the committed budget does not
   # mention as it ran before there was a budget. A budget the author names
