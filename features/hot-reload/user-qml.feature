@@ -859,6 +859,130 @@ Feature: A shipped application its users change while it runs
       And the object "outside" does not exist
       And the application was told of a fault matching "Shell\.qml: a link that leads out"
 
+  # docs/DIALECT.md §4.23, "One name, one file".
+  Rule: The user's file is read over the application's whichever extension each has, and of the user's two the `.ljos` one
+
+    Scenario: Of the user's two files of one name the `.ljos` one is read, and the log says so
+      Given the user's file "Card.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle { property string by: "the user's ljos"; width: 40; height: 10 }
+        """
+      And the user's file "Card.qml":
+        """qml
+        import QtQuick
+        Rectangle { property string by: "the user's qml"; width: 30; height: 10 }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "by" of "card" is "the user's ljos"
+      And the property "width" of "card" is 40
+      And the log has a warning matching "Card\.qml: `Card\.ljos` is read in its place"
+      And the application was told of no fault
+      And there is no reload error
+
+    Scenario: A user's `.ljos` file replaces the application's `.qml` file of its name
+      Given the user's file "Card.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle { property string by: "the user's ljos"; width: 40; height: 10 }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "by" of "card" is "the user's ljos"
+      And the log has no warning matching "is read in its place"
+      And the application was told of no fault
+
+    Scenario: A user's `.qml` file replaces the application's `.ljos` file of its name
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item { objectName: "main"; Badge { objectName: "badge" } }
+        """
+      And the file "Badge.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle { property string by: "the application"; width: 10; height: 10 }
+        """
+      And the user's file "Badge.qml":
+        """qml
+        import QtQuick
+        Rectangle { property string by: "the user's qml"; width: 30; height: 10 }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "by" of "badge" is "the user's qml"
+      And the log has no warning matching "is read in its place"
+      And the application was told of no fault
+      When the user removes the file "Badge.qml"
+      Then the property "by" of "badge" is "the application"
+      And there is no reload error
+
+    Scenario: A `.ljos` file saved beside the user's `.qml` file takes its place, and gives it back once removed
+      Given the user's file "Card.qml":
+        """qml
+        import QtQuick
+        Rectangle { property string by: "the user's qml"; width: 30; height: 10 }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "by" of "card" is "the user's qml"
+      When the user saves the file "Card.ljos" as:
+        """ljos
+        import Ljos.Ui
+        Rectangle { property string by: "the user's ljos"; width: 40; height: 10 }
+        """
+      Then the property "by" of "card" is "the user's ljos"
+      And the log has a warning matching "Card\.qml: `Card\.ljos` is read in its place"
+      When the user removes the file "Card.ljos"
+      Then the property "by" of "card" is "the user's qml"
+      When the user removes the file "Card.qml"
+      Then the property "by" of "card" is "the application"
+      And the application was told of no fault
+      And there is no reload error
+
+    Scenario: A `.qml` file saved beside the user's `.ljos` file changes nothing, and the log says so
+      Given the user's file "Card.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle { property string by: "the user's ljos"; width: 40; height: 10 }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      And the user saves the file "Card.qml" as:
+        """qml
+        import QtQuick
+        Rectangle { property string by: "the user's qml"; width: 30; height: 10 }
+        """
+      Then the property "by" of "card" is "the user's ljos"
+      And the log has a warning matching "Card\.qml: `Card\.ljos` is read in its place"
+      And the application was told of no fault
+      And there is no reload error
+
+    Scenario: A `.ljos` file saved over the application's `.qml` file replaces it, and gives it back once removed
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      And the user saves the file "Card.ljos" as:
+        """ljos
+        import Ljos.Ui
+        Rectangle { property string by: "the user's ljos"; width: 40; height: 10 }
+        """
+      Then the property "by" of "card" is "the user's ljos"
+      When the user removes the file "Card.ljos"
+      Then the property "by" of "card" is "the application"
+      And the application was told of no fault
+      And there is no reload error
+
+    # A `.ljos` file starts from a prelude (§4.24) and a `.qml` file from
+    # nothing, so the same text is a Card in the one and an error in the other.
+    Scenario: A user's file renamed to the other extension with its text as it is is read in that extension's API
+      Given the user's file "Card.qml":
+        """qml
+        Rectangle { property string by: "the user"; width: 30; height: 10 }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "by" of "card" is "the application"
+      And the application was told of a fault matching "Card\.qml.*Rectangle"
+      When the user renames the file "Card.qml" to "Card.ljos"
+      Then the property "by" of "card" is "the user"
+      And there is no reload error
+      When the user renames the file "Card.ljos" to "Card.qml"
+      Then the reload error is in "Card.qml" at line 1
+
   Rule: A user's file that is no QML loads from the user's directory, as the QML does
 
     Scenario: A user's picture and Lottie file beside the user's QML are shown

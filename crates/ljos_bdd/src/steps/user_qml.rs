@@ -129,6 +129,11 @@ fn user_removes(w: &mut LjosWorld, name: String) -> StepResult {
     w.each(|b| b.application()?.user_qml_file(&name, None))
 }
 
+#[when(regex = r#"^the user renames the file "([^"]+)" to "([^"]+)"$"#)]
+fn user_renames(w: &mut LjosWorld, from: String, to: String) -> StepResult {
+    w.each(|b| b.application()?.user_qml_rename(&from, &to))
+}
+
 #[when(
     regex = r#"^the application runs "([^"]+\.qml)" built ahead, with the user's directory over it$"#
 )]
