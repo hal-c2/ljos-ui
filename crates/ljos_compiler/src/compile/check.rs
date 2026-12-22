@@ -3285,6 +3285,18 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         Ty::ERROR
     }
 
+    /// tsc's TS2493: `what` reads the tuple `shown` at `index`, past its
+    /// last place. tsc reads it as `undefined`, so what it goes into is
+    /// held to that.
+    pub(super) fn past_end(&mut self, what: &str, shown: &str, index: &str, span: Span) -> Ty {
+        self.report(
+            Code::TsIndexUndefined,
+            format!("`{what}` is past the end: `{shown}` has no element at index {index}"),
+            span,
+        );
+        Ty::UNDEFINED
+    }
+
     /// Reports a value of type `given`, written at `span`, going where
     /// `name`, of type `target` said as `word`, is: by the rule that
     /// refuses it.
@@ -3385,13 +3397,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             self.report(Code::TsAssignType, message, at);
             return;
         }
-        if let Some((at, want, got)) = self.element_refused(target, given) {
+        if let Some((index, want, got)) = self.element_refused(target, given) {
             let want_word = self.word(want);
             let (want, got) = self.told_apart(want, want_word, got);
             self.report(
                 Code::TsAssignType,
-                format!("`{name}[{at}]` is {want}; this gives it {got}"),
-                span,
+                format!("`{name}[{index}]` is {want}; this gives it {got}"),
+                at,
             );
             return;
         }
@@ -3405,7 +3417,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// For a tuple given where a tuple of as many elements goes, the first
     /// element the place does not take: its index, what the place wants
     /// there, and what is given. None where the lengths do not fit, which
-    /// is said of the whole tuple.
+    /// is said of the whole tuple. Either is said where the whole is, as
+    /// tsc says it: an element of a literal it elaborates is said there
+    /// first (`elaborate_array`).
     fn element_refused(&mut self, target: Ty, given: Ty) -> Option<(usize, Ty, Ty)> {
         let (Kind::Tuple(want), Kind::Tuple(got)) =
             (self.arena.kind(target), self.arena.kind(given))

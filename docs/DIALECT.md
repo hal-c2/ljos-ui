@@ -4887,7 +4887,9 @@ How it holds the other rules:
   past the end, or the object may not have the key. Reading a member of,
   or calling, any other value that may be `undefined` is
   `ts-assign-type`; `x["a"]` of an optional member `a` is one, and its
-  error says `a` is optional.
+  error says `a` is optional. A tuple read, or destructured, past its last
+  place is `ts-index-undefined` at the index, and reads `undefined`, as
+  TypeScript's TS2493 has it.
 - `ts-optional-exact`: an optional member given a value that may be
   `undefined`, in an object literal or by assignment, unless its type
   says `undefined` itself.
