@@ -100,6 +100,44 @@ Feature: Each thing `ljos check` finds names its kind
       1 files, 0 errors, 1 warnings
       """
 
+  # What every object made from QML has, and no table of types lists:
+  # `destroy()`, and what JavaScript gives any object. Each is there at run
+  # time, on Qt as on Ljós, so none reads as undefined.
+  # https://doc.qt.io/qt-6/qtqml-javascript-dynamicobjectcreation.html#deleting-objects-dynamically
+  Scenario: A member every object has is not an unknown member of an id's object
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        Item { id: shown }
+        function drop() { shown.destroy(); shown.destroy(1000) }
+        function tell() { return shown.toString() + shown.toLocaleString() + shown.valueOf() }
+        function ask() { return shown.hasOwnProperty("x") || shown.propertyIsEnumerable("x") || shown.isPrototypeOf(root) }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      1 files, 0 errors, 0 warnings
+      """
+
+  Scenario: A file whose scripts are still JavaScript may destroy an id's object
+    Given the file "Main.ljos":
+      """ljos
+      pragma Scripts: JavaScript
+      import Ljos.Ui
+      Item {
+        Item { id: shown }
+        function drop() { shown.destroy(); return shown.toString() }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      1 files, 0 errors, 0 warnings
+      """
+
   # A module's C++ does not run on Ljós. What it would have provided is an
   # unknown name like any other, so the report says where it was to come from.
   Scenario: A name a module's C++ may have provided says so
