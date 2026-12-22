@@ -23,7 +23,7 @@ use ljos_runtime::Time;
 
 use super::system::stands_free;
 use super::{Window, WindowSystem, stand_in_made, stand_in_root};
-use crate::util::{DEPTH, check, flag};
+use crate::util::{check, flag};
 
 #[derive(Default)]
 struct Swaps {
@@ -102,7 +102,9 @@ fn picture_made(engine: &Engine, picture: &Picture<'_>) {
                 asked.retain(|w| *w != win);
                 continue;
             }
-            if !picture.holds(shows) && top_of(engine, shows) != root {
+            // Put under the root since the scene took its items in, it is
+            // in the next picture: this one was composed without it.
+            if !picture.holds(shows) {
                 continue;
             }
             let was_asked = asked
@@ -148,21 +150,6 @@ fn picture_made(engine: &Engine, picture: &Picture<'_>) {
     if told {
         queue(engine);
     }
-}
-
-/// The item at the top of the tree `item` is in: a scene's root holds
-/// what it has not taken in yet, a hidden item's children say.
-fn top_of(engine: &Engine, item: ObjectId) -> ObjectId {
-    engine.untrack(|| {
-        let mut at = item;
-        for _ in 0..DEPTH {
-            match engine.visual_parent(at) {
-                Some(p) => at = p,
-                None => break,
-            }
-        }
-        at
-    })
 }
 
 /// Whether anything hears `win`'s `frameSwapped`.
