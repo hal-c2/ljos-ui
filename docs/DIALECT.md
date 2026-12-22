@@ -922,9 +922,13 @@ measures both with budget cases.
   lowered `Row` or `Grid` in a column there, and `Layout.fillHeight: true`
   on a `Column` or `Grid` in a row. A nested layout with a size, an
   implicit, preferred, least or largest size, anchors, a fill the pass
-  cannot read, a child that fills up to a maximum (Qt's grows to it, a
-  `Row` that fills does not stop there), or a `fill*: true` where nothing
-  in it grows keeps the file, as does a nested `StackLayout`. A child with
+  cannot read, or a `fill*: true` where nothing in it grows keeps the
+  file, as does a nested `StackLayout`. So does one whose children fill
+  only up to a maximum (Qt's grows to it, a `Row` that fills does not stop
+  there); beside a child that fills with none, a maximum bounds only its
+  own child, in both. A child over several columns of a nested
+  `GridLayout` grows them only where no other child is in one alone, so
+  the pass does not count on it there. A child with
   `visible: false` grows nothing, as neither layout gives it room, and one
   that fills and is shown by a binding keeps the file. So does a delegate
   that fills, of a `Repeater` whose model the file does not show to have
@@ -941,7 +945,8 @@ measures both with budget cases.
   `preferred*` and an implicit size not statically 0, as `RowLayout` is.
   The pass writes out Qt's `columnSpacing: 5` and `rowSpacing: 5`, and
   `Qt.AlignVCenter` on a child, as for `RowLayout`. Where Qt's may spread
-  room on either axis that no child fills, it writes `spread: true`, which
+  room on either axis that no child fills, or that is left past the
+  maximum of those that do, it writes `spread: true`, which
   shares the room over the cells as Qt's does. It keeps the file where
   Qt's `GridLayout` reads it otherwise (below). `GridLayout.TopToBottom` in a
   script is `Grid.TopToBottom`.
