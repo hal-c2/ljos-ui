@@ -252,8 +252,9 @@ struct Rested {
     /// An animation that is not paused is under way.
     animating: bool,
     /// The last rest does not count: it came before the first pass, or
-    /// before input a tool sent, which the next pass sees. Without this
-    /// a watch right after a click is told of the rest before it.
+    /// before input a tool sent or a reload, whose pass has not ended.
+    /// Without this a watch right after a click, or one a reload woke, is
+    /// told of the rest before it.
     stale: bool,
 }
 
@@ -352,6 +353,7 @@ impl Rest {
             "animating": told.animating,
             "at_rest": told.at_rest(),
             "asleep": told.asleep() && waiting_on.is_empty(),
+            "stale": told.stale,
             "waiting_on": waiting_on
                 .iter()
                 .map(|(what, ms)| json!({
@@ -524,7 +526,11 @@ impl ChangeFeed {
         self.tx.send_modify(|c| c.logs += 1);
     }
 
+    /// A reload was applied, or failed. It is counted as its pass starts,
+    /// so what the UI thread said last is from before it, and is marked so
+    /// first: the count wakes a watch, which reads the rest at once.
     pub(crate) fn reload(&self) {
+        self.stirred();
         self.tx.send_modify(|c| c.reloads += 1);
     }
 
@@ -556,7 +562,8 @@ impl ChangeFeed {
         }
     }
 
-    /// A tool sent input: what the UI thread said last is from before it.
+    /// A tool sent input, or the application was reloaded: what the UI
+    /// thread said last is from before it.
     pub(crate) fn stirred(&self) {
         self.rest.lock().unwrap_or_else(|e| e.into_inner()).stale = true;
     }
@@ -707,6 +714,8 @@ pub(crate) async fn watch(feed: &ChangeFeed, args: &WatchArgs) -> ToolReply {
         "; at rest and asleep: nothing of its own is due"
     } else if told.at_rest() {
         "; at rest"
+    } else if told.stale {
+        "; not at rest: that is from before the last input or reload, whose pass has not ended"
     } else {
         "; not at rest"
     });
@@ -859,6 +868,51 @@ mod tests {
         assert_eq!(feed.counts().rests, told + 1);
     }
 
+    /// The reload is counted as its pass starts, and the count wakes the
+    /// watch: what the UI thread said last is then the rest of the old root.
+    #[test]
+    fn a_watch_a_reload_wakes_is_not_told_the_rest_from_before_it() {
+        let feed = ChangeFeed::new();
+        feed.rested(Rest::default(), false);
+        let since = WatchArgs {
+            since: Some(Since {
+                reloads: Some(0),
+                ..Since::default()
+            }),
+            topics: vec![Topic::Reloads],
+            wait_ms: Some(5_000),
+            ..WatchArgs::default()
+        };
+        let reply = run(async {
+            let (reply, ()) = tokio::join!(watch(&feed, &since), async { feed.reload() });
+            reply
+        });
+        assert_eq!(reply.structured["changed"], json!(["reloads"]));
+        let rest = &reply.structured["rest"];
+        assert_eq!(rest["stale"], json!(true), "{rest}");
+        assert_eq!(rest["at_rest"], json!(false), "{rest}");
+        assert_eq!(rest["asleep"], json!(false), "{rest}");
+        let text = reply.text.unwrap_or_default();
+        assert!(text.contains("from before the last input"), "{text}");
+
+        // The pass ends in the same rest as before: it is news.
+        let until = WatchArgs {
+            until_rest: true,
+            wait_ms: Some(5_000),
+            ..WatchArgs::default()
+        };
+        let reply = run(async {
+            let (reply, ()) = tokio::join!(watch(&feed, &until), async {
+                feed.rested(Rest::default(), false);
+            });
+            reply
+        });
+        assert_eq!(reply.structured["waited"], json!(true));
+        assert_eq!(reply.structured["counts"]["rests"], json!(2));
+        assert_eq!(reply.structured["rest"]["stale"], json!(false));
+        assert_eq!(reply.structured["rest"]["at_rest"], json!(true));
+    }
+
     #[test]
     fn the_latest_wakes_are_told_with_what_woke_them_the_latest_first() {
         let feed = ChangeFeed::new();
@@ -925,6 +979,7 @@ mod tests {
                 "animating": false,
                 "at_rest": true,
                 "asleep": true,
+                "stale": false,
                 "waiting_on": [],
                 "pointer": null,
             })
