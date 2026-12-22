@@ -342,6 +342,7 @@ impl RenderTree {
             clip_bbox: viewport,
         };
         self.compose_node(root, &top, &mut walk);
+        self.compose_alone(viewport, &mut walk);
         let snapshot = Arc::new(FrameSnapshot {
             frame,
             viewport,
@@ -406,7 +407,8 @@ impl RenderTree {
         };
         let (world, opacity) = match root {
             true => (parent.world, parent.opacity),
-            false if n.is_unseen() => return,
+            // A window of its own is not in a picture of what it sits in.
+            false if n.is_unseen() || self.is_alone(id) => return,
             false => (parent.world * n.local, parent.opacity * n.opacity),
         };
         let mut here = Parent {
@@ -466,7 +468,51 @@ impl RenderTree {
         self.nodes[id].paint_order = order;
     }
 
+    /// The nodes drawn on their own, over the root's subtree, each as though
+    /// it were a root at the place its parent puts it.
+    fn compose_alone(&mut self, viewport: Rect, walk: &mut Walk) {
+        if self.alone.is_empty() {
+            return;
+        }
+        self.order_alone();
+        for i in 0..self.alone.len() {
+            let id = self.alone[i].node;
+            // Where its parent is, whether that parent was composed or not:
+            // a hidden one was not, and its world is stale.
+            let mut parent_world = Affine::IDENTITY;
+            let mut at = self.nodes[id].parent;
+            while let Some(p) = at {
+                let n = &self.nodes[p];
+                parent_world = n.local * parent_world;
+                at = n.parent;
+            }
+            let a = &mut self.alone[i];
+            if a.stamp == 0 || a.parent_world != parent_world {
+                a.parent_world = parent_world;
+                a.stamp = self.next_stamp;
+                self.next_stamp += 1;
+            }
+            let top = Parent {
+                world: parent_world,
+                stamp: a.stamp,
+                drawn: true,
+                opacity: 1.0,
+                clip: None,
+                clip_bbox: viewport,
+            };
+            self.compose_placed(id, &top, walk);
+        }
+    }
+
     fn compose_node(&mut self, id: NodeId, parent: &Parent, walk: &mut Walk) {
+        // Drawn after the root's subtree, by `compose_alone`.
+        if self.is_alone(id) {
+            return;
+        }
+        self.compose_placed(id, parent, walk);
+    }
+
+    fn compose_placed(&mut self, id: NodeId, parent: &Parent, walk: &mut Walk) {
         let n = &self.nodes[id];
         if n.is_pruned() {
             walk.stats.pruned += 1;
@@ -709,6 +755,70 @@ mod tests {
         assert_eq!(item.world, Affine::IDENTITY);
     }
 
+    /// A window of its own held by a hidden, see-through, clipping node:
+    /// none of that reaches it, and it is drawn over the rest of the
+    /// scene, where the holder puts it.
+    #[test]
+    fn a_node_drawn_alone_is_drawn_over_the_scene_whatever_holds_it() {
+        let mut t = RenderTree::new();
+        let root = t.root();
+        t.set_size(root, Size::new(100.0, 80.0));
+        let list = {
+            let mut b = DisplayListBuilder::new();
+            b.fill_rect(Rect::new(0.0, 0.0, 8.0, 8.0), Rgba::BLACK);
+            b.finish_arc()
+        };
+        let holder = t.add_child(root);
+        t.set_pos(holder, 10.0, 5.0);
+        let win = t.add_child(holder);
+        t.set_pos(win, 2.0, 2.0);
+        t.set_size(win, Size::new(20.0, 10.0));
+        t.set_content(win, Some(Arc::clone(&list)));
+        let after = t.add_child(root);
+        t.set_size(after, Size::new(30.0, 30.0));
+        t.set_content(after, Some(list));
+        t.set_alone(win, true);
+        t.set_visible(holder, false);
+        t.set_opacity(holder, 0.25);
+        t.set_clip(holder, Some(ClipSpec::rect(Rect::ZERO)));
+        let vp = Rect::new(0.0, 0.0, 100.0, 80.0);
+        let snap = t.compose(vp, 1);
+        let last = snap.items.last().unwrap();
+        assert_eq!(last.node, win);
+        assert_eq!(last.world, Affine::translate((12.0, 7.0)));
+        assert_eq!((last.opacity, last.clip), (1.0, None));
+        assert!(last.list.is_some());
+        let order: Vec<NodeId> = snap.items.iter().map(|i| i.node).collect();
+        assert_eq!(order, [root, after, win]);
+        // The holder moves it while it is hidden.
+        t.set_pos(holder, 40.0, 0.0);
+        let snap = t.compose(vp, 2);
+        assert_eq!(
+            snap.items.last().unwrap().world,
+            Affine::translate((42.0, 2.0))
+        );
+        let mut walked = Vec::new();
+        t.walk_paint_order(|n| walked.push(n));
+        assert_eq!(walked, order);
+        // Its parent's bounds and pictures leave it out.
+        t.set_visible(holder, true);
+        t.set_clip(holder, None);
+        let snap = t.compose(vp, 3);
+        assert_eq!(t.node(holder).unwrap().subtree_bounds(), Rect::ZERO);
+        assert_eq!(snap.items.last().unwrap().node, win);
+        let picture = t.compose_subtree_in(holder, vp).unwrap();
+        assert!(picture.items.iter().all(|i| i.node != win));
+        // No longer alone, it is the holder's again.
+        t.set_alone(win, false);
+        let snap = t.compose(vp, 4);
+        let item = snap.items.iter().find(|i| i.node == win).unwrap();
+        assert_eq!(
+            (item.world, item.opacity),
+            (Affine::translate((42.0, 2.0)), 0.25)
+        );
+        assert_eq!(snap.items.last().unwrap().node, after);
+    }
+
     /// Two trees take the same changes; one composes from its previous
     /// snapshot, the other from nothing. They must agree item for item.
     #[test]
@@ -749,7 +859,7 @@ mod tests {
             let changes = 1 + next(3);
             for _ in 0..changes {
                 let id = ids[1 + next(ids.len() as u64 - 1) as usize];
-                let (k, v) = (next(9), next(100) as f64);
+                let (k, v) = (next(10), next(100) as f64);
                 for t in &mut trees {
                     match k {
                         0 => t.set_pos(id, v, v / 2.0),
@@ -766,7 +876,8 @@ mod tests {
                             id,
                             Affine::rotate(v / 30.0).then_translate((v, 3.0).into()),
                         ),
-                        _ => t.set_hit_testable(id, v > 50.0),
+                        8 => t.set_hit_testable(id, v > 50.0),
+                        _ => t.set_alone(id, v > 60.0),
                     }
                 }
             }
