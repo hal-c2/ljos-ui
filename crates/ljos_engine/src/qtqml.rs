@@ -1296,11 +1296,10 @@ impl Engine {
             let mut st = self.inner.timers.borrow_mut();
             // One due already is for the next turn: the slack that lets
             // later timers share a wake would only make an idle host wait.
-            let kind = if at <= st.clock.now() {
-                TimerKind::Precise
-            } else {
-                TimerKind::Timer
-            };
+            // One due within a few frames is kept to its time too: 4 ms
+            // late is a quarter of a display period, and what is paced to
+            // the display (the next picture) would lose every fourth frame.
+            let kind = TimerKind::for_interval(at - st.clock.now());
             let id = st.sched.add_timer(at, kind);
             st.pending.insert(id, Pending::Call(Box::new(f)));
             id
