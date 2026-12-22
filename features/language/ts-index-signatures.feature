@@ -152,7 +152,7 @@ Feature: Index signatures and number keys in a TypeScript module's object types
     When the files are checked
     Then the check reports:
       """
-      keys.ts:10:14: error: `b` is a number or undefined; this gives it a number or a string or undefined [ts-assign-type]
+      keys.ts:10:14: error: `b` is a number or undefined; this gives it a string or a number or undefined [ts-assign-type]
       keys.ts:12:14: error: `d` is `true | undefined`; this gives it `boolean | undefined` [ts-assign-type]
       keys.ts:14:43: error: this function returns a number; this gives it a string or undefined [ts-assign-type]
       keys.ts:15:38: error: `plain[other]` has no type: `{ x: number }` has no index signature of the keys of `x-${string}` [ts-no-any]

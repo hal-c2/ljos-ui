@@ -1045,7 +1045,8 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 1 errors
         """
 
-    # TypeScript: TS2322 at 5, 6, 7 and 10; 11 is accepted.
+    # TypeScript: TS2322 at 5:33, 6:31, 7:31 and 10:46, each at the member's key, where the checker
+    # says it too; 11 is accepted.
     Scenario: A key named by an alias of symbol or of a template is the key the alias names
       Given the file "objects.ts" without its indentation:
         """ts
@@ -1065,10 +1066,10 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:5:14: error: `marked` is `Marked`; this gives it `{ [Symbol.dispose]: () => void }` [ts-assign-type]
-        objects.ts:6:14: error: `data` is `{ [key: symbol]: number; [key: `data-${string}`]: number }`; this gives it `{ "data-a": "s" }` [ts-assign-type]
-        objects.ts:7:14: error: `both` is `{ [key: symbol]: number; [key: `data-${string}`]: number }`; this gives it `{ [Symbol.dispose]: () => void; "data-b": 1 }` [ts-assign-type]
-        objects.ts:10:14: error: `named` is `{ [key: `data-${string}`]: string; [key: `id-${number}`]: string }`; this gives it `{ "data-x": "a"; "id-1": 2 }` [ts-assign-type]
+        objects.ts:5:33: error: `marked.[Symbol.dispose]` is a number; this gives it a function [ts-assign-type]
+        objects.ts:6:31: error: `data.data-a` is a number; this gives it a string [ts-assign-type]
+        objects.ts:7:31: error: `both.[Symbol.dispose]` is a number; this gives it a function [ts-assign-type]
+        objects.ts:10:46: error: `named.id-1` is a string; this gives it a number [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
@@ -1344,8 +1345,8 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         """
 
     # TypeScript: TS2322 at 2; 1 is accepted. A string member of an object that satisfies a type
-    # is held to the template its member wants, as a string literal is. tsc says it at the member;
-    # the checker says it at the `satisfies`, as it says every object that does not satisfy.
+    # is held to the template its member wants, as a string literal is. tsc says it at the member,
+    # and so does the checker.
     Scenario: An object's string member satisfies a template it is of
       Given the file "objects.ts" without its indentation:
         """ts
@@ -1356,7 +1357,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:35: error: this is to satisfy `{ id: `id-${number}` }`; its `id` is `"id-x"`, not a string of `id-${number}` [ts-assign-type]
+        objects.ts:2:22: error: `id` is a string of `id-${number}`; this gives it a string [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -1411,9 +1412,9 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:1:38: error: a `k${number}` key of this object type is `string`, and every `k${string}` key is `"b"`: a `k${number}` key is a `k${string}` key too [ts-assign-type]
         objects.ts:2:35: error: a `data-${string}` key of this object type is a string, and every string key is a number: a `data-${string}` key is a string key too [ts-assign-type]
         objects.ts:3:32: error: a `${number}` key of this object type is `"b"`, and every number key is `"a"`: a `${number}` key is a number key too [ts-assign-type]
-        objects.ts:4:34: error: a `${bigint}` key of this object type is `"b" | "a"`, and every string key is `"a"`: a `${bigint}` key is a string key too [ts-assign-type]
-        objects.ts:5:36: error: a `k${string}` key of this object type is `"b" | "a"`, and every string key is `"a"`: a `k${string}` key is a string key too [ts-assign-type]
-        objects.ts:5:68: error: a `k${number}` key of this object type is `"c"`, and every `k${string}` key is `"b" | "a"`: a `k${number}` key is a `k${string}` key too [ts-assign-type]
+        objects.ts:4:34: error: a `${bigint}` key of this object type is `"a" | "b"`, and every string key is `"a"`: a `${bigint}` key is a string key too [ts-assign-type]
+        objects.ts:5:36: error: a `k${string}` key of this object type is `"a" | "b"`, and every string key is `"a"`: a `k${string}` key is a string key too [ts-assign-type]
+        objects.ts:5:68: error: a `k${number}` key of this object type is `"c"`, and every `k${string}` key is `"a" | "b"`: a `k${number}` key is a `k${string}` key too [ts-assign-type]
         2 files, 6 errors, 0 warnings
         ljos: 6 errors
         """
@@ -1564,9 +1565,9 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
 
   Rule: A member of an object type may be keyed by a well-known symbol
 
-    # TypeScript: TS2322 at 2, TS2741 at 3, 5 and 9, TS2418 at 7; 6, 10 and 12 are accepted. The
-    # checker says a member that is missing or does not fit at the name, as it does one with a
-    # name; tsc says 2, 3, 5 and 9 there too, and 7 at the member.
+    # TypeScript: TS2322 at 2, TS2741 at 3, 5 and 9, TS2418 at 7:36; 6, 10 and 12 are accepted. The
+    # checker says a member that is missing at the name and one that does not fit at the member, as
+    # it does one with a name and as tsc does.
     Scenario: A type literal or interface that has a symbol's member wants it
       Given the file "objects.ts" without its indentation:
         """ts
@@ -1590,7 +1591,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:2:14: error: `number` is `{ [Symbol.dispose]: () => void }`; this gives it a number [ts-assign-type]
         objects.ts:3:14: error: `empty.[Symbol.dispose]` is a function, and this leaves it out [ts-assign-type]
         objects.ts:5:14: error: `closer.[Symbol.asyncDispose]` is a function, and this leaves it out [ts-assign-type]
-        objects.ts:7:14: error: `wrong.[Symbol.dispose]` is a function; this gives it a string [ts-assign-type]
+        objects.ts:7:36: error: `wrong.[Symbol.dispose]` is a function; this gives it a string [ts-assign-type]
         objects.ts:9:14: error: `kept.[Symbol.dispose]` is a function, and this leaves it out [ts-assign-type]
         2 files, 5 errors, 0 warnings
         ljos: 5 errors
