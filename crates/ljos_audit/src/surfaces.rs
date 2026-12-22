@@ -2,11 +2,12 @@
 //! (menus, dialogs, drawers, tool tips), each with the item that draws it
 //! and its background.
 
+use ljos_controls::{ComboBox, Dialog, Drawer, Menu, ToolTip};
 use ljos_design::color::{Srgb, Srgba};
 use ljos_engine::{Engine, ObjectId};
 use ljos_render::{DrawOp, FrameSnapshot, Paint, Rgba};
 
-use crate::cx::{Cx, shown_items};
+use crate::cx::{Cx, ancestors, is_a, number, shown_items};
 
 pub(crate) struct Surface {
     pub popup: ObjectId,
@@ -34,6 +35,44 @@ pub(crate) fn open_surfaces(cx: &Cx) -> Vec<Surface> {
         });
     }
     out
+}
+
+/// Whether a press or a release beside the popup closes it:
+/// `Popup.ClosePolicy`'s four pointer flags, outside the popup or outside
+/// its parent (doc.qt.io/qt-6/qml-qtquick-controls-popup.html).
+pub(crate) fn closes_on_pointer(e: &Engine, popup: ObjectId) -> bool {
+    const POINTER: i32 = 0x01 | 0x02 | 0x04 | 0x08;
+    close_policy(e, popup) & POINTER != 0
+}
+
+/// Whether Escape closes the popup by its `closePolicy`.
+pub(crate) fn closes_on_escape(e: &Engine, popup: ObjectId) -> bool {
+    const ESCAPE: i32 = 0x10;
+    close_policy(e, popup) & ESCAPE != 0
+}
+
+fn close_policy(e: &Engine, popup: ObjectId) -> i32 {
+    number(e, popup, "closePolicy") as i32
+}
+
+/// Whether what `item` is part of covers the window only for now: a popup
+/// that a press beside it closes, that closes as the user moves on, or
+/// that is there to be answered and closed. The popups of a module's own
+/// and of the application are such by their policy. A menu, a tooltip, a
+/// dialog, a drawer and a combo box's list are by what they are: one that
+/// only Escape or a button closes is still not there to stay.
+pub(crate) fn covers_for_now(e: &Engine, item: ObjectId) -> bool {
+    std::iter::once(item)
+        .chain(ancestors(e, item))
+        .filter_map(|a| ljos_controls::item_popup(e, a))
+        .any(|p| {
+            closes_on_pointer(e, p)
+                || is_a::<Menu>(e, p)
+                || is_a::<ToolTip>(e, p)
+                || is_a::<Dialog>(e, p)
+                || is_a::<Drawer>(e, p)
+                || object(e, p, "parent").is_some_and(|o| is_a::<ComboBox>(e, o))
+        })
 }
 
 /// An object property, `None` when it holds none.

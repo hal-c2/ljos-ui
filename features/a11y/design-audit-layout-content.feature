@@ -1214,6 +1214,92 @@ Feature: The design audit checks layout and content in the live tree
         """
       Then the design audit reports "layout-occluded" at line 6
 
+    # What a press beside it closes covers the page only until then, as a
+    # menu does, and a command palette stays non-modal so that the window's
+    # shortcuts still reach it (#1682).
+    Scenario Outline: A button under an open popup that closes with <policy>
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Rectangle {
+          width: 400; height: 300
+          color: "white"
+          Button { x: 120; y: 120; text: "Save" }
+          Popup {
+            x: 50; y: 50; width: 300; height: 200
+            closePolicy: <policy>
+            background: Rectangle { color: "#f4f4f4" }
+            contentItem: Label { text: "Recent files" }
+            Component.onCompleted: open()
+          }
+        }
+        """
+      Then the design audit does not report "layout-occluded"
+
+      Examples:
+        | policy                                         |
+        | Popup.CloseOnPressOutside                      |
+        | Popup.CloseOnPressOutsideParent                |
+        | Popup.CloseOnReleaseOutside                    |
+        | Popup.CloseOnReleaseOutsideParent              |
+        | Popup.CloseOnEscape \| Popup.CloseOnPressOutside |
+
+    Scenario Outline: A button under an open popup that no press closes, with <policy>
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Rectangle {
+          width: 400; height: 300
+          color: "white"
+          Button { x: 120; y: 120; text: "Save" }
+          Popup {
+            x: 50; y: 50; width: 300; height: 200
+            closePolicy: <policy>
+            background: Rectangle { color: "#f4f4f4" }
+            contentItem: Label { text: "Recent files" }
+            Component.onCompleted: open()
+          }
+        }
+        """
+      Then the design audit reports "layout-occluded" on the "button" named "Save"
+
+      Examples:
+        | policy              |
+        | Popup.NoAutoClose   |
+        | Popup.CloseOnEscape |
+
+    Scenario: A button under a popup of the application's own type that a press beside it closes
+      Given the file "Switcher.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Popup {
+          x: 50; y: 50; width: 300; height: 200
+          background: Rectangle { color: "#f4f4f4" }
+          contentItem: TextField {
+            placeholderText: "Search"
+            placeholderTextColor: "#444444"
+            Accessible.name: "Search"
+          }
+          Component.onCompleted: open()
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Rectangle {
+          width: 400; height: 300
+          color: "white"
+          Button { x: 120; y: 120; text: "Save" }
+          Switcher {}
+        }
+        """
+      When "Main.qml" is loaded
+      Then the design audit does not report "layout-occluded"
+
     Scenario: A button under a layer whose tap and drag take the press only once it moves
       Given the QML:
         """qml
