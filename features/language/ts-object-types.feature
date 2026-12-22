@@ -418,6 +418,36 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 6 errors
         """
 
+    # TypeScript 7.0.2 (`--strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes`): TS2783
+    # at 4:22, 4:28, 5:24, 6:24 and 7:24, and TS1117 at 5:30, a member written twice, which Ljós
+    # does not say yet. Each member a spread overwrites is said, one at a time; a member written
+    # twice before spreads is said once, at the first, however many spreads overwrite it; a spread
+    # that may leave a member out (8) overwrites nothing, and the spread after it does (7).
+    Scenario: Each member a spread overwrites is said once, at the first place it is written
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const both: { a: number; b: number } = { a: 1, b: 2 }
+        const one: { a: number } = { a: 1 }
+        const maybe: { a?: number } = {}
+        export const two = { a: 1, b: 2, ...both }
+        export const twice = { a: 1, a: 2, ...one, ...one }
+        export const again = { a: 1, ...one, ...one }
+        export const after = { a: 1, ...maybe, ...one }
+        export const kept = { a: 1, ...maybe }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:22: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:4:28: error: `b` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:5:24: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:6:24: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:7:24: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
     # TypeScript 7.0.2, as above: all accepted, as TypeScript lets a mutable array go where a wider
     # one is wanted. Ljós refuses that (ts-variance, docs/DIALECT.md) as it does beside no empty
     # array: the empty one takes its type from the object type the others fit, and they are held to

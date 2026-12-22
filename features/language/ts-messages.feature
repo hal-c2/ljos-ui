@@ -366,6 +366,38 @@ Feature: A checker message names the types as TypeScript writes them, where Type
       ljos: 9 errors
       """
 
+  # TypeScript: TS7057 at 9:36, 10:36, 10:46 and 10:61; TS2322 at 11:14. A `yield*` is what what it
+  # delegates to returns, which is typed, so reading it asks nothing of `next`. A `yield` whose
+  # value is dropped asks nothing either, however it is dropped: the last of a comma's
+  # expressions is dropped where the comma's value is, in parentheses, under `void` or in a
+  # `for`'s first and last parts. One that a condition or `&&` chooses is read.
+  Scenario: A yield* whose value is read, and a yield dropped as a comma's last expression, ask no type of next
+    Given the file "messages.ts" without its indentation:
+      """ts
+      function f(): void {}
+      function* inner() { yield 1; return "r" }
+      function* delegated() { const r = yield* inner(); return r }
+      function* items() { const r = yield* [1, 2]; return r }
+      function* last() { (f(), yield 1) }
+      function* voided() { void (f(), yield 1) }
+      function* nested() { (f(), (f(), yield 1)) }
+      function* looped() { for ((f(), yield 1); ; (f(), yield 2)) { break } }
+      function* read() { const v = (f(), yield 1); return v }
+      function* chosen(c: boolean) { c ? yield 1 : yield 2; c && (yield 3) }
+      export const n: number = delegated()
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      messages.ts:9:36: error: what this `yield` gives is what `next` is passed, which nothing types: write the generator's return type (`Generator<number, void, string>`, say) [ts-no-any]
+      messages.ts:10:36: error: what this `yield` gives is what `next` is passed, which nothing types: write the generator's return type (`Generator<number, void, string>`, say) [ts-no-any]
+      messages.ts:10:46: error: what this `yield` gives is what `next` is passed, which nothing types: write the generator's return type (`Generator<number, void, string>`, say) [ts-no-any]
+      messages.ts:10:61: error: what this `yield` gives is what `next` is passed, which nothing types: write the generator's return type (`Generator<number, void, string>`, say) [ts-no-any]
+      messages.ts:11:14: error: `n` is a number; this gives it a Generator<number, string, unknown> [ts-assign-type]
+      2 files, 5 errors, 0 warnings
+      ljos: 5 errors
+      """
+
   # TypeScript (with the web's types for `Headers`): TS2322 at 3:14, 7:3 and 13:14; TS2488 at 9:49,
   # 10:27, 11:30, 15:19, 18:19, 19:23 and 19:30; TS18048 at 16:19; TS2531 at 17:19; TS2504 at
   # 21:82. What is gone over without an iterator is said where it is written: a generator that is
