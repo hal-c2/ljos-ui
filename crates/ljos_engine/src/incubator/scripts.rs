@@ -387,7 +387,7 @@ impl Engine {
         owner: Option<ContextId>,
     ) -> Option<Made> {
         let objects = self.extension::<ScriptObjects>();
-        let key = (owner, script.key.clone());
+        let key = (owner, script.key.as_str().to_owned());
         // Read out of the table before anything runs: reading what a module
         // exported runs script, and the table is written below.
         let found = objects.made.borrow().get(&key).map(|h| {
@@ -420,7 +420,7 @@ impl Engine {
         let starts =
             (self.reload_tracking() && wait.is_none()).then(|| Rc::new(script_starts(s, &object)));
         let held = Held {
-            text: script.source.clone(),
+            text: script.source.as_str().to_owned(),
             object: object.clone(),
             scope,
             starts,
@@ -576,7 +576,7 @@ impl Engine {
         // is not a library is a promise too when something it imports, however
         // far down, awaits, and its importer must wait for it all the same.
         let mut waits = false;
-        chain.push(script.key.clone());
+        chain.push(script.key.as_str().to_owned());
         for (index, import) in script.imports.iter().enumerate() {
             let at = crate::loader::join_url(url, &import.path);
             let made = match all.iter().find(|sc| sc.key == import.key) {

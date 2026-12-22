@@ -8,6 +8,7 @@
 //! walk finds them all.
 
 use crate::collections::{HashMap, HashSet};
+use alloc::borrow::ToOwned as _;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::string::ToString;
@@ -119,8 +120,8 @@ impl Engine {
                 instances.sort();
                 out.push(LoadedComponent {
                     url: file.url.to_string(),
-                    id: def.id.clone(),
-                    name: def.name.clone(),
+                    id: def.id.as_str().to_owned(),
+                    name: def.name.as_str().to_owned(),
                     kind: match def.kind {
                         Written::File => ComponentKind::File,
                         Written::Inline => ComponentKind::Inline,

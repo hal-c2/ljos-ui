@@ -10,7 +10,6 @@
 //! taking an index that means something else there.
 
 use alloc::boxed::Box;
-use alloc::string::String;
 use core::cell::{Cell, OnceCell, RefCell};
 
 use ljos_ir::{CompiledFile, Members};
@@ -225,7 +224,7 @@ impl Engine {
 
     /// Whether `path` is one step to a group of `obj`'s own, through
     /// `head`: a group (`anchors`) and not an alias of one elsewhere.
-    pub(crate) fn own_group(&self, obj: ObjectId, path: &[String], head: &Slot) -> bool {
+    pub(crate) fn own_group(&self, obj: ObjectId, path: &[ljos_ir::Text], head: &Slot) -> bool {
         let [name] = path else { return false };
         self.linked_property(obj, head, name).is_some_and(|p| {
             let f = self.property_flags(obj, p);

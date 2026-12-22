@@ -331,8 +331,8 @@ impl Engine {
             .find(|n| core::ptr::eq(n.meta, meta))
             .map(|n| n.home.clone())
             .unwrap_or_else(|| TypeRef::Native {
-                module: uri.to_owned(),
-                name: meta.name.to_string(),
+                module: uri.into(),
+                name: meta.name.as_str().into(),
             });
         natives.insert(
             (uri.to_owned(), meta.name.to_string()),
@@ -523,8 +523,8 @@ impl Engine {
     pub fn singleton_by_name(&self, uri: &str, name: &str) -> Option<ObjectId> {
         if !uri.is_empty() {
             let ty = TypeRef::Native {
-                module: uri.to_owned(),
-                name: name.to_owned(),
+                module: uri.into(),
+                name: name.into(),
             };
             let handle = self.singleton_handle(&ty, None);
             if self.extension::<Singletons>().entries.borrow()[handle].window {
@@ -539,7 +539,7 @@ impl Engine {
         }
         self.singleton_object(
             &TypeRef::Component {
-                file: name.to_owned(),
+                file: name.into(),
                 inline: None,
             },
             None,
@@ -558,8 +558,8 @@ impl Engine {
             }
             let (module, _) = natives.keys().find(|(_, n)| n == name)?;
             TypeRef::Native {
-                module: module.clone(),
-                name: name.to_owned(),
+                module: module.as_str().into(),
+                name: name.into(),
             }
         };
         self.singleton_object(&ty, Some(ctx))
@@ -606,8 +606,8 @@ impl Engine {
             let natives = all.natives.borrow();
             let (module, _) = natives.keys().find(|(_, n)| n == name)?;
             Some(TypeRef::Native {
-                module: module.clone(),
-                name: name.to_owned(),
+                module: module.as_str().into(),
+                name: name.into(),
             })
         });
         if let Some(ty) = ty {
@@ -685,7 +685,7 @@ impl Engine {
                 return None;
             };
             let file = TypeRef::Component {
-                file: key,
+                file: key.as_str().into(),
                 inline: None,
             };
             if file == *ty {
@@ -837,7 +837,7 @@ impl Engine {
         let all = self.extension::<Singletons>();
         let natives = all.natives.borrow();
         natives
-            .get(&(module.clone(), name.clone()))
+            .get(&(module.as_str().to_owned(), name.as_str().to_owned()))
             .or_else(|| {
                 // The compiler may know the type by another module than
                 // the one it was registered in.
@@ -850,7 +850,7 @@ impl Engine {
 
     fn singleton_kind(&self, ty: &TypeRef) -> Kind {
         match ty {
-            TypeRef::Component { file, inline: None } => Kind::File(file.clone()),
+            TypeRef::Component { file, inline: None } => Kind::File(file.as_str().to_owned()),
             TypeRef::Native { module, name } => {
                 if let Some(native) = self.singleton_native(ty) {
                     return Kind::Native(native);

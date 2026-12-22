@@ -139,7 +139,7 @@ pub(crate) struct Template {
 /// taken were written.
 #[derive(Default)]
 struct ValueFields {
-    by_path: Vec<(Vec<String>, Members)>,
+    by_path: Vec<(Vec<ljos_ir::Text>, Members)>,
     assignments: Vec<usize>,
     bindings: Vec<usize>,
 }
@@ -324,7 +324,7 @@ fn first_binding(inst: &Instance, m: &Members) -> u32 {
 
 /// The binding `members` gives the whole of the value-type property `path`
 /// names, as `font: other.font` beside `font.underline: true`.
-fn whole_binding<'m>(members: &'m Members, path: &[String]) -> Option<&'m PropertyBinding> {
+fn whole_binding<'m>(members: &'m Members, path: &[ljos_ir::Text]) -> Option<&'m PropertyBinding> {
     let [name] = path else { return None };
     members.bindings.iter().find(|pb| &pb.name == name)
 }
@@ -413,8 +413,8 @@ impl Engine {
         }
         for (i, b) in file.ir.exprs.iter().enumerate() {
             // Tier 0 runs what is read with no arguments: a binding.
-            let tier0 = b.kind == ljos_ir::BindingKind::Property
-                && file.tier0.get(b.js_fn.index()).is_some_and(Option::is_some);
+            let tier0 =
+                b.kind == ljos_ir::BindingKind::Property && file.tier0.get(b.js_fn).is_some();
             if tier0 || self.tier1_covers(file, i) || self.aot_covers(file, i) {
                 continue;
             }
@@ -994,7 +994,9 @@ impl Engine {
         // A component file, or a module type that is written in QML
         // (`Engine::register_file_type`).
         let component = match &od.ty {
-            TypeRef::Component { file: key, inline } => Some((key.clone(), inline.clone())),
+            TypeRef::Component { file: key, inline } => {
+                Some((key.as_str().to_owned(), inline.clone()))
+            }
             TypeRef::Native { module, name } => self.qml_type_key(module, name).map(|k| (k, None)),
             TypeRef::Unresolved(name) => self.qml_type_key_any(name).map(|k| (k, None)),
         };
@@ -1042,7 +1044,7 @@ impl Engine {
             || !od.required.is_empty();
         let meta = if declares || roots {
             let name = if roots {
-                def.name.clone()
+                def.name.as_str().to_owned()
             } else {
                 base.name.to_string()
             };
@@ -1477,7 +1479,7 @@ impl Engine {
         file: &LoadedFile,
         obj: ObjectId,
         source: ObjectId,
-        on: &[String],
+        on: &[ljos_ir::Text],
     ) {
         let Some((name, path)) = on.split_last() else {
             return;
@@ -1531,7 +1533,7 @@ impl Engine {
         &self,
         file: &LoadedFile,
         obj: ObjectId,
-        path: &[String],
+        path: &[ljos_ir::Text],
         name: &str,
     ) -> Option<Target> {
         let (alias, ty, rest) = match path {
@@ -1591,18 +1593,18 @@ impl Engine {
             let mut row = Vec::new();
             for a in &ed.members.assignments {
                 let v = self.literal_value(inst, &a.value);
-                row.push((a.name.clone(), CarriedCell::Plain(v)));
+                row.push((a.name.as_str().to_owned(), CarriedCell::Plain(v)));
             }
             // `cost: -1` is an expression to the compiler. Qt allows only
             // constants here, so once is enough.
             for b in &ed.members.bindings {
                 if let Some(v) = self.eval_expr(inst, b.expr, &TypeTag::Var, &[]) {
-                    row.push((b.name.clone(), CarriedCell::Plain(v)));
+                    row.push((b.name.as_str().to_owned(), CarriedCell::Plain(v)));
                 }
             }
             for oa in &ed.members.objects {
                 let nested = self.list_element_cells(inst, &oa.values);
-                row.push((oa.name.clone(), CarriedCell::Nested(nested)));
+                row.push((oa.name.as_str().to_owned(), CarriedCell::Nested(nested)));
             }
             // Qt numbers an element's new roles from its last one (measured
             // on Qt 6.11: `{ a; b }` makes `b` role 0), which is the order
@@ -1695,7 +1697,7 @@ impl Engine {
         inst: &Rc<Instance>,
         obj: ObjectId,
         m: &Members,
-        path: &[String],
+        path: &[ljos_ir::Text],
         scope: ObjectId,
         plan: Option<&MembersPlan>,
         fields: Option<&ValueFields>,
@@ -1851,13 +1853,16 @@ impl Engine {
     /// (an enum's number is kept by that place).
     fn value_fields_of(&self, att: ObjectId, m: &Members) -> ValueFields {
         // The path of the value `name` is a field of, and the field.
-        let field_of = |name: &str| -> Option<(Vec<String>, String)> {
+        let field_of = |name: &str| -> Option<(Vec<ljos_ir::Text>, ljos_ir::Text)> {
             let (through, leaf) = name.rsplit_once('.')?;
-            let path: Vec<String> = through.split('.').map(str::to_owned).collect();
+            let path: Vec<ljos_ir::Text> = through.split('.').map(ljos_ir::Text::from).collect();
             self.value_target(att, &path)?;
-            Some((path, leaf.to_owned()))
+            Some((path, leaf.into()))
         };
-        fn of(fields: &mut Vec<(Vec<String>, Members)>, path: Vec<String>) -> &mut Members {
+        fn of(
+            fields: &mut Vec<(Vec<ljos_ir::Text>, Members)>,
+            path: Vec<ljos_ir::Text>,
+        ) -> &mut Members {
             let at = match fields.iter().position(|(p, _)| *p == path) {
                 Some(at) => at,
                 None => {
@@ -1889,7 +1894,7 @@ impl Engine {
 
     /// The value-type property `path` leads to from `obj` (`font`, or
     /// `textureSize` of `layer.textureSize`), and its type.
-    fn value_target(&self, obj: ObjectId, path: &[String]) -> Option<(Target, TypeTag)> {
+    fn value_target(&self, obj: ObjectId, path: &[ljos_ir::Text]) -> Option<(Target, TypeTag)> {
         let (name, through) = path.split_last()?;
         let t = self.unalias(self.member_target(obj, through, name).ok()?);
         let ty = self.meta_of(t.obj).and_then(|mm| {
@@ -1926,7 +1931,7 @@ impl Engine {
         inst: &Rc<Instance>,
         obj: ObjectId,
         m: &Members,
-        path: &[String],
+        path: &[ljos_ir::Text],
         whole: Option<&PropertyBinding>,
     ) -> bool {
         let Some((Target { obj, prop }, ty)) = self.value_target(obj, path) else {
@@ -2048,7 +2053,7 @@ impl Engine {
         &self,
         inst: &Rc<Instance>,
         obj: ObjectId,
-        (path, name): (&[String], &str),
+        (path, name): (&[ljos_ir::Text], &str),
         span: SourceSpan,
         value: ForeignValue,
         attached: Option<MetaRef>,
@@ -2088,7 +2093,7 @@ impl Engine {
         &self,
         inst: &Rc<Instance>,
         obj: ObjectId,
-        path: &[String],
+        path: &[ljos_ir::Text],
         a: &ljos_ir::Assignment,
     ) -> bool {
         self.keep_foreign_literal_of(inst, obj, path, a, None)
@@ -2098,7 +2103,7 @@ impl Engine {
         &self,
         inst: &Rc<Instance>,
         obj: ObjectId,
-        path: &[String],
+        path: &[ljos_ir::Text],
         a: &ljos_ir::Assignment,
         attached: Option<MetaRef>,
     ) -> bool {
@@ -2123,7 +2128,7 @@ impl Engine {
         &self,
         inst: &Rc<Instance>,
         obj: ObjectId,
-        path: &[String],
+        path: &[ljos_ir::Text],
         pb: &PropertyBinding,
     ) -> bool {
         self.keep_foreign_binding_of(inst, obj, path, pb, None)
@@ -2133,7 +2138,7 @@ impl Engine {
         &self,
         inst: &Rc<Instance>,
         obj: ObjectId,
-        path: &[String],
+        path: &[ljos_ir::Text],
         pb: &PropertyBinding,
         attached: Option<MetaRef>,
     ) -> bool {
@@ -2156,7 +2161,7 @@ impl Engine {
         &self,
         inst: &Rc<Instance>,
         obj: ObjectId,
-        path: &[String],
+        path: &[ljos_ir::Text],
         h: &ljos_ir::Handler,
         scope: ObjectId,
     ) -> bool {
@@ -2168,7 +2173,14 @@ impl Engine {
         self.keep_foreign(inst, obj, (path, &h.signal), span, value, None)
     }
 
-    fn no_property(&self, inst: &Instance, line: u32, col: u32, path: &[String], name: &str) {
+    fn no_property(
+        &self,
+        inst: &Instance,
+        line: u32,
+        col: u32,
+        path: &[ljos_ir::Text],
+        name: &str,
+    ) {
         let full = if path.is_empty() {
             name.to_owned()
         } else {
@@ -2185,7 +2197,7 @@ impl Engine {
     fn planned_target(
         &self,
         obj: ObjectId,
-        path: &[String],
+        path: &[ljos_ir::Text],
         name: &str,
         slot: Option<&Slot>,
     ) -> Result<(Target, bool), EngineError> {
@@ -2209,7 +2221,7 @@ impl Engine {
     fn member_target(
         &self,
         obj: ObjectId,
-        path: &[String],
+        path: &[ljos_ir::Text],
         name: &str,
     ) -> Result<Target, EngineError> {
         if path.is_empty() {
@@ -2219,7 +2231,8 @@ impl Engine {
                 // may lead through an object: `ScrollBar.vertical.policy`.
                 Err(e) => match name.rsplit_once('.') {
                     Some((through, leaf)) => {
-                        let through: Vec<String> = through.split('.').map(str::to_owned).collect();
+                        let through: Vec<ljos_ir::Text> =
+                            through.split('.').map(ljos_ir::Text::from).collect();
                         self.member_target(obj, &through, leaf)
                     }
                     None => Err(e),
@@ -2234,7 +2247,7 @@ impl Engine {
         // `frame.color` where `frame` is an alias of `box.border`: the
         // member is the group's, on the object the alias leads to.
         if let Some((target, group)) = self.aliased_property(obj, &path[0]) {
-            let mut through = vec![group.to_string()];
+            let mut through = vec![ljos_ir::Text::from(&*group)];
             through.extend_from_slice(&path[1..]);
             return self.member_target(target, &through, name);
         }
@@ -2314,7 +2327,7 @@ impl Engine {
     /// objects, and through groups to a member of theirs that holds one
     /// (`up.indicator`). None where the path ends in a group of the
     /// object's own (`border`), or a step holds no object.
-    fn object_at_path(&self, obj: ObjectId, path: &[String]) -> Option<ObjectId> {
+    fn object_at_path(&self, obj: ObjectId, path: &[ljos_ir::Text]) -> Option<ObjectId> {
         self.make_when_reached(obj, path);
         let mut cur = obj;
         let mut name = String::new();
@@ -2598,7 +2611,7 @@ impl Engine {
     /// leaves reads those from it). False when `expr` is not such a path.
     fn copy_group(&self, inst: &Rc<Instance>, t: &Target, expr: ExprId) -> bool {
         let b = inst.file.ir.expr(expr);
-        let Some(Some(t0)) = inst.file.tier0.get(b.js_fn.index()) else {
+        let Some(t0) = inst.file.tier0.get(b.js_fn) else {
             return false;
         };
         let Some((last, walk)) = t0.path.split_last() else {
@@ -2824,7 +2837,7 @@ impl Engine {
         let plans = file.plans();
         let planned = plans.args(&file.ir, expr.index());
         if args.is_empty()
-            && let Some(Some(t0)) = file.tier0.get(b.js_fn.index())
+            && let Some(t0) = file.tier0.get(b.js_fn)
             && let Some(v) = self.tier0_eval(inst, b, t0, planned)
         {
             return v;
@@ -3388,14 +3401,14 @@ fn literal_js(lit: &Literal) -> JsValue {
         Literal::Null => JsValue::Null,
         Literal::Bool(b) => JsValue::Bool(*b),
         Literal::Number(n) => JsValue::Number(*n),
-        Literal::String(s) | Literal::Color(s) => JsValue::String(s.clone()),
+        Literal::String(s) | Literal::Color(s) => JsValue::String(s.as_str().to_owned()),
         Literal::Enum(e) => JsValue::Number(e.value.unwrap_or(0) as f64),
-        Literal::Translatable(t) => JsValue::String(t.source.clone()),
+        Literal::Translatable(t) => JsValue::String(t.source.as_str().to_owned()),
         Literal::List(items) => JsValue::Array(items.iter().map(literal_js).collect()),
         Literal::Object(fields) => JsValue::Map(
             fields
                 .iter()
-                .map(|(k, v)| (k.clone(), literal_js(v)))
+                .map(|(k, v)| (k.as_str().to_owned(), literal_js(v)))
                 .collect(),
         ),
     }
@@ -3942,7 +3955,7 @@ impl Engine {
 }
 
 /// `path.name` as one string, made as it is looked up.
-fn dotted(path: &[String], name: &str) -> String {
+fn dotted(path: &[ljos_ir::Text], name: &str) -> String {
     let mut dotted =
         String::with_capacity(path.iter().map(|s| s.len() + 1).sum::<usize>() + name.len());
     for seg in path {

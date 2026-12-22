@@ -21,6 +21,11 @@
 //!   ([`Resolved`]), and how the engine fills the function's parameters
 //!   ([`Arg`]).
 //!
+//! A file is decoded into the heap, or lies in the program's image as
+//! `static`s and is read there (the `in-place` feature, [`placed`]): the
+//! types are the same but for what their text and lists are ([`Text`],
+//! [`List`]).
+//!
 //! It needs an allocator and nothing else of an operating system, so a
 //! device with none reads the same IR a desktop does (`mise run
 //! check:nostd`); the default `std` feature only lets its dependencies use
@@ -30,7 +35,7 @@
 
 extern crate alloc;
 
-use alloc::{boxed::Box, format, string::String, vec::Vec};
+use alloc::{format, string::String, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 
@@ -38,10 +43,26 @@ pub mod aot;
 pub mod color;
 pub mod docs;
 pub mod files;
+pub mod placed;
 pub mod script;
 
 pub use docs::Docs;
 pub use files::Dialect;
+
+/// The text, lists and boxes a compiled file is made of: with the
+/// `in-place` feature they may lie in the program's image ([`placed`]).
+#[cfg(feature = "in-place")]
+pub use placed::{List, One, Text};
+/// The text a compiled file is made of. With the `in-place` feature it may
+/// lie in the program's image ([`placed`]).
+#[cfg(not(feature = "in-place"))]
+pub type Text = String;
+/// As [`Text`], a list.
+#[cfg(not(feature = "in-place"))]
+pub type List<T> = Vec<T>;
+/// As [`Text`], a value of its own.
+#[cfg(not(feature = "in-place"))]
+pub type One<T> = alloc::boxed::Box<T>;
 
 /// The modules a `.ljos` file sees without importing them, in the order
 /// they are looked in (docs/DIALECT.md §4.24). The compiler writes them as
@@ -91,25 +112,25 @@ pub struct CompiledFile {
     pub version: u32,
     /// The file's key in its project: its path from the project root without
     /// `.qml` or `.ljos`, with forward slashes.
-    pub file: String,
+    pub file: Text,
     /// Which extension the file has, so its URL names it and its mode is
     /// the file's, not its imports' (docs/DIALECT.md §4.23).
     pub dialect: Dialect,
     /// blake3 of the source text: what a cache is keyed by.
     pub source_hash: [u8; 32],
-    pub imports: Vec<Import>,
-    pub pragmas: Vec<Pragma>,
+    pub imports: List<Import>,
+    pub pragmas: List<Pragma>,
     /// `[0]` is the file's own component.
-    pub components: Vec<ComponentDef>,
-    pub exprs: Vec<Binding>,
+    pub components: List<ComponentDef>,
+    pub exprs: List<Binding>,
     /// Every string the file marks for translation, for the catalogue
     /// (ARCHITECTURE.md §15), whether or not it is a static value.
-    pub translations: Vec<Translatable>,
+    pub translations: List<Translatable>,
     pub js: JsModule,
     /// What the file's programs take of other files to be so.
-    pub invocable: Vec<Invocable>,
+    pub invocable: List<Invocable>,
     /// The script files the file imports by path (`import "calc.js" as Calc`).
-    pub scripts: Vec<Script>,
+    pub scripts: List<Script>,
     /// blake3 of the text [`CompiledFile::strip_script_text`] dropped, or
     /// `None` for a file that has all of it. The text is gone, but what was
     /// compiled from it is not: the scripts' compiled code runs in their
@@ -152,10 +173,10 @@ pub fn is_shader_path(path: &str) -> bool {
 pub struct Script {
     /// As the import writes it, which is what an [`Arg::Namespace`] names;
     /// empty for a script only other scripts import.
-    pub path: String,
+    pub path: Text,
     /// Where the file is from the project's root: two imports of one file
     /// name the same script.
-    pub key: String,
+    pub key: Text,
     /// `.pragma library`: one copy for every importer. Without it each
     /// instance of the importing component has its own.
     pub library: bool,
@@ -163,19 +184,19 @@ pub struct Script {
     /// top-level names as members, read and written through to the
     /// script's own variables. It is a function of the script's address
     /// and of the objects of [`Script::imports`], in that order.
-    pub source: String,
+    pub source: Text,
     /// The scripts this one imports itself (`.import "other.js" as Other`),
     /// each among the file's [`CompiledFile::scripts`].
-    pub imports: Vec<ScriptImport>,
+    pub imports: List<ScriptImport>,
 }
 
 /// One `.import "path" as Name` line of a script.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScriptImport {
     /// As the line writes it: from the importing script's directory.
-    pub path: String,
+    pub path: Text,
     /// The imported script's [`Script::key`].
-    pub key: String,
+    pub key: Text,
 }
 
 /// The functions of a singleton another file is, each with a tier-1 program
@@ -185,7 +206,7 @@ pub struct ScriptImport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Invocable {
     pub ty: TypeRef,
-    pub functions: Vec<String>,
+    pub functions: List<Text>,
 }
 
 impl CompiledFile {
@@ -249,7 +270,7 @@ impl CompiledFile {
         }
         segments.reverse();
         ObjectKey {
-            component: component.id.clone(),
+            component: component.id.as_str().into(),
             segments,
         }
     }
@@ -312,9 +333,9 @@ impl CompiledFile {
         }
         self.stripped = Some(*hasher.finalize().as_bytes());
         for script in &mut self.scripts {
-            script.source = String::new();
+            script.source = Text::new();
         }
-        self.translations = Vec::new();
+        self.translations = List::new();
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>, Error> {
@@ -348,8 +369,8 @@ pub enum Error {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Import {
     pub source: ImportSource,
-    pub version: Option<String>,
-    pub alias: Option<String>,
+    pub version: Option<Text>,
+    pub alias: Option<Text>,
     /// The module is the project's own: its types are files compiled with
     /// this one, and the runtime has no module of the name to look for.
     pub in_project: bool,
@@ -360,7 +381,7 @@ pub struct Import {
     /// file names that stand in, each where it is first named: none, and
     /// the file loses nothing of the module. `None` for a module none of
     /// whose types the runtime builds, which the import itself tells.
-    pub stood_in: Option<Vec<StoodIn>>,
+    pub stood_in: Option<List<StoodIn>>,
     /// The compiler added it, as the prelude of a `.ljos` file that does not
     /// import the module itself: a name is looked for in it after every
     /// import the file writes. One the file writes keeps its place among
@@ -396,7 +417,7 @@ impl Import {
 /// empty Item where a file names it ([`Import::stood_in`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoodIn {
-    pub name: String,
+    pub name: Text,
     pub span: SourceSpan,
     /// Whether the module is known to have the type. False when the file
     /// imports several modules the runtime builds part of and none of
@@ -408,15 +429,15 @@ pub struct StoodIn {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ImportSource {
     /// `import QtQuick.Controls`.
-    Module(String),
+    Module(Text),
     /// `import "content"`, `import "logic.js" as Logic`.
-    Path(String),
+    Path(Text),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pragma {
-    pub name: String,
-    pub value: Option<String>,
+    pub name: Text,
+    pub value: Option<Text>,
 }
 
 /// One component: something QML makes a context for.
@@ -424,18 +445,18 @@ pub struct Pragma {
 pub struct ComponentDef {
     /// The file's stem, the inline component's name, or for a template the
     /// type of its root.
-    pub name: String,
+    pub name: Text,
     /// Stable across edits that do not move the component: the file key,
     /// `file#Inline`, or for a template the key of the object it is written
     /// in and the property it is the value of. [`ObjectKey`]s start with it.
-    pub id: String,
+    pub id: Text,
     pub kind: ComponentKind,
     /// `[0]` is the root. An object comes before the objects inside it.
-    pub objects: Vec<ObjectDef>,
+    pub objects: List<ObjectDef>,
     pub signature: ComponentSignature,
     /// Each id written in it and the object it names, which an instance
     /// resolves the id by: its objects are in the same order.
-    pub ids: Vec<(String, ObjIdx)>,
+    pub ids: List<(Text, ObjIdx)>,
 }
 
 impl ComponentDef {
@@ -466,7 +487,7 @@ impl ComponentSignature {
     /// Hashes the root's declared properties (names and types), its signals,
     /// and the names of the file's inline components. The order they are
     /// written in does not matter.
-    pub fn of(root: &ObjectDef, inline: &[String]) -> Self {
+    pub fn of(root: &ObjectDef, inline: &[Text]) -> Self {
         let mut properties: Vec<String> = root
             .properties
             .iter()
@@ -490,7 +511,7 @@ impl ComponentSignature {
             })
             .collect();
         signals.sort();
-        let mut inline = inline.to_vec();
+        let mut inline: Vec<String> = inline.iter().map(|n| String::from(n.as_str())).collect();
         inline.sort();
         let mut hasher = blake3::Hasher::new();
         // Each part is length-prefixed, so names cannot run into each other.
@@ -525,34 +546,31 @@ pub struct ObjectKey {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum KeySeg {
     /// The object's `id`.
-    Id(String),
+    Id(Text),
     /// Its literal `objectName`.
-    Named(String),
+    Named(Text),
     /// The row of the model a delegate instance is made for. Only the
     /// running program makes these.
     ModelRow(u64),
     /// The `nth` object of type `ty`, among its siblings with neither an id
     /// nor a name.
-    Typed { ty: String, nth: u32 },
+    Typed { ty: Text, nth: u32 },
 }
 
 /// A type, as the runtime is to find it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TypeRef {
     /// A type the runtime provides, by the module that has it.
-    Native { module: String, name: String },
+    Native { module: Text, name: Text },
     /// A QML file of the project, or an inline component of one.
-    Component {
-        file: String,
-        inline: Option<String>,
-    },
+    Component { file: Text, inline: Option<Text> },
     /// A name the compiler could not find, as written. Reported.
-    Unresolved(String),
+    Unresolved(Text),
 }
 
 impl Default for TypeRef {
     fn default() -> Self {
-        TypeRef::Unresolved(String::new())
+        TypeRef::Unresolved(Text::new())
     }
 }
 
@@ -575,28 +593,28 @@ pub struct ObjectDef {
     pub key: KeySeg,
     /// The object it is written in, in the same component. None for a root.
     pub parent: Option<ObjIdx>,
-    pub id: Option<String>,
+    pub id: Option<Text>,
     /// `Behavior on x`, `NumberAnimation on opacity`: the property path the
     /// object is a value source or interceptor of.
-    pub on: Option<Vec<String>>,
+    pub on: Option<List<Text>>,
     pub span: SourceSpan,
-    pub properties: Vec<PropertyDecl>,
+    pub properties: List<PropertyDecl>,
     /// `required name`: a property it inherits that whoever makes it must set.
-    pub required: Vec<String>,
-    pub signals: Vec<SignalDecl>,
-    pub functions: Vec<FunctionDecl>,
-    pub enums: Vec<EnumDecl>,
+    pub required: List<Text>,
+    pub signals: List<SignalDecl>,
+    pub functions: List<FunctionDecl>,
+    pub enums: List<EnumDecl>,
     /// What it sets on itself.
     pub members: Members,
     /// What it sets on its groups: `anchors.left`, `font { pixelSize: 12 }`,
     /// and in a PropertyChanges `rect.width`.
-    pub grouped: Vec<Group>,
+    pub grouped: List<Group>,
     /// What it sets on what a type attaches to it: `Keys.onPressed`,
     /// `Layout.fillWidth`, `Component.onCompleted`.
-    pub attached: Vec<Attached>,
+    pub attached: List<Attached>,
     /// The objects written in it that go to its default property, and the
     /// value sources and interceptors written on it.
-    pub children: Vec<ObjectValue>,
+    pub children: List<ObjectValue>,
     /// What [`ObjectDef::facts`] finds, written down by the compiler so the
     /// runtime does not look again for every instance it makes.
     pub flags: ObjectFlags,
@@ -617,6 +635,12 @@ impl ObjectFlags {
 
     pub const fn empty() -> Self {
         Self(0)
+    }
+
+    /// The flags a file was written with, for a file that is Rust
+    /// ([`placed`]).
+    pub const fn from_bits(bits: u16) -> Self {
+        Self(bits)
     }
 
     pub const fn contains(self, other: Self) -> bool {
@@ -671,7 +695,7 @@ impl TypeRef {
 impl Default for KeySeg {
     fn default() -> Self {
         KeySeg::Typed {
-            ty: String::new(),
+            ty: Text::new(),
             nth: 0,
         }
     }
@@ -681,9 +705,9 @@ impl Default for KeySeg {
 /// any, is in [`ObjectDef::members`] under the same name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PropertyDecl {
-    pub name: String,
+    pub name: Text,
     /// As written: `int`, `color`, `Item`, `alias`. For `list<Item>`, `Item`.
-    pub ty: String,
+    pub ty: Text,
     /// `ty` is a component of the project (a file's, or an inline one), as
     /// the compiler chose among what the file imports. The engine, which
     /// has no list of what the project's modules export, then asks no
@@ -700,23 +724,23 @@ pub struct PropertyDecl {
 /// `property alias name: id.path`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AliasTarget {
-    pub id: String,
+    pub id: Text,
     /// The object the id names, when it names one in sight.
     pub object: Option<ObjRef>,
     /// Empty for `property alias name: id`.
-    pub path: Vec<String>,
+    pub path: List<Text>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignalDecl {
-    pub name: String,
-    pub params: Vec<SignalParam>,
+    pub name: Text,
+    pub params: List<SignalParam>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignalParam {
-    pub name: String,
-    pub ty: Option<String>,
+    pub name: Text,
+    pub ty: Option<Text>,
     /// As [`PropertyDecl::names_component`].
     pub names_component: bool,
 }
@@ -724,23 +748,23 @@ pub struct SignalParam {
 /// `function name(...) { }` on an object: a method, `this` being the object.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FunctionDecl {
-    pub name: String,
+    pub name: Text,
     pub expr: ExprId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnumDecl {
-    pub name: String,
-    pub keys: Vec<(String, i64)>,
+    pub name: Text,
+    pub keys: List<(Text, i64)>,
 }
 
 /// What an object, one of its groups, or what is attached to it is given.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Members {
-    pub assignments: Vec<Assignment>,
-    pub bindings: Vec<PropertyBinding>,
-    pub handlers: Vec<Handler>,
-    pub objects: Vec<ObjectAssignment>,
+    pub assignments: List<Assignment>,
+    pub bindings: List<PropertyBinding>,
+    pub handlers: List<Handler>,
+    pub objects: List<ObjectAssignment>,
 }
 
 impl Members {
@@ -755,7 +779,7 @@ impl Members {
 /// A property given a value that never changes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Assignment {
-    pub name: String,
+    pub name: Text,
     pub value: Literal,
     pub span: SourceSpan,
 }
@@ -763,7 +787,7 @@ pub struct Assignment {
 /// A property given an expression.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PropertyBinding {
-    pub name: String,
+    pub name: Text,
     pub expr: ExprId,
     /// Where the name is written: `border` of `border.width: ...`, `width`
     /// inside `border { width: ... }`, and the whole declaration for a
@@ -776,7 +800,7 @@ pub struct PropertyBinding {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Handler {
     /// `clicked` for `onClicked`.
-    pub signal: String,
+    pub signal: Text,
     pub expr: ExprId,
     /// Where `onClicked` is written; a function `onClicked` of a
     /// `Connections`, where the function is. Qt's warnings of a handler
@@ -787,8 +811,8 @@ pub struct Handler {
 /// A property given objects: `delegate: Rectangle { }`, `states: [ ... ]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObjectAssignment {
-    pub name: String,
-    pub values: Vec<ObjectValue>,
+    pub name: Text,
+    pub values: List<ObjectValue>,
     /// Written as `[ ... ]`.
     pub is_list: bool,
 }
@@ -804,7 +828,7 @@ pub enum ObjectValue {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Group {
     /// `["anchors"]`, `["font"]`; in a PropertyChanges `["rect"]`.
-    pub path: Vec<String>,
+    pub path: List<Text>,
     pub members: Members,
 }
 
@@ -813,7 +837,7 @@ pub struct Attached {
     /// The type that attaches: `Keys`, `Layout`, `Component`.
     pub ty: TypeRef,
     /// The type as written, `QQC.SplitView`.
-    pub written: String,
+    pub written: Text,
     /// Names are the attached object's, dotted for its groups.
     pub members: Members,
 }
@@ -825,24 +849,24 @@ pub enum Literal {
     Null,
     Bool(bool),
     Number(f64),
-    String(String),
+    String(Text),
     /// A string given to a property of type `color`, as written.
-    Color(String),
+    Color(Text),
     /// `Text.AlignHCenter`, `Image.Fill.Stretch`, `Qt.AlignLeft`.
     Enum(EnumRef),
     /// `qsTr("Open")`: translated when read, again when the language changes.
     Translatable(Translatable),
-    List(Vec<Literal>),
+    List(List<Literal>),
     /// An object literal whose every value is static.
-    Object(Vec<(String, Literal)>),
+    Object(List<(Text, Literal)>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EnumRef {
     pub ty: TypeRef,
     /// The enum, when written: `Fill` of `Image.Fill.Stretch`.
-    pub scope: Option<String>,
-    pub key: String,
+    pub scope: Option<Text>,
+    pub key: Text,
     /// None when the compiler does not know the number: Qt's type table has
     /// none, so the runtime's registry decides.
     pub value: Option<i64>,
@@ -854,22 +878,22 @@ pub struct Translatable {
     pub kind: TranslationKind,
     /// `qsTr`: the file's stem, or `pragma Translator`. `qsTranslate`: its
     /// first argument. Empty for `qsTrId`. A message's own context, or empty.
-    pub context: String,
+    pub context: Text,
     /// The source text, or for `qsTrId` the id.
-    pub source: String,
+    pub source: Text,
     /// The disambiguation; a [`TranslationKind::Message`]'s comment for
     /// its translators.
-    pub comment: Option<String>,
+    pub comment: Option<Text>,
     /// `n` of a plural form, when it is a literal.
     pub plural: Option<i64>,
     /// Whether the call has an `n` at all (it may be an expression).
     pub is_plural: bool,
     /// A [`TranslationKind::Message`]'s explicit id: the catalogue key in
     /// place of `source`.
-    pub id: Option<String>,
+    pub id: Option<Text>,
     /// A [`TranslationKind::Message`]'s placeholders, in the order their
     /// values are passed.
-    pub placeholders: Vec<String>,
+    pub placeholders: List<Text>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -892,14 +916,14 @@ pub enum TranslationKind {
 /// (ARCHITECTURE.md §5.4, tier 2).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JsModule {
-    pub source: String,
-    pub functions: Vec<JsFunction>,
+    pub source: Text,
+    pub functions: List<JsFunction>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JsFunction {
     /// The name the module exports it by.
-    pub export: String,
+    pub export: Text,
     pub expr: ExprId,
 }
 
@@ -913,13 +937,13 @@ pub struct Binding {
     /// The object the expression's names are looked up from first.
     pub scope: ObjRef,
     pub js_fn: FnIndex,
-    pub params: Vec<Param>,
+    pub params: List<Param>,
     /// The names the function takes after its params. Empty when the
     /// signal's signature is unknown: then the function takes the arguments
     /// as they come and the body sees them as `arguments`.
-    pub args: Vec<String>,
+    pub args: List<Text>,
     /// Every free name the expression uses, once, with what it is.
-    pub refs: Vec<Ref>,
+    pub refs: List<Ref>,
     pub span: SourceSpan,
     /// Of the expression's text: two expressions with the same hash and the
     /// same refs are the same.
@@ -948,7 +972,7 @@ pub struct Param {
     /// As it appears in the function: the name itself for an id or a type,
     /// `$scope`, `$root` or `$c<component>o<object>` for an object whose
     /// properties the body reads through it.
-    pub name: String,
+    pub name: Text,
     pub arg: Arg,
 }
 
@@ -967,15 +991,15 @@ pub enum Arg {
     /// `Layout` of `Layout.row` written in that object.
     Attached { ty: TypeRef, object: ObjRef },
     /// What the file imports as `alias`.
-    Namespace { alias: String, source: ImportSource },
+    Namespace { alias: Text, source: ImportSource },
     /// What the context of `component` is given (`index`, `modelData`, a
     /// role), or with no component, what the context the instance is made in
     /// has at run time. When it has nothing of the name, `fallback`, and
     /// without one the global of the name or `undefined`.
     Context {
         component: Option<CompIdx>,
-        name: String,
-        fallback: Option<Box<Arg>>,
+        name: Text,
+        fallback: Option<One<Arg>>,
     },
     /// The object that has `name`, for a script that assigns to it: the
     /// first context object from the context of `component` outwards (from
@@ -987,23 +1011,23 @@ pub enum Arg {
     /// `Ljos.Core` gives the file under the name, as [`Arg::Core`].
     Holder {
         component: Option<CompIdx>,
-        name: String,
+        name: Text,
         fallback: Option<ObjRef>,
         core: bool,
     },
     /// The value of a property of an object: only ever a fallback of
     /// [`Arg::Context`], since a property the body uses directly is read
     /// through its object.
-    Property { object: ObjRef, name: String },
+    Property { object: ObjRef, name: Text },
     /// A name the compiler could not resolve: the engine looks it up at run
     /// time. Where nothing has the name it passes what `__ljos_named` knows
     /// for nothing, and the function throws a ReferenceError where it reads
     /// the name.
-    Dynamic(String),
+    Dynamic(Text),
     /// What `Ljos.Core` gives the file under the name: only ever a fallback
     /// of [`Arg::Context`], where a delegate reads a name of one of its
     /// macros that the model may have as a role.
-    Core(String),
+    Core(Text),
     /// The object an id names in the context the instance is made in, from
     /// there outwards, else `fallback`. Under `pragma ComponentBehavior:
     /// Bound` an inline component is made only in its own file, and the ids
@@ -1017,8 +1041,8 @@ pub enum Arg {
     /// assigning reaches the property of `writes` (the component's own),
     /// and without the id both are that property.
     MadeIn {
-        name: String,
-        fallback: Option<Box<Arg>>,
+        name: Text,
+        fallback: Option<One<Arg>>,
         writes: Option<ObjRef>,
     },
 }
@@ -1026,7 +1050,7 @@ pub enum Arg {
 /// A free name an expression uses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ref {
-    pub name: String,
+    pub name: Text,
     pub resolved: Resolved,
 }
 
@@ -1050,7 +1074,7 @@ pub enum Resolved {
     /// empty member, the name alone is what it attaches (`target: Component`).
     Attached {
         ty: TypeRef,
-        member: String,
+        member: Text,
     },
     /// `Text.AlignHCenter`.
     Enum(EnumRef),
@@ -1069,7 +1093,7 @@ pub enum Resolved {
     /// nothing of it.
     ContextProp {
         component: Option<CompIdx>,
-        fallback: Option<Box<Resolved>>,
+        fallback: Option<One<Resolved>>,
     },
     /// Nothing in sight. Reported, and looked up at run time.
     Unknown,

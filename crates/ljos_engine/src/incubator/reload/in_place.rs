@@ -78,7 +78,7 @@ enum Placed<'d> {
         at: Target,
         on: ObjectId,
         members: Cow<'d, Members>,
-        path: Vec<String>,
+        path: Vec<ljos_ir::Text>,
     },
 }
 
@@ -121,7 +121,7 @@ struct Edit {
     obj: usize,
     was: usize,
     names: Vec<String>,
-    functions: Vec<String>,
+    functions: Vec<ljos_ir::Text>,
     /// (old name, new name): a declared property the edit renamed.
     renamed: Vec<(String, String)>,
     /// Edited members whose binding reads an id that is gone: they start
@@ -286,7 +286,7 @@ struct EditedObject<'a> {
     /// As the old file writes it.
     old: &'a ObjectDef,
     names: Vec<String>,
-    functions: Vec<String>,
+    functions: Vec<ljos_ir::Text>,
     renamed: Vec<(String, String)>,
     fresh: Vec<String>,
     /// Edited members through a name the object does not have: told of
@@ -1084,7 +1084,13 @@ impl Engine {
             if resets(new) {
                 return not_here(format_args!("{} asks for a reset", new.file));
             }
-            let old = self.inner.loader.borrow().files.get(&new.file).cloned();
+            let old = self
+                .inner
+                .loader
+                .borrow()
+                .files
+                .get(new.file.as_str())
+                .cloned();
             // Nothing is made of it.
             let Some(old) = old else { continue };
             let Some(comps) = match_components(&old.ir, new) else {
@@ -1122,7 +1128,7 @@ impl Engine {
                 };
                 match what {
                     Edited::Property(name) => edits[i].names.push((*name).to_owned()),
-                    Edited::Function(name) => edits[i].functions.push((*name).to_owned()),
+                    Edited::Function(name) => edits[i].functions.push((*name).into()),
                     // Its slot runs the new body: nothing to install.
                     Edited::Handler => {}
                 }
@@ -1437,7 +1443,7 @@ impl Engine {
         }
         let unset = (0..was.objects.len())
             .filter(|&i| m.to_new[i].is_none())
-            .filter_map(|i| Some((was.objects[i].id.clone()?, old.objects[i])))
+            .filter_map(|i| Some((was.objects[i].id.as_deref()?.to_owned(), old.objects[i])))
             .collect();
         let gone: Vec<usize> = m.removed_tops(was).collect();
         let ids = tops.iter().any(|&j| comp.objects[j].id.is_some())
@@ -1779,7 +1785,7 @@ impl Engine {
                     at,
                     on: obj,
                     members: Cow::Borrowed(&g.members),
-                    path: g.path.clone(),
+                    path: g.path.to_vec(),
                 });
             }
             return Some(Placed::Member {
@@ -1857,8 +1863,8 @@ impl Engine {
     /// object has not, as a fresh load does.
     fn in_place_missing(&self, inst: &Rc<Instance>, od: &ObjectDef, name: &str) {
         let (path, leaf) = match name.rsplit_once('.') {
-            Some((p, l)) => (p.split('.').map(str::to_owned).collect(), l),
-            None => (Vec::<String>::new(), name),
+            Some((p, l)) => (p.split('.').map(ljos_ir::Text::from).collect(), l),
+            None => (Vec::<ljos_ir::Text>::new(), name),
         };
         let Some((m, _)) = held_in(od, name) else {
             return;
@@ -2039,7 +2045,7 @@ impl Engine {
     /// member `name` as `od` now writes it.
     fn in_place_keep(&self, inst: &Rc<Instance>, id: ObjectId, od: &ObjectDef, name: &str) {
         let (path, leaf) = match name.rsplit_once('.') {
-            Some((p, l)) => (p.split('.').map(str::to_owned).collect(), l),
+            Some((p, l)) => (p.split('.').map(ljos_ir::Text::from).collect(), l),
             None => (Vec::new(), name),
         };
         let Some((m, _)) = held_in(od, name) else {
@@ -2083,14 +2089,14 @@ impl Engine {
         // A value (`font`) goes back whole, and what the file still gives
         // of it is put on it again.
         if let Some((path, _)) = name.rsplit_once('.') {
-            let p: Vec<String> = path.split('.').map(str::to_owned).collect();
+            let p: Vec<ljos_ir::Text> = path.split('.').map(ljos_ir::Text::from).collect();
             if let Some((at, _)) = self.value_target(obj, &p) {
                 if self.in_place_inner_sets(inst, j, path) {
                     return Err("the component an object is made from gives the value");
                 }
                 if apply {
                     self.in_place_reset_to_new(&at);
-                    if let Some(g) = new.grouped.iter().find(|g| g.path == p) {
+                    if let Some(g) = new.grouped.iter().find(|g| g.path[..] == p[..]) {
                         let whole = super::super::whole_binding(&new.members, &g.path);
                         self.apply_value_members(inst, obj, &g.members, &g.path, whole);
                     }
@@ -2139,7 +2145,7 @@ impl Engine {
             }
             None => match name.rsplit_once('.') {
                 Some((path, leaf)) => {
-                    let p: Vec<String> = path.split('.').map(str::to_owned).collect();
+                    let p: Vec<ljos_ir::Text> = path.split('.').map(ljos_ir::Text::from).collect();
                     self.member_target(obj, &p, leaf)
                 }
                 None => self.member_target(obj, &[], name),
@@ -2470,7 +2476,7 @@ fn given_names(od: &ObjectDef) -> impl Iterator<Item = String> + '_ {
         .chain(
             od.attached
                 .iter()
-                .flat_map(|a| of(a.written.clone(), &a.members)),
+                .flat_map(|a| of(a.written.as_str().to_owned(), &a.members)),
         )
 }
 
@@ -2602,7 +2608,7 @@ fn same_but_edits(
             .filter_map(|(c, o)| Some((c, o, new.component(comps[c]?))))
     };
     let to_new = |c: CompIdx| comps[c.index()].unwrap_or(c);
-    let inline: Vec<String> = new
+    let inline: Vec<ljos_ir::Text> = new
         .components
         .iter()
         .filter(|c| c.kind == ComponentKind::Inline)
@@ -2636,10 +2642,10 @@ fn same_but_edits(
             }
             for p in &mut root.properties {
                 if let Some((_, to)) = renames.iter().find(|(from, _)| *from == p.name) {
-                    p.name.clone_from(to);
+                    p.name = to.as_str().into();
                 }
             }
-            let names: &[String] = if c == 0 { &inline } else { &[] };
+            let names: &[ljos_ir::Text] = if c == 0 { &inline } else { &[] };
             if ComponentSignature::of(&root, names) != n.signature {
                 return not_here("a component's signature changed");
             }
@@ -2761,11 +2767,11 @@ fn same_but_edits(
                 .map_or(&[][..], |e| &e.renamed[..]);
             for (from, to) in renames {
                 for p in a.properties.iter_mut().filter(|p| p.name == *from) {
-                    p.name.clone_from(to);
+                    p.name = to.as_str().into();
                 }
                 let (was, now) = (format!("{from}Changed"), format!("{to}Changed"));
                 for h in a.members.handlers.iter_mut().filter(|h| h.signal == was) {
-                    h.signal.clone_from(&now);
+                    h.signal = now.as_str().into();
                 }
             }
             if !m.same()
@@ -2794,7 +2800,7 @@ fn same_but_edits(
                         .is_some_and(|k| objects[k].to_old[to.object.index()].is_none());
                     if r.object == ObjIdx(u32::MAX) && made && p.name == q.name {
                         pa.object = Some(to);
-                        realias.push((CompIdx(c as u32), j, q.name.clone()));
+                        realias.push((CompIdx(c as u32), j, q.name.as_str().to_owned()));
                     }
                 }
                 let names = unassigned(&mut a, &b);
@@ -2891,7 +2897,7 @@ fn same_but_edits(
                 && a.object == Some(at)
                 && a.path.is_empty()
             {
-                whole.push((e.comp, e.obj, p.name.clone()));
+                whole.push((e.comp, e.obj, p.name.as_str().to_owned()));
             }
         }
     }
@@ -3022,7 +3028,7 @@ fn renamed(old: &ObjectDef, new: &ObjectDef) -> Vec<(String, String)> {
         if alike != *b || a.is_required {
             return Vec::new();
         }
-        out.push((a.name.clone(), b.name.clone()));
+        out.push((a.name.as_str().to_owned(), b.name.as_str().to_owned()));
     }
     let had = |od: &ObjectDef, name: &str| od.properties.iter().any(|p| p.name == name);
     if out.iter().any(|(a, b)| had(old, b) || had(new, a)) {
@@ -3108,7 +3114,7 @@ fn written_names(od: &ObjectDef) -> impl Iterator<Item = &str> {
         .chain(
             od.grouped
                 .iter()
-                .flat_map(|g| g.path.iter().map(String::as_str).chain(of(&g.members))),
+                .flat_map(|g| g.path.iter().map(|p| p.as_str()).chain(of(&g.members))),
         )
         .chain(od.attached.iter().flat_map(|a| of(&a.members)))
 }

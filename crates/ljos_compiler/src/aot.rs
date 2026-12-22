@@ -26,6 +26,10 @@ use oxc_syntax::operator::{
 
 use crate::tier1::{self, Reason};
 
+/// Files written as Rust a device reads in place, beside the code
+/// [`generate_stripped`] makes for them.
+pub use ljos_aot::{Unplaced, place};
+
 fn refused(kind: &str, detail: impl Into<String>) -> Refused {
     Refused::new(kind, detail)
 }

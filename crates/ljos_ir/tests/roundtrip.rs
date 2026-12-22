@@ -1,4 +1,8 @@
 //! The IR survives postcard unchanged, and keys and signatures are stable.
+//!
+//! Written with the IR's plain types; `placed.rs` holds the ones of the
+//! `in-place` feature to the same bytes.
+#![cfg(not(feature = "in-place"))]
 
 use ljos_ir::*;
 

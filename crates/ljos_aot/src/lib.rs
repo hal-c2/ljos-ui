@@ -31,12 +31,14 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
 mod dynamic;
+mod place;
 
 pub use ljos_ir::aot::Refused;
 use ljos_ir::aot::{BinaryOp, Body, Code, Expr, Module, Stmt, UnaryOp};
 use ljos_ir::{
     Arg, Binding, BindingKind, CompiledFile, ExprId, Members, ObjRef, ObjectDef, Resolved, TypeRef,
 };
+pub use place::{Unplaced, place};
 
 /// Functions of the file inlined inside one another, at most.
 const MAX_INLINE_DEPTH: usize = 4;

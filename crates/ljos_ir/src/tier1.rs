@@ -19,11 +19,9 @@
 //! the JS function runs instead. Programs are written so that this is safe:
 //! everything before the one write a program may end with is free of effects.
 
-use alloc::{string::String, vec::Vec};
-
 use serde::{Deserialize, Serialize};
 
-use crate::{Arg, CompIdx, ExprId};
+use crate::{Arg, CompIdx, ExprId, List, Text};
 
 /// A register of the program's frame.
 pub type Reg = u16;
@@ -33,13 +31,13 @@ pub type Reg = u16;
 pub struct Tier1 {
     /// The size of the frame.
     pub registers: u16,
-    pub consts: Vec<Const>,
+    pub consts: List<Const>,
     /// Property, key and method names, by index.
-    pub names: Vec<String>,
+    pub names: List<Text>,
     /// The parameters of inlined functions. [`Op::Param`] numbers them after
     /// the binding's own.
-    pub args: Vec<InlineArg>,
-    pub code: Vec<Op>,
+    pub args: List<InlineArg>,
+    pub code: List<Op>,
 }
 
 impl Tier1 {
@@ -77,7 +75,7 @@ pub enum Const {
     Bool(bool),
     /// The bits of the double.
     Number(u64),
-    String(String),
+    String(Text),
 }
 
 impl Const {

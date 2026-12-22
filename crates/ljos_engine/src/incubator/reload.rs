@@ -1631,7 +1631,9 @@ impl Engine {
         let st = &self.inner.reload;
         let mut pending = Pending::default();
         for f in &patch.files {
-            pending.changed_files.insert(f.file.file.clone());
+            pending
+                .changed_files
+                .insert(f.file.file.as_str().to_owned());
         }
         for op in &patch.ops {
             match op {
@@ -1795,7 +1797,10 @@ impl Engine {
             _ => (current.clone(), HashMap::default()),
         };
         for f in &patch.files {
-            files.insert(f.file.file.clone(), Some(Arc::new(f.file.clone())));
+            files.insert(
+                f.file.file.as_str().to_owned(),
+                Some(Arc::new(f.file.clone())),
+            );
         }
         for key in &patch.removed {
             files.insert(key.clone(), None);
@@ -1812,7 +1817,7 @@ impl Engine {
             stood_in: l.stood_in.clone(),
         };
         for f in &patch.files {
-            l.files.remove(&f.file.file);
+            l.files.remove(f.file.file.as_str());
         }
         for key in &patch.removed {
             l.files.remove(key);
@@ -2262,7 +2267,8 @@ impl Engine {
         let mut skip: HashSet<(ObjectId, PropIndex)> = HashSet::default();
         for (id, props) in edited {
             for written in props {
-                let mut path: Vec<String> = written.split('.').map(str::to_owned).collect();
+                let mut path: Vec<ljos_ir::Text> =
+                    written.split('.').map(ljos_ir::Text::from).collect();
                 let Some(name) = path.pop() else { continue };
                 let known = path.is_empty()
                     || self

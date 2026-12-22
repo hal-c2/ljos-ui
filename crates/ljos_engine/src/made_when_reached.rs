@@ -8,7 +8,6 @@
 //! the engine says so for its types ([`Engine::register_made_when_reached`]).
 
 use alloc::rc::Rc;
-use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
@@ -41,7 +40,7 @@ impl Engine {
 
     /// Before members are written through `path` from `obj`: makes what
     /// each step of it is to hold.
-    pub(crate) fn make_when_reached(&self, obj: ObjectId, path: &[String]) {
+    pub(crate) fn make_when_reached(&self, obj: ObjectId, path: &[ljos_ir::Text]) {
         let make = {
             let makers = self.extension::<Makers>();
             let all = makers.by_type.borrow();
