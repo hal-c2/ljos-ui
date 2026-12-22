@@ -120,6 +120,8 @@ mod keyed;
 pub use keyed::{Keyed, KeyedRows, KeyedSource};
 pub mod ljos_enums;
 mod made_when_reached;
+#[cfg(feature = "js")]
+mod md5;
 mod member_aliases;
 mod memory;
 mod meta;

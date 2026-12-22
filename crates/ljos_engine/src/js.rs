@@ -2139,6 +2139,21 @@ impl Engine {
             }
             Ok(JsValue::Undefined)
         });
+        let text_of = |args: &[JsValue], f: fn(&str) -> String| -> Result<JsValue, HostError> {
+            Ok(JsValue::String(match args.first() {
+                Some(JsValue::String(s)) => f(s),
+                _ => String::new(),
+            }))
+        };
+        let url_of: HostFn = Rc::new(move |_scope, args| {
+            text_of(args, |s| {
+                crate::url_text::url_text(s)
+                    .map(|t| t.into_owned())
+                    .unwrap_or_default()
+            })
+        });
+        let md5: HostFn =
+            Rc::new(move |_scope, args| text_of(args, |s| crate::md5::hex(s.as_bytes())));
         // The prelude has already brought the channels to sixteen bits.
         let color: HostFn = Rc::new(|_scope, args| {
             let ch = |i: usize| match args.get(i) {
@@ -2300,6 +2315,12 @@ impl Engine {
             .map_err(EngineError::js)?;
         js.host
             .set_global_function("__ljos_quit", quit)
+            .map_err(EngineError::js)?;
+        js.host
+            .set_global_function("__ljos_urlText", url_of)
+            .map_err(EngineError::js)?;
+        js.host
+            .set_global_function("__ljos_md5", md5)
             .map_err(EngineError::js)?;
         // The value types first: the prelude puts their makers on `Qt`.
         value_faces::define(&js.host).map_err(EngineError::js)?;
@@ -2763,6 +2784,12 @@ const PRELUDE: &str = r##"
   // alphabet and the `=` padding is right (checked on Qt 6.12).
   const b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   const b64Value = new Map(Array.from(b64, (c, i) => [c, i]));
+  const incompatible = () =>
+    new TypeError("Passing incompatible arguments to C++ functions from JavaScript is not allowed.");
+  const takes = (count, given) => {
+    if (given > count) throw new Error("Too many arguments");
+    if (given < count) throw new Error("Insufficient arguments");
+  };
   const coding = (name, n) => {
     if (n > 1) throw new Error("Too many arguments");
     if (n < 1) {
@@ -2814,7 +2841,7 @@ const PRELUDE: &str = r##"
   // typed array, or anything else, no bytes.
   const bytesOf = (v) => {
     if (v === undefined || v === null) {
-      throw new TypeError("Passing incompatible arguments to C++ functions from JavaScript is not allowed.");
+      throw incompatible();
     }
     if (v instanceof ArrayBuffer) return Array.from(new Uint8Array(v));
     if (!Array.isArray(v)) return [];
@@ -2868,8 +2895,68 @@ const PRELUDE: &str = r##"
     if (typeof data === "string") return fromUtf8(fromBase64(data));
     return buffer(fromBase64Strict(bytesOf(data)));
   }
+  // The address as written, not resolved. A url is its text to a script,
+  // so this gives the text a `url` property would hold.
+  // Qt 6.11: what is no string and no url is refused, a String object too.
+  const urlText = g.__ljos_urlText;
+  function url(address) {
+    takes(1, arguments.length);
+    if (typeof address === "string") return urlText(address);
+    if (address instanceof g.URL) return urlText(address.href);
+    throw incompatible();
+  }
+  // Of the text's UTF-8, which has no place for a lone surrogate.
+  const hostMd5 = g.__ljos_md5;
+  function md5(data) {
+    takes(1, arguments.length);
+    return hostMd5(String(data).replace(/\p{Surrogate}/gu, ""));
+  }
+  const entities = { "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" };
+  function escapeHtml(text) {
+    takes(1, arguments.length);
+    return String(text).replace(/[<>&"]/g, (c) => entities[c]);
+  }
+  // The host ends its loop as for quit(); it does not take the code yet,
+  // so a failure is said rather than passed off as success.
+  const exitWith = (name, code) => {
+    if (Number(code)) g.console.warn(`${name}(${code}): the code does not reach the process yet`);
+    g.__ljos_quit();
+  };
+  function exit(code) {
+    takes(1, arguments.length);
+    exitWith("Qt.exit", code);
+  }
+  // An enum is an object of its keys to a script, `Text.HAlignment` and one
+  // a file declares alike.
+  const enumEntries = (type) => {
+    const entries = typeof type === "object" && type !== null ? Object.entries(type) : [];
+    if (entries.length === 0 || !entries.every(([, value]) => Number.isInteger(value))) {
+      throw new TypeError("Invalid first argument, expected enum");
+    }
+    return entries;
+  };
+  const enumFound = (found) => {
+    if (found.length === 0) {
+      throw new ReferenceError("Invalid second argument, entry is not defined");
+    }
+    return found;
+  };
+  function enumStringToValue(type, key) {
+    takes(2, arguments.length);
+    return enumFound(enumEntries(type).filter(([name]) => name === key))[0][1];
+  }
+  function enumValueToStrings(type, value) {
+    takes(2, arguments.length);
+    const entries = enumEntries(type).filter(([, of]) => of === Number(value));
+    return enumFound(entries).map(([name]) => name);
+  }
+  function enumValueToString(type, value) {
+    takes(2, arguments.length);
+    return enumValueToStrings(type, value)[0];
+  }
   const Qt = {
-    rgba, hsla, hsva, btoa, atob,
+    rgba, hsla, hsva, btoa, atob, url, md5, escapeHtml, exit,
+    enumStringToValue, enumValueToString, enumValueToStrings,
     rgb: (r, gr, b) => hostColor(to16(r), to16(gr), to16(b), 65535),
     // point, size, rect, the vectors, quaternion, font.
     ...g.__ljos_faces.qt,
@@ -2976,14 +3063,7 @@ const PRELUDE: &str = r##"
     get quitting() { return g.Qt.application?.aboutToQuit; },
     openUrlExternally(url) { return g.Qt.openUrlExternally(url); },
     quit() { g.Qt.quit(); },
-    // The host ends its loop as for quit(); it does not take the code yet,
-    // so a failure is said rather than passed off as success.
-    exit(code) {
-      if (code !== 0 && code !== undefined) {
-        g.console.warn(`App.exit(${code}): the code does not reach the process yet`);
-      }
-      g.Qt.quit();
-    },
+    exit(code) { exitWith("App.exit", code); },
   });
   const application = () => g.Qt.application;
   const App = new Proxy(appOwn, {
