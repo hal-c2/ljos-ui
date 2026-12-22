@@ -813,6 +813,18 @@ fn slots_of(
     for t in &targets {
         for n in &names {
             match engine.property_index(*t, n) {
+                Ok(p) if engine.is_read_only(*t, p) => {
+                    // Qt 6.11: what a file may not assign no animation
+                    // moves either; it runs on with the rest.
+                    all = false;
+                    if !quiet {
+                        warn(
+                            engine,
+                            anim,
+                            format_args!("Cannot animate read-only property \"{n}\""),
+                        );
+                    }
+                }
                 Ok(p) => out.push(slot(*t, p)),
                 Err(_) if assumed => {}
                 Err(_) if quiet => all = false,
@@ -939,12 +951,22 @@ fn of_changes(
     if outright {
         for t in &targets {
             for n in &names {
-                if let Ok(p) = engine.property_index(*t, n)
-                    && !slots.iter().any(|s| s.obj == *t && s.prop == p)
-                {
-                    slots.push(Slot::of(engine, *t, p));
-                    tos.push(None);
+                let Ok(p) = engine.property_index(*t, n) else {
+                    continue;
+                };
+                if slots.iter().any(|s| s.obj == *t && s.prop == p) {
+                    continue;
                 }
+                if engine.is_read_only(*t, p) {
+                    warn(
+                        engine,
+                        anim,
+                        format_args!("Cannot animate read-only property \"{n}\""),
+                    );
+                    continue;
+                }
+                slots.push(Slot::of(engine, *t, p));
+                tos.push(None);
             }
         }
     }
@@ -1600,6 +1622,18 @@ impl Timed {
         } else {
             loops
         };
+    }
+
+    /// [`Timed::loops_again`] for a start that came from inside an
+    /// advance to `t` (one of its scripts, a handler of what it wrote):
+    /// the end that advance reached, after the pass a stop let it finish,
+    /// is no end any more, and it goes on to `t` with the loops given.
+    pub(crate) fn loops_again_after(&mut self, at: i64, loops: i64, t: i64, cx: &Ctx<'_>) {
+        self.loops_again(at, loops);
+        if self.state == State::Done && (self.loops >= FOREVER || t < self.total()) {
+            self.state = State::Active;
+            self.advance(t, cx);
+        }
     }
 
     /// The properties its parts move or set, now or later.

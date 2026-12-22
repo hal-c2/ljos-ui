@@ -2,6 +2,7 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-animation.html#alwaysRunToEnd-prop
 #   https://doc.qt.io/qt-6/qml-qtquick-animation.html#restart-method
 #   hal-c2/ljos-ui#1583 (start and restart while an alwaysRunToEnd run goes out)
+#   hal-c2/ljos-ui#1615 (started again from its own running handler or script)
 # Verified on Qt 6.12.1 (qml6, offscreen).
 
 @qt-parity
@@ -10,7 +11,9 @@ Feature: Starting an animation again while it runs to its end
   is in. Starting the animation again while it does, or restarting it,
   begins a run of one loop again; a run of more goes on where it is, with
   all its loops counted again from the one it is in. Either way it reports
-  one start and one end, and running turns off before stopped.
+  one start and one end, and running turns off before stopped. So it does
+  when the start comes from the animation's own running handler, or from
+  a script it runs itself.
 
   Background:
     Given the QML:
@@ -19,6 +22,8 @@ Feature: Starting an animation again while it runs to its end
       Item {
         id: root; objectName: "root"
         property string log
+        property bool again
+        property bool againScript
         Rectangle { id: box; objectName: "box" }
         NumberAnimation {
           objectName: "through"; alwaysRunToEnd: true; target: box; property: "width"
@@ -29,6 +34,17 @@ Feature: Starting an animation again while it runs to its end
           from: 0; to: 100; duration: 200; loops: 2
           onStarted: log += "started "; onStopped: log += "stopped "; onFinished: log += "finished "
           onRunningChanged: log += running ? "on " : "off "
+        }
+        NumberAnimation {
+          id: back; objectName: "back"; alwaysRunToEnd: true; target: box; property: "x"
+          from: 0; to: 100; duration: 200; loops: 2
+          onRunningChanged: if (!running && root.again) { root.again = false; back.start() }
+        }
+        SequentialAnimation {
+          id: scripted; objectName: "scripted"; alwaysRunToEnd: true; loops: 2
+          PauseAnimation { duration: 100 }
+          ScriptAction { script: if (root.againScript) { root.againScript = false; scripted.start() } }
+          PauseAnimation { duration: 100 }
         }
       }
       """
@@ -103,3 +119,21 @@ Feature: Starting an animation again while it runs to its end
     When the method "start" of "throughTwice" is called
     And 1 second passes
     Then the property "log" of "root" is "started on off stopped finished "
+
+  Scenario: With alwaysRunToEnd, an animation its running handler starts again keeps all its loops
+    When the method "start" of "back" is called
+    And 300 milliseconds pass
+    And the property "again" of "root" is set to true
+    And the method "stop" of "back" is called
+    And 200 milliseconds pass
+    Then the property "again" of "root" is false
+    And the property "running" of "back" is true
+
+  Scenario: With alwaysRunToEnd, an animation its own script starts again keeps all its loops
+    When the method "start" of "scripted" is called
+    And 250 milliseconds pass
+    And the property "againScript" of "root" is set to true
+    And the method "stop" of "scripted" is called
+    And 200 milliseconds pass
+    Then the property "againScript" of "root" is false
+    And the property "running" of "scripted" is true

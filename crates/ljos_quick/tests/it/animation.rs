@@ -1261,3 +1261,174 @@ fn an_animation_with_no_loops_started_again_after_the_clock_moved_runs_on() {
     assert!(rig.flag("never", "running"));
     assert_eq!(rig.text("root", "log"), "", "neither stopped nor finished");
 }
+
+const AGAIN_FROM_INSIDE: &str = r#"import QtQuick
+Item {
+  id: root; objectName: "root"
+  property bool againOff
+  property bool againMoved
+  property bool againScript
+  Rectangle { id: box; objectName: "box"; width: 10; height: 10 }
+  NumberAnimation {
+    id: off; objectName: "off"; target: box; property: "x"; from: 0; to: 100
+    duration: 200; loops: 2; alwaysRunToEnd: true
+    onRunningChanged: if (!running && againOff) { againOff = false; off.start() }
+  }
+  NumberAnimation {
+    id: moved; objectName: "moved"; target: box; property: "y"; from: 0; to: 100
+    duration: 200; loops: 2; alwaysRunToEnd: true
+  }
+  Connections {
+    target: box
+    function onYChanged() { if (againMoved) { againMoved = false; moved.start() } }
+  }
+  SequentialAnimation {
+    id: scripted; objectName: "scripted"; loops: 2; alwaysRunToEnd: true
+    PauseAnimation { duration: 100 }
+    ScriptAction { script: if (againScript) { againScript = false; scripted.start() } }
+    PauseAnimation { duration: 100 }
+  }
+}
+"#;
+
+/// Started again from its own `running` handler, which the stop that cut
+/// its loops calls: it has all its loops again, counted from the pass it
+/// is in, as a start after the stop returns gives it.
+#[test]
+fn an_animation_started_again_from_its_running_handler_keeps_all_its_loops() {
+    let mut rig = Rig::new(AGAIN_FROM_INSIDE);
+    rig.call("off", "start");
+    rig.run_until(ms(100));
+    rig.set("root", "againOff", Value::Bool(true));
+    rig.call("off", "stop");
+    assert!(rig.flag("off", "running"), "the handler started it again");
+    rig.run_until(ms(300));
+    assert!(rig.flag("off", "running"), "two passes from the first");
+    rig.run_until(ms(410));
+    assert!(!rig.flag("off", "running"));
+}
+
+/// Started again from a handler of a value it writes while a pause brings
+/// it to now: the step that wrote the value has its timeline, and gives
+/// it the loops again once it is done with it.
+#[test]
+fn an_animation_started_again_from_a_handler_of_its_value_keeps_all_its_loops() {
+    let mut rig = Rig::new(AGAIN_FROM_INSIDE);
+    rig.call("moved", "start");
+    rig.run_until(ms(50));
+    rig.call("moved", "stop");
+    rig.set("root", "againMoved", Value::Bool(true));
+    rig.clock.set(ms(100));
+    rig.call("moved", "pause");
+    assert!(!rig.flag("root", "againMoved"), "the handler ran");
+    rig.call("moved", "resume");
+    rig.run_until(ms(300));
+    assert!(rig.flag("moved", "running"), "two passes from the first");
+    // Resumed between frames, it went on from the next one.
+    rig.run_until(ms(450));
+    assert!(!rig.flag("moved", "running"));
+}
+
+/// Started again by one of its own scripts while it runs out: the step
+/// the script runs in has its timeline taken out, and gives it the loops
+/// again when it puts it back.
+#[test]
+fn an_animation_started_again_by_its_own_script_keeps_all_its_loops() {
+    let mut rig = Rig::new(AGAIN_FROM_INSIDE);
+    rig.call("scripted", "start");
+    rig.run_until(ms(50));
+    rig.set("root", "againScript", Value::Bool(true));
+    rig.call("scripted", "stop");
+    rig.run_until(ms(150));
+    assert!(!rig.flag("root", "againScript"), "the script ran");
+    rig.run_until(ms(350));
+    assert!(rig.flag("scripted", "running"), "two passes from the first");
+    rig.run_until(ms(410));
+    assert!(!rig.flag("scripted", "running"));
+}
+
+/// The same, when one frame takes the run past the end its stop gave it:
+/// that end is none once the script has started it again, and its loops
+/// count from the pass the frame took it to, as a start in that frame's
+/// handlers would count them.
+#[test]
+fn an_animation_its_own_script_starts_again_runs_on_past_the_end_its_stop_gave_it() {
+    let mut rig = Rig::new(AGAIN_FROM_INSIDE);
+    rig.call("scripted", "start");
+    rig.run_until(ms(50));
+    rig.set("root", "againScript", Value::Bool(true));
+    rig.call("scripted", "stop");
+    rig.clock.set(ms(250));
+    rig.frames_now();
+    assert!(!rig.flag("root", "againScript"), "the script ran");
+    assert!(rig.flag("scripted", "running"), "past the cut end");
+    rig.run_until(ms(590));
+    assert!(
+        rig.flag("scripted", "running"),
+        "two passes from the second"
+    );
+    rig.run_until(ms(610));
+    assert!(!rig.flag("scripted", "running"));
+}
+
+const READ_ONLY_TARGETS: &str = r#"import QtQuick
+Item {
+  id: root; objectName: "root"
+  Text { id: label; objectName: "label"; text: "hello" }
+  Item { id: inner; objectName: "inner"; property int size: 10 }
+  Item { id: holder; readonly property alias size: inner.size }
+  NumberAnimation {
+    objectName: "wide"; target: label; property: "implicitWidth"
+    from: 0; to: 500; duration: 50
+  }
+  NumberAnimation {
+    objectName: "both"; target: label; properties: "implicitWidth,x"
+    from: 0; to: 40; duration: 50
+  }
+  NumberAnimation {
+    objectName: "aliased"; target: holder; property: "size"
+    from: 0; to: 500; duration: 50
+  }
+  PropertyAction {
+    objectName: "tall"; target: label; property: "implicitHeight"; value: 77
+  }
+}
+"#;
+
+/// What a file may not assign, an animation that names it does not move
+/// either: Qt 6.11 warns, and the animation runs on with what else it
+/// names.
+#[test]
+fn an_animation_that_names_a_read_only_property_moves_the_rest_and_warns() {
+    let mut rig = Rig::new(READ_ONLY_TARGETS);
+    let width = rig.num("label", "implicitWidth");
+    let height = rig.num("label", "implicitHeight");
+    rig.e.take_log();
+    for name in ["wide", "both", "aliased", "tall"] {
+        rig.call(name, "start");
+    }
+    assert!(rig.flag("wide", "running"), "it runs all the same");
+    rig.run_until(ms(200));
+    assert_eq!(rig.num("label", "implicitWidth"), width);
+    assert_eq!(rig.num("label", "implicitHeight"), height);
+    assert_eq!(rig.num("inner", "size"), 10.0);
+    assert_eq!(rig.num("label", "x"), 40.0, "what else it names moves");
+    let warned: Vec<String> = rig
+        .e
+        .take_log()
+        .into_iter()
+        .filter(|l| l.level >= ljos_engine::LogLevel::Warning)
+        .map(|l| l.message)
+        .collect();
+    for (ty, name) in [
+        ("NumberAnimation", "implicitWidth"),
+        ("NumberAnimation", "size"),
+        ("PropertyAction", "implicitHeight"),
+    ] {
+        let want = format!("QML {ty}: Cannot animate read-only property \"{name}\"");
+        assert!(
+            warned.iter().any(|w| w.contains(&want)),
+            "{want} in {warned:?}"
+        );
+    }
+}
