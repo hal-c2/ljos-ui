@@ -1022,12 +1022,13 @@ fn main() -> ! {
         let loop_stats = host.stats();
         let bus = bus.borrow();
         println!(
-            "esp32s3-board: {} s: heap high-water {} B (runtime {} B, app {} B), live {} B in {} allocations; esp-alloc used {} B of {} B",
+            "esp32s3-board: {} s: heap high-water {} B (runtime {} B, app {} B), live {} B in {} allocations ({} made); esp-alloc used {} B of {} B",
             at.as_micros() / 1_000_000,
             heap.total.high_water,
             heap.runtime.high_water,
             heap.app.high_water,
             heap.total.live,
+            heap.total.live_allocations,
             heap.total.allocations,
             esp_alloc::HEAP.used(),
             HEAP_BYTES + psram_heap,

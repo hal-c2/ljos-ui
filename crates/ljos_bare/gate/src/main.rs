@@ -176,9 +176,10 @@ fn main() -> ExitCode {
     );
     println!("ljos_bare gate: app high-water {app} B");
     println!(
-        "ljos_bare gate: live at idle: runtime {} B, app {} B, in {} allocations",
+        "ljos_bare gate: live at idle: runtime {} B, app {} B, in {} allocations ({} made)",
         idle.runtime.live.saturating_sub(before.runtime.live),
         idle.app.live,
+        idle.total.live_allocations,
         idle.total.allocations,
     );
     println!(
