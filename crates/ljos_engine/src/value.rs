@@ -983,6 +983,14 @@ impl Value {
         crate::incubator::tier1::member_of(self, name)
     }
 
+    /// Whether a value of the type `ty` has a member `name` that can be set
+    /// ([`Value::with_member`]).
+    pub(crate) fn has_member(ty: &TypeTag, name: &str) -> bool {
+        Value::Undefined
+            .with_member(ty, name, &Value::Undefined)
+            .is_some()
+    }
+
     /// This value of the value type `ty` (`font`, `point`, `size`, `rect`,
     /// a vector, `quaternion`) with its member `name` (`pixelSize`) set to
     /// `v`: what a QML
