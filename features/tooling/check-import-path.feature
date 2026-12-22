@@ -2,6 +2,7 @@
 #   docs/ARCHITECTURE.md section 12.1 (development)
 #   https://github.com/hal-c2/ljos-ui/issues/1291
 #   https://github.com/hal-c2/ljos-ui/issues/1298
+#   https://github.com/hal-c2/ljos-ui/issues/1645
 # `ljos check` and `ljos audit` are Ljós's own: Qt has nothing to compare them with.
 
 @ljos-only @headless
@@ -88,6 +89,33 @@ Feature: Checking and auditing a program whose modules are on its import path
       When the author runs "ljos check app -I shared --no-lint"
       Then the command exits with status 0
       And the command's output mentions "1 files, 0 errors"
+
+    Scenario: A module's type is not Qt's of the same name
+      Given the file "shared/Parts/qmldir":
+        """
+        module Parts
+        Badge 1.0 Badge.qml
+        Text 1.0 Text.qml
+        """
+      And the file "shared/Parts/Text.qml":
+        """qml
+        import QtQuick
+        Rectangle { property int level }
+        """
+      And the file "app/Main.qml":
+        """qml
+        import QtQuick
+        import Parts
+
+        Rectangle {
+            Text { level: 3 }
+            Item { widht: 3 }
+        }
+        """
+      When the author runs "ljos check app -I shared --no-lint"
+      Then the command exits with status 0
+      And the command's output mentions "`widht` is not a property of `Item`"
+      And the command's output does not mention "`level` is not a property"
 
   Rule: `ljos audit` reads the import path, and audits many files at once
 
