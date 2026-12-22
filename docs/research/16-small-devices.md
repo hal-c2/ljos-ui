@@ -573,7 +573,7 @@ differ by more than ΔE 10.
   `tests/effect.rs` is 81×120 px: 9,720 bytes, where it took 38,880.
 - **The other effects need a picture.** Blur, brightness, contrast, saturation, colorization and a
   mask cannot be drawn from the live nodes. An effect that has any of them draws its source once into
-  an RGBA picture of the source's size plus the blur's reach (4 bytes a pixel, its colours to 565
+  an RGBA picture of the area the source paints plus the blur's reach (4 bytes a pixel, its colours to 565
   precision), and shows that picture in place of the source. The picture is made again only when what
   the source paints changes. An effect with only a shadow still draws the live source and pays only
   for the A8 glow.
@@ -585,7 +585,7 @@ differ by more than ΔE 10.
   only when the first is or those properties change. A layer that is not `live` keeps its first
   picture and its copy is not compared again. The picture and its copy go when the last path that
   fills with it fills with something else or is destroyed, though the layer stays enabled, and
-  come back when one asks again. A `textureSize` past what the device can hold leaves the reader its fill colour. A
+  come back when one asks again. A `textureSize` past what the picture budget below holds leaves the reader its fill colour. A
   `MultiEffect`'s `maskSource` is not one of these pictures: the effect draws the mask's coverage
   itself, one byte a pixel, at the mask's own size.
 - **A Row, Column or Grid remembers only when it has transitions.** One with `populate`, `add`
@@ -599,6 +599,41 @@ differ by more than ΔE 10.
 
 The smartwatch's glowing hands now hold a quarter of the memory they held. The watch uses no other
 part of this.
+
+**One cap for every picture.** Layer pictures, `MultiEffect` pictures, the A8 glow and the masks an
+effect settles all draw from one budget, `PictureBudget` in `ljos_bare_ui`, which a `Screen` (or the
+board's program) sets with `Screen::set_picture_budget`. Its default, `DEFAULT_PICTURE_BYTES`, is
+768 KiB. On the watch's board PSRAM is 8,388,608 B; the 480×480 RGB565 frame takes 460,800 of it
+and a 32-line band 15,360, and E10 measured the watch's high-water mark at 6.93 MB with no picture
+beyond the glow. That leaves about 0.98 MB; the budget keeps a fifth of it back for headroom, which
+the heap's own fragmentation needs.
+
+- Each size is computed with checked arithmetic and each buffer grows with `try_reserve_exact`, so a
+  picture too big for the heap is refused the same way as one past the budget: never an abort.
+- A refused layer leaves the `ShapePath` its plain fill colour; a refused effect draws its source
+  live, without the effect; a refused glow draws no glow. The engine warns once, under
+  `ljos.device.pictures`, naming the item, the picture's size in pixels and bytes, the limit and what
+  others hold. It does not ask again until the picture's size or the budget changes, so a refusal
+  costs nothing per frame.
+- What an owner already holds is counted as free for its own new picture, so a picture that grows
+  in place is not refused for its own old size.
+
+#1597's check of a texture's size against memory was a stand-in for this cap, and it now asks the
+same `PictureBudget`: the copy a `sourceRect`, `textureSize` or mirror makes is asked of the layer's
+`Room` (`Room::admit`, beside the picture it is made from) before anything is allocated. One past
+the budget, or one whose size overflows, leaves the reader its fill colour through the same refusal
+and its one warning, and there is no second check. So a device has one number that bounds every
+picture it keeps, wherever the picture came from.
+
+**What a device run cannot follow.** The device step replays the scenario's input on the device's
+engine. A device has only a finger on its panel and time, so a scenario that takes a step the device
+cannot follow (a key, a wheel, a click held with a modifier, more than one finger, setting a
+property or calling a method from the step, accessibility actions, a host's menus, dialogs or
+sensors, a file changed under a running app, the clock or time zone changed once loaded) makes the
+device step fail and name the step, rather than compare a picture the device never got the input
+for. The step also fails when the device's engine logs a refusal for want of JavaScript while it
+runs, not only at load. Each replayed frame stops at the next timer's deadline as the desktop's
+stepping does, so a timer fires at the same virtual moment on both.
 
 ## Decisions
 
