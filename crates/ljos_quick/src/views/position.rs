@@ -75,6 +75,7 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
     let mut skipped = false;
     e.untrack(|| {
         let g = pass::read_geo(e, view, &st);
+        super::current::resume(e, view, &st, &g);
         let dir = flickable::dir(g.main);
         let line = g.line_of(row);
         let p0 = pass::rd(e, view, dir.position);
@@ -82,7 +83,8 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
         let known = |measured: bool| {
             let slots = st.slots.borrow();
             let found = slots.iter().find(|s| s.line == line)?;
-            (found.measured || !measured).then_some((found.pos, found.size))
+            // With the section heading before it, as qml6 does.
+            (found.measured || !measured).then_some((found.top(), found.lead + found.size))
         };
         let mut guessed = false;
         let span = if g.grid {
@@ -150,6 +152,7 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
             let at = place(&b);
             stayed = !guessed && at == p0 && g.viewport(at) == lay_at;
             st.bounds.set((b.min, b.max, 0.0));
+            st.leave(&g, at);
             flickable::scroll_to(e, view, g.main, at);
             st.at_edge.set(edge.map(|end| (end, at)));
         });

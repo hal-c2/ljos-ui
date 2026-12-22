@@ -15,7 +15,7 @@ use ljos_engine::{Engine, ObjectId, Value, WriteKind};
 use super::state::{Geo, KEY_STEPPING, ViewState, follow_target};
 use super::{ItemView, ListView, Part, enrol, pass, put, state_of, warn};
 use crate::animation::{Animation, PropertyAnimation, SmoothedAnimation};
-use crate::flickable::{self, X, Y};
+use crate::flickable::{self, Flickable, X, Y};
 use crate::input::KeyEvent;
 use crate::item::{Item, is_item, is_unset, write_placed};
 use crate::keys::{KeyItem, key};
@@ -325,7 +325,7 @@ pub(crate) fn sync(
     content: ObjectId,
     span: Option<(f64, f64)>,
 ) {
-    let row = st.seen_index.get().and_then(|i| usize::try_from(i).ok());
+    let row = current_row(st);
     let item = span
         .and(row)
         .and_then(|row| st.delegates()?.object_at(row))
@@ -356,14 +356,13 @@ pub(crate) fn sync(
     let component = e.get(view, ItemView::HIGHLIGHT).ok().flatten();
     let keep = item.is_some()
         && matches!(st.highlight.get(), Some((c, h)) if c == component && e.is_alive(h));
-    let mut fresh = false;
     if !keep {
         drop_highlight(e, st);
         if item.is_some()
             && let Some(h) = make_highlight(e, view, content, component)
         {
             st.highlight.set(Some((component, h)));
-            fresh = true;
+            st.placing.set(true);
         }
     }
     let highlight = st.highlight.get().map(|x| x.1);
@@ -394,9 +393,117 @@ pub(crate) fn sync(
     });
     for axis in [X, Y] {
         let to = pass::rd(e, item, pass::pos_prop(axis));
-        send(e, view, st, h, axis, to, fresh, (velocity, duration));
+        let at_once = st.placing.get();
+        send(e, view, st, h, axis, to, at_once, (velocity, duration));
+    }
+    if g.sized() && place_known(st, g) {
+        st.placing.set(false);
     }
     track(e, view);
+}
+
+/// The row the current index names.
+fn current_row(st: &ViewState) -> Option<usize> {
+    st.seen_index.get().and_then(|i| usize::try_from(i).ok())
+}
+
+/// Whether the current row is where the last pass says: the cells of a
+/// grid always are, and a row of a list once it is laid out.
+fn place_known(st: &ViewState, g: &Geo) -> bool {
+    g.grid || current_row(st).is_some_and(|row| st.slot_of(g, row).is_some())
+}
+
+/// What the view that goes to the current row shows with it, as qml6 does:
+/// its section heading, what the content has before it when it is on the
+/// first line, and what is after it when it is on the last.
+fn beyond(e: &Engine, view: ObjectId, st: &ViewState, g: &Geo, current: (f64, f64)) -> (f64, f64) {
+    let (Some(row), Some(d)) = (current_row(st), st.delegates()) else {
+        return (0.0, 0.0);
+    };
+    let line = g.line_of(row);
+    let (first, last) = (line == 0, line + 1 == g.lines(d.count()));
+    let heading = st.slot_of(g, row).map_or(0.0, |s| s.lead);
+    if !first && !last {
+        return (heading, 0.0);
+    }
+    let dir = flickable::dir(g.main);
+    let (lead, trail) = if g.reversed {
+        (dir.trail, dir.lead)
+    } else {
+        (dir.lead, dir.trail)
+    };
+    let extra = |part: Option<(Option<ObjectId>, ObjectId)>, margin| {
+        let item = part.map(|p| p.1).filter(|o| e.is_alive(*o));
+        item.map_or(0.0, |o| pass::rd(e, o, pass::size_prop(g.main))) + pass::rd(e, view, margin)
+    };
+    (
+        if first {
+            (current.0 - st.start.get() + extra(st.header.get(), lead)).max(0.0)
+        } else {
+            heading
+        },
+        if last {
+            (st.end.get() - current.0 - current.1 + extra(st.footer.get(), trail)).max(0.0)
+        } else {
+            0.0
+        },
+    )
+}
+
+/// Before a view is laid out or sent somewhere: takes in what became of it
+/// since its own code last left it ([`ViewState::left`]).
+///
+/// A view without a length goes on following its current row, and so does
+/// one whose current row's place is a guess, until something else moves it.
+///
+/// Rows that run against the coordinate start at the far end of the view,
+/// so the start of what is shown would move with a new length. It stays:
+/// the content moves instead.
+pub(crate) fn resume(e: &Engine, view: ObjectId, st: &ViewState, g: &Geo) {
+    let Some(left) = st.left.get() else {
+        return;
+    };
+    if st.last_main.get() != Some((g.main, g.reversed)) {
+        st.left.set(None);
+        return;
+    }
+    e.untrack(|| {
+        let b = flickable::bounds(e, view, g.main);
+        // A new length brings the content inside its ends before the rows
+        // hear of it, and `pixelAligned` rounds.
+        let near = |to: f64| (b.position - to).abs() <= 0.5;
+        let ours = near(left.position) || near(left.position.clamp(b.min.min(b.max), b.max));
+        if !ours {
+            if !left.sized || st.arrived.get() {
+                st.follow.set(false);
+            }
+            st.leave(g, b.position);
+            return;
+        }
+        if let Some((end, _)) = st.at_edge.get() {
+            st.at_edge.set(Some((end, b.position)));
+        }
+        if !g.reversed || left.length == g.view_main {
+            return;
+        }
+        if flickable::flag(e, view, Flickable::MOVING.index) {
+            // Whoever moves it knows where it is going.
+            st.leave(g, b.position);
+            return;
+        }
+        let to = g.content_position(g.in_logical(left.position, left.length));
+        let to = match st.at_edge.get() {
+            // At an edge it stays there while its rows take their length.
+            Some((end, _)) => {
+                let to = to.clamp(b.min.min(b.max), b.max);
+                st.at_edge.set(Some((end, to)));
+                to
+            }
+            None => to,
+        };
+        st.leave(g, to);
+        flickable::scroll_to(e, view, g.main, to);
+    });
 }
 
 /// Brings the view along with the highlight, while the view is following
@@ -422,15 +529,19 @@ pub(crate) fn track(e: &Engine, view: ObjectId) {
         let size = current.1;
         let at = g.in_logical(pass::rd(e, h, pass::pos_prop(g.main)), size);
         let v0 = g.viewport(pass::rd(e, view, dir.position));
-        let to = follow_target((at, size), current, v0, g.view_main);
+        let beyond = beyond(e, view, &st, &g, current);
+        let to = follow_target((at, size), current, beyond, v0, g.view_main);
+        let arrived = (at - current.0).abs() < ARRIVED;
+        st.arrived.set(arrived);
+        if arrived && g.sized() && place_known(&st, &g) {
+            // There: from now on the view is the user's again.
+            st.follow.set(false);
+        }
         if to != v0 {
             let b = flickable::bounds(e, view, g.main);
             let inside = g.content_position(to).clamp(b.min.min(b.max), b.max);
+            st.leave(&g, inside);
             flickable::scroll_to(e, view, g.main, inside);
-        }
-        if (at - current.0).abs() < ARRIVED {
-            // There: from now on the view is the user's again.
-            st.follow.set(false);
         }
     });
 }
