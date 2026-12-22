@@ -212,13 +212,21 @@ pub fn set_parent_item_before(
     // The lists are written first here, so it is refused before them.
     outside_of(engine, child, parent)?;
     // `children` has items only: before one that is not, an item goes
-    // before the first item after it in `data`.
-    let item_anchor = engine.untrack(|| {
-        list(engine, parent, Item::DATA.index)
-            .into_iter()
-            .skip_while(|o| *o != anchor)
-            .find(|o| is_item(engine, *o))
-    });
+    // before the first item after it in `data`. Looked for from the end and
+    // where the list is: this runs for each delegate a Repeater makes, and
+    // a copy would make each cost more the more there are.
+    let item_anchor = match engine.untrack(|| engine.read(parent, Item::DATA.index)) {
+        Value::List(l) => l
+            .iter()
+            .rposition(|v| v.as_object() == Some(anchor))
+            .and_then(|at| {
+                l[at..]
+                    .iter()
+                    .filter_map(Value::as_object)
+                    .find(|o| engine.is_alive(*o) && is_item(engine, *o))
+            }),
+        _ => None,
+    };
     engine.batch(|| {
         if let Some(o) = old.filter(|o| engine.is_alive(*o) && is_item(engine, *o)) {
             engine.list_remove(o, Item::CHILDREN.index, child)?;

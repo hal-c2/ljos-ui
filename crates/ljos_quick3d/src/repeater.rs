@@ -52,15 +52,6 @@ fn data(e: &Engine, obj: ObjectId) -> Vec<Value> {
     }
 }
 
-fn set_data(e: &Engine, obj: ObjectId, list: Vec<Value>) {
-    let _ = e.write_internal(
-        obj,
-        Object3D::DATA.index,
-        Value::list(list),
-        WriteKind::Initial,
-    );
-}
-
 impl DelegateHost for Host {
     fn allocated(&self, e: &Engine, _: usize, object: ObjectId, before: Option<ObjectId>) {
         if !e.is::<Node>(object) {
@@ -73,12 +64,15 @@ impl DelegateHost for Host {
         }
         // Into the list before the node's bindings run, so the scene has
         // it from its first frame; in row order, before the next row's.
-        let mut list = data(e, self.0);
-        let at = before
-            .and_then(|b| list.iter().position(|v| v.as_object() == Some(b)))
-            .unwrap_or(list.len());
-        list.insert(at, Value::Object(object));
-        set_data(e, self.0, list);
+        // The list is edited where it is, not copied for each node.
+        let (me, data) = (self.0, Object3D::DATA.index);
+        let placed = before.is_some_and(|b| {
+            e.list_insert_before(me, data, object, b)
+                .unwrap_or_default()
+        });
+        if !placed {
+            let _ = e.list_push(me, data, object);
+        }
     }
 
     fn added(&self, e: &Engine, index: usize, object: ObjectId) {
@@ -101,12 +95,7 @@ impl DelegateHost for Host {
     }
 
     fn released(&self, e: &Engine, object: ObjectId) {
-        let mut list = data(e, self.0);
-        let len = list.len();
-        list.retain(|v| v.as_object() != Some(object));
-        if list.len() != len {
-            set_data(e, self.0, list);
-        }
+        let _ = e.list_remove(self.0, Object3D::DATA.index, object);
     }
 
     fn moved(&self, e: &Engine) {
@@ -134,7 +123,12 @@ impl DelegateHost for Host {
                 .map(Value::Object),
         );
         if list != old {
-            set_data(e, me, list);
+            let _ = e.write_internal(
+                me,
+                Object3D::DATA.index,
+                Value::list(list),
+                WriteKind::Initial,
+            );
         }
     }
 

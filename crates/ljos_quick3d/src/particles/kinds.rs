@@ -526,17 +526,7 @@ pub(super) fn attach(e: &Engine, kind: ObjectId, system: ObjectId) {
 }
 
 fn add_to(e: &Engine, system: ObjectId, node: ObjectId) {
-    let mut data = match e.read(system, Object3D::DATA.index) {
-        Value::List(l) => l.to_vec(),
-        _ => Vec::new(),
-    };
-    data.push(Value::Object(node));
-    let _ = e.write_internal(
-        system,
-        Object3D::DATA.index,
-        Value::list(data),
-        WriteKind::Initial,
-    );
+    let _ = e.list_push(system, Object3D::DATA.index, node);
 }
 
 fn made_models(e: &Engine, delegate: ObjectId, system: ObjectId, table: ObjectId) {
