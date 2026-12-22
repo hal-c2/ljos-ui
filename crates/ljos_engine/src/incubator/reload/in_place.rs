@@ -744,8 +744,7 @@ impl Engine {
         for g in &grown {
             for &o in &g.gone {
                 if self.is_alive(o) {
-                    self.tell_removed(o);
-                    self.destroy_now(o);
+                    self.remove_reloaded(o);
                 }
             }
         }
@@ -760,8 +759,7 @@ impl Engine {
                 && c.comps[inst.comp.index()].is_none()
                 && self.is_alive(root)
             {
-                self.tell_removed(root);
-                self.destroy_now(root);
+                self.remove_reloaded(root);
             }
         }
         phases.mark("apply");

@@ -228,3 +228,27 @@ Feature: What runs at a reload
       And a reload happens
       Then the property "taps" of "root" is 3
       And the property "count" of "counter" is 0
+
+  Rule: A window outlives the container a reload took out of the file
+
+    Scenario: A window declared beside its container stays when the container is removed
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          Window { id: shown; objectName: "shown"; width: 30; height: 25 }
+          WindowContainer { window: shown }
+        }
+        """
+      When the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          Window { id: shown; objectName: "shown"; width: 30; height: 25 }
+        }
+        """
+      And a reload happens
+      And 50 milliseconds pass
+      Then the property "width" of "shown" is 30
