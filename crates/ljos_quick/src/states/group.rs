@@ -1201,6 +1201,18 @@ impl Group {
                 );
                 continue;
             };
+            // What a file may not assign a state does not take over: the
+            // target works it out itself (qml6 warns and leaves it).
+            if engine.is_read_only(target, prop) {
+                engine.log(
+                    LogLevel::Warning,
+                    "qml",
+                    format!(
+                        "{at}: QML PropertyChanges: Cannot assign to read-only property \"{written}\""
+                    ),
+                );
+                continue;
+            }
             if is_item(engine, target) {
                 let _ = init_item(engine, target);
             }

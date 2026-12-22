@@ -2120,12 +2120,24 @@ impl Engine {
         if p.flags.contains(PropertyFlags::GROUP) {
             return Err(EngineError::GroupProperty(p.name.to_string()));
         }
-        let constant =
-            p.flags.contains(PropertyFlags::CONSTANT) && h.flags.contains(ObjectFlags::COMPLETED);
-        if !internal && (p.is_readonly() || constant) {
+        if !internal && refuses_qml(h, p) {
             return Err(EngineError::ReadOnly(p.name.to_string()));
         }
         Ok(&p.ty)
+    }
+
+    /// Whether QML may not give `prop` a value: it is read-only, or a
+    /// constant once the object is made. A direct write, a state's
+    /// `PropertyChanges` and a `Binding` all ask this, so what a file may
+    /// not assign it may not take over either; native code writes it all
+    /// the same ([`Engine::write_internal`]).
+    pub fn is_read_only(&self, obj: ObjectId, prop: PropIndex) -> bool {
+        let (obj, prop) = self.redirect(obj, prop);
+        let store = self.inner.store.borrow();
+        store
+            .objects
+            .get(obj)
+            .is_some_and(|h| h.meta.property(prop).is_some_and(|p| refuses_qml(h, p)))
     }
 
     pub(crate) fn write_impl(
@@ -4783,6 +4795,12 @@ impl Wrapped {
 // and `00` turn it on) turns it on (qml6).
 pub fn resolve_urls_on_assignment_asked(value: Option<&str>) -> bool {
     value.is_some_and(|v| !matches!(v, "" | "0" | "false"))
+}
+
+/// What [`Engine::is_read_only`] says, for a header already in hand.
+fn refuses_qml(h: &ObjectHeader, p: &crate::PropertyInfo) -> bool {
+    p.is_readonly()
+        || p.flags.contains(PropertyFlags::CONSTANT) && h.flags.contains(ObjectFlags::COMPLETED)
 }
 
 #[cfg(test)]
