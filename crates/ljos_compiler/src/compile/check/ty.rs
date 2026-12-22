@@ -2021,10 +2021,25 @@ impl Arena {
         );
     }
 
+    /// How many type arguments the generic interface or type alias `ty`
+    /// takes: from as many as come before its last without a default to
+    /// all of them (tsc's TS2314 and TS2707). None where it is no generic
+    /// kept here, as an alias whose type reads none of its parameters.
+    pub(crate) fn type_arity(&self, ty: Ty) -> Option<(usize, usize)> {
+        let generic = self.generic_declared.get(&ty)?;
+        let least = generic
+            .defaults
+            .iter()
+            .rposition(Option::is_none)
+            .map_or(0, |at| at + 1);
+        Some((least, generic.params.len()))
+    }
+
     /// The generic interface or type alias `declared` given the type
     /// `arguments`: each of its type parameters what the argument in its
-    /// place is, else its default, else what lets anything by (tsc's
-    /// TS2314, not said here). What is no generic is itself.
+    /// place is, else its default, else what lets anything by (where the
+    /// type is written, too few are said, and the type lets anything by
+    /// whole). What is no generic is itself.
     pub(crate) fn instantiate(&mut self, declared: Ty, arguments: &[Ty]) -> Ty {
         let Some(generic) = self.generic_declared.get(&declared).cloned() else {
             return declared;
@@ -2057,6 +2072,8 @@ impl Arena {
         let Some(name) = name else {
             return members;
         };
+        // Each default is kept as an argument, as tsc names the type
+        // (`Labelled<number, string>` for `Labelled<number>`).
         let arguments: Vec<Ty> = put.iter().map(|(_, ty)| *ty).collect();
         let interface = self.interface_of(members, &name, &arguments);
         if interface != members {
