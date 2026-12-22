@@ -22,7 +22,7 @@
 //! | `syntax` | error | The parser rejected the file. The file is then not analysed further. |
 //! | `unknown-module` | warning | An `import` names a module that neither Qt's table nor the project's `qmldir`/CMake files know. Type errors in that file are held back, because the module may provide the type. |
 //! | `unknown-type` | error | An object type, or the type an attached property is written on (`Layout.fillWidth`), is not provided by anything the file imports. |
-//! | `unknown-property` | error, warning | A binding names a property the object's type definitely does not have. Held back where the type chain is not fully known, including a component whose file did not parse whole. A warning where only Ljós's own table describes the type, as the compiler's is: that table may lack what Qt has. |
+//! | `unknown-property` | error, warning | A binding names a property the object's type definitely does not have. Held back where the type chain is not fully known, including a component whose file did not parse whole, a type only the program's own table describes, and one of a module Ljós does not have, which stands in as an empty `Item`. A warning where only Ljós's own table describes the type, as the compiler's is: that table may lack what Qt has. |
 //! | `unknown-signal` | error, warning | A handler (`onFoo`) for a signal the object's type definitely does not have (same holds and same severity as above). |
 //! | `duplicate-id` | error | Two objects of one component share an `id`. |
 //! | `duplicate-name` | error | One object declares two properties, two signals or two functions of one name, or a signal or function named as one of its properties' change signals (`pChanged`). A property and a method may share a name. |
@@ -94,13 +94,39 @@ use crate::{Diagnostic, FrontEnd, ModuleInfo, Severity, TypeInfo};
 #[derive(Clone, Debug)]
 pub struct LjosFrontEnd {
     root: PathBuf,
+    /// The module and name of each type the program registers itself.
+    types: Vec<(String, String)>,
+    import_path: Vec<PathBuf>,
 }
 
 impl LjosFrontEnd {
     /// `root` is the canonical project directory; module discovery
     /// (`qmldir`, `CMakeLists.txt`) and type keys are relative to it.
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self {
+            root: root.into(),
+            types: Vec::new(),
+            import_path: Vec::new(),
+        }
+    }
+
+    /// With the types the program registers itself, by module and name
+    /// (its `ljostypes.json`): a name of such a module is that type, not
+    /// one of Qt's of the same name. What the type has is not read, so
+    /// nothing is said of a member written on one.
+    #[must_use]
+    pub fn with_types(mut self, types: impl IntoIterator<Item = (String, String)>) -> Self {
+        self.types.extend(types);
+        self
+    }
+
+    /// With the modules below each of `roots`, which the program imports
+    /// from outside the project (`ljos check -I`). Their types are known
+    /// by name, as those of [`with_types`](Self::with_types) are.
+    #[must_use]
+    pub fn with_import_path(mut self, roots: impl IntoIterator<Item = PathBuf>) -> Self {
+        self.import_path.extend(roots);
+        self
     }
 
     /// Every type and member of a module that the `.qml` files below the
@@ -114,7 +140,7 @@ impl LjosFrontEnd {
     /// `lint` says so: what `qml_check` and `qml_lint` report less the
     /// compiler's. For a tool that compiles the files itself (`ljos check`).
     pub fn front_findings(&self, files: &[PathBuf], lint: bool) -> Vec<Diagnostic> {
-        check::run(&self.root, files, lint).0
+        check::run(self, files, lint).0
     }
 
     fn analyse(&self, files: &[PathBuf], lint: bool) -> Vec<Diagnostic> {
@@ -124,7 +150,7 @@ impl LjosFrontEnd {
                     .and_then(|e| e.to_str())
                     .is_some_and(ljos_ir::files::is_component_extension)
             });
-        let (found, held) = check::run(&self.root, &qml, lint);
+        let (found, held) = check::run(self, &qml, lint);
         let mut out = compiled::merge(&self.root, &qml, found, &held);
         out.extend(compiled::modules(&self.root, &modules));
         out

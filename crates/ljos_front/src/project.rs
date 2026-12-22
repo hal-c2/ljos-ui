@@ -72,6 +72,10 @@ pub struct Key {
     pub inline: Option<String>,
 }
 
+/// The file [`Project::add_named_type`] keeps its types under. No component
+/// is filed so: a key is a path without its extension.
+const NAMED_TYPES: &str = "ljostypes.json";
+
 /// What one file says, as far as the other files care.
 #[derive(Debug, Clone, Default)]
 pub struct Summary {
@@ -166,7 +170,7 @@ pub enum Source {
 
 /// What a component declares, by name, for the files that use it: an instance
 /// is an object of the root's type with these members too.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Shape {
     /// None for the file's own component.
     pub inline: Option<String>,
@@ -684,6 +688,26 @@ impl Project {
         if !memberships.iter().any(|module| module == uri) {
             memberships.push(uri.to_string());
         }
+    }
+
+    /// Says the module `uri` has a type `name` of which only the name is
+    /// known here: one the program registers itself, or a file outside what
+    /// is read. A file that imports the module means that type by the name
+    /// and no other of it, and what the type has is undecided
+    /// ([`Lookup::Undecided`](crate::types::Lookup::Undecided)). A type the
+    /// module is known to have stays what it is.
+    pub fn add_named_type(&mut self, uri: &str, name: &str) {
+        if self.module_type(uri, name).is_some() {
+            return;
+        }
+        // A component whose root is written with no name ends in nothing.
+        self.files
+            .entry(NAMED_TYPES.to_string())
+            .or_insert_with(|| Summary {
+                shapes: vec![Shape::default()],
+                ..Summary::default()
+            });
+        self.add_type(uri, name, NAMED_TYPES);
     }
 
     /// Says the program keeps the file at `path` inside itself, and names it

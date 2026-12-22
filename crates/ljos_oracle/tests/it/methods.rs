@@ -42,3 +42,24 @@ fn a_native_method_that_answers_later_gives_a_promise() {
     );
     assert_eq!(TypeTag::parse("Promise<var>"), TypeTag::Promise);
 }
+
+/// The types an app registers are listed by module and name; one with no
+/// module, which no file can import, is not.
+#[test]
+fn the_types_of_a_module_are_listed_by_name() {
+    let engine = Engine::new();
+    engine.register_type(
+        "Example",
+        Version::new(1, 0),
+        MetaBuilder::new("Counter").build_shared(),
+    );
+    engine.register_type(
+        "",
+        Version::new(1, 0),
+        MetaBuilder::new("Nameless").build_shared(),
+    );
+    let oracle = EngineOracle::from_engine(&engine);
+    let named: Vec<_> = oracle.named_types().collect();
+    assert!(named.contains(&("Example", "Counter")), "{named:?}");
+    assert!(named.iter().all(|(uri, _)| !uri.is_empty()), "{named:?}");
+}

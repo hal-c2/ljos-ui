@@ -847,3 +847,90 @@ fn a_theme_refused_for_its_contrast_that_names_no_unit_leaves_the_spacing_unit_u
 fn an_accepted_theme_that_names_no_unit_keeps_the_scale_at_4() {
     assert_eq!(spacing_hints_under("{ \"Spacing\": { \"md\": 20 } }\n"), 1);
 }
+
+/// What a type of a module Ljós does not have has is not known, whichever
+/// way the module is imported, nor is what a type it hides has: the one the
+/// file means may be of a module described nowhere.
+#[test]
+fn nothing_is_said_of_a_member_of_a_type_that_stands_in() {
+    for (imports, name) in [
+        ("import QtWebEngine", "WebEngineView"),
+        ("import QtWebEngine 1.10", "WebEngineView"),
+        ("import QtWebEngine as W", "W.WebEngineView"),
+        ("import QtLocation", "Map"),
+        ("import QtQuick3D.Helpers", "NoSuchHelper"),
+        ("import QtWebEngine\nimport Vendor.Gauges", "Gauge"),
+        ("import Vendor.Gauges\nimport QtWebEngine", "Gauge"),
+    ] {
+        let main = format!(
+            "import QtQuick\n{imports}\nItem {{\n\
+             {name} {{ id: it; level: 3; onPoked: level = 0 }}\n\
+             State {{ PropertyChanges {{ target: it; level: 4 }} }}\n\
+             Page {{ level: 5 }}\n\
+             Item {{ widht: 6 }}\n}}\n"
+        );
+        let page = format!("import QtQuick\n{imports}\n{name} {{ }}\n");
+        let dir = project(&[("Main.qml", &main), ("Page.qml", &page)]);
+        let front = LjosFrontEnd::new(dir.path());
+        for lint in [false, true] {
+            let found = front.front_findings(&[dir.path().join("Main.qml")], lint);
+            let members: Vec<&str> = found
+                .iter()
+                .filter(|d| matches!(d.code.as_str(), "unknown-property" | "unknown-signal"))
+                .map(|d| d.message.as_str())
+                .collect();
+            assert_eq!(
+                members,
+                ["`widht` is not a property of `Item`; did you mean `width`?"],
+                "{imports}"
+            );
+        }
+    }
+}
+
+/// A type the program says it has is that type by name, and none of the
+/// table's of the same name; a type of the project's own stays known whole.
+#[test]
+fn a_type_the_program_adds_is_no_type_of_the_table() {
+    let dir = project(&[
+        (
+            "path/Widgets/qmldir",
+            "module Widgets\nImage 1.0 Image.qml\n",
+        ),
+        (
+            "path/Widgets/Image.qml",
+            "import QtQuick\nItem { property int level }\n",
+        ),
+        (
+            "app/Main.qml",
+            "import QtQuick\nimport App.Gauges\nimport App.Own\nimport Widgets\nItem {\n\
+             Text { level: 1; onPoked: level = 0 }\n\
+             Image { level: 2 }\n\
+             Card { turns: 3; level: 4 }\n\
+             Rectangle { level: 5 }\n}\n",
+        ),
+        ("app/own/qmldir", "module App.Own\nCard 1.0 Card.qml\n"),
+        (
+            "app/own/Card.qml",
+            "import QtQuick\nItem { property int turns }\n",
+        ),
+    ]);
+    let app = dir.path().join("app");
+    let main = [app.join("Main.qml")];
+    let types = ["Text", "Card"].map(|name| ("App.Gauges".to_owned(), name.to_owned()));
+    let types = types
+        .into_iter()
+        .chain([("App.Own".to_owned(), "Card".to_owned())]);
+    let front = LjosFrontEnd::new(&app)
+        .with_types(types)
+        .with_import_path([dir.path().join("path")]);
+    let found = front.front_findings(&main, false);
+    assert_eq!(
+        brief(&found),
+        ["8:18 unknown-property", "9:13 unknown-property"],
+        "{found:?}"
+    );
+    // Told of neither, it takes both for the table's.
+    let found = LjosFrontEnd::new(&app).front_findings(&main, false);
+    assert_eq!(with_code(&found, "unknown-property").len(), 4, "{found:?}");
+}

@@ -152,3 +152,107 @@ fn an_own_type_is_no_type_of_a_file_that_does_not_import_its_module() {
         );
     }
 }
+
+/// The program's own types: a gauge, and a `Text` that is not Qt's.
+const GAUGES: &str = r#"{"format": 2, "modules": [{"uri": "App.Gauges", "versions": ["1.0"],
+"types": [
+  {"name": "Gauge", "since": "1.0", "base": "Item", "baseModule": "QtQuick",
+   "creatable": true, "defaultProperty": null, "attached": null,
+   "properties": [{"name": "value", "type": "real", "kind": "value", "readonly": false,
+     "final": true, "required": false, "constant": false, "group": false,
+     "notify": "valueChanged"}],
+   "signals": [{"name": "tapped", "parameters": []}], "methods": []},
+  {"name": "Text", "since": "1.0", "base": "Item", "baseModule": "QtQuick",
+   "creatable": true, "defaultProperty": null, "attached": null,
+   "properties": [{"name": "level", "type": "real", "kind": "value", "readonly": false,
+     "final": true, "required": false, "constant": false, "group": false,
+     "notify": "levelChanged"}],
+   "signals": [], "methods": []}]}]}"#;
+
+/// The findings of `ljos check` in a project of `files` that are of members,
+/// without their places.
+fn members(files: &[(&str, &str)], more: &[&str]) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, source) in files {
+        write(dir.path(), name, source);
+    }
+    let out = Command::new(env!("CARGO_BIN_EXE_ljos"))
+        .arg("check")
+        .args(more)
+        .arg(".")
+        .current_dir(dir.path())
+        .output()
+        .expect("ljos runs");
+    String::from_utf8_lossy(&out.stderr)
+        .lines()
+        .filter(|line| line.contains("[unknown-property]") || line.contains("[unknown-signal]"))
+        .map(|line| line.split_once(": ").expect("a place, then the finding").1)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A module Ljós does not have, or has part of, hides nothing of the types
+/// of the program's own table, however either is imported.
+#[test]
+fn a_module_that_stands_in_hides_no_member_of_the_program_s_types() {
+    let stands_in = [
+        "QtWebEngine",
+        "QtLocation",
+        "QtGraphs",
+        "QtQuick3D.Helpers",
+        "QtQuick3D.AssetUtils",
+        "QtQuick3D.SpatialAudio",
+    ];
+    for uri in stands_in {
+        for (gauges, module, name) in [
+            ("App.Gauges", uri.to_owned(), "Gauge"),
+            ("App.Gauges 1.0", format!("{uri} 1.0"), "Gauge"),
+            ("App.Gauges as A", uri.to_owned(), "A.Gauge"),
+            ("App.Gauges 1.0 as A", format!("{uri} as W"), "A.Gauge"),
+            ("App.Gauges as A", format!("{uri} as A"), "A.Gauge"),
+        ] {
+            for imports in [
+                format!("import {gauges}\nimport {module}"),
+                format!("import {module}\nimport {gauges}"),
+            ] {
+                let main = |property: &str| {
+                    format!(
+                        "import QtQuick\n{imports}\nItem {{\n\
+                         {name} {{ {property}: 3; onTapped: value = 0 }}\n\
+                         Item {{ widht: 4 }}\n}}\n"
+                    )
+                };
+                let told = "warning: `widht` is not a property of `Item`; did you mean `width`? \
+                            [unknown-property]";
+                let table = ("ljostypes.json", GAUGES);
+                let found = members(&[table, ("Main.qml", &main("value"))], &[]);
+                assert_eq!(found, [told], "{imports}");
+                // What the type does not have is still an error, from the
+                // compiler, which reads the table.
+                let found = members(&[table, ("Main.qml", &main("valu"))], &[]);
+                assert!(
+                    found.len() == 2 && found.iter().any(|line| line.starts_with("error: `valu`")),
+                    "{imports}: {found:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A type of the program's table is known by its module, so one of Qt's of
+/// the same name is not what a file that imports it means, and is what one
+/// that names it by an alias does.
+#[test]
+fn a_type_of_the_program_s_is_not_qt_s_of_the_same_name() {
+    let own = "import QtQuick\nimport App.Gauges\nText { level: 3 }\n";
+    let files = [("ljostypes.json", GAUGES), ("Main.qml", own)];
+    assert_eq!(members(&files, &[]), [] as [&str; 0]);
+
+    let both = "import QtQuick\nimport App.Gauges as A\nItem {\n\
+                A.Text { level: 3 }\nText { level: 3 }\n}\n";
+    let files = [("types.json", GAUGES), ("Main.qml", both)];
+    assert_eq!(
+        members(&files, &["--types", "types.json"]),
+        ["warning: `level` is not a property of `Text` [unknown-property]"]
+    );
+}

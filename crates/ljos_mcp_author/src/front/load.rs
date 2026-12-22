@@ -208,22 +208,28 @@ impl<'r> Loader<'r> {
     /// Reads every `qmldir` and `CMakeLists.txt` in the project and makes the
     /// modules they describe known.
     pub fn discover_modules(&mut self) {
-        let mut found: Vec<(PathBuf, Module)> = Vec::new();
-        for (dir, names) in &self.scan().dirs {
-            if names.iter().any(|n| n == "qmldir")
-                && let Ok(text) = std::fs::read_to_string(dir.join("qmldir"))
-                && let Some(module) = discover::qmldir(&text)
-            {
-                found.push((dir.clone(), module));
-            }
-            if names.iter().any(|n| n == "CMakeLists.txt")
-                && let Ok(text) = std::fs::read_to_string(dir.join("CMakeLists.txt"))
-            {
-                found.extend(discover::cmake(&text).into_iter().map(|m| (dir.clone(), m)));
-            }
-        }
-        for (dir, module) in found {
+        for (dir, module) in described(self.scan()) {
             self.module(&dir, module);
+        }
+    }
+
+    /// Makes known, by name alone, the types files import that no file of
+    /// the project is: `types`, a module and a name each, which the program
+    /// registers, and those of the modules below each root of
+    /// `import_path`. For after [`discover_modules`](Self::discover_modules),
+    /// as a type of the project's own is known for more than its name.
+    pub fn name_types(&mut self, types: &[(String, String)], import_path: &[PathBuf]) {
+        for (uri, name) in types {
+            self.modules.insert(uri.clone());
+            self.project.add_named_type(uri, name);
+        }
+        for root in import_path {
+            for (_, module) in described(&scan(root)) {
+                for ty in &module.types {
+                    self.project.add_named_type(&module.uri, &ty.name);
+                }
+                self.modules.insert(module.uri);
+            }
         }
     }
 
@@ -275,6 +281,26 @@ impl<'r> Loader<'r> {
     fn scan(&self) -> &Scan {
         self.scan.get_or_init(|| scan(self.root))
     }
+}
+
+/// The modules the `qmldir` and `CMakeLists.txt` files of a tree describe,
+/// each with the directory it is described in.
+fn described(scan: &Scan) -> Vec<(PathBuf, Module)> {
+    let mut found: Vec<(PathBuf, Module)> = Vec::new();
+    for (dir, names) in &scan.dirs {
+        if names.iter().any(|n| n == "qmldir")
+            && let Ok(text) = std::fs::read_to_string(dir.join("qmldir"))
+            && let Some(module) = discover::qmldir(&text)
+        {
+            found.push((dir.clone(), module));
+        }
+        if names.iter().any(|n| n == "CMakeLists.txt")
+            && let Ok(text) = std::fs::read_to_string(dir.join("CMakeLists.txt"))
+        {
+            found.extend(discover::cmake(&text).into_iter().map(|m| (dir.clone(), m)));
+        }
+    }
+    found
 }
 
 /// The walk of the project tree, and what it knows it did not read.

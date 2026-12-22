@@ -10,8 +10,8 @@ use ljos_front::{
     Code, QtType, QtTypeOracle, Special, TypeOracle,
     names::Names,
     project::{Project, summarize},
-    scope::{Declared, Tree, handled, is_group},
-    types::{Kind, Lookup, Member, Types},
+    scope::{Declared, Object, Tree, handled, is_group},
+    types::{Kind, Lookup, Member, Origin, Types},
 };
 use ljos_syntax::{
     Allocator,
@@ -21,7 +21,7 @@ use oxc_ast_visit::Visit;
 use oxc_syntax::scope::ScopeFlags;
 
 use super::{
-    closest, diagnostic,
+    LjosFrontEnd, closest, diagnostic,
     facts::{Script, is_handler_name},
     last_part, lint,
     load::Loader,
@@ -36,8 +36,9 @@ pub(super) enum Shape {
     /// The type is not one the file knows; already reported.
     Unknown,
     /// The type chain ends in something whose members the Qt table does not
-    /// carry (a Controls style written as a QML file with no native base), or
-    /// in a component that could not be resolved.
+    /// carry (a Controls style written as a QML file with no native base, a
+    /// type only the program's own table describes, one of a module that
+    /// stands in), or in a component that could not be resolved.
     Incomplete,
     /// Qt reads the object's body itself (`ListElement`, `Connections`,
     /// `PropertyChanges`): any name may be in it.
@@ -76,6 +77,18 @@ pub(super) fn shape(types: &Types<'_, Oracle>, kind: Option<&Kind<QtType>>) -> S
     }
 }
 
+/// Whether `object` is, or is made of, a type of a module the runtime does
+/// not have ([`Origin::StandIn`]). The empty `Item` it is read as says
+/// nothing of what the type has, and the name may be one of another module
+/// the file imports that is described nowhere.
+fn stands_in(types: &Types<'_, Oracle>, object: &Object<'_, QtType>) -> bool {
+    matches!(object.origin, Some(Origin::StandIn(_)))
+        || object
+            .kind
+            .as_ref()
+            .is_some_and(|kind| types.stands_in(kind).is_some())
+}
+
 /// What the files of one call share.
 struct Env<'p> {
     loader: &'p Loader<'p>,
@@ -99,12 +112,12 @@ const HELD: &str = "held";
 
 /// What the front end finds in `files`, and the places it held back on.
 pub(super) fn run(
-    root: &Path,
+    front: &LjosFrontEnd,
     files: &[PathBuf],
     lint: bool,
 ) -> (Vec<Diagnostic>, Vec<Diagnostic>) {
     let mut per_file: Vec<Vec<Diagnostic>> = vec![Vec::new(); files.len()];
-    let mut loader = Loader::new(root);
+    let mut loader = Loader::new(&front.root);
     // Files that parse, with their key and text.
     let mut parsed_ok: Vec<(usize, String, String)> = Vec::new();
 
@@ -170,6 +183,7 @@ pub(super) fn run(
     }
     loader.settle();
     loader.discover_modules();
+    loader.name_types(&front.types, &front.import_path);
     loader.settle();
 
     let mut pending: Vec<Pending> = Vec::new();
@@ -289,6 +303,7 @@ fn file(
             {
                 Shape::Incomplete
             }
+            (_, Shape::Complete(_)) if stands_in(&types, o) => Shape::Incomplete,
             (_, shape) => shape,
         })
         .collect();
