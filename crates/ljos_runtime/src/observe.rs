@@ -101,7 +101,10 @@ pub struct MailboxSample {
     /// always 0 for an inbox.
     pub evicted: u64,
     pub drained: u64,
-    /// Sending handles alive.
+    /// Sending handles alive, as the handles count themselves. Never read
+    /// off the mailbox's `Arc`: [`mailboxes`] holds every probe while it
+    /// samples the others, from any thread, so that count would take in
+    /// whoever else is sampling at the moment (#1620).
     pub senders: usize,
     /// Senders waiting for room (`send_blocking`, `send_async`); always 0
     /// for a side stream, whose senders never wait.

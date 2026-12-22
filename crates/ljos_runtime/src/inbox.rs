@@ -46,7 +46,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
@@ -166,6 +166,10 @@ struct Shared<M> {
     /// Set by [`UiInbox::observe_as`].
     watch: OnceLock<Watch<M>>,
     counts: Counts,
+    /// The [`UiHandle`]s alive, counted by the handles themselves: the
+    /// `Arc`'s count also holds whatever else has the inbox for a moment,
+    /// such as another observer's sample of every mailbox (#1620).
+    senders: AtomicUsize,
 }
 
 /// What an observer knows a mailbox by.
@@ -275,11 +279,26 @@ pub struct UiHandle<M> {
     shared: Arc<Shared<M>>,
 }
 
+impl<M> UiHandle<M> {
+    /// The one way a handle is made, so the count of handles alive is
+    /// right however the handle came to be.
+    fn of(shared: &Arc<Shared<M>>) -> Self {
+        shared.senders.fetch_add(1, Ordering::Relaxed);
+        Self {
+            shared: Arc::clone(shared),
+        }
+    }
+}
+
 impl<M> Clone for UiHandle<M> {
     fn clone(&self) -> Self {
-        Self {
-            shared: Arc::clone(&self.shared),
-        }
+        Self::of(&self.shared)
+    }
+}
+
+impl<M> Drop for UiHandle<M> {
+    fn drop(&mut self) {
+        self.shared.senders.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -544,13 +563,10 @@ impl<M> UiInbox<M> {
             streams: Mutex::new(Vec::new()),
             watch: OnceLock::new(),
             counts: Counts::default(),
+            senders: AtomicUsize::new(0),
         });
-        (
-            UiInbox {
-                shared: Arc::clone(&shared),
-            },
-            UiHandle { shared },
-        )
+        let handle = UiHandle::of(&shared);
+        (UiInbox { shared }, handle)
     }
 
     /// Like [`UiInbox::channel`] with the wake hook installed up front.
@@ -590,9 +606,7 @@ impl<M> UiInbox<M> {
 
     /// Another sending handle.
     pub fn handle(&self) -> UiHandle<M> {
-        UiHandle {
-            shared: Arc::clone(&self.shared),
-        }
+        UiHandle::of(&self.shared)
     }
 
     pub fn len(&self) -> usize {
@@ -731,8 +745,7 @@ impl<M: Send> MailboxProbe for Shared<M> {
             // An inbox refuses rather than evicts.
             evicted: 0,
             drained,
-            // Besides the handles, the inbox and this sample hold one.
-            senders: Arc::strong_count(&self).saturating_sub(2),
+            senders: self.senders.load(Ordering::Relaxed),
             waiting,
             kinds,
             peek: front,
@@ -767,7 +780,6 @@ impl<M> Drop for UiInbox<M> {
 pub(crate) mod tests {
     use super::*;
     use crate::time::VirtualClock;
-    use std::sync::atomic::AtomicUsize;
     use std::sync::mpsc;
 
     fn counting_wake() -> (WakeHook, Arc<AtomicUsize>) {
@@ -1351,5 +1363,54 @@ pub(crate) mod tests {
         assert!(observe::seam::passed());
         assert!(balances(&s), "{s:?}");
         drop(guard);
+    }
+
+    /// Another observer, on another thread or in another runtime of the
+    /// process, samples every mailbox and holds the ones it has not come
+    /// to yet. A sample taken meanwhile counts the inbox's own handles,
+    /// not that observer (#1620). The other observer is stopped at its
+    /// first inbox, named first so it is listed first, and this sample
+    /// runs there.
+    #[test]
+    fn a_sample_while_another_observer_samples_counts_only_the_handles() {
+        let guard = observe::enable();
+        let (_first, _first_tx) = observed("test.handles-first");
+        let (_inbox, tx) = observed("test.handles-own");
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let out = seen.clone();
+        observe::seam::at_in("inbox.sample", "test.handles-first", move || {
+            *out.borrow_mut() = sample_of("test.handles-own");
+        });
+        assert!(sample_of("test.handles-first").is_some());
+        assert!(observe::seam::passed());
+        let s = seen.borrow_mut().take().unwrap();
+        assert_eq!(s.senders, 1, "{s:?}");
+        drop(tx);
+        drop(guard);
+    }
+
+    /// The count follows the sending handles, however they are made, and
+    /// nothing else that holds the inbox: not a side stream made from it.
+    #[test]
+    fn an_inbox_counts_its_sending_handles() {
+        let (inbox, tx) = observed("test.handles-count");
+        let senders = || sample_of("test.handles-count").unwrap().senders;
+        assert_eq!(senders(), 1);
+        let cloned = tx.clone();
+        let made = inbox.handle();
+        assert_eq!(senders(), 3);
+        let (stream, stream_tx) = tx.batch::<u8>(
+            "test.handles-count-stream",
+            2,
+            crate::BatchPolicy::DropNewest,
+        );
+        stream_tx.send(1).unwrap();
+        assert_eq!(senders(), 3);
+        drop(cloned);
+        drop(tx);
+        assert_eq!(senders(), 1);
+        drop(made);
+        assert_eq!(senders(), 0);
+        drop((stream, stream_tx));
     }
 }
