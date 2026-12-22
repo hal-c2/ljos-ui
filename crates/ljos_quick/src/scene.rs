@@ -2196,7 +2196,12 @@ impl QuickScene {
         } else {
             None
         };
-        for _ in 0..3 {
+        // What is in a hidden item paints only once something is found to
+        // show that item, and what it shows in turn is found a round later:
+        // a chain of pictures takes a round more for each.
+        let mut rounds = 0;
+        while rounds < 3 + self.effect_base.len() + self.source_base.len() + self.layer_base.len() {
+            rounds += 1;
             if synced.as_ref().is_some_and(|s| Arc::ptr_eq(s, &snap)) {
                 break;
             }
@@ -3453,13 +3458,17 @@ impl QuickScene {
         }
     }
 
-    /// Gives each `MultiEffect` whose source or mask has children, or
-    /// paints no picture of its own (a Shape, a layered Item), a picture of
-    /// it with all it shows, as Qt renders the whole item into the texture
-    /// the effect samples. The source itself stays where it is:
-    /// "MultiEffect type renders a new visual item alongside the source
-    /// item", and hiding it is the user's choice. Drawn again only when
-    /// what the source shows changed.
+    /// Takes the pictures ShaderEffectSources, layers and `MultiEffect`s
+    /// show of other items, where those items changed.
+    ///
+    /// A picture may have others in it: a layer's, through a Shape or a
+    /// ShaderEffect in the item, a ShaderEffectSource's or an effect's.
+    /// Sources and layers are taken from the tree as it is, and what samples
+    /// them paints after, so one with such a picture in it is taken again
+    /// with it, in this frame: one that is not live keeps what this frame
+    /// ends with, and for one that is no other frame may come. Nothing is
+    /// taken twice where no picture is inside another; a ring of them ends
+    /// with as many rounds as there are pictures.
     fn draw_effect_sources(&mut self, engine: &Engine) {
         if self.effect_base.is_empty() && self.source_base.is_empty() && self.layer_base.is_empty()
         {
@@ -3467,13 +3476,78 @@ impl QuickScene {
         }
         let items = &self.items;
         self.effect_base.retain(|o, _| items.contains(*o));
-        let redrawn = self.draw_shader_sources();
-        if self.effect_base.is_empty() {
-            if redrawn {
-                self.apply_content();
+        let mut painted = self.draw_shader_sources(true);
+        let mut rounds =
+            (self.source_base.len() + self.layer_base.len() + self.effect_base.len()).max(1);
+        loop {
+            rounds -= 1;
+            if !self.effect_base.is_empty() {
+                // An effect's source may have a picture just taken in it.
+                if !painted.is_empty() {
+                    self.apply_content();
+                }
+                painted.extend(self.draw_effects(engine));
             }
-            return;
+            if painted.is_empty() {
+                return;
+            }
+            self.apply_content();
+            if rounds == 0 || !self.in_a_picture(&painted) {
+                return;
+            }
+            painted = self.draw_shader_sources(false);
+            if painted.is_empty() {
+                return;
+            }
         }
+    }
+
+    /// Whether one of `nodes` is in what a layer or a ShaderEffectSource
+    /// may take in this frame: any but one that is not live and has its
+    /// picture from a frame before.
+    fn in_a_picture(&self, nodes: &[NodeId]) -> bool {
+        let open = |live: bool, seen: &Option<SourcePicture>| {
+            live || seen.as_ref().is_none_or(|s| s.frame == self.frame)
+        };
+        let layers = (self.layer_base.iter())
+            .filter(|(_, (shown, seen))| open(shown.live, seen))
+            .map(|(o, _)| *o);
+        let sources = (self.source_base.values())
+            .filter(|(base, seen)| open(base.live, seen))
+            .filter_map(|(base, _)| base.source);
+        let drawn: FxHashSet<NodeId> = (layers.chain(sources))
+            .filter_map(|o| self.items.get(o).map(|e| e.node))
+            .collect();
+        !drawn.is_empty()
+            && (nodes.iter())
+                .any(|n| drawn.contains(n) || sampled_around(&self.tree, *n, &drawn) > 0)
+    }
+
+    /// Marks what samples one of `taken` to be painted again. Its nodes.
+    fn paint_samplers(&mut self, taken: &FxHashSet<ObjectId>) -> Vec<NodeId> {
+        let mut painted = Vec::new();
+        if taken.is_empty() {
+            return painted;
+        }
+        for e in self.items.values() {
+            if let Some(p) = &e.paint
+                && p.picture_sources().any(|s| taken.contains(&s))
+            {
+                self.tree.mark_content_dirty(e.node);
+                painted.push(e.node);
+            }
+        }
+        painted
+    }
+
+    /// Gives each `MultiEffect` whose source or mask has children, or
+    /// paints no picture of its own (a Shape, a layered Item), a picture of
+    /// it with all it shows, as Qt renders the whole item into the texture
+    /// the effect samples. The source itself stays where it is:
+    /// "MultiEffect type renders a new visual item alongside the source
+    /// item", and hiding it is the user's choice. Drawn again only when
+    /// what the source shows changed. The nodes of those that were.
+    fn draw_effects(&mut self, engine: &Engine) -> Vec<NodeId> {
         // What an effect samples (a mask is usually hidden), and so each
         // effect in it, is drawn even while hidden.
         let by_effects: FxHashSet<NodeId> = (self.effect_base.values())
@@ -3501,7 +3575,7 @@ impl QuickScene {
             })
             .collect();
         order.sort_by_key(|(inside, _)| std::cmp::Reverse(*inside));
-        let mut redrawn = redrawn;
+        let mut redrawn = Vec::new();
         for &(inside, obj) in &order {
             let obj = &obj;
             let Some((base, seen)) = self.effect_base.get_mut(obj) else {
@@ -3549,40 +3623,55 @@ impl QuickScene {
                 e.paint = Some(Paint::MultiEffect(paint));
             }
             self.tree.mark_content_dirty(fx_node);
-            redrawn = true;
+            redrawn.push(fx_node);
             // The effect that samples this one is drawn next, from the tree.
             if inside > 0 {
                 self.apply_content();
             }
         }
-        if redrawn {
-            self.apply_content();
-        }
+        redrawn
     }
 
     /// Takes the picture of each `ShaderEffectSource`'s source that
-    /// changed, unless it is not `live` and has one (and `scheduleUpdate()`
-    /// was not called since), and marks the `ShaderEffect`s that sample it.
-    /// Returns whether any was taken.
+    /// changed, unless it is not `live` and has one from a frame before (and
+    /// `scheduleUpdate()` was not called since), then those of the layers,
+    /// and marks what samples them. Returns the nodes that paint a picture
+    /// just taken.
     ///
     /// A source that holds the ShaderEffectSource changes with each picture
     /// it is given, so it is drawn again in the next frame, until the
     /// picture comes out the same: a tunnel that ends where its pictures
-    /// are smaller than a pixel, and then costs nothing.
-    fn draw_shader_sources(&mut self) -> bool {
+    /// are smaller than a pixel, and then costs nothing. Only the `first`
+    /// round of a frame's pictures takes it, and one that is not live is
+    /// taken once.
+    fn draw_shader_sources(&mut self, first: bool) -> Vec<NodeId> {
         let items = &self.items;
         self.source_base.retain(|o, _| items.contains(*o));
         let mut taken: FxHashSet<ObjectId> = FxHashSet::default();
+        let mut painted = Vec::new();
         let mut again = false;
         for (obj, (base, seen)) in &mut self.source_base {
             let asked = seen.as_ref().is_some_and(|s| s.update != base.update);
-            if !base.live && seen.is_some() && !asked {
+            let before = seen.as_ref().is_some_and(|s| s.frame != self.frame);
+            if !base.live && before && !asked {
                 continue;
             }
             let (Some(fx_node), Some(src)) = (self.items.get(*obj).map(|e| e.node), base.source)
             else {
                 continue;
             };
+            let inside = {
+                let mut at = Some(*obj);
+                std::iter::from_fn(|| {
+                    let o = at?;
+                    at = self.items.get(o).and_then(|e| e.parent);
+                    Some(o)
+                })
+                .any(|o| o == src)
+            };
+            if inside && (!first || (!base.live && seen.is_some() && !asked)) {
+                continue;
+            }
             let Some(src_node) = self.items.get(src).map(|e| e.node) else {
                 continue;
             };
@@ -3605,17 +3694,9 @@ impl QuickScene {
                 s.print = print;
                 s._snap = snap;
                 s.update = base.update;
+                s.frame = self.frame;
                 continue;
             }
-            let inside = {
-                let mut at = Some(*obj);
-                std::iter::from_fn(|| {
-                    let o = at?;
-                    at = self.items.get(o).and_then(|e| e.parent);
-                    Some(o)
-                })
-                .any(|o| o == src)
-            };
             again |= inside;
             let shown = base.with_picture(picture.clone(), self.scale_factor);
             *seen = Some(SourcePicture {
@@ -3629,30 +3710,22 @@ impl QuickScene {
                 e.paint = Some(Paint::Source(shown));
             }
             self.tree.mark_content_dirty(fx_node);
+            painted.push(fx_node);
             taken.insert(*obj);
         }
         taken.extend(self.draw_layers());
         if again {
             mark(&self.shared, |s| s.pictures = true);
         }
-        if taken.is_empty() {
-            return false;
-        }
-        for e in self.items.values() {
-            if let Some(p) = &e.paint
-                && p.picture_sources().any(|s| taken.contains(&s))
-            {
-                self.tree.mark_content_dirty(e.node);
-            }
-        }
-        true
+        painted.extend(self.paint_samplers(&taken));
+        painted
     }
 
     /// Takes the picture of each sampled layer whose item changed, unless
     /// the layer is not `live` and has one from a frame before. Returns the
     /// items taken.
-    fn draw_layers(&mut self) -> Vec<ObjectId> {
-        let mut taken = Vec::new();
+    fn draw_layers(&mut self) -> FxHashSet<ObjectId> {
+        let mut taken = FxHashSet::default();
         let frame = self.frame;
         for (item, (shown, seen)) in &mut self.layer_base {
             if !shown.live && seen.as_ref().is_some_and(|s| s.frame != frame) {
@@ -3677,7 +3750,7 @@ impl QuickScene {
                 update: 0,
                 frame: self.frame,
             });
-            taken.push(*item);
+            taken.insert(*item);
         }
         taken
     }
