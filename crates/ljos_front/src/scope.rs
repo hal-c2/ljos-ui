@@ -45,6 +45,10 @@ pub struct Tree<'a, T> {
     /// type (`component: Page`), by the binding's span. Ljós's API takes it
     /// for an object of the type, written with nothing in it (DIALECT §4.11).
     pub named_templates: Vec<Span>,
+    /// What each alias an object declares leads to, by the object and the
+    /// alias's name: the object its id names, and the path of the property
+    /// there (empty for the object).
+    aliases: HashMap<usize, HashMap<&'a str, (usize, String)>>,
 }
 
 #[derive(Debug)]
@@ -141,6 +145,7 @@ impl<'a, T: Copy + Eq> Tree<'a, T> {
                 targets: HashMap::new(),
                 given: HashSet::new(),
                 named_templates: Vec::new(),
+                aliases: HashMap::new(),
             },
             types,
             assigned,
@@ -333,6 +338,14 @@ impl<'a, T: Copy + Eq> Tree<'a, T> {
             property = types.oracle.property(property.value?, name)?;
         }
         Some(property)
+    }
+
+    /// What the alias `name` the object declares leads to: an object, and
+    /// the path of the property there, empty where it is the object itself.
+    pub fn alias(&self, index: usize, name: &str) -> Option<(usize, Vec<&str>)> {
+        let (target, path) = self.aliases.get(&index)?.get(name)?;
+        let path = path.split('.').filter(|part| !part.is_empty()).collect();
+        Some((*target, path))
     }
 
     /// What a handler written on the object handles, if it is one of its own
@@ -582,6 +595,11 @@ impl<'a, O: TypeOracle> Analysis<'a, '_, '_, O> {
                 ));
                 continue;
             };
+            self.tree
+                .aliases
+                .entry(alias.owner)
+                .or_default()
+                .insert(alias.name, (target, alias.property.clone()));
             if alias.property.is_empty() {
                 continue;
             }

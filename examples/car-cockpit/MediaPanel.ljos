@@ -24,7 +24,7 @@ Item {
         easing.type: Easing.Linear
         running: panel.car.playing && !Motion.reduced && panel.visible
     }
-    readonly property real energy: panel.car.playing ? 1 : 0.18
+    property real energy: panel.car.playing ? 1 : 0.18
     Behavior on energy {
         NumberAnimation {
             duration: 350

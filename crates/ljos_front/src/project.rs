@@ -458,10 +458,24 @@ pub struct Declaration {
     /// that property's type as written, and whether it is a list. The rest
     /// of the path goes on from it.
     pub alias_through: Option<(String, bool)>,
+    /// Where an alias ends, through the aliases its file's objects declare
+    /// on the way, as far as whether it may be written goes.
+    pub alias_end: AliasEnd,
     /// It is declared with a value: `property Item target: picker`. An
     /// object property of a `.ljos` file declared without one may hold
     /// none, and reads `undefined` (docs/DIALECT.md §4.23).
     pub has_value: bool,
+}
+
+/// What tells whether the property an alias ends at may be written.
+#[derive(Debug, Clone, Default)]
+pub struct AliasEnd {
+    /// An object of the file declares it `readonly`, or an alias that leads
+    /// to it; or the alias is of a whole object, which is never written.
+    pub is_readonly: bool,
+    /// It is a property of an object's type instead: that type, as written,
+    /// and the property.
+    pub of_type: Option<(Vec<String>, String)>,
 }
 
 impl Project {
@@ -904,14 +918,11 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
                 .insert(name.to_string(), text.value.to_string());
         }
     }
-    shape.mentions = names
-        .mentions
+    shape.mentions = std::mem::take(&mut names.mentions)
         .into_iter()
         .filter(|name| !names.ids.contains(name) && !names.declared.contains(name))
         .collect();
-    shape.ids = names.ids;
-    let typed = names.typed;
-    let own_properties = names.own_properties;
+    shape.ids = std::mem::take(&mut names.ids);
     for member in &root.members {
         match member {
             LjosMember::Property(property) => {
@@ -928,19 +939,17 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
                     shape.default_component = Some(name.clone());
                 }
                 if let Some(type_name) = &property.type_name {
-                    let path = match &property.value {
-                        Some(LjosBindingValue::Expression(expression))
-                            if type_name.name.as_simple() == Some("alias") =>
-                        {
-                            dotted(expression)
-                        }
-                        _ => None,
-                    };
+                    let path = alias_path(property);
                     let path = path.as_deref().and_then(|path| path.split_first());
-                    let alias =
-                        path.and_then(|(id, rest)| Some((typed.get(id)?.clone(), rest.to_vec())));
-                    let alias_through = path
-                        .and_then(|(id, rest)| own_properties.get(id)?.get(rest.first()?).cloned());
+                    let alias = path
+                        .and_then(|(id, rest)| Some((names.typed.get(id)?.clone(), rest.to_vec())));
+                    let alias_through = path.and_then(|(id, rest)| {
+                        let own = names.own_properties.get(id)?.get(rest.first()?)?;
+                        Some((own.type_name.clone(), own.is_list))
+                    });
+                    let alias_end = path
+                        .map(|(id, rest)| names.alias_end(id, rest))
+                        .unwrap_or_default();
                     shape.properties.insert(
                         name,
                         Declaration {
@@ -952,6 +961,7 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
                                 && type_name.name.as_simple() != Some("alias"),
                             alias,
                             alias_through,
+                            alias_end,
                             has_value: property.value.is_some(),
                         },
                     );
@@ -1027,6 +1037,33 @@ pub(crate) fn dotted(expression: &Expression<'_>) -> Option<Vec<String>> {
     }
 }
 
+/// The path a `property alias` is given: `inner.size`.
+fn alias_path(property: &LjosPropertyDeclaration<'_>) -> Option<Vec<String>> {
+    let type_name = property.type_name.as_ref()?;
+    match &property.value {
+        Some(LjosBindingValue::Expression(expression))
+            if type_name.name.as_simple() == Some("alias") =>
+        {
+            dotted(expression)
+        }
+        _ => None,
+    }
+}
+
+/// How many aliases may lead to one another: what is written wrong may be an
+/// alias of itself.
+const ALIASES: usize = 16;
+
+/// A property an object with an id declares itself.
+struct OwnProperty {
+    /// As written.
+    type_name: String,
+    is_list: bool,
+    is_readonly: bool,
+    /// The path an alias is given.
+    alias: Option<Vec<String>>,
+}
+
 /// The ids of a component's objects and the names its scripts use. An inline
 /// component is one of its own.
 #[derive(Default)]
@@ -1034,15 +1071,49 @@ struct Names {
     ids: HashSet<String>,
     /// The type each id is the id of, as written.
     typed: HashMap<String, Vec<String>>,
-    /// The properties each id's object declares itself: their types as
-    /// written, and whether each is a list.
-    own_properties: HashMap<String, HashMap<String, (String, bool)>>,
+    /// The properties each id's object declares itself.
+    own_properties: HashMap<String, HashMap<String, OwnProperty>>,
     /// What any of its objects declares.
     declared: HashSet<String>,
     mentions: HashSet<String>,
 }
 
 impl Names {
+    /// Where an alias given `id` and `path` ends. A member of a value
+    /// (`font.pixelSize`) is left to the type that has it.
+    fn alias_end<'n>(&'n self, mut id: &'n String, mut path: &'n [String]) -> AliasEnd {
+        for _ in 0..ALIASES {
+            let name = match path {
+                [] => {
+                    return AliasEnd {
+                        is_readonly: true,
+                        of_type: None,
+                    };
+                }
+                [name] => name,
+                _ => break,
+            };
+            let Some(own) = self.own_properties.get(id).and_then(|own| own.get(name)) else {
+                return AliasEnd {
+                    is_readonly: false,
+                    of_type: self.typed.get(id).map(|ty| (ty.clone(), name.clone())),
+                };
+            };
+            // A list's declaration fixes the list, not what is in it.
+            if own.is_readonly && !own.is_list {
+                return AliasEnd {
+                    is_readonly: true,
+                    of_type: None,
+                };
+            }
+            let Some(next) = own.alias.as_ref().and_then(|path| path.split_first()) else {
+                break;
+            };
+            (id, path) = next;
+        }
+        AliasEnd::default()
+    }
+
     fn object(&mut self, object: &LjosObject<'_>) {
         for member in &object.members {
             match member {
@@ -1079,14 +1150,18 @@ impl Names {
                         .members
                         .iter()
                         .filter_map(|member| match member {
-                            LjosMember::Property(LjosPropertyDeclaration {
-                                name,
-                                type_name: Some(type_name),
-                                ..
-                            }) => Some((
-                                name.name.to_string(),
-                                (type_name.name.to_string(), type_name.is_list),
-                            )),
+                            LjosMember::Property(property) => {
+                                let type_name = property.type_name.as_ref()?;
+                                Some((
+                                    property.name.name.to_string(),
+                                    OwnProperty {
+                                        type_name: type_name.name.to_string(),
+                                        is_list: type_name.is_list,
+                                        is_readonly: property.is_readonly,
+                                        alias: alias_path(property),
+                                    },
+                                ))
+                            }
                             _ => None,
                         })
                         .collect();

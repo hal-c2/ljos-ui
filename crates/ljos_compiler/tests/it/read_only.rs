@@ -143,3 +143,139 @@ Item {
         "{found:?}"
     );
 }
+
+/// Whether the page `source` is, beside the file `Held.qml`, gives
+/// `name` nothing it may not have.
+fn refuses(held: &str, source: &str, name: &str) -> bool {
+    let mut project = Project::new(Runtime::new());
+    project.add("Held", held);
+    project.add("Page", source);
+    let compiled = compile_file(&project, "Page").expect("compiles");
+    let said = format!("Invalid property assignment: \"{name}\" is a read-only property");
+    compiled
+        .diagnostics
+        .iter()
+        .any(|d| d.message.starts_with(&said))
+}
+
+/// An object whose own properties stand for others', as qml6 6.12.1 takes
+/// them: what each leads to says whether it may be written.
+const HELD: &str = r#"import QtQuick
+Item {
+    id: root
+    property real free: 1
+    required property real asked
+    readonly property real fixed: 2
+    property real implicitWidth: 3
+    property alias toFree: inner.open
+    property alias toFixed: inner.shut
+    property alias toNative: sized.implicitWidth
+    property alias toHidden: hiding.implicitWidth
+    property alias toOwnFixed: root.fixed
+    property alias toWhole: inner
+    property alias overToFree: chain.open
+    property alias overToFixed: chain.shut
+    property alias overToNative: chain.native
+    Sized { id: sized }
+    Sized { id: hiding; property real implicitWidth: 4 }
+    Item {
+        id: chain
+        property alias open: inner.open
+        property alias shut: inner.shut
+        property alias native: sized.implicitWidth
+    }
+    Item { id: inner; property real open: 5; readonly property real shut: 6 }
+}
+"#;
+
+const OPEN: [&str; 6] = [
+    "free",
+    "asked",
+    "implicitWidth",
+    "toFree",
+    "toHidden",
+    "overToFree",
+];
+const SHUT: [&str; 7] = [
+    "fixed",
+    "toWhole",
+    "toFixed",
+    "toNative",
+    "toOwnFixed",
+    "overToFixed",
+    "overToNative",
+];
+
+/// The ways a file writes the property `name` of an object of `Held`.
+fn writes(name: &str) -> [String; 4] {
+    [
+        format!("Held {{ {name}: 9 }}"),
+        format!("Held {{ Behavior on {name} {{ NumberAnimation {{ duration: 100 }} }} }}"),
+        format!("Held {{ id: held }}\nBinding {{ held.{name}: 9 }}"),
+        format!("Held {{ id: held }}\nstates: State {{ PropertyChanges {{ held.{name}: 9 }} }}"),
+    ]
+    .map(|objects| format!("import QtQuick\nItem {{\n{objects}\n}}\n"))
+}
+
+#[test]
+fn a_components_property_is_read_only_as_what_it_leads_to_is() {
+    for name in SHUT {
+        for source in writes(name) {
+            assert!(refuses(HELD, &source, name), "let by: {source}");
+        }
+    }
+    for name in OPEN {
+        for source in writes(name) {
+            assert!(!refuses(HELD, &source, name), "refused: {source}");
+        }
+    }
+}
+
+/// The same properties, written from the file that declares them.
+#[test]
+fn an_objects_own_property_is_read_only_as_what_it_leads_to_is() {
+    let within = |object: &str| {
+        let end = HELD.rfind('}').expect("the root object ends");
+        format!("{}{object}\n}}\n", &HELD[..end])
+    };
+    for (names, expected) in [(&SHUT[..], true), (&OPEN[..], false)] {
+        for name in names {
+            for object in [
+                format!("Behavior on {name} {{ NumberAnimation {{ duration: 100 }} }}"),
+                format!("NumberAnimation on {name} {{ to: 9 }}"),
+                format!("Binding {{ root.{name}: 9 }}"),
+                format!("states: State {{ PropertyChanges {{ root.{name}: 9 }} }}"),
+            ] {
+                let source = within(&object);
+                assert_eq!(refuses("Item {}", &source, name), expected, "{object}");
+            }
+        }
+    }
+    // An alias is given a value where it is declared too, which is what it
+    // leads to that takes it.
+    assert!(refuses("Item {}", &within("toNative: 9"), "toNative"));
+    assert!(!refuses("Item {}", &within("toFree: 9"), "toFree"));
+}
+
+/// The declaration of `examples/car-cockpit`'s media panel that was refused:
+/// it gives the property its value, and a Behavior would write it again.
+#[test]
+fn a_behavior_on_a_read_only_property_of_a_value_is_refused_and_on_a_plain_one_is_not() {
+    let panel = |kind: &str| {
+        format!(
+            "import QtQuick\nItem {{\n    property bool playing\n    {kind} real energy: playing ? 1 : 0.18\n    \
+             Behavior on energy {{ NumberAnimation {{ duration: 350 }} }}\n}}\n"
+        )
+    };
+    assert!(refuses("Item {}", &panel("readonly property"), "energy"));
+    assert!(!refuses("Item {}", &panel("property"), "energy"));
+}
+
+/// `font { Behavior on pixelSize { } }` is set on the font's size, whatever
+/// read-only property of the name the object itself declares.
+#[test]
+fn a_behavior_in_a_group_is_on_the_groups_property() {
+    let source = "import QtQuick\nText {\n    readonly property real pixelSize: 3\n    \
+                  font { Behavior on pixelSize { NumberAnimation { duration: 100 } } }\n}\n";
+    assert!(!refuses("Item {}", source, "pixelSize"));
+}
