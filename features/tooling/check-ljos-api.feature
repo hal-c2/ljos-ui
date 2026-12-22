@@ -1632,6 +1632,87 @@ Feature: Checking the scripts of a file written in Ljós's API
         1 files, 0 errors, 0 warnings
         """
 
+    # docs/DIALECT.md §4.11: what makes an object removes it. The object has the method at run
+    # time, so the report says what to write, not that it is missing.
+    Scenario: `destroy()` is reported with what removes an object, whatever the object is read through
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property Item held: shown
+          Rectangle { id: shown }
+          function made(): Rectangle { return shown }
+          function byId(): void { shown.destroy() }
+          function byThis(): void { this.destroy() }
+          function byParent(): void { parent.destroy(1000) }
+          function byProperty(): void { held.destroy() }
+          function byCall(): void { made().destroy() }
+          function byName(): void { destroy() }
+          function byParameter<T extends Item>(item: T): void { item.destroy() }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:6:41: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:7:42: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:8:46: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:9:46: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:10:44: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:11:37: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:12:70: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        1 files, 7 errors, 0 warnings
+        ljos: 7 errors
+        """
+
+    Scenario: A `destroy` a file declares is its own, and a member no object has is still unknown
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          component Fort: Item { function destroy(): string { return "held" } }
+          property font face
+          Fort { id: fort }
+          function own(): string { return fort.destroy() }
+          function value(): void { face.destroy() }
+          function missing(): void { fort.explode() }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:7:41: error: `destroy` has no type: a font has no member of that name [ts-no-any]
+        Gauge.ljos:8:43: error: `explode` has no type: a Fort has no member of that name [ts-no-any]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+    # As TypeScript's lib types `Object`.
+    Scenario: What JavaScript gives every object is typed on one of QML's
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property Item held: shown
+          Rectangle { id: shown }
+          function made(): Rectangle { return shown }
+          function tell(): string { return shown.toString() + this.toLocaleString() }
+          function ask(): boolean { return held.hasOwnProperty("x") || made().propertyIsEnumerable("x") }
+          function above(): boolean { return parent.isPrototypeOf(shown) }
+          function same(): object { return shown.valueOf() }
+          function wrong(): number { return shown.toString() }
+          function wronger(): boolean { return shown.hasOwnProperty(true) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:10:38: error: this function returns a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:11:69: error: `v` is a string or a number or a symbol; this gives it a boolean [ts-assign-type]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
   Rule: A file in Qt's QML is not held to it
 
     Scenario: The same script in Qt's QML has nothing to report
