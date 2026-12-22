@@ -123,7 +123,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       esp32s3-qemu: heap internal 160 KiB, psram 8192 KiB
       esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
       esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
-      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations (34 made); esp-alloc used 2104 B of 65536 B
       esp32s3-qemu: shown 1 at 412, wakes 0
       esp32s3-qemu: panel 480x480 rgb565, 4 bands
       esp32s3-qemu: idle
@@ -251,7 +251,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       esp32s3-qemu: heap internal 160 KiB, psram 8192 KiB
       esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
       esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
-      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations (34 made); esp-alloc used 2104 B of 65536 B
       esp32s3-qemu: shown 1 at 412, wakes 0
       esp32s3-qemu: panel 480x480 rgb565, 4 bands
       esp32s3-qemu: idle
@@ -272,7 +272,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       """
       esp32s3-qemu: boot
       esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
-      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations (34 made); esp-alloc used 2104 B of 65536 B
       esp32s3-qemu: panel 480x480 rgb565, 4 bands
       esp32s3-qemu: idle
       """
@@ -304,7 +304,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       esp32s3-qemu: heap internal 160 KiB, psram 8192 KiB
       esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
       esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
-      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations (34 made); esp-alloc used 2104 B of 65536 B
       esp32s3-qemu: shown 1 at 412, wakes 0
       esp32s3-qemu: panel 454x454 rgb565, smartwatch
       esp32s3-qemu: idle
@@ -333,7 +333,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       esp32s3-qemu: heap internal 160 KiB, psram 8192 KiB
       esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
       esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
-      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations (34 made); esp-alloc used 2104 B of 65536 B
       esp32s3-qemu: shown 1 at 412, wakes 0
       esp32s3-qemu: panel 454x454 rgb565, smartwatch
       esp32s3-qemu: idle
@@ -361,7 +361,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       esp32s3-qemu: heap internal 160 KiB, psram 8192 KiB
       esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
       esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
-      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations (34 made); esp-alloc used 2104 B of 65536 B
       esp32s3-qemu: shown 1 at 412, wakes 0
       esp32s3-qemu: panel 454x454 rgb565, smartwatch
       esp32s3-qemu: idle
@@ -461,7 +461,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       esp32s3-qemu: heap internal 160 KiB, psram 8192 KiB
       esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
       esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
-      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations (34 made); esp-alloc used 2104 B of 65536 B
       esp32s3-qemu: shown 1 at 412, wakes 0
       esp32s3-qemu: panel 454x454 rgb565, smartwatch
       esp32s3-qemu: idle
@@ -587,6 +587,67 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     Then the command exits with status 1
     And the command's output mentions "budget.json does not give bands a whole high_water_bytes, live_allocations and growth_percent"
 
+  # Only a program the budget leaves out is not held to it, and the run
+  # says so; a budget that names a program in a shape the task cannot read
+  # is a mistake, never a program left out, so it fails the run.
+  Scenario: A program the budget does not name runs unchecked, and the run says so
+    Given the file "budget.json":
+      """
+      {
+        "growth_percent": 2,
+        "programs": { "smartwatch": { "high_water_bytes": 1800, "live_allocations": 21 } }
+      }
+      """
+    And the author's environment has "LJOS_ESP_HEAP_BUDGET" set to "{project}/budget.json"
+    When the author runs "mise-tasks/esp32/qemu"
+    Then the command exits with status 0
+    And the command's output mentions "the heap was not checked: budget.json names no budget for bands"
+
+  # A machine without python3 runs a program the committed budget does not
+  # mention as it ran before there was a budget. A budget the author names
+  # is read whatever it holds, and that takes python3.
+  Scenario: A program the committed budget does not mention runs where there is no python3, and says its heap was not checked
+    Given the directory "tools" has a link to each program on the runner's PATH but "python3"
+    And the author's environment has "PATH" set to "{project}/bin:{project}/tools"
+    When the author runs "mise-tasks/esp32/qemu"
+    Then the command exits with status 0
+    And the command's output mentions "esp32-heap.json names no budget for bands"
+    And the command's output mentions "booted in QEMU, printed every line, and the panel shows its 4 bands"
+
+  Scenario: A budget the author names needs python3, and a run without it says so before anything is built
+    Given the file "budget.json":
+      """
+      {
+        "growth_percent": 2,
+        "programs": { "bands": { "high_water_bytes": 1830, "live_allocations": 21 } }
+      }
+      """
+    And the author's environment has "LJOS_ESP_HEAP_BUDGET" set to "{project}/budget.json"
+    And the directory "tools" has a link to each program on the runner's PATH but "python3"
+    And the author's environment has "PATH" set to "{project}/bin:{project}/tools"
+    When the author runs "mise-tasks/esp32/qemu"
+    Then the command exits with status 1
+    And the command's output mentions "needs python3 to read the heap budget for bands"
+    And the project has no "built.log"
+
+  Scenario Outline: A budget in a shape the task cannot read fails the run and says what is wrong
+    Given the file "budget.json":
+      """
+      <budget>
+      """
+    And the author's environment has "LJOS_ESP_HEAP_BUDGET" set to "{project}/budget.json"
+    When the author runs "mise-tasks/esp32/qemu"
+    Then the command exits with status 1
+    And the command's output mentions "<said>"
+
+    Examples:
+      | budget                                                 | said                                                                                 |
+      | [1830, 21]                                             | budget.json is not an object of growth_percent and programs                          |
+      | { "growth_percent": 2 }                                | budget.json has no programs object, which gives each program its budget by name      |
+      | { "growth_percent": 2, "programs": ["bands"] }         | budget.json has no programs object, which gives each program its budget by name      |
+      | { "growth_percent": 2, "programs": { "bands": null } } | budget.json gives bands null, not an object of high_water_bytes and live_allocations |
+      | { "growth_percent": 2, "programs": { "bands": 1830 } } | budget.json gives bands 1830, not an object of high_water_bytes and live_allocations |
+
   Scenario: A program the example does not have is named before anything is built
     When the author runs "mise-tasks/esp32/qemu --program clock"
     Then the command exits with status 1
@@ -599,7 +660,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
       esp32s3-qemu: boot
       esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9
       esp32s3-qemu: frame jobs=1 done=1 failed=0 elapsed=212us
-      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations; esp-alloc used 2104 B of 65536 B
+      esp32s3-qemu: heap high-water 1830 B (runtime 1210 B, app 620 B), live 1830 B in 21 allocations (34 made); esp-alloc used 2104 B of 65536 B
       esp32s3-qemu: shown 1 at 412, wakes 0
       esp32s3-qemu: panel 480x480 rgb565, 4 bands
       esp32s3-qemu: idle

@@ -96,13 +96,24 @@ if [ "$program" = smartwatch ] && [ "$build" != build-only ]; then
   [ -f "$watch_picture" ] || die "$(task_name): LJOS_ESP_WATCH_PICTURE=$watch_picture is not a file; it names the PNG the watch's panel is compared with"
 fi
 # A program the heap budget names is held to it, which takes reading JSON.
+# Where python3 is, the budget is always read, so a budget in a shape it
+# cannot read fails the run. Where it is not, only a budget the author
+# named, or one that has the program's name in it, needs it: a program the
+# committed budget does not mention runs as it did before there was one,
+# and says its heap was not checked.
 heap_budget="${LJOS_ESP_HEAP_BUDGET:-$ljos_root/bench/baseline/esp32-heap.json}"
+read_budget=
 if [ -n "${LJOS_ESP_HEAP_BUDGET:-}" ]; then
   [ -f "$heap_budget" ] || die "$(task_name): LJOS_ESP_HEAP_BUDGET=$heap_budget is not a file; it names the heap budget (bench/baseline/esp32-heap.json)"
+  read_budget=1
+elif [ -f "$heap_budget" ]; then
+  if command -v python3 >/dev/null 2>&1 || grep -qF "\"$program\"" "$heap_budget"; then
+    read_budget=1
+  fi
 fi
-if [ -f "$heap_budget" ]; then
+if [ -n "$read_budget" ]; then
   command -v python3 >/dev/null 2>&1 ||
-    die "$(task_name) needs python3 to read the heap budget, $heap_budget"
+    die "$(task_name) needs python3 to read the heap budget for $program, $heap_budget"
 fi
 timeout="${LJOS_ESP_QEMU_TIMEOUT:-60}"
 case "$timeout" in
@@ -318,7 +329,7 @@ done
 # it, comes back here as bytes or as allocations before it fills a board's
 # PSRAM. QEMU runs the same image the same way each time, so the margin is
 # for a change's own small growth, not for noise.
-if [ -f "$heap_budget" ]; then
+if [ -n "$read_budget" ]; then
   held="$(python3 -I -c '
 import json, re, sys
 path, program, line = sys.argv[1:4]
@@ -327,16 +338,27 @@ try:
         budget = json.load(f)
 except (OSError, ValueError) as e:
     sys.exit(f"the heap budget {path} could not be read: {e}")
-programs = budget.get("programs") if isinstance(budget, dict) else None
-entry = programs.get(program) if isinstance(programs, dict) else None
-if entry is None:
+# Only a program the budget leaves out goes unchecked, and says so: a
+# budget in a shape this cannot read is a mistake, not a program left out.
+if not isinstance(budget, dict):
+    sys.exit(f"{path} is not an object of growth_percent and programs")
+programs = budget.get("programs")
+if not isinstance(programs, dict):
+    sys.exit(f"{path} has no programs object, which gives each program its budget by name")
+if program not in programs:
+    print(f"the heap was not checked: {path} names no budget for {program}")
     sys.exit(0)
+entry = programs[program]
+if not isinstance(entry, dict):
+    sys.exit(f"{path} gives {program} {json.dumps(entry)}, not an object of high_water_bytes and live_allocations")
 def whole(v):
     return isinstance(v, int) and not isinstance(v, bool) and v >= 0
 grow = budget.get("growth_percent")
-high, live = (entry.get("high_water_bytes"), entry.get("live_allocations")) if isinstance(entry, dict) else (None, None)
+high, live = entry.get("high_water_bytes"), entry.get("live_allocations")
 if not (whole(high) and whole(live) and whole(grow)):
     sys.exit(f"{path} does not give {program} a whole high_water_bytes, live_allocations and growth_percent")
+# The allocations live now, not those made since boot (the "made" after
+# them): a table filled and emptied while loading holds nothing after.
 m = re.search(r"heap high-water (\d+) B .*live \d+ B in (\d+) allocations", line)
 if not m:
     sys.exit(f"the heap\x27s line does not say \"heap high-water <n> B ... live <n> B in <n> allocations\", which the budget for {program} holds")
@@ -360,6 +382,10 @@ if got_live * 100 < live * (100 - grow):
   [ -z "$held" ] || printf '%s\n' "$held" | while IFS= read -r said; do
     printf '%s: %s\n' "$(task_name)" "$said"
   done
+elif [ -f "$heap_budget" ]; then
+  printf '%s: the heap was not checked: %s names no budget for %s\n' "$(task_name)" "$heap_budget" "$program"
+else
+  printf '%s: the heap was not checked: there is no heap budget at %s\n' "$(task_name)" "$heap_budget"
 fi
 
 # The bands: four, red, green, blue and white from the top, each read in

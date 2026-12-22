@@ -209,6 +209,13 @@ fn suite_task_given(w: &mut LjosWorld, value: String, name: String) -> StepResul
     author.suite_task_given(files, &name, &value)
 }
 
+#[rustfmt::skip]
+#[given(regex = r#"^the directory "([^"]+)" has a link to each program on the runner's PATH but "([^"]+)"$"#)]
+fn author_path_without(w: &mut LjosWorld, dir: String, left_out: String) -> StepResult {
+    let (author, files) = w.author();
+    author.path_without(files, &dir, &[left_out.as_str()])
+}
+
 #[given(regex = r#"^the project is a git checkout with the linked worktree "([^"]+)"$"#)]
 fn project_git_checkout(w: &mut LjosWorld, worktree: String) -> StepResult {
     let (author, files) = w.author();
