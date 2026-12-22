@@ -2707,6 +2707,59 @@ Feature: What a reload changes
       Then the property "font.pixelSize" of "big" is 30
       And the property "font.pixelSize" of "plain" is 20
 
+    Scenario Outline: An edited font size leaves the other members its user sets: <size>
+      Given the file "Caption.qml":
+        """qml
+        import QtQuick
+        Text { property int size: 10; text: "a"; font.italic: false; font.pixelSize: size }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          Caption { objectName: "big"; font.italic: true; font.bold: size > 0 }
+        }
+        """
+      When the file "Caption.qml" is changed to:
+        """qml
+        import QtQuick
+        Text { property int size: 10; text: "a"; font.italic: false; font.pixelSize: <size> }
+        """
+      And a reload happens
+      Then the property "font.pixelSize" of "big" is 20
+      And the property "font.italic" of "big" is true
+      And the property "font.bold" of "big" is true
+      When the property "size" of "big" is set to 15
+      Then the property "font.pixelSize" of "big" is <after>
+      And the property "font.bold" of "big" is true
+
+      Examples:
+        | size     | after |
+        | size * 2 | 30    |
+        | 20       | 20    |
+
+    Scenario: A font size its component no longer gives leaves the other members its user sets
+      Given the file "Caption.qml":
+        """qml
+        import QtQuick
+        Text { property int size: 10; text: "a"; font.pixelSize: size; font.underline: size > 0 }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          Caption { objectName: "big"; font.italic: true }
+        }
+        """
+      When the file "Caption.qml" is changed to:
+        """qml
+        import QtQuick
+        Text { property int size: 10; text: "a"; font.underline: size > 0 }
+        """
+      And a reload happens
+      Then the property "font.italic" of "big" is true
+      And the property "font.underline" of "big" is true
+
   Rule: A binding that reads an id no longer there starts as a fresh load starts it
 
     It cannot be worked out, so it is not kept from before: the property

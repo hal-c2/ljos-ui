@@ -649,18 +649,15 @@ impl Engine {
             None if matches!(v, Value::Js(_)) => return false,
             None => v.clone(),
         };
-        let v = &self.plain(&v);
-        let Some(ty) = self
-            .meta_of(obj)
-            .and_then(|m| m.property(prop).map(|p| p.ty.clone()))
-        else {
-            return false;
-        };
-        let whole = self.untrack(|| self.read(obj, prop));
-        whole.with_member(&ty, member, v).is_some_and(|whole| {
-            self.write_internal(obj, prop, whole, WriteKind::Imperative)
-                .is_ok()
-        })
+        // What the component binds the others to goes on being followed.
+        let (to, tp) = self.redirect(obj, prop);
+        self.write_member(
+            (to, tp, Atom::from(member)),
+            &v,
+            WriteKind::Imperative,
+            true,
+        )
+        .is_ok()
     }
 
     /// Binds `prop` to `f`, the function `Qt.binding(f)` was given.

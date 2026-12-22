@@ -1,0 +1,471 @@
+//! The members of a value a property holds (`font.pixelSize: size`), given
+//! one by one: by a component, by each use of it, through aliases of a
+//! member and by `Qt.binding`.
+//!
+//! In Qt each member has a binding of its own, and what is given later
+//! replaces the same member only. Here the property is one node, so its
+//! members share one binding, which works out the whole value from one
+//! [`ValueMembers`]: whoever gives a member next puts it in there, and the
+//! others go on following what they are bound to.
+
+use crate::collections::HashMap;
+use alloc::format;
+use alloc::rc::{Rc, Weak};
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
+
+use ljos_ir::{Members, PropertyBinding};
+
+use super::reload::in_place::Code;
+use super::{Instance, Target, name_place};
+use crate::WriteKind;
+use crate::atom::Atom;
+use crate::engine::{BindingFn, Engine, Free};
+use crate::error::EngineError;
+use crate::ids::{ObjectId, PropIndex};
+use crate::types::TypeTag;
+use crate::value::Value;
+
+/// How many properties are noted before those whose binding is gone are
+/// first swept out.
+const FIRST_SWEEP: usize = 64;
+
+/// What a member is bound to.
+#[derive(Clone)]
+pub(crate) enum Give {
+    Code(Code),
+    /// Through an alias of the member, or `Qt.binding`.
+    Fn(Rc<RefCell<BindingFn>>),
+}
+
+/// What the members are put on.
+#[derive(Clone)]
+enum Start {
+    Value(Value),
+    /// The binding of the whole property (`font: other.font`), run first.
+    Whole(Code),
+}
+
+struct Bound {
+    name: Atom,
+    give: Give,
+    /// What it last gave: a run that fails leaves the member as it was.
+    last: Option<Value>,
+}
+
+/// What the one binding of a property with bound members works out.
+pub(crate) struct ValueMembers {
+    ty: TypeTag,
+    start: Start,
+    /// Members given as they are, on a [`Start::Whole`]; on a value they
+    /// are part of it.
+    fixed: Vec<(Atom, Value)>,
+    // Qt 6.11: a bound member has the last word over one given as it is,
+    // whichever was given later (`pixelSize: size` over `pointSize: 9`).
+    bound: Vec<Bound>,
+}
+
+pub(crate) type SharedMembers = Rc<RefCell<ValueMembers>>;
+type WeakMembers = Weak<RefCell<ValueMembers>>;
+
+impl ValueMembers {
+    pub(crate) fn on_value(ty: TypeTag, v: Value) -> Self {
+        Self::new(ty, Start::Value(v))
+    }
+
+    fn new(ty: TypeTag, start: Start) -> Self {
+        ValueMembers {
+            ty,
+            start,
+            fixed: Vec::new(),
+            bound: Vec::new(),
+        }
+    }
+
+    /// The member `name` is `v` from now on, whatever it was bound to.
+    pub(crate) fn fix(&mut self, name: &str, v: Value) {
+        let name = self.own_name(name);
+        self.bound.retain(|b| b.name != name);
+        match &mut self.start {
+            Start::Value(on) => {
+                if let Some(with) = on.with_member(&self.ty, name, &v) {
+                    *on = with;
+                }
+            }
+            Start::Whole(_) => {
+                self.fixed.retain(|(n, _)| *n != name);
+                self.fixed.push((Atom::new(name), v));
+            }
+        }
+    }
+
+    /// The member `name` follows `give` from now on.
+    pub(crate) fn follow(&mut self, name: &str, give: Give) {
+        let name = self.own_name(name);
+        self.fixed.retain(|(n, _)| *n != name);
+        self.bound.retain(|b| b.name != name);
+        self.bound.push(Bound {
+            name: Atom::new(name),
+            give,
+            last: None,
+        });
+    }
+
+    /// What was bound whole is `v` from now on; the bound members stay.
+    pub(crate) fn end_whole(&mut self, v: Value) {
+        if matches!(self.start, Start::Whole(_)) {
+            self.start = Start::Value(v);
+            self.fixed.clear();
+        }
+    }
+
+    /// The value, where nothing in it follows anything any more.
+    pub(crate) fn settled(&self) -> Option<Value> {
+        match &self.start {
+            Start::Value(v) if self.bound.is_empty() => Some(v.clone()),
+            _ => None,
+        }
+    }
+
+    /// `font.size` is Ljós's name for `font.pixelSize`.
+    fn own_name<'n>(&self, name: &'n str) -> &'n str {
+        match name {
+            "size" if self.ty == TypeTag::Font => "pixelSize",
+            name => name,
+        }
+    }
+
+    /// One run of the binding on `obj`'s `prop`. Nothing is borrowed while
+    /// a script runs: it may give the property another member.
+    fn run(this: &RefCell<Self>, e: &Engine, obj: ObjectId, prop: PropIndex) -> Option<Value> {
+        let g = e.graph();
+        let (ty, start) = {
+            let m = this.borrow();
+            (m.ty.clone(), m.start.clone())
+        };
+        let mut v = match start {
+            Start::Value(v) => v,
+            Start::Whole(code) => {
+                let (i, expr) = code.get();
+                let w = e.eval_expr(&i, expr, &ty, &[])?;
+                let w = ty.coerce(&e.plain(&w)).ok()?;
+                this.borrow()
+                    .fixed
+                    .iter()
+                    .try_fold(w, |w, (name, v)| w.with_member(&ty, name, v))?
+            }
+        };
+        // Qt binds each member alone: one that reads the value it is a
+        // member of and gives back what it read changes nothing, so its
+        // read is no loop. Here the members share one binding, whose
+        // value the others change: the read is given back only where a
+        // member's own value changed what it read.
+        let mut changes_it = false;
+        for at in 0.. {
+            let Some((name, give)) = this
+                .borrow()
+                .bound
+                .get(at)
+                .map(|b| (b.name.clone(), b.give.clone()))
+            else {
+                break;
+            };
+            let mv = match &give {
+                Give::Code(code) => {
+                    let (i, expr) = code.get();
+                    e.eval_expr(&i, expr, &TypeTag::Var, &[])
+                }
+                Give::Fn(f) => f.try_borrow_mut().ok().and_then(|mut f| (*f)(e)),
+            };
+            // A member reads an array a script holds as the list it is.
+            let mv = mv.map(|mv| e.plain(&mv));
+            if g.take_self_read()
+                && !changes_it
+                && let Some(mv) = &mv
+            {
+                // What it read: the value as it stands, not as this run
+                // is making it.
+                let was = e.untrack(|| e.read(obj, prop));
+                changes_it = was.with_member(&ty, &name, mv).is_none_or(|w| w != was);
+            }
+            let mut m = this.borrow_mut();
+            let Some(b) = m.bound.get_mut(at).filter(|b| b.name == name) else {
+                continue;
+            };
+            if mv.is_some() {
+                b.last = mv;
+            }
+            if let Some(last) = &b.last {
+                v = v.with_member(&ty, &name, last)?;
+            }
+        }
+        if changes_it {
+            g.self_read();
+        }
+        Some(v)
+    }
+}
+
+/// The members of each property that has some bound. The binding holds
+/// them, so they are gone with it: once the whole property is written or
+/// bound, or its object is.
+#[derive(Default)]
+struct BoundMembers {
+    of: RefCell<HashMap<(ObjectId, PropIndex), WeakMembers>>,
+    sweep_at: Cell<usize>,
+}
+
+impl Engine {
+    /// The members of the value `prop` holds, where the binding on it is
+    /// theirs. `obj` and `prop` are past every alias.
+    pub(crate) fn members_bound(&self, obj: ObjectId, prop: PropIndex) -> Option<SharedMembers> {
+        let node = self.node_if_any(obj, prop)?;
+        let g = &self.inner.graph;
+        // A state's value is over them: what is given now is not theirs.
+        if !g.is_bound(node) || g.override_count(node) > 0 {
+            return None;
+        }
+        self.extension::<BoundMembers>()
+            .of
+            .borrow()
+            .get(&(obj, prop))?
+            .upgrade()
+    }
+
+    /// Makes `members` the binding of `obj`'s `prop`.
+    pub(crate) fn bind_members(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        members: SharedMembers,
+        internal: bool,
+        free: Free,
+    ) -> Result<(), EngineError> {
+        let all = self.extension::<BoundMembers>();
+        {
+            let mut of = all.of.borrow_mut();
+            if of.len() >= all.sweep_at.get().max(FIRST_SWEEP) {
+                of.retain(|_, m| m.strong_count() > 0);
+                all.sweep_at.set(of.len() * 2);
+            }
+            of.insert((obj, prop), Rc::downgrade(&members));
+        }
+        self.bind_free(
+            obj,
+            prop,
+            move |e| ValueMembers::run(&members, e, obj, prop),
+            internal,
+            free,
+        )?;
+        self.keep_held_place(obj, prop);
+        Ok(())
+    }
+
+    /// The binding just installed took the place of one of the same
+    /// creation, with another member in it: it runs where that one would.
+    fn keep_held_place(&self, obj: ObjectId, prop: PropIndex) {
+        let node = {
+            let mut hold = self.inner.eager_hold.borrow_mut();
+            let Some(held) = hold.as_mut() else {
+                return;
+            };
+            let mut here = held
+                .iter_mut()
+                .rev()
+                .filter(|h| h.obj == obj && h.prop == prop);
+            let Some(now) = here.next().filter(|h| h.place.is_none()) else {
+                return;
+            };
+            let Some(place) = here.find_map(|h| h.place) else {
+                return;
+            };
+            now.place = Some(place);
+            now.node
+        };
+        if self.is_qt_bindable(obj, prop) {
+            let _ = self.inner.graph.hold(node);
+        }
+    }
+
+    /// `font.pixelSize: 24; font.bold: flag`: members of a value-type
+    /// property (`font`, `point`, `size`, `rect`) rather than of a group.
+    /// They replace what the component the object is made from gives the
+    /// same members, and the ones it binds go on following. `whole` is the
+    /// binding the same object gives the whole property (`font: other.font`),
+    /// which replaces all the component gives; each run starts from the
+    /// whole value as it is then, and the members written on their own go
+    /// on top. Returns false when `path` does not lead to a value-type
+    /// property.
+    pub(super) fn apply_value_members(
+        &self,
+        inst: &Rc<Instance>,
+        on: ObjectId,
+        m: &Members,
+        path: &[ljos_ir::Text],
+        whole: Option<&PropertyBinding>,
+    ) -> bool {
+        let Some((Target { obj, prop }, ty)) = self.value_target(on, path) else {
+            return false;
+        };
+        let live = match whole {
+            Some(_) => None,
+            None => self.members_bound(obj, prop),
+        };
+        // Most are only literals, which need no shared record.
+        let mut own = None;
+        let members = match &live {
+            Some(live) => &**live,
+            None => {
+                let start = match whole {
+                    Some(pb) => Start::Whole(self.reload_code(inst, pb.expr)),
+                    None => match self.component_whole(inst, on, (obj, prop)) {
+                        Some(code) => Start::Whole(code),
+                        None => Start::Value(self.untrack(|| self.read(obj, prop))),
+                    },
+                };
+                own.insert(RefCell::new(ValueMembers::new(ty.clone(), start)))
+            }
+        };
+        let (gave, first) = self.give_members(inst, obj, m, path, &ty, members);
+        if !gave && whole.is_none() {
+            return true;
+        }
+        let settled = members.borrow().settled();
+        if let Some(v) = settled {
+            if let Err(e) = self.write_internal(obj, prop, v, WriteKind::Initial) {
+                let at = self.declared_at(obj).unwrap_or_default();
+                self.warn(format!("{at}{e}"));
+            }
+            return true;
+        }
+        let first = whole.or(first);
+        let Some(members) = live.or_else(|| own.map(Rc::new)) else {
+            return true;
+        };
+        let r = self.bind_members(obj, prop, members, true, Free::First);
+        // Only literals of its own: the binding is the component's still,
+        // and so is its place.
+        let Some(first) = first else {
+            if let Err(e) = r {
+                let at = self.declared_at(obj).unwrap_or_default();
+                self.warn(format!("{at}{e}"));
+            }
+            return true;
+        };
+        let expr_at = inst.file.ir.expr(first.expr).span;
+        match r {
+            Ok(()) => {
+                let member = whole
+                    .is_none()
+                    .then(|| Atom::new(&format!("{}.{}", path.join("."), first.name)));
+                self.set_binding_loc(obj, prop, inst, name_place(first, expr_at), member);
+            }
+            Err(e) => self.warn(format!(
+                "{}:{}:{}: {e}",
+                inst.url(),
+                expr_at.line,
+                expr_at.column
+            )),
+        }
+        true
+    }
+
+    /// Puts what `m` gives in `members`, and tells of what the value has no
+    /// member for. Whether it gave any, and the first it binds.
+    fn give_members<'m>(
+        &self,
+        inst: &Rc<Instance>,
+        obj: ObjectId,
+        m: &'m Members,
+        path: &[ljos_ir::Text],
+        ty: &TypeTag,
+        members: &RefCell<ValueMembers>,
+    ) -> (bool, Option<&'m PropertyBinding>) {
+        let mut gave = false;
+        for a in &m.assignments {
+            if Value::has_member(ty, &a.name) {
+                gave = true;
+                let v = self.literal_value(inst, &a.value);
+                members.borrow_mut().fix(&a.name, v);
+            } else {
+                self.no_property(inst, a.span.line, a.span.column, path, &a.name);
+            }
+        }
+        let mut first = None;
+        for pb in &m.bindings {
+            if Value::has_member(ty, &pb.name) {
+                let code = self.reload_code(inst, pb.expr);
+                members.borrow_mut().follow(&pb.name, Give::Code(code));
+                first.get_or_insert(pb);
+            } else {
+                let b = inst.file.ir.expr(pb.expr);
+                self.no_property(inst, b.span.line, b.span.column, path, &pb.name);
+            }
+        }
+        for oa in &m.objects {
+            self.not_assignable(format!(
+                "{}Cannot assign to non-existent property \"{}.{}\"",
+                self.declared_at(obj).unwrap_or_default(),
+                path.join("."),
+                oa.name
+            ));
+        }
+        for h in &m.handlers {
+            let b = inst.file.ir.expr(h.expr);
+            self.no_property(
+                inst,
+                b.span.line,
+                b.span.column,
+                path,
+                &crate::qtqml::handler_name(&h.signal),
+            );
+        }
+        (gave || first.is_some(), first)
+    }
+
+    /// The binding a component `on` is made from, or one that is made from
+    /// in turn, gives the whole of `to`: a style's `font: scheme.body`. A
+    /// member a use gives stands on that, and it goes on being followed.
+    /// None where the binding there now is not one of theirs.
+    fn component_whole(
+        &self,
+        inst: &Rc<Instance>,
+        on: ObjectId,
+        to: (ObjectId, PropIndex),
+    ) -> Option<Code> {
+        if !self.is_bound(to.0, to.1) || self.is_following(to.0, to.1) {
+            return None;
+        }
+        let i = inst.objects.iter().position(|o| *o == on)?;
+        self.whole_in(inst.inner.get(i)?.as_ref()?, to)
+    }
+
+    fn whole_in(&self, inst: &Rc<Instance>, to: (ObjectId, PropIndex)) -> Option<Code> {
+        let objects = &inst.file.ir.component(inst.comp).objects;
+        // An alias leads to an object inside, which the file may give the
+        // value itself, through an alias of its own or not at all.
+        let its = inst.objects.first() == Some(&to.0);
+        let gives = objects
+            .iter()
+            .zip(&inst.objects)
+            .take(if its { 1 } else { objects.len() })
+            .find_map(|(def, o)| {
+                let own = def.members.bindings.iter().map(|pb| (&[][..], pb));
+                let grouped = def
+                    .grouped
+                    .iter()
+                    .flat_map(|g| g.members.bindings.iter().map(|pb| (&g.path[..], pb)));
+                own.chain(grouped).find_map(|(path, pb)| {
+                    let t = self.unalias(self.member_target(*o, path, &pb.name).ok()?);
+                    ((t.obj, t.prop) == to).then_some(pb)
+                })
+            });
+        if let Some(pb) = gives {
+            return Some(self.reload_code(inst, pb.expr));
+        }
+        match inst.objects.iter().position(|o| *o == to.0) {
+            Some(j) => self.whole_in(inst.inner.get(j)?.as_ref()?, to),
+            None => inst.inner().find_map(|inner| self.whole_in(inner, to)),
+        }
+    }
+}

@@ -1733,6 +1733,17 @@ impl Engine {
                     }
                     kept.push(name.clone());
                 }
+                // A member of a value no longer given takes the value back
+                // whole, the user's members in it too.
+                if !kept.contains(name)
+                    && (!gives(t.def, name) || t.fresh.contains(name))
+                    && let Some((value, _)) = name.rsplit_once('.')
+                    && (root && sets(ud, value)
+                        || first && wholes.iter().any(|a| sets_through(ud, a, value)))
+                    && self.is_value(id, value)
+                {
+                    return Err("a user of the component sets another member of the value");
+                }
             }
             t.names.retain(|n| !kept.contains(n));
             first = false;
@@ -1840,6 +1851,18 @@ impl Engine {
                 path,
             } => {
                 let whole = super::super::whole_binding(&od.members, &path);
+                // Members given one by one stay as they are, but the one
+                // edited: a user of the component may give the others.
+                let members = match name.rsplit_once('.') {
+                    Some((_, leaf))
+                        if whole.is_none()
+                            && (members.bindings.is_empty()
+                                || self.members_bound(at.obj, at.prop).is_some()) =>
+                    {
+                        Cow::Owned(only(&members, leaf))
+                    }
+                    _ => members,
+                };
                 self.apply_value_members(inst, on, &members, &path, whole);
                 at
             }
@@ -1849,6 +1872,12 @@ impl Engine {
             }
         };
         self.reload_forget_assigned(&t);
+    }
+
+    /// Whether `path` from `obj` leads to a value with members (`font`).
+    fn is_value(&self, obj: ObjectId, path: &str) -> bool {
+        let path: Vec<ljos_ir::Text> = path.split('.').map(ljos_ir::Text::from).collect();
+        self.untrack(|| self.value_target(obj, &path)).is_some()
     }
 
     /// The edit outranks what a script assigned to `t`.
@@ -2535,6 +2564,25 @@ fn held_in<'d, 'n>(od: &'d ObjectDef, name: &'n str) -> Option<(&'d Members, &'n
         let rest = name.strip_prefix(a.written.as_str())?.strip_prefix('.')?;
         Some((&a.members, rest))
     })
+}
+
+/// What `m` gives its member `leaf`, and nothing else.
+fn only(m: &Members, leaf: &str) -> Members {
+    Members {
+        assignments: m
+            .assignments
+            .iter()
+            .filter(|a| a.name == leaf)
+            .cloned()
+            .collect(),
+        bindings: m
+            .bindings
+            .iter()
+            .filter(|b| b.name == leaf)
+            .cloned()
+            .collect(),
+        ..Members::default()
+    }
 }
 
 /// Whether `od` gives an object to `name` or to a member under it.

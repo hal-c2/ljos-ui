@@ -4,17 +4,14 @@
 //! The alias redirects to the whole property (`font`), so it is watched
 //! there and its change signal is the property's. What is written to it is
 //! the whole value with that member changed. A binding on it gives that
-//! member only: every member an alias binds is one binding of the whole
-//! property, so that two aliases of one `font` both stay bound, and a
-//! write through one of them ends its own binding only, as in Qt.
+//! member only, beside those the property's other members have
+//! ([`ValueMembers`]), and a write through it ends its own binding only,
+//! as in Qt.
 
-use crate::collections::HashMap;
 use alloc::borrow::ToOwned;
-use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::ToString;
-use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use crate::WriteKind;
@@ -22,16 +19,10 @@ use crate::atom::Atom;
 use crate::engine::{BindingFn, Engine, Free};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
+use crate::incubator::value_members::{Give, ValueMembers};
 use crate::object::AliasTarget;
+use crate::types::TypeTag;
 use crate::value::Value;
-
-type Members = Rc<RefCell<Vec<(Atom, BindingFn)>>>;
-
-/// The members of each property that aliases bind, with their bindings.
-#[derive(Default)]
-struct MemberBindings {
-    of: RefCell<HashMap<(ObjectId, PropIndex), Members>>,
-}
 
 impl Engine {
     /// The property and member an alias of a member leads to, through any
@@ -69,6 +60,27 @@ impl Engine {
         None
     }
 
+    /// The type of `obj`'s `prop`, which has a member `member`.
+    fn check_member(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        member: &str,
+    ) -> Result<TypeTag, EngineError> {
+        let meta = self.meta_of(obj).ok_or(EngineError::DeadObject(obj))?;
+        let unknown = |name| EngineError::UnknownProperty {
+            ty: meta.name.to_string(),
+            name,
+        };
+        let p = meta
+            .property(prop)
+            .ok_or_else(|| unknown(member.to_owned()))?;
+        if !Value::has_member(&p.ty, member) {
+            return Err(unknown(format!("{}.{member}", p.name)));
+        }
+        Ok(p.ty.clone())
+    }
+
     /// The value of `obj`'s `prop` as it is now with its member `member`
     /// set to `v`.
     fn with_member_of(
@@ -78,23 +90,13 @@ impl Engine {
         member: &str,
         v: &Value,
     ) -> Result<Value, EngineError> {
-        let meta = self.meta_of(obj).ok_or(EngineError::DeadObject(obj))?;
-        let p = meta
-            .property(prop)
-            .ok_or_else(|| EngineError::UnknownProperty {
-                ty: meta.name.to_string(),
-                name: member.to_owned(),
-            })?;
+        let ty = self.check_member(obj, prop, member)?;
         let whole = self.untrack(|| self.read(obj, prop));
-        whole
-            .with_member(&p.ty, member, &self.plain(v))
-            .ok_or_else(|| EngineError::UnknownProperty {
-                ty: meta.name.to_string(),
-                name: format!("{}.{member}", p.name),
-            })
+        let with = whole.with_member(&ty, member, &self.plain(v));
+        Ok(with.unwrap_or(whole))
     }
 
-    /// A write through an alias of `to`'s `tp`'s `member`.
+    /// A write of `to`'s `tp`'s `member` alone, through an alias of it.
     pub(crate) fn write_member(
         &self,
         (to, tp, member): (ObjectId, PropIndex, Atom),
@@ -102,24 +104,43 @@ impl Engine {
         how: WriteKind,
         internal: bool,
     ) -> Result<(), EngineError> {
-        let whole = self.with_member_of(to, tp, &member, v)?;
-        if !matches!(how, WriteKind::Imperative) {
+        let ends = matches!(how, WriteKind::Imperative | WriteKind::Initial);
+        let members = if ends {
+            self.members_bound(to, tp)
+        } else {
+            None
+        };
+        let Some(members) = members else {
+            let whole = self.with_member_of(to, tp, &member, v)?;
             return self.write_impl(to, tp, whole, how, internal);
-        }
-        // A script's write ends the binding of this member, not of the
-        // others; the write ends the whole binding, so it is made again.
-        let others = self.bound_members(to, tp).filter(|list| {
-            list.borrow_mut().retain(|(m, _)| *m != member);
-            !list.borrow().is_empty()
-        });
-        self.write_impl(to, tp, whole, how, internal)?;
-        match others {
-            Some(list) => self.bind_members(to, tp, list, false, Free::Never),
-            None => Ok(()),
-        }
+        };
+        // It ends the binding of this member, not of the others. The
+        // write ends the whole binding, so it is made again.
+        let free = if how == WriteKind::Initial {
+            // As its object is made, when the others may not have run yet:
+            // they are not read.
+            self.check_member(to, tp, &member)?;
+            members.borrow_mut().fix(&member, self.plain(v));
+            let settled = members.borrow().settled();
+            if let Some(whole) = settled {
+                return self.write_impl(to, tp, whole, how, internal);
+            }
+            Free::First
+        } else {
+            let whole = self.with_member_of(to, tp, &member, v)?;
+            self.write_impl(to, tp, whole.clone(), how, internal)?;
+            let mut m = members.borrow_mut();
+            m.end_whole(whole);
+            m.fix(&member, self.plain(v));
+            if m.settled().is_some() {
+                return Ok(());
+            }
+            Free::Never
+        };
+        self.bind_members(to, tp, members, internal, free)
     }
 
-    /// A binding through an alias of `to`'s `tp`'s `member`.
+    /// A binding of `to`'s `tp`'s `member` alone, through an alias of it.
     pub(crate) fn bind_member(
         &self,
         (to, tp, member): (ObjectId, PropIndex, Atom),
@@ -127,49 +148,14 @@ impl Engine {
         internal: bool,
         free: Free,
     ) -> Result<(), EngineError> {
-        let all = self.extension::<MemberBindings>();
-        let list = all.of.borrow_mut().entry((to, tp)).or_default().clone();
-        // What was bound before a write of the whole property went with it.
-        if !self.is_bound(to, tp) {
-            list.borrow_mut().clear();
-        }
-        {
-            let mut l = list.borrow_mut();
-            l.retain(|(m, _)| *m != member);
-            l.push((member, f));
-        }
-        self.bind_members(to, tp, list, internal, free)
-    }
-
-    fn bound_members(&self, to: ObjectId, tp: PropIndex) -> Option<Members> {
-        if !self.is_bound(to, tp) {
-            return None;
-        }
-        let all = self.extension::<MemberBindings>();
-        all.of.borrow().get(&(to, tp)).cloned()
-    }
-
-    fn bind_members(
-        &self,
-        to: ObjectId,
-        tp: PropIndex,
-        list: Members,
-        internal: bool,
-        free: Free,
-    ) -> Result<(), EngineError> {
-        let ty = self
-            .meta_of(to)
-            .and_then(|m| m.property(tp).map(|p| p.ty.clone()))
-            .ok_or(EngineError::DeadObject(to))?;
-        let whole: BindingFn = Box::new(move |e| {
-            let mut l = list.try_borrow_mut().ok()?;
-            // The members no alias binds are as they are now.
-            let mut v = e.untrack(|| e.read(to, tp));
-            for (member, f) in l.iter_mut() {
-                v = v.with_member(&ty, member, &e.plain(&f(e)?))?;
-            }
-            Some(v)
+        let ty = self.check_member(to, tp, &member)?;
+        let members = self.members_bound(to, tp).unwrap_or_else(|| {
+            let now = self.untrack(|| self.read(to, tp));
+            Rc::new(RefCell::new(ValueMembers::on_value(ty, now)))
         });
-        self.bind_free(to, tp, whole, internal, free)
+        members
+            .borrow_mut()
+            .follow(&member, Give::Fn(Rc::new(RefCell::new(f))));
+        self.bind_members(to, tp, members, internal, free)
     }
 }
