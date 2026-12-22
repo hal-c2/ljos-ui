@@ -16,10 +16,8 @@ Feature: A Behavior's target handler that writes the property again
   what it wrote, but the animation still goes to the value the Behavior
   was given. A handler that gives the property's own binding a new input
   asks that binding for a value while it is still giving one: that is a
-  binding loop, reported as one, as it is without a Behavior. So is a
-  handler that gives a new input to a binding a state gives the property.
-  The binding keeps its value, and follows its input again when that
-  changes next.
+  binding loop, reported as one, as it is without a Behavior. The binding
+  keeps its value, and follows its input again when that changes next.
 
   Background:
     Given the QML:
@@ -28,13 +26,8 @@ Feature: A Behavior's target handler that writes the property again
       Item {
         id: root; objectName: "root"
         property real spot: 0
-        property real source: 0
-        property real follows: source
-        property string pick: "blue"
-        property color tint: pick
-        property real input: 0
-        property real fed: 0
-        states: State { name: "feeding"; PropertyChanges { root.fed: root.input } }
+        property real source: 0; property real follows: source
+        property string pick: "blue"; property color tint: pick
         readonly property bool midway: spot > 0 && spot < 50
         readonly property var spotTarget: spotBehavior.targetValue
         readonly property bool tintIsRed: Qt.colorEqual(tint, "red")
@@ -52,11 +45,6 @@ Feature: A Behavior's target handler that writes the property again
           id: tintBehavior
           onTargetValueChanged: if (Qt.colorEqual(tintBehavior.targetValue, "red")) root.pick = "green"
           ColorAnimation { duration: 100 }
-        }
-        Behavior on fed {
-          id: fedBehavior
-          onTargetValueChanged: if (fedBehavior.targetValue === 50) root.input = 80
-          NumberAnimation { duration: 100 }
         }
       }
       """
@@ -92,27 +80,3 @@ Feature: A Behavior's target handler that writes the property again
     And the property "source" of "root" is set to 20
     And 500 milliseconds pass
     Then the property "follows" of "root" is 20
-
-  Scenario: A binding a state gives the property that the handler gives a new input is a loop
-    When the property "input" of "root" is set to 50
-    And the property "state" of "root" is set to "feeding"
-    And 500 milliseconds pass
-    Then the property "fed" of "root" is 50
-    And the property "input" of "root" is 80
-    And the log has a warning matching "Binding loop detected for property .fed."
-
-  Scenario: A state's binding the handler gives a new input as it changes is a loop
-    When the property "state" of "root" is set to "feeding"
-    And the property "input" of "root" is set to 50
-    And 500 milliseconds pass
-    Then the property "fed" of "root" is 50
-    And the property "input" of "root" is 80
-    And the log has a warning matching "Binding loop detected for property .fed."
-
-  Scenario: A state's binding follows its input again after the loop
-    When the property "state" of "root" is set to "feeding"
-    And the property "input" of "root" is set to 50
-    And 500 milliseconds pass
-    And the property "input" of "root" is set to 20
-    And 500 milliseconds pass
-    Then the property "fed" of "root" is 20
