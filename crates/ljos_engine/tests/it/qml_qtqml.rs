@@ -2,6 +2,9 @@
 
 use crate::support;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use ljos_engine::Value;
 use ljos_runtime::Clock;
 use support::engine;
@@ -300,6 +303,110 @@ Item {
     );
     assert_eq!(h.num(root, "ticks"), 1.0);
     assert_eq!(due(&h), Some(ljos_runtime::Time::from_millis(400)));
+}
+
+/// Asks for itself again at `at` each time it runs, as an animation whose
+/// clock has been taken from it does, up to a bound of its own: a call that
+/// ran every one of them would never return.
+fn ask_again(e: &ljos_engine::Engine, at: ljos_runtime::Time, runs: Rc<Cell<u32>>) {
+    e.call_at(at, move |e| {
+        runs.set(runs.get() + 1);
+        if runs.get() < 1000 {
+            ask_again(e, at, runs);
+        }
+    });
+}
+
+#[test]
+fn a_call_that_asks_again_at_a_time_past_runs_once_a_turn() {
+    let h = engine();
+    h.clock.advance_ms(100);
+    let now = h.clock.now();
+    for at in [40, 100] {
+        let runs = Rc::new(Cell::new(0));
+        ask_again(
+            &h.engine,
+            ljos_runtime::Time::from_millis(at),
+            Rc::clone(&runs),
+        );
+        h.engine.advance_timers(now);
+        assert_eq!(runs.get(), 1, "asked for at {at} ms");
+        // It is still due, so the host makes its next turn at once.
+        assert!(h.engine.next_timer_deadline().is_some_and(|t| t <= now));
+        h.engine.advance_timers(now);
+        assert_eq!(runs.get(), 2, "asked for at {at} ms");
+    }
+}
+
+/// Two calls that ask for each other at a time past are no way round it.
+#[test]
+fn calls_that_ask_for_each_other_at_a_time_past_run_once_a_turn() {
+    fn ask(e: &ljos_engine::Engine, at: u64, other: u64, runs: Rc<Cell<u32>>) {
+        e.call_at(ljos_runtime::Time::from_millis(at), move |e| {
+            runs.set(runs.get() + 1);
+            if runs.get() < 1000 {
+                ask(e, other, at, runs);
+            }
+        });
+    }
+    let h = engine();
+    h.clock.advance_ms(100);
+    let runs = Rc::new(Cell::new(0));
+    ask(&h.engine, 40, 60, Rc::clone(&runs));
+    h.engine.advance_timers(h.clock.now());
+    // 40 asks for 60, which is after it; 60 asks for 40, which is not.
+    assert_eq!(runs.get(), 2);
+}
+
+/// A clock that jumped is caught up on in one call: what each run asks for
+/// is after the run that asked.
+#[test]
+fn calls_asked_for_one_after_another_are_caught_up_on_in_one_turn() {
+    fn tick(e: &ljos_engine::Engine, at: ljos_runtime::Time, runs: Rc<Cell<u32>>) {
+        e.call_at(at, move |e| {
+            runs.set(runs.get() + 1);
+            tick(e, at + std::time::Duration::from_millis(16), runs);
+        });
+    }
+    let h = engine();
+    let runs = Rc::new(Cell::new(0));
+    tick(
+        &h.engine,
+        ljos_runtime::Time::from_millis(16),
+        Rc::clone(&runs),
+    );
+    h.clock.advance_ms(160);
+    h.engine.advance_timers(h.clock.now());
+    assert_eq!(runs.get(), 10);
+    assert_eq!(
+        h.engine.next_timer_deadline(),
+        Some(ljos_runtime::Time::from_millis(176))
+    );
+}
+
+/// A 0 ms timer its own handler starts again triggers once a turn, and
+/// other timers come in between, as Qt's do.
+#[test]
+fn a_timer_of_no_interval_started_again_by_its_handler_triggers_once_a_turn() {
+    let h = engine();
+    let root = h.load(
+        r#"import QtQuick
+Item {
+  property int ticks: 0
+  property int others: 0
+  Timer { id: t; interval: 0; running: true; onTriggered: { ticks++; if (ticks < 1000) t.restart() } }
+  Timer { interval: 1; running: true; onTriggered: others++ }
+}
+"#,
+    );
+    h.clock.advance_ms(1);
+    let now = h.clock.now();
+    h.engine.advance_timers(now);
+    assert_eq!(h.num(root, "others"), 1.0);
+    let first = h.num(root, "ticks");
+    assert!(first <= 2.0, "ticked {first} times in one turn");
+    h.engine.advance_timers(now);
+    assert_eq!(h.num(root, "ticks"), first + 1.0);
 }
 
 #[test]

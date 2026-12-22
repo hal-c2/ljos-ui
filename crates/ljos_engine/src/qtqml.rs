@@ -9,6 +9,7 @@
 
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -670,11 +671,14 @@ impl Timer {
         let me = cx.this;
         cx.engine
             .watch(me, Timer::RUNNING.index, move |e, _| e.timer_arm(me, true))?;
-        cx.engine.watch(me, Timer::INTERVAL.index, move |e, _| {
-            if e.untrack(|| e.get(me, Timer::RUNNING)).unwrap_or(false) {
-                e.timer_arm(me, false);
-            }
-        })?;
+        // A running timer starts over with either (checked with qml6).
+        for prop in [Timer::INTERVAL.index, Timer::REPEAT.index] {
+            cx.engine.watch(me, prop, move |e, _| {
+                if e.untrack(|| e.get(me, Timer::RUNNING)).unwrap_or(false) {
+                    e.timer_arm(me, false);
+                }
+            })?;
+        }
         cx.engine.timer_arm(me, true);
         Ok(())
     }
@@ -918,6 +922,16 @@ pub(crate) fn unpark_timers(engine: &Engine) {
     }
 }
 
+impl Timer {
+    /// Whether it runs and yet has no next time to trigger at.
+    ///
+    /// Qt 6.11: a repeating timer with no interval between its runs never
+    /// triggers, but for `triggeredOnStart`.
+    fn never_comes_due(&self) -> bool {
+        self.repeat && self.interval <= 0
+    }
+}
+
 impl Engine {
     /// The clock timers read. A [`SystemClock`] unless set.
     pub fn set_clock(&self, clock: Rc<dyn Clock>) {
@@ -1052,6 +1066,11 @@ impl Engine {
     /// came due between turns, while the host waited or a virtual clock
     /// jumped, are caught up on, as if the host had woken for each, up to
     /// a hundred runs.
+    ///
+    /// What a timer that fires here arms at its own deadline or before
+    /// (a call for now, a timer of 0 ms, the next tick of a clock that
+    /// stands still) is left for the next call, though it is due: time
+    /// moves on along every chain of timers, so each call ends.
     pub fn advance_timers(&self, now: Time) {
         self.advance_timers_with(now, None);
     }
@@ -1084,9 +1103,10 @@ impl Engine {
         // comes due next, even one of 0 ms, or a `Qt.callLater` fires: the
         // deferred delete was asked for first (qml6). What its handlers arm
         // is the next turn's: they ran before the turn's timers, not as one.
-        let armed = self.next_timer_id();
+        let mut left = BTreeSet::new();
+        let mut armed = self.next_timer_id();
         self.process_deferred_deletes();
-        let armed = armed..self.next_timer_id();
+        self.leave_made(armed, Time::MAX, &mut left);
         let mut fired: FxHashMap<ObjectId, u32> = FxHashMap::default();
         loop {
             let next = {
@@ -1095,13 +1115,14 @@ impl Engine {
                     Some((ids, by)) => st
                         .sched
                         .due_or_made(now, ids.clone(), *by)
-                        .but(armed.clone())
+                        .but(&left)
                         .next(),
-                    None => st.sched.due(now).but(armed.clone()).next(),
+                    None => st.sched.due(now).but(&left).next(),
                 };
                 d.and_then(|d| st.pending.remove(&d.id).map(|p| (d, p)))
             };
             let Some((due, what)) = next else { break };
+            armed = self.next_timer_id();
             match what {
                 Pending::Destroy(o) => {
                     self.destroy(o);
@@ -1144,6 +1165,7 @@ impl Engine {
                     self.timer_fire(o, due.deadline, skip, began, due.origin);
                 }
             }
+            self.leave_made(armed, due.deadline, &mut left);
         }
         // Every run due by `now` has fired, so what is armed is due after
         // it: the busy times that ended by then cannot hold one.
@@ -1154,6 +1176,13 @@ impl Engine {
         self.run_pending_calls();
         self.process_deferred_deletes();
         self.note_busy(began);
+    }
+
+    /// Adds to `left` the timers armed since `first` that are due at `by`
+    /// or before.
+    fn leave_made(&self, first: TimerId, by: Time, left: &mut BTreeSet<TimerId>) {
+        let st = self.inner.timers.borrow();
+        left.extend(st.sched.made_due(first..st.sched.next_timer_id(), by));
     }
 
     /// The engine worked from `from` until now: on a clock that moved
@@ -1290,7 +1319,9 @@ impl Engine {
     /// Runs `f` once when the engine's clock reaches `at`, from
     /// [`Engine::advance_timers`]. For native deadlines that must not poll,
     /// such as a media clock's next frame or the end of a stream. One at
-    /// or before now is due at once ([`Engine::next_timer_deadline`]).
+    /// or before now is due at once ([`Engine::next_timer_deadline`]). One
+    /// that `f` itself asks for at `at` or before runs from the next
+    /// [`Engine::advance_timers`], so that `f` may ask again each time.
     pub fn call_at(&self, at: Time, f: impl FnOnce(&Engine) + 'static) -> TimerId {
         let id = {
             let mut st = self.inner.timers.borrow_mut();
@@ -1333,8 +1364,15 @@ impl Engine {
     /// (Re)starts or stops `obj`'s timer to match `running`. `on_start`:
     /// this is a start, so `triggeredOnStart` applies.
     pub(crate) fn timer_arm(&self, obj: ObjectId, on_start: bool) {
-        let Ok((running, interval, on_start_flag)) = self.untrack(|| {
-            self.with::<Timer, _>(obj, |t| (t.running, t.interval, t.triggered_on_start))
+        let Ok((running, interval, on_start_flag, still)) = self.untrack(|| {
+            self.with::<Timer, _>(obj, |t| {
+                (
+                    t.running,
+                    t.interval,
+                    t.triggered_on_start,
+                    t.never_comes_due(),
+                )
+            })
         }) else {
             return;
         };
@@ -1373,6 +1411,10 @@ impl Engine {
         let now = self.now();
         if self.is_frozen(obj) {
             let posted = on_start && on_start_flag;
+            if still && !posted {
+                self.inner.timers.borrow_mut().parked.remove(&obj);
+                return;
+            }
             let due = match posted {
                 true => now,
                 false => now + Duration::from_millis(u64::try_from(interval.max(0)).unwrap_or(0)),
@@ -1381,7 +1423,9 @@ impl Engine {
             return;
         }
         self.inner.timers.borrow_mut().parked.remove(&obj);
-        self.timer_schedule(obj, now, interval, None);
+        if !still {
+            self.timer_schedule(obj, now, interval, None);
+        }
         // Starts within one turn trigger once (checked with qml6).
         let posted = self.inner.timers.borrow().by_start.contains_key(&obj);
         if on_start && on_start_flag && !posted {
@@ -1439,8 +1483,8 @@ impl Engine {
         if ljos_runtime::observe::is_enabled() {
             *self.inner.timers.borrow_mut().fired.entry(obj).or_default() += 1;
         }
-        if repeat {
-            let step = u64::try_from(interval.max(1)).unwrap_or(1) * 1000;
+        if repeat && interval > 0 {
+            let step = u64::try_from(interval).unwrap_or(1) * 1000;
             // The first run of the timer's phase after `t`.
             let after = |t: Time| {
                 // Both are microseconds on the same clock, so this fits.
@@ -1464,8 +1508,8 @@ impl Engine {
                     next = after(end);
                 }
             }
-            self.timer_schedule_at(obj, next, interval.max(1), Some(origin));
-        } else {
+            self.timer_schedule_at(obj, next, interval, Some(origin));
+        } else if !repeat {
             // The timer stopping itself is not an assignment: a binding on
             // `running` stays.
             let _ = self.write_internal(
