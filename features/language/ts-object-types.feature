@@ -409,10 +409,10 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       Then the check reports:
         """
         objects.ts:3:39: error: `one.a` is a number[]; this gives it a string[] [ts-assign-type]
-        objects.ts:3:39: error: `a` is given again by the spread after it, which always overwrites this one [ts-assign-type]
+        objects.ts:3:39: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
         objects.ts:4:61: error: `spread.a` is a number[] or a boolean[]; this gives it a string[] [ts-assign-type]
-        objects.ts:4:61: error: `a` is given again by the spread after it, which always overwrites this one [ts-assign-type]
-        objects.ts:5:75: error: `a` is given again by the spread after it, which always overwrites this one [ts-assign-type]
+        objects.ts:4:61: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:5:75: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
         objects.ts:5:80: error: `nested.a.b` is a number[] or a boolean[]; this gives it a string[] [ts-assign-type]
         2 files, 6 errors, 0 warnings
         ljos: 6 errors

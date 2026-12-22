@@ -119,9 +119,10 @@ pub(super) fn document<'a, O: TypeOracle>(
     // lowered to is the compiler's, and a subject it repeats in each arm
     // is one place of the file.
     found.retain(|(code, _, span)| !(is_style(*code) && map.is_written(span.start)));
-    // A sum's `i18n-concat` starts where its first value does, and a
-    // renamed member's write where the write does, which may have a
-    // finding of its own; each is said.
+    // A sum's `i18n-concat` starts where its first value does, a renamed
+    // member's write where the write does, and a member a spread writes
+    // over where the member does, which may have a finding of its own;
+    // each is said.
     let at = |code: &Code, span: &Span| (map.start(span.start), said_apart(*code));
     found.sort_by_key(|(code, _, span)| at(code, span));
     found.dedup_by_key(|(code, _, span)| at(code, span));
@@ -143,11 +144,15 @@ pub(super) fn document<'a, O: TypeOracle>(
     }
 }
 
-/// A warning told beside whatever else is found where it starts: a sum's
+/// What is told beside whatever else is found where it starts: a sum's
 /// `i18n-concat` starts at its first value, a renamed member's write at the
-/// write, and either may be wrong in its own right too.
+/// write, and a member a spread writes over (TS2783) at the member, which
+/// may be wrong in its own right too (TS2322 at the same key).
 fn said_apart(code: Code) -> bool {
-    matches!(code, Code::I18nConcat | Code::RenamedMember)
+    matches!(
+        code,
+        Code::I18nConcat | Code::RenamedMember | Code::TsOverwritten
+    )
 }
 
 /// The rules about how a script is written rather than what it does.

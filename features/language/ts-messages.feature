@@ -327,8 +327,7 @@ Feature: A checker message names the types as TypeScript writes them, where Type
   # one), whatever its body returns: what it yields, `never` where it yields nothing, and what it
   # returns, `void` where it returns nothing. A yield or return of one literal widens, of several
   # keeps them. What a `yield` gives is what `next` is passed, which only a written return type
-  # types: one whose value is read asks for it, one whose value is dropped does not. TypeScript
-  # writes `"x" | 1` where Ljós keeps the order the literals are written in (#1563).
+  # types: one whose value is read asks for it, one whose value is dropped does not.
   Scenario: A generator's call is its generator, named by what it yields and returns
     Given the file "messages.ts" without its indentation:
       """ts
@@ -356,11 +355,11 @@ Feature: A checker message names the types as TypeScript writes them, where Type
       """
       messages.ts:2:14: error: `n` is a number; this gives it a Generator<never, number, unknown> [ts-assign-type]
       messages.ts:4:14: error: `t` is a string; this gives it a Generator<never, string, unknown> [ts-assign-type]
-      messages.ts:6:14: error: `m` is a number; this gives it a Generator<1 | "x", boolean, unknown> [ts-assign-type]
+      messages.ts:6:14: error: `m` is a number; this gives it a Generator<"x" | 1, boolean, unknown> [ts-assign-type]
       messages.ts:8:14: error: `w` is a number; this gives it a Generator<1 | 2, void, unknown> [ts-assign-type]
       messages.ts:10:14: error: `b` is a number; this gives it a Generator<undefined, void, unknown> [ts-assign-type]
       messages.ts:12:14: error: `a` is a number; this gives it an AsyncGenerator<number, void, unknown> [ts-assign-type]
-      messages.ts:14:14: error: `p` is a number; this gives it a Generator<1 | "x", void, unknown> [ts-assign-type]
+      messages.ts:14:14: error: `p` is a number; this gives it a Generator<"x" | 1, void, unknown> [ts-assign-type]
       messages.ts:15:14: error: `spread` is a string[]; this gives it a (1 | 2)[] [ts-assign-type]
       messages.ts:16:31: error: what this `yield` gives is what `next` is passed, which nothing types: write the generator's return type (`Generator<number, void, string>`, say) [ts-no-any]
       2 files, 9 errors, 0 warnings

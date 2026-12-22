@@ -223,6 +223,10 @@ pub enum Code {
     /// The checker: a mutable array, or a function, given where what it
     /// would be given or written does not fit it.
     TsVariance,
+    /// The checker: a member written before a spread that always gives
+    /// it again, a value nothing reads (TypeScript's TS2783). Said apart
+    /// from what is said at the same place, as TypeScript says both.
+    TsOverwritten,
     /// The checker: what the subset leaves out of JavaScript.
     TsForbidden,
     /// The checker: a JavaScript file reached with no declarations beside
@@ -371,6 +375,7 @@ impl Code {
             Code::TsIndexUndefined => "ts-index-undefined",
             Code::TsOptionalExact => "ts-optional-exact",
             Code::TsVariance => "ts-variance",
+            Code::TsOverwritten => "ts-overwritten",
             Code::TsForbidden => "ts-forbidden",
             Code::TsBoundary => "ts-boundary",
             Code::JsScript => "js-script",
