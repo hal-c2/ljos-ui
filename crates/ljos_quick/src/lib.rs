@@ -213,7 +213,7 @@ pub use repeater::Repeater;
 pub use reread::{Reread, Rereads};
 pub use router::{
     Delivery, Link, NavigateError, Outlet, Route, Router, RouterInfo, deliver_url, navigate_to,
-    router_info, routers,
+    router_info, routers, set_link_handler,
 };
 pub use safe_area::{SafeArea, SafeAreaAttached, safe_area_insets, set_safe_area_insets};
 pub use scene::{
