@@ -8,7 +8,16 @@ use ljos_runtime::Time;
 
 use super::{Options, Report, Severity, audit};
 
+/// An engine whose turns take no time unless the test says so, so that no
+/// report here depends on how fast the machine is.
 pub(super) fn engine() -> Engine {
+    let e = on_the_machine_s_clock();
+    crate::steady_turns(&e);
+    e
+}
+
+/// An engine as an application has it, its turns timed on the wall clock.
+pub(super) fn on_the_machine_s_clock() -> Engine {
     let e = Engine::new();
     ljos_quick::register(&e);
     ljos_controls::register(&e);
