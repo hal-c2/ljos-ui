@@ -564,7 +564,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
     # TypeScript 7.0.2: TS1117 at the bracket of 2:31, 3:33, 4:31, 5:33 and 6:30 and at the `a` of 7:34,
     # and TS2300 at the bracket of 9:51: of two methods a symbol names, only the later one is said. `-0`
     # is no `0` (8), and a symbol is no string spelt like it (10). Ljós reads no key in brackets but a
-    # symbol's, and says so beside it (`ts-no-any`).
+    # string, a number and a symbol, and says so beside it (`ts-no-any`).
     Scenario: A name in brackets is the member it stands for
       Given the file "objects.ts" without its indentation:
         """ts
@@ -584,21 +584,18 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       Then the check reports:
         """
         objects.ts:2:31: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
-        objects.ts:2:32: error: `"a"` has no type: write each member of the object as `name: value` [ts-no-any]
         objects.ts:3:33: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
         objects.ts:3:34: error: ``a`` has no type: write each member of the object as `name: value` [ts-no-any]
         objects.ts:4:31: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
-        objects.ts:4:32: error: `1` has no type: write each member of the object as `name: value` [ts-no-any]
         objects.ts:5:33: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
         objects.ts:5:34: error: `-1` has no type: write each member of the object as `name: value` [ts-no-any]
         objects.ts:6:30: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
         objects.ts:6:31: error: `key` has no type: write each member of the object as `name: value` [ts-no-any]
-        objects.ts:7:25: error: `"a"` has no type: write each member of the object as `name: value` [ts-no-any]
         objects.ts:7:34: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
         objects.ts:8:30: error: `-0` has no type: write each member of the object as `name: value` [ts-no-any]
         objects.ts:9:51: error: Duplicate identifier '[Symbol.dispose]'. [ts-duplicate-member]
-        2 files, 14 errors, 0 warnings
-        ljos: 14 errors
+        2 files, 11 errors, 0 warnings
+        ljos: 11 errors
         """
 
     # TypeScript 7.0.2: 1 and 2 are accepted, a getter and its setter; TS1118 at 3:52, 4:56 and 5:76, an
@@ -696,8 +693,8 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:4:37: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
         objects.ts:5:38: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
         objects.ts:5:44: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
-        objects.ts:6:23: error: this satisfies `{ a: number }`, whose `a` is a number; this gives it a string [ts-assign-type]
-        objects.ts:6:29: error: this satisfies `{ a: number }`, whose `a` is a number; this gives it a string [ts-assign-type]
+        objects.ts:6:23: error: `a` is a number; this gives it a string [ts-assign-type]
+        objects.ts:6:29: error: `a` is a number; this gives it a string [ts-assign-type]
         objects.ts:6:29: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
         objects.ts:7:45: error: `extra` is `{ a: number }`, which has no `b` [ts-assign-type]
         objects.ts:7:51: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
