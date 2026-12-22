@@ -581,8 +581,11 @@ impl<O: TypeOracle + Clone> Reloader<O> {
         if std::mem::take(&mut self.rescan) {
             // The directory is read whole, so what was touched is in it.
             self.touched.clear();
+            let unread = self.session.unread().clone();
             if self.session.rescan().is_ok() {
                 changed |= self.prints.replace(texts(&self.session));
+                // One that cannot be read has no text to tell it by.
+                changed |= *self.session.unread() != unread;
             }
         }
         self.read.clear();
@@ -602,17 +605,31 @@ impl<O: TypeOracle + Clone> Reloader<O> {
                     waiting = true;
                 }
                 Ok(text) => {
+                    // Mended with the text it had, it is a change all the
+                    // same: the error is over.
+                    changed |= self.session.read_again(&key);
                     self.staged.entry(key).or_insert(Some(text));
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    changed |= self.session.read_again(&key);
                     self.staged.entry(key).or_insert(None);
                 }
-                // Refused: what the file was stays (`read_file`).
-                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                // Refused by the user's directory, and not by the system:
+                // what the file was stays (`read_file`).
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::PermissionDenied
+                        && e.raw_os_error().is_none() =>
+                {
+                    self.session.set_unread(&key, &read, &e);
                     self.refused |= self.session.is_layered();
                 }
-                // Not readable now (being written, not text): the event
-                // that follows the end of the write brings it back.
+                // There and not readable now: it has its name all the same.
+                // One being written is read again before it is told
+                // (`Build::Unsettled`), and the event that follows the end
+                // of the write brings it back.
+                Err(e) if read.is_file() => {
+                    changed |= self.session.set_unread(&key, &read, &e);
+                }
                 Err(_) => {}
             }
         }

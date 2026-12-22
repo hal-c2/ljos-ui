@@ -16,6 +16,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+use crate::project::why_unread;
 use crate::reload::CompileFault;
 
 /// Why a file or an address was not loaded.
@@ -36,6 +37,10 @@ pub enum Refusal {
     /// A name that is not text.
     #[error("{0}: a file name that is not text")]
     Unnamed(String),
+    /// A component file that is there and cannot be read, with why: it is
+    /// not UTF-8, say.
+    #[error("{0}: {1}")]
+    Unread(String, String),
 }
 
 impl Refusal {
@@ -43,14 +48,17 @@ impl Refusal {
     /// not compile.
     #[must_use]
     pub fn fault(&self) -> CompileFault {
-        let file = match self {
-            Self::LinkOut(f) | Self::Outside(f) | Self::Network(f) | Self::Unnamed(f) => f.clone(),
+        let (file, message) = match self {
+            Self::LinkOut(f) | Self::Outside(f) | Self::Network(f) | Self::Unnamed(f) => {
+                (f, format!("refused: {self}"))
+            }
+            Self::Unread(f, why) => (f, why.clone()),
         };
         CompileFault {
-            file,
+            file: file.clone(),
             line: 0,
             column: 0,
-            message: format!("refused: {self}"),
+            message,
         }
     }
 }
@@ -322,7 +330,14 @@ impl UserDir {
                         files.insert(relative, text);
                     }
                     Err(ReadError::Refused(why)) => refused.push(why),
-                    // Being written, or not text: its next save brings it.
+                    // It has its name, read or not, so it is not passed over.
+                    Err(ReadError::Io(e))
+                        if path.is_file() && ljos_ir::files::is_component_file(&relative) =>
+                    {
+                        refused.push(Refusal::Unread(relative, why_unread(&e)));
+                    }
+                    // Gone, or a script being written or not text: its next
+                    // save brings it.
                     Err(ReadError::Io(_)) => {}
                 }
             }
@@ -619,6 +634,23 @@ mod tests {
             assert_eq!(files.keys().collect::<Vec<_>>(), [module]);
             assert!(refused.is_empty(), "{refused:?}");
         }
+    }
+
+    #[test]
+    fn a_component_file_that_cannot_be_read_is_told_with_why() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("Card.ljos"), b"Item { \xff\xfe }").unwrap();
+        std::fs::write(root.path().join("Card.qml"), "Item {}").unwrap();
+        let dir = UserDir::new(root.path());
+        let (files, refused) = dir.list(|name| name.starts_with("Card."));
+        assert_eq!(files.keys().collect::<Vec<_>>(), ["Card.qml"]);
+        let unread = Refusal::Unread("Card.ljos".to_owned(), "not UTF-8".to_owned());
+        assert_eq!(refused, [unread]);
+        let fault = refused[0].fault();
+        assert_eq!(
+            (fault.file.as_str(), fault.message.as_str()),
+            ("Card.ljos", "not UTF-8")
+        );
     }
 
     #[cfg(unix)]

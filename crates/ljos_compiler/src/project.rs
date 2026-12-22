@@ -90,9 +90,12 @@ pub struct Project<O> {
     displaced: BTreeMap<String, String>,
     /// Where each file read from disk is ([`Self::load_roots`]).
     paths: BTreeMap<String, PathBuf>,
-    /// The QML files under the roots that were not read, by key, with
-    /// where each is and why ([`Self::left_out`]).
-    left_out: BTreeMap<String, (PathBuf, String)>,
+    /// The QML files under the roots that were not read, by key and where
+    /// each is, with why ([`Self::left_out`]).
+    left_out: BTreeMap<(String, PathBuf), String>,
+    /// The keys of a component file that is there and cannot be read, with
+    /// its extension and why ([`Self::unreadable`]).
+    unreadable: BTreeMap<String, (Dialect, String)>,
     /// The keys whose file is `.ljos`, of Ljós's API whatever it imports
     /// (docs/DIALECT.md §4.23); every other file is `.qml`.
     ljos: BTreeSet<String>,
@@ -163,6 +166,15 @@ struct Tree {
     resource_dirs: Vec<(String, PathBuf)>,
 }
 
+/// Why a component file that is there was not read.
+pub(crate) fn why_unread(e: &std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::InvalidData {
+        "not UTF-8".to_owned()
+    } else {
+        format!("cannot be read: {e}")
+    }
+}
+
 impl<O: TypeOracle> Project<O> {
     pub fn new(oracle: O) -> Self {
         Self {
@@ -173,6 +185,7 @@ impl<O: TypeOracle> Project<O> {
             displaced: BTreeMap::new(),
             paths: BTreeMap::new(),
             left_out: BTreeMap::new(),
+            unreadable: BTreeMap::new(),
             ljos: BTreeSet::new(),
             clashes: BTreeSet::new(),
             scripts: BTreeMap::new(),
@@ -310,6 +323,30 @@ impl<O: TypeOracle> Project<O> {
         } else {
             self.clashes.remove(key);
         }
+    }
+
+    /// The component file of `key` that is there and cannot be read: its
+    /// extension, and why. It has the name all the same, so the file of the
+    /// other extension beside it is not read; a later root's file of the
+    /// key is.
+    pub fn unreadable(&self, key: &str) -> Option<(Dialect, &str)> {
+        self.unreadable
+            .get(key)
+            .map(|(dialect, why)| (*dialect, why.as_str()))
+    }
+
+    /// The keys that have an [`unreadable`](Self::unreadable) file, in order.
+    pub(crate) fn unreadable_keys(&self) -> impl Iterator<Item = &str> {
+        self.unreadable.keys().map(String::as_str)
+    }
+
+    /// Says what [`unreadable`](Self::unreadable) of `key` is now, for a
+    /// project whose files change after they were read.
+    pub(crate) fn set_unreadable(&mut self, key: &str, unreadable: Option<(Dialect, String)>) {
+        match unreadable {
+            Some(unreadable) => self.unreadable.insert(key.to_owned(), unreadable),
+            None => self.unreadable.remove(key),
+        };
     }
 
     /// Lowers each file written against Qt's API to Ljós's as it comes in,
@@ -934,8 +971,7 @@ impl<O: TypeOracle> Project<O> {
                 project.clashes.insert(key.clone());
                 project
                     .left_out
-                    .entry(key)
-                    .or_insert((PathBuf::from(path), file_names::read_in_place(&read)));
+                    .insert((key, PathBuf::from(path)), file_names::read_in_place(&read));
             } else if file_names::is_component_file(path) {
                 project.add_file(path, text.as_str());
             } else if is_script(path) {
@@ -1065,7 +1101,8 @@ impl<O: TypeOracle> Project<O> {
         }
         // What this root gave, so a `.qml` file beside the `.ljos` one of
         // its name is told apart from one an earlier root has.
-        let mut read_here: HashMap<String, PathBuf> = HashMap::new();
+        // One that cannot be read has its name too: false for it.
+        let mut read_here: HashMap<String, (PathBuf, bool)> = HashMap::new();
         for (dir, names) in &dirs {
             // Of two files of one name, the first is the one read.
             let component_files = file_names::Dialect::READ_ORDER
@@ -1080,20 +1117,28 @@ impl<O: TypeOracle> Project<O> {
                 let Some(key) = key(&path) else {
                     continue;
                 };
-                if let Some(read) = read_here.get(&key) {
-                    let read = file_names::read_in_place(&read.to_string_lossy());
-                    left_out.push((key.clone(), path, read));
+                if let Some((first, read)) = read_here.get(&key) {
+                    let first = first.to_string_lossy();
+                    let why = if *read {
+                        file_names::read_in_place(&first)
+                    } else {
+                        file_names::unread_in_place(&first)
+                    };
+                    left_out.push((key.clone(), path, why));
                     self.clashes.insert(key);
                     continue;
                 }
                 let text = match std::fs::read_to_string(&path) {
                     Ok(text) => text,
                     Err(e) => {
-                        let why = if e.kind() == std::io::ErrorKind::InvalidData {
-                            "not UTF-8".to_owned()
-                        } else {
-                            format!("cannot be read: {e}")
-                        };
+                        let why = why_unread(&e);
+                        if !earlier.contains(&key) {
+                            let dialect = Dialect::of(name).unwrap_or_default();
+                            self.unreadable
+                                .entry(key.clone())
+                                .or_insert((dialect, why.clone()));
+                            read_here.insert(key.clone(), (path.clone(), false));
+                        }
                         left_out.push((key, path, why));
                         continue;
                     }
@@ -1104,7 +1149,7 @@ impl<O: TypeOracle> Project<O> {
                     } else {
                         self.add(&key, text);
                     }
-                    read_here.insert(key.clone(), path.clone());
+                    read_here.insert(key.clone(), (path.clone(), true));
                     self.paths.insert(key, path);
                 }
             }
@@ -1138,9 +1183,11 @@ impl<O: TypeOracle> Project<O> {
                 }
             }
         }
+        let earlier_left_out: HashSet<String> =
+            self.left_out.keys().map(|(key, _)| key.clone()).collect();
         for (key, path, why) in left_out {
-            if !earlier.contains(&key) {
-                self.left_out.entry(key).or_insert((path, why));
+            if !earlier.contains(&key) && !earlier_left_out.contains(&key) {
+                self.left_out.insert((key, path), why);
             }
         }
         for (dir, names) in &dirs {
@@ -1439,10 +1486,17 @@ impl<O: TypeOracle> Project<O> {
             (order.iter().position(|d| Some(*d) == dialect), p.clone())
         });
         let mut added = Vec::new();
+        let mut unread: HashMap<String, PathBuf> = HashMap::new();
         for path in paths {
             let Some(key) = key_under(base, prefix, &path) else {
                 continue;
             };
+            if let Some(first) = unread.get(&key) {
+                let why = file_names::unread_in_place(&first.to_string_lossy());
+                self.clashes.insert(key.clone());
+                self.left_out.insert((key, path), why);
+                continue;
+            }
             if self.sources.contains_key(&key) || self.variants.contains_key(&key) {
                 if self
                     .paths
@@ -1451,12 +1505,21 @@ impl<O: TypeOracle> Project<O> {
                 {
                     self.clashes.insert(key.clone());
                     let read = file_names::read_in_place(&self.file_name(&key));
-                    self.left_out.entry(key).or_insert((path, read));
+                    self.left_out.insert((key, path), read);
                 }
                 continue;
             }
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                continue;
+            let text = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => {
+                    let why = why_unread(&e);
+                    let dialect = Dialect::of(&path.to_string_lossy()).unwrap_or_default();
+                    self.unreadable.insert(key.clone(), (dialect, why.clone()));
+                    self.left_out.insert((key.clone(), path.clone()), why);
+                    unread.insert(key, path);
+                    continue;
+                }
             };
             if has_extension(&path, file_names::LJOS) {
                 self.ljos.insert(key.clone());
@@ -1499,12 +1562,13 @@ impl<O: TypeOracle> Project<O> {
 
     /// The QML files under the roots [`load_roots`](Self::load_roots)
     /// did not read, in key order, each with where it is and why: one that
-    /// is not UTF-8 or cannot be read, and a link, which the walk does not
+    /// is not UTF-8 or cannot be read, the one of the other extension beside
+    /// the file that has the name, and a link, which the walk does not
     /// follow so that it stays in the project.
     pub fn left_out(&self) -> impl Iterator<Item = (&str, &Path, &str)> {
         self.left_out
             .iter()
-            .map(|(key, (path, why))| (key.as_str(), path.as_path(), why.as_str()))
+            .map(|((key, path), why)| (key.as_str(), path.as_path(), why.as_str()))
     }
 
     /// The path the file `key` was read from: none for a file

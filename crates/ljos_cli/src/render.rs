@@ -649,6 +649,12 @@ fn load_project<O: TypeOracle<Type = EngineType>>(
             }
             continue;
         }
+        // Nothing of the project need name it, so nothing else would say it.
+        for d in r.result.as_ref().err().into_iter().flatten() {
+            if d.code == ljos_compiler::Code::LeftOut {
+                eprintln!("{}: {d}", r.name());
+            }
+        }
         out.files += 1;
         out.entry_seen |= r.key == entry;
         out.keys.insert(r.key.clone());
