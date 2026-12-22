@@ -9,7 +9,7 @@ features that a desktop keeps on and a device turns off, the way the tree-shakin
 
 The first board is an ESP32-S3R8 with a 2.1" round 480×480 IPS panel and capacitive touch: two
 Xtensa LX7 cores at 240 MHz, 512 KB of on-chip SRAM, 8 MB of PSRAM, 16 MB of flash, and a button.
-Code runs from flash, so program size is a flash budget (16 MB, shared with the pack and the fonts),
+Code runs from flash, so program size is a flash budget (16 MB, shared with the compiled files and the fonts),
 not a RAM one.
 
 ## The budget
@@ -97,7 +97,7 @@ Each step lands as its own PR with `mise run bench:size` before and after.
 
 The board is not always at hand, and CI has none, so the no_std core is first booted in Espressif's
 fork of QEMU (`-machine esp32s3`). `mise run esp32:qemu` builds `examples/esp32s3-qemu` for
-`xtensa-esp32s3-none-elf` on the esp toolchain (espup), turns it into a 4 MB flash image with
+`xtensa-esp32s3-none-elf` on the esp toolchain (espup), turns it into an 8 MB flash image with
 `espflash save-image --merge`, boots it with no window, and checks what it prints over UART:
 
 1. a boot line;
@@ -232,7 +232,8 @@ the system allocator, as a test has). Its program, `Main.ljos`, is typed through
 links no JS engine: a 480×480 face around the smartwatch's own clock
 (`examples/smartwatch/WallClock.ljos`), whose second hand moves each second the clock reads, a mark
 where the panel is touched and a bar that a button press lengthens. The gate's build compiles both
-files into the pack and their bindings and handlers into Rust, as an app's build does. The rest of
+files into Rust, the files as constants the engine reads in place and their bindings and handlers
+as functions, as a device's build does. The rest of
 the watch joins when it runs without JS: it still has expressions only the JS engine runs (`ljos
 check --stats examples/smartwatch` counts them), the `@backlog` scenarios in
 `features/tooling/small-devices.feature`. The gate scripts ten and a half seconds of fake
@@ -241,22 +242,25 @@ program did not do what was scripted (ten ticks, one press, fifteen frames, no w
 cause), when the runtime's heap high-water mark is over 256 KB, or when it moved more than 1 KiB
 from the number pinned in the gate. What is runtime and what is app follows one rule
 (`ljos_runtime::counting_alloc`): the app is charged for its objects and what they hold; the runtime
-for the program it loaded and the machinery that runs it, the engine, the loaded pack and the
+for the program it loaded and the machinery that runs it, the engine, what it keeps of the loaded files and the
 loader's cache, compiled code's tables and site caches, timers, the painter and every effect or
 watch, the host and its band buffer. The program's start, input and clock run in App scopes, and the
 runtime's work inside them marks itself as the runtime's (`RuntimeWork`), so none of it escapes the
 budget. An object an effect makes (a repeater's delegate) counts as the runtime's, which errs high.
 
-One run on 2026-12-19 (x86_64-unknown-linux-gnu, rustc 1.98.1, debug profile):
+One run on 2026-12-22 (x86_64-unknown-linux-gnu, rustc 1.98.1, debug profile):
 
 | What | Bytes |
 |---|---|
-| Runtime heap high-water mark (pinned) | 125,134 (48 % of 262,144) |
-| App heap high-water mark | 26,952 |
-| Live at idle: runtime / app | 124,902 / 26,228, in 1,705 allocations |
+| Runtime heap high-water mark (pinned) | 89,809 (34 % of 262,144) |
+| App heap high-water mark | 30,328 |
+| Live at idle: runtime / app | 89,577 / 29,508, in 1,048 allocations |
 
-Before the runtime's own work inside the program's App scopes was charged to the runtime, the same
-run counted 116,997 bytes of runtime and 34,453 of app: the loader's cache, compiled code's tables
+The runtime's mark was 123,118 bytes while the engine decoded the program's files onto the heap and
+its lists grew by doubling (Heap, below), and 125,134 before that.
+
+Before the runtime's own work inside the program's App scopes was charged to the runtime, the
+125,134-byte run counted 116,997 bytes of runtime and 34,453 of app: the loader's cache, compiled code's tables
 and site caches, the painter's effect and the timers the program arms moved 8,137 bytes to the
 runtime's side, and the app's mark fell by 7,501. On that earlier count, the face with a timer of
 its own in place of the smartwatch's clock held 103,805 bytes of runtime and 24,490 of app: the clock's file loaded from the pack, the tables of its compiled code and the
@@ -462,16 +466,19 @@ it also keeps two parts of the peak, which it is not to keep:
 - **The decoded IR, 1.14 MB.** The device decodes both packs into compiled files, and the engine
   its screen holds keeps them for as long as the screen runs: a copy of bytes already in flash.
 
-#1585 removes the first: without the standard library those tables no longer double (Heap, below).
-It does not remove the second. The decoded IR it keeps is smaller, as a stripped build leaves the
-scripts' text out of it, but the device still decodes both packs and the screen still holds them.
-`esp32:qemu` now holds the watch to its heap's high-water and live allocations, so either part
-growing back fails the run.
+#1585 removes both: without the standard library those tables no longer double, and the files are
+read where they lie in flash (Heap, below). `esp32:qemu` holds the watch to its heap's high-water and
+live allocations, so either part growing back fails the run.
 
-**Flash** (2026-12-21, esp toolchain, release). With the watch, QEMU's app image is 3,721,344 B of
-the 4,128,768 B factory partition (90.13 %). The board's image is 3,693,485 B (.text 2,333,413,
-.rodata 1,317,436, 42,636 copied to RAM), a quarter of its 16 MB, with 209,380 B of internal SRAM
-statics and 132,376 B left for the stack. The baked glyphs are some 700 KB of it (below).
+**Flash** (2026-12-22, esp toolchain, release). With the watch, QEMU's app image is 4,136,832 B,
+341,824 B more than when its files were an embedded pack: the constants that replaced the pack are
+larger than its packed bytes (.rodata 1,638,488 B, from 1,254,084 B), and the code that decoded it is
+smaller (.text 2,432,821 B, from 2,484,209 B). That is 8,064 B over the factory partition of a 4 MB
+flash, so the QEMU image is made for 8 MB, where it takes 49.70 % of the partition. The board's image is
+4,110,325 B (.text 2,420,233, .rodata 1,643,040, 47,052 copied to RAM), a quarter of its 16 MB,
+with 213,844 B of internal SRAM statics and 127,912 B left for the stack. The constants stay out of
+that SRAM: QEMU's image keeps 168 B more in it than it did with the pack. The baked glyphs are some
+700 KB of the flash (below).
 
 **Heap** (E11, 2026-12-22, QEMU, release). Without std the runtime's tables no longer double: the
 engine's objects, contexts and node keys, its signal connections and their by-object index, the
@@ -488,14 +495,60 @@ program embeds leaves out its scripts' text and the translation catalogue list
 keeps a digest of what was dropped (`CompiledFile::stripped`, IR version 23), so its content key,
 which the compiled code is keyed to, still changes with a script's body. On the main the change
 was first made on, the watch's high-water in QEMU fell from 7,119,114 B to 6,677,116 B (runtime
-3,345,771 to 2,686,871 B; app 3,773,343 to 3,990,245 B, a shift of charge not yet traced), with
+3,345,771 to 2,686,871 B; app 3,773,343 to 3,990,245 B, a shift of charge, traced below), with
 esp-alloc using 6,978,972 B (7,421,724) and the panel pixel for pixel what it was. On top of #1597's
 drawing (8b3094bae) the watch's high-water is 6,866,928 B (runtime 2,963,831 B, app 3,903,097 B),
 with 53,011 allocations live of 96,230 made and esp-alloc using 7,170,892 B of 8,552,448 B.
-`check:memory`'s runtime falls to 123,118 B. `esp32:qemu` now holds a program that
+`check:memory`'s runtime fell to 123,118 B. `esp32:qemu` now holds a program that
 `bench/baseline/esp32-heap.json` names to its high-water and live allocations, 2 % more allowed.
 Until then the heap's lines (`esp32:qemu`, the board's and `check:memory`'s) counted every allocation
 made since boot as the allocations live; they now print the ones live and, after them, those made.
+
+**What the app part's growth was.** Every allocation of the image was recorded with its call stack
+over QEMU's gdb port, and the replay gives the UART's own numbers to within 4 B. The app held no more
+objects than before. A page of a table is charged to whoever's object needed it, and while the watch
+is made that is the app: the pages of `objects` (180,224 B), `node_keys` (49,152 B), the connections'
+index (28,672 B) and the connections (14,336 B), 272,384 B in all, from `make_slot` and `reach` in
+`ljos_runtime::slots`. The doubling tables before them were single blocks that kept the charge of
+their first allocation, the runtime's. The scripts' text that left the IR took some 72,000 B off the
+app's side at the same time. (The images traced are the two on #1597's drawing, whose app part grew
+by 202,026 B.) The pages stay the app's, as they hold its objects.
+
+**Files in place, and room as needed** (#1585, 2026-12-22, QEMU, release).
+
+| | Before | After |
+|---|---:|---:|
+| High-water, B | 6,866,928 | 5,032,785 |
+| runtime's part | 2,963,831 | 2,588,379 |
+| app's part | 3,903,097 | 2,466,815 |
+| Allocations live | 53,011 | 34,142 |
+| esp-alloc's use, B | 7,170,892 | 5,233,572 |
+
+The panel's picture is byte for byte what it was. Three things changed:
+
+- **The compiled files are constants in flash.** 862,787 B in 15,138 blocks was the decoded IR. Which
+  of it is read after load was measured on the host, with every read of the placed constants traced
+  (valgrind's lackey, `examples/smartwatch/device`'s test that lets 62 s of the clock pass): of
+  1,026,684 B, load touches 593,094 B, and the ticking face after it 1,599 B, all of them binding
+  records and their parameters. The names the constants point to are not in those numbers, the
+  scripts' text is. The face makes no object after load. One that does, a delegate or a `Loader`'s
+  item, reads its file's component tree, assignments and handlers again, so a device that had freed
+  them could make none. Freeing them would not lower the high-water mark either, which load sets.
+  So the build writes each file as Rust `static`s (`ljos_compiler::aot::place`) and the engine reads
+  them where they lie (`MapSource::from_placed`, `ljos_engine`'s feature `in-place`). An expression's
+  tier-1 program, kept for when its compiled code gives up, is now made the first time it is run:
+  130,100 B before, 4,828 B after.
+- **A table's page is 16 KiB at most**, not 1,024 slots of any size. The render tree's one page was
+  475,136 B whatever the face drew; its pages now take 274,688 B.
+- **Lists that grow do so by a quarter, not by doubling**, and those whose length is known are made to
+  it (`ljos_runtime::room`): an object's nodes by property (373,632 B before, 43,256 B after, for
+  which the objects' own pages went from 202,752 to 239,616 B), what a binding wrote over (195,472 to
+  61,728 B), the fields each object's readers read, the scopes' node lists and the paths of shapes.
+
+What is left is the live model: node pages 1,683,200 B, binding closures 435,312 B, render nodes
+274,688 B, objects 239,616 B. The largest lists that still double are the graph's own queues, 4,096 B
+and less. The hash tables, which grow by powers of two, hold some 168 KB, the largest of them a type's
+members by name (`MetaObject::lookup`, 75,100 B in 154).
 
 ## E11: what the device drew differently from the desktop
 
