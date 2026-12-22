@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 
 use ljos_front::{
-    Special, TypeOracle,
+    Property, Special, TypeOracle,
     names::{self, Names, Resolution, Target},
     project::Source,
     scope::{Tree, alias_target, handled, is_group},
@@ -32,6 +32,9 @@ use crate::{
     js::{self, ArgValue, Form},
     oracle::{Held, Written, is_color},
 };
+
+/// How many aliases of a file's objects may lead to one another.
+const ALIASES: usize = 16;
 
 mod check;
 pub(crate) use check::scripts_are_javascript;
@@ -862,8 +865,11 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 LjosMember::Object(child) => {
                     // `Behavior on implicitWidth`, `NumberAnimation on size`:
                     // what is set on a read-only property refuses the file
-                    // there, as qml6 does.
-                    if let Some(on) = &child.on
+                    // there, as qml6 does. One written in a group (`font {
+                    // Behavior on pixelSize { } }`) names a member of the
+                    // group, not the object's own property of that name.
+                    if group.is_empty()
+                        && let Some(on) = &child.on
                         && let [name] = on.parts.as_slice()
                     {
                         self.refuses_read_only(owner, name, child.span, true);
@@ -1148,12 +1154,12 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         value: &LjosBindingValue<'_>,
         name_span: Span,
     ) -> bool {
-        let (owner, name) = match path {
+        let (owner, name, own) = match path {
             // A state changes its target's properties, which says nothing
             // of the PropertyChanges' own; one it names by `target:` is
             // refused as the state is entered, as qml6 refuses it.
             [_] if self.special(owner) == Some(Special::PropertyChanges) => return false,
-            [name] => (owner, name),
+            [name] => (owner, name, false),
             // `label.implicitWidth` in a PropertyChanges or a Binding, where
             // `label` is no member of its own but an id: the id's object is
             // given the value, and qml6 refuses the file as it would a
@@ -1167,7 +1173,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     && !matches!(self.tree.lookup(self.types, owner, id), Lookup::Found(_)) =>
             {
                 match self.object_in_sight(owner, id) {
-                    Some(target) => (target, name),
+                    // Its own declaration already gives it its value.
+                    Some(target) => (target, name, true),
                     None => return false,
                 }
             }
@@ -1179,52 +1186,15 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             LjosBindingValue::Object(o) => o.span,
             LjosBindingValue::Objects(_) => name_span,
         };
-        self.refuses_read_only(owner, name, at, false)
+        self.refuses_read_only(owner, name, at, own)
     }
 
     /// Whether `name` is a read-only property of the object at `owner`, as
-    /// [`Self::assigns_read_only`] tells, which is then reported at `at`.
-    /// `own`: one the object declares itself counts too, as it does for
-    /// what is set on the property (`Behavior on size`), which its
-    /// declaration does not give it.
+    /// [`Self::read_only`] tells, which is then reported at `at`.
     fn refuses_read_only(&mut self, owner: usize, name: &str, at: Span, own: bool) -> bool {
-        let object = &self.tree.objects[owner];
-        if let Some(declared) = object.declared.get(name) {
-            let ljos_front::scope::Declared::Property { property, .. } = declared else {
-                return false;
-            };
-            if !own || !property.is_readonly || property.is_list {
-                return false;
-            }
-            let span = self.span(at);
-            self.diagnostics.push(Diagnostic::error(
-                Code::InvalidAssignment,
-                format!("Invalid property assignment: \"{name}\" is a read-only property"),
-                span,
-            ));
-            return true;
-        }
-        let Some(kind) = &object.kind else {
+        let Some(declarer) = self.read_only(owner, name, own, 0) else {
             return false;
         };
-        let Lookup::Found(Member::Property(property)) = self.types.lookup(kind, name) else {
-            return false;
-        };
-        if !property.is_readonly || property.is_list {
-            return false;
-        }
-        // A builtin type's read-only object may be one Ljós gives whole
-        // (`icon: control.icon`), which its table marks read-only too; a
-        // read-only value of one (an implicit size a text works out, a
-        // `real`) is refused as qml6 refuses it.
-        let declarer = self.types.declaring_component(kind, name);
-        if declarer.is_none()
-            && property
-                .value
-                .is_some_and(|ty| !self.types.oracle.is_value(ty))
-        {
-            return false;
-        }
         let span = self.span(at);
         let message = match declarer {
             Some(declarer) => format!(
@@ -1235,6 +1205,71 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         self.diagnostics
             .push(Diagnostic::error(Code::InvalidAssignment, message, span));
         true
+    }
+
+    /// Whether `name` is a read-only property of the object at `owner`, and
+    /// then the component that declares it, where one does.
+    /// `own`: one the object declares `readonly` itself counts too, as it
+    /// does for what is set on the property (`Behavior on size`) or given
+    /// from elsewhere, which its declaration does not give it.
+    /// `aliases` is how many aliases led here: one may be of itself.
+    fn read_only(
+        &self,
+        owner: usize,
+        name: &str,
+        own: bool,
+        aliases: usize,
+    ) -> Option<Option<String>> {
+        let object = &self.tree.objects[owner];
+        if let Some(declared) = object.declared.get(name) {
+            let ljos_front::scope::Declared::Property { property, .. } = declared else {
+                return None;
+            };
+            if property.is_list {
+                return None;
+            }
+            if property.is_readonly {
+                return own.then_some(None);
+            }
+            // An alias is the property it leads to, and one of a whole
+            // object is never written.
+            let (target, path) = self.tree.alias(owner, name)?;
+            let read_only = match path.as_slice() {
+                [] => true,
+                [name] => {
+                    aliases < ALIASES && self.read_only(target, name, true, aliases + 1).is_some()
+                }
+                path => self
+                    .tree
+                    .property(self.types, target, path)
+                    .is_some_and(|property| {
+                        property.is_readonly && !property.is_list && !self.is_whole(&property)
+                    }),
+            };
+            return read_only.then_some(None);
+        }
+        let kind = object.kind.as_ref()?;
+        let Lookup::Found(Member::Property(property)) = self.types.lookup(kind, name) else {
+            return None;
+        };
+        if !property.is_readonly || property.is_list {
+            return None;
+        }
+        let declarer = self.types.declaring_component(kind, name);
+        if declarer.is_none() && self.is_whole(&property) {
+            return None;
+        }
+        Some(declarer)
+    }
+
+    /// Whether a builtin type's property holds an object. Its table marks one
+    /// read-only which Ljós gives whole (`icon: control.icon`); a read-only
+    /// value (an implicit size a text works out, a `real`) is refused as
+    /// qml6 refuses it.
+    fn is_whole(&self, property: &Property<O::Type>) -> bool {
+        property
+            .value
+            .is_some_and(|ty| !self.types.oracle.is_value(ty))
     }
 
     /// How a name `ty` lacks is reported where it is written, if it is

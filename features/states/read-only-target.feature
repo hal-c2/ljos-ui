@@ -56,6 +56,83 @@ Feature: A state, a Binding or an animation takes over no property a file may no
       | NumberAnimation | implicit width   | Text { NumberAnimation on implicitWidth { to: 40; duration: 100 } }                  |
       | Behavior        | alias of its own | Item { readonly property alias size: inner.size; Behavior on size { NumberAnimation { duration: 100 } } } |
 
+  Scenario Outline: A file that <writes> is refused
+    Given the file "Panel.qml":
+      """qml
+      import QtQuick
+      Item {
+        id: panel
+        property bool playing
+        readonly property real energy: panel.playing ? 1 : 0.18
+        property alias textWidth: label.implicitWidth
+        property alias level: panel.energy
+        property alias whole: label
+        property alias chained: holder.level
+        Text { id: label }
+        Item { id: holder; property alias level: panel.energy }
+        <inside>
+      }
+      """
+    And the file "Main.qml":
+      """qml
+      import QtQuick
+      Item {
+        Panel { id: used; <outside> }
+        <beside>
+      }
+      """
+    Then loading "Main.qml" is rejected
+
+    Examples:
+      | writes                                                 | inside                                                       | outside        | beside                                                       |
+      | sets a Behavior on its own read-only property          | Behavior on energy { NumberAnimation { duration: 100 } }     |                |                                                              |
+      | sets a Behavior on its alias of a text's width         | Behavior on textWidth { NumberAnimation { duration: 100 } }  |                |                                                              |
+      | sets a Behavior on its alias of a read-only property   | Behavior on level { NumberAnimation { duration: 100 } }      |                |                                                              |
+      | sets a Behavior on its alias of such an alias          | Behavior on chained { NumberAnimation { duration: 100 } }    |                |                                                              |
+      | gives its alias of a text's width a value              | textWidth: 9                                                 |                |                                                              |
+      | gives a component's alias of a text's width a value    |                                                              | textWidth: 9   |                                                              |
+      | gives a component's alias of its read-only one a value |                                                              | level: 9       |                                                              |
+      | gives a component's alias of such an alias a value     |                                                              | chained: 9     |                                                              |
+      | gives a component's alias of an object another         |                                                              | whole: Text {} |                                                              |
+      | gives an object's read-only property a value in a state | states: State { PropertyChanges { panel.energy: 9 } }       |                |                                                              |
+      | gives an object's read-only property a value in a Binding | Binding { panel.energy: 9 }                               |                |                                                              |
+      | gives a component's read-only property a value in a Binding |                                                         |                | Binding { used.energy: 9 }                                   |
+
+  Scenario Outline: A Behavior on <what> is set
+    Given the file "Panel.qml":
+      """qml
+      import QtQuick
+      Text {
+        id: panel
+        property bool playing
+        property real energy: panel.playing ? 1 : 0.18
+        property real contentWidth: 3
+        required property real asked
+        readonly property real pixelSize: 5
+        property alias open: inner.size
+        property alias chained: holder.open
+        Item { id: inner; property real size: 10 }
+        Item { id: holder; property alias open: inner.size }
+        <set>
+      }
+      """
+    And the file "Main.qml":
+      """qml
+      import QtQuick
+      Item { Panel { objectName: "panel"; asked: 7 } }
+      """
+    When "Main.qml" is loaded
+    Then the property "<property>" of "panel" is <value>
+
+    Examples:
+      | what                                              | set                                                             | property     | value |
+      | a property that may be written                    | Behavior on energy { NumberAnimation { duration: 100 } }        | energy       | 0.18  |
+      | a property that hides a read-only one of its type | Behavior on contentWidth { NumberAnimation { duration: 100 } }  | contentWidth | 3     |
+      | a required property                               | Behavior on asked { NumberAnimation { duration: 100 } }         | asked        | 7     |
+      | an alias of a property that may be written        | Behavior on open { NumberAnimation { duration: 100 } }          | open         | 10    |
+      | an alias of such an alias                         | Behavior on chained { NumberAnimation { duration: 100 } }       | chained      | 10    |
+      | the font's size beside a read-only pixelSize      | font { Behavior on pixelSize { NumberAnimation { duration: 100 } } } | pixelSize | 5     |
+
   Scenario Outline: A state whose PropertyChanges targets a <type> keeps off its implicit width
     Given the QML:
       """qml
