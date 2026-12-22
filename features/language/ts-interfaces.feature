@@ -122,6 +122,43 @@ Feature: Interfaces in a TypeScript module, as TypeScript checks them
         ljos: 3 errors
         """
 
+    # TypeScript: TS2320 at each: twice at 5, 6 and 8, once at 7, though `B` is written twice there,
+    # four times at 10 (each two bases for `v` and for `w`) and three times at 14. Ljós says one
+    # thing at a place, so it names each two bases that differ, with what they declare
+    # differently, in one finding.
+    Scenario: An interface is told each two of its bases that differ
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface A { x: string; y: string }
+        interface B { x: number }
+        interface C { y: number }
+        interface D { x: boolean }
+        interface Members extends A, B, C {}
+        interface Member extends A, B, D {}
+        interface Again extends A, B, B {}
+        interface Later extends B, C, A {}
+        interface G<T> { v: T; w: T }
+        interface Generic extends G<string>, G<number>, G<boolean> {}
+        interface S { [Symbol.dispose]: string; "y z": string }
+        interface S1 { [Symbol.dispose]: number }
+        interface S2 { "y z": number }
+        interface Keys extends S, S1, S2, B, D {}
+        export type All = Members | Member | Again | Later | Generic | Keys
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:5:11: error: `Members` extends `A` and `B`, which declare `x` differently, and `A` and `C`, which declare `y` differently: declare them in `Members` [ts-assign-type]
+        objects.ts:6:11: error: `Member` extends `A` and `B`, which declare `x` differently, and `A` and `D`, which declare `x` differently: declare it in `Member` [ts-assign-type]
+        objects.ts:7:11: error: `Again` extends `A` and `B`, which declare `x` differently: declare it in `Again` [ts-assign-type]
+        objects.ts:8:11: error: `Later` extends `B` and `A`, which declare `x` differently, and `C` and `A`, which declare `y` differently: declare them in `Later` [ts-assign-type]
+        objects.ts:10:11: error: `Generic` extends `G<string>` and `G<number>`, which declare `v` and `w` differently, and `G<string>` and `G<boolean>`, which declare `v` and `w` differently: declare them in `Generic` [ts-assign-type]
+        objects.ts:14:11: error: `Keys` extends `S` and `S1`, which declare `[Symbol.dispose]` differently, and `S` and `S2`, which declare `y z` differently, and `B` and `D`, which declare `x` differently: declare them in `Keys` [ts-assign-type]
+        2 files, 6 errors, 0 warnings
+        ljos: 6 errors
+        """
+
     # TypeScript: TS2430 at 3 and 4 twice each (`A`'s number index and `B`'s `x`), at 6 once, for
     # `x`, and at 10, for `T3`'s `b`, beside a TS2411 there for `a`. A base is held to by its
     # members, then by its index signatures, before the next base is. Ljós says one thing at a
@@ -151,6 +188,29 @@ Feature: Interfaces in a TypeScript module, as TypeScript checks them
         objects.ts:10:11: error: `F` extends `T3`, where `b` is a string; this makes it a number [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
+        """
+
+    # TypeScript: TS2411 at 3 twice, for `a` and for `b`, and at each member of 4. The two at 3
+    # are both inherited, so the interface's name is the one place for them: Ljós says the first
+    # there, and the next once that is mended.
+    Scenario: An interface is told the first member of one base that does not fit another's index signature
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface A { a: string; b: string }
+        interface B { [key: string]: number }
+        interface Inherited extends A, B {}
+        interface Declared extends B { a: string; b: string }
+        export type All = Inherited | Declared
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:11: error: `a` is a string, and every string key of this object type is a number [ts-assign-type]
+        objects.ts:4:32: error: `a` is a string, and every string key of this object type is a number [ts-assign-type]
+        objects.ts:4:43: error: `b` is a string, and every string key of this object type is a number [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
         """
 
     # TypeScript: TS2411 at 4, TS2320 at 5, TS2430 at 6; 7 is accepted, as its key is a name
