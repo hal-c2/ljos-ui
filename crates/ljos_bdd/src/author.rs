@@ -829,7 +829,7 @@ impl Rig {
             if let Some(programs) = bundled::programs() {
                 let said = bundled::copied(&programs, line, &name, self.dir.path())?;
                 self.ran = Some(Ran {
-                    status: 0,
+                    status: said.status,
                     output: said.output,
                     stdout: Some(said.stdout),
                 });
@@ -862,12 +862,13 @@ impl Rig {
             .ok_or_else(|| format!("`{line}` was killed"))?;
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
         let said = bundled::Said {
+            status,
             output: format!("{}{stdout}", String::from_utf8_lossy(&out.stderr)),
             stdout,
         };
-        // Only a build that worked is kept: a runner that copies it has no
-        // other way to see what failed than the run that built it.
-        if let (Some((name, before)), Some(out), 0) = (&build, bundled::programs_out(), status) {
+        // One that failed too, for a scenario that says it does. Where it
+        // should have worked, the scenario fails in this run already.
+        if let (Some((name, before)), Some(out)) = (&build, bundled::programs_out()) {
             bundled::keep(&out, name, self.dir.path(), before, &said)?;
         }
         self.ran = Some(Ran {
