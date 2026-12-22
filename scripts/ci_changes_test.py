@@ -113,40 +113,29 @@ class Plans(unittest.TestCase):
         self.assertFalse(out["clippy"])
         self.assertEqual(out["tests"], [])
 
-    def test_a_file_running_a_set_program_runs_the_file_that_builds_them(self):
+    def test_a_file_that_builds_programs_runs_by_itself(self):
+        """What a shard needs built is kept for each file by its own steps
+        (scripts/kept_programs.py), so no other file has to run for them."""
         features = dict(FEATURES)
         features[cc.SET_PROGRAMS] = 'Feature: r\n  Scenario: a\n    Given a program built with "--dylib"\n'
-        features["features/tooling/observe-modules.feature"] = (
-            '@desktop\nFeature: m\n  Scenario: a\n    Given a program built with "--dylib --inspector" that has loaded "x"\n'
-        )
-        out = run("features/tooling/observe-modules.feature", features=features)
-        self.assertEqual(
-            feature_files(out), {"features/tooling/observe-modules.feature", cc.SET_PROGRAMS}
-        )
-        out = run("features/quick/text.feature", features=features)
-        self.assertEqual(feature_files(out), {"features/quick/text.feature"})
-
-    def test_a_file_running_a_static_program_runs_the_file_that_builds_them(self):
-        features = dict(FEATURES)
-        features[cc.SET_PROGRAMS] = 'Feature: r\n  Scenario: a\n    Given a program built with "--dylib"\n'
-        features["features/tooling/user-files.feature"] = (
-            'Feature: u\n  Scenario: a\n    Given a program built with "--with user-qml"\n'
-        )
-        out = run("features/tooling/user-files.feature", features=features)
-        self.assertEqual(
-            feature_files(out), {"features/tooling/user-files.feature", cc.SET_PROGRAMS}
-        )
+        ws = cc.Workspace.from_metadata(META)
+        new = "features/tooling/new.feature"
+        for step in (
+            'a set laid out by the bundle with "--dylib"',
+            'a program built with "--with user-qml"',
+            'the author has run "mise-tasks/bundle . --out app"',
+        ):
+            features[new] = f"Feature: n\n  Scenario: a\n    Given {step}\n"
+            for quick in (True, False):
+                with self.subTest(step=step, quick=quick):
+                    out, _ = cc.plan("pr", [new], ws, features, quick=quick)
+                    self.assertEqual(feature_files(out), {new})
 
     def test_a_pull_request_leaves_the_set_programs_to_the_main_check(self):
-        features = dict(FEATURES)
-        features[cc.SET_PROGRAMS] = 'Feature: r\n  Scenario: a\n    Given a program built with "--dylib"\n'
-        observe = "features/tooling/observe-modules.feature"
-        features[observe] = (
-            '# Sources\n\n@ljos-only @desktop\nFeature: m\n  Scenario: a\n    Given a program built with "--dylib"\n'
-        )
         ws = cc.Workspace.from_metadata(META)
+        features = {**FEATURES, cc.SET_PROGRAMS: "Feature: r\n  Scenario: a\n    Given x\n"}
 
-        def files(*paths, mode="pr", quick=True, features=features):
+        def files(*paths, mode="pr", quick=True):
             return feature_files(cc.plan(mode, list(paths), ws, features, quick=quick)[0])
 
         rest = set(features) - {cc.SET_PROGRAMS}
@@ -156,79 +145,11 @@ class Plans(unittest.TestCase):
             self.assertEqual(files(path, quick=False), set(features), path)
         # What cannot say what changed leaves nothing out.
         self.assertEqual(files(mode="full"), set(features))
-        # @desktop scenarios are skipped on a pull request, so they need no programs there.
-        self.assertEqual(files(observe), {observe})
-        self.assertEqual(files(observe, quick=False), {observe, cc.SET_PROGRAMS})
         # The file itself, and what its scenarios are about.
         self.assertEqual(files(cc.SET_PROGRAMS), {cc.SET_PROGRAMS})
         for path in ("crates/ljos_bdd/src/author/set.rs", "crates/ljos_engine/src/module_loader/mapped.rs"):
             self.assertEqual(files(path), set(features), path)
         self.assertEqual(files("Cargo.lock", "mise-tasks/bundle"), set(features))
-        # A file that would run here needs the programs, and runs the file that builds them.
-        features["features/tooling/user-files.feature"] = (
-            'Feature: u\n  @desktop\n  Scenario: a\n  Scenario: b\n    Given a program built with "--with user-qml"\n'
-        )
-        self.assertEqual(
-            files("features/tooling/user-files.feature"), {"features/tooling/user-files.feature", cc.SET_PROGRAMS}
-        )
-        self.assertEqual(files("Cargo.lock"), set(features))
-
-    def test_a_file_that_only_reads_the_set_keeps_it(self):
-        features = dict(FEATURES)
-        features[cc.SET_PROGRAMS] = 'Feature: r\n  Scenario: a\n    Given a program built with "--dylib"\n'
-        reads = "features/tooling/set-size.feature"
-        features[reads] = 'Feature: s\n  Scenario: a\n    Given a set laid out by the bundle with "--dylib"\n'
-        ws = cc.Workspace.from_metadata(META)
-        for quick in (True, False):
-            for path, wanted in ((reads, {reads, cc.SET_PROGRAMS}), ("Cargo.lock", set(features))):
-                with self.subTest(path=path, quick=quick):
-                    out, _ = cc.plan("pr", [path], ws, features, quick=quick)
-                    self.assertEqual(feature_files(out), wanted)
-
-    def test_a_file_with_any_listed_step_keeps_the_set(self):
-        ws = cc.Workspace.from_metadata(META)
-        for _, step in cc.SET_STEPS:
-            features = dict(FEATURES)
-            features[cc.SET_PROGRAMS] = "Feature: r\n  Scenario: a\n    Given nothing\n"
-            reads = "features/tooling/set-size.feature"
-            features[reads] = f'Feature: s\n  Scenario: a\n    Given {step}--dylib"\n'
-            with self.subTest(step=step):
-                out, _ = cc.plan("pr", [reads], ws, features, quick=True)
-                self.assertEqual(feature_files(out), {reads, cc.SET_PROGRAMS})
-
-    def test_every_step_that_reaches_a_set_is_listed(self):
-        """From the runner's own code: the steps that call an author function that finds the
-        set or builds a program on it. One of them missing from the list would run on a shard
-        with nothing built for it."""
-        bdd = Path(__file__).resolve().parent.parent / "crates/ljos_bdd/src"
-        reach = {"Set::find(": "set", "Program::built_with(": "programs"}
-        makers = {}
-        for path in sorted(bdd.rglob("*.rs")):
-            name = None
-            for line in path.read_text(encoding="utf-8").splitlines():
-                if fn := re.search(r"\bfn (\w+)", line):
-                    name = fn[1]
-                for call, kind in reach.items():
-                    if call in line and not line.lstrip().startswith("//"):
-                        makers[name] = kind
-        self.assertEqual(set(makers.values()), set(reach.values()), "the calls that reach a set were renamed")
-        found = set()
-        for path in sorted((bdd / "steps").rglob("*.rs")):
-            # Each step: its attributes, then its function up to the next step's attributes.
-            for step in re.split(r"\n(?=(?:#\[[^\n]*\]\n)*#\[(?:given|when|then)\()", path.read_text(encoding="utf-8")):
-                attributes = step.partition("fn ")[0]
-                for maker, kind in makers.items():
-                    if re.search(rf"\b{maker}\(", step):
-                        listed = [(k, s) for k, s in cc.SET_STEPS if k == kind and s in attributes]
-                        self.assertTrue(listed, f"{path.name}: not in scripts/set-steps.txt as {kind}: {attributes.strip()}")
-                        found.update(listed)
-        self.assertEqual(found, set(cc.SET_STEPS), "a listed step that no step of the runner has")
-
-    def test_a_set_step_list_it_cannot_read_is_refused(self):
-        self.assertEqual(cc.set_steps('# why\n\nset  a set "\n'), [("set", 'a set "')])
-        for text in ("", "# only why\n", 'sets  a set "\n', "set  a set\n", "set\n"):
-            with self.subTest(text=text), self.assertRaises(ValueError):
-                cc.set_steps(text)
 
     def test_the_shared_runtime_paths_exist(self):
         root = Path(__file__).resolve().parent.parent

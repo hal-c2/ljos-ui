@@ -3,7 +3,7 @@
 set -euo pipefail
 # What the caller's shell says is not what is tested: a workflow to read the
 # pin from, setup's flags as mise hands them over, a git repository to work in.
-unset LJOS_CI_WORKFLOW LJOS_FEATURES_NO_BUILD usage_check usage_webengine usage_no_corpus usage_no_types \
+unset LJOS_CI_WORKFLOW LJOS_FEATURES_NO_BUILD LJOS_FEATURES_KEEP usage_check usage_webengine usage_no_corpus usage_no_types \
   GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
   GIT_COMMON_DIR GIT_NAMESPACE GIT_PREFIX GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM \
   GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
@@ -602,15 +602,25 @@ if out="$(LJOS_FEATURES_NO_BUILD=1 features_run --input "$suite")"; then
 else
   bad "features:run with LJOS_FEATURES_NO_BUILD=1 failed though the ledger was built before" "$out"
 fi
-# Each step of scripts/set-steps.txt, by which CI keeps the file that builds the
-# set, has features:run build what it needs before the ledger; not a backlog
-# scenario's, which does not run.
+# Each step of scripts/set-steps.txt, by which CI keeps what a scenario builds,
+# has features:run build what it needs before the ledger; not a backlog
+# scenario's, which does not run, and not what the bundle builds in the
+# scenario, as the bundle ships it.
 mkdir -p "$real/sets"
 while read -r kind step; do
   case "$kind" in
     '' | '#'*) continue ;;
     set) names=LJOS_DYLIB_SET ;;
     programs) names=LJOS_DYLIB_PROGRAMS ;;
+    bundle)
+      printf 'Feature: s\n  Scenario: a\n    Given %smise-tasks/bundle . --out app"\n' "$step" >"$real/sets/$kind.feature"
+      if out="$(LJOS_DYLIB_SET='' LJOS_DYLIB_PROGRAMS='' LJOS_FEATURES_NO_BUILD=1 features_run --input "$real/sets/$kind.feature")"; then
+        ok "features:run leaves what the listed step '$step' builds to the scenario"
+      else
+        bad "features:run would build before the ledger for the listed step '$step'" "$out"
+      fi
+      continue
+      ;;
     *) bad "scripts/set-steps.txt has a kind features:run does not build" "$kind"; continue ;;
   esac
   printf 'Feature: s\n  Scenario: a\n    Given %s--dylib"\n' "$step" >"$real/sets/$kind.feature"
@@ -629,6 +639,34 @@ while read -r kind step; do
     bad "features:run would build for a backlog scenario's '$step'" "$out"
   fi
 done <scripts/set-steps.txt
+# The flags of an outline's step are each row's, not the placeholder's.
+printf 'Feature: s\n  Scenario Outline: a\n    Given a program built with "<flags>"\n    Examples:\n      | flags |\n      | --dylib --with user-qml |\n' >"$real/sets/outline.feature"
+out="$(LJOS_DYLIB_PROGRAMS='' LJOS_FEATURES_NO_BUILD=1 features_run --input "$real/sets/outline.feature" || true)"
+case "$out" in
+  *"the runtime of programs built with --dylib --with user-qml would be built here"*) ok "features:run builds with the flags each row of an outline gives" ;;
+  *) bad "features:run did not read the flags of an outline's rows" "$out" ;;
+esac
+# A filtered run leaves the build to its scenarios, whose filter is the
+# runner's to apply; the run that keeps the programs for CI's shards
+# (LJOS_FEATURES_KEEP=1) is filtered by name too, and builds them before its
+# scenarios' deadlines start, but none a desktop's scenario alone needs.
+printf 'Feature: s\n  Scenario: a\n    Given a program built with "--dylib"\n' >"$real/sets/filtered.feature"
+printf 'Feature: s\n  @desktop\n  Scenario: a\n    Given a program built with "--dylib"\n' >"$real/sets/desktop.feature"
+keep_run() { LJOS_FEATURES_DESKTOP_REQUIRED=0 LJOS_DYLIB_PROGRAMS='' LJOS_FEATURES_NO_BUILD=1 features_run -n a --input "$1"; }
+if out="$(keep_run "$real/sets/filtered.feature")"; then ok "features:run -n builds nothing before the ledger"; else bad "features:run -n would build before the ledger" "$out"; fi
+if out="$(LJOS_FEATURES_KEEP=1 keep_run "$real/sets/filtered.feature")"; then
+  bad "features:run -n with LJOS_FEATURES_KEEP=1 builds nothing before the ledger" "$out"
+else
+  case "$out" in
+    *"the runtime of programs built with --dylib would be built here"*) ok "features:run -n with LJOS_FEATURES_KEEP=1 builds what its scenarios share before the ledger" ;;
+    *) bad "features:run -n with LJOS_FEATURES_KEEP=1 failed, but not on the build" "$out" ;;
+  esac
+fi
+if out="$(LJOS_FEATURES_KEEP=1 LJOS_FEATURES_SANDBOX="$real/ledger" LJOS_BIN="$real/ledger" keep_run "$real/sets/desktop.feature")"; then
+  ok "features:run with LJOS_FEATURES_KEEP=1 builds nothing for a @desktop scenario"
+else
+  bad "features:run with LJOS_FEATURES_KEEP=1 failed on a @desktop scenario" "$out"
+fi
 # The @chromium path builds CEF's helper before anything else is read: the
 # refusal must be there before that build, and the build there without it.
 if out="$(PATH="$real/nobuild-bin:$PATH" LJOS_FEATURES_NO_BUILD=1 LJOS_BDD_CARGO_FEATURES=webengine features_run --input "$suite")"; then
