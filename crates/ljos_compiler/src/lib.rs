@@ -532,9 +532,9 @@ pub struct FileResult {
     pub dialect: ljos_ir::Dialect,
     /// The file it was read from.
     pub path: Option<PathBuf>,
-    /// Whether another file of the key is read in its place: a `.qml`
-    /// file beside the `.ljos` one of its name. The key is that other
-    /// file's, so there is nothing of this one to run, only its
+    /// Whether the key is another file's: that of a `.qml` file beside the
+    /// `.ljos` one of its name, and of a file that cannot be read where a
+    /// later root has one. There is nothing of this one to run, only its
     /// diagnostics to say.
     pub replaced: bool,
     pub result: Result<Compiled, Vec<Diagnostic>>,
@@ -821,11 +821,17 @@ fn compile_project_files<O: TypeOracle>(
     // check tells both the clash (docs/DIALECT.md §4.23).
     let clashes: Vec<String> = project.clashes().map(str::to_owned).collect();
     for key in &clashes {
-        let left_out = project.left_out().find(|(k, _, _)| k == key);
+        let left_out = project.left_out().find(|(k, path, _)| {
+            k == key && ljos_ir::Dialect::of(&path.to_string_lossy()) == Some(ljos_ir::Dialect::Qml)
+        });
         let said = match clash {
             Clash::Error => {
                 let said = file_clash(key);
-                if let Some(read) = results.iter_mut().find(|r| r.key == *key) {
+                // Where the `.ljos` file cannot be read, a file of the key is
+                // another root's, and told nothing.
+                if project.unreadable(key).is_none()
+                    && let Some(read) = results.iter_mut().find(|r| r.key == *key)
+                {
                     match &mut read.result {
                         Ok(compiled) => compiled.diagnostics.insert(0, said.clone()),
                         Err(diagnostics) => diagnostics.insert(0, said.clone()),
@@ -846,17 +852,31 @@ fn compile_project_files<O: TypeOracle>(
             result: Err(vec![said]),
         });
     }
-    // A file left out of one root that another has is that one's.
     for (key, path, why) in project.left_out() {
-        if project.path(key).is_none() {
-            results.push(FileResult {
-                key: key.to_owned(),
-                dialect: ljos_ir::Dialect::of(&path.to_string_lossy()).unwrap_or_default(),
-                path: Some(path.to_owned()),
-                replaced: false,
-                result: Err(vec![left_out_of(why)]),
-            });
+        let dialect = ljos_ir::Dialect::of(&path.to_string_lossy()).unwrap_or_default();
+        let clashes = clashes.iter().any(|k| k == key);
+        // Told above.
+        if clashes && dialect == ljos_ir::Dialect::Qml {
+            continue;
         }
+        let read_elsewhere = project.path(key).is_some();
+        let unread = project.unreadable(key).is_some_and(|(d, _)| d == dialect);
+        // A link left out of one root that another has the file of is that
+        // one's. A file that cannot be read is told, whatever is read for it.
+        if read_elsewhere && !unread {
+            continue;
+        }
+        let mut said = vec![left_out_of(why)];
+        if clashes && clash == Clash::Error {
+            said.insert(0, file_clash(key));
+        }
+        results.push(FileResult {
+            key: key.to_owned(),
+            dialect,
+            path: Some(path.to_owned()),
+            replaced: read_elsewhere,
+            result: Err(said),
+        });
     }
     Ok(results)
 }

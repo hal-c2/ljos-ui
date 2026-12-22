@@ -2269,7 +2269,13 @@ fn merge(into: &mut Reach, from: Reach) {
 /// [`ljos_ir::files::lay_over`]), with `style`, the one the
 /// compile chose.
 fn sources_of(dirs: &[&Path], style: Option<ControlsStyle>) -> PackSources {
-    fn walk(root: &Path, dir: &Path, files: &mut BTreeMap<String, String>) {
+    /// `unread` takes the component files that are there and cannot be read.
+    fn walk(
+        root: &Path,
+        dir: &Path,
+        files: &mut BTreeMap<String, String>,
+        unread: &mut Vec<String>,
+    ) {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
         };
@@ -2280,7 +2286,7 @@ fn sources_of(dirs: &[&Path], style: Option<ControlsStyle>) -> PackSources {
             };
             if path.is_dir() {
                 if !ljos_compiler::skipped_dir(name) {
-                    walk(root, &path, files);
+                    walk(root, &path, files, unread);
                 }
                 continue;
             }
@@ -2291,15 +2297,23 @@ fn sources_of(dirs: &[&Path], style: Option<ControlsStyle>) -> PackSources {
                 continue;
             };
             let key: Vec<&str> = relative.iter().filter_map(|p| p.to_str()).collect();
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                files.insert(key.join("/"), text);
+            match std::fs::read_to_string(&path) {
+                Ok(text) => {
+                    files.insert(key.join("/"), text);
+                }
+                Err(_) => unread.push(key.join("/")),
             }
         }
     }
     let mut files = BTreeMap::new();
     for dir in dirs.iter().rev() {
         let mut over = BTreeMap::new();
-        walk(dir, dir, &mut over);
+        let mut unread = Vec::new();
+        walk(dir, dir, &mut over, &mut unread);
+        // The compile read no file in the place of one of these.
+        for name in &unread {
+            ljos_ir::files::give_way(&mut over, name);
+        }
         ljos_ir::files::lay_over(&mut files, over);
     }
     PackSources { files, style }

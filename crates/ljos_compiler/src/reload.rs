@@ -167,6 +167,10 @@ pub struct ReloadSession<O> {
     /// The scripts saved since the start that do not parse: no build is
     /// offered while one is.
     broken_scripts: BTreeMap<String, CompileFault>,
+    /// The component files a save since the start left unreadable
+    /// ([`Project::unreadable`]): no build is offered while one is, and
+    /// what ran of it stays.
+    unread: BTreeSet<String>,
     /// For a session [`open_reaching`](Self::open_reaching): the files
     /// the program was found to reach, which a rescan reaches again. None:
     /// every file of the directory is the session's.
@@ -230,6 +234,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             warnings: BTreeMap::new(),
             live_warnings: BTreeMap::new(),
             broken_scripts: BTreeMap::new(),
+            unread: BTreeSet::new(),
             reached: None,
             seeds: BTreeMap::new(),
             seed_texts: BTreeMap::new(),
@@ -383,21 +388,46 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             return;
         };
         let mut texts = layer.base.files.clone();
+        // The keys that have two files of the user's, one of them not read,
+        // and the files not read that have their name all the same.
+        let mut clashes = Vec::new();
+        let mut unreadable = Vec::new();
+        let mut unread = Vec::new();
         if users {
-            let (user, refused) = layer.dir.list(Self::users_file);
-            let users: BTreeSet<String> = user.keys().cloned().collect();
-            ljos_ir::files::lay_over(&mut texts, user);
-            // A file of the running session that is refused now keeps the
-            // text it ran, as a save that does not compile does. At the
-            // start there is none, and the application's file is used.
+            let (mut user, refused) = layer.dir.list(Self::users_file);
+            let mut users: BTreeSet<String> = user.keys().cloned().collect();
+            let mut not_read = Vec::new();
             for why in &refused {
-                let Refusal::LinkOut(name) = why else {
+                let (Refusal::LinkOut(name) | Refusal::Unread(name, _)) = why else {
                     continue;
                 };
+                users.insert(name.clone());
+                not_read.push((name, why));
+            }
+            not_read.retain(|(name, why)| {
+                let Some((key, dialect)) = ljos_ir::files::split(name) else {
+                    return true;
+                };
                 if ljos_ir::files::gives_way_to(name, |other| users.contains(other)).is_some() {
-                    // It would not be read if it were not refused.
-                    continue;
+                    // It would not be read if it could be.
+                    clashes.push(key.to_owned());
+                    return false;
                 }
+                if ljos_ir::files::give_way(&mut user, name) {
+                    clashes.push(key.to_owned());
+                }
+                unreadable.push((key.to_owned(), dialect, why.fault().message));
+                if matches!(why, Refusal::Unread(..)) {
+                    unread.push(key.to_owned());
+                }
+                true
+            });
+            ljos_ir::files::lay_over(&mut texts, user);
+            // A file of the running session that is refused now, or cannot
+            // be read, keeps the text it ran, as a save that does not
+            // compile does. At the start there is none, and the
+            // application's file is used.
+            for (name, _) in not_read {
                 let key = if is_script(name) {
                     Some(name.as_str())
                 } else {
@@ -413,6 +443,11 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
                     ljos_ir::files::lay_over(&mut texts, [(ran, text.clone())]);
                 }
             }
+            // The build tells of those that cannot be read, as of any save
+            // that does not compile.
+            let refused = refused
+                .into_iter()
+                .filter(|why| !matches!(why, Refusal::Unread(..)));
             layer.refused.extend(refused);
         }
         let style = layer.base.style.clone();
@@ -436,6 +471,13 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             &mut self.project,
             Project::load_texts(&texts, style, self.oracle.clone()),
         );
+        for key in clashes {
+            self.project.set_clash(&key, true);
+        }
+        for (key, dialect, why) in unreadable {
+            self.project.set_unreadable(&key, Some((dialect, why)));
+        }
+        self.note_unread(&ran, unread);
         let sources: BTreeMap<String, String> = self
             .project
             .files()
@@ -601,6 +643,66 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         }
     }
 
+    /// The files were read again where `ran` was read before, and `found`
+    /// cannot be: the ones `ran` does not say it of are a save's.
+    fn note_unread(&mut self, ran: &Project<O>, found: Vec<String>) {
+        let project = &self.project;
+        self.unread.retain(|key| project.unreadable(key).is_some());
+        let new = found
+            .into_iter()
+            .filter(|key| ran.unreadable(key) != project.unreadable(key));
+        self.unread.extend(new);
+    }
+
+    /// The component files a save since the start left unreadable, by key.
+    pub fn unread(&self) -> &BTreeSet<String> {
+        &self.unread
+    }
+
+    /// The faults of [`unread`](Self::unread).
+    fn unread_faults(&self) -> impl Iterator<Item = CompileFault> {
+        self.unread.iter().filter_map(|key| self.unread_fault(key))
+    }
+
+    fn unread_fault(&self, key: &str) -> Option<CompileFault> {
+        let (dialect, why) = self.project.unreadable(key)?;
+        Some(CompileFault {
+            file: dialect.file_name(key),
+            line: 0,
+            column: 0,
+            message: why.to_owned(),
+        })
+    }
+
+    /// The file `path`, a component file which has the name `key`, is there
+    /// and cannot be read, because of `e`: whether that is news, which the
+    /// next build tells. What runs of the key stays, and the file of the
+    /// other extension beside it is not read for it.
+    pub fn set_unread(&mut self, key: &str, path: &Path, e: &std::io::Error) -> bool {
+        let Some(dialect) = ljos_ir::Dialect::of(&path.to_string_lossy()) else {
+            return false;
+        };
+        let plain = crate::project::plain_of(key);
+        let dir = ljos_front::project::directory(plain.as_deref().unwrap_or(key));
+        if !self.project.has_read(dir) {
+            return false;
+        }
+        let why = crate::project::why_unread(e);
+        let known = self.project.unreadable(key) == Some((dialect, why.as_str()));
+        self.project.set_unreadable(key, Some((dialect, why)));
+        // A refusal is told by `take_refused`.
+        let refused =
+            e.kind() == std::io::ErrorKind::PermissionDenied && e.raw_os_error().is_none();
+        !known && !refused && self.unread.insert(key.to_owned())
+    }
+
+    /// The file of `key` can be read again, or is gone: whether the build
+    /// was held for it.
+    pub fn read_again(&mut self, key: &str) -> bool {
+        self.project.set_unreadable(key, None);
+        self.unread.remove(key)
+    }
+
     /// Marks dirty every file whose text names the file `key`, which
     /// changed or is gone.
     fn dirty_namers(&mut self, key: &str) {
@@ -713,6 +815,10 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         // Found by what each file imports, not by the names its text
         // holds: a valid file of the user's is not given up for a comment.
         faults.extend(self.broken_scripts.values().cloned());
+        // A file that cannot be read has no text to run: the application's
+        // is used, and holds no later build.
+        faults.extend(self.unread_faults());
+        self.unread.clear();
         if !self.broken_scripts.is_empty() {
             let broken = self.importing_scripts(self.broken_scripts.keys().cloned().collect());
             let importers: Vec<String> = self
@@ -888,7 +994,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             .scripts()
             .map(|(k, t)| (k.to_owned(), t.to_owned()))
             .collect();
-        self.project = match &self.reached {
+        let project = match &self.reached {
             Some(reached) => {
                 let mut project =
                     Project::open_aliased(&root, &self.aliases, &self.mounts, self.oracle.clone())?;
@@ -907,6 +1013,9 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
                 )?
             }
         };
+        let ran = std::mem::replace(&mut self.project, project);
+        let unread = self.project.unreadable_keys().map(str::to_owned).collect();
+        self.note_unread(&ran, unread);
         // A broken script stays refused until it is mended or gone.
         let project = &self.project;
         self.broken_scripts.retain(|key, _| {
@@ -1067,22 +1176,31 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         self.project.set_clash(key, clashes);
     }
 
-    /// The files another of their layer is read in the place of, each with
-    /// why, for the host to say: `Card.qml` beside `Card.ljos`
-    /// ([`ljos_ir::files`]).
+    /// The files that are not read, each with why, for the host to say:
+    /// `Card.qml` beside `Card.ljos` ([`ljos_ir::files`]), and a file that
+    /// could not be read when the session started. A layered session tells
+    /// the latter as faults ([`start_seeded`](Self::start_seeded)), and one
+    /// a save left unreadable is a fault of the build.
     pub fn left_out(&self) -> Vec<CompileFault> {
-        self.project
-            .clashes()
-            .map(|key| {
-                let read = ljos_ir::Dialect::Ljos.file_name(key);
-                CompileFault {
-                    file: ljos_ir::Dialect::Qml.file_name(key),
-                    line: 0,
-                    column: 0,
-                    message: ljos_ir::files::read_in_place(&read),
-                }
-            })
-            .collect()
+        let beside = self.project.clashes().map(|key| {
+            let read = ljos_ir::Dialect::Ljos.file_name(key);
+            CompileFault {
+                file: ljos_ir::Dialect::Qml.file_name(key),
+                line: 0,
+                column: 0,
+                message: if self.project.unreadable(key).is_some() {
+                    ljos_ir::files::unread_in_place(&read)
+                } else {
+                    ljos_ir::files::read_in_place(&read)
+                },
+            }
+        });
+        let unread = self
+            .project
+            .unreadable_keys()
+            .filter(|key| self.layer.is_none() && !self.unread.contains(*key))
+            .filter_map(|key| self.unread_fault(key));
+        beside.chain(unread).collect()
     }
 
     /// As [`set_file`](Self::set_file) for a file on no disk whose name
@@ -1098,6 +1216,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// ending in `.js` or `.mjs` is a JavaScript file.
     pub fn set_file(&mut self, key: &str, source: impl Into<String>) {
         let source = source.into();
+        self.read_again(key);
         if is_script(key) {
             if self.project.script(key) != Some(source.as_str()) {
                 self.check_script(key, &source);
@@ -1227,6 +1346,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
 
     /// The file `key` is gone.
     pub fn remove_file(&mut self, key: &str) {
+        self.read_again(key);
         if let Some(layer) = &self.layer {
             // The user's file is gone: the application's own is back.
             let names = if is_script(key) {
@@ -1388,9 +1508,12 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// application already runs; `Err` with every error when a file does
     /// not compile, and then nothing of the change is offered.
     pub fn build(&mut self) -> Result<Option<ReloadPatch>, Vec<CompileFault>> {
-        // What imports a broken script would run without its functions.
-        if !self.broken_scripts.is_empty() {
-            return Err(self.broken_scripts.values().cloned().collect());
+        // What imports a broken script would run without its functions, and
+        // what makes an object of a file that cannot be read without it.
+        let broken = self.broken_scripts.values().cloned();
+        let faults: Vec<CompileFault> = broken.chain(self.unread_faults()).collect();
+        if !faults.is_empty() {
+            return Err(faults);
         }
         self.compile_dirty(false)?;
         let failed: BTreeSet<String> = self.failed.keys().cloned().collect();
@@ -1454,6 +1577,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         self.live_warnings = self.warnings.clone();
         self.pending = None;
         self.unrun.clear();
+        self.unread.clear();
         &self.live
     }
 

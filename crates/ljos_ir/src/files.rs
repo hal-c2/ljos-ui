@@ -9,7 +9,10 @@
 //! there is of reading files. Files come in *layers*: a directory, or a set
 //! of texts. Within one, `Name.ljos` is read and `Name.qml` is left out,
 //! which the run says ([`gives_way_to`], [`Dialect::READ_ORDER`],
-//! [`read_in_place`]). Between two, the one on top has the name whichever
+//! [`read_in_place`]). A `Name.ljos` that is there and cannot be read (it
+//! is not UTF-8, say) has the name all the same: that is said, and
+//! `Name.qml` is not read for it ([`give_way`], [`unread_in_place`]).
+//! Between two layers, the one on top has the name whichever
 //! extension its file has ([`lay_over`]), as a user's file over the
 //! application's: what is under it is no clash, and is read again once the
 //! file on top is gone.
@@ -117,6 +120,31 @@ pub fn read_in_place(read: &str) -> String {
     format!("`{name}` is read in its place")
 }
 
+/// As [`read_in_place`], where the file `read` is there and cannot be
+/// read: it has the name all the same.
+#[must_use]
+pub fn unread_in_place(read: &str) -> String {
+    let name = read.rsplit(['/', '\\']).next().unwrap_or(read);
+    format!("`{name}` has its name, and cannot be read")
+}
+
+/// Takes out of the layer `files` what gives way to `unread`, a file of the
+/// layer that is there and cannot be read: whether there was anything.
+pub fn give_way<T>(files: &mut BTreeMap<String, T>, unread: &str) -> bool {
+    let Some((stem, dialect)) = split(unread) else {
+        return false;
+    };
+    let mut gave = false;
+    for later in Dialect::READ_ORDER
+        .into_iter()
+        .skip_while(|first| *first != dialect)
+        .skip(1)
+    {
+        gave |= files.remove(&later.file_name(stem)).is_some();
+    }
+    gave
+}
+
 /// Lays the files `over` over `under`, both by name: each replaces the file
 /// of its name, and a component file the one of the other extension too.
 /// Both files of a name in `over` are kept, for its reader to choose from
@@ -150,6 +178,22 @@ mod tests {
         assert_eq!(
             read_in_place("a/Card.ljos"),
             "`Card.ljos` is read in its place"
+        );
+    }
+
+    #[test]
+    fn a_ljos_file_that_cannot_be_read_has_its_name_all_the_same() {
+        let mut files: BTreeMap<String, u8> = ["a/Card.qml", "Card.qml", "Pad.ljos"]
+            .map(|n| (String::from(n), 0))
+            .into();
+        assert!(give_way(&mut files, "a/Card.ljos"));
+        assert!(!give_way(&mut files, "Pad.qml"));
+        assert!(!give_way(&mut files, "Card.js"));
+        let kept: Vec<&str> = files.keys().map(String::as_str).collect();
+        assert_eq!(kept, ["Card.qml", "Pad.ljos"]);
+        assert_eq!(
+            unread_in_place("a/Card.ljos"),
+            "`Card.ljos` has its name, and cannot be read"
         );
     }
 

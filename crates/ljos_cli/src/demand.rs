@@ -75,6 +75,9 @@ impl<O: TypeOracle> OnDemand<O> {
         project.set_compat(lower);
         project.reach(entry);
         if project.source(entry).is_none() {
+            if let Some((dialect, why)) = project.unreadable(entry) {
+                anyhow::bail!("{}: {why}", dialect.file_name(entry));
+            }
             anyhow::bail!("{entry}.qml is not in {}", dir.display());
         }
         let base = format!("file://{}", dir.to_string_lossy().replace('\\', "/"));
@@ -105,6 +108,13 @@ impl<O: TypeOracle> OnDemand<O> {
         }
         let ahead = self.ahead.borrow_mut().remove(key);
         let Some(result) = ahead.or_else(|| self.compile(key)) else {
+            // One that is there and cannot be read is no file of the
+            // project, and is not the same as none.
+            self.tell_left_out(ljos_front::project::directory(key));
+            if let Some((dialect, why)) = self.project.borrow().unreadable(key) {
+                let mut done = self.done.borrow_mut();
+                done.insert_failure_as(key, dialect, why.to_owned());
+            }
             return Ok(());
         };
         self.tell_left_out(ljos_front::project::directory(key));
