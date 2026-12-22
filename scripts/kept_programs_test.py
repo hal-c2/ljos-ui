@@ -246,6 +246,19 @@ class Ci(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(re.findall(r"[\w./-]+\.feature\b", self.commands(path)), [])
 
+    def test_the_ledger_has_an_outline_of_builds_that_fail(self):
+        """What the stand-in runner of Build below cannot show, and CI's own two runs do: that
+        the runner's name filter takes an outline's names as they are expanded, and that a build
+        that fails is kept, and copied with its status. Only this outline has either."""
+        text = (ROOT / "features/tooling/bundle.feature").read_text(encoding="utf-8")
+        bundled = [name for name, kinds in needs(text).items() if "bundle" in kinds]
+        rows = [name for name in bundled if f"Scenario: {name}\n" not in text]
+        self.assertGreaterEqual(len(rows), 2, bundled)
+        outlines = re.findall(r"Scenario Outline: .*\n(?:.+\n)*", text)
+        self.assertTrue(
+            [o for o in outlines if BUNDLE.split(" . ")[0] in o and "exits with status 1" in o], outlines
+        )
+
     def test_every_build_is_told_the_files(self):
         workflow = self.commands(".github/workflows/ci.yml")
         calls = [line.strip() for line in workflow.splitlines() if "scripts/ci-features-build.sh" in line]

@@ -113,7 +113,11 @@ pub fn copied(programs: &Path, line: &str, name: &str, project: &Path) -> Result
         ));
     }
     let mut files = Vec::new();
-    files_below(&kept.join(FILES), "", &mut files)?;
+    // A build that fails may write no file, and an artifact has no empty
+    // directories: a runner that downloads that build has none for its files.
+    if kept.join(FILES).is_dir() {
+        files_below(&kept.join(FILES), "", &mut files)?;
+    }
     for file in files {
         let to = project.join(&file);
         if let Some(dir) = to.parent() {
@@ -298,6 +302,30 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o111, 0o111, "the program copied is runnable");
         }
+    }
+
+    // The artifact a shard downloads has only files: the directory of a
+    // build that wrote none is not in it.
+    #[test]
+    fn a_build_that_failed_and_wrote_nothing_is_copied_from_an_artifact() {
+        let project = tempfile::tempdir().unwrap();
+        fs::write(project.path().join("Main.qml"), "Item {}").unwrap();
+        let before = files(project.path()).unwrap();
+        let said = Said {
+            status: 1,
+            output: "refused".to_owned(),
+            stdout: String::new(),
+        };
+        let programs = tempfile::tempdir().unwrap();
+        keep(programs.path(), "n", project.path(), &before, &said).unwrap();
+        fs::remove_dir(programs.path().join(BUNDLED).join("n").join(FILES)).unwrap();
+
+        let copy = copied(programs.path(), "mise-tasks/bundle", "n", project.path()).unwrap();
+        assert_eq!(
+            (copy.status, copy.output.as_str(), copy.stdout.as_str()),
+            (1, "refused", "")
+        );
+        assert_eq!(files(project.path()).unwrap(), before);
     }
 
     #[test]

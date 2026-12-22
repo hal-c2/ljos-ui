@@ -96,7 +96,8 @@ _HEADER = re.compile(
 )
 _STEP = re.compile(r"(?:Given|When|Then|And|But|\*)\s+(.*)$")
 _CELL = re.compile(r"((?:\\.|[^|\\])*)\|")
-_PLACEHOLDER = re.compile(r"<([^<>\n]+)>")
+# The runner's own (cucumber's TEMPLATE_REGEX).
+_PLACEHOLDER = re.compile(r"<([^>\s](?:[^>\s]?|[^>\t\n\r\v\f]*[^>\s]))>")
 
 
 def _cells(row: str) -> list[str]:
