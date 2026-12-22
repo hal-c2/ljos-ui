@@ -278,9 +278,7 @@ impl Arrangement {
     #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
-        for child in e.untrack(|| children(e, obj)) {
-            e.run_due_effects(child);
-        }
+        up_to_date_within(e, obj);
         state(e, obj, |s| {
             s.dirty = true;
             s.lined = None;
@@ -476,6 +474,23 @@ fn children(e: &Engine, obj: ObjectId) -> Vec<ObjectId> {
     match e.read(obj, Item::CHILDREN.index) {
         Value::List(l) => l.iter().filter_map(Value::as_object).collect(),
         _ => Vec::new(),
+    }
+}
+
+/// Runs, deepest first, the effects under `obj` that a change reached and
+/// the flush has not run yet, before a box or `Flow` asked to lay out now
+/// measures its children: what a change made just before reaches them only
+/// once the handler that made it returns ([`Engine::run_due_effects`]). So
+/// a `Repeater` makes its new delegates first, and a box in a child, which
+/// lays itself out in its effect, has its new size when it is measured
+/// (#1628).
+pub(crate) fn up_to_date_within(e: &Engine, obj: ObjectId) {
+    for child in e.untrack(|| children(e, obj)) {
+        e.run_due_effects(child);
+        up_to_date_within(e, child);
+        // What the ones inside it did may reach it in turn: a box in it
+        // laid out to a new size.
+        e.run_due_effects(child);
     }
 }
 
