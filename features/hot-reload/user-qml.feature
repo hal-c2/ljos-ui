@@ -967,6 +967,54 @@ Feature: A shipped application its users change while it runs
       And the application was told of no fault
       And there is no reload error
 
+    Scenario: A user's file renamed away gives back the application's file it was read over
+      Given the user's file "Card.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle { property string by: "the user's ljos"; width: 40; height: 10 }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "by" of "card" is "the user's ljos"
+      When the user renames the file "Card.ljos" to "Old.ljos"
+      Then the property "by" of "card" is "the application"
+      And the application was told of no fault
+      And there is no reload error
+
+    Scenario: A user's `.ljos` file that cannot be read is told, and the `.qml` one beside it is not read for it
+      Given the user's file "Card.ljos" with bytes that are not text
+      And the user's file "Card.qml":
+        """qml
+        import QtQuick
+        Rectangle { property string by: "the user's qml"; width: 30; height: 10 }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "by" of "card" is "the application"
+      And the application was told of a fault matching "Card\.ljos.*not UTF-8"
+      And the log has a warning matching "Card\.qml: `Card\.ljos` has its name, and cannot be read"
+
+    Scenario: A save that leaves the user's `.ljos` file unreadable keeps what runs, and is told until the file is mended
+      Given the user's file "Card.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle { property string by: "the user's ljos"; width: 40; height: 10 }
+        """
+      And the user's file "Card.qml":
+        """qml
+        import QtQuick
+        Rectangle { property string by: "the user's qml"; width: 30; height: 10 }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      And the user saves the file "Card.ljos" with bytes that are not text
+      Then the property "by" of "card" is "the user's ljos"
+      And the application was told of a fault matching "Card\.ljos.*not UTF-8"
+      When the user saves the file "Card.ljos" as:
+        """ljos
+        import Ljos.Ui
+        Rectangle { property string by: "mended"; width: 40; height: 10 }
+        """
+      Then the property "by" of "card" is "mended"
+      And there is no reload error
+
     # A `.ljos` file starts from a prelude (§4.24) and a `.qml` file from
     # nothing, so the same text is a Card in the one and an error in the other.
     Scenario: A user's file renamed to the other extension with its text as it is is read in that extension's API

@@ -194,7 +194,17 @@ impl Live {
             Some(text) => write(&path, text)?,
             None => std::fs::remove_file(&path).map_err(failed)?,
         }
-        loop {
+        // A file another of its directory is read in the place of brings no
+        // reload, and no word either once it was told: the reload is asked
+        // for, and its answer ends the wait.
+        let there = |other: &str| disk.dir.path().join(other).is_file();
+        let left_out = ljos_ir::files::gives_way_to(name, there).is_some();
+        if left_out {
+            // Only the answer to this one counts.
+            disk.session.take_flushed();
+            disk.session.reload_now(&self.engine);
+        }
+        while !(left_out && disk.session.take_flushed()) {
             disk.woke
                 .recv_timeout(PATIENCE)
                 .map_err(|_| failed(format!("the watcher did not wake for {name}")))?;
@@ -206,9 +216,10 @@ impl Live {
             let reports = disk.session.pump(&self.engine, &*self.clock, &mut host);
             // A warning may be of the save before: which files are left out
             // is told after the reload that save brought.
-            if reports
-                .iter()
-                .any(|report| !matches!(report, ljos_dev::Report::Warnings(_)))
+            if !left_out
+                && reports
+                    .iter()
+                    .any(|report| !matches!(report, ljos_dev::Report::Warnings(_)))
             {
                 break;
             }

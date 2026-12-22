@@ -429,3 +429,29 @@ fn a_users_qml_file_is_read_over_the_applications_ljos_file() {
     assert_eq!(s.dialect("Card"), Dialect::Ljos);
     assert_eq!(s.source("Card"), Some(USERS_LJOS));
 }
+
+#[test]
+fn a_users_ljos_file_that_cannot_be_read_is_told_and_the_qml_one_beside_it_is_not_read() {
+    let files = [("Main", MAIN), ("Card", CARD)];
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Card.ljos"), b"Item { \xff\xfe }").unwrap();
+    std::fs::write(dir.path().join("Card.qml"), USERS_QML).unwrap();
+    let mut s = ReloadSession::layered(UserDir::new(dir.path()), base(&files), QtTypeOracle);
+    let faults: Vec<(String, String)> = s
+        .start_seeded()
+        .into_iter()
+        .map(|f| (f.file, f.message))
+        .collect();
+    assert_eq!(faults, [("Card.ljos".to_owned(), "not UTF-8".to_owned())]);
+    assert_eq!(s.source("Card"), Some(CARD));
+    assert_eq!(
+        left_out(&s),
+        [(
+            "Card.qml".to_owned(),
+            "`Card.ljos` has its name, and cannot be read".to_owned()
+        )]
+    );
+    // It was so at the start, and holds back no save of another file.
+    s.set_file("Main", MAIN.replace("card", "other"));
+    assert!(s.build().expect("compiles").is_some());
+}

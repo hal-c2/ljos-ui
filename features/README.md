@@ -192,6 +192,7 @@ Objects are named by `objectName`; `a/b` finds `b` below `a`. Properties may be 
 |---|---|
 | `Given the QML:` + doc string | write the source as `Scenario.qml` and create it; a doc string labelled `ljos` is written as `Scenario.ljos`, Ljós's API |
 | `Given the file "X.qml":` + doc string | make `X.qml` available; nothing is created yet. The name may be a path (`kit/Badge.qml`), and a file named `qmldir` (`kit/qmldir`) describes the module of its directory |
+| `Given the file "X" with bytes that are not text` | the file is there and cannot be read: a byte of it is in no UTF-8 text |
 | `Given the files of the module Ljos.Design` | make the files `ljos design export` writes available in `Ljos/Design`, so that `import Ljos.Design` finds the module in the scenario's directory on either backend |
 | `Given the files of the module Ljos.Design with Spacing.unit edited to 5` | as `Given the files of the module Ljos.Design`, with the `unit` of `Spacing.qml` edited to that number, as an application that owns the files may do; below `edited/`, so a scenario imports them by their directory (`import "edited/Ljos/Design"`) and not the built-in module |
 | `Given the files of the example "smartwatch"` | make every file of `examples/smartwatch` available at its own path below the scenario's directory: its QML, scripts and `qmldir` files to load, anything else (models, pictures) beside them; nothing is created yet, so a scenario then loads its `Main.qml` |
@@ -700,6 +701,7 @@ their sources; the user's directory is a directory on the real disk. The steps c
 | Step | Meaning |
 |---|---|
 | `Given the user's file "X":` + doc string | the user's directory has the file, before the application runs |
+| `Given the user's file "X" with bytes that are not text` | the user's directory has the file, before the application runs, and it cannot be read: a byte of it is in no UTF-8 text |
 | `Given the user's file "X" links to a file outside the user's directory` | the file is a link that leads out of the directory |
 | `Given the application keeps its user's modules in "qml"` | the directory in the user's whose files are named as on the application's import path (`UserQml::modules`): `qml/Lib/Badge.qml` is `Lib/Badge.qml`, and hides a file of that name beside the directory; give it before the application runs |
 | `Given the application reads its user's "theme.json" itself` | the user's `theme.json` is the application's to read, not a theme of `Ljos.Design` (`UserQml::theme(false)`): it is neither applied nor watched, and a save of it waits for nothing; give it before the application runs |
@@ -714,6 +716,7 @@ their sources; the user's directory is a directory on the real disk. The steps c
 | `When the application's plugin "X" is given to the method "M" of "obj"` / `When the file "X" outside the application's directories is given to the method "M" of "obj"` | the method is called with the file's `file://` address |
 | `When the text "T" is given to the method "M" of "obj" with the address of the application's plugin "X"` | the method is called with the text and the address the file `X` of the plugin directory would have |
 | `When the user saves the file "X" as:` + doc string / `When the user removes the file "X"` | while the application runs; the step waits for what the save brings |
+| `When the user saves the file "X" with bytes that are not text` | while the application runs, the file becomes one that cannot be read; the step waits for what the save brings |
 | `When the user renames the file "X" to "Y"` | while the application runs, in one move and with its text as it is; the step waits for what that brings |
 | `When the user saves the file "X" as a link to a file outside the user's directory` | while the application runs, the file becomes a link that leads out of the directory; the step waits for what the save brings |
 | `When the user's directory is removed and made again` | the directory is removed and made again at its path before the application hears of either; the step waits for the wake |

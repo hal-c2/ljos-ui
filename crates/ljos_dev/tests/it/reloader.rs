@@ -507,3 +507,69 @@ fn a_file_renamed_to_the_other_extension_with_its_text_as_it_is_is_built_again()
     let built = told(&mut r);
     assert!(matches!(built, Build::Failed(_)), "{built:?}");
 }
+
+#[test]
+fn a_save_that_leaves_a_ljos_file_unreadable_is_a_fault_and_the_qml_one_is_not_read_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (qml, ljos) = (root.join("Main.qml"), root.join("Main.ljos"));
+    fs::write(&qml, MAIN).unwrap();
+    fs::write(&ljos, LJOS).unwrap();
+    let mut r = Reloader::open(&root, QtTypeOracle).unwrap();
+    r.start();
+    fs::write(&ljos, b"Item { \xff\xfe }").unwrap();
+    assert!(r.touch(&ljos, false));
+    assert_eq!(r.build(), Build::Unsettled, "it may be half written");
+    let Build::Failed(faults) = r.build() else {
+        panic!("expected a fault");
+    };
+    assert_eq!(faults.len(), 1);
+    assert_eq!(
+        (faults[0].file.as_str(), faults[0].message.as_str()),
+        ("Main.ljos", "not UTF-8")
+    );
+    assert_eq!(r.session().source("Main"), Some(LJOS), "what ran stays");
+
+    // Mended with the text that runs: there is nothing to patch, and all is
+    // well again.
+    fs::write(&ljos, LJOS).unwrap();
+    assert!(r.touch(&ljos, false));
+    assert_eq!(told(&mut r), Build::UpToDate);
+
+    // Unreadable once more and removed, it gives its name back.
+    fs::write(&ljos, b"Item { \xff\xfe }").unwrap();
+    assert!(r.touch(&ljos, false));
+    assert!(matches!(told(&mut r), Build::Failed(_)));
+    fs::remove_file(&ljos).unwrap();
+    assert!(r.touch(&ljos, false));
+    assert_eq!(patch_of(&mut r), 1);
+    assert_eq!(r.session().source("Main"), Some(MAIN));
+}
+
+#[test]
+fn a_ljos_file_unreadable_from_the_start_is_said_to_be_and_the_qml_one_is_not_read_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    fs::write(root.join("Main.qml"), MAIN).unwrap();
+    fs::write(root.join("Card.qml"), MAIN).unwrap();
+    fs::write(root.join("Card.ljos"), b"Item { \xff\xfe }").unwrap();
+    let mut r = Reloader::open(&root, QtTypeOracle).unwrap();
+    r.start();
+    assert_eq!(r.session().source("Card"), None);
+    let said: Vec<(String, String)> = r
+        .take_left_out()
+        .expect("two files are left out")
+        .into_iter()
+        .map(|f| (f.file, f.message))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (
+                "Card.qml".to_owned(),
+                "`Card.ljos` has its name, and cannot be read".to_owned()
+            ),
+            ("Card.ljos".to_owned(), "not UTF-8".to_owned()),
+        ]
+    );
+}

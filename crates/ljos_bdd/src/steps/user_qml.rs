@@ -54,6 +54,13 @@ fn users_lottie(w: &mut LjosWorld, name: String) -> StepResult {
     w.each(|b| b.application()?.user_qml_bytes(&name, Some(&bytes)))
 }
 
+#[given(regex = r#"^the user's file "([^"]+)" with bytes that are not text$"#)]
+#[when(regex = r#"^the user saves the file "([^"]+)" with bytes that are not text$"#)]
+fn users_file_not_text(w: &mut LjosWorld, name: String) -> StepResult {
+    let bytes = super::files::NOT_TEXT;
+    w.each(|b| b.application()?.user_qml_bytes(&name, Some(bytes)))
+}
+
 #[given(regex = r#"^the user's file "([^"]+)" links to a file outside the user's directory$"#)]
 fn users_file_links_out(w: &mut LjosWorld, name: String) -> StepResult {
     w.each(|b| b.application()?.user_qml_link_out(&name))
