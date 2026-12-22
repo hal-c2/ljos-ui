@@ -135,6 +135,25 @@ Feature: Hot reload over every directory of an application's import path
     And the object "ljos" does not exist
     And there is no reload error
 
+  Scenario: A `.qml` file saved beside the `.ljos` one that is read changes nothing until that one is gone
+    When the file "app/Main.ljos" is saved on disk as:
+      """ljos
+      import Ljos.Ui
+      Item { objectName: "ljos" }
+      """
+    Then the object "ljos" exists
+    When the file "app/Main.qml" is saved on disk as:
+      """qml
+      import QtQuick
+      Item { objectName: "written later" }
+      """
+    Then the object "ljos" exists
+    And the object "written later" does not exist
+    And there is no reload error
+    When the file "app/Main.ljos" is removed from disk
+    Then the object "written later" exists
+    And the object "ljos" does not exist
+
   Scenario: A `.qml` file of an earlier directory hides the `.ljos` one of its name in a later one
     When the file "app/Main.ljos" is saved on disk as:
       """ljos

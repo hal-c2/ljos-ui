@@ -494,6 +494,99 @@ fn a_run_reads_the_ljos_file_of_two_of_one_name_and_a_check_is_told_the_clash() 
     }
 }
 
+/// What is not text, so no source.
+const NOT_TEXT: &[u8] = b"Item { \xff\xfe }";
+
+/// What was said of each file, in order, and whether another has its key.
+fn said(files: &[ljos_compiler::FileResult]) -> Vec<(String, bool, Vec<(Code, String)>)> {
+    files
+        .iter()
+        .map(|file| {
+            let said = match &file.result {
+                Ok(compiled) => &compiled.diagnostics,
+                Err(diagnostics) => diagnostics,
+            };
+            let said = said.iter().map(|d| (d.code, d.message.clone())).collect();
+            (file.name(), file.replaced, said)
+        })
+        .collect()
+}
+
+#[test]
+fn a_ljos_file_that_cannot_be_read_is_said_to_be_and_the_qml_one_is_not_read_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    write_tree(dir.path(), &[("Pad.qml", "import QtQuick\nItem { }\n")]);
+    std::fs::write(dir.path().join("Pad.ljos"), NOT_TEXT).unwrap();
+    let in_place = "`Pad.ljos` has its name, and cannot be read";
+
+    let mut run = ljos_compiler::compile_roots_to_run(&[dir.path()], Runtime::new()).unwrap();
+    assert!(run.iter().all(|file| file.result.is_err()));
+    run.sort_by_key(ljos_compiler::FileResult::name);
+    assert_eq!(
+        said(&run),
+        [
+            (
+                "Pad.ljos".to_owned(),
+                false,
+                vec![(Code::LeftOut, "not UTF-8".to_owned())]
+            ),
+            (
+                "Pad.qml".to_owned(),
+                true,
+                vec![(Code::LeftOut, in_place.to_owned())]
+            ),
+        ]
+    );
+
+    let check = ljos_compiler::compile_roots_with(&[dir.path()], Runtime::new()).unwrap();
+    assert_eq!(check.len(), 2);
+    for (name, _, said) in said(&check) {
+        assert!(
+            said.iter().any(|(code, _)| *code == Code::FileClash),
+            "{name}: {said:?}"
+        );
+        let unread = said.contains(&(Code::LeftOut, "not UTF-8".to_owned()));
+        assert_eq!(unread, name == "Pad.ljos", "{name}: {said:?}");
+    }
+
+    let mut on_demand = Project::open(dir.path(), Runtime::new()).unwrap();
+    on_demand.reach("Pad");
+    assert_eq!(on_demand.source("Pad"), None);
+    let left_out: Vec<(String, &str)> = on_demand
+        .left_out()
+        .map(|(_, path, why)| (path.file_name().unwrap().to_string_lossy().into(), why))
+        .collect();
+    assert_eq!(
+        left_out,
+        [
+            ("Pad.ljos".to_owned(), "not UTF-8"),
+            ("Pad.qml".to_owned(), in_place)
+        ]
+    );
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_said_to_be_where_a_later_directorys_is_read() {
+    let top = tempfile::tempdir().unwrap();
+    write_tree(top.path(), &[("app/Pad.qml", "import QtQuick\nItem { }\n")]);
+    let (user, app) = (top.path().join("user"), top.path().join("app"));
+    std::fs::create_dir(&user).unwrap();
+    std::fs::write(user.join("Pad.ljos"), NOT_TEXT).unwrap();
+    let roots = [user.as_path(), app.as_path()];
+    let run = ljos_compiler::compile_roots_to_run(&roots, Runtime::new()).unwrap();
+    assert_eq!(
+        said(&run),
+        [
+            ("Pad.qml".to_owned(), false, vec![]),
+            (
+                "Pad.ljos".to_owned(),
+                true,
+                vec![(Code::LeftOut, "not UTF-8".to_owned())]
+            ),
+        ]
+    );
+}
+
 #[test]
 fn an_earlier_directorys_file_is_read_over_a_later_ones_whichever_extension_each_has() {
     let top = tempfile::tempdir().unwrap();

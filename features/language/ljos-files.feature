@@ -216,6 +216,23 @@ Feature: A file of Ljós's API ends in `.ljos`
       ljos: 2 errors
       """
 
+  Scenario: A `.ljos` file that cannot be read is said to be, and is one type name with the `.qml` one all the same
+    Given the file "Pad.qml":
+      """qml
+      import QtQuick
+      Item { }
+      """
+    And the file "Pad.ljos" with bytes that are not text
+    When the files are checked
+    Then the check reports:
+      """
+      Pad.qml:1:1: error: `Pad.qml` and `Pad.ljos` are one type name; keep one file [file-clash]
+      Pad.ljos:1:1: error: `Pad.qml` and `Pad.ljos` are one type name; keep one file [file-clash]
+      Pad.ljos:0:0: warning: not UTF-8 [left-out]
+      2 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
+
   Scenario Outline: A run reads the `.ljos` file of two of one name and says it left the `.qml` one out
     Given the file "Main.qml":
       """qml
@@ -238,6 +255,30 @@ Feature: A file of Ljós's API ends in `.ljos`
     And the command's output does not mention "made of the qml file"
     And the command's output mentions "Pad.qml"
     And the command's output mentions "`Pad.ljos` is read in its place"
+
+    Examples:
+      | command                                 |
+      | ljos render . --out shot.png --settle 0 |
+      | ljos run Main.qml --headless            |
+
+  Scenario Outline: A run says that a `.ljos` file cannot be read, and does not read the `.qml` one for it
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item { width: 40; height: 40; Pad { } Component.onCompleted: Qt.quit() }
+      """
+    And the file "Pad.qml":
+      """qml
+      import QtQuick
+      Rectangle { width: 40; height: 40; color: "red"; Component.onCompleted: console.warn("made of the qml file") }
+      """
+    And the file "Pad.ljos" with bytes that are not text
+    When the author runs "<command>"
+    Then the command exits with status 1
+    And the command's output does not mention "made of the qml file"
+    And the command's output mentions "Pad.ljos"
+    And the command's output mentions "not UTF-8"
+    And the command's output mentions "`Pad.ljos` has its name, and cannot be read"
 
     Examples:
       | command                                 |
