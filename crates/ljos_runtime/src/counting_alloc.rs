@@ -86,8 +86,12 @@ pub struct AllocUse {
     /// The most bytes that were live at once since the start, or since the
     /// last [`CountingAlloc::reset_high_water`].
     pub high_water: usize,
-    /// Allocations made: a reallocation counts as none.
+    /// Allocations made since the start, freed or not: a reallocation
+    /// counts as none.
     pub allocations: usize,
+    /// Allocations made and not yet freed: what the heap holds blocks of
+    /// now. A reallocation keeps its one.
+    pub live_allocations: usize,
 }
 
 /// What [`CountingAlloc::stats`] reads: each side, and both together. The
@@ -108,6 +112,7 @@ struct Counter {
     live: AtomicUsize,
     high_water: AtomicUsize,
     allocations: AtomicUsize,
+    live_allocations: AtomicUsize,
 }
 
 impl Counter {
@@ -116,6 +121,7 @@ impl Counter {
             live: AtomicUsize::new(0),
             high_water: AtomicUsize::new(0),
             allocations: AtomicUsize::new(0),
+            live_allocations: AtomicUsize::new(0),
         }
     }
 
@@ -133,6 +139,7 @@ impl Counter {
             live: self.live.load(Ordering::Relaxed),
             high_water: self.high_water.load(Ordering::Relaxed),
             allocations: self.allocations.load(Ordering::Relaxed),
+            live_allocations: self.live_allocations.load(Ordering::Relaxed),
         }
     }
 }
@@ -232,12 +239,16 @@ impl<A> CountingAlloc<A> {
     }
 
     fn counted(&self, tag: AllocTag) {
-        self.counters[tag as usize]
-            .allocations
-            .fetch_add(1, Ordering::Relaxed);
-        self.counters[TOTAL]
-            .allocations
-            .fetch_add(1, Ordering::Relaxed);
+        for counter in [&self.counters[tag as usize], &self.counters[TOTAL]] {
+            counter.allocations.fetch_add(1, Ordering::Relaxed);
+            counter.live_allocations.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    fn freed(&self, tag: AllocTag) {
+        for counter in [&self.counters[tag as usize], &self.counters[TOTAL]] {
+            counter.live_allocations.fetch_sub(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -439,6 +450,7 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for CountingAlloc<A> {
             let outer = with_header(layout).unwrap_unchecked();
             self.inner.dealloc(ptr.sub(header(layout)), outer);
             self.release(tag, layout.size());
+            self.freed(tag);
         }
     }
 
@@ -503,7 +515,8 @@ mod tests {
             AllocUse {
                 live: 100,
                 high_water: 100,
-                allocations: 1
+                allocations: 1,
+                live_allocations: 1,
             }
         );
         assert_eq!(
@@ -511,7 +524,8 @@ mod tests {
             AllocUse {
                 live: 40,
                 high_water: 40,
-                allocations: 1
+                allocations: 1,
+                live_allocations: 1,
             }
         );
         assert_eq!(
@@ -519,7 +533,8 @@ mod tests {
             AllocUse {
                 live: 140,
                 high_water: 140,
-                allocations: 2
+                allocations: 2,
+                live_allocations: 2,
             }
         );
         // SAFETY: from `alloc` with these layouts.
@@ -531,6 +546,9 @@ mod tests {
         assert_eq!((s.runtime.live, s.runtime.high_water), (0, 100));
         assert_eq!((s.app.live, s.app.high_water), (0, 40));
         assert_eq!((s.total.live, s.total.high_water), (0, 140));
+        // What was made is still counted; what is live is not.
+        assert_eq!((s.total.allocations, s.total.live_allocations), (2, 0));
+        assert_eq!((s.app.allocations, s.app.live_allocations), (1, 0));
     }
 
     #[test]
@@ -558,6 +576,7 @@ mod tests {
         assert_eq!(unsafe { core::slice::from_raw_parts(q, 8) }, b"ljos-rt!");
         let s = a.stats();
         assert_eq!((s.app.live, s.app.allocations), (4096, 1));
+        assert_eq!(s.app.live_allocations, 1);
         assert_eq!(s.runtime.live, 0);
         let ql = Layout::from_size_align(4096, 4).unwrap();
         // SAFETY: the reallocated block, with its new size.
@@ -567,6 +586,7 @@ mod tests {
         unsafe { a.dealloc(r, Layout::from_size_align(16, 4).unwrap()) };
         let s = a.stats();
         assert_eq!((s.app.live, s.app.high_water), (0, 4096));
+        assert_eq!((s.app.allocations, s.app.live_allocations), (1, 0));
     }
 
     #[test]

@@ -363,11 +363,12 @@ fn main() -> ! {
 
     let stats = ALLOC.stats();
     println!(
-        "esp32s3-qemu: heap high-water {} B (runtime {} B, app {} B), live {} B in {} allocations; esp-alloc used {} B of {} B",
+        "esp32s3-qemu: heap high-water {} B (runtime {} B, app {} B), live {} B in {} allocations ({} made); esp-alloc used {} B of {} B",
         stats.total.high_water,
         stats.runtime.high_water,
         stats.app.high_water,
         stats.total.live,
+        stats.total.live_allocations,
         stats.total.allocations,
         esp_alloc::HEAP.used(),
         HEAP_BYTES + psram_bytes,
