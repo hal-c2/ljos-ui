@@ -4709,6 +4709,7 @@ print. Those the checker builds are marked ✓.
 | ✓ `ts-index-undefined` | Indexing gives `T \| undefined` (`noUncheckedIndexedAccess`). |
 | ✓ `ts-optional-exact` | An optional member is not set to `undefined` explicitly (`exactOptionalPropertyTypes`). |
 | ✓ `ts-variance` | Method parameters are contravariant, and mutable arrays are invariant. |
+| ✓ `ts-overwritten` | No member is written before a spread that always gives it again, as TypeScript says (TS2783). |
 | ✓ `ts-forbidden` | No `class`, `this` outside QML's scope object, prototypes, `delete`, `for…in`, `with`, `eval`, or `arguments`. |
 | ✓ `ts-boundary` | A compat `.js` module is called only through a `.d.ts` declaration (Q7, §14). |
 | ✓ `js-script` | A warning where a file imports a `.js` or `.mjs` file, which the checker does not hold to the subset; the fix is to write it as `.ts`. Each script the file reaches, directly or through another's `.import` or ECMAScript `import`, is still looked at for `XMLHttpRequest`, an error (`ts-forbidden`) at its own line, as in the file (§4.19). |
@@ -4895,6 +4896,10 @@ How it holds the other rules:
   `number[]` is not a `(number | string)[]`; a readonly array is
   covariant. A function's parameters, a method's among them, are
   contravariant.
+- `ts-overwritten`: a member written in an object literal before a spread
+  whose type always has it, so nothing reads the value written; said at
+  the first such member, beside what else is said there, as TypeScript
+  says TS2783 beside TS2322.
 - `ts-forbidden`: `class`, `this` in a `function` of a script's own (in
   QML's scope and its arrows, `this` is the scope object), `prototype`
   and `__proto__`, `delete`, `for…in`, `with`, `eval` and `arguments`.

@@ -5850,7 +5850,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             {
                 let (name, _, span) = written.remove(at);
                 self.report(
-                    Code::TsAssignType,
+                    Code::TsOverwritten,
                     format!("`{name}` is given again by the spread after it, which always overwrites this one"),
                     span,
                 );
