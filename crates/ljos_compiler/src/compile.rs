@@ -860,6 +860,14 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     self.members(owner, child, &path);
                 }
                 LjosMember::Object(child) => {
+                    // `Behavior on implicitWidth`, `NumberAnimation on size`:
+                    // what is set on a read-only property refuses the file
+                    // there, as qml6 does.
+                    if let Some(on) = &child.on
+                        && let [name] = on.parts.as_slice()
+                    {
+                        self.refuses_read_only(owner, name, child.span, true);
+                    }
                     if let Some(value) = self.object_value(owner, child, "default") {
                         self.def_mut(at).children.push(value);
                     }
@@ -1165,9 +1173,36 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             }
             _ => return false,
         };
+        let at = match value {
+            LjosBindingValue::Expression(e) => e.span(),
+            LjosBindingValue::Statement(s) => s.span(),
+            LjosBindingValue::Object(o) => o.span,
+            LjosBindingValue::Objects(_) => name_span,
+        };
+        self.refuses_read_only(owner, name, at, false)
+    }
+
+    /// Whether `name` is a read-only property of the object at `owner`, as
+    /// [`Self::assigns_read_only`] tells, which is then reported at `at`.
+    /// `own`: one the object declares itself counts too, as it does for
+    /// what is set on the property (`Behavior on size`), which its
+    /// declaration does not give it.
+    fn refuses_read_only(&mut self, owner: usize, name: &str, at: Span, own: bool) -> bool {
         let object = &self.tree.objects[owner];
-        if object.declared.contains_key(name) {
-            return false;
+        if let Some(declared) = object.declared.get(name) {
+            let ljos_front::scope::Declared::Property { property, .. } = declared else {
+                return false;
+            };
+            if !own || !property.is_readonly || property.is_list {
+                return false;
+            }
+            let span = self.span(at);
+            self.diagnostics.push(Diagnostic::error(
+                Code::InvalidAssignment,
+                format!("Invalid property assignment: \"{name}\" is a read-only property"),
+                span,
+            ));
+            return true;
         }
         let Some(kind) = &object.kind else {
             return false;
@@ -1190,12 +1225,6 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         {
             return false;
         }
-        let at = match value {
-            LjosBindingValue::Expression(e) => e.span(),
-            LjosBindingValue::Statement(s) => s.span(),
-            LjosBindingValue::Object(o) => o.span,
-            LjosBindingValue::Objects(_) => name_span,
-        };
         let span = self.span(at);
         let message = match declarer {
             Some(declarer) => format!(
