@@ -131,6 +131,27 @@ pub fn watch(engine: &Engine) {
     engine.record_turns(true);
 }
 
+/// The one rule that reads the machine's clock. Every other finding of a
+/// scene is the same on every machine; a report of an application in
+/// another process, whose clock a test cannot give it
+/// ([`steady_turns`]), is held to all of them but this.
+pub const WALL_CLOCK_RULE: &str = "health-turn-slow";
+
+/// Times `engine`'s turns on a clock that only the caller moves, and gives
+/// it. For a test that holds a scene to a clean report, or to an exact
+/// list of findings: `health-turn-slow` ([`WALL_CLOCK_RULE`]) stays on, and
+/// a turn takes no time unless the test moves the clock in it, so the
+/// report does not depend on how fast the machine is or what else it runs.
+/// Call it before the application loads: its startup is judged too.
+///
+/// That a scene's script is light is still judged, by
+/// `health-turn-over-budget`, which counts the script's work.
+pub fn steady_turns(engine: &Engine) -> ljos_runtime::VirtualClock {
+    let clock = ljos_runtime::VirtualClock::new();
+    engine.set_turn_clock(Some(std::rc::Rc::new(clock.clone())));
+    clock
+}
+
 impl Options {
     /// A pointer and a keyboard, the scene as it is.
     pub fn desktop() -> Self {

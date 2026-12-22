@@ -8,6 +8,7 @@
 //! faults, its Loaders and its script heap. A turn's work is counted in
 //! the interpreter's polls, not timed, so a turn over the bound is over it
 //! on every machine; only `health-turn-slow` reads a clock, and is a hint.
+//! A test of a report gives it one ([`crate::steady_turns`]).
 //!
 //! The heap and the frames are read while the audit lets the application
 //! run on its own clock ([`crate::Options::clock`]): a few windows of
@@ -281,7 +282,7 @@ fn turns(cx: &mut Cx) {
             worst.took.as_millis()
         );
         let place = worst.heaviest.as_ref().and_then(|h| h.at.clone());
-        let f = cx.report("health-turn-slow", None, message);
+        let f = cx.report(crate::WALL_CLOCK_RULE, None, message);
         f.place = place;
         f.measured = Some(format!(
             "{} ms > {} ms",
@@ -516,7 +517,59 @@ fn settles(cx: &mut Cx, ran: &Ran, not_checked: &mut Vec<(&'static str, &'static
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::{engine, mount};
+    use crate::tests::{engine, mount, on_the_machine_s_clock};
+    use crate::{Report, audit, steady_turns, watch};
+    use std::time::Duration;
+
+    const STILL: &str = "import QtQuick\nItem { width: 200; height: 100 }\n";
+
+    fn slow_turns(e: &Engine, s: &mut QuickScene) -> Report {
+        let only = Options::desktop().only(&["health-turn-slow"]).unwrap();
+        audit(e, s, Time::ZERO, &only)
+    }
+
+    /// A turn past the budget is reported, once and with its time; one
+    /// that takes all of the budget is not. The budget is 100 ms unless
+    /// the engine has another.
+    #[test]
+    fn a_turn_past_the_budget_is_slow_and_one_at_it_is_not() {
+        for (budget, took, measured) in [
+            (None, 100, None),
+            (None, 101, Some("101 ms > 100 ms")),
+            (Some(200), 200, None),
+            (Some(200), 201, Some("201 ms > 200 ms")),
+        ] {
+            let e = engine();
+            e.set_turn_budget(budget.map(Duration::from_millis));
+            let turns = steady_turns(&e);
+            watch(&e);
+            let mut s = mount(&e, STILL);
+            e.turn(None, || turns.advance_ms(took));
+            let report = slow_turns(&e, &mut s);
+            let found: Vec<_> = report
+                .findings
+                .iter()
+                .map(|f| (f.code, f.measured.as_deref()))
+                .collect();
+            let expected: Vec<_> = measured
+                .map(|m| ("health-turn-slow", Some(m)))
+                .into_iter()
+                .collect();
+            assert_eq!(found, expected, "{took} ms of {budget:?}:\n{report}");
+        }
+    }
+
+    /// An engine no test gave a clock is judged on the machine's, as a
+    /// user's is: there every turn takes longer than no time.
+    #[test]
+    fn turns_are_timed_on_the_machine_s_clock_unless_a_test_gives_one() {
+        let e = on_the_machine_s_clock();
+        e.set_turn_budget(Some(Duration::ZERO));
+        watch(&e);
+        let mut s = mount(&e, STILL);
+        let report = slow_turns(&e, &mut s);
+        assert_eq!(report.codes(), ["health-turn-slow"], "\n{report}");
+    }
 
     /// What a run that stopped after `windows` windows leaves unjudged.
     fn unjudged(windows: u32, samples: Vec<usize>) -> Vec<(&'static str, &'static str)> {
