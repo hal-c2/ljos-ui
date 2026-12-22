@@ -470,6 +470,19 @@ the 4,128,768 B factory partition (90.13 %). The board's image is 3,693,485 B (.
 .rodata 1,317,436, 42,636 copied to RAM), a quarter of its 16 MB, with 209,380 B of internal SRAM
 statics and 132,376 B left for the stack. The baked glyphs are some 700 KB of it (below).
 
+**Heap** (E11, 2026-12-22, QEMU, release). Without std the runtime's tables no longer double: the
+engine's objects, contexts and node keys, its signal connections and their by-object index, the
+graph's scopes and the render tree's nodes are `ljos_runtime::slots` tables, pages of 1,024 that grow
+by a bounded step and go back to the allocator once empty; with std they stay slotmaps, so the host
+is no slower. A program built for an engine without JavaScript also leaves its scripts' text and
+translatable strings out of the IR it embeds, and its compiled code is keyed to that file; the
+module's text stays, as the engine reads it at load. The watch's high-water in QEMU falls from
+7,119,114 B to 6,677,116 B (runtime 3,345,771 to 2,686,871 B; app 3,773,343 to 3,990,245 B, a
+shift of charge not yet traced), with 95,745 allocations live (95,872)
+and esp-alloc using 6,978,972 B (7,421,724). The panel is pixel for pixel what it was.
+`check:memory`'s runtime falls to 123,118 B. `esp32:qemu` now holds a program that
+`bench/baseline/esp32-heap.json` names to its high-water and live allocations, 2 % more allowed.
+
 ## E11: what the device drew differently from the desktop
 
 `ljos_bare_ui` now draws what it used to leave out: shape gradients and `fillItem`, `Grid` and
