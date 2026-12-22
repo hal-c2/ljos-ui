@@ -1233,6 +1233,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// of the two is inherited. Said at its own member, else at its own
     /// index signature, else at its name, unless one base has both and has
     /// said so already. Both its own `record` said.
+    ///
+    /// DECISION: tsc says each member that is said at the interface's name;
+    /// a check says one thing per place, so the first is said there, and
+    /// none where `heritage_fit` has said something.
     fn inherited_fit(
         &mut self,
         members: &Indexed,
