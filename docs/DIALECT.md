@@ -3775,7 +3775,12 @@ cannot read says so in its name, and so does a component that Qt cannot.
   way a program is run: `ljos run`, `ljos render`, a build (`ljos::build`),
   a directory compiled at start-up (`App::qml_dirs`) and a user's directory
   (`App::user_qml`), where the note goes to the log. None of them fails for
-  it. `qml-ljos-syntax`'s
+  it. A `.ljos` file that is there and cannot be read (it is not UTF-8, or
+  the system refuses it) has the name all the same: `ljos check`, a run and
+  a reload say that it cannot be read, and none reads the `.qml` in its
+  place. Where a save leaves it so, that is a fault as one that does not
+  compile is, and what ran stays until the file is mended or removed.
+  `qml-ljos-syntax`'s
   rename never lands on an existing file; where the `.ljos` is there,
   the fix is not offered and the message names the file in the way.
   `ljos migrate` keeps such a `.qml` file as it is, neither lowered nor
@@ -3789,7 +3794,9 @@ cannot read says so in its name, and so does a component that Qt cannot.
   and nothing is said, since replacing it is what the file is for. While
   the program runs the same holds after each save: a file added on top
   takes the place of what is under it, and what is under it is read again
-  once the one on top is removed or renamed.
+  once the one on top is removed or renamed. Where the one on top cannot be
+  read, that is said, and what is under it is used when the program starts;
+  a save that leaves it so while the program runs keeps what ran.
 - **Where files are found.** Everything that looks for a project's QML
   files looks for `.ljos` files beside them: a directory imported by path
   (`import "parts"`), the files of a module's directory, `qmldir` entries
