@@ -52,7 +52,7 @@ pub const PRELUDE: &[&str] = &["Ljos.Ui", "Ljos.Layout", "Ljos.Core"];
 /// Bumped whenever the serialised shape changes, or what the compiled
 /// functions ask of the engine, so a cache written by an older compiler is
 /// rebuilt instead of misread.
-pub const IR_VERSION: u32 = 22;
+pub const IR_VERSION: u32 = 23;
 
 macro_rules! index {
     ($(#[$doc:meta])* $name:ident) => {
@@ -110,6 +110,14 @@ pub struct CompiledFile {
     pub invocable: Vec<Invocable>,
     /// The script files the file imports by path (`import "calc.js" as Calc`).
     pub scripts: Vec<Script>,
+    /// blake3 of the text [`CompiledFile::strip_script_text`] dropped, or
+    /// `None` for a file that has all of it. The text is gone, but what was
+    /// compiled from it is not: the scripts' compiled code runs in their
+    /// place, so the file must still say which scripts it was. Without
+    /// this, two builds that differ only in a script's body strip to the
+    /// same file, and [`aot::content_key`] would match either's code to
+    /// the other's file.
+    pub stripped: Option<[u8; 32]>,
     /// What the file's `///` comments say (docs/DIALECT.md §4.26), for the
     /// tools: the engine never reads it, and a build may drop it
     /// ([`CompiledFile::strip_docs`]).
@@ -255,12 +263,54 @@ impl CompiledFile {
 
     /// Drops the text an engine without JS never reads, for a build whose
     /// compiled code runs the file: each script's text, which that code
-    /// runs in its place, and the strings the file marks for translation,
-    /// which only a catalogue's tools list. The module's text stays: the
-    /// engine reads it when the file loads ([`JsModule::source`]). The
-    /// file's [`aot::content_key`] is another, so its compiled code is made
-    /// for the file as stripped (`ljos_compiler::aot::generate_stripped`).
+    /// runs in its place, and the file's translation catalogue list
+    /// ([`CompiledFile::translations`]), which only a catalogue's tools
+    /// read. The translatable values themselves stay where the file uses
+    /// them ([`Literal::Translatable`]), so the running app still
+    /// translates them. The module's text stays too: the engine reads it
+    /// when the file loads ([`JsModule::source`]).
+    ///
+    /// A build opts in: `ljos_compiler::aot::generate_stripped` strips the
+    /// file it makes code for, and nothing strips a file by itself. What is
+    /// dropped leaves its digest ([`CompiledFile::stripped`]), so the file's
+    /// [`aot::content_key`] is another than the whole file's and still
+    /// tells two scripts' bodies apart: code made from one is never matched
+    /// to the file made from the other. Stripping a stripped file changes
+    /// nothing.
     pub fn strip_script_text(&mut self) {
+        let left = self.scripts.iter().any(|script| !script.source.is_empty())
+            || !self.translations.is_empty();
+        if !left && self.stripped.is_some() {
+            return;
+        }
+        let mut hasher = blake3::Hasher::new();
+        // A file stripped once and given text after is still the first
+        // strip's file and then some.
+        if let Some(earlier) = &self.stripped {
+            hasher.update(earlier);
+        }
+        // The text as it serialises: each script's key and body, and the
+        // catalogue, length-prefixed so no two lists hash alike.
+        let text = (
+            self.scripts
+                .iter()
+                .map(|script| (script.key.as_str(), script.source.as_str()))
+                .collect::<Vec<_>>(),
+            &self.translations,
+        );
+        match postcard::to_allocvec(&text) {
+            Ok(bytes) => {
+                hasher.update(&bytes);
+            }
+            // Text that does not serialise has no digest worth having; the
+            // file then has one nothing else has.
+            Err(_) => {
+                hasher.update(b"unserialisable");
+                hasher.update(self.file.as_bytes());
+                hasher.update(&self.source_hash);
+            }
+        }
+        self.stripped = Some(*hasher.finalize().as_bytes());
         for script in &mut self.scripts {
             script.source = String::new();
         }

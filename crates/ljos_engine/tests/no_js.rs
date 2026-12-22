@@ -249,6 +249,57 @@ fn compiled_code_made_from_other_files_is_named_with_the_files_content_key() {
     );
 }
 
+/// A pack and code from two builds whose only difference is the script's
+/// body: stripped, the files hold the same text, and the code of the other
+/// build is still refused as made from another file, never run for this one.
+#[cfg(not(feature = "js"))]
+#[test]
+fn compiled_code_of_another_script_body_is_refused_for_a_stripped_file() {
+    use ljos_compiler::{Project, compile_file};
+    use ljos_engine::MapSource;
+    use ljos_front::QtTypeOracle;
+
+    let stripped = |body: &str| {
+        let mut project = Project::new(QtTypeOracle);
+        project.add_script("logic.js", body);
+        project.add(
+            "Main",
+            "import QtQuick\nimport \"logic.js\" as Logic\n\nItem { width: Logic.twice(5) }\n",
+        );
+        let compiled = compile_file(&project, "Main").expect("Main compiles");
+        assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+        let mut file = compiled.file;
+        file.strip_script_text();
+        file
+    };
+    let shipped = stripped("function twice(x) { return x * 2 }\n");
+    let older = stripped("function twice(x) { return x * 3 }\n");
+    assert_eq!(shipped.scripts, older.scripts);
+    let key = shipped.scripts[0].key.clone();
+
+    let mut source = MapSource::new();
+    source.insert("Main", shipped.clone());
+    let h = support::engine();
+    h.engine.set_component_source(source);
+    h.engine
+        .register_compiled(code_for(
+            ljos_ir::aot::content_key(&older),
+            older.exprs.len(),
+            &[key.as_str()],
+        ))
+        .unwrap();
+    let text = refusal(&h);
+    let content = ljos_ir::aot::content_key(&shipped);
+    let short: String = content[..4].iter().map(|b| format!("{b:02x}")).collect();
+    assert!(
+        text.contains(&format!(
+            "none of the 1 compiled files registered was made from this file as it \
+             loaded (content key {short}…)"
+        )),
+        "{text}"
+    );
+}
+
 #[cfg(not(feature = "js"))]
 #[test]
 fn compiled_code_with_another_count_of_expressions_is_named_with_both_counts() {

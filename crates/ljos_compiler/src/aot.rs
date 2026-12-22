@@ -732,7 +732,13 @@ pub fn generate<O: ljos_front::TypeOracle>(
 /// and matched to `file` with its scripts' text dropped
 /// ([`CompiledFile::strip_script_text`]), which is the file to ship
 /// beside it, returned with it. Shipped whole, the text would be decoded
-/// into the device's heap and never read there.
+/// into the device's heap and never read there. A build chooses it:
+/// [`generate`] keeps the file whole, for an engine without JS too.
+///
+/// The stripped file keeps a digest of the text ([`CompiledFile::stripped`]),
+/// so its content key is another for each script body the code was made
+/// from: code made from one build's scripts never matches another build's
+/// file.
 pub fn generate_stripped<O: ljos_front::TypeOracle>(
     file: &CompiledFile,
     oracle: &O,

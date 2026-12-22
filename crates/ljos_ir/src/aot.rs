@@ -217,6 +217,11 @@ pub enum Expr {
 /// The descriptions ([`CompiledFile::docs`]) are left out: no code reads
 /// them, and a build that drops them (`--strip-docs`) must still match the
 /// code made from the file that had them.
+///
+/// A file whose scripts' text was dropped
+/// ([`CompiledFile::strip_script_text`]) keeps that text's digest
+/// ([`CompiledFile::stripped`]), which is in the key: code made from one
+/// script body does not match a file stripped from another.
 pub fn content_key(file: &CompiledFile) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(&IR_VERSION.to_le_bytes());

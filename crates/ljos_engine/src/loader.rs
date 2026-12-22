@@ -2456,6 +2456,7 @@ mod tests {
             js: ljos_ir::JsModule::default(),
             invocable: Vec::new(),
             scripts: Vec::new(),
+            stripped: None,
             docs: ljos_ir::Docs::default(),
         }
     }

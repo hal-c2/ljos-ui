@@ -446,6 +446,39 @@ fn code_made_for_an_engine_without_js_is_matched_to_the_file_without_its_scripts
     );
 }
 
+/// Two builds that differ only in an imported script's body: stripped, the
+/// files hold the same text, none, and still have two content keys, each
+/// the one its own code names. Code from one build is not matched to the
+/// other's file.
+#[test]
+fn stripped_files_of_two_script_bodies_have_two_content_keys() {
+    let build = |body: &str| {
+        let mut project = Project::new(Runtime::new());
+        project.add_script("logic.ts", body);
+        project.add_ljos(
+            "Main",
+            "import * as Logic from \"./logic.ts\"\nItem {\n    width: Logic.twice(3)\n}\n",
+        );
+        let compiled = compiled(&project, "Main");
+        ljos_compiler::aot::generate_stripped(
+            &compiled.file,
+            &ljos_front::QtTypeOracle,
+            "::ljos::aot",
+        )
+    };
+    let (twice_code, twice) = build("export function twice(x: number): number { return x * 2 }\n");
+    let (thrice_code, thrice) =
+        build("export function twice(x: number): number { return x * 3 }\n");
+    assert_eq!(twice.scripts, thrice.scripts);
+    assert_ne!(twice_code.rust, thrice_code.rust);
+    let key =
+        |file: &ljos_ir::CompiledFile| format!("content: {:?},", ljos_ir::aot::content_key(file));
+    assert_ne!(key(&twice), key(&thrice));
+    assert!(twice_code.rust.contains(&key(&twice)));
+    assert!(!twice_code.rust.contains(&key(&thrice)));
+    assert!(thrice_code.rust.contains(&key(&thrice)));
+}
+
 #[test]
 fn a_method_compiled_code_does_not_run_is_refused_ahead_of_time() {
     // Compiled, `.split()` would stop on every string it meets: counted

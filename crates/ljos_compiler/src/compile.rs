@@ -3104,6 +3104,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             js: JsModule { source, functions },
             invocable,
             scripts,
+            stripped: None,
             // `compile_alone` fills it: what the comments say is read from
             // the text before anything is compiled.
             docs: Docs::default(),
