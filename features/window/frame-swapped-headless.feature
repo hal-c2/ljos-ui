@@ -68,6 +68,33 @@ Feature: A window with no screen still says when its picture was made
         PASS   : Moving::test_moving()
         """
 
+    Scenario: The item a window is declared in does not hide it
+      Given the file "tst_inside.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Window
+        import QtTest
+        TestCase {
+          name: "Inside"
+          Window {
+            id: win; width: 100; height: 100
+            Rectangle { id: box; width: 10; height: 10 }
+          }
+          function test_inside() {
+            win.visible = true
+            verify(!visible)
+            verify(win.visible)
+            verify(box.visible)
+            verify(box.enabled)
+          }
+        }
+        """
+      When the tests are run
+      Then the test report has the lines:
+        """
+        PASS   : Inside::test_inside()
+        """
+
   Rule: No new picture, no frameSwapped
 
     Scenario: A window at rest hears nothing
