@@ -300,16 +300,34 @@ fn update(engine: &Engine, h: ObjectId, g: &PinchGesture) {
     );
     st.translation.set(st.translation.get() + d);
 
-    let persistent_scale =
-        clamp(st.base_scale.get() * st.scale.get(), s_min, s_max).max(f64::MIN_POSITIVE);
-    let active_scale = persistent_scale / st.base_scale.get().max(f64::MIN_POSITIVE);
-    let persistent_rotation = clamp(st.base_rotation.get() + st.rotation.get(), r_min, r_max);
-    let active_rotation = persistent_rotation - st.base_rotation.get();
+    // An axis that is off changes nothing, so what it had stays: its
+    // limits are not the place it was in (Qt 6.12 keeps it too,
+    // features/input/pinch-handler-touch.feature).
+    let base_scale = st.base_scale.get();
+    let persistent_scale = match s_on {
+        true => clamp(base_scale * st.scale.get(), s_min, s_max).max(f64::MIN_POSITIVE),
+        false => base_scale,
+    };
+    let active_scale = persistent_scale / base_scale.max(f64::MIN_POSITIVE);
+    let base_rotation = st.base_rotation.get();
+    let persistent_rotation = match r_on {
+        true => clamp(base_rotation + st.rotation.get(), r_min, r_max),
+        false => base_rotation,
+    };
+    let active_rotation = persistent_rotation - base_rotation;
     let t = st.translation.get();
     let base_t = st.base_translation.get();
     let persistent_t = kurbo::Vec2::new(
-        clamp(base_t.x + t.x, x_min, x_max),
-        clamp(base_t.y + t.y, y_min, y_max),
+        if x_on {
+            clamp(base_t.x + t.x, x_min, x_max)
+        } else {
+            base_t.x
+        },
+        if y_on {
+            clamp(base_t.y + t.y, y_min, y_max)
+        } else {
+            base_t.y
+        },
     );
 
     let before_scale = num(engine, h, PinchHandler::SCALE.index);

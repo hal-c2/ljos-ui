@@ -70,6 +70,72 @@ fn a_platform_pinch_scales_and_turns_the_target() {
 }
 
 #[test]
+fn a_pinch_axis_turned_off_keeps_what_its_pinches_made_whatever_its_limits() {
+    let e = engine();
+    let root = load(
+        &e,
+        r#"
+import QtQuick
+Item {
+    id: root
+    width: 200; height: 200
+    property bool free: true
+    Rectangle {
+        objectName: "box"
+        width: 100; height: 100
+        PinchHandler {
+            objectName: "pinch"
+            scaleAxis.enabled: root.free
+            scaleAxis.maximum: root.free ? 1000 : 1.5
+            rotationAxis.enabled: root.free
+            rotationAxis.maximum: root.free ? 1000 : 10
+            xAxis.enabled: root.free
+            xAxis.maximum: root.free ? 1000 : 10
+        }
+    }
+}
+"#,
+    );
+    let box_ = find(&e, root, "box");
+    let h = find(&e, root, "pinch");
+    let mut s = scene(&e, root, 200.0, 200.0);
+    frame(&mut s, &e);
+    let gesture = |s: &mut ljos_quick::QuickScene, scale, rotation, by: (f64, f64)| {
+        s.pinch_event(&e, &pinch(PinchPhase::Begin, 1.0, 0.0));
+        s.pinch_event(
+            &e,
+            &PinchGesture {
+                translation: kurbo::Vec2::new(by.0, by.1),
+                ..pinch(PinchPhase::Update, scale, rotation)
+            },
+        );
+        s.pinch_event(&e, &pinch(PinchPhase::End, 1.0, 0.0));
+    };
+    let pt = |x, y| ljos_engine::Value::Point(std::sync::Arc::new(ljos_engine::Point { x, y }));
+    gesture(&mut s, 2.0, 30.0, (20.0, 0.0));
+    assert_eq!(num(&e, h, "persistentScale"), 2.0);
+    assert_eq!(num(&e, h, "persistentRotation"), 30.0);
+    assert_eq!(get(&e, h, "persistentTranslation"), pt(20.0, 0.0));
+
+    // Each maximum is short of what its axis has: it is not where the axis
+    // goes once it is off, as on Qt 6.12
+    // (features/input/pinch-handler-touch.feature).
+    set(&e, root, "free", ljos_engine::Value::Bool(false));
+    frame(&mut s, &e);
+    gesture(&mut s, 1.0, 0.0, (0.0, 20.0));
+    assert_eq!(num(&e, h, "persistentScale"), 2.0, "the scale it had");
+    assert_eq!(num(&e, h, "persistentRotation"), 30.0, "the turn it had");
+    assert_eq!(
+        get(&e, h, "persistentTranslation"),
+        pt(20.0, 20.0),
+        "x keeps its 20 while y moves"
+    );
+    assert_eq!(num(&e, box_, "scale"), 2.0);
+    assert_eq!(num(&e, box_, "rotation"), 30.0);
+    assert_eq!((num(&e, box_, "x"), num(&e, box_, "y")), (20.0, 20.0));
+}
+
+#[test]
 fn a_pinch_away_from_every_handler_is_not_taken() {
     let e = engine();
     let root = load(&e, PINCH);

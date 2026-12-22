@@ -2,7 +2,8 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-draghandler.html
 #   https://doc.qt.io/qt-6/qml-qtquick-pointerhandler.html
 #   https://doc.qt.io/qt-6/qtquickhandlers-index.html
-# Verified on Qt 6.11.2 (qml6, qmltestrunner).
+# Verified on Qt 6.11.2 (qml6, qmltestrunner); the two scenarios with an
+# axis turned off after a drag on Qt 6.12.1 (qml6).
 # A drag starts once the pointer is more than Qt.styleHints.startDragDistance
 # (8 pixels) from the press; drag-threshold.feature pins it to the pixel.
 # Every move here goes 20 or more.
@@ -110,6 +111,17 @@ Feature: Dragging with a DragHandler
       Then the property "persistentTranslation.x" of "handler" is 30
       And the property "persistentTranslation.y" of "handler" is 40
 
+    @api-QtQuick.DragHandler.persistentTranslation @api-QtQuick.DragHandler.xAxis
+    Scenario: An axis turned off keeps what its drags added up to, whatever its limits
+      When the user drags from 50, 50 to 80, 50
+      And the property "xAxis.enabled" of "handler" is set to false
+      And the property "xAxis.maximum" of "handler" is set to 10
+      And the user drags from 75, 50 to 75, 80
+      Then the property "persistentTranslation.x" of "handler" is 30
+      And the property "persistentTranslation.y" of "handler" is 30
+      And the property "x" of "box" is 30
+      And the property "y" of "box" is 30
+
   Rule: The axes limit the drag
 
     @api-QtQuick.DragHandler.xAxis
@@ -138,4 +150,16 @@ Feature: Dragging with a DragHandler
       And the user moves the pointer to 50, 90
       And the user releases the pointer at 50, 90
       Then the property "log" of "root" is "grab=1 grab=16 active=true t=0,40 active=false grab=32 grab=2 "
+      And the property "y" of "box" is 0
+
+    @api-QtQuick.DragHandler.persistentTranslation @api-QtQuick.DragHandler.xAxis
+    Scenario: Without a target, an axis turned off keeps what its drags added up to
+      When the property "target" of "handler" is set to null
+      And the user drags from 50, 50 to 80, 50
+      And the property "xAxis.enabled" of "handler" is set to false
+      And the property "xAxis.maximum" of "handler" is set to 10
+      And the user drags from 50, 50 to 50, 80
+      Then the property "persistentTranslation.x" of "handler" is 30
+      And the property "persistentTranslation.y" of "handler" is 30
+      And the property "x" of "box" is 0
       And the property "y" of "box" is 0

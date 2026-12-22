@@ -12,6 +12,7 @@ mod blocks;
 mod boundary_faults;
 mod children_bench;
 mod collect_once;
+mod drag;
 mod effects;
 mod error_boundary;
 mod flickable;
