@@ -630,6 +630,13 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     And the command's output mentions "needs python3 to read the heap budget for bands"
     And the project has no "built.log"
 
+  Scenario: A build that boots nothing needs no python3, though the committed budget names its program
+    Given the directory "tools" has a link to each program on the runner's PATH but "python3"
+    And the author's environment has "PATH" set to "{project}/bin:{project}/tools"
+    When the author runs "mise-tasks/esp32/qemu --program smartwatch --build-only"
+    Then the command exits with status 0
+    And the command's output mentions "built the image of --program smartwatch at "
+
   Scenario Outline: A budget in a shape the task cannot read fails the run and says what is wrong
     Given the file "budget.json":
       """
