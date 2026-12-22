@@ -17,11 +17,12 @@ use core::cell::RefCell;
 use ljos_engine::{Engine, EngineError, LjosType, MetaObject, ObjectId, Value, WeakEngine};
 use ljos_render::kurbo::{Affine, Rect, Size};
 use ljos_render::{
-    ClipSpec, DisplayListBuilder, FrameSnapshot, FrameView, GlyphMasks, NodeId, PixelRect,
-    RenderTree, Rgb565Target, TileRenderer, TileStats, frame_damage,
+    ClipSpec, DisplayListBuilder, FrameSnapshot, FrameView, GlyphMasks, ImageHandle, NodeId,
+    PixelRect, RenderTree, Rgb565Target, TileRenderer, TileStats, frame_damage,
 };
 
 use crate::FxHashMap;
+use crate::budget::{Owner, PictureBudget, Room};
 use crate::effect::{self, Glow, GlowMemory, MaskMaker, MultiEffect};
 use crate::item::{Item, LayerProps, transform_origin};
 use crate::layer::{self, Layers};
@@ -168,6 +169,42 @@ impl Scene {
         &self.kinds
     }
 
+    /// Sets the bytes its offscreen pictures may hold together (layers'
+    /// pictures, effects' pictures and the buffers they are made in), which
+    /// starts at [`crate::DEFAULT_PICTURE_BYTES`]. Each picture is made again
+    /// under the new budget before the next frame: one refused may fit, and
+    /// one held may not. The same budget again changes nothing.
+    pub fn set_picture_budget(&self, bytes: usize) {
+        let Some(engine) = self.engine.upgrade() else {
+            return;
+        };
+        let budget = engine.extension::<PictureBudget>();
+        if budget.limit() == bytes {
+            return;
+        }
+        budget.set_limit(bytes);
+        let mut s = self.state.borrow_mut();
+        let State {
+            tree,
+            glows,
+            layers: copies,
+            ..
+        } = &mut *s;
+        for glow in glows.values_mut() {
+            glow.remake();
+        }
+        // A fresh copy is taken again.
+        for (_, copy) in copies.drain() {
+            let _ = tree.remove(copy);
+        }
+        s.changed = true;
+    }
+
+    /// What its offscreen pictures may hold together, and hold.
+    pub fn picture_budget(&self) -> Option<Rc<PictureBudget>> {
+        Some(self.engine.upgrade()?.extension::<PictureBudget>())
+    }
+
     /// What the shadows of its `MultiEffect`s hold.
     pub fn glow_memory(&self) -> GlowMemory {
         let s = self.state.borrow();
@@ -235,15 +272,16 @@ impl Scene {
     /// Brings each glow's shadow up to date with what it draws, those a
     /// glow draws first.
     fn update_glows<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) {
-        let sampled: Vec<ObjectId> = match self.engine.upgrade() {
-            Some(engine) => engine
-                .extension::<Layers>()
-                .wanted()
-                .into_iter()
-                .filter(|item| layer::enabled(&engine, *item))
-                .collect(),
-            None => Vec::new(),
+        let Some(engine) = self.engine.upgrade() else {
+            return;
         };
+        let sampled: Vec<ObjectId> = engine
+            .extension::<Layers>()
+            .wanted()
+            .into_iter()
+            .filter(|item| layer::enabled(&engine, *item))
+            .collect();
+        let budget = engine.extension::<PictureBudget>();
         let mut s = self.state.borrow_mut();
         if !s.changed || s.glows.is_empty() {
             return;
@@ -266,19 +304,23 @@ impl Scene {
             };
             let node = |o: Option<ObjectId>| o.and_then(|o| shown.get(&o)).map(|s| s.node);
             let (source, mask) = (node(glow.params.source), node(glow.params.mask_source));
-            glow.update(tree, source, mask, masks, renderer, needed);
+            glow.update(&engine, obj, tree, source, mask, masks, renderer, needed);
+            budget.settle(Owner::Effect(obj), glow.bytes(), glow.is_refused());
+            budget.settle(Owner::Work, masks.bytes(), false);
         }
     }
 
     /// Takes the pictures of the layers something samples whose items
     /// paint differently since they were last taken, and tells what
     /// samples them, which paints again before the frame is composed.
-    /// True when it took one.
+    /// One the budget does not hold is refused, and what samples it fills
+    /// with its colour. True when it took one.
     fn take_layers<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) -> bool {
         let Some(engine) = self.engine.upgrade() else {
             return false;
         };
         let layers = engine.extension::<Layers>();
+        let budget = engine.extension::<PictureBudget>();
         let wanted = layers.wanted();
         let mut taken = Vec::new();
         {
@@ -297,12 +339,14 @@ impl Scene {
                 let keep = wanted.binary_search(item).is_ok();
                 if !keep {
                     let _ = tree.remove(*copy);
+                    budget.release(Owner::Layer(*item));
                 }
                 keep
             });
             for item in wanted {
                 if !layer::enabled(&engine, item) {
                     layers.forget(item);
+                    budget.release(Owner::Layer(item));
                     if let Some(copy) = copies.remove(&item) {
                         let _ = tree.remove(copy);
                     }
@@ -325,7 +369,16 @@ impl Scene {
                 });
                 let size = tree.node(node).map_or(Size::ZERO, |n| n.size());
                 if effect::copy_root(tree, node, copy, copy, size) || fresh {
-                    layers.put(item, masks.layer_picture(tree, renderer, node));
+                    let mut room = Room::new(&engine, Owner::Layer(item), "layer");
+                    let image = masks.layer_picture(tree, renderer, node, &mut room);
+                    let bytes = image.as_ref().map_or(0, ImageHandle::byte_len);
+                    budget.settle(Owner::Layer(item), bytes, room.is_refused());
+                    budget.settle(Owner::Work, masks.bytes(), false);
+                    if room.is_refused() {
+                        layers.refuse(item);
+                    } else {
+                        layers.put(item, image);
+                    }
                     taken.push(item);
                 }
             }
@@ -425,6 +478,9 @@ fn hide(engine: &Engine, state: &Rc<RefCell<State>>, obj: ObjectId) {
             hide(engine, state, kid);
         }
     }
+    let budget = engine.extension::<PictureBudget>();
+    budget.release(Owner::Effect(obj));
+    budget.release(Owner::Layer(obj));
     let mut s = state.borrow_mut();
     s.glows.remove(&obj);
     // Taken again from a new copy if it is shown again.

@@ -919,3 +919,110 @@ Rectangle {
     );
     assert!(panel.green(71, 40) > 0, "and so does the glow around it");
 }
+
+fn refusals(engine: &Engine) -> Vec<String> {
+    engine
+        .take_warnings()
+        .into_iter()
+        .filter(|w| w.contains("does not fit"))
+        .collect()
+}
+
+/// An effect whose pictures do not fit what pictures may hold draws its
+/// source without the effect, warns once, and is not made again each
+/// frame; a larger budget makes it.
+#[test]
+fn an_effect_past_the_picture_budget_draws_its_source_plainly() {
+    let (engine, root) = load(SQUARE);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    // Less than the glow's coverage picture, one byte a pixel.
+    scene.set_picture_budget(64);
+    scene.frame();
+    let panel = Panel::draw(&scene, 120, 80);
+    assert_eq!(panel.at(60, 40), 0xffff, "the source, drawn");
+    assert_eq!(panel.green(71, 40), 0, "with no glow");
+    let warned = refusals(&engine);
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(warned[0].contains("MultiEffect"), "{warned:?}");
+    let budget = scene.picture_budget().expect("a budget");
+    assert!(budget.held() <= 64, "{} held", budget.held());
+
+    assert!(scene.frame().is_empty(), "nothing asked again");
+    assert!(refusals(&engine).is_empty(), "and not warned again");
+
+    scene.set_picture_budget(ljos_bare_ui::DEFAULT_PICTURE_BYTES);
+    scene.frame();
+    let panel = Panel::draw(&scene, 120, 80);
+    assert_eq!(panel.at(60, 40), 0xffff);
+    assert!(panel.green(71, 40) > 0, "the glow, under the larger budget");
+    assert_eq!(budget.refused(), 0);
+    assert!(budget.held() > 0);
+}
+
+/// An effect that only changes its source's colours holds a picture of
+/// what the source paints, which counts as the largest held.
+#[test]
+fn a_changed_source_counts_as_the_largest_picture() {
+    let (engine, root) = load(
+        r##"
+import Ljos.Ui
+Rectangle {
+    width: 120; height: 80; fill: "black"
+    Item {
+        id: lit
+        anchors.fill: parent
+        visible: false
+        Rectangle { x: 50; y: 30; width: 20; height: 20; fill: "white" }
+    }
+    MultiEffect { anchors.fill: lit; source: lit; brightness: -0.5 }
+}
+"##,
+    );
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    scene.frame();
+    let memory = scene.glow_memory();
+    assert!(memory.pictures > 0);
+    assert!(
+        memory.largest.0 >= 20 && memory.largest.1 >= 20,
+        "{:?}",
+        memory.largest
+    );
+}
+
+/// An effect inside its own source draws the same whether it changes the
+/// source's colours or not: its picture of the source leaves the effect
+/// itself out, as the copy it draws live does.
+#[test]
+fn an_effect_inside_its_source_leaves_itself_out_of_its_picture() {
+    let (engine, root) = load(
+        r##"
+import Ljos.Ui
+Rectangle {
+    width: 120; height: 80; fill: "black"
+    Item {
+        id: src
+        anchors.fill: parent
+        Rectangle { x: 50; y: 30; width: 20; height: 20; fill: "white"; opacity: 0.5 }
+        MultiEffect { objectName: "effect"; anchors.fill: parent; source: src }
+    }
+}
+"##,
+    );
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    scene.frame();
+    let live = Panel::draw(&scene, 120, 80).rgb(60, 40);
+
+    let effect = find(&engine, root, "effect");
+    engine
+        .write_by_name(effect, "brightness", Value::Real(0.002))
+        .expect("brightness");
+    scene.frame();
+    let pictured = Panel::draw(&scene, 120, 80).rgb(60, 40);
+    let apart = live
+        .iter()
+        .zip(pictured)
+        .map(|(a, b)| a.abs_diff(b))
+        .max()
+        .unwrap_or(0);
+    assert!(apart <= 10, "live {live:?}, pictured {pictured:?}");
+}

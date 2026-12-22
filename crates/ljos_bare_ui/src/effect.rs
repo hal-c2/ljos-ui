@@ -51,6 +51,7 @@ use ljos_render::{
     ImageHandle, NodeId, PixelRect, RenderTree, Rgb565Target, Rgba, TileRenderer,
 };
 
+use crate::budget::{Owner, Room};
 use crate::item::Item;
 use crate::rectangle::{color_of, to_rgba};
 
@@ -294,20 +295,23 @@ impl Params {
         self.blur > 0.0 || !self.adjust.is_identity() || self.mask.is_some()
     }
 
-    /// What the pictures are made from, besides the source's pixels.
-    fn recipe(&self) -> Recipe {
+    /// What the pictures are made from, besides the source's pixels, with
+    /// the source stretched by `stretch` to the effect's size.
+    fn recipe(&self, stretch: (f64, f64)) -> Recipe {
         if self.changes_source() {
             let shadow = self.shows();
             Recipe {
                 radius: if shadow { self.radius } else { 0.0 },
                 shadow,
                 source: Some((self.blur, self.adjust, self.mask)),
+                stretch,
             }
         } else {
             Recipe {
                 radius: self.radius,
                 shadow: true,
                 source: None,
+                stretch,
             }
         }
     }
@@ -320,6 +324,9 @@ struct Recipe {
     shadow: bool,
     /// The source's blur, adjustment and mask, when it is a picture.
     source: Option<(f64, Adjust, Option<MaskShape>)>,
+    /// How much the effect stretches the source, across and down: the
+    /// blurs are as wide as asked in the effect's pixels.
+    stretch: (f64, f64),
 }
 
 /// `brightness`, `contrast`, `saturation` and `colorization`, applied in
@@ -531,6 +538,9 @@ pub(crate) struct Glow {
     /// The source as the effect changed it, when it does, and the
     /// rectangle of the source it covers.
     changed: Option<(ImageHandle, Rect)>,
+    /// The pictures last asked for did not fit the scene's budget
+    /// ([`crate::budget`]): the source is drawn as it is, without them.
+    refused: bool,
 }
 
 impl Glow {
@@ -547,6 +557,7 @@ impl Glow {
             picture: None,
             spare: None,
             changed: None,
+            refused: false,
         }
     }
 
@@ -554,9 +565,13 @@ impl Glow {
     /// up to date with `source`, the source's node (None when it is not
     /// shown), and `mask`, the mask source's, before a frame is composed,
     /// when it is `needed`: shown, or drawn by an effect that is. `renderer`
-    /// draws the pictures. Says whether it made new ones.
+    /// draws the pictures, which `engine`'s budget must hold for effect
+    /// `obj`. Says whether it made new ones.
+    #[expect(clippy::too_many_arguments, reason = "one call, from the scene")]
     pub(crate) fn update<G: GlyphMasks>(
         &mut self,
+        engine: &Engine,
+        obj: ObjectId,
         tree: &mut RenderTree,
         source: Option<NodeId>,
         mask: Option<NodeId>,
@@ -581,6 +596,7 @@ impl Glow {
             self.picture = None;
             self.changed = None;
             self.made_with = None;
+            self.refused = false;
             self.stale = true;
             self.draw(tree);
             return false;
@@ -590,7 +606,11 @@ impl Glow {
         let mask = mask.filter(|m| self.params.mask.is_some() && tree.contains(*m));
         self.stale |= self.follow_mask(tree, mask);
         let p = self.params;
-        let recipe = p.recipe();
+        let stretch = tree.node(copy).map_or((1.0, 1.0), |n| {
+            let [sx, _, _, sy, _, _] = n.local().as_coeffs();
+            (sx, sy)
+        });
+        let recipe = p.recipe(stretch);
         let want = p.shows() || p.changes_source();
         let mut made = false;
         if want && (self.stale || self.made_with != Some(recipe)) {
@@ -598,13 +618,27 @@ impl Glow {
             // its memory is the new one's; the last stays drawn until the
             // frame being made replaces it.
             let reuse = self.spare.take();
+            let mut room = Room::new(engine, Owner::Effect(obj), "MultiEffect");
+            // Drawn from the copies, which leave this effect's own holder
+            // out when the effect is in its source or its mask.
+            let mask = mask.and(self.mask_copy);
             let (shadow, changed) = if p.changes_source() {
-                maker.change(tree, renderer, source, mask, &p, reuse)
+                maker.change(tree, renderer, copy, mask, &p, stretch, reuse, &mut room)
             } else {
-                (maker.make(tree, renderer, source, p.radius, reuse), None)
+                let shadow = maker.make(tree, renderer, copy, p.radius, stretch, reuse, &mut room);
+                (shadow, None)
             };
-            self.spare = core::mem::replace(&mut self.picture, shadow).map(|(image, _)| image);
-            self.changed = changed;
+            self.refused = room.is_refused();
+            if self.refused {
+                // Drawn without its pictures, it holds none: the budget
+                // counts what is kept.
+                self.spare = None;
+                self.picture = None;
+                self.changed = None;
+            } else {
+                self.spare = core::mem::replace(&mut self.picture, shadow).map(|(image, _)| image);
+                self.changed = changed;
+            }
             self.made_with = Some(recipe);
             self.stale = false;
             self.drawn = None;
@@ -649,13 +683,35 @@ impl Glow {
     /// Adds what it holds to `memory`.
     pub(crate) fn count(&self, memory: &mut GlowMemory) {
         if let Some((image, _)) = &self.picture {
-            memory.pictures += image.byte_len();
             memory.largest = memory.largest.max((image.width(), image.height()));
         }
-        memory.pictures += self.spare.as_ref().map_or(0, CoverageImage::byte_len);
         if let Some((image, _)) = &self.changed {
-            memory.pictures += image.byte_len();
+            memory.largest = memory.largest.max((image.width(), image.height()));
         }
+        memory.pictures += self.bytes();
+    }
+
+    /// Bytes of the pictures it holds.
+    pub(crate) fn bytes(&self) -> usize {
+        self.picture
+            .as_ref()
+            .map_or(0, |(image, _)| image.byte_len())
+            + self.spare.as_ref().map_or(0, CoverageImage::byte_len)
+            + self
+                .changed
+                .as_ref()
+                .map_or(0, |(image, _)| image.byte_len())
+    }
+
+    /// Whether the pictures it last asked for were refused.
+    pub(crate) fn is_refused(&self) -> bool {
+        self.refused
+    }
+
+    /// Makes its pictures again before the next frame, under a budget
+    /// that changed: one refused may fit now, and one held may not.
+    pub(crate) fn remake(&mut self) {
+        self.stale = true;
     }
 
     /// Puts the shadow, and the source's picture when the source is one,
@@ -669,7 +725,8 @@ impl Glow {
             return;
         }
         self.drawn = Some((p, map));
-        let live = !p.changes_source();
+        // Without its pictures, the effect draws its source as it is.
+        let live = !p.changes_source() || self.refused;
         if let Some(copy) = self.copy
             && tree.node(copy).is_some_and(|n| n.visible() != live)
         {
@@ -889,10 +946,42 @@ const HALF_SCALE_FROM: f64 = 4.0;
 /// can ask for.
 const MAX_REACH: f64 = 256.0;
 
-/// How many of the mask's pixels a blur of radius `r` reaches each way,
-/// with the mask at `scale` of the scene.
-fn reach(r: f64, scale: f64) -> usize {
-    (libm::ceil(r) as usize).min(libm::ceil(MAX_REACH * scale) as usize)
+/// A blur of radius `r` in the effect's pixels along one axis of a picture
+/// at `scale` of the source, which the effect stretches by `stretch` along
+/// it: the radius in the picture's pixels, and how many of them it reaches
+/// each way.
+fn along(r: f64, scale: f64, stretch: f64) -> Blur {
+    let s = if stretch.is_finite() && stretch > 0.0 {
+        scale / stretch
+    } else {
+        scale
+    };
+    let r = r * s;
+    let reach = (libm::ceil(r) as usize).min(libm::ceil(MAX_REACH * s) as usize);
+    Blur { r, reach }
+}
+
+/// A blur along one axis, in a picture's pixels.
+#[derive(Clone, Copy, Debug)]
+struct Blur {
+    r: f64,
+    reach: usize,
+}
+
+impl Blur {
+    /// The pixels a picture blurred so is padded with on each side: what
+    /// the blur spreads into, and one for the edge.
+    fn pad(self) -> usize {
+        self.reach + 1
+    }
+}
+
+/// How far in from a picture's left and top edges what is drawn into it
+/// starts.
+#[derive(Clone, Copy, Debug, Default)]
+struct Pad {
+    x: usize,
+    y: usize,
 }
 
 /// Makes the scene's pictures: buffers shared by every effect in it and
@@ -909,8 +998,10 @@ pub(crate) struct MaskMaker {
     mask: Vec<u8>,
     /// One row or column of the mask before it is blurred.
     line: Vec<u8>,
-    /// The blur's weights, summing to `1 << 16`.
+    /// The blur's weights across, summing to `1 << 16`.
     kernel: Vec<u32>,
+    /// And down.
+    kernel_down: Vec<u32>,
     /// How many pictures it made.
     pub made: u64,
 }
@@ -979,7 +1070,7 @@ impl MaskMaker {
             + self.band.capacity() * 2
             + self.mask.capacity()
             + self.line.capacity()
-            + self.kernel.capacity() * 4
+            + (self.kernel.capacity() + self.kernel_down.capacity()) * 4
     }
 
     /// Its own renderer, lent out for a frame.
@@ -994,17 +1085,21 @@ impl MaskMaker {
         self.own = Some(renderer);
     }
 
-    /// The shadow of the subtree at `source` blurred by `radius`: a
-    /// coverage picture, and the rectangle of the source's coordinates it
-    /// covers. `reuse`'s pixels are written over when nothing else holds
-    /// them. None when the source paints nothing.
+    /// The shadow of the subtree at `source` blurred by `radius`, which
+    /// the effect stretches by `stretch`: a coverage picture, and the
+    /// rectangle of the source's coordinates it covers. `reuse`'s pixels
+    /// are written over when nothing else holds them. None when the source
+    /// paints nothing, or `room` does not hold the picture.
+    #[expect(clippy::too_many_arguments, reason = "one call, from the glow")]
     fn make<G: GlyphMasks>(
         &mut self,
         tree: &mut RenderTree,
         renderer: &mut TileRenderer<G>,
         source: NodeId,
         radius: f64,
+        stretch: (f64, f64),
         reuse: Option<CoverageImage>,
+        room: &mut Room<'_>,
     ) -> Option<(CoverageImage, Rect)> {
         self.made += 1;
         let snapshot = tree.compose_subtree(source)?;
@@ -1016,33 +1111,40 @@ impl MaskMaker {
                 1.0
             }
         })?;
-        let r = radius * scale;
-        let reach = reach(r, scale);
-        let pad = reach + 1;
-        let (mw, mh) = (at.width + 2 * pad, at.height + 2 * pad);
-        self.mask.clear();
-        self.mask.resize(mw * mh, 0);
+        let (across, down) = (
+            along(radius, scale, stretch.0),
+            along(radius, scale, stretch.1),
+        );
+        let pad = Pad {
+            x: across.pad(),
+            y: down.pad(),
+        };
+        let mw = at.width.checked_add(2 * pad.x)?;
+        let mh = at.height.checked_add(2 * pad.y)?;
+        room.fill(&mut self.mask, mw, mh, 1)?;
         let view = FrameView::new(&snapshot, scale as f32);
         self.cover(renderer, &view, &at, pad, mw);
         drop(snapshot);
-        self.blur(mw, mh, r, reach);
-        let image = self.picture(reuse, mw, mh)?;
-        let origin = |p: u32| (f64::from(p) - pad as f64) / scale;
+        self.blur(mw, mh, across, down);
+        let image = self.picture(reuse, mw, mh, room)?;
+        let origin = |p: u32, pad: usize| (f64::from(p) - pad as f64) / scale;
         let area = Rect::new(
-            origin(at.x0),
-            origin(at.y0),
-            origin(at.x0) + mw as f64 / scale,
-            origin(at.y0) + mh as f64 / scale,
+            origin(at.x0, pad.x),
+            origin(at.y0, pad.y),
+            origin(at.x0, pad.x) + mw as f64 / scale,
+            origin(at.y0, pad.y) + mh as f64 / scale,
         );
         Some((image, area))
     }
 
     /// The source as an effect that changes its pixels draws it, as the
     /// desktop makes it: masked by `mask`'s coverage, adjusted, padded and
-    /// blurred, with its shadow made from its alpha before the blur. Each
-    /// with the rectangle of the source's coordinates it covers. Nothing
-    /// when the source paints nothing, or a mask is asked for and there is
-    /// none to let it through.
+    /// blurred, with its shadow made from its alpha before the blur, each
+    /// blur as wide as asked once the effect stretches the source by
+    /// `stretch`. Each with the rectangle of the source's coordinates it
+    /// covers. Nothing when the source paints nothing, a mask is asked for
+    /// and there is none to let it through, or `room` does not hold them.
+    #[expect(clippy::too_many_arguments, reason = "one call, from the glow")]
     fn change<G: GlyphMasks>(
         &mut self,
         tree: &mut RenderTree,
@@ -1050,7 +1152,9 @@ impl MaskMaker {
         source: NodeId,
         mask: Option<NodeId>,
         p: &Params,
+        stretch: (f64, f64),
         reuse: Option<CoverageImage>,
+        room: &mut Room<'_>,
     ) -> (Placed<CoverageImage>, Placed<ImageHandle>) {
         self.made += 1;
         if p.mask.is_some() && mask.is_none() {
@@ -1063,15 +1167,29 @@ impl MaskMaker {
             return (None, None);
         };
         let whole = snapshot.viewport;
-        let blur_reach = reach(p.blur, 1.0);
-        let pad = if p.blur > 0.0 { blur_reach + 1 } else { 0 };
-        let (cw, ch) = (at.width + 2 * pad, at.height + 2 * pad);
-        let mut pixels = vec![0u8; cw * ch * 4];
+        let (across, down) = (along(p.blur, 1.0, stretch.0), along(p.blur, 1.0, stretch.1));
+        let pad = if p.blur > 0.0 {
+            Pad {
+                x: across.pad(),
+                y: down.pad(),
+            }
+        } else {
+            Pad::default()
+        };
+        let (Some(cw), Some(ch)) = (
+            at.width.checked_add(2 * pad.x),
+            at.height.checked_add(2 * pad.y),
+        ) else {
+            return (None, None);
+        };
+        let Some(mut pixels) = room.pixels(cw, ch, 4) else {
+            return (None, None);
+        };
         let view = FrameView::new(&snapshot, 1.0);
         rgba(renderer, &mut self.band, &view, &at, &mut pixels, cw, pad);
         drop(snapshot);
         if let (Some(shape), Some(mask)) = (p.mask, mask) {
-            let Some(size) = self.cover_whole(tree, renderer, mask) else {
+            let Some(size) = self.cover_whole(tree, renderer, mask, room) else {
                 return (None, None);
             };
             let sw = (libm::round(whole.width()) as usize).max(1);
@@ -1084,31 +1202,48 @@ impl MaskMaker {
         } else {
             adjust_pixels(&mut pixels, cw, pad, &at, &p.adjust, |_, _| 1.0);
         }
-        let origin_of = |pad: usize| (f64::from(at.x0) - pad as f64, f64::from(at.y0) - pad as f64);
+        let origin_of = |pad: Pad| {
+            (
+                f64::from(at.x0) - pad.x as f64,
+                f64::from(at.y0) - pad.y as f64,
+            )
+        };
         let shadow = if p.shows() {
-            let r = p.radius;
-            let sreach = reach(r, 1.0);
-            let spad = sreach + 1;
-            let (mw, mh) = (at.width + 2 * spad, at.height + 2 * spad);
-            self.mask.clear();
-            self.mask.resize(mw * mh, 0);
-            for row in 0..at.height {
-                let from = ((pad + row) * cw + pad) * 4;
-                let to = (spad + row) * mw + spad;
-                for col in 0..at.width {
-                    self.mask[to + col] = pixels[from + col * 4 + 3];
+            let (sx, sy) = (
+                along(p.radius, 1.0, stretch.0),
+                along(p.radius, 1.0, stretch.1),
+            );
+            let spad = Pad {
+                x: sx.pad(),
+                y: sy.pad(),
+            };
+            let (mw, mh) = (at.width + 2 * spad.x, at.height + 2 * spad.y);
+            room.fill(&mut self.mask, mw, mh, 1).and_then(|()| {
+                for row in 0..at.height {
+                    let from = ((pad.y + row) * cw + pad.x) * 4;
+                    let to = (spad.y + row) * mw + spad.x;
+                    for col in 0..at.width {
+                        self.mask[to + col] = pixels[from + col * 4 + 3];
+                    }
                 }
-            }
-            self.blur(mw, mh, r, sreach);
-            let (x, y) = origin_of(spad);
-            self.picture(reuse, mw, mh)
-                .map(|image| (image, Rect::new(x, y, x + mw as f64, y + mh as f64)))
+                self.blur(mw, mh, sx, sy);
+                let (x, y) = origin_of(spad);
+                self.picture(reuse, mw, mh, room)
+                    .map(|image| (image, Rect::new(x, y, x + mw as f64, y + mh as f64)))
+            })
         } else {
             None
         };
         if p.blur > 0.0 {
-            kernel(&mut self.kernel, p.blur, blur_reach);
-            blur_rgba(&mut pixels, cw, ch, &self.kernel, &mut self.line);
+            kernel(&mut self.kernel, across.r, across.reach);
+            kernel(&mut self.kernel_down, down.r, down.reach);
+            blur_rgba(
+                &mut pixels,
+                cw,
+                ch,
+                [&self.kernel, &self.kernel_down],
+                &mut self.line,
+            );
         }
         let (x, y) = origin_of(pad);
         let image = ImageHandle::from_premultiplied(cw as u32, ch as u32, pixels)
@@ -1119,12 +1254,14 @@ impl MaskMaker {
 
     /// The picture of the whole of the subtree at `node`, at its own size
     /// and a pixel to a pixel: what an item whose layer is enabled gives
-    /// what samples it. None when it has no size.
+    /// what samples it. None when it has no size, or `room` does not hold
+    /// it.
     pub(crate) fn layer_picture<G: GlyphMasks>(
         &mut self,
         tree: &mut RenderTree,
         renderer: &mut TileRenderer<G>,
         node: NodeId,
+        room: &mut Room<'_>,
     ) -> Option<ImageHandle> {
         self.made += 1;
         let snapshot = tree.compose_subtree(node)?;
@@ -1141,19 +1278,29 @@ impl MaskMaker {
             width: w,
             height: h,
         };
-        let mut pixels = vec![0u8; w * h * 4];
+        let mut pixels = room.pixels(w, h, 4)?;
         let view = FrameView::new(&snapshot, 1.0);
-        rgba(renderer, &mut self.band, &view, &at, &mut pixels, w, 0);
-        ImageHandle::from_premultiplied(w as u32, h as u32, pixels).ok()
+        rgba(
+            renderer,
+            &mut self.band,
+            &view,
+            &at,
+            &mut pixels,
+            w,
+            Pad::default(),
+        );
+        ImageHandle::from_premultiplied(u32::try_from(w).ok()?, u32::try_from(h).ok()?, pixels).ok()
     }
 
     /// Draws the coverage of the whole of the subtree at `node` into the
-    /// mask, at its own size, and gives that size. None when it is empty.
+    /// mask, at its own size, and gives that size. None when it is empty,
+    /// or `room` does not hold it.
     fn cover_whole<G: GlyphMasks>(
         &mut self,
         tree: &mut RenderTree,
         renderer: &mut TileRenderer<G>,
         node: NodeId,
+        room: &mut Room<'_>,
     ) -> Option<(usize, usize)> {
         let snapshot = tree.compose_subtree(node)?;
         let (w, h) = (
@@ -1163,15 +1310,20 @@ impl MaskMaker {
         if w == 0 || h == 0 {
             return None;
         }
-        self.mask.clear();
-        self.mask.resize(w * h, 0);
+        room.fill(&mut self.mask, w, h, 1)?;
         let at = Painted {
             x0: 0,
             y0: 0,
             width: w,
             height: h,
         };
-        self.cover(renderer, &FrameView::new(&snapshot, 1.0), &at, 0, w);
+        self.cover(
+            renderer,
+            &FrameView::new(&snapshot, 1.0),
+            &at,
+            Pad::default(),
+            w,
+        );
         Some((w, h))
     }
 
@@ -1183,13 +1335,13 @@ impl MaskMaker {
         renderer: &mut TileRenderer<G>,
         view: &FrameView<'_>,
         at: &Painted,
-        pad: usize,
+        pad: Pad,
         mw: usize,
     ) {
         let Self { band, mask, .. } = self;
         let width = at.width;
         bands(renderer, band, view, at, |pass, row, line| {
-            let start = (pad + row) * mw + pad;
+            let start = (pad.y + row) * mw + pad.x;
             for (m, p) in mask[start..start + width].iter_mut().zip(line) {
                 let g = green(*p);
                 *m = match pass {
@@ -1200,42 +1352,50 @@ impl MaskMaker {
         });
     }
 
-    /// Blurs the mask, `mw` by `mh`, along its rows and then its columns
-    /// with a Gaussian of radius `r` cut `reach` pixels each way.
-    fn blur(&mut self, mw: usize, mh: usize, r: f64, reach: usize) {
-        kernel(&mut self.kernel, r, reach);
-        if self.kernel.len() <= 1 {
-            return;
-        }
-        let half = self.kernel.len() / 2;
+    /// Blurs the mask, `mw` by `mh`, along its rows by `across` and then
+    /// its columns by `down`, each a Gaussian cut where it reaches.
+    fn blur(&mut self, mw: usize, mh: usize, across: Blur, down: Blur) {
+        kernel(&mut self.kernel, across.r, across.reach);
+        kernel(&mut self.kernel_down, down.r, down.reach);
         self.line.resize(mw.max(mh), 0);
-        for y in 0..mh {
-            let row = &mut self.mask[y * mw..(y + 1) * mw];
-            self.line[..mw].copy_from_slice(row);
-            pass(&self.line[..mw], &self.kernel, half, |x, v| row[x] = v);
-        }
-        for x in 0..mw {
+        if self.kernel.len() > 1 {
+            let half = self.kernel.len() / 2;
             for y in 0..mh {
-                self.line[y] = self.mask[y * mw + x];
+                let row = &mut self.mask[y * mw..(y + 1) * mw];
+                self.line[..mw].copy_from_slice(row);
+                pass(&self.line[..mw], &self.kernel, half, |x, v| row[x] = v);
             }
-            let mask = &mut self.mask;
-            pass(&self.line[..mh], &self.kernel, half, |y, v| {
-                mask[y * mw + x] = v;
-            });
+        }
+        if self.kernel_down.len() > 1 {
+            let half = self.kernel_down.len() / 2;
+            for x in 0..mw {
+                for y in 0..mh {
+                    self.line[y] = self.mask[y * mw + x];
+                }
+                let mask = &mut self.mask;
+                pass(&self.line[..mh], &self.kernel_down, half, |y, v| {
+                    mask[y * mw + x] = v;
+                });
+            }
         }
     }
 
     /// The mask as a coverage picture, a byte a pixel, in `reuse`'s memory
-    /// when nothing else holds it.
-    fn picture(&self, reuse: Option<CoverageImage>, mw: usize, mh: usize) -> Option<CoverageImage> {
+    /// when nothing else holds it. None when `room` does not hold it.
+    fn picture(
+        &self,
+        reuse: Option<CoverageImage>,
+        mw: usize,
+        mh: usize,
+        room: &mut Room<'_>,
+    ) -> Option<CoverageImage> {
         let mut pixels = match reuse {
             Some(old) if old.holders() == 1 => old.into_data(),
             _ => Vec::new(),
         };
-        pixels.clear();
-        pixels.reserve_exact(mw * mh);
-        pixels.extend_from_slice(&self.mask[..mw * mh]);
-        CoverageImage::new(mw as u32, mh as u32, pixels).ok()
+        room.fill(&mut pixels, mw, mh, 1)?;
+        pixels.copy_from_slice(&self.mask[..mw * mh]);
+        CoverageImage::new(u32::try_from(mw).ok()?, u32::try_from(mh).ok()?, pixels).ok()
     }
 }
 
@@ -1288,11 +1448,11 @@ fn rgba<G: GlyphMasks>(
     at: &Painted,
     pixels: &mut [u8],
     cw: usize,
-    pad: usize,
+    pad: Pad,
 ) {
     let width = at.width;
     bands(renderer, band, view, at, |pass, row, line| {
-        let start = ((pad + row) * cw + pad) * 4;
+        let start = ((pad.y + row) * cw + pad.x) * 4;
         for (px, &c) in pixels[start..start + width * 4]
             .as_chunks_mut::<4>()
             .0
@@ -1320,7 +1480,7 @@ fn rgba<G: GlyphMasks>(
 fn adjust_pixels(
     pixels: &mut [u8],
     cw: usize,
-    pad: usize,
+    pad: Pad,
     at: &Painted,
     adjust: &Adjust,
     mut factor: impl FnMut(usize, usize) -> f64,
@@ -1328,7 +1488,7 @@ fn adjust_pixels(
     let identity = adjust.is_identity();
     for row in 0..at.height {
         for col in 0..at.width {
-            let i = ((pad + row) * cw + pad + col) * 4;
+            let i = ((pad.y + row) * cw + pad.x + col) * 4;
             let px = &mut pixels[i..i + 4];
             if px[3] == 0 {
                 continue;
@@ -1357,29 +1517,36 @@ fn adjust_pixels(
 }
 
 /// Blurs premultiplied `pixels`, `w` by `h`, channel by channel along rows
-/// and then columns with `kernel`, outside the picture transparent.
-fn blur_rgba(pixels: &mut [u8], w: usize, h: usize, kernel: &[u32], line: &mut Vec<u8>) {
-    if kernel.len() <= 1 {
+/// with the first of `kernels` and then columns with the second, outside
+/// the picture transparent.
+fn blur_rgba(pixels: &mut [u8], w: usize, h: usize, kernels: [&[u32]; 2], line: &mut Vec<u8>) {
+    let [across, down] = kernels;
+    if across.len() <= 1 && down.len() <= 1 {
         return;
     }
-    let half = kernel.len() / 2;
     line.resize(w.max(h), 0);
     for c in 0..4 {
-        for y in 0..h {
-            for x in 0..w {
-                line[x] = pixels[(y * w + x) * 4 + c];
-            }
-            pass(&line[..w], kernel, half, |x, v| {
-                pixels[(y * w + x) * 4 + c] = v
-            });
-        }
-        for x in 0..w {
+        if across.len() > 1 {
+            let half = across.len() / 2;
             for y in 0..h {
-                line[y] = pixels[(y * w + x) * 4 + c];
+                for x in 0..w {
+                    line[x] = pixels[(y * w + x) * 4 + c];
+                }
+                pass(&line[..w], across, half, |x, v| {
+                    pixels[(y * w + x) * 4 + c] = v
+                });
             }
-            pass(&line[..h], kernel, half, |y, v| {
-                pixels[(y * w + x) * 4 + c] = v
-            });
+        }
+        if down.len() > 1 {
+            let half = down.len() / 2;
+            for x in 0..w {
+                for y in 0..h {
+                    line[y] = pixels[(y * w + x) * 4 + c];
+                }
+                pass(&line[..h], down, half, |y, v| {
+                    pixels[(y * w + x) * 4 + c] = v
+                });
+            }
         }
     }
     // Rounding can lift a colour a step past its alpha.
@@ -1462,6 +1629,7 @@ mod tests {
 
     #[test]
     fn a_blur_wider_than_the_desktops_is_cut_where_the_desktop_cuts_it() {
+        let reach = |r, scale| along(r, scale, 1.0).reach;
         assert_eq!(reach(3.0, 1.0), 3);
         assert_eq!(reach(1000.0, 1.0), 256);
         // A mask at half the scene's scale reaches as far across the scene.
@@ -1474,6 +1642,19 @@ mod tests {
         // Still the Gaussian of the radius asked for, only cut: its σ is
         // 500, so the weights 256 pixels out are still most of the centre's.
         assert!(k[0] * 10 > k[256] * 7);
+    }
+
+    #[test]
+    fn a_source_the_effect_stretches_is_blurred_as_far_across_the_effect() {
+        // Drawn twice as wide as the source, a blur of 8 is 4 of the
+        // source's pixels across and 8 down, as the desktop's blur at the
+        // effect's size is.
+        let (across, down) = (along(8.0, 1.0, 2.0), along(8.0, 1.0, 1.0));
+        assert_eq!((across.r, across.reach), (4.0, 4));
+        assert_eq!((down.r, down.reach), (8.0, 8));
+        // A stretch of nothing leaves the blur as asked.
+        assert_eq!(along(8.0, 1.0, 0.0).reach, 8);
+        assert_eq!(along(8.0, 1.0, f64::NAN).reach, 8);
     }
 
     #[test]

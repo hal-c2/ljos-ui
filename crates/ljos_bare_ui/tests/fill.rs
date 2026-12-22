@@ -404,6 +404,29 @@ fn a_smooth_texture_size_past_memory_leaves_the_fill_colour() {
     sees(&at, &[(5, 5, RED), (30, 30, RED)]);
 }
 
+/// A textureSize past memory is refused by the picture budget, as any
+/// other picture is: warned once, counted, and not asked for again.
+#[test]
+fn a_texture_size_past_memory_is_refused_by_the_picture_budget() {
+    let (engine, root) = load_as(
+        "Main.qml",
+        &quartered("; layer.textureSize: \"4000000000x4000000000\""),
+    );
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+    scene.frame();
+    let _ = draw(&scene, 60, 40);
+    let warned = refusals(&engine);
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(
+        warned[0].contains("layer.textureSize") && warned[0].contains("more bytes than there are"),
+        "{warned:?}"
+    );
+    let budget = scene.picture_budget().expect("a budget");
+    assert_eq!(budget.refused(), 1);
+    let _ = draw(&scene, 60, 40);
+    assert!(refusals(&engine).is_empty(), "and not warned again");
+}
+
 fn layer_bytes(engine: &Engine) -> usize {
     engine.extension::<ljos_bare_ui::layer::Layers>().bytes()
 }
@@ -413,13 +436,21 @@ fn a_picture_no_path_fills_with_any_more_is_let_go() {
     let (engine, root) = load(TILED);
     let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
     scene.frame();
-    assert!(layer_bytes(&engine) > 0, "the tile's picture");
+    let bytes = layer_bytes(&engine);
+    assert!(bytes > 0, "the tile's picture");
+    let budget = scene.picture_budget().expect("a budget");
+    let held = budget.held();
     let path = find(&engine, root, "path");
     engine
         .write_by_name(path, "fillItem", Value::Null)
         .expect("fillItem");
     scene.frame();
     assert_eq!(layer_bytes(&engine), 0, "though its layer stays enabled");
+    assert_eq!(
+        budget.held(),
+        held - bytes,
+        "and what it held of the budget"
+    );
     let px = draw(&scene, 60, 40);
     assert!(is(px[5 * 60 + 5], RED), "{:?}", rgb(px[5 * 60 + 5]));
 
@@ -492,4 +523,50 @@ Rectangle {
     assert!(engine.destroy_now(second));
     scene.frame();
     assert_eq!(layer_bytes(&engine), 0, "its last reader is gone");
+}
+
+fn refusals(engine: &Engine) -> Vec<String> {
+    engine
+        .take_warnings()
+        .into_iter()
+        .filter(|w| w.contains("does not fit"))
+        .collect()
+}
+
+/// A layer's picture past what pictures may hold is not taken: the path
+/// keeps its fill colour, the refusal is warned once, and it is not asked
+/// for again each frame. A larger budget takes it.
+#[test]
+fn a_layer_past_the_picture_budget_leaves_the_fill_colour_and_warns_once() {
+    let (engine, root) = load(TILED);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+    // The tile's picture is 20 × 20 × 4 = 1600 bytes.
+    scene.set_picture_budget(1000);
+    scene.frame();
+    let px = draw(&scene, 60, 40);
+    assert!(is(px[5 * 60 + 5], RED), "{:?}", rgb(px[5 * 60 + 5]));
+    let warned = refusals(&engine);
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(
+        warned[0].contains("layer") && warned[0].contains("1600 bytes"),
+        "{warned:?}"
+    );
+    let budget = scene.picture_budget().expect("a budget");
+    assert_eq!(budget.held(), 0, "nothing held for it");
+    assert_eq!(budget.refused(), 1);
+
+    let made = scene.glow_memory().made;
+    assert!(scene.frame().is_empty(), "nothing asked again");
+    assert_eq!(scene.glow_memory().made, made);
+    assert!(refusals(&engine).is_empty(), "and not warned again");
+
+    scene.set_picture_budget(4096);
+    assert!(!scene.frame().is_empty(), "taken under the larger budget");
+    let px = draw(&scene, 60, 40);
+    assert!(is(px[5 * 60 + 5], YELLOW), "{:?}", rgb(px[5 * 60 + 5]));
+    // The picture, and the band it was drawn through.
+    let held = budget.held();
+    assert!((1600..=4096).contains(&held), "{held} held");
+    assert_eq!(budget.refused(), 0);
+    assert!(refusals(&engine).is_empty());
 }
