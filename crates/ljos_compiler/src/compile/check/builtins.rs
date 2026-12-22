@@ -450,6 +450,25 @@ pub(super) fn symbol_value_of(arena: &mut Arena) -> Ty {
     arena.function(sig(vec![], None, Ty::SYMBOL))
 }
 
+/// What `name` is on any object of QML's, a value type's too, that has no
+/// other: what TypeScript's library gives every object, as its `Object`
+/// types it, which a script reads off one of QML's as off its own.
+///
+/// DECISION: not `constructor`, whose `Function` gives `any`.
+pub(super) fn object_member(arena: &mut Arena, name: &str) -> Option<Ty> {
+    let (params, ret) = match name {
+        "toString" | "toLocaleString" => return Some(to_string(arena)),
+        "hasOwnProperty" | "propertyIsEnumerable" => {
+            let key = arena.union([Ty::STRING, Ty::NUMBER, Ty::SYMBOL]);
+            (vec![param("v", key)], Ty::BOOLEAN)
+        }
+        "isPrototypeOf" => (vec![param("v", Ty::NON_NULLISH)], Ty::BOOLEAN),
+        "valueOf" => (vec![], Ty::OBJECT),
+        _ => return None,
+    };
+    Some(arena.function(sig(params, None, ret)))
+}
+
 /// What `array.name` is.
 pub(super) fn array_member(arena: &mut Arena, receiver: Ty, name: &str) -> Option<Ty> {
     if name == "length" {

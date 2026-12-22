@@ -69,6 +69,10 @@ pub enum Target<T> {
 /// What every delegate's context is given, whatever its model.
 pub const GIVEN: &[&str] = &["index", "model", "modelData"];
 
+/// The method QML gives every object and no type lists. A value type
+/// (`font`, `point`) has none.
+pub const DESTROY: &str = "destroy";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Global {
     /// `Qt`, `qsTr`, `print`: what QML puts in every script's scope.
@@ -165,11 +169,10 @@ impl<O: TypeOracle> Names<'_, '_, '_, O> {
 
     /// Whether the object has the member `name`: one its type or the file
     /// says it has, one Ljós adds to a type of Qt's table, which that
-    /// table does not list, or `destroy`, which QML gives every object
-    /// and no type lists.
+    /// table does not list, or [`DESTROY`].
     fn has(&self, object: usize, name: &str) -> bool {
         let tree = self.tree;
-        name == "destroy"
+        name == DESTROY
             || tree.member(self.types, object, name).is_some()
             || tree.objects[object]
                 .kind

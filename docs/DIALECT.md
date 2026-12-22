@@ -1592,6 +1592,11 @@ lowering to run; lowering it at the call is M5.
 DECISION: `destroy()` is not in a Ljós file. An object a view made is
 removed by its model, and one made by `createObject` is owned by its parent
 and removed with `parent.remove(child)`.
+`ljos check` reports it as `ts-forbidden`, through an id, `this`, a property
+or a call, and by its bare name, and says to have a view's model or a
+`Loader` make the object. `parent.remove(child)` is not built, so the report
+does not name it. A `destroy` a file declares is that file's own, and Qt's
+QML and a file with `pragma Scripts: JavaScript` call QML's.
 
 **Creation order.** An object's initial properties, aliases and bindings
 are settled together, and only then do its change handlers run, in height
