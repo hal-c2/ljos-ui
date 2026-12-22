@@ -733,14 +733,7 @@ fn take_parent(e: &Engine, obj: ObjectId, parent: Option<ObjectId>) -> Result<()
         format!("Cannot set parent: {err}"),
     );
     let has = e.untrack(|| e.visual_parent(obj));
-    sync_parent(e, obj, has)?;
-    // `sync_parent` leaves a bound `parent` at what the binding gave. The
-    // binding stays, for the next one it gives.
-    if e.untrack(|| e.read(obj, Item::PARENT.index)).as_object() == has {
-        return Ok(());
-    }
-    let has = has.map_or(Value::Null, Value::Object);
-    e.write_derived(obj, Item::PARENT.index, has)
+    sync_parent(e, obj, has)
 }
 
 /// Whether `obj` is an `Item`.
@@ -793,15 +786,20 @@ pub fn sync_parent(
             }
         }
         let cur = engine.untrack(|| engine.read(child, Item::PARENT.index));
-        let bound =
-            engine.provenance(child, Item::PARENT.index) == Some(ljos_engine::Provenance::Bound);
-        if cur.as_object() != parent && !bound {
-            engine.write_internal(
-                child,
-                Item::PARENT.index,
-                parent.map_or(Value::Null, Value::Object),
-                WriteKind::Imperative,
-            )?;
+        if cur.as_object() == parent {
+            return Ok(());
+        }
+        let now = parent.map_or(Value::Null, Value::Object);
+        if !engine.is_bound(child, Item::PARENT.index) {
+            let how = WriteKind::Imperative;
+            return engine.write_internal(child, Item::PARENT.index, now, how);
+        }
+        // Moved some other way than by its `parent:` binding, it reads the
+        // parent it has, and the next one the binding gives moves it again,
+        // as in Qt. What a binding gives before completion is taken then
+        // (`init_item`).
+        if initialised(engine, child) {
+            engine.write_derived(child, Item::PARENT.index, now)?;
         }
         Ok(())
     })

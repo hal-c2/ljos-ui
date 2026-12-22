@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use ljos_engine::{Cx, Engine, EngineError, ObjectId, PropIndex, Provenance, Value, WriteKind};
+use ljos_engine::{Cx, Engine, EngineError, ObjectId, PropIndex, Value, WriteKind};
 
 use crate::item::{Item, is_item};
 
@@ -254,7 +254,7 @@ fn outside_of(engine: &Engine, child: ObjectId, parent: ObjectId) -> Result<(), 
         if c == child {
             return Err(EngineError::WrongType {
                 ty: "Item".into(),
-                expected: "a parent outside the item's own subtree".into(),
+                expected: "parent outside the item's own subtree".into(),
             });
         }
         cur = engine.untrack(|| engine.visual_parent(c));
@@ -290,16 +290,22 @@ pub fn sync_parent(
             }
         }
         let cur = engine.untrack(|| engine.read(child, Item::PARENT.index));
-        // A `parent:` binding keeps its value; Ljós applies it at
-        // completion (`init_item`).
-        let bound = engine.provenance(child, Item::PARENT.index) == Some(Provenance::Bound);
-        if cur.as_object() != parent && !bound {
-            engine.write_internal(
-                child,
-                Item::PARENT.index,
-                parent.map_or(Value::Null, Value::Object),
-                WriteKind::Imperative,
-            )?;
+        if cur.as_object() == parent {
+            return Ok(());
+        }
+        let now = parent.map_or(Value::Null, Value::Object);
+        if !engine.is_bound(child, Item::PARENT.index) {
+            let how = WriteKind::Imperative;
+            return engine.write_internal(child, Item::PARENT.index, now, how);
+        }
+        // Moved some other way than by its `parent:` binding, it reads the
+        // parent it has, and the next one the binding gives moves it again,
+        // as in Qt. What a binding gives before completion is taken then
+        // (`init_item`), and a layer's `parent` is not the item it is in.
+        if crate::item::initialised(engine, child)
+            && crate::layer::layer_host(engine, child).is_none()
+        {
+            engine.write_derived(child, Item::PARENT.index, now)?;
         }
         Ok(())
     })

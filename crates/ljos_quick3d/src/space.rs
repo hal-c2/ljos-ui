@@ -142,7 +142,7 @@ fn move_to(e: &Engine, obj: ObjectId, to: Option<ObjectId>) -> Result<(), Engine
         if p == obj {
             return Err(EngineError::WrongType {
                 ty: "Object3D".into(),
-                expected: "a parent outside the object's own subtree".into(),
+                expected: "parent outside the object's own subtree".into(),
             });
         }
         at = e.untrack(|| parent(e, p));

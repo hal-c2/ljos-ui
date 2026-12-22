@@ -1282,7 +1282,7 @@ impl Engine {
                 if c == obj {
                     return Err(EngineError::WrongType {
                         ty: "Item".into(),
-                        expected: "a parent outside the item's own subtree".into(),
+                        expected: "parent outside the item's own subtree".into(),
                     });
                 }
                 if store.objects[obj].visual_children.is_empty() {

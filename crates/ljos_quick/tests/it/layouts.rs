@@ -978,6 +978,41 @@ fn a_parent_inside_the_item_itself_is_refused() {
     assert_eq!(e.read_by_name(outer, "parent").as_object(), Some(root));
 }
 
+/// Moved some other way than by its `parent:` binding, an item reads the
+/// parent it has, and the next one the binding gives moves it again:
+/// whether or not the binding's last one was refused.
+#[test]
+fn an_item_with_a_bound_parent_moved_another_way_reads_the_one_it_has() {
+    for refused in [false, true] {
+        let e = engine();
+        let root = load(
+            &e,
+            r#"import QtQuick
+            Item {
+                property Item wanted: first
+                Item { id: first }
+                Item { objectName: "second" }
+                Item { objectName: "third" }
+                Item { objectName: "it"; parent: wanted; Item { objectName: "inside" } }
+            }"#,
+        );
+        let [second, third, it, inside] =
+            ["second", "third", "it", "inside"].map(|n| find(&e, root, n));
+        if refused {
+            set(&e, root, "wanted", Value::Object(inside));
+        }
+        ljos_quick::set_parent_item(&e, it, Some(third)).unwrap();
+        let has = |p: ObjectId, what: &str| {
+            let read = e.read_by_name(it, "parent").as_object();
+            assert_eq!(read, Some(p), "{what}, refused {refused}");
+            assert_eq!(e.visual_parent(it), Some(p), "{what}, refused {refused}");
+        };
+        has(third, "moved");
+        set(&e, root, "wanted", Value::Object(second));
+        has(second, "the binding's next");
+    }
+}
+
 /// The host is woken inside the change, by the first thing the scene
 /// marks, and may ask for a layout there: a nested container the change
 /// reached is due by then.

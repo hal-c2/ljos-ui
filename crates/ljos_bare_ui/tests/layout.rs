@@ -849,3 +849,47 @@ Item {
         assert_eq!(e.visual_parent(outer), Some(has));
     }
 }
+
+/// Moved some other way than by its `parent:` binding, an item reads the
+/// parent it has, and the next one the binding gives moves it again:
+/// whether or not the binding's last one was refused.
+#[test]
+fn an_item_with_a_bound_parent_moved_another_way_reads_the_one_it_has() {
+    for refused in [false, true] {
+        let (e, root) = load(
+            r#"
+import Ljos.Ui
+Item {
+    id: root
+    property Item wanted: first
+    Item { id: first }
+    Item { objectName: "second" }
+    Item { objectName: "third" }
+    Item {
+        objectName: "it"
+        parent: root.wanted
+        Item { objectName: "inside" }
+    }
+}
+"#,
+        );
+        let [second, third, it, inside] =
+            ["second", "third", "it", "inside"].map(|n| find(&e, root, n));
+        let want = |o: ObjectId| {
+            e.write_by_name(root, "wanted", Value::Object(o)).unwrap();
+        };
+        if refused {
+            want(inside);
+        }
+        let data = ljos_bare_ui::Item::DATA.index;
+        e.list_append(third, data, it).unwrap();
+        let has = |p: ObjectId, what: &str| {
+            let read = e.read_by_name(it, "parent").as_object();
+            assert_eq!(read, Some(p), "{what}, refused {refused}");
+            assert_eq!(e.visual_parent(it), Some(p), "{what}, refused {refused}");
+        };
+        has(third, "moved");
+        want(second);
+        has(second, "the binding's next");
+    }
+}
