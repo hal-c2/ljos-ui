@@ -52,3 +52,13 @@ Feature: Timer
     And the method "start" of "root" is called
     And 10 milliseconds pass
     Then the property "ticks" of "root" is 1
+
+  Scenario: Changing whether a running timer repeats starts its interval over
+    When the method "start" of "root" is called
+    And 60 milliseconds pass
+    And the property "repeat" of "repeating" is set to false
+    And 60 milliseconds pass
+    Then the property "ticks" of "root" is 0
+    When 60 milliseconds pass
+    Then the property "ticks" of "root" is 1
+    And the property "running" of "repeating" is false
