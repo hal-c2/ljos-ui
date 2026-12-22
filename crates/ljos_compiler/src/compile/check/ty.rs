@@ -184,6 +184,11 @@ impl Field {
         self.symbol == other.symbol && self.name == other.name
     }
 
+    /// What names it: whether its key is a symbol, and the key.
+    fn key(&self) -> (bool, &str) {
+        (self.symbol, &self.name)
+    }
+
     /// Whether this is the member the string key `name` reads.
     pub(crate) fn named(&self, name: &str) -> bool {
         !self.symbol && *self.name == *name
@@ -1692,6 +1697,10 @@ impl Kind {
     }
 }
 
+/// The most members looked through one by one for a name; an object type
+/// of more has them in order by name (`Arena::position`).
+pub(crate) const FEW: usize = 16;
+
 /// Every type the checker has made for one file.
 pub(crate) struct Arena {
     kinds: Vec<Kind>,
@@ -1741,6 +1750,9 @@ pub(crate) struct Arena {
     /// Each interface given type arguments: the generic interface it is
     /// of, and the arguments (see `instantiate`).
     instances: HashMap<Ty, (Ty, Box<[Ty]>)>,
+    /// The places of the fields of each object type of more than `FEW`, in
+    /// order by key.
+    by_name: HashMap<Ty, std::rc::Rc<[u32]>>,
 }
 
 /// An interface by the object type of its members, its name and the
@@ -1774,6 +1786,7 @@ impl Arena {
             declared: HashMap::new(),
             generic_declared: HashMap::new(),
             instances: HashMap::new(),
+            by_name: HashMap::new(),
         };
         for kind in [
             Kind::Error,
@@ -1822,9 +1835,42 @@ impl Arena {
         self.kinds.push(kind.clone());
         self.alone.push(ty);
         self.generic.push(generic);
+        self.order_fields(ty, &kind);
         self.index.insert(kind, ty);
         self.make_array_members(ty, generic);
         ty
+    }
+
+    /// Keeps the fields of `ty`, which is `kind`, in order by key, if it is
+    /// an object type of more than a few.
+    fn order_fields(&mut self, ty: Ty, kind: &Kind) {
+        let Some((fields, ..)) = kind.shape().filter(|(fields, ..)| fields.len() > FEW) else {
+            return;
+        };
+        let mut order: Vec<u32> = (0..fields.len() as u32).collect();
+        // Stable, so the first of two of one key is found, as by a scan.
+        order.sort_by_key(|&at| fields[at as usize].key());
+        self.by_name.insert(ty, order.into());
+    }
+
+    /// The place among the fields of `ty` of the one of the key `name`, a
+    /// symbol's where `symbol` is: none of what is no object type.
+    pub(crate) fn position(&self, ty: Ty, name: &str, symbol: bool) -> Option<usize> {
+        let (fields, ..) = self.kind(ty).shape()?;
+        let key = (symbol, name);
+        if fields.len() <= FEW {
+            return fields.iter().position(|field| field.key() == key);
+        }
+        let order = self.by_name.get(&ty)?;
+        let at = order.partition_point(|&at| fields[at as usize].key() < key);
+        let at = *order.get(at)? as usize;
+        (fields[at].key() == key).then_some(at)
+    }
+
+    /// The field of the object type `ty` of the key of `field`.
+    pub(crate) fn same_field(&self, ty: Ty, field: &Field) -> Option<&Field> {
+        let at = self.position(ty, &field.name, field.symbol)?;
+        self.kind(ty).shape().map(|(fields, ..)| &fields[at])
     }
 
     /// Makes the members of `ty`'s that some object type wants, if it is
@@ -1968,6 +2014,10 @@ impl Arena {
         // where no member reads it, so that what stands in for it names
         // the interface with what it is.
         let generic = self.generic[ty.0 as usize] || arguments.iter().any(|a| self.is_generic(*a));
+        if let Some(order) = self.by_name.get(&ty) {
+            let order = order.clone();
+            self.by_name.insert(interface, order);
+        }
         self.kinds.push(kind);
         self.alone.push(interface);
         self.generic.push(generic);
