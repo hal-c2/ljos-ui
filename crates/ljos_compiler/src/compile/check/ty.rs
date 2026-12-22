@@ -244,6 +244,74 @@ pub(crate) enum Piece {
     /// `${bigint}`: text JavaScript reads as a bigint written in place,
     /// without its `n`: `12`, `-0x1f`.
     BigInt,
+    /// `${Uppercase<string>}`: text of the hole inside that the case
+    /// leaves as it is, tsc's string mapping type.
+    Cased(Case, Box<Piece>),
+}
+
+/// What `Uppercase`, `Lowercase`, `Capitalize` and `Uncapitalize` do to a
+/// string, as JavaScript's `toUpperCase` and `toLowerCase` do it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Case {
+    Upper,
+    Lower,
+    Capital,
+    Uncapital,
+}
+
+impl Case {
+    /// The case the library type `name` changes to.
+    pub(crate) fn of(name: &str) -> Option<Case> {
+        Some(match name {
+            "Uppercase" => Case::Upper,
+            "Lowercase" => Case::Lower,
+            "Capitalize" => Case::Capital,
+            "Uncapitalize" => Case::Uncapital,
+            _ => return None,
+        })
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Case::Upper => "Uppercase",
+            Case::Lower => "Lowercase",
+            Case::Capital => "Capitalize",
+            Case::Uncapital => "Uncapitalize",
+        }
+    }
+
+    /// Whether it changes every character, not only the first.
+    pub(crate) fn whole(self) -> bool {
+        matches!(self, Case::Upper | Case::Lower)
+    }
+
+    /// `text` in this case.
+    pub(crate) fn apply(self, text: &str) -> String {
+        let mut chars = text.chars();
+        let first = |f: fn(char) -> String, chars: &mut std::str::Chars<'_>| match chars.next() {
+            Some(c) => f(c) + chars.as_str(),
+            None => String::new(),
+        };
+        match self {
+            Case::Upper => text.to_uppercase(),
+            Case::Lower => text.to_lowercase(),
+            Case::Capital => first(|c| c.to_uppercase().collect(), &mut chars),
+            Case::Uncapital => first(|c| c.to_lowercase().collect(), &mut chars),
+        }
+    }
+
+    fn keeps(self, text: &str) -> bool {
+        self.apply(text) == text
+    }
+
+    /// `hole` in this case, as tsc's `getStringMappingType` makes it: a
+    /// hole already in it is as it was.
+    pub(crate) fn hole(self, hole: Piece) -> Piece {
+        match hole {
+            Piece::Cased(case, _) if case == self => hole,
+            hole => Piece::Cased(self, Box::new(hole)),
+        }
+    }
 }
 
 impl Pattern {
@@ -338,7 +406,14 @@ impl Pattern {
                 None if sure => after.chars().next(),
                 None => None,
             };
+            // The full expression of a cased hole is the hole's inside's;
+            // the sure one holds only what the case surely leaves.
+            let mut hole: &Piece = hole;
+            while let (false, Piece::Cased(_, inner)) = (sure, hole) {
+                hole = inner;
+            }
             let hole = match hole {
+                Piece::Cased(..) => cased_regex(hole, avoid, !last && after.is_empty()),
                 // The rest, which a pattern that ends there need not say.
                 Piece::String if last && after.is_empty() => return regex,
                 Piece::String if last => "[\\s\\S]*".to_string(),
@@ -445,10 +520,10 @@ impl Pattern {
             .zip(read)
             .all(|(hole, ((s0, a0), (s1, a1)))| match hole {
                 Piece::String | Piece::Text(_) => true,
-                Piece::Number if s0 == s1 => is_number_text(&text(s0)[a0..a1]),
-                Piece::BigInt if s0 == s1 => is_bigint_text(&text(s0)[a0..a1]),
+                _ if s0 == s1 => takes_text(hole, &text(s0)[a0..a1]),
                 // A template's hole reads as a number only where it is one
-                // `${number}` hole and no text, and so for a bigint.
+                // `${number}` hole and no text, and so for a bigint and a
+                // cased one.
                 _ => {
                     s1 == s0 + 1
                         && a0 == text(s0).len()
@@ -456,6 +531,16 @@ impl Pattern {
                         && source_holes.get(s0).is_some_and(|source| *source == *hole)
                 }
             })
+    }
+}
+
+/// Whether the text a hole reads is of it.
+fn takes_text(hole: &Piece, text: &str) -> bool {
+    match hole {
+        Piece::String | Piece::Text(_) => true,
+        Piece::Number => is_number_text(text),
+        Piece::BigInt => is_bigint_text(text),
+        Piece::Cased(case, inner) => case.keeps(text) && takes_text(inner, text),
     }
 }
 
@@ -524,6 +609,60 @@ fn bigint_regex(avoid: Option<char>) -> String {
     }
     let sign = if avoid == Some('-') { "" } else { "-?" };
     format!("{sign}(?:{})", forms.join("|"))
+}
+
+/// A regular expression of texts of a cased `hole` that hold no `avoid`,
+/// one character where `one`: of ASCII the cases leave as it is, and of a
+/// number or bigint, decimal digits, which no case changes. It leaves out
+/// the other keys of the hole, which a schema holds to its other rules.
+fn cased_regex(hole: &Piece, avoid: Option<char>, one: bool) -> String {
+    let mut cases: Vec<Case> = Vec::new();
+    let mut inner = hole;
+    while let Piece::Cased(case, of) = inner {
+        cases.push(*case);
+        inner = of;
+    }
+    let digit = class(&[('0', '9')], avoid).expect("more than one digit");
+    match inner {
+        Piece::Number if one => digit,
+        Piece::Number => format!("{digit}{{1,200}}"),
+        Piece::BigInt if one => digit,
+        Piece::BigInt => {
+            let mut forms: Vec<String> = Vec::new();
+            if avoid != Some('0') {
+                forms.push("0".to_string());
+            }
+            let lead = class(&[('1', '9')], avoid).expect("more than one digit");
+            forms.push(format!("{lead}{digit}*"));
+            format!("(?:{})", forms.join("|"))
+        }
+        _ => {
+            // The ASCII characters every case leaves as they are, first or
+            // after it.
+            let kept = |first: bool| -> Vec<(char, char)> {
+                let mut ranges: Vec<(char, char)> = Vec::new();
+                for c in (0u8..=0x7f).map(char::from) {
+                    let text = c.to_string();
+                    if cases
+                        .iter()
+                        .all(|case| (!first && !case.whole()) || case.keeps(&text))
+                    {
+                        match ranges.last_mut() {
+                            Some((_, to)) if *to as u32 + 1 == c as u32 => *to = c,
+                            _ => ranges.push((c, c)),
+                        }
+                    }
+                }
+                ranges
+            };
+            let first = class(&kept(true), avoid).expect("ASCII a case keeps");
+            if one {
+                return first;
+            }
+            let rest = class(&kept(false), avoid).expect("ASCII a case keeps");
+            format!("(?:{first}{rest}*)?")
+        }
+    }
 }
 
 /// `0x1f`, `0o7` and `0b1` as regular expressions of texts holding no
@@ -617,16 +756,36 @@ fn push_escaped(regex: &mut String, text: &str, in_class: bool) {
 
 impl std::fmt::Display for Pattern {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // A cased hole alone is written as tsc writes it: `Uppercase<string>`.
+        if let [hole @ Piece::Cased(..)] = &*self.0 {
+            return write!(f, "`{}`", hole_name(hole));
+        }
         f.write_str("`")?;
         for piece in &self.0 {
             match piece {
                 Piece::Text(text) => f.write_str(text)?,
-                Piece::String => f.write_str("${string}")?,
-                Piece::Number => f.write_str("${number}")?,
-                Piece::BigInt => f.write_str("${bigint}")?,
+                hole => write!(f, "${{{}}}", hole_name(hole))?,
             }
         }
         f.write_str("`")
+    }
+}
+
+/// A hole's type as tsc writes it in a template: `string`,
+/// `` Uppercase<`${number}`> ``.
+fn hole_name(hole: &Piece) -> String {
+    match hole {
+        Piece::Text(text) => text.to_string(),
+        Piece::String => "string".to_string(),
+        Piece::Number => "number".to_string(),
+        Piece::BigInt => "bigint".to_string(),
+        Piece::Cased(case, inner) => {
+            let inner = match &**inner {
+                Piece::Number | Piece::BigInt => format!("`${{{}}}`", hole_name(inner)),
+                inner => hole_name(inner),
+            };
+            format!("{}<{inner}>", case.name())
+        }
     }
 }
 
@@ -3141,6 +3300,75 @@ mod tests {
                 full(&patterns[0]).is_match(key),
                 "{key:?}"
             );
+        }
+    }
+
+    /// A cased hole reads text its case leaves as it is and its inside
+    /// takes, and is written as tsc writes it (checked against tsc 7.0.2).
+    #[test]
+    fn a_cased_hole_reads_what_its_case_keeps() {
+        let upper = |hole: Piece| Case::Upper.hole(hole);
+        let shout = pattern(&[text("PRE-"), upper(Piece::String)]);
+        assert!(shout.matches("PRE-AB1"));
+        assert!(shout.matches("PRE-"));
+        assert!(!shout.matches("PRE-aB"));
+        assert_eq!(shout.to_string(), "`PRE-${Uppercase<string>}`");
+        let alone = pattern(&[upper(Piece::String)]);
+        assert_eq!(alone.to_string(), "`Uppercase<string>`");
+        // A hole already in the case is as it was.
+        assert_eq!(upper(upper(Piece::String)), upper(Piece::String));
+        let number = pattern(&[text("N"), upper(Piece::Number)]);
+        assert_eq!(number.to_string(), "`N${Uppercase<`${number}`>}`");
+        assert!(number.matches("N12"));
+        // `1e3` is a number, but `Uppercase` writes it `1E3`.
+        assert!(!number.matches("N1e3"));
+        assert!(number.matches("N1E3"));
+        let capital = pattern(&[Case::Capital.hole(Piece::String), text("-x")]);
+        assert_eq!(capital.to_string(), "`${Capitalize<string>}-x`");
+        assert!(capital.matches("Ab-x"));
+        assert!(!capital.matches("ab-x"));
+        let patterns = [
+            shout,
+            alone,
+            number,
+            capital,
+            pattern(&[Case::Lower.hole(Piece::BigInt), text("n")]),
+            pattern(&[Case::Uncapital.hole(Piece::String), Piece::String]),
+            pattern(&[upper(Piece::String), text("-"), Piece::Number]),
+        ];
+        let keys = [
+            "",
+            "PRE-",
+            "PRE-AB",
+            "PRE-aB",
+            "PRE-\u{e9}",
+            "N12",
+            "N1e3",
+            "N1E3",
+            "N0x1F",
+            "Ab-x",
+            "ab-x",
+            "\u{c9}b-x",
+            "12n",
+            "0x1fn",
+            "0X1Fn",
+            "-1n",
+            "aB",
+            "AB",
+            "A-1",
+            "a-1",
+            "-1",
+            "ß",
+            "SS-2",
+        ];
+        for pattern in &patterns {
+            let sure = regex::Regex::new(&pattern.sure_regex()).expect("a regular expression");
+            let full = regex::Regex::new(&pattern.regex()).expect("a regular expression");
+            for key in keys {
+                let of = pattern.matches(key);
+                assert!(!of || full.is_match(key), "{pattern} reads {key:?}");
+                assert!(of || !sure.is_match(key), "{pattern} does not read {key:?}");
+            }
         }
     }
 

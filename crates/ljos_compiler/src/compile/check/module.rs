@@ -1185,11 +1185,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     Keys::Symbol => members.symbol.into_iter().collect(),
                     Keys::Pattern(pattern) => members.pattern_indexes(pattern),
                 };
-                // An intersection fits where one of its parts does.
                 let Some(first) = read.first().copied() else {
                     continue;
                 };
-                if read.iter().any(|own| self.takes(index.value, own.value)) {
+                // The interface reads a key of `keys` as every index that
+                // covers it gives at once: their intersection, which fits
+                // where all of it goes into the base's.
+                let values: Vec<Ty> = read.iter().map(|own| own.value).collect();
+                if self.all_take(index.value, &values, true, &mut Vec::new()) {
                     continue;
                 }
                 let (want, got) = {

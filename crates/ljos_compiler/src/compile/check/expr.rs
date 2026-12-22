@@ -23,7 +23,7 @@ use oxc_ast_visit::Visit;
 use super::module::{Space, bases_first, is_value, listed};
 use super::shadow::{Between, Shadows};
 use super::ty::{
-    Arena, Elem, Field, Global, Guard, Index, IndexKey, Indexed, Keys, Kind, Method, Param,
+    Arena, Case, Elem, Field, Global, Guard, Index, IndexKey, Indexed, Keys, Kind, Method, Param,
     Pattern, Piece, Place as Slot, Sig, Tuple, Ty, Web, is_number_name, number_key,
 };
 use super::{Binding, Checker, Fact, FnCtx, Obj, Reads, Refine, builtins, primitive, web};
@@ -2213,7 +2213,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let mut refused = false;
         for part in parts {
             let index = match self.arena.kind(part) {
-                Kind::Array { .. } | Kind::Tuple(_) | Kind::String | Kind::Str(_) => {
+                Kind::Array { .. }
+                | Kind::Tuple(_)
+                | Kind::String
+                | Kind::Str(_)
+                | Kind::Template(_) => {
                     match self.by_name(part, index, span, key, &mut refused, &mut found) {
                         Some(index) => index,
                         None => continue,
@@ -10174,21 +10178,27 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     Some(picked)
                 } else if indexed.has_index() {
                     // tsc's `Omit` maps `Exclude<keyof T, K>`: an index
-                    // signature's key no name takes out, and a name it
-                    // covers is in that key, so only the names beside the
-                    // index signatures stay, as the index signatures do.
+                    // signature's key no name takes out, and a member's key
+                    // an index covers is in that key, so only the members
+                    // beside the index signatures stay, as the index
+                    // signatures do. A symbol index covers each symbol's
+                    // member, a number index each member written as a
+                    // number, and a string names no symbol's member.
                     let mut kept = indexed.clone();
                     kept.fields = indexed
                         .fields
                         .iter()
                         .filter(|f| {
+                            if f.symbol {
+                                return indexed.symbol.is_none();
+                            }
                             !names.contains(&f.name)
-                                && (f.symbol
-                                    || (indexed.string.is_none()
-                                        && !indexed
-                                            .patterns
-                                            .iter()
-                                            .any(|(pattern, _)| pattern.matches(&f.name))))
+                                && indexed.string.is_none()
+                                && !(f.numeric && indexed.number.is_some())
+                                && !indexed
+                                    .patterns
+                                    .iter()
+                                    .any(|(pattern, _)| pattern.matches(&f.name))
                         })
                         .cloned()
                         .collect();
@@ -10294,18 +10304,31 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             ("Uppercase" | "Lowercase" | "Capitalize" | "Uncapitalize", [of]) => {
                 let of = self.annot(of);
-                // DECISION: of a string that is no literal, a string: the
-                // checker has no type of the strings in one case, which tsc
-                // has.
+                let case = Case::of(name).expect("a case's name");
+                // As tsc's `applyTemplateStringMapping`: Uppercase and
+                // Lowercase change each text and hold each hole to its case;
+                // Capitalize and Uncapitalize only the first text, or the
+                // first hole where the template starts with one. A string
+                // is a template of one hole.
+                let cased = |pieces: &[Piece]| -> Vec<Piece> {
+                    pieces
+                        .iter()
+                        .enumerate()
+                        .map(|(at, piece)| match piece {
+                            _ if at > 0 && !case.whole() => piece.clone(),
+                            Piece::Text(text) => Piece::Text(case.apply(text).into()),
+                            hole => case.hole(hole.clone()),
+                        })
+                        .collect()
+                };
                 let parts: Vec<Ty> = self
                     .arena
                     .members(of)
                     .into_iter()
                     .map(|part| match self.arena.kind(part).clone() {
-                        Kind::Str(text) => {
-                            let text = change_case(name, &text);
-                            self.arena.str(&text)
-                        }
+                        Kind::Str(text) => self.arena.str(&case.apply(&text)),
+                        Kind::String => self.arena.template(cased(&[Piece::String])),
+                        Kind::Template(pattern) => self.arena.template(cased(&pattern.0)),
                         _ => part,
                     })
                     .collect();
@@ -10642,6 +10665,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     | Kind::Tuple(_)
                     | Kind::String
                     | Kind::Str(_)
+                    | Kind::Template(_)
                     | Kind::Number
                     | Kind::Num(_)
                     | Kind::Boolean
@@ -11212,7 +11236,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     for part in self.arena.members(ty) {
                         let written = |text: &str| vec![Piece::Text(text.into())];
                         match self.arena.kind(part) {
-                            Kind::Error => return Ty::ERROR,
+                            // A hole already said, or a template of a type
+                            // parameter's: let by once the rest are checked.
+                            Kind::Error => param = true,
                             Kind::String | Kind::Color => options.push(vec![Piece::String]),
                             Kind::Number | Kind::Enum { .. } | Kind::Key { .. } => {
                                 options.push(vec![Piece::Number]);
@@ -11591,20 +11617,4 @@ struct Nested<'e, 'a> {
     value: &'e Expression<'a>,
     read: Ty,
     beside: Vec<Ty>,
-}
-
-/// What lib's string type `name` (`Uppercase`, `Lowercase`, `Capitalize`,
-/// `Uncapitalize`) makes of the string literal type `text`.
-fn change_case(name: &str, text: &str) -> String {
-    let mut chars = text.chars();
-    let first = |f: fn(&char) -> String, chars: &mut std::str::Chars<'_>| match chars.next() {
-        Some(c) => f(&c) + chars.as_str(),
-        None => String::new(),
-    };
-    match name {
-        "Uppercase" => text.to_uppercase(),
-        "Lowercase" => text.to_lowercase(),
-        "Capitalize" => first(|c| c.to_uppercase().collect(), &mut chars),
-        _ => first(|c| c.to_lowercase().collect(), &mut chars),
-    }
 }
