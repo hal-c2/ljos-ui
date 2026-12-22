@@ -800,14 +800,24 @@ mod tests {
         let mut walked = Vec::new();
         t.walk_paint_order(|n| walked.push(n));
         assert_eq!(walked, order);
-        // Its parent's bounds and pictures leave it out.
+        // Its parent's bounds and pictures leave it out, and a holder that
+        // is shown but not drawn still leaves it drawn.
         t.set_visible(holder, true);
         t.set_clip(holder, None);
+        t.set_drawn(holder, false);
         let snap = t.compose(vp, 3);
         assert_eq!(t.node(holder).unwrap().subtree_bounds(), Rect::ZERO);
-        assert_eq!(snap.items.last().unwrap().node, win);
+        let last = snap.items.last().unwrap();
+        assert_eq!(last.node, win);
+        assert!(last.list.is_some());
+        t.set_drawn(holder, true);
         let picture = t.compose_subtree_in(holder, vp).unwrap();
         assert!(picture.items.iter().all(|i| i.node != win));
+        // Removed, it is drawn alone no more.
+        let gone = t.add_child(holder);
+        t.set_alone(gone, true);
+        t.remove(gone).unwrap();
+        assert!(!t.is_alone(gone));
         // No longer alone, it is the holder's again.
         t.set_alone(win, false);
         let snap = t.compose(vp, 4);
