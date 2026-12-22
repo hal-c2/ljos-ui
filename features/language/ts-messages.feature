@@ -366,3 +366,56 @@ Feature: A checker message names the types as TypeScript writes them, where Type
       2 files, 9 errors, 0 warnings
       ljos: 9 errors
       """
+
+  # TypeScript (with the web's types for `Headers`): TS2322 at 3:14, 7:3 and 13:14; TS2488 at 9:49,
+  # 10:27, 11:30, 15:19, 18:19, 19:23 and 19:30; TS18048 at 16:19; TS2531 at 17:19; TS2504 at
+  # 21:82. What is gone over without an iterator is said where it is written: a generator that is
+  # not async is gone over by `for…of`, `...` and a generator's `yield*`, an async one only by
+  # `for await` and an async generator's `yield*`, which take either. `yield*` over an array or a
+  # string yields its items. What may be undefined or null is said so first. A `Map` or a `Set`
+  # is let by.
+  Scenario: What has no iterator is not gone over, and an async generator is gone over only asynchronously
+    Given the file "messages.ts" without its indentation:
+      """ts
+      async function* ticks() { yield 1; yield 2 }
+      function* letters() { yield* ["a", "b"]; yield* "cd" }
+      export const l: number = letters()
+      export async function sum(): Promise<string> {
+        let total = 0
+        for await (const n of ticks()) total += n
+        return total
+      }
+      export function plain(): void { for (const n of ticks()) n }
+      export const spread = [...ticks()]
+      function* stepped() { yield* ticks() }
+      async function* both() { yield* ticks(); yield* letters() }
+      export const b: number = both()
+      export function over(n: number, maybe: number[] | undefined, h: Headers, o: { a: number }): number[] {
+        for (const x of n) x
+        for (const x of maybe) x
+        for (const x of h.get("a")) x
+        for (const x of o) x
+        return [Math.max(...n), ...n]
+      }
+      export async function awaitNum(n: number): Promise<void> { for await (const x of n) x }
+      export function letBy(m: Map<string, number>, s: Set<number>): number[] { for (const [k] of m) k; return [...s] }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      messages.ts:3:14: error: `l` is a number; this gives it a Generator<string, void, unknown> [ts-assign-type]
+      messages.ts:7:3: error: this function returns a string; this gives it a number [ts-assign-type]
+      messages.ts:9:49: error: `for…of` goes over a generator that is not async; this gives it an AsyncGenerator<1 | 2, void, unknown>, which `for await` goes over [ts-assign-type]
+      messages.ts:10:27: error: `...` goes over a generator that is not async; this gives it an AsyncGenerator<1 | 2, void, unknown>, which `for await` goes over [ts-assign-type]
+      messages.ts:11:30: error: `yield*` goes over a generator that is not async; this gives it an AsyncGenerator<1 | 2, void, unknown>, which `for await` goes over [ts-assign-type]
+      messages.ts:13:14: error: `b` is a number; this gives it an AsyncGenerator<string | 1 | 2, void, unknown> [ts-assign-type]
+      messages.ts:15:19: error: `for…of` goes over an array, a string or a generator; this gives it a number [ts-assign-type]
+      messages.ts:16:19: error: `maybe` may be undefined: compare it with `undefined` first [ts-assign-type]
+      messages.ts:17:19: error: `h.get("a")` may be null: compare it with `null` first [ts-assign-type]
+      messages.ts:18:19: error: `for…of` goes over an array, a string or a generator; this gives it `{ a: number }` [ts-assign-type]
+      messages.ts:19:23: error: `...` goes over an array, a string or a generator; this gives it a number [ts-assign-type]
+      messages.ts:19:30: error: `...` goes over an array, a string or a generator; this gives it a number [ts-assign-type]
+      messages.ts:21:82: error: `for await` goes over an array, a string or a generator; this gives it a number [ts-assign-type]
+      2 files, 13 errors, 0 warnings
+      ljos: 13 errors
+      """

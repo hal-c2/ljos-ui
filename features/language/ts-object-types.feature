@@ -442,6 +442,32 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 2 errors
         """
 
+    # TypeScript 7.0.2, as above: TS2488 at 4:49, TS2304 at 5:47 and TS2339 at 6:47, and nothing at
+    # the names they are given to. What is wrong inside an array read again where the object type
+    # wants it is said where it is written, not again as the object not going into that type.
+    Scenario: What is wrong inside an array read again is said once, where it is written
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type U = { a: { xs: number[]; data: number[] }; tag: number } | { a: { xs: string[]; data: (number | string)[] }; tag: string }
+        export function f(n: number, text: string): U[] {
+          const fresh: U = { a: { xs: [], data: [1] }, tag: text }
+          const broken: U = { a: { xs: [], data: [1, ...n] }, tag: text }
+          const missing: U = { a: { xs: [], data: [1, nope] }, tag: text }
+          const wrong: U = { a: { xs: [], data: [1, n.size] }, tag: text }
+          return [fresh, broken, missing, wrong]
+        }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:49: error: `...` goes over an array, a string or a generator; this gives it a number [ts-assign-type]
+        objects.ts:5:47: error: `nope` has no type: it is not in scope [ts-no-any]
+        objects.ts:6:47: error: `size` has no type: a number has no member of that name [ts-no-any]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
     # TypeScript 7.0.2, as above: TS2322 at 6:14; the rest is accepted. A literal written as a member
     # widens to its primitive, but one `as const` keeps, in a name's object type, through a spread and
     # in an array's elements alike.
