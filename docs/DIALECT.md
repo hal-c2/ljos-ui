@@ -926,7 +926,8 @@ measures both with budget cases.
   file, as does a nested `StackLayout`. So does one whose children fill
   only up to a maximum (Qt's grows to it, a `Row` that fills does not stop
   there); beside a child that fills with none, a maximum bounds only its
-  own child, in both. A child over several columns of a nested
+  own child, in both. A maximum of `Infinity`, however the file or the
+  root of the child's file writes it, is none. A child over several columns of a nested
   `GridLayout` grows them only where no other child is in one alone, so
   the pass does not count on it there. A child with
   `visible: false` grows nothing, as neither layout gives it room, and one

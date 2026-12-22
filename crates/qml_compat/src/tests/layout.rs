@@ -97,6 +97,19 @@ fn a_layout_in_a_layout_is_told_to_fill_where_it_grows() {
     }
 }
 
+/// `Infinity` as a file may write it: the maximum of a child told none.
+const NO_MAXIMUM: [&str; 9] = [
+    "Infinity",
+    "(Infinity)",
+    "((Infinity))",
+    "+Infinity",
+    "Number.POSITIVE_INFINITY",
+    "(Number.POSITIVE_INFINITY)",
+    "(Number).POSITIVE_INFINITY",
+    "Number[\"POSITIVE_INFINITY\"]",
+    "1e999",
+];
+
 /// A maximum bounds only the child that has it: where another child of the
 /// nested layout fills with none, the layout grows, in Qt's as in Ljós's
 /// (#1646). Whichever layout is in whichever, on either axis.
@@ -116,7 +129,7 @@ fn a_bounded_filler_beside_an_unbounded_one_lets_a_nested_layout_grow() {
                     format!("{fills}; Layout.minimum{axis}: 25"),
                     format!("{fills}; Layout.preferred{axis}: 40"),
                     format!("{fills}; Layout.maximum{axis}: Infinity"),
-                    format!("{fills}; Layout.maximum{axis}: Number.POSITIVE_INFINITY"),
+                    format!("{fills}; Layout.maximum{axis}: (Number.POSITIVE_INFINITY)"),
                 ] {
                     for (a, b) in [(&bounded, &unbounded), (&unbounded, &bounded)] {
                         for told in [String::new(), format!("{fills};")] {
@@ -205,6 +218,52 @@ fn room_past_every_maximum_is_spread() {
          Item {{ Layout.fillWidth: true }} }}\n"
     ));
     assert!(text.contains("Row {"), "{text}");
+}
+
+/// A maximum of `Infinity` is none, however it is written and whether the
+/// child or the root of its file says it: the child takes all the room, no
+/// layout spreads any, and the maximum stays as it was written.
+#[test]
+fn an_infinite_maximum_is_none_however_it_is_written() {
+    for infinite in NO_MAXIMUM {
+        let child = format!("Item {{ Layout.fillWidth: true; Layout.maximumWidth: {infinite} }}");
+        let row = lowered(&format!("{LAYOUTS}RowLayout {{ width: 200; {child} }}\n"));
+        assert!(row.contains("Row {"), "{row}");
+        assert!(
+            row.contains(&format!("Layout.maximumWidth: {infinite} }}")),
+            "{row}"
+        );
+        let grid = lowered(&format!(
+            "{LAYOUTS}Item {{ GridLayout {{ width: 200; {child} }} }}\n"
+        ));
+        assert!(!grid.contains("spread"), "{grid}");
+
+        // The root's, as the pass reads it from the file.
+        let root = crate::root(&format!(
+            "import QtQuick\nimport QtQuick.Layouts\n\
+             Item {{ Layout.fillWidth: true; Layout.maximumWidth: {infinite} }}\n"
+        ))
+        .expect("the file parses");
+        let source = format!("{LAYOUTS}RowLayout {{ width: 200; Filler {{ }} }}\n");
+        let found = lower(&source, &|name: &str| {
+            (name == "Filler").then(|| root.clone())
+        });
+        assert!(
+            matches!(found, Outcome::Lowered(_)),
+            "{infinite}: {found:?}"
+        );
+    }
+    // What is no infinity, or none the pass can read, may bound.
+    for bound in [
+        "-Infinity",
+        "1e999 / 2",
+        "Number.MAX_VALUE",
+        "Other.POSITIVE_INFINITY",
+    ] {
+        kept_for(&format!(
+            "{LAYOUTS}RowLayout {{ width: 200; Item {{ Layout.fillWidth: true; Layout.maximumWidth: {bound} }} }}\n"
+        ));
+    }
 }
 
 /// A size a layout is told that is not a whole number is rounded up, as
