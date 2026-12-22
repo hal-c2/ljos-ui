@@ -2131,13 +2131,39 @@ impl Engine {
     /// `PropertyChanges` and a `Binding` all ask this, so what a file may
     /// not assign it may not take over either; native code writes it all
     /// the same ([`Engine::write_internal`]).
+    ///
+    /// An alias is asked first and then what it stands for, hop by hop: a
+    /// `readonly property alias` is read-only whatever it stands for.
     pub fn is_read_only(&self, obj: ObjectId, prop: PropIndex) -> bool {
-        let (obj, prop) = self.redirect(obj, prop);
-        let store = self.inner.store.borrow();
-        store
-            .objects
-            .get(obj)
-            .is_some_and(|h| h.meta.property(prop).is_some_and(|p| refuses_qml(h, p)))
+        self.refusing_hop(obj, prop).is_some()
+    }
+
+    /// The name of the first property QML may not give a value
+    /// ([`refuses_qml`]) on the way from `prop` through the aliases it is
+    /// to what they stand for.
+    fn refusing_hop(&self, obj: ObjectId, prop: PropIndex) -> Option<String> {
+        let mut cur = (obj, prop);
+        // Bounded as [`Engine::redirect`] is.
+        for _ in 0..32 {
+            let store = self.inner.store.borrow();
+            let h = store.objects.get(cur.0)?;
+            let p = h.meta.property(cur.1)?;
+            if refuses_qml(h, p) {
+                return Some(p.name.to_string());
+            }
+            if !p.is_alias() {
+                return None;
+            }
+            match h.alias(cur.1) {
+                Some(AliasTarget {
+                    object,
+                    prop: Some(tp),
+                    ..
+                }) => cur = (object, tp),
+                _ => return None,
+            }
+        }
+        None
     }
 
     pub(crate) fn write_impl(
@@ -2168,6 +2194,11 @@ impl Engine {
         // nothing still to be made: one look says so.
         let (obj, prop) = match self.write_look(obj, prop) {
             WriteLook::Alias => {
+                // What it stands for may be writable where the alias is
+                // not ([`Engine::is_read_only`]).
+                if !internal && let Some(name) = self.refusing_hop(obj, prop) {
+                    return Err(EngineError::ReadOnly(name));
+                }
                 if let Some(target) = self.alias_member(obj, prop) {
                     return self.write_member(target, &v, how, internal);
                 }
