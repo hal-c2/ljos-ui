@@ -591,6 +591,7 @@ mod tests {
             ("color", MemberKind::Method),
             ("colorEqual", MemberKind::Method),
             ("callLater", MemberKind::Method),
+            ("url", MemberKind::Method),
             ("application", MemberKind::Property),
             ("AlignLeft", MemberKind::Enum),
         ] {

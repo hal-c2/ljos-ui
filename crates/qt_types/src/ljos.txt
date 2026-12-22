@@ -7099,6 +7099,11 @@ module QtQml
 		method createComponent
 		method createQmlObject
 		method darker
+		method enumStringToValue
+		method enumValueToString
+		method enumValueToStrings
+		method escapeHtml
+		method exit
 		method font
 		method fontFamilies
 		method formatDate
@@ -7111,6 +7116,7 @@ module QtQml
 		method lighter
 		method locale
 		method matrix4x4
+		method md5
 		method openUrlExternally
 		prop platform QtQml.QtObject named readonly
 		method point
@@ -7124,6 +7130,7 @@ module QtQml
 		prop styleHints QtQml.QtObject named readonly
 		method tint
 		prop uiLanguage QtQml.string named
+		method url
 		method vector2d
 		method vector3d
 		method vector4d
