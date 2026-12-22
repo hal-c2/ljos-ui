@@ -18,7 +18,7 @@
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet, VecDeque},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -49,6 +49,8 @@ pub(crate) struct OnDemand<O> {
     asked: RefCell<HashSet<String>>,
     /// Compiled ahead of the engine's asking, and not yet told.
     ahead: RefCell<HashMap<String, Result<Compiled, Vec<Diagnostic>>>>,
+    /// The files that are not read, by path, each told of once.
+    left_out: RefCell<HashSet<PathBuf>>,
     say: Say,
 }
 
@@ -85,6 +87,7 @@ impl<O: TypeOracle> OnDemand<O> {
                 .collect(),
             asked: RefCell::new(HashSet::new()),
             ahead: RefCell::new(HashMap::new()),
+            left_out: RefCell::new(HashSet::new()),
             say,
         };
         source.reach(entry).map_err(|first| {
@@ -104,6 +107,7 @@ impl<O: TypeOracle> OnDemand<O> {
         let Some(result) = ahead.or_else(|| self.compile(key)) else {
             return Ok(());
         };
+        self.tell_left_out(ljos_front::project::directory(key));
         let mut done = self.done.borrow_mut();
         match result {
             Ok(c) if !c.has_errors() => {
@@ -132,6 +136,22 @@ impl<O: TypeOracle> OnDemand<O> {
                     .find(|d| d.severity == Severity::Error)
                     .map_or_else(|| "does not compile".to_owned(), ToString::to_string))
             }
+        }
+    }
+
+    /// Tells which files of the directory `dir` are not read, now that one
+    /// of it runs.
+    fn tell_left_out(&self, dir: &str) {
+        let project = self.project.borrow();
+        for (key, path, why) in project.left_out() {
+            if ljos_front::project::directory(key) != dir
+                || !self.left_out.borrow_mut().insert(path.to_owned())
+            {
+                continue;
+            }
+            let name = ljos_ir::Dialect::of(&path.to_string_lossy())
+                .map_or_else(|| key.to_owned(), |dialect| dialect.file_name(key));
+            (self.say)(&format!("{name}: {}", ljos_compiler::left_out_of(why)));
         }
     }
 

@@ -335,3 +335,60 @@ fn an_app_that_fails_on_errors_has_shown_them_first() {
     assert!(err.contains("Fails.qml:4:1: error: "), "{err}");
     assert!(*seen.borrow() >= 2);
 }
+
+/// A directory a migration left both files of one name in.
+fn clashing_dir() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nItem { property string by: pad.by; Pad { id: pad } }\n",
+    );
+    write(
+        dir.path(),
+        "Pad.qml",
+        "import QtQuick\nItem { property string by: \"qml\" }\n",
+    );
+    write(
+        dir.path(),
+        "Pad.ljos",
+        "import Ljos.Ui\nItem { property string by: \"ljos\" }\n",
+    );
+    dir
+}
+
+#[test]
+fn of_two_files_of_one_name_the_ljos_one_runs_and_the_other_is_a_warning() {
+    let dir = clashing_dir();
+    let engine = ljos::engine();
+    let found = ljos::dev::compile_quiet(&[dir.path()], Some(&engine)).unwrap();
+    assert!(!found.has_errors(), "{:?}", found.diagnostics);
+    let said: Vec<_> = found
+        .diagnostics
+        .iter()
+        .filter(|d| d.path == dir.path().join("Pad.qml"))
+        .map(|d| (d.severity, d.message.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [(Severity::Warning, "`Pad.ljos` is read in its place")]
+    );
+    assert_eq!(found.source.failures().count(), 0);
+    assert_eq!(found.source.keys().collect::<Vec<_>>(), ["Main", "Pad"]);
+    let root = ljos::create_root(&engine, found.source, "Main").unwrap();
+    assert_eq!(text(&engine, root, "by"), "ljos");
+
+    // Nor does it fail an application that wants no file to fail.
+    let engine = ljos::engine();
+    let source =
+        ljos::dev::compile_dirs(&[dir.path()], Some(&engine), ljos::dev::OnError::Fail).unwrap();
+    let root = ljos::create_root(&engine, source, "Main").unwrap();
+    assert_eq!(text(&engine, root, "by"), "ljos");
+
+    let (engine, root) = ljos::App::new("Test")
+        .qml_dirs([dir.path()], "Main")
+        .unwrap()
+        .build()
+        .unwrap();
+    assert_eq!(text(&engine, root, "by"), "ljos");
+}

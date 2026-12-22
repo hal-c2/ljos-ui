@@ -287,7 +287,7 @@ pub(crate) fn compile_quiet_with_oracle<O: TypeOracle>(
     dirs: &[&Path],
     oracle: O,
 ) -> Result<Compiled, CompileError> {
-    Ok(compiled_of(ljos_compiler::compile_roots_with(
+    Ok(compiled_of(ljos_compiler::compile_roots_to_run(
         dirs, oracle,
     )?))
 }
@@ -367,7 +367,8 @@ fn compiled_of(files: Vec<ljos_compiler::FileResult>) -> Compiled {
             Err(ds) => found.extend(ds.iter().map(|d| diagnostic(&path, &r.key, d))),
         }
     }
-    for r in files {
+    // The key of a file another is read in the place of is that other's.
+    for r in files.into_iter().filter(|r| !r.replaced) {
         if let Some(path) = &r.path {
             source.insert_url(r.key.clone(), absolute_url(path));
         }

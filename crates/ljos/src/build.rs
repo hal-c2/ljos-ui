@@ -2265,7 +2265,8 @@ fn merge(into: &mut Reach, from: Reach) {
 
 /// The texts of the files under `dirs` a user's file may be compiled
 /// against, keyed from each directory's root as the compile keys them
-/// (the first directory's file of a path wins), with `style`, the one the
+/// (the first directory's file of a key wins, whichever extension it has:
+/// [`ljos_ir::files::lay_over`]), with `style`, the one the
 /// compile chose.
 fn sources_of(dirs: &[&Path], style: Option<ControlsStyle>) -> PackSources {
     fn walk(root: &Path, dir: &Path, files: &mut BTreeMap<String, String>) {
@@ -2291,13 +2292,15 @@ fn sources_of(dirs: &[&Path], style: Option<ControlsStyle>) -> PackSources {
             };
             let key: Vec<&str> = relative.iter().filter_map(|p| p.to_str()).collect();
             if let Ok(text) = std::fs::read_to_string(&path) {
-                files.entry(key.join("/")).or_insert(text);
+                files.insert(key.join("/"), text);
             }
         }
     }
     let mut files = BTreeMap::new();
-    for dir in dirs {
-        walk(dir, dir, &mut files);
+    for dir in dirs.iter().rev() {
+        let mut over = BTreeMap::new();
+        walk(dir, dir, &mut over);
+        ljos_ir::files::lay_over(&mut files, over);
     }
     PackSources { files, style }
 }

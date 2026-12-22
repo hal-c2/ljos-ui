@@ -642,6 +642,13 @@ fn load_project<O: TypeOracle<Type = EngineType>>(
     for r in
         compile_roots_compat(&roots, oracle, lower).with_context(|| format!("{}", dir.display()))?
     {
+        if r.replaced {
+            // Its key is the other file's: nothing here to run or to fail.
+            for d in r.result.as_ref().err().into_iter().flatten() {
+                eprintln!("{}: {d}", r.name());
+            }
+            continue;
+        }
         out.files += 1;
         out.entry_seen |= r.key == entry;
         out.keys.insert(r.key.clone());

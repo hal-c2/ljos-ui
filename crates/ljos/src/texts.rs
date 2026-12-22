@@ -319,6 +319,9 @@ fn add_beside(
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     for name in &names {
+        if ljos_ir::files::gives_way_to(name, |other| names.iter().any(|n| n == other)).is_some() {
+            continue;
+        }
         let path = dir.join(name);
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
@@ -476,5 +479,20 @@ mod tests {
         let mut read: Vec<&str> = project.declarations().map(|(path, _)| path).collect();
         read.sort_unstable();
         assert_eq!(read, ["outside/calc.d.ts"]);
+    }
+
+    #[test]
+    fn of_two_files_of_one_name_beside_a_text_the_ljos_one_is_its_type() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        for (name, text) in [
+            ("Pad.ljos", "import Ljos.Ui\nItem { }\n"),
+            ("Pad.qml", "import QtQuick\nItem { }\n"),
+        ] {
+            std::fs::write(dir.path().join(name), text).expect("write");
+        }
+        let mut project = Project::new(EngineOracle::from_engine(&Engine::new()));
+        let mut urls = HashMap::new();
+        add_beside(&mut project, &mut urls, dir.path(), "outside");
+        assert_eq!(project.file_name("outside/Pad"), "outside/Pad.ljos");
     }
 }
