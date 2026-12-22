@@ -716,13 +716,22 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let asynchronous = self.fns[at].asynchronous;
         let (yields, is) = if inner.delegate {
             match *self.arena.kind(given) {
+                // A generator's `yield*` takes only a generator that is
+                // not async; an async one's takes either.
                 Kind::Generator {
-                    yields, returns, ..
-                } => (yields, returns),
-                _ => match self.iterated(given) {
-                    Items::Of(items) => (items, Ty::ERROR),
-                    Items::Error | Items::Not => (Ty::ERROR, Ty::ERROR),
-                },
+                    yields,
+                    returns,
+                    asynchronous: theirs,
+                } if asynchronous || !theirs => (yields, returns),
+                _ => {
+                    if let Some(argument) = &inner.argument {
+                        self.no_iterator("`yield*`", given, asynchronous, argument.span());
+                    }
+                    match self.iterated(given) {
+                        Items::Of(items) => (items, Ty::ERROR),
+                        Items::Error | Items::Not => (Ty::ERROR, Ty::ERROR),
+                    }
+                }
             }
         } else {
             let mut fresh = Vec::new();
@@ -2633,7 +2642,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     fn argument(&mut self, argument: &Argument<'a>, want: Option<Ty>) -> Ty {
         match argument {
             Argument::SpreadElement(spread) => {
-                self.expr(&spread.argument, None);
+                let ty = self.expr(&spread.argument, None);
+                self.no_iterator("`...`", ty, false, spread.argument.span());
                 Ty::ERROR
             }
             _ => self.expr(argument.to_expression(), want),
@@ -3789,6 +3799,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     fn spread_items(&mut self, spread: &SpreadElement<'a>, elem: Option<Ty>) -> Ty {
         let want = elem.map(|elem| self.arena.array(elem, true));
         let ty = self.expr(&spread.argument, want);
+        self.no_iterator("`...`", ty, false, spread.argument.span());
         self.spread_elem(ty)
     }
 
@@ -4333,6 +4344,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             match element {
                 ArrayExpressionElement::SpreadElement(spread) => {
                     let ty = self.expr(&spread.argument, None);
+                    self.no_iterator("`...`", ty, false, spread.argument.span());
                     match self.arena.kind(ty) {
                         Kind::Tuple(tuple) => elems.extend(tuple.elems.iter().copied()),
                         _ => {
@@ -4483,6 +4495,50 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 None
             }
         }
+    }
+
+    /// Reports `given`, which `what` goes over at `span`, where a part of
+    /// it has no iterator: TypeScript's TS2488, and TS2504 where it is
+    /// gone over `asynchronous`ly (`for await`, an async generator's
+    /// `yield*`). A script cannot write `[Symbol.iterator]` (`SYMBOL_RULE`),
+    /// so an object type it writes has none, nor has a function, a Promise
+    /// or a primitive other than a string; an async generator has only the
+    /// one that is gone over asynchronously. What else the checker does not
+    /// see into is let by.
+    fn no_iterator(&mut self, what: &str, given: Ty, asynchronous: bool, span: Span) {
+        let mut none = false;
+        let mut stepped = false;
+        for part in self.arena.members(given) {
+            match self.arena.kind(part) {
+                Kind::Generator {
+                    asynchronous: true, ..
+                } => stepped |= !asynchronous,
+                Kind::Undefined
+                | Kind::Void
+                | Kind::Null
+                | Kind::Boolean
+                | Kind::Bool(_)
+                | Kind::Number
+                | Kind::Num(_)
+                | Kind::Function(_)
+                | Kind::Promise(_)
+                | Kind::Record(_) => none = true,
+                Kind::Indexed(indexed) => none |= indexed.symbol.is_none(),
+                _ => {}
+            }
+        }
+        if !none && !stepped {
+            return;
+        }
+        let word = self.word(given);
+        let message = if none {
+            format!("{what} goes over an array, a string or a generator; this gives it {word}")
+        } else {
+            format!(
+                "{what} goes over a generator that is not async; this gives it {word}, which `for await` goes over"
+            )
+        };
+        self.report(Code::TsAssignType, message, span);
     }
 
     /// What the items of `given` are, as lib's `Iterable` reads them: an
@@ -4697,6 +4753,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     let ty = match element {
                         ArrayExpressionElement::SpreadElement(spread) => {
                             let ty = self.expr(&spread.argument, want);
+                            self.no_iterator("`...`", ty, false, spread.argument.span());
                             self.spread_elem(ty)
                         }
                         ArrayExpressionElement::Elision(_) => Ty::UNDEFINED,
@@ -6559,12 +6616,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             if !matches!(e.without_parentheses(), Expression::ArrayExpression(_)) {
                 return None;
             }
-            let hushed = self.hushed;
+            // What is wrong in it however it is read (a name not in scope,
+            // a member it lacks) was said where it was read; only what
+            // reading it where `want` is adds says it does not go there.
             self.quiet += 1;
+            let before = self.hushed;
+            self.own_literal = false;
+            self.expr(e, None);
+            let own = self.hushed.wrapping_sub(before);
+            let before = self.hushed;
             self.own_literal = false;
             let ty = self.expr(e, Some(want));
+            let wanted = self.hushed.wrapping_sub(before);
             self.quiet -= 1;
-            return (self.hushed == hushed && self.takes_as(want, ty, strict)).then_some(ty);
+            return (wanted <= own && self.takes_as(want, ty, strict)).then_some(ty);
         };
         let Kind::Record(fields) = self.arena.kind(read).clone() else {
             return None;
@@ -8942,6 +9007,27 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             Statement::ForOfStatement(statement) => {
                 let over = self.expr(&statement.right, None);
+                let span = statement.right.span();
+                // What may be undefined or null is refused as a read of it
+                // is (TS18048, TS18047), and the rest is gone over.
+                let over = self.defined(over, span);
+                let over = if self.arena.members(over).contains(&Ty::NULL) {
+                    let text = self.text(span);
+                    self.report(
+                        Code::TsAssignType,
+                        format!("`{text}` may be null: compare it with `null` first"),
+                        span,
+                    );
+                    self.arena.filter(over, |_, part| part != Ty::NULL)
+                } else {
+                    over
+                };
+                let what = if statement.r#await {
+                    "`for await`"
+                } else {
+                    "`for…of`"
+                };
+                self.no_iterator(what, over, statement.r#await, span);
                 let elem = match *self.arena.kind(self.arena.as_array(over)) {
                     Kind::Array { elem, .. } => elem,
                     Kind::String | Kind::Str(_) => Ty::STRING,
