@@ -616,25 +616,29 @@ the heap's own fragmentation needs.
 - A refused layer leaves the `ShapePath` its plain fill colour; a refused effect draws its source
   live, without the effect; a refused glow draws no glow. The engine warns once, under
   `ljos.device.pictures`, naming the item, the picture's size in pixels and bytes, the limit and what
-  others hold. It does not ask again until the picture's size or the budget changes, so a refusal
-  costs nothing per frame.
+  others hold. It asks again only when the picture's size or the budget changes, or when a frame
+  frees what the frame before held: then once, in that frame. So a refusal costs nothing per frame.
 - An owner is credited only with memory its new picture draws over or lets go: a shadow kept to be
-  reused, a layer's old picture that nothing else holds. What a frame still draws while the new
-  picture is made (the shadow shown now, a reader's copy of a layer) is counted against it, so what
-  is held never passes the budget, even between pictures.
+  reused, a layer's old picture that nothing else holds, and only when that memory is exactly the
+  new picture's size, so memory kept larger is never counted smaller. A picture let go while
+  something still draws it (the last frame, a reader that has not painted again, an effect's
+  display list) stays counted for every owner until nothing holds it, so what is held never passes
+  the budget, even between pictures and across a budget change.
 - A budget that changes keeps each layer picture that still fits, a frozen (`live: false`) one too,
-  and refuses one that does not; it takes again only what it had refused. Effects make their
-  pictures again from what their sources paint now, once the layers have theirs, and one not drawn
-  holds none. A lower budget lets the scene's work buffers go, and the budget forgets an item or
-  effect that is gone at the end of each frame.
+  and refuses one that does not; effects let their pictures go. The next frame takes the order every
+  frame does: effects first, since a layer's picture has theirs in it, made again from what their
+  sources paint now, then the layers refused, taken again. So pictures kept come first, then the
+  effects', then the layers'. One not drawn holds none. A lower budget lets the scene's work buffers
+  go, and the budget forgets an item or effect that is gone at the end of each frame.
 
 #1597's check of a texture's size against memory was a stand-in for this cap, and it now asks the
 same `PictureBudget`: the copy a `sourceRect`, `textureSize` or mirror makes is asked of the layer's
 `Room` before anything is allocated: the cut and mirrored copies through `Room::pixels`, the smooth
-resize's buffers through `Room::admit`, with the picture they are made from held beside them. One past
-the budget, or one whose size overflows, leaves the reader its fill colour through the same refusal
-and its one warning, and there is no second check. So a device has one number that bounds every
-picture it keeps, wherever the picture came from.
+resize's buffers through `Room::admit`, as many bytes as `ImageHandle::resize_bytes` says it may ask
+for, which `resized` then asks the heap for and never aborts on, with the picture they are made from
+held beside them. One past the budget, or one whose size overflows, leaves the reader its fill
+colour through the same refusal and its one warning, and there is no second check. So a device has
+one number that bounds every picture it keeps, wherever the picture came from.
 
 **What a device run cannot follow.** The device step replays the scenario's input on the device's
 engine. A device has only a finger on its panel and time, so a scenario that takes a step the device

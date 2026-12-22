@@ -98,8 +98,10 @@ fn window_looks_like(w: &mut LjosWorld, path: String, share: f64, distance: f64)
 /// against the desktop's own picture of it: a port to the device is held
 /// to what the desktop already does, with no picture of its own to keep.
 /// Both are laid over black, which is what a panel shows where nothing
-/// is drawn. Few pixels may differ by more than ΔE 10 (1 % unless the
-/// step says): a panel's 16 bits band a gradient and its glyphs keep 4
+/// is drawn, and blurred by their 3 by 3 neighbourhood before they are
+/// compared, as [`perceptual_difference`] does for every picture. Then few
+/// pixels may differ by more than ΔE 10 (1 % unless the step says): a
+/// panel's 16 bits band a gradient and its glyphs keep 4
 /// bits of coverage, so a pixel may differ a little, and an edge may fall
 /// a pixel over. The window is best sized to what it shows, so a thing
 /// the device leaves out is more than the share.
