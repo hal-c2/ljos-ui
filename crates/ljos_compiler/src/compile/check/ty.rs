@@ -754,6 +754,73 @@ fn push_escaped(regex: &mut String, text: &str, in_class: bool) {
     }
 }
 
+impl Pattern {
+    /// The pattern as a type is written: a cased hole alone is tsc's
+    /// string mapping type, written without the quotes a template's
+    /// syntax has (`Uppercase<string> | undefined`).
+    fn written(&self) -> String {
+        match &*self.0 {
+            [hole @ Piece::Cased(..)] => hole_name(hole),
+            _ => self.to_string(),
+        }
+    }
+
+    /// Whether it is a cased hole alone, which tsc writes and orders as a
+    /// string mapping type (`Uppercase<string>`), not as a template.
+    fn is_cased(&self) -> bool {
+        matches!(&*self.0, [Piece::Cased(..)])
+    }
+
+    /// The order tsc writes two templates in a union: by their texts, the
+    /// one before each hole and the one after the last, then by their
+    /// holes (`string`, `number`, `bigint`, then cased ones by the case's
+    /// name).
+    fn written_cmp(&self, other: &Pattern) -> std::cmp::Ordering {
+        fn split(pattern: &Pattern) -> (Vec<Vec<u16>>, Vec<&Piece>) {
+            let mut texts = vec![Vec::new()];
+            let mut holes = Vec::new();
+            for piece in &pattern.0 {
+                match piece {
+                    Piece::Text(text) => texts
+                        .last_mut()
+                        .expect("a text before every hole")
+                        .extend(text.encode_utf16()),
+                    hole => {
+                        holes.push(hole);
+                        texts.push(Vec::new());
+                    }
+                }
+            }
+            (texts, holes)
+        }
+        fn hole_cmp(a: &Piece, b: &Piece) -> std::cmp::Ordering {
+            let rank = |hole: &Piece| match hole {
+                Piece::Text(_) | Piece::String => 0,
+                Piece::Number => 1,
+                Piece::BigInt => 2,
+                Piece::Cased(..) => 3,
+            };
+            match (a, b) {
+                (Piece::Cased(x, of_x), Piece::Cased(y, of_y)) => {
+                    x.name().cmp(y.name()).then_with(|| hole_cmp(of_x, of_y))
+                }
+                _ => rank(a).cmp(&rank(b)),
+            }
+        }
+        let (texts_a, holes_a) = split(self);
+        let (texts_b, holes_b) = split(other);
+        texts_a.cmp(&texts_b).then_with(|| {
+            for (a, b) in holes_a.iter().zip(&holes_b) {
+                let order = hole_cmp(a, b);
+                if order.is_ne() {
+                    return order;
+                }
+            }
+            holes_a.len().cmp(&holes_b.len())
+        })
+    }
+}
+
 impl std::fmt::Display for Pattern {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // A cased hole alone is written as tsc writes it: `Uppercase<string>`.
@@ -2562,7 +2629,7 @@ impl Arena {
             Kind::Symbol => "symbol".into(),
             Kind::Num(bits) => number_text(f64::from_bits(*bits)),
             Kind::Str(s) => format!("\"{s}\""),
-            Kind::Template(pattern) => pattern.to_string(),
+            Kind::Template(pattern) => pattern.written(),
             // `string | (() => number)`: unwrapped, the union would be the
             // function's result.
             Kind::Union(parts) => self
@@ -2749,12 +2816,13 @@ impl Arena {
     }
 
     /// A union's parts in the order TypeScript 7 writes them, whatever
-    /// order they were made in: `void`, then `string`, `number`, string
-    /// literals by their text, number literals by their value, `boolean`,
-    /// `object`, type parameters in the order they were declared, the
-    /// named object types by name and then by their type arguments, the
-    /// object types written out as they came, and `null` and `undefined`
-    /// last.
+    /// order they were made in: `void`, then `string`, `number`, `symbol`,
+    /// string literals by their text, number literals by their value,
+    /// `boolean`, `object`, type parameters in the order they were
+    /// declared, the named object types by name and then by their type
+    /// arguments, the object types written out as they came, templates by
+    /// their text and then their holes, a cased string alone
+    /// (`Uppercase<string>`) after them, and `null` and `undefined` last.
     pub(crate) fn written_order(&self, parts: &[Ty], object: &dyn Fn(u32) -> String) -> Vec<Ty> {
         let mut parts = parts.to_vec();
         parts.sort_by(|a, b| self.written_cmp(*a, *b, object));
@@ -2771,10 +2839,11 @@ impl Arena {
                 Kind::Void => 0,
                 Kind::String | Kind::Color => 1,
                 Kind::Number => 2,
-                Kind::Enum { .. } | Kind::Key { .. } => 3,
-                Kind::Str(_) => 4,
-                Kind::Num(_) => 5,
-                Kind::Boolean | Kind::Bool(_) => 6,
+                Kind::Symbol => 3,
+                Kind::Enum { .. } | Kind::Key { .. } => 4,
+                Kind::Str(_) => 5,
+                Kind::Num(_) => 6,
+                Kind::Boolean | Kind::Bool(_) => 7,
                 Kind::NonPrimitive => 8,
                 Kind::Param { .. } => 9,
                 Kind::Array { .. }
@@ -2783,6 +2852,9 @@ impl Arena {
                 | Kind::Web(_)
                 | Kind::Object(_)
                 | Kind::Type(_) => 10,
+                // tsc's string mapping types come after its templates.
+                Kind::Template(pattern) if pattern.is_cased() => 14,
+                Kind::Template(_) => 13,
                 Kind::Null => 20,
                 Kind::Undefined => 21,
                 _ => 12,
@@ -2798,6 +2870,7 @@ impl Arena {
             (Kind::Num(x), Kind::Num(y)) => f64::from_bits(*x).total_cmp(&f64::from_bits(*y)),
             (Kind::Bool(x), Kind::Bool(y)) => x.cmp(y),
             (Kind::Param { id: x, .. }, Kind::Param { id: y, .. }) => x.cmp(y),
+            (Kind::Template(x), Kind::Template(y)) => x.written_cmp(y),
             _ if ra == 10 => {
                 let (na, args_a) = self.written_name(a, object);
                 let (nb, args_b) = self.written_name(b, object);
