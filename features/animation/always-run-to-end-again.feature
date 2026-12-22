@@ -21,23 +21,19 @@ Feature: Starting an animation again while it runs to its end
       import QtQuick
       Item {
         id: root; objectName: "root"
-        property string log
-        property bool again
-        property bool againScript
+        property string log; property bool again; property bool againScript
         Rectangle { id: box; objectName: "box" }
         NumberAnimation {
           objectName: "through"; alwaysRunToEnd: true; target: box; property: "width"
           from: 0; to: 100; duration: 200; onStopped: log += "stopped "; onFinished: log += "finished "
         }
         NumberAnimation {
-          objectName: "throughTwice"; alwaysRunToEnd: true; target: box; property: "z"
-          from: 0; to: 100; duration: 200; loops: 2
+          objectName: "throughTwice"; alwaysRunToEnd: true; target: box; property: "z"; from: 0; to: 100; duration: 200; loops: 2
           onStarted: log += "started "; onStopped: log += "stopped "; onFinished: log += "finished "
           onRunningChanged: log += running ? "on " : "off "
         }
         NumberAnimation {
-          id: back; objectName: "back"; alwaysRunToEnd: true; target: box; property: "x"
-          from: 0; to: 100; duration: 200; loops: 2
+          id: back; objectName: "back"; alwaysRunToEnd: true; target: box; property: "x"; from: 0; to: 100; duration: 200; loops: 2
           onRunningChanged: if (!running && root.again) { root.again = false; back.start() }
         }
         SequentialAnimation {

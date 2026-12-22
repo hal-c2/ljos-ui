@@ -3,7 +3,7 @@
 #   https://doc.qt.io/qt-6/qtqml-syntax-propertybinding.html
 #   hal-c2/ljos-ui#1542 (the device's Behavior, which re-reads its target
 #   after the handlers of `targetValue` have run)
-# Measured on Qt 6.12.1 (qml6, offscreen).
+# Verified on Qt 6.12.1 (qml6, offscreen).
 
 @qt-parity
 Feature: A Behavior's target handler that writes the property again

@@ -3,7 +3,7 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-propertychanges.html
 #   hal-c2/ljos-ui#1582 (a handler that feeds the binding the Behavior is
 #   taking a value from)
-# Measured on Qt 6.12.1 (qml6, offscreen).
+# Verified on Qt 6.12.1 (qml6, offscreen).
 
 @qt-parity
 Feature: A Behavior's target handler that feeds a state's binding
