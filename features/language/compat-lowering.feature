@@ -90,7 +90,7 @@ Feature: Qt's QML lowered to Ljós's API
         import QtQuick
         Rectangle {
           objectName: "swatch"; width: 40; height: 40; color: "#336699"
-          transitions: Transition { OpacityAnimator { duration: 100 } }
+          AnimationController { progress: 0 }
         }
         """
       Then the property "color" of "swatch" is "#336699"
