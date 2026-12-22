@@ -230,18 +230,23 @@ impl Timed {
     }
 
     /// Ends the run with the pass under way at `t`, as `alwaysRunToEnd`
-    /// has a stop do. Returns the loops it had, for
-    /// [`Timed::loops_again`].
-    pub(crate) fn end_after_pass(&mut self, t: i64) -> i64 {
-        let had = self.loops;
+    /// has a stop do. What it had is not given back: after a stop and a
+    /// start, `loops` counts from a pass of its own, so the run keeps the
+    /// loops it was given ([`Timed::loops`]) for [`Timed::loops_again`].
+    pub(crate) fn end_after_pass(&mut self, t: i64) {
         if self.pass > 0 {
             self.loops = self.loops.min(t / self.pass + 1);
         }
-        had
     }
 
-    /// Gives a run that [`Timed::end_after_pass`] cut its `loops` again,
-    /// counted from the pass `t` is in: that pass is the first of them.
+    /// Its loops now: when a run begins, the ones it was given.
+    pub(crate) fn loops(&self) -> i64 {
+        self.loops
+    }
+
+    /// Gives a run that [`Timed::end_after_pass`] cut the `loops` it was
+    /// given again, counted from the pass `t` is in: that pass is the first
+    /// of them.
     pub(crate) fn loops_again(&mut self, t: i64, loops: i64) {
         self.loops = if self.pass > 0 && loops < FOREVER {
             (t / self.pass).saturating_add(loops).min(FOREVER)

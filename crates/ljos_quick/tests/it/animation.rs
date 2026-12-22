@@ -1161,3 +1161,103 @@ Item {
     assert!(!rig.flag("exit", "running"));
     assert_eq!(list(&rig.e, rig.root, "children").len(), 3);
 }
+
+const TWICE_TO_END: &str = r#"import QtQuick
+Item {
+  id: root; objectName: "root"
+  Rectangle { id: box; objectName: "box"; width: 10; height: 10 }
+  NumberAnimation {
+    objectName: "twice"; target: box; property: "x"; from: 0; to: 100
+    duration: 200; loops: 2; alwaysRunToEnd: true
+  }
+}
+"#;
+
+/// Stopped and started again twice in the same pass, a run of two loops
+/// still has two from that pass: the loops it was given, not the ones the
+/// first start counted from there.
+#[test]
+fn an_animation_started_again_twice_in_one_pass_keeps_the_loops_it_was_given() {
+    let mut rig = Rig::new(TWICE_TO_END);
+    rig.call("twice", "start");
+    rig.run_until(ms(300));
+    for _ in 0..2 {
+        rig.call("twice", "stop");
+        rig.call("twice", "start");
+    }
+    rig.run_until(ms(590));
+    assert!(rig.flag("twice", "running"), "in its last pass");
+    rig.run_until(ms(610));
+    assert!(
+        !rig.flag("twice", "running"),
+        "two passes from the one it was in"
+    );
+}
+
+const AGAIN_TO_END: &str = r#"import QtQuick
+Item {
+  id: root; objectName: "root"
+  property bool again
+  property string log
+  Rectangle { id: box; objectName: "box"; width: 10; height: 10 }
+  NumberAnimation {
+    id: once; objectName: "once"; target: box; property: "x"; from: 0; to: 100
+    duration: 100; alwaysRunToEnd: true
+    onStopped: {
+      log += "stopped "
+      if (!again) { again = true; once.start() }
+    }
+  }
+}
+"#;
+
+/// Started again after its end came but before the frame that would have
+/// seen it: catching up ends the run, and a `stopped` handler that starts
+/// it again owns the animation from there. The start that caught it up
+/// adds no run of its own.
+#[test]
+fn a_start_that_catches_up_a_run_its_handler_restarts_adds_no_second_run() {
+    let mut rig = Rig::new(AGAIN_TO_END);
+    rig.call("once", "start");
+    rig.run_until(ms(50));
+    rig.call("once", "stop");
+    rig.clock.set(ms(150));
+    rig.call("once", "start");
+    assert_eq!(
+        running_animation_count(&rig.e),
+        1,
+        "the handler's run alone"
+    );
+    assert!(rig.flag("once", "running"));
+    assert_eq!(rig.text("root", "log"), "stopped ");
+}
+
+const NEVER_TO_END: &str = r#"import QtQuick
+Item {
+  id: root; objectName: "root"
+  property string log
+  Rectangle { id: box; objectName: "box"; width: 10; height: 10 }
+  NumberAnimation {
+    objectName: "never"; target: box; property: "x"; from: 50; to: 100
+    duration: 100; loops: 0; alwaysRunToEnd: true
+    onStopped: log += "stopped "
+    onFinished: log += "finished "
+  }
+}
+"#;
+
+/// An animation with no loops stopped to its end and started again
+/// before the next frame forgets the stop, though the clock moved on in
+/// between: its end is that frame, not a time.
+#[test]
+fn an_animation_with_no_loops_started_again_after_the_clock_moved_runs_on() {
+    let mut rig = Rig::new(NEVER_TO_END);
+    rig.call("never", "start");
+    rig.frames_now();
+    rig.call("never", "stop");
+    rig.clock.set(ms(50));
+    rig.call("never", "start");
+    rig.run_until(ms(200));
+    assert!(rig.flag("never", "running"));
+    assert_eq!(rig.text("root", "log"), "", "neither stopped nor finished");
+}

@@ -774,3 +774,130 @@ fn a_behavior_takes_its_property_to_an_empty_list() {
     assert_eq!(length(&app, "shown"), Some(0), "from the binding");
     assert!(!app.running("fade"));
 }
+
+const TWICE: &str = r#"
+import Ljos.Ui
+
+Rectangle {
+    id: root
+    width: 100
+    height: 100
+    property real z2: 0
+    NumberAnimation {
+        objectName: "twice"
+        target: root
+        property: "z2"
+        from: 0
+        to: 100
+        duration: 200
+        loops: 2
+        alwaysRunToEnd: true
+    }
+}
+"#;
+
+/// Stopped and started again twice in the same pass, a run of two loops
+/// still has two from that pass: the loops it was given, not the ones the
+/// first start counted from there.
+#[test]
+fn an_animation_started_again_twice_in_one_pass_keeps_the_loops_it_was_given() {
+    let app = load(TWICE, false);
+    let twice = app.find("twice");
+    let set = |running: bool| {
+        app.engine
+            .write_by_name(twice, "running", Value::Bool(running))
+            .expect("running");
+    };
+    set(true);
+    app.frame(0);
+    app.frame(300);
+    for _ in 0..2 {
+        set(false);
+        set(true);
+    }
+    app.frame(590);
+    assert!(app.running("twice"), "in its last pass");
+    app.frame(610);
+    assert!(!app.running("twice"), "two passes from the one it was in");
+}
+
+const AGAIN: &str = r#"
+import Ljos.Ui
+
+Rectangle {
+    id: root
+    width: 100
+    height: 100
+    property real w: 0
+    property bool again: false
+    property string log: ""
+    NumberAnimation {
+        id: once
+        objectName: "once"
+        target: root
+        property: "w"
+        from: 0
+        to: 100
+        duration: 100
+        alwaysRunToEnd: true
+        onStopped: {
+            root.log += "stopped "
+            if (!root.again) {
+                root.again = true
+                once.running = true
+            }
+        }
+    }
+}
+"#;
+
+/// Started again after its end came but before the frame that would have
+/// seen it: catching up ends the run, and a `stopped` handler that starts
+/// it again owns the animation from there. The start that caught it up
+/// adds no run of its own.
+#[test]
+fn a_start_that_catches_up_a_run_its_handler_restarts_adds_no_second_run() {
+    let app = load(AGAIN, false);
+    let once = app.find("once");
+    let set = |running: bool| {
+        app.engine
+            .write_by_name(once, "running", Value::Bool(running))
+            .expect("running");
+    };
+    set(true);
+    app.frame(0);
+    app.frame(50);
+    set(false);
+    app.clock.set(Time::from_millis(T0 + 150));
+    set(true);
+    assert_eq!(running_count(&app.engine), 1, "the handler's run alone");
+    assert!(app.running("once"));
+    let log = app.engine.read_by_name(app.root, "log").to_js_string();
+    assert_eq!(log.as_str(), "stopped ");
+}
+
+/// An animation with no loops stopped to its end and started again
+/// before the next frame forgets the stop, though the clock moved on in
+/// between: its end is that frame, not a time.
+#[test]
+fn an_animation_with_no_loops_started_again_after_the_clock_moved_runs_on() {
+    let app = load(NEVER, false);
+    let never = app.find("never");
+    let set = |running: bool| {
+        app.engine
+            .write_by_name(never, "running", Value::Bool(running))
+            .expect("running");
+    };
+    app.engine
+        .write_by_name(never, "alwaysRunToEnd", Value::Bool(true))
+        .expect("alwaysRunToEnd");
+    set(true);
+    app.frame(0);
+    set(false);
+    app.clock.set(Time::from_millis(T0 + 50));
+    set(true);
+    app.frame(100);
+    assert!(app.running("never"));
+    let log = app.engine.read_by_name(app.root, "log").to_js_string();
+    assert_eq!(log.as_str(), "", "neither stopped nor finished");
+}

@@ -48,7 +48,9 @@ struct Run {
     gone: Cell<bool>,
     /// Stopped with `alwaysRunToEnd`: runs to the end of its pass.
     finishing: Cell<bool>,
-    /// The loops that stop cut, for a start while it runs out.
+    /// The loops it was given, for a start while it runs out after a
+    /// stop cut them: a second stop and start in the same pass must not
+    /// count from what the first start gave it.
     cut: Cell<i64>,
     /// Reached its end in the step just taken.
     at_end: Cell<bool>,
@@ -174,10 +176,25 @@ pub(crate) fn start(engine: &Engine, anim: ObjectId) {
         if !run.finishing.get() {
             return;
         }
+        if run.inert {
+            // The stop put it at its end, which is the next frame: started
+            // again before that, it has no end, however far the clock
+            // moved, so it is not caught up.
+            run.finishing.set(false);
+            run.at_end.set(false);
+            show(engine, anim, Animation::RUNNING.index, true);
+            return;
+        }
         // Started again while running out after a stop: brought to now
         // first, as it may have reached its end between two frames.
         catch_up(engine, &run);
-        if !run.gone.get() {
+        if run.gone.get() {
+            // It ended in the catch-up, and a handler of that end started
+            // it again: that run is the start asked for.
+            if d.find(anim).is_some() {
+                return;
+            }
+        } else {
             let loops = run.cut.get();
             // Qt 6.11: a run of one loop begins again from `from`, with
             // `started` and no `stopped` for the run it replaces; one of
@@ -187,11 +204,7 @@ pub(crate) fn start(engine: &Engine, anim: ObjectId) {
                 run.gone.set(true);
             } else {
                 run.finishing.set(false);
-                // One with no loops was put at its end by the stop:
-                // running again, it has no end.
-                if run.inert {
-                    run.at_end.set(false);
-                } else if let Ok(mut t) = run.timeline.try_borrow_mut() {
+                if let Ok(mut t) = run.timeline.try_borrow_mut() {
                     t.loops_again(run.elapsed.get(), loops);
                 }
                 show(engine, anim, Animation::RUNNING.index, true);
@@ -232,6 +245,7 @@ fn begin(
     done: Option<Done>,
 ) {
     let inert = timeline.is_inert();
+    let loops = timeline.loops();
     let driven = mode != Mode::Own;
     let silent = mode == Mode::Silent;
     let run = Rc::new(Run {
@@ -243,7 +257,7 @@ fn begin(
         paused: Cell::new(false),
         gone: Cell::new(false),
         finishing: Cell::new(false),
-        cut: Cell::new(1),
+        cut: Cell::new(loops),
         at_end: Cell::new(false),
         driven,
         silent,
@@ -354,7 +368,6 @@ pub(crate) fn stop(engine: &Engine, anim: ObjectId) {
         .to_boolean();
     if to_end && run.inert {
         // Its end is now: the next frame finishes it.
-        run.cut.set(0);
         run.finishing.set(true);
         run.at_end.set(true);
         show(engine, anim, Animation::RUNNING.index, false);
@@ -362,7 +375,7 @@ pub(crate) fn stop(engine: &Engine, anim: ObjectId) {
         return;
     }
     if to_end && let Ok(mut timeline) = run.timeline.try_borrow_mut() {
-        run.cut.set(timeline.end_after_pass(run.elapsed.get()));
+        timeline.end_after_pass(run.elapsed.get());
         run.finishing.set(true);
         show(engine, anim, Animation::RUNNING.index, false);
         engine.request_wake();
