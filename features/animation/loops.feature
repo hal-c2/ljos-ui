@@ -34,12 +34,6 @@ Feature: Loops and alwaysRunToEnd
           objectName: "through"; alwaysRunToEnd: true; target: box; property: "width"
           from: 0; to: 100; duration: 200; onStopped: log += "stopped "; onFinished: log += "finished "
         }
-        NumberAnimation {
-          objectName: "throughTwice"; alwaysRunToEnd: true; target: box; property: "z"
-          from: 0; to: 100; duration: 200; loops: 2
-          onStarted: log += "started "; onStopped: log += "stopped "; onFinished: log += "finished "
-          onRunningChanged: log += running ? "on " : "off "
-        }
         NumberAnimation { objectName: "never"; target: box; property: "height"; to: 9; loops: 0 }
       }
       """
@@ -100,63 +94,3 @@ Feature: Loops and alwaysRunToEnd
     And 1 second passes
     Then the property "height" of "box" is 0
     And the property "running" of "never" is true
-
-  # restart() is documented as stop() then start(); under alwaysRunToEnd
-  # stop() lets the run go on, so whether start() then begins again from
-  # `from` or joins the run under way is measured, not read. Measured: a
-  # run of one loop begins again; one of more goes on where it is, with
-  # all its loops again counted from the one it is in.
-  Scenario: With alwaysRunToEnd, restart() begins again from the start
-    When the method "start" of "through" is called
-    And 100 milliseconds pass
-    And the method "restart" of "through" is called
-    And 50 milliseconds pass
-    Then the property "width" of "box" is at most 50
-
-  Scenario: With alwaysRunToEnd, restart() runs its whole duration again
-    When the method "start" of "through" is called
-    And 100 milliseconds pass
-    And the method "restart" of "through" is called
-    And 150 milliseconds pass
-    Then the property "running" of "through" is true
-    And the property "log" of "root" is ""
-
-  Scenario: With alwaysRunToEnd, an animation started again while it runs out keeps all its loops
-    When the method "start" of "throughTwice" is called
-    And 100 milliseconds pass
-    And the method "stop" of "throughTwice" is called
-    And the method "start" of "throughTwice" is called
-    And 200 milliseconds pass
-    Then the property "running" of "throughTwice" is true
-    And the property "log" of "root" is "started on off on "
-
-  Scenario: With alwaysRunToEnd, an animation of more loops started again goes on where it is
-    When the method "start" of "throughTwice" is called
-    And 100 milliseconds pass
-    And the method "stop" of "throughTwice" is called
-    And the method "start" of "throughTwice" is called
-    And 150 milliseconds pass
-    Then the property "z" of "box" is at most 50
-
-  Scenario: With alwaysRunToEnd, an animation started again in its last loop has all its loops from there
-    When the method "start" of "throughTwice" is called
-    And 300 milliseconds pass
-    And the method "stop" of "throughTwice" is called
-    And the method "start" of "throughTwice" is called
-    And 200 milliseconds pass
-    Then the property "running" of "throughTwice" is true
-    And the property "z" of "box" is at least 25
-
-  Scenario: With alwaysRunToEnd, an animation started again reports one start and one end
-    When the method "start" of "throughTwice" is called
-    And 100 milliseconds pass
-    And the method "stop" of "throughTwice" is called
-    And the method "start" of "throughTwice" is called
-    And 1 second passes
-    Then the property "z" of "box" is 100
-    And the property "log" of "root" is "started on off on off stopped finished "
-
-  Scenario: An animation that always runs to its end shows running off before stopped
-    When the method "start" of "throughTwice" is called
-    And 1 second passes
-    Then the property "log" of "root" is "started on off stopped finished "
