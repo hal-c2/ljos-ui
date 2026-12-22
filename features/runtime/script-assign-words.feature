@@ -114,3 +114,35 @@ Feature: What a script is told when a property refuses its value
     Scenario: A var takes a function
       When the method "keep" of "root" is called
       Then the property "said" of "root" is "function"
+
+  Rule: A property that refuses a value goes on as it was
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property string said
+          Item { id: child; width: 30; height: 20 }
+          property var code: ({
+            value: function() { childrenRect = Qt.rect(1, 1, 1, 1) },
+            bound: function() { childrenRect = Qt.binding(() => Qt.rect(1, 1, 1, 1)) }
+          })
+          function run(name) {
+            try { code[name](); said = "ok" } catch (e) { said = String(e) }
+            said += "; " + childrenRect.width
+            child.width = 50
+            said += " " + childrenRect.width
+          }
+        }
+        """
+
+    Scenario Outline: childrenRect given a <what> still follows the children
+      When the method "run" of "root" is called with "<what>"
+      Then the property "said" of "root" is "TypeError: Cannot assign to read-only property \"childrenRect\"; 30 50"
+
+      Examples:
+        | what  |
+        | value |
+        | bound |
