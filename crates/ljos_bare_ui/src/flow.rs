@@ -112,9 +112,11 @@ impl Flow {
     }
 
     /// `forceLayout()`: the children are placed now, so the script that
-    /// asked reads the new places on its next line.
+    /// asked reads the new places on its next line, with the sizes a change
+    /// made just before gave them (#1628).
     #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
+        crate::layout::up_to_date_within(cx.engine, cx.this);
         cx.engine.untrack(|| run(cx.engine, cx.this))
     }
 }

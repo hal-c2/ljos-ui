@@ -636,3 +636,150 @@ Item {
         ],
     );
 }
+
+/// A box named "box" whose first child is `first` and whose second is a
+/// 5 by 5 item named "second", in a root with a `wide` of 30.
+fn forced_source(kind: &str, first: &str) -> String {
+    format!(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Item {{
+    id: root
+    objectName: "root"
+    width: 400; height: 300
+    property real wide: 30
+    {kind} {{
+        objectName: "box"
+        {first}
+        Item {{ objectName: "second"; width: 5; height: 5 }}
+    }}
+}}
+"#
+    )
+}
+
+/// Makes `change` and calls the box's `forceLayout()` in one batch, so
+/// that whatever the change reaches has not run yet when the box measures
+/// (as in a handler that runs before its own change is flushed). Returns
+/// the box's width and the second child's x and y as the call left them,
+/// and as they are once the batch is over.
+fn forced(source: &str, change: impl FnOnce(&Engine, ObjectId)) -> ([f64; 3], [f64; 3]) {
+    let (e, root) = load(source);
+    let read = |e: &Engine| {
+        [
+            num(e, root, "box", "width"),
+            num(e, root, "second", "x"),
+            num(e, root, "second", "y"),
+        ]
+    };
+    let box_ = find(&e, root, "box");
+    let now = e.batch(|| {
+        change(&e, root);
+        e.invoke_by_name(box_, "forceLayout", &[]).unwrap();
+        read(&e)
+    });
+    (now, read(&e))
+}
+
+#[track_caller]
+fn forced_like_the_batch(kind: &str, got: ([f64; 3], [f64; 3]), want: [f64; 3]) {
+    assert_eq!(got.0, want, "{kind}: as forceLayout() left it");
+    assert_eq!(got.1, want, "{kind}: once the batch is over");
+}
+
+const FIRST: &str = r#"Item { objectName: "first"; implicitWidth: 30; implicitHeight: 10 }"#;
+/// Its implicit width is a child's: the change reaches the box only
+/// through an item the box does not place.
+const FIRST_THROUGH_A_CHILD: &str = r#"Item {
+            objectName: "first"; implicitWidth: inner.width; implicitHeight: 10
+            Item { id: inner; objectName: "inner"; width: 30 }
+        }"#;
+/// A box of its own, whose size is what it last laid out.
+const FIRST_NESTED: &str = r#"Column {
+            objectName: "first"
+            Item { objectName: "inner"; implicitWidth: 30; implicitHeight: 10 }
+        }"#;
+/// Two boxes deep: the change is two levels under the one asked.
+const FIRST_NESTED_TWICE: &str = r#"Column {
+            objectName: "first"
+            Row {
+                Item { objectName: "inner"; implicitWidth: 30; implicitHeight: 10 }
+            }
+        }"#;
+const ROW_40: [f64; 3] = [45.0, 40.0, 0.0];
+const COLUMN_40: [f64; 3] = [40.0, 0.0, 10.0];
+
+fn widen(name: &'static str, prop: &'static str) -> impl Fn(&Engine, ObjectId) {
+    move |e, root| set(e, root, name, prop, Value::Real(40.0))
+}
+
+/// The case #1628 names, and the class around it: whatever a change made
+/// in the same handler reaches, `forceLayout()` measures it as it is now.
+#[test]
+fn a_box_forced_in_the_change_measures_what_the_change_reached() {
+    let boxes = [
+        ("Row", "", ROW_40),
+        ("Column", "", COLUMN_40),
+        ("Grid", "columns: 2", ROW_40),
+        ("Flow", "width: 100", [100.0, 40.0, 0.0]),
+    ];
+    for (kind, props, want) in boxes {
+        for (case, first, change) in [
+            ("written", FIRST, widen("first", "implicitWidth")),
+            (
+                "through a child",
+                FIRST_THROUGH_A_CHILD,
+                widen("inner", "width"),
+            ),
+            ("nested", FIRST_NESTED, widen("inner", "implicitWidth")),
+            (
+                "nested twice",
+                FIRST_NESTED_TWICE,
+                widen("inner", "implicitWidth"),
+            ),
+        ] {
+            let source = forced_source(kind, &format!("{props}\n        {first}"));
+            forced_like_the_batch(&format!("{kind}, {case}"), forced(&source, change), want);
+        }
+    }
+}
+
+/// The same, written by a handler of the root's `wide` into an item inside
+/// a nested box: the handler runs before the effects its write reached.
+#[test]
+fn a_box_forced_from_a_handler_measures_the_size_the_handler_wrote() {
+    for (kind, want) in [("Row", ROW_40), ("Column", COLUMN_40)] {
+        let (e, root) = load(&format!(
+            r#"
+import Ljos.Ui
+import Ljos.Layout
+Item {{
+    id: root
+    width: 400; height: 300
+    property real wide: 30
+    onWideChanged: {{ inner.implicitWidth = wide; box.forceLayout(); seen = box.width }}
+    property real seen: 0
+    {kind} {{
+        id: box; objectName: "box"
+        Column {{
+            Item {{ id: inner; implicitWidth: 30; implicitHeight: 10 }}
+        }}
+        Item {{ objectName: "second"; width: 5; height: 5 }}
+    }}
+}}
+"#
+        ));
+        e.write_by_name(root, "wide", Value::Real(40.0)).unwrap();
+        assert_eq!(
+            e.read_by_name(root, "seen").as_number(),
+            Some(want[0]),
+            "{kind}"
+        );
+        expect(
+            &e,
+            root,
+            &[("second", "x", want[1]), ("second", "y", want[2])],
+        );
+    }
+}
