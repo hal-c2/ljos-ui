@@ -222,8 +222,11 @@ pub(crate) enum IndexKey {
     Number,
     Symbol,
     Pattern(Pattern),
-    /// A member's name: `"a"`, or `0` as `"0"`.
+    /// A member's name: `"a"`.
     Literal(Box<str>),
+    /// A member's name written as a number: `0` as `"0"`, which `keyof`
+    /// reads back as `0`.
+    Numeral(Box<str>),
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -776,10 +779,13 @@ pub(crate) enum Kind {
     /// `Record<K, V>` of a type parameter `K`: no members until a call
     /// puts a type in `K`'s place, which makes it the record `Record` of
     /// that type is (`Arena::mapped`). Elsewhere it is let by, as an error
-    /// is.
+    /// is. `optional` and `readonly` are what `Partial` and `Readonly`
+    /// around it give its members once it has them.
     Mapped {
         key: Ty,
         value: Ty,
+        optional: bool,
+        readonly: bool,
     },
 }
 
@@ -1017,7 +1023,7 @@ impl Arena {
             }
             Kind::Array { elem, .. } => of(elem),
             Kind::Tuple(tuple) => tuple.elems.iter().any(|elem| of(&elem.ty)),
-            Kind::Map { key, value } | Kind::Mapped { key, value } => of(key) || of(value),
+            Kind::Map { key, value } | Kind::Mapped { key, value, .. } => of(key) || of(value),
             Kind::Promise(value) => of(value),
             Kind::Function(sig) => {
                 sig.params.iter().any(|p| of(&p.ty))
@@ -1235,10 +1241,15 @@ impl Arena {
                 let value = self.substitute_under(value, with, bound);
                 self.intern(Kind::Promise(value))
             }
-            Kind::Mapped { key, value } => {
+            Kind::Mapped {
+                key,
+                value,
+                optional,
+                readonly,
+            } => {
                 let key = self.substitute_under(key, with, bound);
                 let value = self.substitute_under(value, with, bound);
-                self.mapped(key, value)
+                self.mapped(key, value, optional, readonly)
             }
             Kind::Function(sig) => {
                 let Sig {
@@ -1529,8 +1540,43 @@ impl Arena {
                     .collect();
                 self.object(members)
             }
+            Kind::Mapped {
+                key,
+                value,
+                optional,
+                ..
+            } => self.mapped(key, value, optional, true),
             _ => ty,
         }
+    }
+
+    /// The object type of `indexed` with each member optional (`Partial`)
+    /// or not (`Required`). `Partial`'s index signatures read, and take,
+    /// `undefined` too.
+    pub(crate) fn fields_optional(&mut self, mut indexed: Indexed, optional: bool) -> Ty {
+        let fields = indexed.fields.iter().map(|field| Field {
+            optional,
+            ..field.clone()
+        });
+        indexed.fields = fields.collect();
+        if optional {
+            for index in [
+                &mut indexed.string,
+                &mut indexed.number,
+                &mut indexed.symbol,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                index.value = self.or(index.value, Ty::UNDEFINED);
+            }
+            let mut patterns = indexed.patterns.to_vec();
+            for (_, index) in &mut patterns {
+                index.value = self.or(index.value, Ty::UNDEFINED);
+            }
+            indexed.patterns = patterns.into_boxed_slice();
+        }
+        self.object(indexed)
     }
 
     /// The members of the object type `ty`, its index signatures among
@@ -1548,16 +1594,29 @@ impl Arena {
 
     /// `Record<key, value>`: the record of `key`'s members once it has no
     /// type parameter in it, as `Record` of a key written out is, and a
-    /// `Mapped` until then.
-    pub(crate) fn mapped(&mut self, key: Ty, value: Ty) -> Ty {
+    /// `Mapped` until then, with what `Partial` (`optional`) and `Readonly`
+    /// around it make of its members.
+    pub(crate) fn mapped(&mut self, key: Ty, value: Ty, optional: bool, readonly: bool) -> Ty {
         if self.is_generic(key) {
-            return self.intern(Kind::Mapped { key, value });
+            return self.intern(Kind::Mapped {
+                key,
+                value,
+                optional,
+                readonly,
+            });
         }
         let mut keys = Vec::new();
         if !self.index_keys_of(key, &mut keys) {
             return Ty::ERROR;
         }
-        self.record_of(keys, value)
+        let mut record = self.record_of(keys, value);
+        if optional && let Some(indexed) = self.indexed(record) {
+            record = self.fields_optional(indexed, true);
+        }
+        if readonly {
+            record = self.readonly(record);
+        }
+        record
     }
 
     /// The keys of an index signature, or of `Record<K, V>`, the type
@@ -1569,7 +1628,7 @@ impl Arena {
                 Kind::String => IndexKey::String,
                 Kind::Number => IndexKey::Number,
                 Kind::Str(name) => IndexKey::Literal(name.clone()),
-                Kind::Num(bits) => IndexKey::Literal(number_key(f64::from_bits(*bits)).into()),
+                Kind::Num(bits) => IndexKey::Numeral(number_key(f64::from_bits(*bits)).into()),
                 Kind::Never => continue,
                 _ => return false,
             });
@@ -1587,20 +1646,21 @@ impl Arena {
         let mut indexed = Indexed::default();
         let mut fields: Vec<Field> = Vec::new();
         for key in keys {
+            let numeric = matches!(key, IndexKey::Numeral(_));
             match key {
                 IndexKey::String => indexed.string = Some(index),
                 IndexKey::Number => indexed.number = Some(index),
                 IndexKey::Symbol => indexed.symbol = Some(index),
                 IndexKey::Pattern(pattern) => indexed.add_pattern(pattern, index),
-                IndexKey::Literal(name) => {
+                IndexKey::Literal(name) | IndexKey::Numeral(name) => {
                     if !fields.iter().any(|field| field.named(&name)) {
                         fields.push(Field {
+                            numeric,
                             name,
                             ty: value,
                             optional: false,
                             readonly: false,
                             symbol: false,
-                            numeric: false,
                         });
                     }
                 }
@@ -2063,11 +2123,28 @@ impl Arena {
             Kind::Key { object: o, key } => format!("{}.{key}", object(*o)),
             Kind::Param { name, .. } => name.to_string(),
             Kind::NoInfer(param) => format!("NoInfer<{}>", self.display(*param, object)),
-            Kind::Mapped { key, value } => format!(
-                "Record<{}, {}>",
-                self.display(*key, object),
-                self.display(*value, object)
-            ),
+            Kind::Mapped {
+                key,
+                value,
+                optional,
+                readonly,
+            } => {
+                let record = format!(
+                    "Record<{}, {}>",
+                    self.display(*key, object),
+                    self.display(*value, object)
+                );
+                let record = if *optional {
+                    format!("Partial<{record}>")
+                } else {
+                    record
+                };
+                if *readonly {
+                    format!("Readonly<{record}>")
+                } else {
+                    record
+                }
+            }
             Kind::Method(_, method) => match method {
                 Method::Primitive(name)
                 | Method::Array(name)
