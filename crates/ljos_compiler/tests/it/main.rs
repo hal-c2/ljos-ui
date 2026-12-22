@@ -18,6 +18,7 @@ mod oracle;
 mod project;
 mod qt_table_names;
 mod reach;
+mod read_only;
 mod reload;
 mod singletons;
 mod stand_in_spans;

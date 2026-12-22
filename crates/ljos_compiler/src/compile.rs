@@ -1151,8 +1151,13 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             // given the value, and qml6 refuses the file as it would a
             // binding written in that object. Neither lists its members in
             // full (the lookup is undecided), so an id in sight wins unless
-            // a member of the name is found, as `member_type` reads it.
-            [id, name] if !matches!(self.tree.lookup(self.types, owner, id), Lookup::Found(_)) => {
+            // a member of the name is found, as `member_type` reads it. On
+            // any other object the group is its own, whatever ids are in
+            // sight.
+            [id, name]
+                if self.gives_through_ids(owner)
+                    && !matches!(self.tree.lookup(self.types, owner, id), Lookup::Found(_)) =>
+            {
                 match self.object_in_sight(owner, id) {
                     Some(target) => (target, name),
                     None => return false,
@@ -1225,6 +1230,22 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 Diagnostic::warning(code, format!("{message} in Ljós's table of types"), span)
             }
         });
+    }
+
+    /// Whether a group written in the object that starts with an id
+    /// (`label.implicitWidth`) gives that id's object its value, as a
+    /// PropertyChanges and a Binding do.
+    fn gives_through_ids(&self, owner: usize) -> bool {
+        if self.special(owner) == Some(Special::PropertyChanges) {
+            return true;
+        }
+        let oracle = self.types.oracle;
+        let base = self.tree.objects[owner]
+            .kind
+            .as_ref()
+            .and_then(|kind| self.types.base(kind));
+        std::iter::successors(base, |ty| oracle.prototype(*ty))
+            .any(|ty| oracle.name(ty) == "Binding")
     }
 
     /// The object `id` names where `owner` is written: in its context, or
