@@ -13,8 +13,10 @@ Feature: An agent waits until the application has seen the input it sent
   wakes it), whether the primary window still owes a frame
   (`frame_owed`: a pass of it is due, or asked of the window system and
   not yet run), and the pointer as the primary window's last pass saw it,
-  in the window's points. A watch waits on the server's thread, so the
-  application runs no pass for it.
+  in the window's points. A rest from before a reload or input a tool sent
+  is told as `stale` until the pass that takes it has ended: the window
+  shows the picture from before it until then. A watch waits on the
+  server's thread, so the application runs no pass for it.
 
   Background:
     Given the QML:

@@ -20,11 +20,11 @@ use ljos_dev::{
     DevSession,
     mcp::{
         Drawn, FIRST_ACT, INBOX_CAPACITY, Inspector, InspectorConfig, InspectorSurface,
-        PaintReport, PainterInfo, Scene3dFrame, StartupStep, TOOLS,
+        PaintReport, PainterInfo, Rest, Scene3dFrame, StartupStep, TOOLS,
     },
 };
 use ljos_drive::{DriveState, Driver, RealClock};
-use ljos_engine::{Engine, LogLevel, ObjectId, Phase, TurnCause, Value as LjosValue};
+use ljos_engine::{Engine, LogLevel, ObjectId, Phase, ReloadFault, TurnCause, Value as LjosValue};
 use ljos_mcp_core::{
     CallCtx, Cap, CapSet, ErrorCode, McpSurface,
     glue::local::{LocalClient, LocalError, LocalReply, LocalWake},
@@ -3053,6 +3053,56 @@ fn app_watch_tells_a_log_line_without_waking_the_ui_thread() {
         counts["logs"].as_u64().map(|n| n + 1)
     );
     assert_eq!(app.pumps, 0);
+}
+
+/// The UI thread takes a reload at the start of a turn and draws what it
+/// put in place at the end: a client told of the reload in between must not
+/// be told that the application rests, or it reads the old root's picture.
+#[test]
+fn app_watch_tells_no_rest_from_before_a_reload_it_tells() {
+    let mut app = app();
+    let applied = |app: &App| {
+        let was = app.engine.reload_generation();
+        app.engine.advance_reload(was, was + 1).unwrap();
+    };
+    let failed = |app: &App| {
+        app.engine.set_last_reload_error(Some(ReloadFault {
+            file: "Main.qml".into(),
+            line: 3,
+            column: 5,
+            message: "expected `}`".into(),
+        }));
+    };
+    for (what, reload) in [("applied", &applied as &dyn Fn(&App)), ("failed", &failed)] {
+        let inspector = app.inspector.as_mut().unwrap();
+        inspector.observe(&app.engine);
+        inspector.record_rest(&app.engine, Rest::default());
+        let before = app.call("app_watch", json!({})).structured;
+        assert_eq!(before["rest"]["at_rest"], true, "{what}: {before}");
+
+        reload(&app);
+        app.inspector.as_mut().unwrap().observe(&app.engine);
+        let told = app.call(
+            "app_watch",
+            json!({ "since": before["counts"], "topics": ["reloads"], "wait_ms": 5000 }),
+        );
+        let told = told.structured;
+        assert_eq!(told["changed"], json!(["reloads"]), "{what}");
+        assert_eq!(told["rest"]["stale"], true, "{what}: {told}");
+        assert_eq!(told["rest"]["at_rest"], false, "{what}: {told}");
+
+        let inspector = app.inspector.as_mut().unwrap();
+        inspector.record_rest(&app.engine, Rest::default());
+        let after = app
+            .call("app_watch", json!({ "until_rest": true }))
+            .structured;
+        assert_eq!(after["rest"]["at_rest"], true, "{what}: {after}");
+        assert_eq!(
+            after["counts"]["rests"].as_u64(),
+            before["counts"]["rests"].as_u64().map(|n| n + 1),
+            "{what}: the rest after the reload is news"
+        );
+    }
 }
 
 #[test]
