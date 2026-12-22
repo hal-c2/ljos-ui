@@ -16,7 +16,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{Cx, Engine, EngineError, LjosObject, ObjectId, Value, WriteKind, ljos_impl};
-use ljos_quick::{Item, set_parent_item};
+use ljos_quick::{Item, set_parent_item, window_contained_changed};
 
 use super::{WINDOWED, Window, WindowSystem, adopt_loose, put, state_of};
 use crate::util::{check, is_a, num, object, set_computed};
@@ -138,6 +138,7 @@ fn embed(e: &Engine, me: ObjectId, win: ObjectId) {
             put(e, win, Window::VISIBILITY.index, Value::Int(WINDOWED));
         });
     });
+    window_contained_changed(e, win);
     WindowSystem::of(e).notify();
 }
 
@@ -153,9 +154,14 @@ fn release(e: &Engine, me: ObjectId, win: ObjectId) {
         return;
     }
     st.container.set(None);
-    if e.visual_parent(win) == Some(me) {
+    // Put in another item meanwhile, it stays there, unless a host shows
+    // it: a window of its own is then in no item, and the window looks at
+    // that only when its parent changes.
+    let parent = e.visual_parent(win);
+    if parent == Some(me) || (parent.is_some() && WindowSystem::of(e).is_hosted()) {
         check(e, "WindowContainer", set_parent_item(e, win, None));
     }
     adopt_loose(e, win, &st);
+    window_contained_changed(e, win);
     WindowSystem::of(e).notify();
 }
