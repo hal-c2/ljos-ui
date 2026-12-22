@@ -664,6 +664,17 @@ fn a_window_that_is_going_is_no_longer_listed() {
     assert_eq!(sys.windows(&e), vec![main]);
 }
 
+/// Only what `destroy` was asked of is marked; what it owns goes with it.
+#[test]
+fn a_window_whose_owner_is_going_is_no_longer_listed() {
+    let (e, _) = hosted();
+    let main = load(&e, TWO);
+    let tool = find(&e, main, "tool");
+    e.destroy(main);
+    assert!(e.is_alive(tool), "deleted with the deferred deletes");
+    assert_eq!(WindowSystem::of(&e).windows(&e), vec![]);
+}
+
 #[test]
 fn what_is_in_a_window_nothing_shows_is_not_hidden_itself() {
     // doc.qt.io/qt-6/qml-qtquick-item.html#visible-prop: an item is hidden
@@ -1337,6 +1348,56 @@ Window {
     give(Value::Null);
     told(24);
     assert_eq!(told(25), (0, 1), "its own again");
+}
+
+/// Two windows are due in one turn, and each one's handler destroys the
+/// item the other is declared in: whichever is told first takes the other
+/// with it, which hears nothing more.
+#[test]
+fn a_window_whose_owner_an_earlier_handler_destroyed_is_not_told() {
+    let e = engine();
+    let mut stage = ljos_drive::Stage::new(&e, 400.0, 400.0);
+    let top = load(
+        &e,
+        r#"
+import QtQuick
+Item {
+    id: top
+    width: 300; height: 300
+    property int told: 0
+    Item {
+        objectName: "left"
+        Window {
+            objectName: "leftWin"
+            width: 100; height: 100
+            visible: true
+            onFrameSwapped: top.told++
+        }
+    }
+    Item {
+        objectName: "right"
+        Window {
+            objectName: "rightWin"
+            x: 150; width: 100; height: 100
+            visible: true
+            onFrameSwapped: top.told++
+        }
+    }
+}
+"#,
+    );
+    for (win, other) in [("leftWin", "right"), ("rightWin", "left")] {
+        let (win, other) = (find(&e, top, win), find(&e, top, other));
+        let swapped = e.signal_index(win, "frameSwapped").unwrap();
+        e.connect(win, swapped, move |e, _| {
+            e.destroy(other);
+        })
+        .unwrap();
+    }
+    stage.scene.set_root(&e, top).unwrap();
+    stage.drive().settle().unwrap();
+    stage.drive().advance(100).unwrap();
+    assert_eq!(int(&e, top, "told"), 1);
 }
 
 /// A window put in a scene once its picture was composed is not in that

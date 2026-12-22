@@ -203,11 +203,14 @@ fn tell(engine: &Engine) {
 /// Whether `win` is shown, and `shows`, what it draws, is there. Only
 /// the window's own `visible` counts: the items above it do not hide it.
 /// Asked again when told, a period after the picture: a window a
-/// `WindowContainer` took in since, or one on its way out, is no window
-/// of its own to tell (a root's stand-in is never taken in).
+/// `WindowContainer` took in since is no window of its own to tell, and
+/// one on its way out, itself or with what owns it, hears nothing more. A
+/// root's stand-in is told in a container too, as on Qt 6.11: what it
+/// shows is the root, which stays this scene's picture and is no part of
+/// the container's window.
 fn shown(engine: &Engine, win: ObjectId, shows: ObjectId) -> bool {
-    engine.is_alive(win)
-        && engine.is_alive(shows)
+    !engine.is_going(win)
+        && !engine.is_going(shows)
         && (shows != win || stands_free(engine, win))
         && engine.untrack(|| flag(engine, win, Window::VISIBLE.index))
 }
