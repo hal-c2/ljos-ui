@@ -2921,6 +2921,46 @@ Rectangle { objectName: "root"; width: 20; height: 20; fill: "blue" }
         assert!(said.contains("more than one finger"), "{said}");
     }
 
+    /// A file whose `v` tier 1 runs with its own `f()` inlined.
+    const INLINED: &str = r#"import QtQuick
+Rectangle {
+    width: 20; height: 20
+    property int n: 0
+    property int v: n == 0 ? 0 : f() + n
+    color: v > 0 ? "red" : "blue"
+    function f() { return 1 }
+    TapHandler { onTapped: parent.n = 1 }
+}
+"#;
+
+    /// What the compiled tiers give up on only as the program runs is
+    /// refused for want of JavaScript as well as what they cannot load:
+    /// `Main` gives its `Base` another `f()`, so the `v` a tap wakes is
+    /// not the one tier 1 inlined and is left to QuickJS, which a device
+    /// has not. The step fails and says so, rather than comparing a
+    /// picture the program never finished.
+    #[test]
+    fn a_device_refuses_what_needs_javascript_once_a_tap_wakes_it() {
+        let main = "import QtQuick\nBase { objectName: \"root\"; function f() { return 10 } }\n";
+        let mut b = LjosBackend::new();
+        b.load(
+            &[file("Base.qml", INLINED), file("Main.qml", main)],
+            "Main.qml",
+        )
+        .expect("Main.qml loads");
+        b.device_picture(20, 20)
+            .expect("nothing has needed JavaScript yet");
+        b.clicks(1, 5.0, 5.0).unwrap();
+        assert_eq!(b.get("root", "v").unwrap(), json!(11), "the desktop ran it");
+        let Err(said) = b.device_picture(20, 20) else {
+            panic!("the tap needs JavaScript, but the device drew the picture");
+        };
+        let said = said.to_string();
+        assert!(said.contains("refused to run part of"), "{said}");
+        assert!(said.contains(ljos_engine::NEEDS_JS), "{said}");
+        assert!(said.contains("Base"), "{said}");
+    }
+
     #[test]
     fn a_frame_not_drawn_fails_the_kept_pixels() {
         let red = ljos_render::RgbaImage {
