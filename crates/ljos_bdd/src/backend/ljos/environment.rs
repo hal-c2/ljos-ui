@@ -168,6 +168,8 @@ impl Environment for LjosBackend {
 
     fn time_zone(&mut self, offset_s: i32) -> Result<()> {
         self.time_zone = Some(offset_s);
+        // The device's run reads the clock as it was when loaded.
+        self.desktop_only("sets the time zone once loaded");
         if let Some(live) = &self.live {
             live.engine.set_utc_offset(Some(offset_s));
         }
@@ -186,6 +188,8 @@ impl Environment for LjosBackend {
 
     fn wall_clock(&mut self, epoch_ms: f64) -> Result<()> {
         self.wall_clock = Some(epoch_ms);
+        // The device's run reads the clock as it was when loaded.
+        self.desktop_only("sets the system clock once loaded");
         if let Some(live) = &self.live {
             live.engine.set_wall_clock_origin(Some(epoch_ms));
         }

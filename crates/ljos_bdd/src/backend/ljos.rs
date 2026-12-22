@@ -474,6 +474,16 @@ fn qmldir_of(name: &str) -> Option<&str> {
     }
 }
 
+/// Whether a device's run follows a step of the user's input
+/// ([`device::Trace`]).
+#[derive(Clone, Copy)]
+enum Device {
+    /// The step notes what a device plays of it.
+    Follows,
+    /// A device has no such input: what the step did, for the refusal.
+    CannotFollow(&'static str),
+}
+
 impl LjosBackend {
     /// Runs a step of the user's input and takes where the items rest
     /// again once its grace has passed: what the user's own input moves
@@ -481,7 +491,13 @@ impl LjosBackend {
     /// moves later by itself still is. A settle does not run an
     /// animation the input started, so where the items are when the step
     /// ends is only its first frame.
-    fn input(&mut self, step: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+    ///
+    /// `device` says whether a device's run follows the step: one that it
+    /// cannot follow refuses the device's picture of the scenario.
+    fn input(&mut self, device: Device, step: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+        if let Device::CannotFollow(what) = device {
+            self.desktop_only(what);
+        }
         step(self)?;
         let live = self.live()?;
         live.take_rest();
@@ -494,6 +510,14 @@ impl LjosBackend {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The scenario took a step a device cannot follow, which `what` says
+    /// ("sets a property"): its picture on a device is refused.
+    fn desktop_only(&mut self, what: &'static str) {
+        if let Some(live) = self.live.as_mut() {
+            live.device.cannot_follow(what);
+        }
     }
 
     /// How many drags the window system has carried out of the window.
@@ -511,6 +535,8 @@ impl LjosBackend {
     fn apply_or_queue(&mut self, said: HostSetting) -> Result<()> {
         match self.live.as_mut() {
             Some(live) => {
+                live.device
+                    .cannot_follow("changes a setting of the host once loaded");
                 apply(&live.engine, said);
                 live.settle()
             }
@@ -1331,6 +1357,12 @@ impl Live {
     /// the shell gives the scene a pass's touches.
     fn touch_frames(&mut self, frames: &[super::TouchFrame]) -> Result<()> {
         use ljos_quick::touch::{TouchEvent, TouchPhase};
+        // A device's panel reads one finger.
+        let one_finger = frames.iter().all(|f| f.len() <= 1);
+        if !one_finger {
+            self.device
+                .cannot_follow("touches the window with more than one finger");
+        }
         let mut down: Vec<(u32, f64, f64)> = Vec::new();
         for frame in frames.iter().chain(std::iter::once(&Vec::new())) {
             let now = self.clock.now();
@@ -1351,6 +1383,16 @@ impl Live {
                     Some(d) if (d.1, d.2) == (x, y) => {}
                     Some(_) => events.push(event(id, TouchPhase::Move, x, y)),
                     None => events.push(event(id, TouchPhase::Begin, x, y)),
+                }
+            }
+            if one_finger {
+                for e in &events {
+                    let touch = match e.phase {
+                        TouchPhase::Begin => device::Touch::Down,
+                        TouchPhase::Move => device::Touch::Move,
+                        _ => device::Touch::Up,
+                    };
+                    self.device.touched(now, touch, e.pos.x, e.pos.y);
                 }
             }
             if !events.is_empty() {
@@ -1530,6 +1572,7 @@ impl Backend for LjosBackend {
     }
 
     fn set(&mut self, object: &str, property: &str, value: &Value) -> Result<()> {
+        self.desktop_only("sets a property");
         let live = self.live()?;
         let obj = live.find(object)?;
         let (owner, prop) = live.owner(obj, property)?;
@@ -1542,6 +1585,7 @@ impl Backend for LjosBackend {
     }
 
     fn bind(&mut self, object: &str, property: &str, expression: &str) -> Result<()> {
+        self.desktop_only("binds a property");
         let live = self.live()?;
         let obj = live.find(object)?;
         // Sloppy mode, so `with` can put the object's properties in scope,
@@ -1588,6 +1632,7 @@ impl Backend for LjosBackend {
     }
 
     fn call(&mut self, object: &str, method: &str, args: &[Value]) -> Result<Value> {
+        self.desktop_only("calls a method");
         let live = self.live()?;
         let obj = live.find(object)?;
         let args = args
@@ -1624,20 +1669,23 @@ impl Backend for LjosBackend {
     }
 
     fn click(&mut self, role: &str, name: &str) -> Result<()> {
-        self.input(|b| {
-            // A user's click: a pointer in the middle of the control, so
-            // whatever covers it there takes the click, as on screen. One a
-            // user could not click there (disabled, outside the window) is
-            // not clicked, and the step goes on, as the user would.
-            let live = b.live()?;
-            live.drive(|d| match d.click_accessible(role, name) {
-                Err(DriveError::Refused { .. }) => Ok(()),
-                r => r,
-            })?;
-            // What the click asked the user's session for (a ShellLoader's
-            // `reload()`) is taken as the host's next frames take it.
-            live.user_qml_answer()
-        })
+        self.input(
+            Device::CannotFollow("clicks a control by its role and name"),
+            |b| {
+                // A user's click: a pointer in the middle of the control, so
+                // whatever covers it there takes the click, as on screen. One a
+                // user could not click there (disabled, outside the window) is
+                // not clicked, and the step goes on, as the user would.
+                let live = b.live()?;
+                live.drive(|d| match d.click_accessible(role, name) {
+                    Err(DriveError::Refused { .. }) => Ok(()),
+                    r => r,
+                })?;
+                // What the click asked the user's session for (a ShellLoader's
+                // `reload()`) is taken as the host's next frames take it.
+                live.user_qml_answer()
+            },
+        )
     }
 
     fn key(&mut self, chord: &str) -> Result<()> {
@@ -1645,7 +1693,7 @@ impl Backend for LjosBackend {
     }
 
     fn pointer(&mut self, step: PointerStep, x: f64, y: f64) -> Result<()> {
-        self.input(|b| {
+        self.input(Device::Follows, |b| {
             let before = b.drags_out_started();
             b.live()?.pointer(step, x, y)?;
             // The window system took the press for the drag it carries now,
@@ -1734,14 +1782,14 @@ impl Backend for LjosBackend {
 
 impl Input for LjosBackend {
     fn key_hold(&mut self, chord: &str, repeats: u32) -> Result<()> {
-        self.input(|b| {
+        self.input(Device::CannotFollow("presses a key"), |b| {
             let chord = Chord::parse(chord).map_err(failed)?;
             b.live()?.drive(|d| d.chord(&chord, repeats))
         })
     }
 
     fn key_state(&mut self, chord: &str, down: bool) -> Result<()> {
-        self.input(|b| {
+        self.input(Device::CannotFollow("presses or releases a key"), |b| {
             let chord = Chord::parse(chord).map_err(failed)?;
             b.live()?.drive(|d| {
                 if down {
@@ -1754,7 +1802,7 @@ impl Input for LjosBackend {
     }
 
     fn send_key_to(&mut self, chord: &str, path: &str) -> Result<()> {
-        self.input(|b| {
+        self.input(Device::CannotFollow("sends a key to an item"), |b| {
             let chord = Chord::parse(chord).map_err(failed)?;
             let live = b.live()?;
             let item = live.find(path)?;
@@ -1767,15 +1815,18 @@ impl Input for LjosBackend {
     }
 
     fn window_active(&mut self, active: bool) -> Result<()> {
-        self.input(|b| {
-            let live = b.live()?;
-            live.scene.set_window_active(&live.engine, active);
-            live.settle()
-        })
+        self.input(
+            Device::CannotFollow("makes the window active or inactive"),
+            |b| {
+                let live = b.live()?;
+                live.scene.set_window_active(&live.engine, active);
+                live.settle()
+            },
+        )
     }
 
     fn touch(&mut self, x: f64, y: f64) -> Result<()> {
-        self.input(|b| {
+        self.input(Device::Follows, |b| {
             // The step is a click of the mouse where it is, as the oracle's
             // is ("taps … with a finger" is the touch screen's).
             let live = b.live()?;
@@ -1792,18 +1843,18 @@ impl Input for LjosBackend {
     }
 
     fn click_holding(&mut self, modifiers: &str, x: f64, y: f64) -> Result<()> {
-        self.input(|b| {
+        self.input(Device::CannotFollow("clicks with keys held"), |b| {
             let held = parse_modifiers(modifiers).map_err(failed)?;
             b.live()?.tap_holding(held, x, y)
         })
     }
 
     fn touch_frames(&mut self, frames: &[super::TouchFrame]) -> Result<()> {
-        self.input(|b| b.live()?.touch_frames(frames))
+        self.input(Device::Follows, |b| b.live()?.touch_frames(frames))
     }
 
     fn wheel(&mut self, at: (f64, f64), by: super::WheelBy) -> Result<()> {
-        self.input(|b| {
+        self.input(Device::CannotFollow("turns a wheel"), |b| {
             let by = match by {
                 super::WheelBy::Notches(x, y) => Wheel::Notches(x, y),
                 super::WheelBy::Pixels(x, y) => Wheel::Pixels(x, y),
@@ -1816,7 +1867,7 @@ impl Input for LjosBackend {
     // The move to where the wheel turns holds the keys too, as a mouse
     // moved with Ctrl down does.
     fn wheel_holding(&mut self, modifiers: &str, at: (f64, f64), by: super::WheelBy) -> Result<()> {
-        self.input(|b| {
+        self.input(Device::CannotFollow("turns a wheel with keys held"), |b| {
             let held = parse_modifiers(modifiers).map_err(failed)?;
             b.live()?.drive(|d| {
                 let t = d.now();
@@ -1833,11 +1884,13 @@ impl Input for LjosBackend {
     }
 
     fn type_text(&mut self, text: &str) -> Result<()> {
-        self.input(|b| b.live()?.drive(|d| d.type_text(text)))
+        self.input(Device::CannotFollow("types text"), |b| {
+            b.live()?.drive(|d| d.type_text(text))
+        })
     }
 
     fn type_chord(&mut self, chord: &str, text: &str) -> Result<()> {
-        self.input(|b| {
+        self.input(Device::CannotFollow("types a chord"), |b| {
             let mut chord = Chord::parse(chord).map_err(failed)?;
             chord.text = text.to_owned();
             b.live()?.drive(|d| d.chord(&chord, 0))
@@ -1845,24 +1898,38 @@ impl Input for LjosBackend {
     }
 
     fn click_button(&mut self, button: super::OtherButton, x: f64, y: f64) -> Result<()> {
-        self.input(|b| {
-            let which = match button {
-                super::OtherButton::Right => MouseButtons::RIGHT,
-                super::OtherButton::Middle => MouseButtons::MIDDLE,
-            };
-            b.live()?.drive(|d| d.click(Point::new(x, y), which, 1))
-        })
+        self.input(
+            Device::CannotFollow("clicks a button other than the left"),
+            |b| {
+                let which = match button {
+                    super::OtherButton::Right => MouseButtons::RIGHT,
+                    super::OtherButton::Middle => MouseButtons::MIDDLE,
+                };
+                b.live()?.drive(|d| d.click(Point::new(x, y), which, 1))
+            },
+        )
     }
 
     fn clicks(&mut self, count: u8, x: f64, y: f64) -> Result<()> {
-        self.input(|b| {
-            b.live()?
-                .drive(|d| d.click(Point::new(x, y), MouseButtons::LEFT, count.into()))
+        // One click is a tap; more, a double click, a device's finger has no
+        // count of.
+        let follow = match count {
+            1 => Device::Follows,
+            _ => Device::CannotFollow("clicks more than once in a row"),
+        };
+        self.input(follow, |b| {
+            let live = b.live()?;
+            if count == 1 {
+                let now = live.clock.now();
+                live.device.touched(now, device::Touch::Down, x, y);
+                live.device.touched(now, device::Touch::Up, x, y);
+            }
+            live.drive(|d| d.click(Point::new(x, y), MouseButtons::LEFT, count.into()))
         })
     }
 
     fn drag(&mut self, from: (f64, f64), to: (f64, f64)) -> Result<()> {
-        self.input(|b| {
+        self.input(Device::Follows, |b| {
             let (from, to) = (Point::new(from.0, from.1), Point::new(to.0, to.1));
             let live = b.live()?;
             let now = live.clock.now();
@@ -1877,7 +1944,7 @@ impl Input for LjosBackend {
     }
 
     fn drag_holding(&mut self, modifiers: &str, from: (f64, f64), to: (f64, f64)) -> Result<()> {
-        self.input(|b| {
+        self.input(Device::CannotFollow("drags with keys held"), |b| {
             let held = parse_modifiers(modifiers).map_err(failed)?;
             let (from, to) = (Point::new(from.0, from.1), Point::new(to.0, to.1));
             b.live()?.drive(|d| d.drag_holding(held, from, to))
@@ -1885,12 +1952,15 @@ impl Input for LjosBackend {
     }
 
     fn compose(&mut self, text: &str) -> Result<()> {
-        self.input(|b| {
-            let live = b.live()?;
-            // With no editor in focus the input method has nowhere to compose;
-            // the scenario says what it expects of that.
-            live.drive(|d| d.preedit(text, None).map(|_| ()))
-        })
+        self.input(
+            Device::CannotFollow("composes text with an input method"),
+            |b| {
+                let live = b.live()?;
+                // With no editor in focus the input method has nowhere to compose;
+                // the scenario says what it expects of that.
+                live.drive(|d| d.preedit(text, None).map(|_| ()))
+            },
+        )
     }
 
     fn input_method_holds(&mut self, held: &super::HeldText) -> Result<()> {
@@ -1900,11 +1970,16 @@ impl Input for LjosBackend {
             cursor: held.cursor,
             compose: held.compose.clone(),
         };
-        self.input(|b| b.live()?.drive(|d| d.ime_text(&now).map(|_| ())))
+        self.input(Device::CannotFollow("gives the input method text"), |b| {
+            b.live()?.drive(|d| d.ime_text(&now).map(|_| ()))
+        })
     }
 
     fn commit(&mut self, text: &str) -> Result<()> {
-        self.input(|b| b.live()?.drive(|d| d.commit(text).map(|_| ())))
+        self.input(
+            Device::CannotFollow("commits text from an input method"),
+            |b| b.live()?.drive(|d| d.commit(text).map(|_| ())),
+        )
     }
 
     fn input_method_geometry(&mut self) -> Result<Option<super::InputMethodGeometry>> {
@@ -1923,6 +1998,7 @@ impl Input for LjosBackend {
 
 impl Assistive for LjosBackend {
     fn a11y_focus(&mut self, role: &str, name: &str) -> Result<()> {
+        self.desktop_only("focuses a control through accessibility");
         let live = self.live()?;
         live.drive(|d| d.listen())?;
         let key = live
@@ -1934,6 +2010,7 @@ impl Assistive for LjosBackend {
     }
 
     fn a11y_act(&mut self, role: &str, name: &str, action: super::A11yAction) -> Result<()> {
+        self.desktop_only("acts on a control through accessibility");
         use ljos_quick::AccessibleAction as To;
         let live = self.live()?;
         live.drive(|d| d.listen())?;
@@ -1965,6 +2042,7 @@ impl Assistive for LjosBackend {
     }
 
     fn a11y_text(&mut self, role: &str, name: &str, action: super::A11yTextAction) -> Result<()> {
+        self.desktop_only("edits text through accessibility");
         use ljos_quick::AccessibleTextAction as To;
         let live = self.live()?;
         live.drive(|d| d.listen())?;
@@ -2379,10 +2457,12 @@ impl Reload for LjosBackend {
     }
 
     fn change_file(&mut self, name: &str, source: Option<&str>) -> Result<()> {
+        self.desktop_only("changes a file once loaded");
         self.live()?.change_file(name, source)
     }
 
     fn empty_file(&mut self, name: &str) -> Result<()> {
+        self.desktop_only("empties a file once loaded");
         self.live()?.empty_file(name)
     }
 
@@ -2391,6 +2471,7 @@ impl Reload for LjosBackend {
     }
 
     fn change_resource(&mut self, name: &str, bytes: &[u8]) -> Result<()> {
+        self.desktop_only("changes a resource once loaded");
         let url = format!("file:///{name}");
         let live = self.live()?;
         ljos_platform::Platform::of(&live.engine).register_resource(&url, bytes.to_vec());
@@ -2399,6 +2480,7 @@ impl Reload for LjosBackend {
     }
 
     fn reload(&mut self) -> Result<()> {
+        self.desktop_only("reloads the program");
         self.live()?.reload_flush()?;
         self.note_reload();
         Ok(())
@@ -2418,6 +2500,7 @@ impl Reload for LjosBackend {
     }
 
     fn change_theme(&mut self, name: &str, text: Option<&str>) -> Result<()> {
+        self.desktop_only("changes the theme once loaded");
         match &mut self.live {
             Some(live) => live.change_theme(name, text),
             None => {
@@ -2649,6 +2732,8 @@ impl Tooling for LjosBackend {
     }
 
     fn inspector(&mut self, ask: &super::inspector::Ask) -> Result<()> {
+        // An agent's tools may drive the app as the user does.
+        self.desktop_only("asks the inspector");
         self.ask_inspector(ask)
     }
 
@@ -2774,6 +2859,60 @@ mod tests {
         b.load(&[file("Main.qml", source)], "Main.qml")
             .expect("Main.qml loads");
         b
+    }
+
+    const PANEL: &str = r#"import Ljos.Ui
+Rectangle { objectName: "root"; width: 20; height: 20; fill: "blue" }
+"#;
+
+    fn on_panel() -> LjosBackend {
+        let mut b = LjosBackend::new();
+        b.load(&[file("Main.ljos", PANEL)], "Main.ljos")
+            .expect("Main.ljos loads");
+        b
+    }
+
+    /// A step a device has no input for refuses its picture and names
+    /// the step, rather than drawing the program as if it had not been
+    /// taken.
+    #[test]
+    fn a_device_refuses_a_scenario_with_a_step_it_cannot_follow() {
+        let mut b = on_panel();
+        b.device_picture(20, 20).expect("nothing it cannot follow");
+
+        b.set("root", "fill", &json!("red")).unwrap();
+        let said = b.device_picture(20, 20).expect_err("a set").to_string();
+        assert!(said.contains("sets a property"), "{said}");
+
+        let mut b = on_panel();
+        b.key("Space").unwrap();
+        let said = b.device_picture(20, 20).expect_err("a key").to_string();
+        assert!(said.contains("presses a key"), "{said}");
+
+        let mut b = on_panel();
+        b.wheel((10.0, 10.0), crate::backend::WheelBy::Notches(0.0, 1.0))
+            .unwrap();
+        let said = b.device_picture(20, 20).expect_err("a wheel").to_string();
+        assert!(said.contains("turns a wheel"), "{said}");
+    }
+
+    /// A finger's touches are given to the device as its panel reads
+    /// them; two fingers are more than it reads.
+    #[test]
+    fn a_device_follows_one_finger_and_refuses_two() {
+        let mut b = on_panel();
+        b.touch_frames(&[vec![(0, 5.0, 5.0)], vec![(0, 8.0, 5.0)]])
+            .unwrap();
+        assert_eq!(b.live().unwrap().device.noted(), 3, "down, move, up");
+        b.device_picture(20, 20).expect("one finger is followed");
+        b.clicks(1, 5.0, 5.0).unwrap();
+        assert_eq!(b.live().unwrap().device.noted(), 5, "and a click, a tap");
+
+        let mut b = on_panel();
+        b.touch_frames(&[vec![(0, 5.0, 5.0), (1, 15.0, 15.0)]])
+            .unwrap();
+        let said = b.device_picture(20, 20).expect_err("two").to_string();
+        assert!(said.contains("more than one finger"), "{said}");
     }
 
     #[test]
