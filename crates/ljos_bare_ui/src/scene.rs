@@ -181,11 +181,11 @@ impl Scene {
     /// budget: a layer's picture that still fits is kept, a frozen one too,
     /// and one that does not is refused; each effect lets its pictures go;
     /// and a lower budget lets the buffers pictures are made in go. In the
-    /// next frame, in the order every frame takes, effects first since a
-    /// layer's picture has their pictures in it: each effect's pictures are
-    /// made again from what its source paints now, and then the layers'
-    /// pictures that were refused are taken again. So the pictures kept
-    /// come first, then the effects', then the layers' taken anew. What the
+    /// next frame, in the order every frame takes, effects first and before
+    /// each picture those in it: each effect's pictures are made again from
+    /// what its source paints now, and the layers' pictures that were
+    /// refused are taken again. So the pictures kept come first, then the
+    /// effects', then the layers' taken anew that no effect draws. What the
     /// last frame still draws is counted until that frame is replaced, and
     /// what did not fit beside it is asked for again once it is
     /// ([`Self::frame_with`]). The same budget again changes nothing.
@@ -271,26 +271,43 @@ impl Scene {
     /// background is put back.
     ///
     /// A picture refused while the frame before still held pictures let
-    /// go, which this one replaces, is asked for again once, and the frame
+    /// go, which this one replaces, is asked for again, and the frame
     /// composed again with it: what it did not fit beside is freed by then.
+    /// So is the picture around it, which has it in it now and may itself
+    /// fit only beside less than its own last picture. That ends with the
+    /// first time nothing is freed or the same pictures are refused again,
+    /// and at the latest after as many times as there are pictures.
     pub fn frame_with<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) -> Vec<PixelRect> {
-        if let Some(engine) = self.engine.upgrade() {
-            // Only what this frame frees asks again.
-            engine.extension::<PictureBudget>().take_freed();
-        }
+        let Some(engine) = self.engine.upgrade() else {
+            return self.pass(renderer);
+        };
+        let budget = engine.extension::<PictureBudget>();
+        // Only what this frame frees asks again.
+        budget.take_freed();
+        engine.extension::<Layers>().next_frame();
         let mut damage = self.pass(renderer);
-        if self.ask_again() {
+        let mut pictures = self.pictures(&engine);
+        let mut refused = budget.refusals();
+        while pictures > 0 && self.ask_again(&engine) {
+            pictures -= 1;
             damage.extend(self.pass(renderer));
+            let still = budget.refusals();
+            if still == refused {
+                break;
+            }
+            refused = still;
         }
         damage
     }
 
+    /// How many effects and sampled layers it has.
+    fn pictures(&self, engine: &Engine) -> usize {
+        engine.extension::<Layers>().wanted().len() + self.state.borrow().glows.len()
+    }
+
     /// Lets each picture refused ask again when composing the frame freed
     /// what the frame before held. Whether any does.
-    fn ask_again(&self) -> bool {
-        let Some(engine) = self.engine.upgrade() else {
-            return false;
-        };
+    fn ask_again(&self, engine: &Engine) -> bool {
         let budget = engine.extension::<PictureBudget>();
         if budget.take_freed() == 0 || budget.refused() == 0 {
             return false;
@@ -315,22 +332,7 @@ impl Scene {
     /// Brings the pictures up to date and composes what changed into a
     /// frame. The pixels that look different from the frame before.
     fn pass<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) -> Vec<PixelRect> {
-        // The glows first, so a layer's picture has those in it as this
-        // frame draws them; then again, for what paints again with a new
-        // picture.
-        self.update_glows(renderer);
-        // A layer with another's picture in it is taken again once that
-        // picture is in it: a round for each layer nested in another, and
-        // no more rounds than layers, for a ring of layers sampling each
-        // other.
-        let mut rounds = self
-            .engine
-            .upgrade()
-            .map_or(0, |e| e.extension::<Layers>().wanted().len());
-        while self.take_layers(renderer) && rounds > 1 {
-            rounds -= 1;
-        }
-        self.update_glows(renderer);
+        self.make_pictures(renderer);
         self.release_orphans();
         let mut s = self.state.borrow_mut();
         if !s.changed {
@@ -372,23 +374,82 @@ impl Scene {
             });
     }
 
-    /// Brings each glow's shadow up to date with what it draws, those a
-    /// glow draws first.
-    fn update_glows<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) {
+    /// Brings each effect's pictures and each sampled layer's up to date,
+    /// what a picture has in it before the picture ([`make_order`]). So one
+    /// round makes each once, and a layer that is not live, which is taken
+    /// once, has in it all that this frame can put there. Only pictures
+    /// that draw each other in a ring take more: each round has one more of
+    /// them inside another, and there are no more rounds than layers.
+    fn make_pictures<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) {
         let Some(engine) = self.engine.upgrade() else {
             return;
         };
-        let sampled: Vec<ObjectId> = engine
-            .extension::<Layers>()
-            .wanted()
-            .into_iter()
-            .filter(|item| layer::enabled(&engine, *item))
-            .collect();
-        let budget = engine.extension::<PictureBudget>();
-        let mut s = self.state.borrow_mut();
-        if !s.changed || s.glows.is_empty() {
+        if !self.state.borrow().changed {
             return;
         }
+        self.let_unsampled_go(&engine);
+        let layers = engine.extension::<Layers>();
+        let wanted = layers.wanted();
+        let (order, ring) = {
+            let s = self.state.borrow();
+            if wanted.is_empty() && s.glows.is_empty() {
+                return;
+            }
+            make_order(&s.tree, &s.shown, &s.glows, &wanted, &layers.drawn())
+        };
+        let mut rounds = if ring { wanted.len().max(1) } else { 1 };
+        while rounds > 0 {
+            rounds -= 1;
+            let mut took = false;
+            for step in &order {
+                match *step {
+                    Make::Glow { obj, needed } => self.update_glow(&engine, obj, needed, renderer),
+                    Make::Layer(item) => took |= self.take_layer(&engine, item, renderer),
+                }
+            }
+            if !took {
+                return;
+            }
+        }
+    }
+
+    /// Lets go of the copies of layers nothing samples any more, and of the
+    /// pictures of those no longer enabled.
+    fn let_unsampled_go(&self, engine: &Engine) {
+        let layers = engine.extension::<Layers>();
+        let budget = engine.extension::<PictureBudget>();
+        for item in layers.wanted() {
+            if !layer::enabled(engine, item) {
+                layers.forget(item, &budget);
+            }
+        }
+        let mut s = self.state.borrow_mut();
+        let State {
+            tree,
+            layers: copies,
+            ..
+        } = &mut *s;
+        copies.retain(|item, copy| {
+            let keep = layers.is_sampled(*item);
+            if !keep {
+                let _ = tree.remove(*copy);
+                budget.release(Owner::Layer(*item));
+            }
+            keep
+        });
+    }
+
+    /// Brings the pictures of the effect `obj` up to date with what it
+    /// draws.
+    fn update_glow<G: GlyphMasks>(
+        &self,
+        engine: &Engine,
+        obj: ObjectId,
+        needed: bool,
+        renderer: &mut TileRenderer<G>,
+    ) {
+        let budget = engine.extension::<PictureBudget>();
+        let mut s = self.state.borrow_mut();
         let State {
             tree,
             shown,
@@ -396,41 +457,37 @@ impl Scene {
             masks,
             ..
         } = &mut *s;
-        let sampled: Vec<NodeId> = sampled
-            .iter()
-            .filter_map(|item| shown.get(*item))
-            .map(|s| s.node)
-            .collect();
-        for (obj, needed) in glow_order(tree, shown, glows, &sampled) {
-            let Some(glow) = glows.get_mut(&obj) else {
-                continue;
-            };
-            let node = |o: Option<ObjectId>| o.and_then(|o| shown.get(o)).map(|s| s.node);
-            let (source, mask) = (node(glow.params.source), node(glow.params.mask_source));
-            glow.update(&engine, obj, tree, source, mask, masks, renderer, needed);
-            budget.settle(Owner::Effect(obj), glow.bytes(), glow.is_refused());
-            budget.settle(Owner::Work, masks.work_bytes(), false);
-        }
+        let Some(glow) = glows.get_mut(&obj) else {
+            return;
+        };
+        let node = |o: Option<ObjectId>| o.and_then(|o| shown.get(o)).map(|s| s.node);
+        let (source, mask) = (node(glow.params.source), node(glow.params.mask_source));
+        glow.update(engine, obj, tree, source, mask, masks, renderer, needed);
+        budget.settle(Owner::Effect(obj), glow.bytes(), glow.is_refused());
+        budget.settle(Owner::Work, masks.work_bytes(), false);
     }
 
-    /// Takes the pictures of the layers something samples whose items
-    /// paint differently since they were last taken, and tells what
-    /// samples them, which paints again before the frame is composed.
-    /// One the budget does not hold is refused, and what samples it fills
-    /// with its colour. True when it took one.
-    fn take_layers<G: GlyphMasks>(&self, renderer: &mut TileRenderer<G>) -> bool {
-        let Some(engine) = self.engine.upgrade() else {
-            return false;
-        };
+    /// Takes the picture of the layer `item` when what it paints changed
+    /// since it was last taken, and tells what samples it, which paints
+    /// again at once: before the picture around it is taken, and before the
+    /// frame is composed. One the budget does not hold is refused, and what
+    /// samples it fills with its colour. Whether it was taken or refused.
+    fn take_layer<G: GlyphMasks>(
+        &self,
+        engine: &Engine,
+        item: ObjectId,
+        renderer: &mut TileRenderer<G>,
+    ) -> bool {
         let layers = engine.extension::<Layers>();
-        let budget = engine.extension::<PictureBudget>();
-        let wanted = layers.wanted();
-        let mut taken = Vec::new();
+        // Not live: the picture of the first frame stays, whatever the item
+        // paints since.
+        if !layers.is_sampled(item) || (layers.has_from_before(item) && !layer::live(engine, item))
         {
+            return false;
+        }
+        {
+            let budget = engine.extension::<PictureBudget>();
             let mut s = self.state.borrow_mut();
-            if !s.changed || (wanted.is_empty() && s.layers.is_empty()) {
-                return false;
-            }
             let State {
                 tree,
                 shown,
@@ -438,68 +495,40 @@ impl Scene {
                 layers: copies,
                 ..
             } = &mut *s;
-            copies.retain(|item, copy| {
-                let keep = wanted.binary_search(item).is_ok();
-                if !keep {
-                    let _ = tree.remove(*copy);
-                    budget.release(Owner::Layer(*item));
-                }
-                keep
+            let Some(node) = shown.get(item).map(|s| s.node) else {
+                return false;
+            };
+            let mut fresh = false;
+            let copy = *copies.entry(item).or_insert_with(|| {
+                fresh = true;
+                let copy = tree.add_child(tree.root());
+                tree.set_visible(copy, false);
+                copy
             });
-            for item in wanted {
-                if !layer::enabled(&engine, item) {
-                    layers.forget(item, &budget);
-                    if let Some(copy) = copies.remove(&item) {
-                        let _ = tree.remove(copy);
-                    }
-                    continue;
-                }
-                // Not live: the first picture stays, whatever the item
-                // paints since.
-                if layers.has(item) && !layer::live(&engine, item) {
-                    continue;
-                }
-                let Some(node) = shown.get(item).map(|s| s.node) else {
-                    continue;
-                };
-                let mut fresh = false;
-                let copy = *copies.entry(item).or_insert_with(|| {
-                    fresh = true;
-                    let copy = tree.add_child(tree.root());
-                    tree.set_visible(copy, false);
-                    copy
-                });
-                let size = tree.node(node).map_or(Size::ZERO, |n| n.size());
-                // Wanted: a reader asked for it first, asked again after
-                // letting it go, or it was refused and may fit now.
-                if effect::copy_root(tree, node, copy, copy, size)
-                    || fresh
-                    || layers.is_wanted(item)
-                {
-                    // The picture before is drawn over when nothing else
-                    // holds it, and counted while a reader or the last
-                    // frame still draws it.
-                    let reuse = layers.retake(item, &budget);
-                    let mut room = Room::new(&engine, Owner::Layer(item), "layer");
-                    let image = masks.layer_picture(tree, renderer, node, reuse, &mut room);
-                    let bytes = image.as_ref().map_or(0, ImageHandle::byte_len);
-                    budget.settle(Owner::Layer(item), bytes, room.is_refused());
-                    budget.settle(Owner::Work, masks.work_bytes(), false);
-                    if room.is_refused() {
-                        layers.refuse(item);
-                    } else {
-                        layers.put(item, image);
-                    }
-                    taken.push(item);
-                }
+            let size = tree.node(node).map_or(Size::ZERO, |n| n.size());
+            // Wanted: a reader asked for it first, asked again after
+            // letting it go, or it was refused and may fit now.
+            let differs = effect::copy_root(tree, node, copy, copy, size);
+            if !differs && !fresh && !layers.is_wanted(item) {
+                return false;
+            }
+            // The picture before is drawn over when nothing else holds it,
+            // and counted while a reader or the last frame still draws it.
+            let reuse = layers.retake(item, &budget);
+            let mut room = Room::new(engine, Owner::Layer(item), "layer");
+            let image = masks.layer_picture(tree, renderer, node, reuse, &mut room);
+            let bytes = image.as_ref().map_or(0, ImageHandle::byte_len);
+            budget.settle(Owner::Layer(item), bytes, room.is_refused());
+            budget.settle(Owner::Work, masks.work_bytes(), false);
+            if room.is_refused() {
+                layers.refuse(item);
+            } else {
+                layers.put(item, image);
             }
         }
-        // Out of the borrow: what samples a picture paints again at once.
-        let took = !taken.is_empty();
-        for item in taken {
-            let _ = engine.notify(item, LayerProps::get().enabled);
-        }
-        took
+        // Out of the borrow, which a paint takes again.
+        let _ = engine.notify(item, LayerProps::get().enabled);
+        true
     }
 
     /// Draws panel lines `top..top + rows` of the last frame into `pixels`
@@ -681,70 +710,112 @@ fn paint_effect(
     })
 }
 
-/// The effects in the order their shadows are brought up to date, each
-/// with whether anything draws it. An effect another one draws, as its
-/// source or inside it, comes before it, and is brought up to date though
-/// hidden itself, as a hidden source is drawn by the effect that uses it.
-/// A ring of effects drawing each other is cut where it closes: the effect
-/// there draws what the next one in the ring drew the frame before.
-fn glow_order(
+/// A picture to bring up to date.
+#[derive(Clone, Copy)]
+enum Make {
+    /// The effect `obj`'s, made only when something draws it (`needed`).
+    Glow {
+        obj: ObjectId,
+        needed: bool,
+    },
+    Layer(ObjectId),
+}
+
+/// The effects and the `wanted` layers in the order their pictures are
+/// brought up to date: what a picture has in it comes before it, an effect
+/// where it is and a layer where the `Shape`s that sample it are (`drawn`:
+/// a layer and such a Shape), though each may be hidden itself, as a hidden
+/// source is drawn by the effect that uses it. A ring of pictures drawing
+/// each other is cut where it closes, where the picture has the next one in
+/// the ring as it was before. Whether there is such a ring.
+fn make_order(
     tree: &RenderTree,
     shown: &SecondaryTable<ObjectId, Box<Shown>>,
     glows: &FxHashMap<ObjectId, Box<Glow>>,
-    sampled: &[NodeId],
-) -> Vec<(ObjectId, bool)> {
-    let mut ids: Vec<ObjectId> = glows.keys().copied().collect();
-    ids.sort_unstable();
-    let node = |i: usize| glows[&ids[i]].node;
-    // feeds[i]: the effects that effect i draws.
-    let feeds: Vec<Vec<usize>> = (0..ids.len())
-        .map(|i| {
-            // What it draws: its source, and the mask it draws by.
-            let params = &glows[&ids[i]].params;
-            let tops: Vec<NodeId> = [params.source, params.mask_source]
+    wanted: &[ObjectId],
+    drawn: &[(ObjectId, ObjectId)],
+) -> (Vec<Make>, bool) {
+    let node = |o: ObjectId| shown.get(o).map(|s| s.node);
+    let mut effects: Vec<ObjectId> = glows.keys().copied().collect();
+    effects.sort_unstable();
+    let glow = |i: usize| effects.get(i).map(|obj| &glows[obj]);
+    let count = effects.len() + wanted.len();
+    // What each draws: an effect its source and the mask it draws by, a
+    // layer its item.
+    let tops: Vec<Vec<NodeId>> = (0..count)
+        .map(|i| match glow(i) {
+            Some(g) => [g.params.source, g.params.mask_source]
                 .into_iter()
-                .filter_map(|o| o.and_then(|o| shown.get(o)).map(|s| s.node))
-                .collect();
-            (0..ids.len())
-                .filter(|&j| j != i && tops.iter().any(|&t| drawn_within(tree, node(j), t)))
+                .filter_map(|o| o.and_then(node))
+                .collect(),
+            None => node(wanted[i - effects.len()]).into_iter().collect(),
+        })
+        .collect();
+    // Where each is drawn.
+    let places: Vec<Vec<NodeId>> = (0..count)
+        .map(|i| match glow(i) {
+            Some(g) => alloc::vec![g.node],
+            None => {
+                let item = wanted[i - effects.len()];
+                let of_it = drawn.iter().filter(|(layer, _)| *layer == item);
+                of_it.filter_map(|(_, shape)| node(*shape)).collect()
+            }
+        })
+        .collect();
+    // feeds[i]: those picture i has in it. One in its own is left out of
+    // it, or in it as it was.
+    let feeds: Vec<Vec<usize>> = (0..count)
+        .map(|i| {
+            let within = |p: &NodeId| tops[i].iter().any(|&top| drawn_within(tree, *p, top));
+            (0..count)
+                .filter(|&j| j != i && places[j].iter().any(within))
                 .collect()
         })
         .collect();
     // 0: not yet seen, 1: being ordered, 2: placed.
-    let mut mark = alloc::vec![0u8; ids.len()];
-    let mut order = Vec::with_capacity(ids.len());
-    for i in 0..ids.len() {
-        place(i, &feeds, &mut mark, &mut order);
+    let mut mark = alloc::vec![0u8; count];
+    let mut order = Vec::with_capacity(count);
+    let mut ring = false;
+    for i in 0..count {
+        ring |= place(i, &feeds, &mut mark, &mut order);
     }
-    // A glow in a layer something samples is in its picture, shown or not.
-    let mut needed: Vec<bool> = (0..ids.len())
-        .map(|i| {
-            effect::shows(tree, node(i)) || sampled.iter().any(|&l| drawn_within(tree, node(i), l))
-        })
+    // An effect in a picture that is needed is in it, shown or not.
+    let mut needed: Vec<bool> = (0..count)
+        .map(|i| glow(i).is_none_or(|g| effect::shows(tree, g.node)))
         .collect();
-    // Those that draw others are last in `order`: whether each is needed
-    // is known before what it draws is.
-    for &i in order.iter().rev() {
-        if needed[i] {
-            for &j in &feeds[i] {
+    let mut spread: Vec<usize> = (0..count).filter(|&i| needed[i]).collect();
+    while let Some(i) = spread.pop() {
+        for &j in &feeds[i] {
+            if !needed[j] {
                 needed[j] = true;
+                spread.push(j);
             }
         }
     }
-    order.into_iter().map(|i| (ids[i], needed[i])).collect()
+    let make = |i: usize| match effects.get(i) {
+        Some(&obj) => Make::Glow {
+            obj,
+            needed: needed[i],
+        },
+        None => Make::Layer(wanted[i - effects.len()]),
+    };
+    (order.into_iter().map(make).collect(), ring)
 }
 
-/// Puts effect `i` in `order` after the effects it draws.
-fn place(i: usize, feeds: &[Vec<usize>], mark: &mut [u8], order: &mut Vec<usize>) {
+/// Puts picture `i` in `order` after those it has in it. Whether that met
+/// a ring.
+fn place(i: usize, feeds: &[Vec<usize>], mark: &mut [u8], order: &mut Vec<usize>) -> bool {
     if mark[i] != 0 {
-        return;
+        return mark[i] == 1;
     }
     mark[i] = 1;
+    let mut ring = false;
     for &j in &feeds[i] {
-        place(j, feeds, mark, order);
+        ring |= place(j, feeds, mark, order);
     }
     mark[i] = 2;
     order.push(i);
+    ring
 }
 
 /// Whether `node` is `top`, or under it and drawn with it: what is under

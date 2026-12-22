@@ -136,6 +136,13 @@ impl PictureBudget {
         self.refused.borrow().len()
     }
 
+    /// Each owner refused, with the size and the budget it did not fit: the
+    /// same after a frame composed again as before it when that gained
+    /// nothing.
+    pub(crate) fn refusals(&self) -> FxHashMap<Owner, (usize, usize)> {
+        self.refused.borrow().clone()
+    }
+
     /// `owner` holds `bytes` now, and was `refused` what it last asked
     /// for, or not: a refusal it no longer has is forgotten, so the next
     /// one is warned again.

@@ -279,8 +279,9 @@ fn fill_transform(engine: &Engine, obj: ObjectId) -> Affine {
     }
 }
 
-/// What a `ShapePath` is filled with (tracked), or `None` when it is not.
-fn fill_of(engine: &Engine, obj: ObjectId) -> Option<(FillRule, Brush)> {
+/// What a `ShapePath` in `shape` is filled with (tracked), or `None` when it
+/// is not.
+fn fill_of(engine: &Engine, shape: ObjectId, obj: ObjectId) -> Option<(FillRule, Brush)> {
     let rule = match num(engine, obj, ShapePath::FILL_RULE.index) as i32 {
         WINDING_FILL => FillRule::NonZero,
         _ => FillRule::EvenOdd,
@@ -305,7 +306,7 @@ fn fill_of(engine: &Engine, obj: ObjectId) -> Option<(FillRule, Brush)> {
         crate::layer::unread(engine, obj);
         return colour_fill(engine, obj, rule);
     };
-    match crate::layer::texture(engine, obj, item) {
+    match crate::layer::texture(engine, shape, obj, item) {
         Texture::None => {}
         // Drawn once the scene has its picture, before the frame.
         Texture::Pending => return None,
@@ -360,9 +361,10 @@ pub(crate) struct PathPaint {
 }
 
 impl PathPaint {
-    /// Reads a `ShapePath` (tracked). `None` when nothing of it shows.
-    pub(crate) fn read(engine: &Engine, obj: ObjectId) -> Option<Self> {
-        let fill = fill_of(engine, obj);
+    /// Reads a `ShapePath` `shape` draws (tracked). `None` when nothing of
+    /// it shows.
+    pub(crate) fn read(engine: &Engine, shape: ObjectId, obj: ObjectId) -> Option<Self> {
+        let fill = fill_of(engine, shape, obj);
         let stroke = stroke_of(engine, obj);
         if fill.is_none() && stroke.is_none() {
             return None;
