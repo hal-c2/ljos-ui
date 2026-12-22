@@ -2081,7 +2081,8 @@ else
 fi
 rm -f "$fmtroot/fmt-bin/git"
 # A workspace that excludes nothing is formatted as one that does.
-sed -i '/^exclude = \[/,/^\]/d' "$fmtroot/Cargo.toml"
+sed '/^exclude = \[/,/^\]/d' "$fmtroot/Cargo.toml" >"$fmtroot/Cargo.toml.new"
+mv "$fmtroot/Cargo.toml.new" "$fmtroot/Cargo.toml"
 : >"$fmtroot/fmt-bin/asked.log"
 if out="$(PATH="$fmtroot/fmt-bin:$PATH" bash "$fmtroot/mise-tasks/fmt" --check 2>&1)" &&
   grep -q "rustfmt --edition 2024 --check crates/own/src/main.rs" "$fmtroot/fmt-bin/asked.log"; then
