@@ -1009,6 +1009,70 @@ Feature: Ljós's one arrangement: Row, Column and Box
         1 files, 0 lowered, 1 kept
         """
 
+    # A maximum of Infinity is what a child has that is told none, however it is written: the child takes
+    # all the room, and there is none to spread.
+    @ljos-only @headless
+    Scenario Outline: A sized RowLayout whose only filler has a maximum of Infinity is lowered
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Rectangle {
+          width: 260; height: 60; color: "white"
+          RowLayout {
+            anchors.fill: parent
+            Rectangle { implicitHeight: 12; color: "#c03030"; Layout.fillWidth: true; Layout.maximumWidth: <infinite> }
+            Rectangle { implicitWidth: 20; implicitHeight: 12; color: "#30a050" }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
+      Examples:
+        | infinite                     |
+        | Infinity                     |
+        | (Infinity)                   |
+        | +Infinity                    |
+        | (Number.POSITIVE_INFINITY)   |
+        | Number["POSITIVE_INFINITY"]  |
+        | 1e999                        |
+
+    @ljos-only @headless
+    Scenario Outline: A maximum of Infinity the root of a child's file binds is none
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Rectangle {
+          width: 260; height: 60; color: "white"
+          RowLayout {
+            anchors.fill: parent
+            Filler { }
+            Rectangle { implicitWidth: 20; implicitHeight: 12; color: "#30a050" }
+          }
+        }
+        """
+      And the file "Filler.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Rectangle { implicitHeight: 12; color: "#c03030"; Layout.fillWidth: true; Layout.maximumWidth: <infinite> }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "2 files, 2 lowered, 0 kept"
+      When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
+      Examples:
+        | infinite                     |
+        | Infinity                     |
+        | (Number.POSITIVE_INFINITY)   |
+
     # Measured with qml6: told to fill, a RowLayout whose children neither fill nor grow stays as wide
     # as they are, where Ljós's Row told to fill would take the column's width.
     @ljos-only @headless

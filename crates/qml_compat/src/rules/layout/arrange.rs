@@ -19,7 +19,8 @@
 //!   rounding out where the file binds the size through `Layout.` (a
 //!   fraction it writes rounded up, anything else as `Math.ceil(…)`), which
 //!   makes the child as large as its cell where Qt's leaves it the fraction
-//!   smaller; a size a file's root binds, or a child's `width`, keeps it;
+//!   smaller; a size a file's root binds, or a child's `width`, keeps it.
+//!   A maximum of `Infinity`, however written, is none, and stays as it is;
 //! - a layout with nothing to fill it, or only children that fill up to a
 //!   maximum, that may be sized along its line: `RowLayout` spreads the
 //!   room, Ljós's `Row` leaves it at the end. The file may size it, or, for
@@ -954,8 +955,7 @@ impl Arrange<'_, '_> {
     /// less than the room there is.
     fn bounded(&self, child: &LjosObject<'_>, axis: usize) -> bool {
         match self.said(child, MAXIMUM[axis]) {
-            Some(Said::Written(b)) => !infinite(&b.value),
-            Some(Said::Root(_)) => true,
+            Some(said) => !said.infinite(),
             None => false,
         }
     }
@@ -1143,8 +1143,11 @@ impl Arrange<'_, '_> {
     /// Qt's leaves the child itself the fraction, which Ljós's box, sizing
     /// a child to its cell, does not. Kept where the file cannot write it:
     /// a size a file's root binds, a negative one (Qt's unset), or one that
-    /// is no expression.
+    /// is no expression. One that is infinite has nothing to round.
     fn rounded(&mut self, said: &Said<'_, '_>, what: &str, child: usize) -> Result<(), Kept> {
+        if said.infinite() {
+            return Ok(());
+        }
         if said.number().is_some_and(|n| n >= 0.0 && n.fract() == 0.0) {
             return Ok(());
         }
@@ -1540,16 +1543,29 @@ enum Ask {
 enum Said<'o, 'a> {
     /// A binding the child writes.
     Written(&'o LjosBinding<'a>),
-    /// One the root of its file binds, with its value when that is a number
-    /// or `true` or `false`.
+    /// One the root of its file binds, with its value when that is a number,
+    /// `Infinity`, or `true` or `false`.
     Root(Option<String>),
 }
 
 impl Said<'_, '_> {
+    /// The number it is, when that is a finite one.
     fn number(&self) -> Option<f64> {
         match self {
             Said::Written(b) => number(&b.value),
-            Said::Root(value) => value.as_deref()?.parse().ok(),
+            Said::Root(value) => value
+                .as_deref()?
+                .parse()
+                .ok()
+                .filter(|n: &f64| n.is_finite()),
+        }
+    }
+
+    /// Whether it is `Infinity`, however written: as a maximum, none.
+    fn infinite(&self) -> bool {
+        match self {
+            Said::Written(b) => infinite(&b.value),
+            Said::Root(value) => value.as_deref() == Some(INFINITY),
         }
     }
 
@@ -1633,8 +1649,8 @@ pub(crate) fn binding_names(object: &LjosObject<'_>) -> Vec<String> {
     bindings(object).into_iter().map(|(n, _)| n).collect()
 }
 
-/// The bindings of `object` whose value is a number or a boolean, by name,
-/// with that value written out: what a layout reads of how an object of a
+/// The bindings of `object` whose value is a number, `Infinity` or a
+/// boolean, by name, with that value written out: what a layout reads of how an object of a
 /// type whose root `object` is asks to be sized.
 pub(crate) fn literal_values(object: &LjosObject<'_>) -> Vec<(String, String)> {
     bindings(object)
@@ -1642,6 +1658,7 @@ pub(crate) fn literal_values(object: &LjosObject<'_>) -> Vec<(String, String)> {
         .filter_map(|(n, b)| {
             let value = number(&b.value)
                 .map(|v| v.to_string())
+                .or_else(|| infinite(&b.value).then(|| INFINITY.to_owned()))
                 .or_else(|| boolean(&b.value).map(|v| v.to_string()))?;
             Some((n, value))
         })
@@ -1667,23 +1684,43 @@ fn sized(own: &[(String, &LjosBinding<'_>)], axis: usize) -> bool {
     has(SIZE[axis]) || has("anchors.fill") || (has(a) && has(b)) || has(FILL[axis])
 }
 
-/// `Infinity` or `Number.POSITIVE_INFINITY`: the maximum Qt's layouts say
-/// a child has when it is told none.
+/// How [`literal_values`] writes an infinite value.
+const INFINITY: &str = "Infinity";
+
+/// Whether `value` is the maximum Qt's layouts say a child has when it is
+/// told none: `Infinity` or `Number.POSITIVE_INFINITY`, or a number written
+/// too large to be another (`1e999`), in parentheses or after a `+` or not.
 fn infinite(value: &LjosBindingValue<'_>) -> bool {
-    let is =
-        |e: &Expression<'_>, name: &str| matches!(e, Expression::Identifier(id) if id.name == name);
-    match value {
-        LjosBindingValue::Expression(Expression::StaticMemberExpression(m)) => {
-            is(&m.object, "Number") && m.property.name == "POSITIVE_INFINITY"
+    matches!(value, LjosBindingValue::Expression(e) if is_infinite(e))
+}
+
+fn is_infinite(e: &Expression<'_>) -> bool {
+    let of_number = |object: &Expression<'_>| object.without_parentheses().is_specific_id("Number");
+    match e.without_parentheses() {
+        Expression::Identifier(id) => id.name == INFINITY,
+        Expression::NumericLiteral(n) => n.value.is_infinite(),
+        Expression::UnaryExpression(u) => {
+            u.operator == UnaryOperator::UnaryPlus && is_infinite(&u.argument)
         }
-        LjosBindingValue::Expression(e) => is(e, "Infinity"),
+        Expression::StaticMemberExpression(m) => {
+            m.property.name == "POSITIVE_INFINITY" && of_number(&m.object)
+        }
+        Expression::ComputedMemberExpression(m) => {
+            matches!(
+                m.expression.without_parentheses(),
+                Expression::StringLiteral(name) if name.value == "POSITIVE_INFINITY"
+            ) && of_number(&m.object)
+        }
         _ => false,
     }
 }
 
+/// The number `value` is written as, when that is a finite one.
 fn number(value: &LjosBindingValue<'_>) -> Option<f64> {
     match value {
-        LjosBindingValue::Expression(Expression::NumericLiteral(n)) => Some(n.value),
+        LjosBindingValue::Expression(Expression::NumericLiteral(n)) => {
+            Some(n.value).filter(|n| n.is_finite())
+        }
         _ => None,
     }
 }
