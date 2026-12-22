@@ -658,3 +658,29 @@ Item {
     h.engine.set_wall_clock_origin(None);
     assert!(native(&h));
 }
+
+/// A native deadline a display period away keeps to its time, as a short
+/// `Timer` does: the slack that lets timers share a wake would make it a
+/// quarter of a period late. A longer one still has that slack.
+#[test]
+fn a_call_due_within_a_few_frames_is_given_no_slack() {
+    let h = engine();
+    let now = h.engine.now();
+    h.engine
+        .call_at(now + std::time::Duration::from_micros(16_667), |_| {});
+    assert_eq!(
+        h.engine.next_timer_deadline(),
+        Some(now + std::time::Duration::from_millis(17)),
+        "on its 1 ms boundary"
+    );
+
+    let h = engine();
+    let now = h.engine.now();
+    h.engine
+        .call_at(now + std::time::Duration::from_millis(100), |_| {});
+    assert_eq!(
+        h.engine.next_timer_deadline(),
+        Some(now + std::time::Duration::from_millis(104)),
+        "may wait for others near it"
+    );
+}
