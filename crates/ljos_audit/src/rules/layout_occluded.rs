@@ -8,17 +8,19 @@
 //! reported with what covers most of them.
 //!
 //! Left out: a control an open modal popup shuts off (that is what modal
-//! means), and covers in a menu, a tooltip or a combo box's list, which
-//! close as soon as the user moves on, or in a dialog or drawer, which is
-//! there to be answered and closed. A picture over a control does not
-//! count: it is as often an icon laid on it as a cover. Nor does a view's
-//! own scroll bar over a control the view has only partly scrolled into
-//! view: scrolling brings it out from under the bar, and where the edge
-//! cuts it is chance.
+//! means), and covers in a popup that is there only for now
+//! (`surfaces::covers_for_now`): one a press beside it closes, a menu, a
+//! tooltip or a combo box's list, which close as soon as the user moves
+//! on, or a dialog or drawer, which is there to be answered and closed. A
+//! popup that stays until Escape or the application closes it covers like
+//! any item. A picture over a control does not count: it is as often an
+//! icon laid on it as a cover. Nor does a view's own scroll bar over a
+//! control the view has only partly scrolled into view: scrolling brings
+//! it out from under the bar, and where the edge cuts it is chance.
 
 use std::collections::HashMap;
 
-use ljos_controls::{ComboBox, Dialog, Drawer, Menu, ScrollBar, ToolTip, item_popup};
+use ljos_controls::ScrollBar;
 use ljos_design::limits::SURFACE_MIN_ALPHA;
 use ljos_design::limits::audit::OCCLUDED_SHARE;
 use ljos_engine::{Engine, ObjectId};
@@ -27,27 +29,10 @@ use ljos_render::kurbo::{Point, Rect};
 use ljos_render::{DrawOp, FrameSnapshot, NodeId, PaintItem};
 
 use crate::cx::{Cx, acted_on, ancestors, is_a, scene_rect, within, words};
+use crate::surfaces::covers_for_now;
 
 /// Points along each side of the grid.
 const GRID: usize = 5;
-
-/// Whether the cover is part of a popup that closes as the user moves on,
-/// or that asks to be answered and closed.
-fn transient(engine: &Engine, cover: ObjectId) -> bool {
-    std::iter::once(cover)
-        .chain(ancestors(engine, cover))
-        .filter_map(|a| item_popup(engine, a))
-        .any(|p| {
-            is_a::<Menu>(engine, p)
-                || is_a::<ToolTip>(engine, p)
-                || is_a::<Dialog>(engine, p)
-                || is_a::<Drawer>(engine, p)
-                || engine
-                    .untrack(|| engine.read_native(p, "parent"))
-                    .as_object()
-                    .is_some_and(|o| is_a::<ComboBox>(engine, o))
-        })
-}
 
 /// Whether `cover` is a scroll bar of a view that holds `item` and cuts
 /// it at its edge, so that scrolling moves the item out from under it.
@@ -149,7 +134,7 @@ pub(crate) fn check(cx: &mut Cx) {
                     .node_of(h)
                     .and_then(|n| paints.get(&n))
                     .is_some_and(|paint| paints_opaque(snapshot, paint, p));
-                if (opaque || takes_press(cx.engine, h)) && !transient(cx.engine, h) {
+                if (opaque || takes_press(cx.engine, h)) && !covers_for_now(cx.engine, h) {
                     covered += 1;
                     match by.iter_mut().find(|(o, _)| *o == h) {
                         Some((_, n)) => *n += 1,

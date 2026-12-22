@@ -21,21 +21,12 @@ use ljos_quick::focus::{FocusReason, force_active_focus};
 use ljos_quick::keys::key;
 
 use crate::acting::{Act, hold_focus, restore_focus};
-use crate::cx::{Cx, is_a, shown_items, within};
+use crate::cx::{Cx, is_a, number, shown_items, within};
 use crate::focus_walk::stops;
-use crate::surfaces::{Surface, open_surfaces};
-
-/// `Popup.ClosePolicy` (doc.qt.io/qt-6/qml-qtquick-controls-popup.html):
-/// the press and release flags, and Escape.
-const CLOSE_ON_POINTER: i32 = 0x01 | 0x02 | 0x04 | 0x08;
-const CLOSE_ON_ESCAPE: i32 = 0x10;
+use crate::surfaces::{Surface, closes_on_escape, closes_on_pointer, open_surfaces};
 
 /// What a button that closes a popup says.
 const CLOSE_WORDS: &[&str] = &["close", "cancel", "done", "dismiss", "ok", "back", "×", "✕"];
-
-fn number(cx: &Cx, obj: ObjectId, name: &str) -> i32 {
-    crate::cx::number(cx.engine, obj, name) as i32
-}
 
 fn is_open(act: &Act, popup: ObjectId) -> bool {
     let e = act.engine;
@@ -46,10 +37,10 @@ fn is_open(act: &Act, popup: ObjectId) -> bool {
 /// Whether the popup can be closed some way other than Escape.
 fn closes_otherwise(cx: &Cx, s: &Surface) -> bool {
     let e = cx.engine;
-    if number(cx, s.popup, "closePolicy") & CLOSE_ON_POINTER != 0 {
+    if closes_on_pointer(e, s.popup) {
         return true;
     }
-    if is_a::<Dialog>(e, s.popup) && number(cx, s.popup, "standardButtons") != 0 {
+    if is_a::<Dialog>(e, s.popup) && number(e, s.popup, "standardButtons") != 0.0 {
         return true;
     }
     shown_items(cx).into_iter().any(|b| {
@@ -72,7 +63,7 @@ pub(crate) fn check(act: &mut Act) {
         let cx = act.cx();
         open_surfaces(&cx)
             .into_iter()
-            .filter(|s| number(&cx, s.popup, "closePolicy") & CLOSE_ON_ESCAPE == 0)
+            .filter(|s| !closes_on_escape(e, s.popup))
             .filter(|s| closes_otherwise(&cx, s))
             .map(|s| {
                 let mut inside = Vec::new();

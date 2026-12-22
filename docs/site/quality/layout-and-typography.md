@@ -25,7 +25,7 @@ A layout works only when it holds at every window size and font scale a user cho
 | Rule code | Severity | What it checks and how to fix it |
 |---|---|---|
 | `layout-offscreen` | Error (runtime) | An operable control lies partly or wholly outside the window at some window size or font scale with no `ScrollView` to reach it. Put long content inside a `ScrollView` and keep action buttons pinned in a `Column`. |
-| `layout-occluded` | Error (runtime) | An operable control is covered by another item drawn above it, such as a banner or toast anchored over a footer button. Give the notice its own row in the layout. |
+| `layout-occluded` | Error (runtime) | An operable control is covered by another item drawn above it, such as a banner or toast anchored over a footer button. Give the notice its own row in the layout. A popup that closes on a press outside it is not reported; one with `NoAutoClose` or only `CloseOnEscape` is. |
 | `layout-anchors-in-layout` | Error (static) | A direct child of a `Row`, `Column`, or `Grid` (or of Qt's `RowLayout`, `ColumnLayout`, or `GridLayout`) sets `anchors.*`. Remove the anchors and use `Layout.fillWidth`, `Layout.alignment`, or a spacer `Item` instead. |
 | `layout-overlap` | Warning (runtime) | Two sibling labels or controls cross each other by more than 1 px because anchors ignore growing text. Place them in a `Row` with `Layout.fillWidth: true` and `elide: Text.ElideRight`. |
 | `layout-under-minimum` | Warning (runtime) | An item is laid out smaller than its `Layout.minimumWidth` or `implicitWidth`. Set the window's `minimumWidth` and `minimumHeight` to at least the sum of its panes' minimums. |
