@@ -223,13 +223,11 @@ impl<'r> Loader<'r> {
             self.modules.insert(uri.clone());
             self.project.add_named_type(uri, name);
         }
-        for root in import_path {
-            for (_, module) in described(&scan(root)) {
-                for ty in &module.types {
-                    self.project.add_named_type(&module.uri, &ty.name);
-                }
-                self.modules.insert(module.uri);
+        for module in modules_below(import_path) {
+            for ty in &module.types {
+                self.project.add_named_type(&module.uri, &ty.name);
             }
+            self.modules.insert(module.uri);
         }
     }
 
@@ -281,6 +279,31 @@ impl<'r> Loader<'r> {
     fn scan(&self) -> &Scan {
         self.scan.get_or_init(|| scan(self.root))
     }
+}
+
+/// `types` with those of the modules below each root of `import_path`: the
+/// types [`Loader::name_types`] makes known by name.
+pub(super) fn named_types(
+    types: &[(String, String)],
+    import_path: &[PathBuf],
+) -> Vec<(String, String)> {
+    let mut named = types.to_vec();
+    for module in modules_below(import_path) {
+        named.extend(
+            module
+                .types
+                .into_iter()
+                .map(|ty| (module.uri.clone(), ty.name)),
+        );
+    }
+    named
+}
+
+fn modules_below(import_path: &[PathBuf]) -> impl Iterator<Item = Module> {
+    import_path
+        .iter()
+        .flat_map(|root| described(&scan(root)))
+        .map(|(_, module)| module)
 }
 
 /// The modules the `qmldir` and `CMakeLists.txt` files of a tree describe,

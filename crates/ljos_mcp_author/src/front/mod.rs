@@ -39,7 +39,8 @@
 //! compiler may also say what the front end does, with the front end's
 //! codes. Where both say something at one place the front end's finding is
 //! reported, an error if the compiler's was. What the compiler says is held
-//! back where the front end holds back.
+//! back where the front end holds back, and in a file that a type reaches of
+//! which only the name is known ([`LjosFrontEnd::with_types`]).
 //!
 //! # Lint rules (`qml_lint` only)
 //!
@@ -75,6 +76,7 @@ mod facts;
 mod lint;
 mod load;
 mod lookup;
+mod named;
 mod usage;
 
 use std::{
@@ -113,7 +115,8 @@ impl LjosFrontEnd {
     /// With the types the program registers itself, by module and name
     /// (its `ljostypes.json`): a name of such a module is that type, not
     /// one of Qt's of the same name. What the type has is not read, so
-    /// nothing is said of a member written on one.
+    /// nothing is said of a member written on one, nor by the compiler of a
+    /// file that uses one, itself or through a component that is one.
     #[must_use]
     pub fn with_types(mut self, types: impl IntoIterator<Item = (String, String)>) -> Self {
         self.types.extend(types);
@@ -122,7 +125,8 @@ impl LjosFrontEnd {
 
     /// With the modules below each of `roots`, which the program imports
     /// from outside the project (`ljos check -I`). Their types are known
-    /// by name, as those of [`with_types`](Self::with_types) are.
+    /// by name, as those of [`with_types`](Self::with_types) are, but to
+    /// the compiler, which reads their files with the project's.
     #[must_use]
     pub fn with_import_path(mut self, roots: impl IntoIterator<Item = PathBuf>) -> Self {
         self.import_path.extend(roots);
@@ -151,8 +155,8 @@ impl LjosFrontEnd {
                     .is_some_and(ljos_ir::files::is_component_extension)
             });
         let (found, held) = check::run(self, &qml, lint);
-        let mut out = compiled::merge(&self.root, &qml, found, &held);
-        out.extend(compiled::modules(&self.root, &modules));
+        let mut out = compiled::merge(self, &qml, found, &held);
+        out.extend(compiled::modules(self, &modules));
         out
     }
 }
