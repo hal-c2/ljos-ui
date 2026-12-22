@@ -468,6 +468,9 @@ struct Memory {
     /// the next pass: one that reads the same is the scene's first polish
     /// of it, which Qt does not make, and is left out with its warning.
     completed: Option<Box<Inputs>>,
+    /// A change reached what it places its children by since its last
+    /// pass, and the scene was told to lay it out again ([`mark_due`]).
+    due: bool,
 }
 
 /// Where the children of something that places them were put, so that it
@@ -813,8 +816,29 @@ struct Placed {
 /// `forceLayout()`: the children a model gave in the handler that asks are
 /// made before they are measured, then placed now.
 fn forced(engine: &Engine, obj: ObjectId, which: Which) -> Result<(), EngineError> {
-    crate::tree::children_up_to_date(engine, obj);
+    crate::tree::children_up_to_date(engine, obj)?;
     polish(engine, obj, which)
+}
+
+/// Notes that a change reached what the positioner `obj` places its
+/// children by, as the scene is told to lay it out again: until it does,
+/// one asked to lay out now lays `obj` out first ([`due`]). Nothing for
+/// what is not a positioner.
+pub(crate) fn mark_due(engine: &Engine, obj: ObjectId) {
+    if let Some(which) = which(engine, obj) {
+        with_memory(engine, obj, which, |m| m.due = true);
+    }
+}
+
+/// Whether a change reached what the positioner `obj` places its children
+/// by since it last placed them ([`mark_due`]), so that one nested in a
+/// positioner asked to lay out now lays out first
+/// ([`crate::tree::children_up_to_date`]).
+pub(crate) fn due(engine: &Engine, obj: ObjectId, which: Which) -> bool {
+    with_memory(engine, obj, which, |m| m.due).unwrap_or(false)
+        // A Row's or Column's effect is told of a change (scene.rs), and
+        // in a batch it is told only at the batch's end.
+        || (matches!(which, Which::Row | Which::Column) && engine.told_of_a_change(obj))
 }
 
 /// Positions the children and sets the positioner's implicit size.
@@ -827,6 +851,7 @@ pub(crate) fn polish(engine: &Engine, obj: ObjectId, which: Which) -> Result<(),
 
 /// One pass; `completing` as the positioner is completed.
 fn run(engine: &Engine, obj: ObjectId, which: Which, completing: bool) -> Result<(), EngineError> {
+    with_memory(engine, obj, which, |m| m.due = false);
     let p = props(which);
     let pad = paddings(engine, obj, &p);
     let spacing = num(engine, obj, p.spacing);

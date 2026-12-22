@@ -2492,9 +2492,11 @@ impl QuickScene {
                 if let Some(n) = told {
                     // In a batch it runs at the batch's end, and a change
                     // until then is not told: that run marks it again.
-                    if !engine.graph().batching()
-                        && let Some(m) = self.shared.borrow_mut().marks.get_mut(obj)
-                    {
+                    if engine.graph().batching() {
+                        // What the batch changes until then reaches it
+                        // without its being told: it is due already.
+                        positioners::mark_due(engine, obj);
+                    } else if let Some(m) = self.shared.borrow_mut().marks.get_mut(obj) {
                         m.retrack = true;
                     }
                     let _ = engine.graph().refresh(n);
@@ -2676,12 +2678,16 @@ impl QuickScene {
             // is polished instead.
             let shared = Rc::clone(&self.shared);
             let told = Rc::downgrade(&self.shared);
+            let weak = engine.downgrade();
             let n = engine.effect_told_in(
                 obj,
                 move |e| polish_effect(e, obj, kind, &shared),
                 move || {
                     if let Some(shared) = told.upgrade() {
                         mark(&shared, |s| s.set(obj, Dirty::POLISH, |_| ()));
+                    }
+                    if let Some(e) = weak.upgrade() {
+                        positioners::mark_due(&e, obj);
                     }
                 },
             )?;
@@ -4847,6 +4853,7 @@ fn polish_effect(e: &Engine, obj: ObjectId, kind: Kind, shared: &SharedRc) {
         (shared.borrow_mut().marks.get_mut(obj)).is_some_and(|m| std::mem::take(&mut m.retrack));
     if !retrack {
         mark(shared, |s| s.set(obj, Dirty::POLISH, |_| ()));
+        positioners::mark_due(e, obj);
     }
 }
 

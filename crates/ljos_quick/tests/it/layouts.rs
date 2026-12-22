@@ -547,3 +547,233 @@ fn a_box_polishes_once_for_each_change() {
     frame(&mut s, &e);
     assert_eq!(runs(), [3, 2]);
 }
+
+/// `box` with `first` (30 wide by its implicit width, or by a binding to
+/// `root.wide`) and `second` (5 by 5) after it, in a container of the
+/// type `kind` of the module `import`.
+fn forced_source(import: &str, kind: &str, first: &str) -> String {
+    format!(
+        r#"
+import {import}
+Item {{
+    id: root
+    objectName: "root"
+    width: 400; height: 300
+    property real wide: 30
+    {kind} {{
+        id: box; objectName: "box"
+        {first}
+        Item {{ objectName: "second"; width: 5; height: 5 }}
+    }}
+}}
+"#
+    )
+}
+
+/// Loads `source`, gives it a frame, then makes `change` and calls the
+/// box's `forceLayout()` in one batch, so that whatever the change
+/// reaches has not run yet when the box measures (as in a handler that
+/// runs before the change's own flush). Returns the box's width and the
+/// second child's x and y as the call left them, and as the next frame
+/// leaves them.
+fn forced(
+    load: fn(&Engine, &str) -> ObjectId,
+    source: &str,
+    change: impl FnOnce(&Engine, ObjectId),
+) -> ([f64; 3], [f64; 3]) {
+    let e = engine();
+    let root = load(&e, source);
+    let mut s = scene(&e, root, 400.0, 300.0);
+    frame(&mut s, &e);
+    let box_ = find(&e, root, "box");
+    let second = find(&e, root, "second");
+    let read = |e: &Engine| {
+        [
+            num(e, box_, "width"),
+            num(e, second, "x"),
+            num(e, second, "y"),
+        ]
+    };
+    let now = e.batch(|| {
+        change(&e, root);
+        e.invoke_by_name(box_, "forceLayout", &[]).unwrap();
+        read(&e)
+    });
+    frame(&mut s, &e);
+    (now, read(&e))
+}
+
+fn widen_first(e: &Engine, root: ObjectId) {
+    set(
+        e,
+        find(e, root, "first"),
+        "implicitWidth",
+        Value::Real(40.0),
+    );
+}
+
+const FIRST: &str = r#"Item { objectName: "first"; implicitWidth: 30; implicitHeight: 10 }"#;
+const FIRST_BOUND: &str =
+    r#"Item { objectName: "first"; implicitWidth: root.wide; implicitHeight: 10 }"#;
+/// Its implicit width is a child's: the change reaches the box only
+/// through an item the box does not place.
+const FIRST_THROUGH_A_CHILD: &str = r#"Item {
+            objectName: "first"; implicitWidth: inner.width; implicitHeight: 10
+            Item { id: inner; objectName: "inner"; width: 30 }
+        }"#;
+/// A positioner of its own: its width is what it last laid out.
+const FIRST_NESTED: &str = r#"Column {
+            objectName: "first"
+            Item { objectName: "inner"; implicitWidth: 30; implicitHeight: 10 }
+        }"#;
+/// A Text: its implicit width follows its text.
+const FIRST_TEXT: &str = r#"Text { objectName: "first"; text: "ab" }"#;
+/// A Text inside the child: its implicit width reaches the box through an
+/// item the box does not place.
+const FIRST_TEXT_INSIDE: &str = r#"Item {
+            objectName: "first"; implicitWidth: label.implicitWidth; implicitHeight: 10
+            Text { id: label; objectName: "inner"; text: "ab" }
+        }"#;
+
+/// What a row-like container gives once its first child is 40 wide: the
+/// second child 5 further on.
+const ROW_40: [f64; 3] = [45.0, 40.0, 0.0];
+const COLUMN_40: [f64; 3] = [40.0, 0.0, 10.0];
+
+#[track_caller]
+fn forced_like_the_frame(kind: &str, got: ([f64; 3], [f64; 3]), want: [f64; 3]) {
+    assert_eq!(got.0, want, "{kind}: as forceLayout() left it");
+    assert_eq!(got.1, want, "{kind}: after the frame");
+}
+
+/// #1628: a pending implicit width, written by a script, is what the
+/// forced layout measures, in every positioner.
+#[test]
+fn a_positioner_forced_in_the_change_measures_a_written_implicit_width() {
+    for (kind, want) in [
+        ("Row", ROW_40),
+        ("Column", COLUMN_40),
+        ("Grid", ROW_40),
+        ("Flow", ROW_40),
+    ] {
+        let src = forced_source("QtQuick", kind, FIRST);
+        forced_like_the_frame(kind, forced(load, &src, widen_first), want);
+    }
+}
+
+/// …and in each of Ljós's arrangements, as a positioner (no child has a
+/// `Layout`) and as a layout (one has).
+#[test]
+fn an_arrangement_forced_in_the_change_measures_a_written_implicit_width() {
+    let as_layout = r#"Item { objectName: "first"; implicitWidth: 30; implicitHeight: 10; Layout.fillWidth: false }"#;
+    for first in [FIRST, as_layout] {
+        for (kind, want) in [("Row", ROW_40), ("Column", COLUMN_40), ("Grid", ROW_40)] {
+            let src = forced_source("Ljos.Ui\nimport Ljos.Layout", kind, first);
+            forced_like_the_frame(kind, forced(load_ljos, &src, widen_first), want);
+        }
+    }
+}
+
+/// A binding's input changed: the implicit width it gives is measured.
+#[test]
+fn a_container_forced_in_the_change_measures_a_bound_implicit_width() {
+    let wider = |e: &Engine, root: ObjectId| set(e, root, "wide", Value::Real(40.0));
+    for (kind, want) in [
+        ("Row", ROW_40),
+        ("Column", COLUMN_40),
+        ("Grid", ROW_40),
+        ("Flow", ROW_40),
+    ] {
+        let src = forced_source("QtQuick", kind, FIRST_BOUND);
+        forced_like_the_frame(kind, forced(load, &src, wider), want);
+    }
+    for (kind, want) in [("Row", ROW_40), ("Column", COLUMN_40), ("Grid", ROW_40)] {
+        let src = forced_source("Ljos.Ui\nimport Ljos.Layout", kind, FIRST_BOUND);
+        forced_like_the_frame(kind, forced(load_ljos, &src, wider), want);
+    }
+}
+
+/// The change is in an item inside the child, which the box neither
+/// places nor reads: the child's implicit size is still measured as it
+/// now is.
+#[test]
+fn a_container_forced_in_the_change_measures_a_change_inside_a_child() {
+    let wider = |e: &Engine, root: ObjectId| {
+        set(e, find(e, root, "inner"), "width", Value::Real(40.0));
+    };
+    for (kind, want) in [
+        ("Row", ROW_40),
+        ("Column", COLUMN_40),
+        ("Grid", ROW_40),
+        ("Flow", ROW_40),
+    ] {
+        let src = forced_source("QtQuick", kind, FIRST_THROUGH_A_CHILD);
+        forced_like_the_frame(kind, forced(load, &src, wider), want);
+    }
+    for (kind, want) in [("Row", ROW_40), ("Column", COLUMN_40), ("Grid", ROW_40)] {
+        let src = forced_source("Ljos.Ui\nimport Ljos.Layout", kind, FIRST_THROUGH_A_CHILD);
+        forced_like_the_frame(kind, forced(load_ljos, &src, wider), want);
+    }
+}
+
+/// The child is a positioner or an arrangement itself, whose content
+/// changed: it is laid out first, so its new size is the one measured
+/// (Qt 6.12.1 measures the size it had: see
+/// `features/layouts/force-layout-pending-sizes.feature`).
+#[test]
+fn a_container_forced_in_the_change_lays_out_a_nested_one_first() {
+    let wider = |e: &Engine, root: ObjectId| {
+        set(
+            e,
+            find(e, root, "inner"),
+            "implicitWidth",
+            Value::Real(40.0),
+        );
+    };
+    for (kind, want) in [
+        ("Row", ROW_40),
+        ("Column", COLUMN_40),
+        ("Grid", ROW_40),
+        ("Flow", ROW_40),
+    ] {
+        let src = forced_source("QtQuick", kind, FIRST_NESTED);
+        forced_like_the_frame(kind, forced(load, &src, wider), want);
+    }
+    for (kind, want) in [("Row", ROW_40), ("Column", COLUMN_40), ("Grid", ROW_40)] {
+        let src = forced_source("Ljos.Ui\nimport Ljos.Layout", kind, FIRST_NESTED);
+        forced_like_the_frame(kind, forced(load_ljos, &src, wider), want);
+    }
+}
+
+/// A Text's content changed, as the child or inside it: the width its
+/// new text takes is measured.
+#[test]
+fn a_container_forced_in_the_change_measures_a_text_s_new_content() {
+    let longer = |e: &Engine, root: ObjectId| {
+        set(
+            e,
+            find(e, root, "inner"),
+            "text",
+            Value::from("a much longer line"),
+        );
+    };
+    let longer_first = |e: &Engine, root: ObjectId| {
+        set(
+            e,
+            find(e, root, "first"),
+            "text",
+            Value::from("a much longer line"),
+        );
+    };
+    for kind in ["Row", "Grid", "Flow"] {
+        for (first, change) in [
+            (FIRST_TEXT, &longer_first as &dyn Fn(&Engine, ObjectId)),
+            (FIRST_TEXT_INSIDE, &longer),
+        ] {
+            let src = forced_source("QtQuick", kind, first);
+            let (now, after) = forced(load, &src, change);
+            assert_eq!(now, after, "{kind} with {first}");
+            assert!(after[1] > 30.0, "{kind} with {first}: {after:?}");
+        }
+    }
+}

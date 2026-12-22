@@ -791,6 +791,23 @@ fn own_props(kind: Kind) -> &'static [PropIndex] {
     }
 }
 
+/// Lays out now a positioner or layout nested in one asked to lay out
+/// (`forceLayout()`) if a change reached it since it last did, so that the
+/// one asked measures it at its new size, not the one it had
+/// ([`crate::tree::children_up_to_date`]).
+pub(crate) fn lay_out_if_due(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
+    if let Some(which) = positioners::which(e, obj) {
+        if positioners::due(e, obj, which) {
+            return positioners::polish(e, obj, which);
+        }
+        return Ok(());
+    }
+    if kind(e, obj).is_some() && state(e, obj, |s| s.dirty)? {
+        return polish(e, obj);
+    }
+    Ok(())
+}
+
 /// Lays out a layout, or positions the children of a `Grid` or `Flow`.
 pub(crate) fn polish(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     if let Some(which) = positioners::which(engine, obj) {

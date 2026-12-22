@@ -337,15 +337,27 @@ pub fn child_items(engine: &Engine, obj: ObjectId) -> Vec<ObjectId> {
     list(engine, obj, Item::CHILDREN.index)
 }
 
-/// Brings what makes `obj`'s children up to date before a layout asked
-/// for now measures them: a child (a `Repeater`) whose model changed in
-/// the handler that asks makes its new delegates first, which it would
-/// otherwise do only once that handler returns
-/// ([`Engine::run_due_effects`]).
-pub(crate) fn children_up_to_date(engine: &Engine, obj: ObjectId) {
+/// Brings everything under `obj` up to date, deepest first, before a
+/// layout asked for now measures its children: what a change made just
+/// before reaches them only once the handler that made it returns
+/// ([`Engine::run_due_effects`]), and a positioner or layout among them
+/// only at the next frame. So a child (a `Repeater`) whose model changed
+/// makes its new delegates first (#1372), a `Text` in a child takes its
+/// new size, and a positioner or layout in one lays out (#1628).
+///
+/// Qt 6.12: `forceLayout()` lays out only the positioner asked, and one
+/// nested in it is measured at the size it had (a Column in a Row whose
+/// child grew); here it is measured at the size the next frame gives it.
+pub(crate) fn children_up_to_date(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     for child in engine.untrack(|| child_items(engine, obj)) {
         engine.run_due_effects(child);
+        children_up_to_date(engine, child)?;
+        // What the ones inside it made may reach it in turn: a positioner
+        // in it laid out to a new size.
+        engine.run_due_effects(child);
+        crate::layouts::lay_out_if_due(engine, child)?;
     }
+    Ok(())
 }
 
 /// The non-visual children (`TapHandler`, `Timer` …).
