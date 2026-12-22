@@ -1267,3 +1267,45 @@ fn a_container_forced_in_the_change_measures_a_text_s_new_content() {
         }
     }
 }
+
+const REMEASURED: &str = r#"
+import QtQuick
+import QtQuick.Layouts
+Item {
+    objectName: "root"
+    width: 400; height: 300
+    ColumnLayout {
+        id: box; objectName: "box"
+        onImplicitWidthChanged: {
+            if (implicitWidth === 40) {
+                cell.implicitHeight = 30
+                box.forceLayout()
+            }
+        }
+        Item { id: cell; objectName: "cell"; implicitWidth: 30; implicitHeight: 10 }
+    }
+}
+"#;
+
+/// A handler of the implicit width that changes the content and lays the
+/// box out again gives the newer height. The handler runs once the pass
+/// has written both sizes, not in the middle of it, so no older height
+/// lands after the handler's.
+#[test]
+fn a_layout_measured_again_from_its_implicit_width_handler_keeps_the_newer_height() {
+    let e = engine();
+    let root = load(&e, REMEASURED);
+    let mut s = scene(&e, root, 400.0, 300.0);
+    frame(&mut s, &e);
+    let cell = find(&e, root, "cell");
+    e.batch(|| {
+        set(&e, cell, "implicitWidth", Value::Real(40.0));
+        set(&e, cell, "implicitHeight", Value::Real(20.0));
+    });
+    frame(&mut s, &e);
+    let box_ = find(&e, root, "box");
+    assert_eq!(num(&e, box_, "implicitWidth"), 40.0);
+    assert_eq!(num(&e, box_, "implicitHeight"), 30.0, "the handler's pass");
+    frame(&mut s, &e);
+    assert_eq!(num(&e, box_, "implicitHeight"), 30.0);
+}
