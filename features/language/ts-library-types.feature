@@ -49,7 +49,7 @@ Feature: The library's types of functions, promises, strings and array-likes in 
       Then the check reports:
         """
         objects.ts:2:14: error: `result` is a boolean; this gives it a string [ts-assign-type]
-        objects.ts:4:44: error: `wrong[0]` is a number; this gives it a string [ts-assign-type]
+        objects.ts:4:45: error: `wrong[0]` is a number; this gives it a string [ts-assign-type]
         objects.ts:5:14: error: `many` is a [number, (string | undefined)?]; this gives it a [number, string, number] [ts-assign-type]
         objects.ts:6:14: error: `arrow` is a string; this gives it a number [ts-assign-type]
         objects.ts:8:51: error: `spread[1]` is a string; this gives it a number [ts-assign-type]
@@ -188,7 +188,7 @@ Feature: The library's types of functions, promises, strings and array-likes in 
       Then the check reports:
         """
         objects.ts:2:14: error: `wrong` is an AbortController; this gives it a number [ts-assign-type]
-        objects.ts:3:60: error: `args[0]` is an object or a Headers or a readonly (readonly string[])[] or undefined; this gives it a number [ts-assign-type]
+        objects.ts:3:61: error: `args[0]` is an object or a Headers or a readonly (readonly string[])[] or undefined; this gives it a number [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """

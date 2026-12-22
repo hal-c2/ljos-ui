@@ -46,7 +46,7 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:2:40: error: `wrong[1]` is a string; this gives it a number [ts-assign-type]
+        objects.ts:2:44: error: `wrong[1]` is a string; this gives it a number [ts-assign-type]
         objects.ts:3:14: error: `short` is a [number, string]; this gives it a [number] [ts-assign-type]
         objects.ts:4:14: error: `long` is a [number, string]; this gives it a [number, string, number] [ts-assign-type]
         objects.ts:6:14: error: `list` is a [number, string]; this gives it a number[] [ts-assign-type]
@@ -73,10 +73,35 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
       Then the check reports:
         """
         objects.ts:3:14: error: `second` is a number; this gives it a string [ts-assign-type]
-        objects.ts:5:29: error: `pair[2]` has no type: `[number, string]` has no element at index 2 [ts-no-any]
+        objects.ts:5:14: error: `past` is a string; this gives it undefined [ts-assign-type]
+        objects.ts:5:34: error: `pair[2]` is past the end: `[number, string]` has no element at index 2 [ts-index-undefined]
         objects.ts:7:14: error: `named` is a string; this gives it a number [ts-assign-type]
-        2 files, 3 errors, 0 warnings
-        ljos: 3 errors
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+    # TypeScript: TS2493 at 2 and 5, TS2322 at 3 and 6; 4 and 7 are accepted.
+    Scenario: An element past the end is said at its index, and is read as undefined
+      Given the file "objects.ts" without its indentation:
+        """ts
+        declare const pair: [number, string]
+        const [n, s, past] = pair
+        export const third: string = past
+        export const missing: undefined = past
+        const read = pair[2]
+        export const kept: number = read
+        export const nothing: undefined = read
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:14: error: `past` is past the end: `[number, string]` has no element at index 2 [ts-index-undefined]
+        objects.ts:3:14: error: `third` is a string; this gives it undefined [ts-assign-type]
+        objects.ts:5:19: error: `pair[2]` is past the end: `[number, string]` has no element at index 2 [ts-index-undefined]
+        objects.ts:6:14: error: `kept` is a number; this gives it undefined [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
         """
 
     # TypeScript: TS2322 at 5, 6, 7, 8, 9, 11, 13 and 14, TS7015 at 10 and 12, TS2493 at 15.
@@ -108,12 +133,12 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
         objects.ts:7:14: error: `a3` is a string; this gives it a number [ts-assign-type]
         objects.ts:8:14: error: `a4` is a number; this gives it a string [ts-assign-type]
         objects.ts:9:14: error: `a5` is a number; this gives it a string or undefined [ts-assign-type]
-        objects.ts:10:27: error: `pair["01"]` has no type: `[number, string]` has no member `01`; index it by a number [ts-no-any]
+        objects.ts:10:32: error: `pair["01"]` has no type: `[number, string]` has no member `01`; index it by a number [ts-no-any]
         objects.ts:11:14: error: `a7` is `(x: number) => number`; this gives it `(...rest: string[]) => number` [ts-assign-type]
-        objects.ts:12:27: error: `arr["nope"]` has no type: `string[]` has no member `nope`; index it by a number [ts-no-any]
+        objects.ts:12:31: error: `arr["nope"]` has no type: `string[]` has no member `nope`; index it by a number [ts-no-any]
         objects.ts:13:14: error: `a9` is a number; this gives it a string or undefined [ts-assign-type]
         objects.ts:14:14: error: `a10` is `3`; this gives it `2` [ts-assign-type]
-        objects.ts:15:40: error: `pair["5"]` has no type: `[number, string]` has no element at index 5 [ts-no-any]
+        objects.ts:15:45: error: `pair["5"]` is past the end: `[number, string]` has no element at index 5 [ts-index-undefined]
         2 files, 11 errors, 0 warnings
         ljos: 11 errors
         """
@@ -139,8 +164,8 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
       Then the check reports:
         """
         objects.ts:2:14: error: `loose` is a [number, string]; this gives it a readonly [number, string] [ts-assign-type]
-        objects.ts:5:40: error: `none[1]` is a string; this gives it undefined [ts-assign-type]
-        objects.ts:7:45: error: `mixed[2]` is a string; this gives it a number [ts-assign-type]
+        objects.ts:5:14: error: `none[1]` is a string; this gives it undefined [ts-assign-type]
+        objects.ts:7:14: error: `mixed[2]` is a string; this gives it a number [ts-assign-type]
         objects.ts:9:14: error: `thawed` is a [number, string]; this gives it a readonly [number, string] [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
@@ -233,10 +258,10 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:6:49: error: `blank[0]` is a number; this gives it undefined [ts-assign-type]
+        objects.ts:6:14: error: `blank[0]` is a number; this gives it undefined [ts-assign-type]
         objects.ts:7:14: error: `short` is a [number, string]; this gives it a [number] [ts-assign-type]
-        objects.ts:8:65: error: `unset[1]` is a string; this gives it undefined [ts-assign-type]
-        objects.ts:10:70: error: `filled[1]` is a string; this gives it undefined [ts-assign-type]
+        objects.ts:8:69: error: `unset[1]` is a string; this gives it undefined [ts-assign-type]
+        objects.ts:10:14: error: `filled[1]` is a string; this gives it undefined [ts-assign-type]
         objects.ts:12:14: error: `first` is a number; this gives it a [number?, string?] [ts-assign-type]
         objects.ts:13:14: error: `second` is a number; this gives it a [number, string] [ts-assign-type]
         objects.ts:14:14: error: `third` is a number; this gives it a readonly [(number | undefined)?, ...(boolean | undefined)[]] [ts-assign-type]
