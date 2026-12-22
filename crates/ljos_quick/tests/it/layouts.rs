@@ -949,6 +949,35 @@ fn a_change_made_as_a_positioner_places_is_laid_out_next() {
     }
 }
 
+/// Written or declared, a parent inside the item itself is refused and
+/// `parent` reads the one it has.
+#[test]
+fn a_parent_inside_the_item_itself_is_refused() {
+    let e = engine();
+    let root = load(
+        &e,
+        r#"import QtQuick
+        Item {
+            Item { objectName: "outer"; Item { objectName: "inside" } }
+            Item { objectName: "declared"; parent: own; Item { id: own; objectName: "own" } }
+        }"#,
+    );
+    let said = |e: &Engine| {
+        (e.take_log().iter())
+            .filter(|l| l.message.contains("Cannot set parent"))
+            .count()
+    };
+    assert_eq!(said(&e), 1, "declared");
+    let declared = find(&e, root, "declared");
+    assert_eq!(e.visual_parent(declared), Some(root));
+    assert_eq!(e.read_by_name(declared, "parent").as_object(), Some(root));
+    let [outer, inside] = ["outer", "inside"].map(|n| find(&e, root, n));
+    set(&e, outer, "parent", Value::Object(inside));
+    assert_eq!(said(&e), 1, "written");
+    assert_eq!(e.visual_parent(outer), Some(root));
+    assert_eq!(e.read_by_name(outer, "parent").as_object(), Some(root));
+}
+
 /// The host is woken inside the change, by the first thing the scene
 /// marks, and may ask for a layout there: a nested container the change
 /// reached is due by then.

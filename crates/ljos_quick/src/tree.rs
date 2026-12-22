@@ -179,10 +179,8 @@ pub fn set_parent_item(
     child: ObjectId,
     parent: Option<ObjectId>,
 ) -> Result<(), EngineError> {
-    if let Some(p) = parent {
-        outside_of(engine, child, p)?;
-    }
     engine.batch(|| {
+        // Refuses a parent inside the item's own subtree, as Qt does.
         engine.set_visual_parent(child, parent)?;
         // A no-op when the listener `register` installs already ran.
         sync_parent(engine, child, parent)
@@ -211,6 +209,7 @@ pub fn set_parent_item_before(
         set_parent_item(engine, child, Some(parent))?;
         return Ok(true);
     }
+    // The lists are written first here, so it is refused before them.
     outside_of(engine, child, parent)?;
     // `children` has items only: before one that is not, an item goes
     // before the first item after it in `data`.
@@ -246,7 +245,8 @@ pub fn set_parent_item_before(
     Ok(true)
 }
 
-/// Qt refuses a parent inside the item's own subtree.
+/// Refuses a parent inside the item's own subtree, as
+/// [`Engine::set_visual_parent`] does.
 fn outside_of(engine: &Engine, child: ObjectId, parent: ObjectId) -> Result<(), EngineError> {
     let mut cur = Some(parent);
     for _ in 0..4096 {
