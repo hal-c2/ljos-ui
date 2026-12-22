@@ -190,6 +190,22 @@ fn shown_root(row: &Value) -> String {
     format!("{ty}{name}{at}")
 }
 
+/// Which picture was read, in words: the counts it was `taken` at, always,
+/// then where the application is `now` (its `app_watch`) and its `root` (its
+/// `app_objects`), or why either could not be read. An application that has
+/// gone since, or does not answer, is when the first part is wanted most.
+fn which_picture(taken: &Value, now: &Result<Value>, root: &Result<Value>) -> String {
+    let now = match now {
+        Ok(told) => format!("the application is now at {}", counted(&told["counts"])),
+        Err(why) => format!("where the application is now is not known ({why})"),
+    };
+    let root = match root {
+        Ok(told) => format!("its root is {}", shown_root(&told["objects"][0])),
+        Err(why) => format!("its root is not known ({why})"),
+    };
+    format!("taken at {}; {now} and {root}", counted(taken))
+}
+
 /// Gives the sandbox's seat its keyboard, or takes it away
 /// (`cua-sandbox.sh keyboard on|off`), on the sandbox the description
 /// names (its `LJOS_CUA_HOME`), which is the one the application runs on
@@ -833,20 +849,13 @@ impl Backend for DesktopBackend {
         // root wakes the application, which no reading may. The UI thread
         // answers it, after the pass under way, so the counts asked for
         // next are of what that pass drew.
-        let running = self.running().ok()?;
-        let root = running.ask("app_objects", json!({"depth": 0, "max": 1}));
-        let now = running
-            .ask("app_watch", json!({"topics": ["rests"]}))
-            .ok()?;
-        let shows = match &root {
-            Ok(told) => shown_root(&told["objects"][0]),
-            Err(why) => format!("not known ({why})"),
-        };
-        Some(format!(
-            "taken at {}; the application is now at {} and its root is {shows}",
-            counted(&taken),
-            counted(&now["counts"])
-        ))
+        let root = self
+            .running()
+            .and_then(|app| app.ask("app_objects", json!({"depth": 0, "max": 1})));
+        let now = self
+            .running()
+            .and_then(|app| app.ask("app_watch", json!({"topics": ["rests"]})));
+        Some(which_picture(&taken, &now, &root))
     }
 
     fn as_files(&mut self) -> Option<&mut dyn Files> {
@@ -1591,5 +1600,37 @@ mod tests {
         let bare = json!({"type": "Window", "object_name": "", "at": null});
         assert_eq!(shown_root(&bare), "Window");
         assert_eq!(shown_root(&Value::Null), "none");
+    }
+
+    #[test]
+    fn a_picture_says_what_it_was_taken_at_whether_or_not_the_application_answers() {
+        let failed = |why: &str| -> Result<Value> { Err(BackendError::Failed(why.into())) };
+        let taken = json!({"frames": 4, "paints": 3, "reloads": 2});
+        let now = Ok(json!({"counts": {"frames": 6, "paints": 5, "reloads": 3}}));
+        let root = Ok(json!({"objects": [{"type": "Window", "at": "Default.qml:2:1"}]}));
+        assert_eq!(
+            which_picture(&taken, &now, &root),
+            "taken at frame 4, paint 3, reload 2; the application is now at \
+             frame 6, paint 5, reload 3 and its root is Window of Default.qml:2:1"
+        );
+        assert_eq!(
+            which_picture(&taken, &failed("app_watch: timed out"), &root),
+            "taken at frame 4, paint 3, reload 2; where the application is now \
+             is not known (app_watch: timed out) and its root is Window of \
+             Default.qml:2:1"
+        );
+        assert_eq!(
+            which_picture(&taken, &now, &failed("app_objects: timed out")),
+            "taken at frame 4, paint 3, reload 2; the application is now at \
+             frame 6, paint 5, reload 3 and its root is not known \
+             (app_objects: timed out)"
+        );
+        let gone = "no application is running";
+        assert_eq!(
+            which_picture(&taken, &failed(gone), &failed(gone)),
+            "taken at frame 4, paint 3, reload 2; where the application is now \
+             is not known (no application is running) and its root is not known \
+             (no application is running)"
+        );
     }
 }
