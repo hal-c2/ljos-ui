@@ -515,6 +515,9 @@ struct Slot {
     /// bounds there. `data.bounds` are always the scene's.
     space: Option<NodeKey>,
     local: Bounds,
+    /// A consumer was told of a tree without the node and what is in it,
+    /// and forgot them: put in a list again, they are told whole.
+    forgotten: bool,
 }
 
 /// The ids of text runs are counted up from here. An item's key has this
@@ -558,6 +561,9 @@ pub struct Tree {
     slots: HashMap<NodeKey, Slot>,
     root_children: Vec<NodeKey>,
     dirty: HashSet<NodeKey>,
+    /// The nodes that went out of their list since the last
+    /// [`Tree::take_changes`]; some are in another by then.
+    dropped: Vec<NodeKey>,
     removed: Vec<NodeKey>,
     /// The nodes that say they are focused: the focus item and the focus
     /// scopes around it, so a handful at most.
@@ -975,7 +981,11 @@ impl Tree {
         for c in &slot.children {
             if let Some(s) = self.slots.get_mut(c) {
                 s.parent = slot.parent;
+                s.forgotten |= slot.forgotten;
             }
+        }
+        if slot.parent.is_none() {
+            self.dropped.extend(&slot.children);
         }
         if let Some(parent) = slot.parent {
             let list = self.children_mut(parent);
@@ -1068,10 +1078,14 @@ impl Tree {
                 && s.parent == Some(parent)
             {
                 s.parent = None;
+                self.dropped.push(*c);
             }
         }
         for c in &new {
             let was = self.slots.get(c).and_then(|s| s.parent);
+            if was != Some(parent) && self.forgotten(*c) {
+                self.tell_again(*c);
+            }
             if let Some(was) = was
                 && was != parent
             {
@@ -1218,6 +1232,13 @@ impl Tree {
     /// in the tree stays pending: a consumer may only be told about nodes
     /// it can reach.
     pub fn take_changes(&mut self) -> Changes {
+        for k in std::mem::take(&mut self.dropped) {
+            if let Some(s) = self.slots.get_mut(&k)
+                && s.parent.is_none()
+            {
+                s.forgotten = true;
+            }
+        }
         let mut changed: Vec<NodeKey> = self
             .dirty
             .iter()
@@ -1231,6 +1252,33 @@ impl Tree {
         Changes {
             changed,
             removed: std::mem::take(&mut self.removed),
+        }
+    }
+
+    /// Whether a consumer forgot the node, on its own or with one above it.
+    fn forgotten(&self, key: NodeKey) -> bool {
+        let mut at = Some(key);
+        for _ in 0..=self.slots.len() {
+            let Some(s) = at.and_then(|k| self.slots.get(&k)) else {
+                break;
+            };
+            if s.forgotten {
+                return true;
+            }
+            at = s.parent;
+        }
+        false
+    }
+
+    /// Marks the node and all that is in it changed.
+    fn tell_again(&mut self, key: NodeKey) {
+        let mut todo = vec![key];
+        while let Some(k) = todo.pop() {
+            if let Some(s) = self.slots.get_mut(&k) {
+                s.forgotten = false;
+                self.dirty.insert(k);
+                todo.extend(&s.children);
+            }
         }
     }
 
@@ -1462,6 +1510,39 @@ mod tests {
         assert_eq!(t.parent(C), None);
         assert!(t.contains(C));
         assert_eq!(order(&t), vec![(1, 0), (2, 1)]);
+    }
+
+    /// AccessKit forgets a node no list names, with all that is in it.
+    #[test]
+    fn a_dropped_child_put_back_is_told_whole() {
+        let mut t = sample();
+        let _ = t.take_update();
+        t.set_children(NodeKey::ROOT, &[]);
+        assert_eq!(t.take_changes().changed, vec![NodeKey::ROOT]);
+        t.set_children(NodeKey::ROOT, &[A]);
+        assert_eq!(t.take_changes().changed, vec![NodeKey::ROOT, A, B, C]);
+        assert!(t.take_changes().is_empty(), "told once");
+    }
+
+    #[test]
+    fn what_leaves_a_dropped_node_is_told_too() {
+        let mut t = sample();
+        t.set_children(NodeKey::ROOT, &[]);
+        let _ = t.take_changes();
+        t.set_children(NodeKey::ROOT, &[C]);
+        assert_eq!(t.take_changes().changed, vec![NodeKey::ROOT, C]);
+        // What was above it goes: its other child is as unknown as it was.
+        assert!(t.remove(A));
+        t.set_children(NodeKey::ROOT, &[C, B]);
+        assert_eq!(t.take_changes().changed, vec![NodeKey::ROOT, B]);
+    }
+
+    #[test]
+    fn a_child_put_back_before_anyone_was_told_is_no_change_of_it() {
+        let mut t = sample();
+        t.set_children(NodeKey::ROOT, &[]);
+        t.set_children(NodeKey::ROOT, &[A]);
+        assert_eq!(t.take_changes().changed, vec![NodeKey::ROOT]);
     }
 
     #[test]
