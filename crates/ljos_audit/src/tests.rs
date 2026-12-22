@@ -2144,6 +2144,19 @@ fn an_audit_turns_recording_off_again_unless_the_host_watched() {
     assert!(e.recorded_turns().is_some_and(|r| r.turns > 0));
 }
 
+/// What a clean report says is of the scene, not of the machine. A budget
+/// of no time at all is the slowest machine there is: on the machine's
+/// clock every turn is over it, without a sleep or a load.
+#[test]
+fn a_clean_scene_is_clean_however_slow_the_machine() {
+    let e = engine();
+    e.set_turn_budget(Some(std::time::Duration::ZERO));
+    crate::watch(&e);
+    let mut s = mount(&e, &page(""));
+    let report = audit(&e, &mut s, Time::ZERO, &Options::desktop());
+    assert!(report.is_clean(), "expected nothing, found:\n{report}");
+}
+
 const TICKER: &str = "import QtQuick
 Item {
     width: 200; height: 100
