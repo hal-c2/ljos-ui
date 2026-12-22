@@ -4813,6 +4813,7 @@ print. Those the checker builds are marked ✓.
 | ✓ `ts-optional-exact` | An optional member is not set to `undefined` explicitly (`exactOptionalPropertyTypes`). |
 | ✓ `ts-variance` | Method parameters are contravariant, and mutable arrays are invariant. |
 | ✓ `ts-overwritten` | No member is written before a spread that always gives it again, as TypeScript says (TS2783). |
+| ✓ `ts-duplicate-member` | An object literal writes each member once, however its name is spelt; a getter and its setter are one member (TypeScript's TS1117, TS1118, TS1119 and TS2300, in its words). |
 | ✓ `ts-forbidden` | No `class`, `this` outside QML's scope object, prototypes, `delete`, `for…in`, `with`, `eval`, or `arguments`. |
 | ✓ `ts-boundary` | A compat `.js` module is called only through a `.d.ts` declaration (Q7, §14). |
 | ✓ `js-script` | A warning where a file imports a `.js` or `.mjs` file, which the checker does not hold to the subset; the fix is to write it as `.ts`. Each script the file reaches, directly or through another's `.import` or ECMAScript `import`, is still looked at for `XMLHttpRequest`, an error (`ts-forbidden`) at its own line, as in the file (§4.19). |
@@ -5005,6 +5006,12 @@ How it holds the other rules:
   whose type always has it, so nothing reads the value written; said at
   the first such member, beside what else is said there, as TypeScript
   says TS2783 beside TS2322.
+- `ts-duplicate-member`: a member an object literal writes twice (`a`,
+  `"a"`, `["a"]` and `[key]` of a `const key = "a"` are one name, as are
+  `1`, `"1"` and `0x1`), or an accessor or a method beside a member of
+  another kind. Said where TypeScript says it and in its words, beside what
+  else is said there; where it says both TS2300 and one of TS1117, TS1118
+  and TS1119 at one place, only the latter is said.
 - `ts-forbidden`: `class`, `this` in a `function` of a script's own (in
   QML's scope and its arrows, `this` is the scope object), `prototype`
   and `__proto__`, `delete`, `for…in`, `with`, `eval` and `arguments`.

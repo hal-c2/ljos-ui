@@ -22,6 +22,7 @@
 mod builtins;
 mod controller;
 mod cycle;
+mod duplicates;
 mod expr;
 mod interface;
 mod javascript;
@@ -122,9 +123,9 @@ pub(super) fn document<'a, O: TypeOracle>(
     found.retain(|(code, _, span)| !(is_style(*code) && map.is_written(span.start)));
     // A sum's `i18n-concat` starts where its first value does, a renamed
     // member's write where the write does, and a member a spread writes
-    // over where the member does, which may have a finding of its own;
-    // each is said.
-    let at = |code: &Code, span: &Span| (map.start(span.start), said_apart(*code));
+    // over, or one written twice, where the member does, which may have a
+    // finding of its own; each is said.
+    let at = |code: &Code, span: &Span| (map.start(span.start), beside(*code));
     found.sort_by_key(|(code, _, span)| at(code, span));
     found.dedup_by_key(|(code, _, span)| at(code, span));
     for (code, message, span) in found {
@@ -137,7 +138,7 @@ pub(super) fn document<'a, O: TypeOracle>(
                 .diagnostics
                 .retain(|d| !(d.code == Code::UnresolvedName && d.span.start == at));
         }
-        if !said_apart(code) && compiler.diagnostics.iter().any(|d| d.span.start == at) {
+        if beside(code) == 0 && compiler.diagnostics.iter().any(|d| d.span.start == at) {
             continue;
         }
         let span = compiler.span(span);
@@ -145,15 +146,18 @@ pub(super) fn document<'a, O: TypeOracle>(
     }
 }
 
-/// What is told beside whatever else is found where it starts: a sum's
-/// `i18n-concat` starts at its first value, a renamed member's write at the
-/// write, and a member a spread writes over (TS2783) at the member, which
-/// may be wrong in its own right too (TS2322 at the same key).
-fn said_apart(code: Code) -> bool {
-    matches!(
-        code,
-        Code::I18nConcat | Code::RenamedMember | Code::TsOverwritten
-    )
+/// Which of the findings at one place `code` is: one of each number is
+/// told. What is wrong with the value there is 0. A sum's `i18n-concat`
+/// starts at its first value, a renamed member's write at the write, and a
+/// member a spread writes over (TS2783) at the member, which may be wrong in
+/// its own right too (TS2322 at the same key); a member written twice
+/// (TS1117) may be both.
+fn beside(code: Code) -> u8 {
+    match code {
+        Code::I18nConcat | Code::RenamedMember | Code::TsOverwritten => 1,
+        Code::TsDuplicateMember => 2,
+        _ => 0,
+    }
 }
 
 /// The rules about how a script is written rather than what it does.
@@ -295,8 +299,8 @@ fn checked_modules(
                 .map(|(_, code, message, span)| (*code, message.clone(), module.map.span(*span)))
                 .chain(module.said.iter().cloned())
                 .collect();
-            here.sort_by_key(|(code, _, span)| (span.start, said_apart(*code)));
-            here.dedup_by_key(|(code, _, span)| (span.start, said_apart(*code)));
+            here.sort_by_key(|(code, _, span)| (span.start, beside(*code)));
+            here.dedup_by_key(|(code, _, span)| (span.start, beside(*code)));
             let lines = super::Lines::new(module.original);
             let diagnostics = here
                 .into_iter()
@@ -3917,6 +3921,129 @@ mod tests {
         // In the order of the file, not of the checker's walk.
         found.sort();
         found
+    }
+
+    /// The members an object literal writes twice, for spellings of a name
+    /// the scenarios leave out, held to TypeScript 7.0.2's verdict: the
+    /// column in the literal and the number of what it says there (TS1117,
+    /// TS1118 or TS1119 where it says TS2300 too). A key named by a
+    /// constant is declared after the others, and one TypeScript only
+    /// reads the text of never is.
+    #[test]
+    fn a_member_written_twice_is_said_where_typescript_says_it() {
+        type Said = &'static [(usize, u16)];
+        const LITERALS: [(&str, Said); 31] = [
+            ("{ a() { }, [key]: 1 }", &[(3, 2300), (12, 1119)]),
+            ("{ [key]: 1, a() { } }", &[(3, 2300), (13, 1119)]),
+            ("{ a: 1, [key]() { } }", &[(3, 2300), (9, 1119)]),
+            ("{ [key]() { }, [key]() { } }", &[(16, 2300)]),
+            (
+                "{ a: 1, [key]() { }, [key]: 2 }",
+                &[(3, 2300), (9, 1119), (22, 2300)],
+            ),
+            (
+                "{ get a() { return 1 }, get [key]() { return 1 } }",
+                &[(7, 2300), (29, 1118)],
+            ),
+            ("{ get a() { return 1 }, set [key](x: number) { } }", &[]),
+            (
+                "{ get [key]() { return 1 }, a() { }, set a(x: number) { } }",
+                &[(7, 2300), (29, 1119), (42, 2300)],
+            ),
+            ("{ a: 1, [held.key]: 2 }", &[(9, 1117)]),
+            ("{ a: 1, [(\"a\")]: 2 }", &[(9, 1117)]),
+            ("{ [(\"a\")]() { }, a: 1 }", &[(18, 1119)]),
+            ("{ a: 1, [\"a\" as const]: 2 }", &[(9, 1117)]),
+            ("{ a: 1, [`${key}`]: 2 }", &[(9, 1117)]),
+            ("{ a: 1, [/* [ */ key /* ] */]: 2 }", &[(9, 1117)]),
+            (
+                "{ get /* [ */ [key]() { return 1 }, get [key]() { return 1 } }",
+                &[(15, 2300), (41, 1118)],
+            ),
+            ("{ a: 1, [either]: 2 }", &[]),
+            ("{ a: 1, [one]: 2 }", &[]),
+            ("{ 1: 1, [one]: 2 }", &[(9, 1117)]),
+            ("{ a: 1, [name()]: 2 }", &[(9, 1117)]),
+            ("{ [name()]() { }, a: 1 }", &[(19, 1119)]),
+            ("{ a: 1, [held[\"key\"]]: 2 }", &[(9, 1117)]),
+            ("{ a: 1, [key!]: 2 }", &[(9, 1117)]),
+            ("{ a: 1, [key satisfies string]: 2 }", &[(9, 1117)]),
+            ("{ ab: 1, [`${key}b`]: 2 }", &[(10, 1117)]),
+            ("{ a: 1, [`a${text}`]: 2 }", &[]),
+            ("{ a: 1, [text]: 2 }", &[]),
+            ("{ \"-0\": 1, [-0]: 2 }", &[(12, 1117)]),
+            ("{ 0: 1, [-0]: 2 }", &[]),
+            ("{ 1: 1, [+1]: 2 }", &[(9, 1117)]),
+            ("{ __proto__: 1, \"__proto__\": 2 }", &[(17, 1117)]),
+            (
+                "{ async *a() { }, get a() { return 1 }, a: 1 }",
+                &[(10, 2300), (23, 1119), (41, 2300)],
+            ),
+        ];
+        for (literal, said) in LITERALS {
+            let source = format!(
+                "const key = \"a\"\n\
+                 export function read(held: {{ readonly key: \"a\" }}, either: \"a\" | \"b\", name: () => \"a\", one: 1, text: string) {{\n\
+                 return (\n{literal}\n)\n}}\n"
+            );
+            let mut found: Vec<(usize, u16)> = findings(&source, Code::TsDuplicateMember)
+                .into_iter()
+                .map(|(_, column, _, message)| {
+                    let number = match message.as_str() {
+                        "An object literal cannot have multiple properties with the same name." => {
+                            1117
+                        }
+                        "An object literal cannot have multiple get/set accessors with the same name." => {
+                            1118
+                        }
+                        "An object literal cannot have property and accessor with the same name." => {
+                            1119
+                        }
+                        _ => 2300,
+                    };
+                    (column, number)
+                })
+                .collect();
+            // A literal read twice is said once, by the report.
+            found.dedup();
+            assert_eq!(found, said, "{literal}");
+        }
+    }
+
+    /// Where tsc 7.0.2 says TS2783: at the first of the members with the name,
+    /// which an accessor is no member of but may be the first of.
+    #[test]
+    fn a_member_written_twice_is_overwritten_once_where_typescript_says_it() {
+        const LITERALS: [(&str, &[usize]); 12] = [
+            ("{ a: 1, a: 2, ...one }", &[3]),
+            ("{ a: 1, get a() { return 1 }, ...one }", &[3]),
+            ("{ get a() { return 1 }, a: 1, ...one }", &[7]),
+            (
+                "{ get a() { return 1 }, set a(x: number) { }, ...one }",
+                &[],
+            ),
+            ("{ a() { }, a: 1, ...one }", &[12]),
+            ("{ a: 1, a() { }, ...one }", &[9]),
+            ("{ a() { }, a() { }, ...one }", &[12]),
+            ("{ a: 1, ...one, a: 2 }", &[3]),
+            ("{ a: 1, ...one, a: 2, ...one }", &[3]),
+            ("{ a: 1, a: 2, ...maybe }", &[]),
+            ("{ a: 1, a: 2, ...maybe, ...one }", &[3]),
+            ("{ a: 1, \"a\": 2, [\"a\"]: 3, ...one }", &[3]),
+        ];
+        for (literal, said) in LITERALS {
+            let source = format!(
+                "const one: {{ a: number }} = {{ a: 1 }}\n\
+                 const maybe: {{ a?: number }} = {{}}\n\
+                 export const v =\n{literal}\n"
+            );
+            let mut found: Vec<usize> = findings(&source, Code::TsOverwritten)
+                .into_iter()
+                .map(|(_, column, _, _)| column)
+                .collect();
+            found.dedup();
+            assert_eq!(found, said, "{literal}");
+        }
     }
 
     /// A key two index signatures cover reads as what both give it, in

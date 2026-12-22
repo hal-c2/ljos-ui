@@ -145,6 +145,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// is made from the names written in the spec, and it would not have
     /// that member.
     fn spec_members(&mut self, object: &ObjectExpression<'a>, what: &str) {
+        self.duplicates(object);
         for property in &object.properties {
             let at = match property {
                 ObjectPropertyKind::SpreadProperty(spread) => spread.span,
