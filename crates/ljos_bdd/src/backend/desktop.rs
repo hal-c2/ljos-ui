@@ -30,7 +30,7 @@ use ljos_bench::wayland::Pointer;
 use ljos_child::Reaped;
 use serde_json::{Value, json};
 
-use super::attached::{Running, SEEN};
+use super::attached::{Running, SEEN, counted};
 use super::inspector::{Ask, Seen};
 use super::{
     A11yNode, Backend, BackendError, Files, Input, LogEntry, LogLevel, Platform, PointerStep,
@@ -133,6 +133,9 @@ pub struct DesktopBackend {
     work_from: Vec<(&'static str, Counted)>,
     /// What the agent was last answered.
     seen: Seen,
+    /// The counts (`app_watch`'s) of the frame the last picture was taken
+    /// of.
+    grabbed: Option<Value>,
     /// Whether the pointer's button is held.
     held: bool,
     /// What the application's environment has besides the sandbox's.
@@ -172,6 +175,19 @@ impl Drop for DesktopBackend {
             eprintln!("[desktop] the seat's keyboard was not given back: {err}");
         }
     }
+}
+
+/// A root in words, from its row of `app_objects`: its type, its
+/// `objectName` and where it is declared.
+fn shown_root(row: &Value) -> String {
+    let Some(ty) = row["type"].as_str() else {
+        return "none".into();
+    };
+    let name = row["object_name"].as_str().filter(|n| !n.is_empty());
+    let name = name.map_or_else(String::new, |n| format!(" \"{n}\""));
+    let at = row["at"].as_str();
+    let at = at.map_or_else(String::new, |at| format!(" of {at}"));
+    format!("{ty}{name}{at}")
 }
 
 /// Gives the sandbox's seat its keyboard, or takes it away
@@ -744,7 +760,8 @@ impl Backend for DesktopBackend {
         // with its last frame presented; the compositor shows that frame
         // a moment later.
         let deadline = Instant::now() + PICTURE;
-        self.running()?.presented(deadline)?;
+        self.grabbed = None;
+        self.grabbed = Some(self.running()?.presented(deadline)?);
         let display = self
             .sandbox
             .as_ref()
@@ -808,6 +825,28 @@ impl Backend for DesktopBackend {
         writer.write_image_data(&rgba).map_err(encoding)?;
         writer.finish().map_err(encoding)?;
         Ok(png)
+    }
+
+    fn grabbed(&mut self) -> Option<String> {
+        let taken = self.grabbed.clone()?;
+        // Asked only once a picture was not the one wanted: listing the
+        // root wakes the application, which no reading may. The UI thread
+        // answers it, after the pass under way, so the counts asked for
+        // next are of what that pass drew.
+        let running = self.running().ok()?;
+        let root = running.ask("app_objects", json!({"depth": 0, "max": 1}));
+        let now = running
+            .ask("app_watch", json!({"topics": ["rests"]}))
+            .ok()?;
+        let shows = match &root {
+            Ok(told) => shown_root(&told["objects"][0]),
+            Err(why) => format!("not known ({why})"),
+        };
+        Some(format!(
+            "taken at {}; the application is now at {} and its root is {shows}",
+            counted(&taken),
+            counted(&now["counts"])
+        ))
     }
 
     fn as_files(&mut self) -> Option<&mut dyn Files> {
@@ -961,7 +1000,6 @@ impl Reload for DesktopBackend {
             Some(text) => std::fs::write(&path, text)?,
             None => std::fs::remove_file(&path)?,
         }
-        let deadline = Instant::now() + SEEN;
         let wait_ms = u64::try_from(SEEN.as_millis()).unwrap_or(u64::MAX);
         let told = self.running()?.ask(
             "app_watch",
@@ -973,7 +1011,11 @@ impl Reload for DesktopBackend {
                 SEEN.as_secs()
             )));
         }
-        self.running()?.presented(deadline)
+        // The reload is counted as its pass starts. The frame of what it
+        // put in place is an event of its own, with a time of its own: what
+        // the first wait left could be nothing.
+        self.running()?.presented(Instant::now() + SEEN)?;
+        Ok(())
     }
 }
 
@@ -1535,5 +1577,19 @@ impl Drop for Compositing {
         {
             eprintln!("[desktop] KDE's blur is still announced: {err}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_root_is_named_by_its_type_its_object_name_and_its_file() {
+        let row = json!({"type": "Window", "object_name": "main", "at": "Default.qml:2:1"});
+        assert_eq!(shown_root(&row), "Window \"main\" of Default.qml:2:1");
+        let bare = json!({"type": "Window", "object_name": "", "at": null});
+        assert_eq!(shown_root(&bare), "Window");
+        assert_eq!(shown_root(&Value::Null), "none");
     }
 }

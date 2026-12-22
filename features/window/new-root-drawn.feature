@@ -123,3 +123,37 @@ Feature: A window shows the root put in it at once
     Then the pixel at 190, 90 of the window is "#0000ff"
     And the property "width" of "second-unsized" is 200
     And the property "height" of "second-unsized" is 100
+
+  # A reload is told to whoever waits for it before the first frame of what
+  # it put in place is drawn. Drawing this one takes the better part of a
+  # second, so a step that read the window as soon as it was told would see
+  # the old root. Many canvases take it, as one script that ran for that
+  # long would be interrupted.
+  Scenario: A shell that takes long to draw is read once its first frame is shown
+    When the file "Shell.qml" is changed to:
+      """qml
+      import QtQuick
+      Window { width: 200; height: 100; visible: true; color: "#0000ff" }
+      """
+    Then the pixel at 100, 50 of the window is "#0000ff"
+    When the file "Shell.qml" is changed to:
+      """qml
+      import QtQuick
+      Window {
+        width: 200; height: 100; visible: true; color: "#ffff00"
+        Repeater {
+          model: 16
+          Canvas {
+            width: 200; height: 100
+            onPaint: {
+              const drawn = Date.now() + 50
+              while (Date.now() < drawn) {}
+              const ctx = getContext("2d")
+              ctx.fillStyle = "#00ff00"
+              ctx.fillRect(0, 0, 200, 100)
+            }
+          }
+        }
+      }
+      """
+    Then the pixel at 100, 50 of the window is "#00ff00"

@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::attached::{Reached, Running, SEEN};
+use super::attached::{Reached, Running, SEEN, is_stale};
 use super::inspector::{Ask, Seen};
 use super::{
     Assistive, Backend, BackendError, Device, LogEntry, LogLevel, Platform, PointerStep, QmlFile,
@@ -3215,9 +3215,12 @@ fn trimmed_bytes(line: &str) -> Option<usize> {
 }
 
 /// What in the UI thread's last rest (`app_watch`'s `rest`) is still to
-/// be done, if anything: a wake it asked for, a frame it owes, an
-/// animation under way.
+/// be done, if anything: the pass of a reload or input that came after it,
+/// a wake it asked for, a frame it owes, an animation under way.
 fn not_idle(rest: &Value) -> Option<String> {
+    if is_stale(rest) {
+        return Some("the pass of its last reload or input has not ended".into());
+    }
     if let Some(ms) = rest["wake_in_ms"].as_u64() {
         return Some(format!("it asks to be woken in {ms} ms"));
     }
@@ -4474,6 +4477,9 @@ mod tests {
         assert!(not_idle(&rest(json!(16), false, false)).is_some_and(|w| w.contains("16 ms")));
         assert!(not_idle(&rest(Value::Null, true, false)).is_some_and(|w| w.contains("frame")));
         assert!(not_idle(&rest(Value::Null, false, true)).is_some_and(|w| w.contains("animation")));
+        let mut before = rest(Value::Null, false, false);
+        before["stale"] = json!(true);
+        assert!(not_idle(&before).is_some_and(|w| w.contains("pass")));
     }
 
     #[test]

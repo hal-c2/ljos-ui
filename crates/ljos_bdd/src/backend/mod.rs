@@ -342,6 +342,14 @@ pub trait Backend: fmt::Debug {
     /// PNG bytes of the window.
     fn grab(&mut self) -> Result<Vec<u8>>;
 
+    /// Which frame the last [`grab`](Self::grab) read and which root the
+    /// application shows now, in words, for a picture that is not the one
+    /// wanted. `None` where the picture is made when it is asked for, so
+    /// that it can only be of the scene as it is.
+    fn grabbed(&mut self) -> Option<String> {
+        None
+    }
+
     /// The scenario as a device with a panel `width` by `height` draws
     /// it: the same program, time and pointer, with no JavaScript engine,
     /// on the device's own types and renderer.
