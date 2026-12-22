@@ -3771,12 +3771,25 @@ cannot read says so in its name, and so does a component that Qt cannot.
   are `file-clash`, an error of `ljos check` on both: a directory import,
   a `qmldir` and a reader would each have to pick one. A run reads the
   `.ljos` one, the file a migration wrote, and says it left the `.qml`
-  out and why, as it says of any file it leaves out. `qml-ljos-syntax`'s
+  out and why, as it says of any file it leaves out. That holds for every
+  way a program is run: `ljos run`, `ljos render`, a build (`ljos::build`),
+  a directory compiled at start-up (`App::qml_dirs`) and a user's directory
+  (`App::user_qml`), where the note goes to the log. None of them fails for
+  it. `qml-ljos-syntax`'s
   rename never lands on an existing file; where the `.ljos` is there,
   the fix is not offered and the message names the file in the way.
   `ljos migrate` keeps such a `.qml` file as it is, neither lowered nor
   renamed, says which file is in the way, and exits with status 2: lowered
   in place it would be Ljós's API in a `.qml` file, which does not run.
+- **One name in two places.** Files laid over others are another matter:
+  a user's file over the application's (`App::user_qml`), and a file of an
+  earlier directory over a later one's (`-I`, `App::qml_dirs`). The
+  one on top is read whichever extension each has, so a user's `Card.qml`
+  replaces the application's `Card.ljos` as well as the other way round,
+  and nothing is said, since replacing it is what the file is for. While
+  the program runs the same holds after each save: a file added on top
+  takes the place of what is under it, and what is under it is read again
+  once the one on top is removed or renamed.
 - **Where files are found.** Everything that looks for a project's QML
   files looks for `.ljos` files beside them: a directory imported by path
   (`import "parts"`), the files of a module's directory, `qmldir` entries
@@ -3878,7 +3891,10 @@ this one does not build, kept running; both read `.ljos` now, and
 
 DECISION: `.ljos` wins a clash at run time and is an error in the check.
 The clash is what a half-made migration leaves, and the `.ljos` file is
-the one it wrote.
+the one it wrote. A build is a run here: it warns and goes on.
+
+DECISION: which place a file is in comes before its extension. A user who
+writes `Card.qml` over an application's `Card.ljos` asked for theirs.
 
 DECISION: no fallback between the extensions in a URL. A URL that found
 `Page.ljos` when it said `Page.qml` would make a file's name a guess
