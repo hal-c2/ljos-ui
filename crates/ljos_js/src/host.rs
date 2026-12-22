@@ -2617,6 +2617,10 @@ impl JsHost {
             }
             if let Some((from, names)) = &base {
                 for name in &names.members {
+                    // A property of the type hides the base's.
+                    if def.props.iter().any(|p| p.name == *name) {
+                        continue;
+                    }
                     if let Some(sig) = take(&mut own_signals, name, |s| s.name.as_str()) {
                         signal_fn::install(&proto, sig)?;
                     } else if let Some(m) = take(&mut own_methods, name, |m| m.name.as_str()) {
@@ -2652,7 +2656,16 @@ impl JsHost {
                 install_to_string(ctx, &proto, def.name.clone())?;
             }
             if !def.plain {
-                install_to_json(ctx, &proto)?;
+                // A member declared by the name is what a script calls.
+                if !listing.names(TO_JSON) {
+                    install_to_json(ctx, &proto)?;
+                }
+                if !listing.names(HAS_OWN) {
+                    match &base {
+                        Some((from, _)) => copy_entry(ctx, from, &proto, HAS_OWN)?,
+                        None => install_has_own(ctx, &proto)?,
+                    }
+                }
             }
             let proto = Persistent::save(ctx, proto);
             if let Some(outside) = outside_share {
@@ -4835,6 +4848,13 @@ pub(crate) struct Listing {
     engine_owned: bool,
 }
 
+impl Listing {
+    /// Whether the type or one it extends has a member `name`.
+    fn names(&self, name: &str) -> bool {
+        self.props.iter().chain(&self.members).any(|n| n == name)
+    }
+}
+
 /// A property of a type, as its wrappers answer for it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Slot {
@@ -4920,6 +4940,57 @@ fn install_to_string<'js>(
         Property::from(to_string).writable().configurable(),
     )?;
     Ok(())
+}
+
+const HAS_OWN: &str = "hasOwnProperty";
+const TO_JSON: &str = "toJSON";
+
+/// Gives `proto` a `hasOwnProperty` that is true for every member of its
+/// type. They are entries of the prototype, which JavaScript's own method
+/// does not look at; on Qt they are the object's.
+fn install_has_own<'js>(ctx: &Ctx<'js>, proto: &Object<'js>) -> rquickjs::Result<()> {
+    let has_own = Function::new(
+        ctx.clone(),
+        |ctx: Ctx<'js>, This(this): This<Object<'js>>, name: Rest<Value<'js>>| {
+            let Some(name) = name.0.first() else {
+                return Ok(false);
+            };
+            if owns(&ctx, &this, name)? {
+                return Ok(true);
+            }
+            let ours = name
+                .as_string()
+                .and_then(|n| n.to_string().ok())
+                .is_some_and(|n| n == HAS_OWN || n == TO_JSON);
+            match this.get_prototype() {
+                Some(proto) if !ours => owns(&ctx, &proto, name),
+                _ => Ok(false),
+            }
+        },
+    )?
+    .with_name(HAS_OWN)?;
+    proto.prop(HAS_OWN, Property::from(has_own).writable().configurable())
+}
+
+/// Whether `o` itself has a property `name`; its getter is not run.
+fn owns<'js>(ctx: &Ctx<'js>, o: &Object<'js>, name: &Value<'js>) -> rquickjs::Result<bool> {
+    use rquickjs::qjs;
+    let c = ctx.as_raw().as_ptr();
+    // SAFETY: the context is alive for the call, and the object and the
+    // name are its. With no descriptor to fill, nothing is handed over.
+    let has = unsafe {
+        let atom = qjs::JS_ValueToAtom(c, name.as_raw());
+        if atom == qjs::JS_ATOM_NULL {
+            return Err(rquickjs::Error::Exception);
+        }
+        let has = qjs::JS_GetOwnProperty(c, std::ptr::null_mut(), o.as_raw(), atom);
+        qjs::JS_FreeAtom(c, atom);
+        has
+    };
+    if has < 0 {
+        return Err(rquickjs::Error::Exception);
+    }
+    Ok(has > 0)
 }
 
 /// Gives `proto` a `toJSON` for `JSON.stringify` of an object of its type.

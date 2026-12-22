@@ -10,6 +10,7 @@ mod navigation;
 mod popups;
 mod reset_tags;
 mod scroll;
+mod shadowed_methods;
 mod shell_hold;
 mod text_controls;
 mod unread_bindings;

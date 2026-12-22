@@ -371,11 +371,32 @@ impl fmt::Debug for MethodInfo {
     }
 }
 
+/// What a script finds by a name on an object ([`MetaObject::member`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemberIndex {
+    Property(PropIndex),
+    Signal(SignalIndex),
+    Method(MethodIndex),
+}
+
+impl MemberIndex {
+    pub fn property(self) -> Option<PropIndex> {
+        match self {
+            MemberIndex::Property(p) => Some(p),
+            MemberIndex::Signal(_) | MemberIndex::Method(_) => None,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Lookup {
     props: FxHashMap<Atom, PropIndex>,
     signals: FxHashMap<Atom, SignalIndex>,
     methods: FxHashMap<Atom, MethodIndex>,
+    /// What a script finds by each name that is in more than one of the
+    /// three, or that a script finds nothing the type declares by. Empty
+    /// for nearly every type.
+    mixed: FxHashMap<Atom, Option<MemberIndex>>,
     /// The properties with a [`Reset::Absent`] or a
     /// [`Reset::FollowFromCreation`], and what gives each its first value.
     /// Empty for nearly every type.
@@ -386,6 +407,23 @@ struct Lookup {
     /// The default property, inherited if the type sets none.
     default: Option<PropIndex>,
 }
+
+/// The methods every object has of its own, which nothing a type declared
+/// in QML declares takes the place of for a script.
+const OBJECT_OWN: [&str; 2] = ["destroy", "toString"];
+
+/// What a script may call on any object, though its type lists none of
+/// them, and by the bare name on the object it belongs to. What the
+/// compiler takes for a member (`ljos_front::names`) says the same.
+pub(crate) const OBJECT_METHODS: [&str; 7] = [
+    "destroy",
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "toLocaleString",
+    "toString",
+    "valueOf",
+];
 
 /// What in QML declares a type: an object prints by it (`String(item)`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -501,11 +539,83 @@ impl MetaObject {
             for (i, m) in self.methods.iter().enumerate() {
                 l.methods.insert(m.name.clone(), MethodIndex(i as u32));
             }
+            for (name, m) in &l.methods {
+                let m = MemberIndex::Method(*m);
+                let p = l.props.get(name).copied().map(MemberIndex::Property);
+                let s = l.signals.get(name).copied().map(MemberIndex::Signal);
+                if p.is_some() || s.is_some() {
+                    let found = self.nearest([p, Some(m), s]);
+                    l.mixed.insert(name.clone(), found);
+                }
+            }
+            for (name, s) in &l.signals {
+                if let Some(p) = l.props.get(name)
+                    && !l.methods.contains_key(name)
+                {
+                    let found = self.nearest([
+                        Some(MemberIndex::Property(*p)),
+                        Some(MemberIndex::Signal(*s)),
+                    ]);
+                    l.mixed.insert(name.clone(), found);
+                }
+            }
+            // Qt 6.11: a member declared as `toString` or `destroy` loads,
+            // and a script still reaches the object's own.
+            if self.declared.is_some() {
+                for name in OBJECT_OWN {
+                    if l.props.contains_key(name)
+                        || l.signals.contains_key(name)
+                        || l.methods.contains_key(name)
+                    {
+                        l.mixed.insert(Atom::new(name), None);
+                    }
+                }
+            }
             l.default = self
                 .default_property()
                 .and_then(|name| l.props.get(name).copied());
             l
         })
+    }
+
+    /// The one of `found` that the most derived type declares, and of two
+    /// that one type declares the first.
+    fn nearest<const N: usize>(&self, found: [Option<MemberIndex>; N]) -> Option<MemberIndex> {
+        // `min_by_key` keeps the first of equals.
+        found
+            .into_iter()
+            .flatten()
+            .min_by_key(|m| self.declared_above(*m))
+    }
+
+    /// How many bases up from this type the one that declares `m` is.
+    fn declared_above(&self, m: MemberIndex) -> usize {
+        self.chain()
+            .position(|t| match m {
+                MemberIndex::Property(p) => p.0 >= t.property_offset,
+                MemberIndex::Signal(s) => s.0 >= t.signal_offset,
+                MemberIndex::Method(m) => m.0 >= t.method_offset,
+            })
+            .unwrap_or(usize::MAX)
+    }
+
+    /// What a script finds by `name` on an object of this type: what the
+    /// most derived type that has the name declares by it. Where one type
+    /// declares a property and a signal or a method of one name, it is the
+    /// property. [`MetaObject::property_index`] and its two siblings each
+    /// find a name among their own kind alone, whatever hides it.
+    pub fn member(&self, name: &str) -> Option<MemberIndex> {
+        crate::lookups::member();
+        let l = self.lookup();
+        if !l.mixed.is_empty()
+            && let Some(found) = l.mixed.get(name)
+        {
+            return *found;
+        }
+        let property = l.props.get(name).copied().map(MemberIndex::Property);
+        property
+            .or_else(|| l.methods.get(name).copied().map(MemberIndex::Method))
+            .or_else(|| l.signals.get(name).copied().map(MemberIndex::Signal))
     }
 
     /// The properties that hold what a function gives until they are given

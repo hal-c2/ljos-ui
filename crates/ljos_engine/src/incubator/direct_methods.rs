@@ -117,7 +117,7 @@ impl Engine {
                 // bound to its object (`Engine::method_js`).
                 Arg::Property { object, name } => {
                     let o = inst.resolve(*object)?;
-                    self.find_property(o, name)?;
+                    self.find_member(o, name)?.property()?;
                     DirectParam::Read(held(o)?, name.clone())
                 }
                 Arg::Namespace {

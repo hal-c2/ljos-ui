@@ -202,14 +202,15 @@ impl Engine {
         slot.link(&meta, find)
     }
 
-    /// The property `name` of `obj`, through `slot`.
+    /// The property a script finds by `name` on `obj`, through `slot`;
+    /// none where the name is a function's or a signal's.
     pub(crate) fn linked_property(
         &self,
         obj: ObjectId,
         slot: &Slot,
         name: &str,
     ) -> Option<PropIndex> {
-        self.linked(obj, slot, |m| m.property_index(name))
+        self.linked(obj, slot, |m| m.member(name)?.property())
     }
 
     /// The flags of property `prop` of `obj`; empty for a dead object.
@@ -226,7 +227,8 @@ impl Engine {
     /// `head`: a group (`anchors`) and not an alias of one elsewhere.
     pub(crate) fn own_group(&self, obj: ObjectId, path: &[ljos_ir::Text], head: &Slot) -> bool {
         let [name] = path else { return false };
-        self.linked_property(obj, head, name).is_some_and(|p| {
+        let found = self.linked(obj, head, |m| m.property_index(name));
+        found.is_some_and(|p| {
             let f = self.property_flags(obj, p);
             f.contains(PropertyFlags::GROUP) && !f.contains(PropertyFlags::ALIAS)
         })

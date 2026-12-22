@@ -8,7 +8,7 @@
 //! of an error the caller has to route: a binding that throws keeps its
 //! value, a handler that throws is skipped, as in Qt.
 
-use crate::collections::HashMap;
+use crate::collections::{HashMap, HashSet};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
@@ -36,7 +36,8 @@ pub(crate) use crate::js_common::{
     NEEDS_JS, QT_ENUM_KEYS, forwarded_prop, holds_js, obj_to_u64, qt_class, qt_enum_key, u64_to_obj,
 };
 use crate::log::LogLevel;
-use crate::meta::{Declared, MetaRef, PropertyAccess, PropertyFlags};
+use crate::meta::{Declared, MemberIndex, MetaRef, PropertyAccess, PropertyFlags};
+use crate::object::ObjectFlags;
 use crate::types::TypeTag;
 use crate::value::{Color, Font, JsHandle, Value};
 use crate::value_faces;
@@ -63,6 +64,10 @@ const ERROR_PLACE: &str = r#"(() => {
 
 /// Method id of `destroy()`.
 const DESTROY_ID: u32 = u32::MAX;
+
+/// Why `destroy()` throws, in Qt's words. The prelude's `__ljos_group` says
+/// it too.
+const INDESTRUCTIBLE: &str = "Invalid attempt to destroy() an indestructible object";
 
 /// A JS function connected to a signal from JS (`sig.connect(f)`), kept so
 /// `sig.disconnect(f)` can find it.
@@ -393,20 +398,15 @@ impl JsState {
         }
     }
 
-    fn type_id(&self, engine: &Engine, meta: &MetaRef) -> Result<HostTypeId, JsFault> {
-        self.prototype(engine, meta, true)
+    fn type_id(&self, meta: &MetaRef) -> Result<HostTypeId, JsFault> {
+        self.prototype(meta, true)
     }
 
     /// The prototype of `meta`'s objects. It is given its base's accessors,
     /// so a type's first object builds only what its type adds; `named`, the
     /// name it prints with too. Only a type of its own is numbered
     /// ([`JsState::printed`]), in the order scripts first meet its objects.
-    fn prototype(
-        &self,
-        engine: &Engine,
-        meta: &MetaRef,
-        named: bool,
-    ) -> Result<HostTypeId, JsFault> {
+    fn prototype(&self, meta: &MetaRef, named: bool) -> Result<HostTypeId, JsFault> {
         let key = core::ptr::from_ref::<crate::meta::MetaObject>(meta) as usize;
         let known = self.types.borrow().get(&key).map(|(_, id, n)| (*id, *n));
         if let Some((id, was_named)) = known {
@@ -421,12 +421,12 @@ impl JsState {
             return Ok(id);
         }
         let base = match meta.base.as_ref().filter(|b| extends(meta, b)) {
-            Some(b) => Some(self.prototype(engine, b, false)?),
+            Some(b) => Some(self.prototype(b, false)?),
             None => None,
         };
         let mut def = match base {
             Some(_) => own_type_def(meta),
-            None => type_def(engine, meta),
+            None => type_def(meta),
         };
         def.base = base;
         if named {
@@ -497,84 +497,84 @@ fn writable(p: &crate::PropertyInfo) -> bool {
     !p.flags.contains(PropertyFlags::GROUP) || p.reset.is_some()
 }
 
-/// The JS shape of a type. Every property is an accessor, dotted grouped
-/// leaves included (`obj["border.width"]`), so the group proxy can reach
-/// them; a later property of the same name shadows an earlier one.
-fn type_def(_engine: &Engine, meta: &MetaRef) -> TypeDef {
-    let mut props: Vec<PropDef> = Vec::new();
-    let mut seen: HashMap<&str, usize> = HashMap::new();
-    for (i, p) in meta.properties.iter().enumerate() {
-        let def = PropDef {
-            name: p.name.to_string(),
-            id: i as u32,
-            writable: writable(p),
-        };
-        match seen.get(p.name.as_str()) {
-            Some(at) => props[*at] = def,
-            None => {
-                seen.insert(p.name.as_str(), props.len());
-                props.push(def);
-            }
-        }
+/// The JS shape of a type: an entry for each name, for what a script finds
+/// by it ([`MetaObject::member`](crate::meta::MetaObject::member)). Every
+/// property is an accessor, dotted grouped leaves included
+/// (`obj["border.width"]`), so the group proxy can reach them.
+fn type_def(meta: &MetaRef) -> TypeDef {
+    let mut def = entries(meta, 0, 0, 0);
+    if meta.member("parent").is_none() && is(meta, "Item") {
+        def.props.push(parent_def());
     }
-    let is_item = is(meta, "Item");
-    if !seen.contains_key("parent") && is_item {
-        props.push(PropDef {
-            name: "parent".into(),
-            id: PARENT_ID,
-            writable: false,
-        });
-    }
-    let mut methods: Vec<MethodDef> = Vec::new();
-    let mut seen_m: HashMap<&str, usize> = HashMap::new();
-    for (i, m) in meta.methods.iter().enumerate() {
-        let def = MethodDef {
-            name: m.name.to_string(),
-            id: i as u32,
-            copied: copied_params(&m.params),
-        };
-        match seen_m.get(m.name.as_str()) {
-            Some(at) => methods[*at] = def,
-            None => {
-                seen_m.insert(m.name.as_str(), methods.len());
-                methods.push(def);
-            }
-        }
-    }
-    if !seen_m.contains_key("destroy") {
-        methods.push(MethodDef {
+    if !def.methods.iter().any(|m| m.name == "destroy") {
+        def.methods.push(MethodDef {
             name: "destroy".into(),
             id: DESTROY_ID,
             copied: 0,
         });
     }
-    let mut signals: Vec<SignalDef> = Vec::new();
-    let mut seen_s: HashMap<&str, usize> = HashMap::new();
-    for (i, s) in meta.signals.iter().enumerate() {
-        if seen.contains_key(s.name.as_str()) || seen_m.contains_key(s.name.as_str()) {
-            continue;
-        }
-        let def = SignalDef {
-            name: s.name.to_string(),
-            id: i as u32,
-        };
-        match seen_s.get(s.name.as_str()) {
-            Some(at) => signals[*at] = def,
-            None => {
-                seen_s.insert(s.name.as_str(), signals.len());
-                signals.push(def);
-            }
-        }
+    def
+}
+
+/// `parent` of an item: the object it is shown in.
+fn parent_def() -> PropDef {
+    PropDef {
+        name: "parent".into(),
+        id: PARENT_ID,
+        writable: false,
     }
-    TypeDef {
+}
+
+/// The entries of `meta` from these on in its three tables, each under its
+/// name where it is what a script finds by it. A name keeps the place of
+/// the first entry that has it.
+fn entries(meta: &MetaRef, props: u32, methods: u32, signals: u32) -> TypeDef {
+    let mut def = TypeDef {
         name: meta.name.to_string(),
-        props,
-        methods,
-        signals,
+        props: Vec::new(),
+        methods: Vec::new(),
+        signals: Vec::new(),
         plain: meta.plain_object,
         base: None,
         engine_owned: engine_owned(meta),
+    };
+    let mut seen: HashSet<&str> = HashSet::new();
+    let names = (meta.properties.iter().skip(props as usize).map(|p| &p.name))
+        .chain(meta.methods.iter().skip(methods as usize).map(|m| &m.name))
+        .chain(meta.signals.iter().skip(signals as usize).map(|s| &s.name));
+    for name in names {
+        if !seen.insert(name.as_str()) {
+            continue;
+        }
+        // One found in a base has its entry from the base's prototype.
+        match meta.member(name) {
+            // A role or a key named `destroy` leaves the object its own.
+            Some(MemberIndex::Property(p)) if p.0 >= props && name != "destroy" => {
+                if let Some(info) = meta.property(p) {
+                    def.props.push(PropDef {
+                        name: name.to_string(),
+                        id: p.0,
+                        writable: writable(info),
+                    });
+                }
+            }
+            Some(MemberIndex::Method(m)) if m.0 >= methods => {
+                if let Some(info) = meta.method(m) {
+                    def.methods.push(MethodDef {
+                        name: name.to_string(),
+                        id: m.0,
+                        copied: copied_params(&info.params),
+                    });
+                }
+            }
+            Some(MemberIndex::Signal(s)) if s.0 >= signals => def.signals.push(SignalDef {
+                name: name.to_string(),
+                id: s.0,
+            }),
+            _ => {}
+        }
     }
+    def
 }
 
 /// Whether registering `meta` is outside a dispatch's share of the heap
@@ -603,61 +603,17 @@ fn copied_params(params: &[(Atom, TypeTag)]) -> u32 {
 /// this one is given (`extends`), does not have already: its own entries that
 /// win, as there. An inherited entry that wins is the base's winner too.
 fn own_type_def(meta: &MetaRef) -> TypeDef {
-    let at = |i: usize, o: u32| u32::try_from(i).unwrap_or(u32::MAX) + o;
-    let mut props = Vec::new();
-    for (i, p) in meta.own_properties().iter().enumerate() {
-        let id = at(i, meta.property_offset);
-        if meta.property_index(&p.name) == Some(PropIndex(id))
-            && meta.method_index(&p.name).is_none()
-        {
-            props.push(PropDef {
-                name: p.name.to_string(),
-                id,
-                writable: writable(p),
-            });
-        }
-    }
+    let mut def = entries(
+        meta,
+        meta.property_offset,
+        meta.method_offset,
+        meta.signal_offset,
+    );
     let base_is_item = meta.base.as_ref().is_some_and(|b| is(b, "Item"));
-    if !base_is_item && is(meta, "Item") && meta.property_index("parent").is_none() {
-        props.push(PropDef {
-            name: "parent".into(),
-            id: PARENT_ID,
-            writable: false,
-        });
+    if !base_is_item && is(meta, "Item") && meta.member("parent").is_none() {
+        def.props.push(parent_def());
     }
-    let mut methods = Vec::new();
-    for (i, m) in meta.own_methods().iter().enumerate() {
-        let id = at(i, meta.method_offset);
-        if meta.method_index(&m.name) == Some(MethodIndex(id)) {
-            methods.push(MethodDef {
-                name: m.name.to_string(),
-                id,
-                copied: copied_params(&m.params),
-            });
-        }
-    }
-    let mut signals = Vec::new();
-    for (i, sig) in meta.own_signals().iter().enumerate() {
-        let id = at(i, meta.signal_offset);
-        if meta.signal_index(&sig.name) == Some(SignalIndex(id))
-            && meta.property_index(&sig.name).is_none()
-            && meta.method_index(&sig.name).is_none()
-        {
-            signals.push(SignalDef {
-                name: sig.name.to_string(),
-                id,
-            });
-        }
-    }
-    TypeDef {
-        name: meta.name.to_string(),
-        props,
-        methods,
-        signals,
-        plain: meta.plain_object,
-        base: None,
-        engine_owned: engine_owned(meta),
-    }
+    def
 }
 
 /// The engine side of the host-object seam. Holds the engine weakly: the
@@ -695,7 +651,7 @@ impl HostObjects for EngineHost {
         let Some(js) = engine.inner.js.borrow().clone() else {
             return Ok(None);
         };
-        match js.type_id(&engine, &meta) {
+        match js.type_id(&meta) {
             Ok(id) => Ok(Some(id)),
             // Making the type was this run's share, and it was refused: the
             // run ran out, and is not told the object is gone.
@@ -1019,6 +975,12 @@ impl HostObjects for EngineHost {
         engine.note_written(u64_to_obj(obj));
         let (id, method) = forwarded_method(&engine, u64_to_obj(obj), method);
         if method == DESTROY_ID {
+            // Another object's to destroy: the file that uses a root, the
+            // control or the view that made it.
+            let may = ObjectFlags::SCRIPT_MAY_DESTROY | ObjectFlags::JS_OWNED;
+            if engine.flags(id).is_some_and(|f| !f.intersects(may)) {
+                return Err(HostError::msg(INDESTRUCTIBLE));
+            }
             engine.destroy_later(
                 id,
                 args.first().and_then(|a| match a {
@@ -2643,6 +2605,9 @@ const PRELUDE: &str = r##"
 
   // A grouped property (`rect.border`): accessors over the flat
   // `border.width` names.
+  const groupStays = function destroy() {
+    throw new Error("Invalid attempt to destroy() an indestructible object");
+  };
   g.__ljos_group = function (obj, prefix, leaves) {
     const o = {};
     // What assigning the group elsewhere copies.
@@ -2654,6 +2619,11 @@ const PRELUDE: &str = r##"
         set(v) { obj[prefix + leaf] = v; },
         enumerable: true,
       });
+    }
+    // An object of its owner's, as Qt has it, so no script's to destroy.
+    // `icon` is a value there, which has no such method.
+    if (prefix !== "icon." && !leaves.includes("destroy")) {
+      Object.defineProperty(o, "destroy", { value: groupStays });
     }
     return o;
   };

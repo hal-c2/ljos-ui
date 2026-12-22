@@ -25,6 +25,7 @@ use crate::incubator::tier1::{
     Member, binary, builtin, builtin_takes, element, equals, field, member_named, normal,
     record_field, resolve_arg, signed_zero, unary, writable_of,
 };
+use crate::meta::MemberIndex;
 use crate::value::Value;
 
 /// How deep functions run inside one another in a dry run before it is
@@ -64,10 +65,9 @@ impl Frame<'_> {
         match arg {
             Arg::Property { object, name } => {
                 let o = self.inst.resolve(*object).ok_or(Stop::Inconclusive)?;
-                let p = self
-                    .e
-                    .property_index(o, name)
-                    .map_err(|_| Stop::Inconclusive)?;
+                let p = (self.e.find_member(o, name))
+                    .and_then(MemberIndex::property)
+                    .ok_or(Stop::Inconclusive)?;
                 match self.held_read(o, p)? {
                     // The property's own list, handed on, is a write's.
                     Some(Value::List(_)) if function && self.e.script_list(o, p).is_some() => {
@@ -435,21 +435,15 @@ impl Frame<'_> {
                 return Err(self.stop());
             };
             let meta = &h.meta;
-            if meta.property_index(name).is_some() {
-                // A function a property holds is the script's.
-                return Err(self.stop());
-            }
-            if let Some(m) = meta.method_index(name) {
-                match meta.method(m) {
+            match meta.member(name) {
+                Some(MemberIndex::Method(m)) => match meta.method(m) {
                     Some(info) if info.thunk.is_some() => Callee::Native(m),
                     Some(_) => Callee::Script(m),
                     None => return Err(self.stop()),
-                }
-            } else {
-                match meta.signal_index(name) {
-                    Some(s) if meta.signal_is_script(s) => Callee::Signal(s),
-                    _ => return Err(self.stop()),
-                }
+                },
+                Some(MemberIndex::Signal(s)) if meta.signal_is_script(s) => Callee::Signal(s),
+                // A function a property holds is the script's.
+                _ => return Err(self.stop()),
             }
         };
         match callee {

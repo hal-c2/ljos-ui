@@ -186,6 +186,8 @@ Initial property maps passed to `createObject` and `incubateObject` accept top-l
 
 A `.ljos` file has no `destroy()`, and `ljos check` reports one. Give an object that has to go away to something that removes it: a view makes one object for each row of its model and removes the object with its row, and a `Loader` removes its object when `active` becomes `false`. In Qt's QML, and in a file with `pragma Scripts: JavaScript`, call `object.destroy()` (or `object.destroy(delayMs)`). Destruction runs `Component.onDestruction` handlers on child objects before their parent.
 
+A script can only destroy what is its to destroy. The root of a file, a `Loader`'s `item`, a view's delegates and shared objects such as `Qt.application` belong to whatever made them: `destroy()` on one throws `Invalid attempt to destroy() an indestructible object`, and the object stays.
+
 ## See also
 
 - [The Ljós language](overview.md)

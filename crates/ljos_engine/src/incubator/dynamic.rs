@@ -408,6 +408,7 @@ impl Engine {
             MetaRef::Static(<Component as LjosType>::static_meta()),
             owner,
         )?;
+        self.let_scripts_destroy(c);
         self.with_mut::<Component, _>(c, |comp| {
             comp.url = Url(Atom::new(url));
             comp.error = Atom::new(error);
@@ -532,6 +533,7 @@ impl Engine {
             Ok(root) => {
                 // The context goes when the object does.
                 self.add_context(root, context);
+                self.let_scripts_destroy(root);
                 Ok(root)
             }
             Err(e) => {

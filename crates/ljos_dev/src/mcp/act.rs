@@ -20,7 +20,7 @@ use ljos_drive::{
     Chord, DriveError, DriveState, Driver, MAX_TIMER_STEPS, RealClock, Refusal, SceneClock, Wheel,
 };
 use ljos_engine::{
-    Engine, EngineError, ObjectId, OverrideContent, PropIndex, RestoreMode, TypeTag,
+    Engine, EngineError, MemberIndex, ObjectId, OverrideContent, PropIndex, RestoreMode, TypeTag,
     Value as LjosValue,
 };
 use ljos_mcp_core::{ErrorCode, RefTable, SurfaceError, ToolReply, delta};
@@ -877,7 +877,12 @@ impl Hands<'_> {
             .iter()
             .map(|v| to_qml(engine, v))
             .collect::<Result<_, _>>()?;
-        if engine.method_index(obj, &a.name).is_ok() {
+        // A signal declared over a function of the base is what the name is.
+        let signal = matches!(
+            engine.find_member(obj, &a.name),
+            Some(MemberIndex::Signal(_))
+        );
+        if !signal && engine.method_index(obj, &a.name).is_ok() {
             let before = last_fault(engine);
             let result = engine
                 .invoke_by_name(obj, &a.name, &args)

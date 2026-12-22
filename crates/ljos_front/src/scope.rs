@@ -499,8 +499,11 @@ impl<'a, O: TypeOracle> Analysis<'a, '_, '_, O> {
                     );
                 }
                 LjosMember::Function(function) => {
+                    // A property of the name is what a script finds by it.
                     if let Some(id) = &function.id {
-                        declared.insert(id.name.as_str(), Declared::Function);
+                        declared
+                            .entry(id.name.as_str())
+                            .or_insert(Declared::Function);
                     }
                 }
                 _ => {}

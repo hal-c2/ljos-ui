@@ -48,7 +48,8 @@ use crate::ids::{ContextId, MethodIndex, ObjectId, PropIndex, PropKey};
 use crate::log::LogState;
 use crate::made_on_read::KeepOnRead;
 use crate::meta::{
-    CompleteThunk, Declared, MetaObject, MetaRef, Prop, PropertyAccess, PropertyFlags, WriteFilter,
+    CompleteThunk, Declared, MemberIndex, MetaObject, MetaRef, Prop, PropertyAccess, PropertyFlags,
+    WriteFilter,
 };
 use crate::object::{
     AliasTarget, FieldReads, LjosObject, LjosType, Location, ObjectFlags, ObjectHeader,
@@ -805,6 +806,17 @@ impl Engine {
 
     pub fn flags(&self, obj: ObjectId) -> Option<ObjectFlags> {
         Some(self.inner.store.borrow().objects.get(obj)?.flags)
+    }
+
+    /// Lets a script `destroy()` `obj`, as it may what a file declares
+    /// inside another object and what a script made. Native code that puts
+    /// an object where a declared one would be (a control's part, made from
+    /// the component its style gives) says so with this; any other object
+    /// it makes belongs to it, and a script that tries gets an error.
+    pub fn let_scripts_destroy(&self, obj: ObjectId) {
+        if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(obj) {
+            h.flags |= ObjectFlags::SCRIPT_MAY_DESTROY;
+        }
     }
 
     /// Schedules `obj` (and what it owns) for destruction at the next
@@ -1673,6 +1685,18 @@ impl Engine {
             .get(obj)?
             .meta
             .property_index(name)
+    }
+
+    /// What a script finds by `name` on `obj` ([`MetaObject::member`]):
+    /// the property, signal or method that hides any other of the name.
+    pub fn find_member(&self, obj: ObjectId, name: &str) -> Option<MemberIndex> {
+        self.inner
+            .store
+            .borrow()
+            .objects
+            .get(obj)?
+            .meta
+            .member(name)
     }
 
     pub fn read_by_name(&self, obj: ObjectId, name: &str) -> Value {

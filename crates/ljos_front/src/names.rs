@@ -73,6 +73,18 @@ pub const GIVEN: &[&str] = &["index", "model", "modelData"];
 /// (`font`, `point`) has none.
 pub const DESTROY: &str = "destroy";
 
+/// What JavaScript gives every object, so an object of QML's too, though no
+/// type lists it: by the bare name it is the scope object's, as a member of
+/// a type is. (`constructor` is left out: as a bare name it means nothing.)
+pub const OBJECT_METHODS: &[&str] = &[
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "toLocaleString",
+    "toString",
+    "valueOf",
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Global {
     /// `Qt`, `qsTr`, `print`: what QML puts in every script's scope.
@@ -169,10 +181,11 @@ impl<O: TypeOracle> Names<'_, '_, '_, O> {
 
     /// Whether the object has the member `name`: one its type or the file
     /// says it has, one Ljós adds to a type of Qt's table, which that
-    /// table does not list, or [`DESTROY`].
+    /// table does not list, [`DESTROY`], or one of [`OBJECT_METHODS`].
     fn has(&self, object: usize, name: &str) -> bool {
         let tree = self.tree;
         name == DESTROY
+            || OBJECT_METHODS.contains(&name)
             || tree.member(self.types, object, name).is_some()
             || tree.objects[object]
                 .kind

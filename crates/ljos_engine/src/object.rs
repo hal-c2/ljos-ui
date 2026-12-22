@@ -125,6 +125,9 @@ bitflags::bitflags! {
         /// A property of it has an interceptor (hooks.rs): a write looks
         /// for it only then.
         const INTERCEPTED = 1 << 7;
+        /// A script may `destroy()` it: a file declares it inside another
+        /// object, or a script made it.
+        const SCRIPT_MAY_DESTROY = 1 << 8;
     }
 }
 
