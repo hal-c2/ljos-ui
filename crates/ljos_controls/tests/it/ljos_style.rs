@@ -19,12 +19,13 @@ use ljos_engine::{Engine, ObjectId, Value};
 use ljos_quick::QuickScene;
 use ljos_render::kurbo;
 use ljos_runtime::Time;
-use ljos_test::a11y::{Options, audit};
+use ljos_test::a11y::{Options, audit, steady_turns};
 
 const SCHEMES: [ColorScheme; 2] = [ColorScheme::Light, ColorScheme::Dark];
 
 fn engine(scheme: ColorScheme) -> Engine {
     let e = Engine::new();
+    steady_turns(&e);
     ljos_quick::register(&e);
     ljos_controls::register(&e);
     ljos_quick::set_system_prefs(

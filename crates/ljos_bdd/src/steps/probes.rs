@@ -1441,9 +1441,10 @@ fn observer_audit_finds_nothing(w: &mut LjosWorld, point: String) -> StepResult 
             .as_array()
             .map(|all| {
                 all.iter()
-                    // How long its turns took is this machine's and this
-                    // build's, a debug one under test: not what it shows.
-                    .filter(|f| !f["code"].as_str().is_some_and(|c| c.starts_with("health-")))
+                    // The observer is a process of its own, on the
+                    // machine's clock: how long its turns took is this
+                    // machine's and this build's, not what it shows.
+                    .filter(|f| f["code"] != ljos_audit::WALL_CLOCK_RULE)
                     .map(|f| {
                         format!(
                             "{} {}: {} ({})",
