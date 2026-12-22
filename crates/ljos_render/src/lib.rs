@@ -92,8 +92,9 @@ pub use glyph::{
     glyph_ink_bounds, run_has_color_glyphs,
 };
 pub use image::{
-    ImageAlign, ImageBlit, ImageEncoding, ImageError, ImageFit, ImageHandle, ImagePlacement,
-    MakeAgain, PixelData, WeakImage, image_blit, nine_patch_blits, painted_size, place_image,
+    CoverageImage, ImageAlign, ImageBlit, ImageEncoding, ImageError, ImageFit, ImageHandle,
+    ImagePlacement, MakeAgain, PixelData, WeakImage, image_blit, nine_patch_blits, painted_size,
+    place_image,
 };
 #[cfg(feature = "std")]
 pub use ljos_3d;

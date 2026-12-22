@@ -470,6 +470,56 @@ the 4,128,768 B factory partition (90.13 %). The board's image is 3,693,485 B (.
 .rodata 1,317,436, 42,636 copied to RAM), a quarter of its 16 MB, with 209,380 B of internal SRAM
 statics and 132,376 B left for the stack. The baked glyphs are some 700 KB of it (below).
 
+## E11: what the device drew differently from the desktop
+
+`ljos_bare_ui` now draws what it used to leave out: shape gradients and `fillItem`, `Grid` and
+`Flow`, a `Drag`'s axes, limits and snapping, a glow around text, and the rest of `MultiEffect`
+(blur, brightness, contrast, saturation, colorization and a mask). It also has a `Rectangle`'s
+`gradient`, the rest of an item's `layer` (`sourceRect`, `textureSize`, `wrapMode`,
+`textureMirroring`, `live`, and `mipmap`, `format`, `samples`, `effect` and `samplerName`, kept
+and unused as on the desktop), the `populate`, `add` and `move` transitions of `Row`, `Column`,
+`Grid` and `Flow`, a `Flow`'s `Positioner` and a glow inside a sampled layer brought up to date
+before the layer's picture is taken (#1592). Each one has a scenario in
+`features/tooling/small-devices.feature` held to the desktop's picture by the step
+`Then a device draws the window as the desktop does`. That step compiles the scenario's files once,
+runs them on the device's engine without JavaScript on the same virtual time and input, draws them
+with T in 32-line bands, and fails when a handler needs JavaScript or more than 1 % of the pixels
+differ by more than ΔE 10.
+
+**Memory.**
+
+- **The glow is A8.** A shadow or glow is now a coverage picture of one byte a pixel, tinted when it
+  is drawn (`DrawOp::Coverage`, which only T draws), not an RGBA picture. The clock hands' glow in
+  `tests/effect.rs` is 81×120 px: 9,720 bytes, where it took 38,880.
+- **The other effects need a picture.** Blur, brightness, contrast, saturation, colorization and a
+  mask cannot be drawn from the live nodes. An effect that has any of them draws its source once into
+  an RGBA picture of the source's size plus the blur's reach (4 bytes a pixel, its colours to 565
+  precision), and shows that picture in place of the source. The picture is made again only when what
+  the source paints changes. An effect with only a shadow still draws the live source and pays only
+  for the A8 glow.
+- **A layer is a picture only when something samples it.** An item whose layer is enabled costs
+  nothing until a `ShapePath.fillItem` samples it. Then the scene keeps one RGBA picture of the
+  item's box, w × h × 4 bytes (1,600 for the 20×20 tile in `tests/fill.rs`), and a hidden copy of
+  its nodes that says when to draw it again. A layer cut to a `sourceRect`, taken at a
+  `textureSize` or mirrored keeps a second picture beside it, of the size it is given, made again
+  only when the first is or those properties change. A layer that is not `live` keeps its first
+  picture and its copy is not compared again. The picture and its copy go when the last path that
+  fills with it fills with something else or is destroyed, though the layer stays enabled, and
+  come back when one asks again. A `textureSize` past what the device can hold leaves the reader its fill colour. A
+  `MultiEffect`'s `maskSource` is not one of these pictures: the effect draws the mask's coverage
+  itself, one byte a pixel, at the mask's own size.
+- **A Row, Column or Grid remembers only when it has transitions.** One with `populate`, `add`
+  or `move` keeps where it put each child, an entry a child in a map of the engine's, and one
+  more for each child a transition is moving; one without keeps nothing and places its children
+  at once. A Flow always keeps where it put each child, as the desktop's does, so one given a
+  `move` later moves what it had placed. A child that leaves for another parent takes nothing of
+  its old one along: the run moving it ends where it is (unless its new parent began one of its
+  own), as Qt's ends, and its `Positioner` keeps what it was last told until another Flow places
+  it, as Qt's does.
+
+The smartwatch's glowing hands now hold a quarter of the memory they held. The watch uses no other
+part of this.
+
 ## Decisions
 
 - **The CI target for the no_std check is `riscv32imac-unknown-none-elf`.** It is a tier-2 target

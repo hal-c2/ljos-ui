@@ -89,6 +89,493 @@ Feature: A program runs on a small device in the runtime's 256 KB
       When "Main.ljos" is loaded
       Then loading fails with "Main.ljos:4:26: this handler needs the JavaScript engine, which this program was built without"
 
+  # The device's build of a file is held to the desktop's own picture of
+  # it: the same file drawn by the same scenario, once as the desktop
+  # draws it and once as a device does (no JavaScript engine, the
+  # device's own types, its panel's 16-bit colours, drawn a few lines at a
+  # time). A part of Ljos.Ui is on the device when it draws as the desktop
+  # does; each window is sized to what it shows, so a part the device
+  # leaves out is more than the pixels allowed apart.
+  Rule: A device draws a file as the desktop draws it
+
+    Scenario: Rectangles and text on a device are the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "#202830"
+          Rectangle { x: 10; y: 10; width: 60; height: 40; radius: 8; fill: "#e05030" }
+          Rectangle {
+            x: 80; y: 10; width: 60; height: 40
+            fill: "transparent"; border.width: 3; border.color: "#40c0f0"
+          }
+          Text { x: 10; y: 60; text: "Hello"; color: "white"; font.pixelSize: 18 }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 150 by 90 pixels
+      Then a device draws the window as the desktop does
+
+    Scenario Outline: A Shape filled with a <kind> gradient on a device is the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Shape {
+            ShapePath {
+              strokeWidth: -1
+              fillGradient: <gradient> {
+                <where>; spread: ShapeGradient.<spread>
+                GradientStop { position: 0; color: "#ff4020" }
+                GradientStop { position: 0.5; color: "#20c040" }
+                GradientStop { position: 1; color: "#2040ff" }
+              }
+              PathMove { x: 10; y: 10 }
+              PathLine { x: 110; y: 10 }
+              PathLine { x: 110; y: 90 }
+              PathLine { x: 10; y: 90 }
+            }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 120 by 100 pixels
+      Then a device draws the window as the desktop does
+
+      Examples:
+        | kind             | gradient        | where                                                              | spread        |
+        | linear           | LinearGradient  | x1: 30; y1: 20; x2: 90; y2: 70                                     | PadSpread     |
+        | repeating linear | LinearGradient  | x1: 30; y1: 20; x2: 60; y2: 20                                     | RepeatSpread  |
+        | radial           | RadialGradient  | centerX: 60; centerY: 50; centerRadius: 40; focalX: 50; focalY: 40 | PadSpread     |
+        | reflected radial | RadialGradient  | centerX: 60; centerY: 50; centerRadius: 20; focalX: 60; focalY: 50 | ReflectSpread |
+        | conical          | ConicalGradient | centerX: 60; centerY: 50; angle: 30                                | PadSpread     |
+
+    Scenario: A Shape filled with an item's picture on a device is the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Rectangle {
+            id: tile
+            width: 20; height: 20; fill: "#3060e0"; visible: false
+            layer.enabled: true
+            Rectangle { width: 10; height: 10; fill: "#f0c020" }
+          }
+          Shape {
+            ShapePath {
+              strokeWidth: -1; fillColor: "red"; fillItem: tile
+              PathMove { x: 5; y: 5 }
+              PathLine { x: 75; y: 5 }
+              PathLine { x: 40; y: 55 }
+            }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 80 by 60 pixels
+      Then a device draws the window as the desktop does
+
+    Scenario: A Grid on a device lays out as the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Rectangle {
+          fill: "black"
+          Grid {
+            x: 5; y: 5; columns: 3; columnSpacing: 4; rowSpacing: 6
+            horizontalItemAlignment: Align.HCenter
+            Rectangle { width: 30; height: 20; fill: "#e05030" }
+            Rectangle { width: 16; height: 30; fill: "#30e050" }
+            Rectangle { width: 24; height: 12; fill: "#3050e0" }
+            Rectangle { width: 10; height: 10; fill: "#e0e030" }
+            Rectangle { width: 40; height: 16; fill: "#30e0e0"; Layout.columnSpan: 2 }
+            Rectangle { width: 20; height: 20; fill: "#e030e0"; Layout.alignment: Align.Right }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 120 by 80 pixels
+      Then a device draws the window as the desktop does
+
+    Scenario: A Grid filled top to bottom on a device lays out as the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Rectangle {
+          fill: "black"
+          Grid {
+            x: 5; y: 5; rows: 2; spacing: 5; flow: Grid.TopToBottom
+            verticalItemAlignment: Align.Bottom
+            Rectangle { width: 30; height: 20; fill: "#e05030" }
+            Rectangle { width: 16; height: 30; fill: "#30e050" }
+            Rectangle { width: 24; height: 12; fill: "#3050e0" }
+            Rectangle { width: 10; height: 10; fill: "#e0e030" }
+            Rectangle { width: 20; height: 26; fill: "#30e0e0" }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 120 by 80 pixels
+      Then a device draws the window as the desktop does
+
+    Scenario: A Flow on a device wraps as the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Rectangle {
+          fill: "black"
+          Flow {
+            x: 5; y: 5; width: 90; spacing: 4
+            Rectangle { width: 30; height: 20; fill: "#e05030" }
+            Rectangle { width: 26; height: 14; fill: "#30e050" }
+            Rectangle { width: 24; height: 22; fill: "#3050e0" }
+            Rectangle { width: 40; height: 10; fill: "#e0e030" }
+            Rectangle { width: 20; height: 20; fill: "#30e0e0" }
+            Rectangle { width: 50; height: 12; fill: "#e030e0" }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 100 by 90 pixels
+      Then a device draws the window as the desktop does
+
+    Scenario: A Flow running top to bottom, right to left, on a device wraps as the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Rectangle {
+          fill: "black"
+          Flow {
+            x: 5; y: 5; width: 110; height: 60; spacing: 4
+            flow: Flow.TopToBottom; layoutDirection: Direction.RightToLeft
+            Rectangle { width: 30; height: 20; fill: "#e05030" }
+            Rectangle { width: 26; height: 14; fill: "#30e050" }
+            Rectangle { width: 24; height: 22; fill: "#3050e0" }
+            Rectangle { width: 40; height: 10; fill: "#e0e030" }
+            Rectangle { width: 20; height: 20; fill: "#30e0e0" }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 120 by 70 pixels
+      Then a device draws the window as the desktop does
+
+    Scenario: A Drag along one axis on a device stops where the desktop's does
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Rectangle {
+            x: 10; y: 20; width: 20; height: 20; radius: 10; fill: "#40c0f0"
+            Drag {
+              xAxis.minimum: 0; xAxis.maximum: 90
+              yAxis.enabled: false
+            }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 120 by 60 pixels
+      And the user drags from 20, 30 to 140, 55
+      Then a device draws the window as the desktop does
+
+    Scenario: A Drag pressed beside its target on a device snaps it under the finger as the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "#202830"
+          Rectangle {
+            id: knob
+            x: 10; y: 20; width: 20; height: 20; radius: 10; fill: "#40c0f0"
+          }
+          Drag {
+            target: knob
+            xAxis.minimum: 0; xAxis.maximum: 100
+            yAxis.minimum: 0; yAxis.maximum: 40
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 120 by 60 pixels
+      And the user drags from 80, 15 to 70, 40
+      Then a device draws the window as the desktop does
+
+    Scenario Outline: A MultiEffect that <does> on a device is the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Item {
+            id: lit
+            x: 20; y: 20; width: 80; height: 50
+            Rectangle { x: 10; y: 5; width: 40; height: 30; radius: 6; fill: "#e05030" }
+            Text { x: 30; y: 25; text: "Hi"; color: "#40c0f0"; font.pixelSize: 20 }
+          }
+          MultiEffect {
+            anchors.fill: lit
+            source: lit
+            <effect>
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 120 by 90 pixels
+      Then a device draws the window as the desktop does
+
+      Examples:
+        | does                    | effect                                                                                                                          |
+        | glows around text       | shadowEnabled: true; shadowColor: "#40c0f0"; shadowBlur: 0.6; shadowHorizontalOffset: 0; shadowVerticalOffset: 0; blurMax: 16 |
+        | blurs                   | blurEnabled: true; blur: 0.5; blurMax: 12                                                                                       |
+        | brightens and contrasts | brightness: 0.3; contrast: 0.4                                                                                                  |
+        | takes the colour out    | saturation: -1                                                                                                                  |
+        | colours what it shows   | colorization: 0.7; colorizationColor: "#30e050"                                                                                 |
+
+    Scenario: A MultiEffect masked by an item on a device is the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Rectangle { id: lit; x: 10; y: 10; width: 80; height: 50; fill: "#e05030"; visible: false }
+          Rectangle {
+            id: hole
+            width: 80; height: 50; radius: 25; fill: "white"
+            visible: false; layer.enabled: true
+          }
+          MultiEffect {
+            anchors.fill: lit
+            source: lit
+            maskEnabled: true
+            maskSource: hole
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 100 by 70 pixels
+      Then a device draws the window as the desktop does
+
+    Scenario Outline: A Rectangle filled with a <kind> gradient on a device is the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Rectangle {
+            x: 10; y: 10; width: 100; height: 60; radius: 8
+            border.width: 3; border.color: "white"
+            gradient: Gradient {
+              orientation: Gradient.<orientation>
+              GradientStop { position: <first>; color: "#e05030" }
+              GradientStop { position: 0.6; color: "#30e050" }
+              GradientStop { position: <last>; color: "#3050e0" }
+            }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 120 by 80 pixels
+      Then a device draws the window as the desktop does
+
+      Examples:
+        | kind                           | orientation | first | last |
+        | vertical                       | Vertical    | 0.0   | 1.0  |
+        | horizontal                     | Horizontal  | 0.0   | 1.0  |
+        | vertical, its stops off a side | Vertical    | 0.2   | 1.4  |
+
+    # In QML, whose rect and size a string gives as Qt's does: Ljós's
+    # `rect(…)` and `size(…)` are script, which a device runs only compiled
+    # ahead. `wrapMode` and `textureMirroring` are ShaderEffectSource's
+    # numbers: a device has no ShaderEffectSource to name them by.
+    Scenario Outline: A Shape filled with a layer <how> on a device is the desktop's
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Shapes
+        Rectangle {
+          color: "black"
+          Rectangle {
+            id: tile
+            width: 20; height: 20; color: "#3060e0"; visible: false
+            layer.enabled: true
+            <layer>
+            Rectangle { width: 10; height: 10; color: "#f0c020" }
+            Rectangle { x: 10; y: 10; width: 10; height: 10; color: "#30e050" }
+          }
+          Shape {
+            ShapePath {
+              strokeWidth: -1; fillColor: "red"; fillItem: tile
+              PathMove { x: 5; y: 5 }
+              PathLine { x: 75; y: 5 }
+              PathLine { x: 40; y: 55 }
+            }
+          }
+        }
+        """
+      When "Main.qml" is loaded
+      And the window is 80 by 60 pixels
+      Then a device draws the window as the desktop does
+
+      Examples:
+        | how                               | layer                                                                                                   |
+        | cut to its sourceRect             | layer.sourceRect: "5,5,10x10"                                                                           |
+        | sized down to its textureSize     | layer.textureSize: "8x8"                                                                                |
+        | sized up smoothly                 | layer.textureSize: "40x40"; layer.smooth: true                                                          |
+        | repeated both ways                | layer.wrapMode: 3                                                                                       |
+        | mirrored and repeated across      | layer.wrapMode: 1; layer.textureMirroring: 1                                                            |
+        | cut, sized, mirrored and repeated | layer.sourceRect: "0,0,15x15"; layer.textureSize: "10x10"; layer.wrapMode: 3; layer.textureMirroring: 3 |
+
+    Scenario: A Shape filled with a layer that is not live on a device keeps its first picture as the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Rectangle {
+            id: tile
+            width: 20; height: 20; fill: "#3060e0"; visible: false
+            layer.enabled: true; layer.live: false
+            Rectangle { id: spot; width: 10; height: 10; fill: "#f0c020" }
+          }
+          Shape {
+            ShapePath {
+              strokeWidth: -1; fillColor: "red"; fillItem: tile
+              PathMove { x: 5; y: 5 }
+              PathLine { x: 75; y: 5 }
+              PathLine { x: 40; y: 55 }
+            }
+          }
+          SequentialAnimation {
+            running: true
+            PauseAnimation { duration: 100 }
+            NumberAnimation { target: spot; property: "x"; to: 10; duration: 0 }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 80 by 60 pixels
+      And 300 milliseconds pass
+      Then a device draws the window as the desktop does
+
+    Scenario: A glow in a layer a Shape is filled with on a device is the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Item {
+            id: tile
+            width: 60; height: 40; visible: false
+            layer.enabled: true
+            Rectangle { id: lit; x: 15; y: 10; width: 30; height: 20; radius: 4; fill: "#e05030" }
+            MultiEffect {
+              anchors.fill: lit; source: lit
+              shadowEnabled: true; shadowColor: "#40c0f0"; shadowBlur: 0.6; blurMax: 16
+            }
+          }
+          Shape {
+            ShapePath {
+              strokeWidth: -1; fillColor: "red"; fillItem: tile
+              PathRectangle { x: 5; y: 5; width: 110; height: 70 }
+            }
+          }
+          SequentialAnimation {
+            running: true
+            PauseAnimation { duration: 100 }
+            NumberAnimation { target: lit; property: "width"; to: 20; duration: 0 }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 120 by 80 pixels
+      Then a device draws the window as the desktop does
+      When 300 milliseconds pass
+      Then a device draws the window as the desktop does
+
+    # A child with no width takes no place, so a width that changes is a
+    # child leaving (`move` for those after it) or joining (`add`), with no
+    # script for a device to run.
+    Scenario Outline: A <kind> on a device runs populate, add and move as the desktop's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Rectangle {
+          fill: "black"
+          <kind> {
+            x: 5; y: 5; spacing: 4<more>
+            populate: Transition { NumberAnimation { properties: "x,y"; from: 0; duration: 200 } }
+            add: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200 } }
+            move: Transition { NumberAnimation { properties: "x,y"; duration: 200 } }
+            Rectangle { id: first; width: 20; height: 20; fill: "#e05030" }
+            Rectangle { width: 20; height: 20; fill: "#30e050" }
+            Rectangle { width: 20; height: 20; fill: "#3050e0" }
+            Rectangle { id: late; width: 0; height: 20; fill: "#e0e030" }
+          }
+          SequentialAnimation {
+            running: true
+            PauseAnimation { duration: 300 }
+            NumberAnimation { target: first; property: "width"; to: 0; duration: 0 }
+            NumberAnimation { target: late; property: "width"; to: 20; duration: 0 }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 110 by 100 pixels
+      And 100 milliseconds pass
+      Then a device draws the window as the desktop does
+      When 300 milliseconds pass
+      Then a device draws the window as the desktop does
+      When 300 milliseconds pass
+      Then a device draws the window as the desktop does
+
+      Examples:
+        | kind   | more         |
+        | Row    |              |
+        | Column |              |
+        | Grid   | ; columns: 2 |
+        | Flow   | ; width: 50  |
+
+    Scenario: A Flow's children on a device know their places as the desktop's
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+          color: "black"
+          Flow {
+            x: 5; y: 5; width: 50; spacing: 4
+            Rectangle {
+              width: 20; height: 20; opacity: 0.4 + Positioner.index * 0.15
+              color: Positioner.isLastItem ? "#3050e0" : Positioner.isFirstItem ? "#e05030" : "#30e050"
+            }
+            Rectangle { width: 0; height: 20; color: "white" }
+            Rectangle {
+              width: 20; height: 20; opacity: 0.4 + Positioner.index * 0.15
+              color: Positioner.isLastItem ? "#3050e0" : Positioner.isFirstItem ? "#e05030" : "#30e050"
+            }
+            Rectangle {
+              width: 20; height: 20; opacity: 0.4 + Positioner.index * 0.15
+              color: Positioner.isLastItem ? "#3050e0" : Positioner.isFirstItem ? "#e05030" : "#30e050"
+            }
+            Rectangle {
+              width: 20; height: 20; opacity: 0.4 + Positioner.index * 0.15
+              color: Positioner.isLastItem ? "#3050e0" : Positioner.isFirstItem ? "#e05030" : "#30e050"
+            }
+          }
+        }
+        """
+      When "Main.qml" is loaded
+      And the window is 60 by 60 pixels
+      Then a device draws the window as the desktop does
+
   @backlog
   Rule: The runtime of a small device keeps within 256 KB
 

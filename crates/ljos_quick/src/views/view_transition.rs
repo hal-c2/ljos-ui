@@ -258,6 +258,16 @@ pub(crate) fn forget(e: &Engine, view: ObjectId, item: ObjectId) {
     }
 }
 
+/// Ends `run`, the one `view` began on `item`, as [`forget`] does, unless
+/// another began on `item` since.
+pub(crate) fn forget_run(e: &Engine, view: ObjectId, item: ObjectId, run: &driver::RunRef) {
+    if run.forget(e)
+        && let Some(st) = state_of(e, view)
+    {
+        st.vt_places.borrow_mut().remove(&item);
+    }
+}
+
 /// Whether the view has a transition that takes a row from where the
 /// last pass put it ([`transition_for`]): without one, no pass needs to
 /// keep where its rows were.

@@ -722,8 +722,9 @@ fn settle<'f>(
     }
 }
 
-/// The points a hand passes through from `from` to `to`, `to` last.
-fn steps_between(from: Point, to: Point) -> impl Iterator<Item = Point> {
+/// The points a hand passes through from `from` to `to`, `to` last: the
+/// moves of [`Driver::drag`].
+pub fn steps_between(from: Point, to: Point) -> impl Iterator<Item = Point> {
     let by = to - from;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let steps = (by.hypot() / DRAG_STEP).ceil().max(1.0) as u32;

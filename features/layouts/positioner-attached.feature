@@ -3,7 +3,7 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-row.html
 #   https://doc.qt.io/qt-6/qml-qtquick-column.html
 #   https://doc.qt.io/qt-6/qml-qtquick-flow.html
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.11.2 (qml6, offscreen); a child that leaves, on Qt 6.12.0.
 
 @qt-parity
 Feature: Padding and the Positioner attached properties
@@ -105,6 +105,39 @@ Feature: Padding and the Positioner attached properties
       When 100 milliseconds pass
       Then the property "at" of "hidden" is -1
       And the property "at" of "a" is 0
+
+    Scenario Outline: A child that leaves keeps what its positioner last told it
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          function leave() { b.parent = away }
+          <positioner> {
+            Item { width: 10; height: 10 }
+            Item {
+              id: b; objectName: "b"; width: 10; height: 10
+              property int at: Positioner.index
+              property bool first: Positioner.isFirstItem
+              property bool last: Positioner.isLastItem
+            }
+          }
+          Item { id: away }
+        }
+        """
+      When 100 milliseconds pass
+      And the method "leave" of "root" is called
+      And 100 milliseconds pass
+      Then the property "at" of "b" is 1
+      And the property "first" of "b" is false
+      And the property "last" of "b" is true
+
+      Examples:
+        | positioner |
+        | Row        |
+        | Column     |
+        | Grid       |
+        | Flow       |
 
   Rule: A child that asks after it was positioned is told at once
 

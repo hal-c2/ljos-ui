@@ -479,16 +479,32 @@ pub(crate) struct Moves {
     at: HashMap<ObjectId, [f64; 2]>,
     /// The first layout was done.
     populated: bool,
-    /// Children a transition is moving, and the place it takes them to.
-    going: HashMap<ObjectId, [f64; 2]>,
+    /// Children a transition is moving, the place it takes them to, and
+    /// the run, which ends when the child leaves.
+    going: HashMap<ObjectId, ([f64; 2], crate::animation::driver::RunRef)>,
 }
 
 impl Moves {
-    /// A pass placed `kept` and nothing else: the first is done, and a
-    /// child that left is new when it comes back.
-    pub(crate) fn placed(&mut self, kept: impl Fn(ObjectId) -> bool) {
+    /// A pass of `obj` placed `kept` and nothing else: the first is done,
+    /// and a child that left is new when it comes back. The run of one
+    /// that left for another parent ends where it is, as Qt ends it, so
+    /// that it writes nothing over where the new parent puts it; a run that
+    /// parent began since is its own, and goes on.
+    pub(crate) fn placed(
+        &mut self,
+        engine: &Engine,
+        obj: ObjectId,
+        kept: impl Fn(ObjectId) -> bool,
+    ) {
         self.populated = true;
         self.at.retain(|id, _| kept(*id));
+        self.going.retain(|id, (_, run)| {
+            let keep = kept(*id);
+            if !keep && engine.untrack(|| engine.visual_parent(*id)) != Some(obj) {
+                crate::views::view_transition::forget_run(engine, obj, *id, run);
+            }
+            keep
+        });
     }
 }
 
@@ -919,7 +935,8 @@ fn run(engine: &Engine, obj: ObjectId, which: Which, completing: bool) -> Result
         }
         if let Some(mem) = memory.take() {
             let mut mem = mem;
-            mem.moves.placed(|id| placed.iter().any(|p| p.id == id));
+            mem.moves
+                .placed(engine, obj, |id| placed.iter().any(|p| p.id == id));
             with_memory(engine, obj, which, |m| *m = mem);
         }
         let across = match which {
@@ -1240,7 +1257,7 @@ pub(crate) fn arrive_at(
 ) -> bool {
     let before = mem.at.insert(item, dest);
     if crate::animation::driver::has_run(engine, item) {
-        if mem.going.get(&item) == Some(&dest) {
+        if mem.going.get(&item).is_some_and(|(to, _)| *to == dest) {
             return true;
         }
         crate::views::view_transition::forget(engine, obj, item);
@@ -1260,17 +1277,11 @@ pub(crate) fn arrive_at(
         indexes: vec![index as i32],
         items: vec![item],
     });
-    let going = crate::views::view_transition::start(
-        engine,
-        obj,
-        Some(t),
-        item,
-        index as i32,
-        dest,
-        targets,
-    );
-    if going.iter().any(|g| *g) {
-        mem.going.insert(item, dest);
+    crate::views::view_transition::start(engine, obj, Some(t), item, index as i32, dest, targets);
+    // A run that moves neither axis (an `add` that fades in) is left to
+    // finish too, by a pass that places the child where it was.
+    if let Some(run) = crate::animation::driver::run_of(engine, item) {
+        mem.going.insert(item, (dest, run));
     }
     // Written by `start` for the axes that are not moving.
     true

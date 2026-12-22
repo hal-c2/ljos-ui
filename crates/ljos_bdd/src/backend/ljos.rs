@@ -39,6 +39,7 @@ use super::{
 
 mod aot;
 mod compiled;
+mod device;
 mod disk;
 mod environment;
 mod fixtures;
@@ -168,6 +169,9 @@ struct Live {
     /// The test driver's QML: [`DRIVER_SOURCE`], or with no JavaScript
     /// engine [`DRIVER_SOURCE_NO_JS`].
     driver_source: &'static str,
+    /// What a device is to play of the scenario, for the step that holds
+    /// it to the desktop's picture.
+    device: device::Trace,
 }
 
 #[derive(Default)]
@@ -598,6 +602,7 @@ impl LjosBackend {
             disk: None,
             user: None,
             remade: Rc::default(),
+            device: device::Trace::default(),
             top: ljos_dev::Top::new(),
             ahead: false,
             lowered: false,
@@ -956,6 +961,13 @@ impl Live {
         // `createObject(driver)`: an item becomes a visual child.
         ljos_quick::add_data(&self.engine, self.driver, obj).map_err(failed)?;
         self.roots.push(obj);
+        self.device.loaded(
+            &self.engine,
+            self.clock.now(),
+            entry,
+            &self.compiled_from,
+            self.ahead,
+        );
         self.settle()?;
         self.take_rest();
         self.rest_due = None;
@@ -1362,6 +1374,12 @@ impl Live {
     }
 
     fn pointer(&mut self, step: PointerStep, x: f64, y: f64) -> Result<()> {
+        let touch = match step {
+            PointerStep::Press => device::Touch::Down,
+            PointerStep::Move => device::Touch::Move,
+            PointerStep::Release => device::Touch::Up,
+        };
+        self.device.touched(self.clock.now(), touch, x, y);
         let at = Point::new(x, y);
         self.drive(|d| {
             match step {
@@ -1658,6 +1676,16 @@ impl Backend for LjosBackend {
         self.live()?.grab()
     }
 
+    fn device_picture(&mut self, width: u32, height: u32) -> Result<ljos_render::RgbaImage> {
+        let live = self.live()?;
+        let side = |v: u32| {
+            u16::try_from(v)
+                .map_err(|_| failed(format!("a panel {v} pixels wide is past a device's")))
+        };
+        let (w, h) = (side(width)?, side(height)?);
+        live.device.draw(live.clock.now(), w, h).map_err(failed)
+    }
+
     fn kept_pixels(&mut self, x: u32, y: u32) -> Result<Vec<[u8; 4]>> {
         let kept = self
             .live()?
@@ -1750,7 +1778,11 @@ impl Input for LjosBackend {
         self.input(|b| {
             // The step is a click of the mouse where it is, as the oracle's
             // is ("taps … with a finger" is the touch screen's).
-            b.live()?.drive(|d| {
+            let live = b.live()?;
+            let now = live.clock.now();
+            live.device.touched(now, device::Touch::Down, x, y);
+            live.device.touched(now, device::Touch::Up, x, y);
+            live.drive(|d| {
                 let now = d.now();
                 d.send_pointer(&PointerEvent::press(x, y, now).with_id(ljos_drive::FINGER));
                 d.send_pointer(&PointerEvent::release(x, y, now).with_id(ljos_drive::FINGER));
@@ -1832,7 +1864,15 @@ impl Input for LjosBackend {
     fn drag(&mut self, from: (f64, f64), to: (f64, f64)) -> Result<()> {
         self.input(|b| {
             let (from, to) = (Point::new(from.0, from.1), Point::new(to.0, to.1));
-            b.live()?.drive(|d| d.drag(from, to))
+            let live = b.live()?;
+            let now = live.clock.now();
+            live.device
+                .touched(now, device::Touch::Down, from.x, from.y);
+            for p in ljos_drive::steps_between(from, to) {
+                live.device.touched(now, device::Touch::Move, p.x, p.y);
+            }
+            live.device.touched(now, device::Touch::Up, to.x, to.y);
+            live.drive(|d| d.drag(from, to))
         })
     }
 

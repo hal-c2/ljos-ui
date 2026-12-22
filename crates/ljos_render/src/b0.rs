@@ -2279,6 +2279,9 @@ impl EpaintBackend {
                         "Embed surfaces are not drawn by the shape encoder",
                     );
                 }
+                DrawOp::Coverage { .. } => {
+                    warn(warnings, "Coverage images are drawn by T alone");
+                }
             }
         }
     }

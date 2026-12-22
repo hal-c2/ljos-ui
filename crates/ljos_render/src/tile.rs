@@ -42,7 +42,7 @@ use crate::display_list::{
 };
 #[cfg(not(feature = "std"))]
 use crate::float::FloatExt;
-use crate::image::{ImageBlit, ImageHandle, image_blit, nine_patch_blits};
+use crate::image::{CoverageImage, ImageBlit, ImageHandle, image_blit, nine_patch_blits};
 use crate::rgba::{Rgba, mul_u8};
 use crate::snap::{baseline_snap, is_upright, snap_bar};
 
@@ -356,6 +356,12 @@ impl<G: GlyphMasks> TileRenderer<G> {
     /// alpha.
     pub fn set_background(&mut self, background: Rgba) {
         self.background = background;
+    }
+
+    /// What the picture is cleared to: one who borrows the renderer for a
+    /// picture of their own puts it back after.
+    pub fn background(&self) -> Rgba {
+        self.background
     }
 
     /// The glyph seam.
@@ -956,6 +962,10 @@ fn lut(color_at: impl Fn(f32) -> Rgba, opacity: f32) -> [[u8; 4]; 256] {
 /// Reads a picture's premultiplied pixels for tile pixels.
 struct Sampler<'a> {
     pixels: &'a [u8],
+    /// Bytes a pixel: 4 for premultiplied RGBA, 1 for coverage, which
+    /// reads as white with that alpha (and so as the tint, when there is
+    /// one).
+    channels: usize,
     width: usize,
     /// The pixels it may read: x0, y0, x1, y1.
     region: [i64; 4],
@@ -980,13 +990,17 @@ impl Sampler<'_> {
         let [x0, y0, x1, y1] = self.region;
         let x = wrap(x, x0, x1, self.repeat[0]) as usize;
         let y = wrap(y, y0, y1, self.repeat[1]) as usize;
-        let i = (y * self.width + x) * 4;
-        let mut t = [
-            self.pixels[i],
-            self.pixels[i + 1],
-            self.pixels[i + 2],
-            self.pixels[i + 3],
-        ];
+        let i = (y * self.width + x) * self.channels;
+        let mut t = if self.channels == 1 {
+            [self.pixels[i]; 4]
+        } else {
+            [
+                self.pixels[i],
+                self.pixels[i + 1],
+                self.pixels[i + 2],
+                self.pixels[i + 3],
+            ]
+        };
         if let Some(tint) = self.tint {
             for (c, k) in t.iter_mut().zip(tint) {
                 *c = mul_u8(*c, k);
@@ -1330,6 +1344,7 @@ impl<G: GlyphMasks> Painter<'_, G> {
                         let (w, h) = (i.image.width(), i.image.height());
                         Shade::Image(Sampler {
                             pixels: &image,
+                            channels: 4,
                             width: w as usize,
                             region: [0, 0, i64::from(w), i64::from(h)],
                             repeat: i.repeat,
@@ -1408,6 +1423,20 @@ impl<G: GlyphMasks> Painter<'_, G> {
                     self.blit(image, &blit, *smooth, opacity, None, to_device);
                 }
             }
+            DrawOp::Coverage {
+                image,
+                src,
+                dst,
+                smooth,
+                color,
+            } => self.coverage(
+                image,
+                *src,
+                *dst,
+                *smooth,
+                color.with_opacity(opacity),
+                to_device,
+            ),
             DrawOp::Text { .. } => self.stats.text += 1,
             DrawOp::Embed { .. } => self.stats.embeds += 1,
             #[cfg(feature = "std")]
@@ -1535,12 +1564,53 @@ impl<G: GlyphMasks> Painter<'_, G> {
         let data = image.data();
         let shade = Shade::Image(Sampler {
             pixels: &data,
+            channels: 4,
             width: iw as usize,
             region,
             repeat: blit.repeats(),
             smooth,
             alpha: unit_byte(opacity),
             tint: tint.map(Rgba::to_premul_u8),
+            inv,
+        });
+        let els = blit.area().path_elements(ARC_TOLERANCE);
+        self.fill(els, to_device, FillRule::NonZero, true, &shade);
+    }
+
+    /// A rectangle of a coverage image in one colour: a white picture's
+    /// blit, tinted, read a byte a pixel.
+    fn coverage(
+        &mut self,
+        image: &CoverageImage,
+        src: Rect,
+        dst: Rect,
+        smooth: bool,
+        color: Rgba,
+        to_device: Affine,
+    ) {
+        let (iw, ih) = (image.width(), image.height());
+        if color.is_transparent() || iw == 0 || ih == 0 {
+            return;
+        }
+        let blit = image_blit(src, dst, None, [false, false]);
+        if !blit.is_visible() {
+            return;
+        }
+        let place = Affine::translate((dst.x0, dst.y0))
+            * Affine::scale_non_uniform(dst.width() / src.width(), dst.height() / src.height())
+            * Affine::translate((-src.x0, -src.y0));
+        let Some(inv) = invert(to_device * place) else {
+            return;
+        };
+        let shade = Shade::Image(Sampler {
+            pixels: image.data(),
+            channels: 1,
+            width: iw as usize,
+            region: [0, 0, i64::from(iw), i64::from(ih)],
+            repeat: [false, false],
+            smooth,
+            alpha: 255,
+            tint: Some(color.to_premul_u8()),
             inv,
         });
         let els = blit.area().path_elements(ARC_TOLERANCE);

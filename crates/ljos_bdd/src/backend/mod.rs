@@ -342,6 +342,13 @@ pub trait Backend: fmt::Debug {
     /// PNG bytes of the window.
     fn grab(&mut self) -> Result<Vec<u8>>;
 
+    /// The scenario as a device with a panel `width` by `height` draws
+    /// it: the same program, time and pointer, with no JavaScript engine,
+    /// on the device's own types and renderer.
+    fn device_picture(&mut self, _width: u32, _height: u32) -> Result<ljos_render::RgbaImage> {
+        Err(BackendError::NotImplemented("drawing as a device does"))
+    }
+
     /// The pixel at `x`, `y` in each picture of the window kept since
     /// [`Environment::keep_pictures`], oldest first.
     fn kept_pixels(&mut self, _x: u32, _y: u32) -> Result<Vec<[u8; 4]>> {

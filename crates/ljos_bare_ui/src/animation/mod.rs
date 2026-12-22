@@ -9,12 +9,14 @@
 //! Here: `Animation`, `PropertyAnimation`, `NumberAnimation`,
 //! `ColorAnimation`, `SequentialAnimation`, `ParallelAnimation`,
 //! `PauseAnimation`, `Behavior` and `Easing` (every curve, with
-//! `amplitude`, `period`, `overshoot` and `bezierCurve`).
+//! `amplitude`, `period`, `overshoot` and `bezierCurve`), and the
+//! `Transition` and attached `ViewTransition` that what arranges children
+//! runs for a child it places ([`transition`]).
 //!
 //! Left out, as no device program uses them yet: the Animators,
 //! `SmoothedAnimation`, `SpringAnimation`, `RotationAnimation`,
-//! `AnchorAnimation`, `ParentAnimation`, `Vector3dAnimation`, transitions
-//! and states, `ScriptAction`, `PropertyAction`, `AnimationController`,
+//! `AnchorAnimation`, `ParentAnimation`, `Vector3dAnimation`, states and
+//! the transitions between them, `ScriptAction`, `PropertyAction`, `AnimationController`,
 //! `FrameAnimation`, an animation or Behavior on a member of a value
 //! (`font.pixelSize`), a run that rests between passes without frames,
 //! and a change of reduced motion reaching runs already under way (it
@@ -26,6 +28,7 @@ mod driver;
 mod easing;
 mod motion;
 mod timeline;
+pub(crate) mod transition;
 mod types;
 
 // `module!` expands to `vec![…]`.
@@ -41,6 +44,7 @@ pub use driver::{
 };
 pub use easing::{BEZIER_SPLINE, Curve, NAMES};
 pub use motion::REDUCED_FADE_MAX_MS;
+pub use transition::{Transition, ViewTransition, ViewTransitionAttached};
 pub use types::{
     Animation, ColorAnimation, Easing, EasingGroup, NumberAnimation, ParallelAnimation,
     PauseAnimation, PropertyAnimation, SequentialAnimation, start_animation, stop_animation,
@@ -57,11 +61,11 @@ pub fn register_animation(engine: &Engine) {
     }
     engine.register_module(ljos_engine::module!("QtQuick" 2.0 => [
         Animation, PropertyAnimation, NumberAnimation, ColorAnimation, SequentialAnimation,
-        ParallelAnimation, PauseAnimation, Behavior, Easing,
+        ParallelAnimation, PauseAnimation, Behavior, Easing, Transition, ViewTransition,
     ]));
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
         Animation, PropertyAnimation, NumberAnimation, ColorAnimation, SequentialAnimation,
-        ParallelAnimation, PauseAnimation, Behavior, Easing,
+        ParallelAnimation, PauseAnimation, Behavior, Easing, Transition, ViewTransition,
     ]));
     engine.on_value_source(|e, source, target, prop| {
         if is_a::<Behavior>(e, source) {

@@ -6,7 +6,7 @@
 //! the last (a program sets it, [`set_frame_interval`]); when nothing runs
 //! it is `None`, so a still program is woken only by its timers.
 
-use alloc::rc::Rc;
+use alloc::rc::{Rc, Weak};
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
@@ -52,6 +52,9 @@ struct Run {
     at_end: Cell<bool>,
     /// Started by a Behavior: shows `running`, emits nothing.
     driven: bool,
+    /// A transition's run, kept under the item it moves: it shows nothing
+    /// on any animation, as a desktop view transition's does not.
+    silent: bool,
     done: Option<Done>,
     /// `loops: 0`: as the desktop's, it runs without end and without
     /// effect, and takes no frames.
@@ -190,7 +193,16 @@ pub(crate) fn start(engine: &Engine, anim: ObjectId) {
     let Some(timeline) = Timed::build(engine, anim, defaults.as_ref(), d.reduced.get()) else {
         return;
     };
-    begin(engine, &d, anim, timeline, false, None);
+    begin(engine, &d, anim, timeline, Mode::Own, None);
+}
+
+/// Who a run is for: the animation itself, a Behavior, or a transition
+/// run under the item it moves.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Own,
+    Driven,
+    Silent,
 }
 
 fn begin(
@@ -198,10 +210,12 @@ fn begin(
     d: &Rc<Driver>,
     anim: ObjectId,
     timeline: Timed,
-    driven: bool,
+    mode: Mode,
     done: Option<Done>,
 ) {
     let inert = timeline.is_inert();
+    let driven = mode != Mode::Own;
+    let silent = mode == Mode::Silent;
     let run = Rc::new(Run {
         anim,
         timeline: RefCell::new(timeline),
@@ -213,6 +227,7 @@ fn begin(
         finishing: Cell::new(false),
         at_end: Cell::new(false),
         driven,
+        silent,
         done,
         inert,
     });
@@ -220,7 +235,9 @@ fn begin(
     // `running` must find the two agree.
     d.runs.borrow_mut().push(run.clone());
     engine.batch(|| {
-        show(engine, anim, Animation::RUNNING.index, true);
+        if !silent {
+            show(engine, anim, Animation::RUNNING.index, true);
+        }
         if !driven {
             emit(engine, anim, "started");
         }
@@ -243,7 +260,9 @@ fn finish(engine: &Engine, run: &Rc<Run>) {
         show(engine, anim, Animation::PAUSED.index, false);
     }
     if run.driven {
-        show(engine, anim, Animation::RUNNING.index, false);
+        if !run.silent {
+            show(engine, anim, Animation::RUNNING.index, false);
+        }
         if let Some(done) = &run.done {
             done(engine);
         }
@@ -423,7 +442,19 @@ pub(crate) fn start_driven(
     if let Some(old) = d.find(anim) {
         old.gone.set(true);
     }
-    begin(engine, &d, anim, timeline, true, done);
+    begin(engine, &d, anim, timeline, Mode::Driven, done);
+}
+
+/// Runs a transition's `timeline` under `key`, the item it moves, as the
+/// desktop's `start_timeline`: it replaces a run under `key` under way,
+/// shows nothing on any animation, and calls `done` when it ends by
+/// itself.
+pub(crate) fn start_timeline(engine: &Engine, key: ObjectId, timeline: Timed, done: Option<Done>) {
+    let d = driver(engine);
+    if let Some(old) = d.find(key) {
+        old.gone.set(true);
+    }
+    begin(engine, &d, key, timeline, Mode::Silent, done);
 }
 
 /// Whether `anim` would move the property `defaults` names.
@@ -448,6 +479,32 @@ pub(crate) fn forget_driven(engine: &Engine, anim: ObjectId) -> bool {
             true
         }
         _ => false,
+    }
+}
+
+/// One run as it was when it was asked for: what started it can end it
+/// later, and leave alone a run started on the same key since.
+#[derive(Debug)]
+pub(crate) struct RunRef(Weak<Run>);
+
+/// The run under way on `key`, to end later with [`RunRef::forget`].
+pub(crate) fn run_of(engine: &Engine, key: ObjectId) -> Option<RunRef> {
+    driver(engine)
+        .find(key)
+        .map(|run| RunRef(Rc::downgrade(&run)))
+}
+
+impl RunRef {
+    /// Ends the run where it is, unless it ended already. True when it was
+    /// under way.
+    pub(crate) fn forget(&self) -> bool {
+        match self.0.upgrade() {
+            Some(run) if !run.gone.get() => {
+                run.gone.set(true);
+                true
+            }
+            _ => false,
+        }
     }
 }
 

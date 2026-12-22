@@ -3,6 +3,7 @@
 //! not depend on how many frames there were (as on the desktop,
 //! `ljos_quick::animation::timeline`).
 
+use alloc::rc::Rc;
 use alloc::vec::Vec;
 
 use ljos_engine::{Color, Engine, ObjectId, PropIndex, TypeTag, Value, WriteKind};
@@ -26,6 +27,25 @@ pub(crate) struct Defaults {
     pub obj: ObjectId,
     pub prop: PropIndex,
     pub to: Option<Value>,
+}
+
+/// A property a transition takes to another value: where a positioner
+/// puts a child, or a value it keeps (as the desktop's
+/// `ljos_quick::animation::timeline::Change` of a view transition).
+#[derive(Clone, Debug)]
+pub(crate) struct Change {
+    pub obj: ObjectId,
+    pub prop: PropIndex,
+    /// The value it has once the transition is over.
+    pub to: Value,
+}
+
+/// What an animation is built in: the property of a `Behavior` or of
+/// `on`, or the changes a transition shows.
+#[derive(Clone, Copy)]
+struct Env<'a> {
+    defaults: Option<&'a Defaults>,
+    changes: Option<&'a Rc<[Change]>>,
 }
 
 /// One animation of the tree, with its loops.
@@ -56,6 +76,13 @@ struct PropNode {
     from: Option<Value>,
     to: Option<Value>,
     defaults: Option<Defaults>,
+    /// In a transition: what changed, which it moves where it names
+    /// nothing else.
+    changes: Option<Rc<[Change]>>,
+    /// The properties it names, found once as its run is made: a
+    /// transition that reserves an axis moves that axis, though `target`
+    /// names another child by the time a delay is over.
+    named: Vec<(ObjectId, PropIndex)>,
     /// The properties it moves and the way each goes, made when the node
     /// first begins (so a later child of a sequence starts from where the
     /// one before left it).
@@ -113,11 +140,63 @@ impl Timed {
         defaults: Option<&Defaults>,
         calm: bool,
     ) -> Option<Timed> {
-        let mut t = engine.untrack(|| build(engine, anim, defaults))?;
+        let env = Env {
+            defaults,
+            changes: None,
+        };
+        let mut t = engine.untrack(|| build(engine, anim, env))?;
         if calm && !t.is_endless() {
             t.calm(engine);
         }
         Some(t)
+    }
+
+    /// The timeline of a transition: its animations `anims`, all at once,
+    /// moving what `changes` says changed to where it changed to, unless
+    /// an animation names its own `to`. Under reduced motion (`calm`) it
+    /// is as [`Timed::build`] says.
+    pub(crate) fn of_transition(
+        engine: &Engine,
+        anims: &[ObjectId],
+        changes: Rc<[Change]>,
+        calm: bool,
+    ) -> Timed {
+        let env = Env {
+            defaults: None,
+            changes: Some(&changes),
+        };
+        let list: Vec<Timed> = engine.untrack(|| {
+            anims
+                .iter()
+                .filter_map(|a| build(engine, *a, env))
+                .collect()
+        });
+        let pass = list.iter().map(Timed::total).max().unwrap_or(0);
+        let mut t = Timed {
+            node: Node::Par(list),
+            pass,
+            loops: 1,
+            iter: None,
+            ended: false,
+        };
+        if calm && !t.is_endless() {
+            t.calm(engine);
+        }
+        t
+    }
+
+    /// Every property it moves, as `(object, property)`.
+    pub(crate) fn moved(&self, engine: &Engine, out: &mut Vec<(ObjectId, PropIndex)>) {
+        // `loops: 0` runs nothing: what it names is placed as it would be
+        // without it.
+        if self.loops == 0 {
+            return;
+        }
+        match &self.node {
+            Node::Prop(p) => out.extend(p.resolve(engine)),
+            Node::Pause => {}
+            Node::Seq(c) | Node::Par(c) => c.iter().for_each(|c| c.moved(engine, out)),
+        }
     }
 
     /// The whole run: every pass.
@@ -270,7 +349,7 @@ fn loops_of(engine: &Engine, anim: ObjectId) -> i64 {
     }
 }
 
-fn build(engine: &Engine, anim: ObjectId, defaults: Option<&Defaults>) -> Option<Timed> {
+fn build(engine: &Engine, anim: ObjectId, env: Env<'_>) -> Option<Timed> {
     if !engine.is_alive(anim) || !is_a::<Animation>(engine, anim) {
         return None;
     }
@@ -280,7 +359,7 @@ fn build(engine: &Engine, anim: ObjectId, defaults: Option<&Defaults>) -> Option
             Value::List(l) => l
                 .iter()
                 .filter_map(|v| v.as_object())
-                .filter_map(|c| build(engine, c, defaults))
+                .filter_map(|c| build(engine, c, env))
                 .collect(),
             _ => Vec::new(),
         }
@@ -311,16 +390,19 @@ fn build(engine: &Engine, anim: ObjectId, defaults: Option<&Defaults>) -> Option
             Kind::Any
         };
         let given = |v: Value| (!matches!(v, Value::Undefined)).then_some(v);
-        let node = PropNode {
+        let mut node = PropNode {
             anim,
             kind,
             curve: curve_of(engine, anim),
             from: given(read(PropertyAnimation::FROM.index)),
             to: given(read(PropertyAnimation::TO.index)),
-            defaults: defaults.cloned(),
+            defaults: env.defaults.cloned(),
+            changes: env.changes.cloned(),
+            named: Vec::new(),
             targets: Vec::new(),
             begun: false,
         };
+        node.named = node.resolve_now(engine);
         let ms = read(PropertyAnimation::DURATION.index).to_number();
         (Node::Prop(node), micros_of_ms(ms as i32))
     } else {
@@ -410,9 +492,15 @@ impl Node {
 }
 
 impl PropNode {
+    /// The properties it names ([`PropNode::resolve_now`] as the run was
+    /// made).
+    fn resolve(&self, _engine: &Engine) -> Vec<(ObjectId, PropIndex)> {
+        self.named.clone()
+    }
+
     /// The properties it names, or the default one: `target` and
     /// `targets`, each with `property` and `properties`.
-    fn resolve(&self, engine: &Engine) -> Vec<(ObjectId, PropIndex)> {
+    fn resolve_now(&self, engine: &Engine) -> Vec<(ObjectId, PropIndex)> {
         let anim = self.anim;
         engine.untrack(|| {
             let mut objects: Vec<ObjectId> = Vec::new();
@@ -434,6 +522,9 @@ impl PropNode {
                 if !v.to_js_string().as_str().trim().is_empty() {
                     names.push(v);
                 }
+            }
+            if let Some(changes) = &self.changes {
+                return self.of_changes(engine, changes, &objects, &names);
             }
             let d = self.defaults.as_ref();
             if objects.is_empty()
@@ -461,6 +552,61 @@ impl PropNode {
         })
     }
 
+    /// What it moves in a transition, as the desktop's `of_changes`: of
+    /// what changed, what it names (every changed object when it names
+    /// none, and without a property name every changed property of the
+    /// kind it animates), and then a property it names outright that
+    /// nothing changed, with its own `to`.
+    fn of_changes(
+        &self,
+        engine: &Engine,
+        changes: &[Change],
+        objects: &[ObjectId],
+        names: &[Value],
+    ) -> Vec<(ObjectId, PropIndex)> {
+        let names: Vec<alloc::string::String> = names
+            .iter()
+            .flat_map(|n| {
+                n.to_js_string()
+                    .as_str()
+                    .split(',')
+                    .map(|s| alloc::string::String::from(s.trim()))
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let mut out: Vec<(ObjectId, PropIndex)> = Vec::new();
+        for c in changes {
+            if !(objects.is_empty() || objects.contains(&c.obj)) {
+                continue;
+            }
+            let wanted = if names.is_empty() {
+                match (self.kind, type_of(engine, c.obj, c.prop)) {
+                    (Kind::Number, ty) => matches!(ty, TypeTag::Int | TypeTag::Real),
+                    (Kind::Color, ty) => matches!(ty, TypeTag::Color),
+                    (Kind::Any, _) => true,
+                }
+            } else {
+                names
+                    .iter()
+                    .any(|n| engine.property_index(c.obj, n).ok() == Some(c.prop))
+            };
+            if wanted && !out.contains(&(c.obj, c.prop)) {
+                out.push((c.obj, c.prop));
+            }
+        }
+        for &o in objects {
+            for n in &names {
+                if let Ok(p) = engine.property_index(o, n)
+                    && !out.contains(&(o, p))
+                {
+                    out.push((o, p));
+                }
+            }
+        }
+        out
+    }
+
     /// Finds where each property goes from: `from`, or the value it has.
     fn begin(&mut self, engine: &Engine) {
         if self.begun {
@@ -481,6 +627,13 @@ impl PropNode {
                         .as_ref()
                         .filter(|d| (d.obj, d.prop) == (obj, prop))
                         .and_then(|d| d.to.clone())
+                        .or_else(|| {
+                            self.changes
+                                .iter()
+                                .flat_map(|c| c.iter())
+                                .find(|c| (c.obj, c.prop) == (obj, prop))
+                                .map(|c| c.to.clone())
+                        })
                 });
                 let lerp = Lerp::new(self.kind, &ty, &from, to.as_ref());
                 Target {
