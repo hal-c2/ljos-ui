@@ -18,6 +18,17 @@ The rest is in `git log`.
   group the rows of a JavaScript array, a field an object only inherits is
   no role, and a point, size or rectangle has no text. A Rust view reads a
   role with `Engine::row_role` and its text with `Engine::role_text`.
+- The text of a role that is not a text is Qt's in those views: a Date is
+  `2020-01-02T03:04:05.000`, a `real` takes the shorter of `1e+06` and
+  `1000000`, and what is not a number is `nan`. A ComboBox with no
+  `textRole` shows the one field of an object that has one.
+- A property, function or signal a file declares hides a base type's member
+  of its name whatever kind that is, so `property string clear` on a
+  TextField reads as the property. A tool that looks a name up as a script
+  does asks `MetaObject::member`.
+- `destroy()` throws `Invalid attempt to destroy() an indestructible
+  object` for what a script does not own: the root of a file, a Loader's
+  `item`, a view's delegates, `Qt.application`. Before, it destroyed them.
 - The network client, the validator's regular expressions and the
   Markdown reader are features now (`network`, `regex`, `markdown`), so
   that a shaken build links them only when its QML reaches them

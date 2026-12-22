@@ -385,12 +385,12 @@ fn system_ms() -> f64 {
 /// The system's zone at `unix_ms`, read as QuickJS's `Date` reads it; with
 /// no `std`, UTC.
 #[cfg(feature = "std")]
-fn system_offset(unix_ms: f64) -> i32 {
+pub(crate) fn system_offset(unix_ms: f64) -> i32 {
     ljos_i18n::zone::LocalZone::at(unix_ms as i64).offset
 }
 
 #[cfg(not(feature = "std"))]
-fn system_offset(_unix_ms: f64) -> i32 {
+pub(crate) fn system_offset(_unix_ms: f64) -> i32 {
     0
 }
 

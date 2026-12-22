@@ -1633,6 +1633,7 @@ impl Engine {
     /// chooser's `role`). A row that is one value has its roles in the
     /// value: the properties of an object, the fields of a JS object or a
     /// value type, and `modelData`, which is the value itself.
+    /// [`Engine::role_text`] is its text.
     pub fn row_role(&self, model: &dyn ItemModel, row: usize, role: &str) -> Value {
         match model.data(self, row, role) {
             Value::Undefined => {}
@@ -1652,32 +1653,10 @@ impl Engine {
                 .find(|(k, _)| k == role)
                 .map(|(_, v)| v.clone())
                 .unwrap_or_default(),
-            // Their `length` is a member to a script and no role to a view.
-            Value::String(_) | Value::Url(_) | Value::List(_) => Value::Undefined,
+            // Their members (a `length`, a font's `family`) are a script's to
+            // read and no role to a view.
+            Value::String(_) | Value::Url(_) | Value::List(_) | Value::Font(_) => Value::Undefined,
             v => v.member(role).unwrap_or_default(),
-        }
-    }
-
-    /// The text a view shows for the value `v` of a role (the name of a
-    /// section, the text of a combo box's row): none for a value that has
-    /// no text, which is an object, a list, and a point and its like.
-    pub fn role_text(&self, v: &Value) -> Atom {
-        match v {
-            Value::Undefined
-            | Value::Null
-            | Value::Object(_)
-            | Value::Js(_)
-            | Value::Map(_)
-            | Value::List(_)
-            | Value::Point(_)
-            | Value::IntPoint(_)
-            | Value::Size(_)
-            | Value::Rect(_)
-            | Value::Vector2d(_)
-            | Value::Vector3d(_)
-            | Value::Vector4d(_)
-            | Value::Quaternion(_) => Atom::EMPTY,
-            v => v.to_js_string(),
         }
     }
 

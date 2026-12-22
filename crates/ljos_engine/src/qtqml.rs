@@ -1668,6 +1668,23 @@ impl Engine {
         .unwrap_or_default()
     }
 
+    /// The time of a Date in milliseconds since 1970, NaN for an invalid
+    /// one; `None` for any other value.
+    pub(crate) fn js_date(&self, v: &Value) -> Option<f64> {
+        let Value::Js(h) = v else {
+            return None;
+        };
+        let r = h.0.clone();
+        self.run_js("date", |s| {
+            Ok(s.is_date(&r).then(|| s.number(&JsValue::Handle(r.clone()))))
+        })?
+    }
+
+    /// Whether `v` is an array a script made.
+    pub(crate) fn is_js_array(&self, v: &Value) -> bool {
+        matches!(v, Value::Js(h) if h.0.is_array())
+    }
+
     /// Runs `f` on the script's own value `v`, for Rust that copies it out
     /// of this engine (a message to a worker's runtime) before any script
     /// runs again. `f` is handed, with the value, what tells an object the

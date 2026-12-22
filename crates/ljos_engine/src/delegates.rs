@@ -1911,12 +1911,10 @@ impl ViewDelegates {
         (index < model.row_count()).then(|| model.row_key(index))
     }
 
-    /// Role `role` of row `index`, straight from the model
-    /// ([`Engine::row_role`]).
-    pub fn role(&self, engine: &Engine, index: usize, role: &str) -> Value {
+    /// The text of role `role` of row `index` ([`Engine::role_text`]).
+    pub fn role_text(&self, engine: &Engine, index: usize, role: &str) -> Atom {
         self.model()
-            .map(|m| engine.row_role(&*m, index, role))
-            .unwrap_or_default()
+            .map_or(Atom::EMPTY, |m| engine.role_text(&*m, index, role))
     }
 
     /// The complete delegate of row `index`, when the row has one.

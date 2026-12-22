@@ -30,11 +30,7 @@ pub fn number_to_string(x: f64) -> String {
     if x < 0.0 {
         return format!("-{}", number_to_string(-x));
     }
-    let sci = format!("{x:e}");
-    let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let digits = even_on_a_tie(x, digits);
-    let e: i32 = exp.parse().unwrap_or(0);
+    let (digits, e) = shortest_digits(x);
     let k = digits.len() as i32;
     let n = e + 1;
     let mut out = String::with_capacity(24);
@@ -61,6 +57,15 @@ pub fn number_to_string(x: f64) -> String {
         out.push_str(&e.unsigned_abs().to_string());
     }
     out
+}
+
+/// The fewest digits that give `x` (finite and above zero) back, and the
+/// power of ten of the first.
+pub(crate) fn shortest_digits(x: f64) -> (String, i32) {
+    let sci = format!("{x:e}");
+    let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    (even_on_a_tie(x, digits), exp.parse().unwrap_or(0))
 }
 
 /// Text written into a buffer on the stack; one that does not fit is an

@@ -168,6 +168,16 @@ impl Engine {
         Value::Undefined
     }
 
+    /// `None`: only a JS value is a Date.
+    pub(crate) fn js_date(&self, _v: &Value) -> Option<f64> {
+        None
+    }
+
+    /// `false`: only a JS value is an array of the script's.
+    pub(crate) fn is_js_array(&self, _v: &Value) -> bool {
+        false
+    }
+
     /// `None`: only a JS value prints through the JS host.
     pub fn js_text(&self, _v: &Value) -> Option<String> {
         None
