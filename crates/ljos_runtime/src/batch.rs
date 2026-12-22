@@ -37,7 +37,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Instant;
 
@@ -145,6 +145,10 @@ struct Shared<T> {
     closed: AtomicBool,
     wake: WakeHook,
     counts: Counts,
+    /// The [`BatchSender`]s alive, counted by the senders themselves: the
+    /// `Arc`'s count also holds whatever else has the stream for a moment,
+    /// such as another observer's sample of every mailbox (#1620).
+    senders: AtomicUsize,
 }
 
 impl<T> Shared<T> {
@@ -227,16 +231,18 @@ pub(crate) fn channel<T: Send + 'static>(
         closed: AtomicBool::new(false),
         wake,
         counts: Counts::default(),
+        senders: AtomicUsize::new(0),
     });
     let weak: Weak<Shared<T>> = Arc::downgrade(&shared);
     observe::register(weak.clone());
+    let sender = BatchSender::of(&shared);
     (
         UiBatch {
-            shared: Arc::clone(&shared),
+            shared,
             spare: VecDeque::with_capacity(capacity),
             forget: None,
         },
-        BatchSender { shared },
+        sender,
         weak,
     )
 }
@@ -247,11 +253,26 @@ pub struct BatchSender<T> {
     shared: Arc<Shared<T>>,
 }
 
+impl<T> BatchSender<T> {
+    /// The one way a sender is made, so the count of senders alive is
+    /// right however the sender came to be.
+    fn of(shared: &Arc<Shared<T>>) -> Self {
+        shared.senders.fetch_add(1, Ordering::Relaxed);
+        Self {
+            shared: Arc::clone(shared),
+        }
+    }
+}
+
 impl<T> Clone for BatchSender<T> {
     fn clone(&self) -> Self {
-        Self {
-            shared: Arc::clone(&self.shared),
-        }
+        Self::of(&self.shared)
+    }
+}
+
+impl<T> Drop for BatchSender<T> {
+    fn drop(&mut self) {
+        self.shared.senders.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -415,9 +436,7 @@ impl<T> UiBatch<T> {
 
     /// Another sender of this stream.
     pub fn sender(&self) -> BatchSender<T> {
-        BatchSender {
-            shared: Arc::clone(&self.shared),
-        }
+        BatchSender::of(&self.shared)
     }
 
     /// Whether `sender` sends into this stream.
@@ -592,8 +611,7 @@ impl<T: Send> MailboxProbe for Shared<T> {
             replaced,
             evicted,
             drained,
-            // Besides the senders, the stream and this sample hold one.
-            senders: Arc::strong_count(&self).saturating_sub(2),
+            senders: self.senders.load(Ordering::Relaxed),
             // A side stream's senders never wait, and its items have no
             // kinds: a stream carries one type.
             waiting: 0,
@@ -608,7 +626,6 @@ mod tests {
     use super::*;
     use crate::inbox::UiInbox;
     use crate::time::VirtualClock;
-    use std::sync::atomic::AtomicUsize;
 
     /// A stream of `cap` made from an inbox whose wake counts.
     fn stream<T: Send + 'static>(
@@ -914,6 +931,48 @@ mod tests {
         let s = sample_of("test.observed-batch").unwrap();
         assert_eq!((s.depth, s.drained, s.oldest), (0, 3, None));
         drop(guard);
+    }
+
+    /// Another observer, on another thread or in another runtime of the
+    /// process, samples every mailbox and holds the ones it has not come
+    /// to yet. A sample taken meanwhile counts the stream's own senders,
+    /// not that observer (#1620). The other observer is stopped at its
+    /// first stream, made first so it is listed first, and this sample
+    /// runs there.
+    #[test]
+    fn a_sample_while_another_observer_samples_counts_only_the_senders() {
+        let guard = observe::enable();
+        let (_first_inbox, _first, _first_tx, _) =
+            stream::<u8>("test.senders-first", 2, BatchPolicy::DropOldest);
+        let (_inbox, _batch, tx, _) = stream::<u8>("test.senders-own", 2, BatchPolicy::DropOldest);
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let out = seen.clone();
+        observe::seam::at_in("batch.sample", "test.senders-first", move || {
+            *out.borrow_mut() = sample_of("test.senders-own");
+        });
+        assert!(sample_of("test.senders-first").is_some());
+        assert!(observe::seam::passed());
+        let s = seen.borrow_mut().take().unwrap();
+        assert_eq!(s.senders, 1, "{s:?}");
+        drop(tx);
+        drop(guard);
+    }
+
+    /// The count follows the sending handles, however they are made, and
+    /// nothing else that holds the stream.
+    #[test]
+    fn a_stream_counts_its_sending_handles() {
+        let (_inbox, batch, tx, _) = stream::<u8>("test.senders-count", 2, BatchPolicy::DropOldest);
+        let senders = || sample_of("test.senders-count").unwrap().senders;
+        assert_eq!(senders(), 1);
+        let cloned = tx.clone();
+        let made = batch.sender();
+        assert_eq!(senders(), 3);
+        drop(cloned);
+        drop(tx);
+        assert_eq!(senders(), 1);
+        drop(made);
+        assert_eq!(senders(), 0);
     }
 
     /// What a sample says went in is what it says came out or waits:
