@@ -1201,6 +1201,31 @@ pub(crate) fn is_window(engine: &Engine, obj: ObjectId) -> bool {
         .any(|m| meta.inherits(m))
 }
 
+/// Whether a window is shown in an item of another window, as a
+/// `WindowContainer` shows one, as a [`WindowContained`] hook says.
+pub type WindowContained = fn(&Engine, ObjectId) -> bool;
+
+#[derive(Default)]
+struct WindowsContained(std::cell::Cell<Option<WindowContained>>);
+
+/// Says which windows are shown in an item of another window. The
+/// container types live above this crate; without the hook, no window is.
+pub fn register_window_contained(engine: &Engine, contained: WindowContained) {
+    engine
+        .extension::<WindowsContained>()
+        .0
+        .set(Some(contained));
+}
+
+/// Whether `obj` is a window of its own: a window not shown in another's
+/// item. One declared inside an item is still no part of it, so what that
+/// item passes on to its children (visibility, `enabled`, opacity, a clip)
+/// does not reach it.
+pub(crate) fn stands_alone(engine: &Engine, obj: ObjectId) -> bool {
+    is_window(engine, obj)
+        && !(engine.extension::<WindowsContained>().0.get()).is_some_and(|f| f(engine, obj))
+}
+
 /// Where the window an item is shown in is on the desktop, as a
 /// [`WindowPosition`] hook gives it.
 pub type WindowPosition = fn(&Engine, ObjectId) -> Option<Point>;
