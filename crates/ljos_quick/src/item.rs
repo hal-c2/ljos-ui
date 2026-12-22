@@ -1275,8 +1275,10 @@ pub(crate) fn is_a<T: LjosType>(engine: &Engine, obj: ObjectId) -> bool {
     engine.inherits(obj, T::static_meta())
 }
 
-/// Writes a property from native code without breaking a binding the user
-/// put on it later. Used for values Ljós computes (implicit sizes).
+/// Writes a value Ljós works out (an implicit size) from native code, as an
+/// imperative write: a binding on the property's top layer is broken, as a
+/// script's assignment breaks it. A caller that must keep such a binding
+/// writes through [`write_layout_implicit`] instead.
 pub(crate) fn write_computed(
     engine: &Engine,
     obj: ObjectId,
