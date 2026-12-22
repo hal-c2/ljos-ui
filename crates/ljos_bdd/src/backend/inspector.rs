@@ -385,6 +385,23 @@ impl Seen {
         }
     }
 
+    /// That the refusal leaves `word` out, as one that must not tell the
+    /// agent what only the application has seen.
+    ///
+    /// # Errors
+    /// When the agent was not refused, or the refusal mentions `word`.
+    pub fn refusal_leaves_out(&self, word: &str) -> Result<(), String> {
+        let refusal = self.refused()?;
+        if refusal.message.contains(word) {
+            Err(format!(
+                "the refusal mentions {word:?}: {}",
+                refusal.message
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
     /// # Errors
     /// The refusal does not list `count` items the request could mean.
     pub fn refusal_candidates(&self, count: usize) -> Result<(), String> {

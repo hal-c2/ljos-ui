@@ -88,8 +88,7 @@ Feature: An application offers its own tools and resources to agents
             "title": {"type": "string"},
             "length": {"type": "number"}
           },
-          "required": ["title", "length"],
-          "additionalProperties": false
+          "required": ["title", "length"]
         }
         """
 
@@ -216,6 +215,29 @@ Feature: An application offers its own tools and resources to agents
       When the agent calls the tool "pick" with:
         """json
         {"row-1.5": true, "row-0x10": false, "-12n": "a"}
+        """
+      Then the answer's "/value" is null
+
+    # TypeScript 7.0.2 takes each key here. A `${string}` hole reads up to the last place the text
+    # after it is found, however much of that text the hole holds: "xyayz" reads "ya", and "xyzyz"
+    # reads "yz".
+    Scenario: A string hole's key holds what it reads exactly, the start of the text after it too
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "pick"
+            description: "Picks the rows."
+            call: (args: { [key: `x${string}yz`]: number }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "pick" with:
+        """json
+        {"xyz": 1, "xyayz": 2, "xyzyz": 3, "xyyz": 4}
         """
       Then the answer's "/value" is null
 
@@ -451,14 +473,12 @@ Feature: An application offers its own tools and resources to agents
             {
               "type": "object",
               "properties": {"saved": {"type": "boolean", "const": true}},
-              "required": ["saved"],
-              "additionalProperties": false
+              "required": ["saved"]
             },
             {
               "type": "object",
               "properties": {"saved": {"type": "boolean", "const": false}, "why": {"type": "string"}},
-              "required": ["saved", "why"],
-              "additionalProperties": false
+              "required": ["saved", "why"]
             }
           ]
         }
@@ -489,8 +509,7 @@ Feature: An application offers its own tools and resources to agents
             {
               "type": "object",
               "properties": {"at": {"type": "number"}},
-              "required": ["at"],
-              "additionalProperties": false
+              "required": ["at"]
             },
             {
               "type": "object",
@@ -556,6 +575,34 @@ Feature: An application offers its own tools and resources to agents
       When the agent calls the tool "count"
       Then the agent is refused with "app_faulted"
       And the refusal mentions "/words"
+      And the refusal does not mention "three"
+
+    # An answer is refused after the call has run, so its schema lets by all the checker lets the
+    # call give: a member its type does not name, as TypeScript lets a record have one, and a
+    # template's number however JavaScript writes it.
+    Scenario: A tool's answer is let by whatever the checker lets its call give
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "row"
+            description: "Gives the row."
+            call: (args: { n: number }): { id: `row-${number}`; saved: boolean } => {
+              const done: { id: `row-${number}`; saved: boolean; at: number } = { id: `row-${args.n}`, saved: true, at: 3 }
+              return done
+            }
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "row" with:
+        """json
+        {"n": 1e300}
+        """
+      Then the answer's "/id" is "row-1e+300"
+      And the answer's "/at" is 3
 
     Scenario: A tool's answer of a template index is its keys and their values
       Given the QML:
@@ -576,8 +623,7 @@ Feature: An application offers its own tools and resources to agents
         {
           "type": "object",
           "properties": {},
-          "patternProperties": {"^data-": {"type": "boolean"}},
-          "additionalProperties": false
+          "patternProperties": {"^data-": {"type": "boolean"}}
         }
         """
       When the agent calls the tool "flags"
