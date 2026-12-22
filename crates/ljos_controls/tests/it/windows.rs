@@ -1215,3 +1215,65 @@ Item {
     stage.drive().settle().unwrap();
     assert!(on("visible") && on("enabled"), "its own again");
 }
+
+/// A turn whose window was hidden after its picture was made tells no
+/// one, and so paces nothing: another window's next picture is told of
+/// at once, not a display period after that turn.
+#[test]
+fn a_turn_that_told_no_one_holds_back_no_picture() {
+    let e = engine();
+    let mut stage = ljos_drive::Stage::new(&e, 400.0, 400.0);
+    let top = load(
+        &e,
+        r#"
+import QtQuick
+Item {
+    id: top
+    width: 300; height: 300
+    property int shown: 0
+    property int beside: 0
+    Window {
+        objectName: "win"
+        width: 100; height: 100
+        visible: true
+        onFrameSwapped: top.shown++
+        Rectangle { objectName: "box"; width: 10; height: 10; color: "red" }
+    }
+    Window {
+        objectName: "other"
+        x: 150; width: 100; height: 100
+        visible: true
+        onFrameSwapped: top.beside++
+        Rectangle { objectName: "otherBox"; width: 10; height: 10; color: "blue" }
+    }
+}
+"#,
+    );
+    stage.scene.set_root(&e, top).unwrap();
+    stage.drive().settle().unwrap();
+    let (win, other) = (find(&e, top, "win"), find(&e, top, "other"));
+    let count = |name| int(&e, top, name);
+    assert_eq!((count("shown"), count("beside")), (1, 1), "first pictures");
+
+    // Its picture is made within the period, so it is told a period
+    // after the last; it is hidden before that turn, which tells no one.
+    e.write_by_name(find(&e, win, "box"), "width", Value::Int(40))
+        .unwrap();
+    stage.drive().settle().unwrap();
+    e.write_by_name(win, "visible", Value::Bool(false)).unwrap();
+    stage.drive().advance(20).unwrap();
+    assert_eq!(count("shown"), 1, "hidden before it was told");
+
+    // A period has passed since the last window was told: the next
+    // picture is told of at once. Paced from the turn that told no one,
+    // it would wait most of another period.
+    e.write_by_name(find(&e, other, "otherBox"), "width", Value::Int(40))
+        .unwrap();
+    stage.drive().settle().unwrap();
+    stage.drive().advance(1).unwrap();
+    assert_eq!(
+        count("beside"),
+        2,
+        "not held back by the turn that told no one"
+    );
+}
