@@ -296,7 +296,7 @@ fn main() {
 ```
 
 - Until the directory holds a `.ljos` or `.qml` file, nothing is parsed or compiled: the app runs from its pack, and one watch on the directory is all it adds.
-- A user's file with the name of one of the app's replaces it; a new name is a new type, such as the `Shell.ljos` a `ShellLoader` names. A `theme.json` there is followed as under `ljos run`.
+- A user's file with the name of one of the app's replaces it, whichever of `.ljos` and `.qml` each is; removing it gives the app's back. Of the user's own `Card.ljos` and `Card.qml` in one directory the `.ljos` file is read, and the log says the other was left out. A new name is a new type, such as the `Shell.ljos` a `ShellLoader` names. A `theme.json` there is followed as under `ljos run`.
 - Each save is applied between two frames with the app's state kept, as [hot reload](./hot-reload.md) applies one.
 - A file that does not compile leaves what runs as it was. Ljós draws nothing over the window: the fault goes to `on_fault`, for the app to tell its user in its own way.
 - Files load from that directory and the app's pack only. A network address, an absolute path, a `../` that leads out, and a link out of the directory are refused, and the refusal goes to `on_fault`.
