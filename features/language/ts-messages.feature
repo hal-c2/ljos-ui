@@ -321,3 +321,48 @@ Feature: A checker message names the types as TypeScript writes them, where Type
       2 files, 7 errors, 0 warnings
       ljos: 7 errors
       """
+
+  # TypeScript: TS2322 at 2:14, 4:14, 6:14, 8:14, 10:14, 12:14, 14:14 and 15:14; TS7057 at 16:31. A
+  # generator's call is its generator, `Generator<Y, R, unknown>` (`AsyncGenerator` of an async
+  # one), whatever its body returns: what it yields, `never` where it yields nothing, and what it
+  # returns, `void` where it returns nothing. A yield or return of one literal widens, of several
+  # keeps them. What a `yield` gives is what `next` is passed, which only a written return type
+  # types: one whose value is read asks for it, one whose value is dropped does not. TypeScript
+  # writes `"x" | 1` where Ljós keeps the order the literals are written in (#1563).
+  Scenario: A generator's call is its generator, named by what it yields and returns
+    Given the file "messages.ts" without its indentation:
+      """ts
+      const make = function* () { return 1 }
+      export const n: number = make()
+      const o = { *m() { return "a" } }
+      export const t: string = o.m()
+      function* mixed() { yield 1; yield "x"; return true }
+      export const m: number = mixed()
+      function* two() { yield 1; yield 2; return }
+      export const w: number = two()
+      function* bare() { yield }
+      export const b: number = bare()
+      async function* later() { yield 1 }
+      export const a: number = later()
+      function* passed() { yield* mixed() }
+      export const p: number = passed()
+      export const spread: string[] = [...two()]
+      function* asked() { const x = yield 1; return x }
+      function* typed(): Generator<number, void, string> { const x = yield 1; x.length }
+      function* dropped() { yield 1; void (yield 2); (yield 3, 4); for (yield 5; ; yield 6) { break } }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      messages.ts:2:14: error: `n` is a number; this gives it a Generator<never, number, unknown> [ts-assign-type]
+      messages.ts:4:14: error: `t` is a string; this gives it a Generator<never, string, unknown> [ts-assign-type]
+      messages.ts:6:14: error: `m` is a number; this gives it a Generator<1 | "x", boolean, unknown> [ts-assign-type]
+      messages.ts:8:14: error: `w` is a number; this gives it a Generator<1 | 2, void, unknown> [ts-assign-type]
+      messages.ts:10:14: error: `b` is a number; this gives it a Generator<undefined, void, unknown> [ts-assign-type]
+      messages.ts:12:14: error: `a` is a number; this gives it an AsyncGenerator<number, void, unknown> [ts-assign-type]
+      messages.ts:14:14: error: `p` is a number; this gives it a Generator<1 | "x", void, unknown> [ts-assign-type]
+      messages.ts:15:14: error: `spread` is a string[]; this gives it a (1 | 2)[] [ts-assign-type]
+      messages.ts:16:31: error: what this `yield` gives is what `next` is passed, which nothing types: write the generator's return type (`Generator<number, void, string>`, say) [ts-no-any]
+      2 files, 9 errors, 0 warnings
+      ljos: 9 errors
+      """
