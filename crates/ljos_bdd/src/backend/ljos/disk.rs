@@ -204,7 +204,12 @@ impl Live {
                 roots: &mut self.roots,
             };
             let reports = disk.session.pump(&self.engine, &*self.clock, &mut host);
-            if !reports.is_empty() {
+            // A warning may be of the save before: which files are left out
+            // is told after the reload that save brought.
+            if reports
+                .iter()
+                .any(|report| !matches!(report, ljos_dev::Report::Warnings(_)))
+            {
                 break;
             }
         }

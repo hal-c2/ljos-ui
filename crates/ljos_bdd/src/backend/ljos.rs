@@ -2192,6 +2192,10 @@ impl Application for LjosBackend {
         self.live()?.user_qml_file(name, text.map(str::as_bytes))
     }
 
+    fn user_qml_rename(&mut self, from: &str, to: &str) -> Result<()> {
+        self.live()?.user_qml_rename(from, to)
+    }
+
     fn user_qml_bytes(&mut self, name: &str, bytes: Option<&[u8]>) -> Result<()> {
         self.live()?.user_qml_file(name, bytes)
     }

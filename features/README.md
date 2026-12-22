@@ -726,6 +726,7 @@ their sources; the user's directory is a directory on the real disk. The steps c
 | `When the application's plugin "X" is given to the method "M" of "obj"` / `When the file "X" outside the application's directories is given to the method "M" of "obj"` | the method is called with the file's `file://` address |
 | `When the text "T" is given to the method "M" of "obj" with the address of the application's plugin "X"` | the method is called with the text and the address the file `X` of the plugin directory would have |
 | `When the user saves the file "X" as:` + doc string / `When the user removes the file "X"` | while the application runs; the step waits for what the save brings |
+| `When the user renames the file "X" to "Y"` | while the application runs, in one move and with its text as it is; the step waits for what that brings |
 | `When the user saves the file "X" as a link to a file outside the user's directory` | while the application runs, the file becomes a link that leads out of the directory; the step waits for what the save brings |
 | `When the user's directory is removed and made again` | the directory is removed and made again at its path before the application hears of either; the step waits for the wake |
 | `When the user's directory is read` | what the application's start woke it for is answered first, until no wake comes for 250 ms (2 s at most); then the directory is listed, as a file manager or a shell lists it; nothing in it changes |

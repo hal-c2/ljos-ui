@@ -1719,6 +1719,12 @@ pub trait Application: Backend {
         Err(BackendError::NotImplemented("a user's directory"))
     }
 
+    /// The file `from` of the user's directory is renamed to `to` with
+    /// its text as it is, and the application takes what that brings.
+    fn user_qml_rename(&mut self, _from: &str, _to: &str) -> Result<()> {
+        Err(BackendError::NotImplemented("a user's directory"))
+    }
+
     /// As [`user_qml_file`](Self::user_qml_file), of a file that is no
     /// text: a picture, say.
     fn user_qml_bytes(&mut self, _name: &str, _bytes: Option<&[u8]>) -> Result<()> {

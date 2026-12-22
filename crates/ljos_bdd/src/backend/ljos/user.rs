@@ -305,6 +305,18 @@ impl Live {
         self.take_user_save(name)
     }
 
+    /// Renames the user's file `from` to `to` in one move, as a file
+    /// manager does, and takes what that brings.
+    pub(super) fn user_qml_rename(&mut self, from: &str, to: &str) -> Result<()> {
+        let user = self.user()?;
+        let dir = user.dir.path();
+        std::fs::rename(dir.join(from), dir.join(to)).map_err(failed)?;
+        if !user.session.as_ref().is_some_and(UserSession::is_watching) {
+            return Ok(());
+        }
+        self.take_user_save(to)
+    }
+
     /// Asks the session to read the user's files again, as the
     /// application's code does, and takes what that brings.
     pub(super) fn user_qml_read_again(&mut self) -> Result<()> {

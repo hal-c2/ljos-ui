@@ -122,6 +122,36 @@ Feature: Hot reload over every directory of an application's import path
     Then the object "users" exists
     And the object "main" does not exist
 
+  Scenario: A `.ljos` file beside a `.qml` one of its name takes its place, and gives it back once removed
+    When the file "app/Main.ljos" is saved on disk as:
+      """ljos
+      import Ljos.Ui
+      Item { objectName: "ljos" }
+      """
+    Then the object "ljos" exists
+    And the object "main" does not exist
+    When the file "app/Main.ljos" is removed from disk
+    Then the object "main" exists
+    And the object "ljos" does not exist
+    And there is no reload error
+
+  Scenario: A `.qml` file of an earlier directory hides the `.ljos` one of its name in a later one
+    When the file "app/Main.ljos" is saved on disk as:
+      """ljos
+      import Ljos.Ui
+      Item { objectName: "ljos" }
+      """
+    And the file "user/Main.qml" is saved on disk as:
+      """qml
+      import QtQuick
+      Item { objectName: "users" }
+      """
+    Then the object "users" exists
+    And the object "ljos" does not exist
+    When the file "user/Main.qml" is removed from disk
+    Then the object "ljos" exists
+    And there is no reload error
+
   # The roots are on the real disk, so the application has no sandbox of
   # its own any more; a window of files with no script to put there opens.
   Scenario: A window opened once the roots are watched is made of the files given since

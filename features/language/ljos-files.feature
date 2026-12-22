@@ -216,6 +216,34 @@ Feature: A file of Ljós's API ends in `.ljos`
       ljos: 2 errors
       """
 
+  Scenario Outline: A run reads the `.ljos` file of two of one name and says it left the `.qml` one out
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item { width: 40; height: 40; Pad { } Component.onCompleted: Qt.quit() }
+      """
+    And the file "Pad.qml":
+      """qml
+      import QtQuick
+      Rectangle { width: 40; height: 40; color: "red"; Component.onCompleted: console.warn("made of the qml file") }
+      """
+    And the file "Pad.ljos":
+      """ljos
+      import Ljos.Ui
+      Rectangle { width: 40; height: 40; color: "blue"; Component.onCompleted: console.warn("made of the ljos file") }
+      """
+    When the author runs "<command>"
+    Then the command exits with status 0
+    And the command's output mentions "made of the ljos file"
+    And the command's output does not mention "made of the qml file"
+    And the command's output mentions "Pad.qml"
+    And the command's output mentions "`Pad.ljos` is read in its place"
+
+    Examples:
+      | command                                 |
+      | ljos render . --out shot.png --settle 0 |
+      | ljos run Main.qml --headless            |
+
   Scenario: Migrating renames a file in Ljós's API to `.ljos`, and what names it by its file name
     Given the file "qmldir" without its indentation:
       """
