@@ -678,6 +678,49 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 4 errors
         """
 
+    # TypeScript: TS2322 at 3, 6 and 8; 1, 2, 4, 5 and 7 are accepted.
+    Scenario: keyof a union keeps a key one member has where the other's index signature takes it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const u1: keyof (number[] | { 0: string }) = 0
+        export const u2: keyof ({ 0: string } | number[]) = 0
+        export const u3: keyof (number[] | { 0: string }) = 1
+        export const u4: keyof (string[] | { [k: string]: number }) = "at"
+        export const u5: keyof ({ [k: string]: number } | string[]) = "at"
+        export const u6: keyof ({ [k: string]: number } | string[]) = "nope"
+        export const u7: keyof ({ [k: string]: number } | { a: 1 }) = "a"
+        export const u8: keyof ({ [k: string]: number } | { a: 1 }) = "b"
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:14: error: `u3` is `0`; this gives it `1` [ts-assign-type]
+        objects.ts:6:14: error: `u6` is `number | "at" | "concat" | "entries" | "every" | "filter" | "find" | "findIndex" | "findLast" | "findLastIndex" | "flat" | "flatMap" | "forEach" | "includes" | "indexOf" | "join" | "keys" | "lastIndexOf" | "length" | "map" | "reduce" | "reduceRight" | "slice" | "some" | "toLocaleString" | "toReversed" | "toSorted" | "toSpliced" | "toString" | "values" | "with" | "copyWithin" | "fill" | "pop" | "push" | "reverse" | "shift" | "sort" | "splice" | "unshift"`; this gives it `"nope"` [ts-assign-type]
+        objects.ts:8:14: error: `u8` is `"a"`; this gives it `"b"` [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
+    # TypeScript: TS2322 at 3, TS2741 at 4; 2 is accepted.
+    Scenario: Omit of never keeps every member
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Point = { x: number; y: number }
+        export const all: Omit<Point, never> = { x: 1, y: 2 }
+        export const five: Omit<Point, never> = 5
+        export const half: Omit<Point, never> = { x: 1 }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:14: error: `five` is `{ x: number; y: number }`; this gives it a number [ts-assign-type]
+        objects.ts:4:14: error: `half.y` is a number, and this leaves it out [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     # TypeScript: TS2322 at 2 and 4; 1 and 3 are accepted.
     Scenario: Exclude and Extract read a boolean as `true | false`
       Given the file "objects.ts" without its indentation:
