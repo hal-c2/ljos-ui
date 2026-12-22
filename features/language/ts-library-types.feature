@@ -308,6 +308,29 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         ljos: 5 errors
         """
 
+    # TypeScript 7.0.2: TS2322 at 4 and 5; the rest are accepted. One string type inside another
+    # changes the case of what the inner one leaves, so a string is of both where the inner one and
+    # then the outer one leave it as it is.
+    Scenario: A string type inside another changes the case of what the inner one leaves
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const a: Uppercase<Lowercase<string>> = "ABC"
+        export const b: Lowercase<Uppercase<string>> = "abc"
+        export const c: Capitalize<Lowercase<string>> = "Abc"
+        export const d: Capitalize<Lowercase<string>> = "ABc"
+        export const e: Uppercase<Lowercase<string>> = "aBC"
+        export const f: Uncapitalize<Uppercase<string>> = "aBC"
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:14: error: `d` is a string of `Capitalize<Lowercase<string>>`; this gives it a string [ts-assign-type]
+        objects.ts:5:14: error: `e` is a string of `Uppercase<Lowercase<string>>`; this gives it a string [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
   Rule: A value goes where an object type is wanted by the members it has
 
     # TypeScript: TS2741 at 1, TS2322 at 3; 4, 5 and 6 are accepted.
@@ -356,6 +379,37 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         objects.ts:9:14: error: `keyed` is `{ [key: string]: string }`; this gives it a string [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 5, 8, 9 and 11, TS2559 at 10; 2, 3, 4, 6 and 7 are accepted.
+    Scenario: A symbol has the members TypeScript gives it: a description that may be missing, toString and a valueOf that gives the symbol
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function put(s: symbol): number {
+          const a: {} = s
+          const b: { description?: string } = s
+          const c: { readonly description: string | undefined } = s
+          const d: { description: string } = s
+          const e: { toString(): string; toLocaleString(): string } = s
+          const f: { valueOf(): symbol; hasOwnProperty(k: string): boolean } = s
+          const g: { valueOf(): number } = s
+          const h: { length: number } = s
+          const i: { x?: number } = s
+          const j: { [k: string]: unknown } = s
+          return [a, b, c, d, e, f, g, h, i, j].length
+        }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:5:9: error: `d` is `{ description: string }`; this gives it a symbol [ts-assign-type]
+        objects.ts:8:9: error: `g` is `{ valueOf: () => number }`; this gives it a symbol [ts-assign-type]
+        objects.ts:9:9: error: `h` is `{ length: number }`; this gives it a symbol [ts-assign-type]
+        objects.ts:10:9: error: `i` is `{ x?: number }`; this gives it a symbol [ts-assign-type]
+        objects.ts:11:9: error: `j` is `{ [key: string]: unknown }`; this gives it a symbol [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
         """
 
     # TypeScript: TS2322 at 1, 3, 4 and 5; 6, 7 and 8 are accepted.

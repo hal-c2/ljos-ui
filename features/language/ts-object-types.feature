@@ -1538,6 +1538,32 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 1 errors
         """
 
+    # TypeScript: TS2430 at 9; 8 is accepted. What a key reads from indexes of object types at once
+    # has each one's members: `E` reads a `x${string}z` key as `{ a }` from A and `{ b }` from B
+    # together, which has all C wants; for D, `H` has no `c`.
+    Scenario: An interface's index is held to a base by the members of all the object types its key reads
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface A { [k: `x${string}`]: { a: number } }
+        interface B {
+          [k: `x${string}`]: unknown
+          [k: `x${string}z`]: { b: number }
+        }
+        interface C { [k: `x${string}z`]: { a: number; b: number } }
+        interface D { [k: `x${string}z`]: { a: number; c: number } }
+        interface E extends A, B, C {}
+        interface H extends A, B, D {}
+        export type All = E | H
+        export const count: number = 1
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:9:11: error: a `x${string}z` key of `H` is `{ a: number } & { b: number }`, and every `x${string}z` key of `D`, which it extends, is `{ a: number; c: number }` [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     # TypeScript: TS2413 at 5, and twice at 7, once for each template of the union. An index
     # signature written with an alias or a union of keys is said where it is written, one finding
     # at a place, tsc's first.

@@ -183,6 +183,38 @@ Feature: Decoders: what is unknown is narrowed before it is used
         ljos: 1 errors
         """
 
+    # TypeScript 7.0.2: TS2322 at 4, 5, 6 and 7; 1, 2, 3 and 8 are accepted.
+    Scenario: typeof narrows an unknown value, one neither null nor undefined, and an object type a primitive goes into, to that primitive
+      Given the file "read.ts":
+        """ts
+        export function asSymbol(x: unknown): symbol | undefined { if (typeof x === "symbol") { return x } return undefined }
+        export function known(x: {}): symbol | undefined { if (typeof x === "symbol") { return x } return undefined }
+        export function present(x: unknown): symbol | undefined { if (x !== undefined) { if (typeof x === "symbol") { return x } } return undefined }
+        export function wrong(x: {}): number { if (typeof x === "symbol") { return x } return 0 }
+        export function text(x: {}): boolean { if (typeof x === "string") { return x } return false }
+        export function sized(x: { length: number }): boolean { if (typeof x === "string") { return x } return false }
+        export function flag(x: {} | undefined): string { if (typeof x === "boolean") { return x } return "" }
+        export function other(x: { a: number }): boolean { if (typeof x === "number") { return x } return false }
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "read.ts" as Read
+        Item {
+          property bool none: Read.asSymbol(1) === undefined
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        read.ts:4:77: error: this function returns a number; this gives it a symbol [ts-assign-type]
+        read.ts:5:77: error: this function returns a boolean; this gives it a string [ts-assign-type]
+        read.ts:6:94: error: this function returns a boolean; this gives it a string [ts-assign-type]
+        read.ts:7:89: error: this function returns a string; this gives it a boolean [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
     Scenario: A handler narrows an unknown value it is given, and shows it
       Given the file "read.ts":
         """ts

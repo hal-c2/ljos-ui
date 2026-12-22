@@ -684,6 +684,11 @@ fn refusal_mentions(w: &mut LjosWorld, word: String) -> StepResult {
     inspector_seen(w, |s| s.refusal_mentions(&unquoted(&word)))
 }
 
+#[then(regex = r#"^the refusal does not mention "(.*)"$"#)]
+fn refusal_leaves_out(w: &mut LjosWorld, word: String) -> StepResult {
+    inspector_seen(w, |s| s.refusal_leaves_out(&unquoted(&word)))
+}
+
 #[then(regex = r"^the refusal names (\d+) candidates?$")]
 fn refusal_candidates(w: &mut LjosWorld, count: usize) -> StepResult {
     inspector_seen(w, |s| s.refusal_candidates(count))
