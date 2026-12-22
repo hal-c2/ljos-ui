@@ -268,6 +268,46 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         ljos: 2 errors
         """
 
+    # TypeScript: TS2322 at 3, 4, 12, 15 and 19; the rest are accepted. Over a template, Uppercase
+    # and Lowercase change each text and hold each hole to the strings they leave as they are, and
+    # Capitalize and Uncapitalize change the first text, or hold the first hole where the template
+    # starts with one: tsc's `Uppercase<string>` and the like.
+    Scenario: The string types change the case of a template and of a string
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type U = Uppercase<`pre-${string}`>
+        export const a: U = "PRE-X"
+        export const b: U = "pre-x"
+        export const c: U = "PRE-x"
+        type L = Lowercase<`PRE-${string}`>
+        export const d: L = "pre-x"
+        type C = Capitalize<`pre-${string}`>
+        export const e: C = "Pre-x"
+        type N = Uncapitalize<`PRE-${string}`>
+        export const f: N = "pRE-x"
+        type H = Capitalize<`${string}-x`>
+        export const g: H = "a-x"
+        export const h: H = "A-x"
+        type S = Uppercase<string>
+        export const i: S = "a"
+        export const j: S = "A"
+        type M = Uppercase<`n${number}`>
+        export const k: M = "N1E5"
+        export const l: M = "N1e5"
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:14: error: `b` is a string of `PRE-${Uppercase<string>}`; this gives it a string [ts-assign-type]
+        objects.ts:4:14: error: `c` is a string of `PRE-${Uppercase<string>}`; this gives it a string [ts-assign-type]
+        objects.ts:12:14: error: `g` is a string of `${Capitalize<string>}-x`; this gives it a string [ts-assign-type]
+        objects.ts:15:14: error: `i` is a string of `Uppercase<string>`; this gives it a string [ts-assign-type]
+        objects.ts:19:14: error: `l` is a string of `N${Uppercase<`${number}`>}`; this gives it a string [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
   Rule: A value goes where an object type is wanted by the members it has
 
     # TypeScript: TS2741 at 1, TS2322 at 3; 4, 5 and 6 are accepted.
