@@ -2569,6 +2569,9 @@ impl QuickScene {
                 may_scroll,
             },
         );
+        if parent.is_some() {
+            self.place_alone(engine, obj);
+        }
         // Before the effects, whose first runs mark it. Its place and
         // geometry are read at the frame, and from then on as their change
         // hooks tell. The first root moves its pending record storage into
@@ -2779,6 +2782,17 @@ impl QuickScene {
         }
     }
 
+    /// Draws `obj`'s node on its own if it is a window of its own held by
+    /// an item ([`crate::item::stands_alone`]): with no screen of its own,
+    /// it is drawn in this one, over the scene, where that item puts it.
+    fn place_alone(&mut self, engine: &Engine, obj: ObjectId) {
+        let Some(e) = self.items.get(obj) else {
+            return;
+        };
+        let alone = e.parent.is_some() && engine.untrack(|| crate::item::stands_alone(engine, obj));
+        self.tree.set_alone(e.node, alone);
+    }
+
     /// Step 8a: render-node structure follows the items' `children`.
     fn reconcile(&mut self, engine: &Engine) {
         let mut dirty: Vec<ObjectId> = (self.shared.borrow_mut().take(Dirty::STRUCTURE, |_| ()))
@@ -2821,6 +2835,9 @@ impl QuickScene {
                             // Whether it is a Flipable's side turned away
                             // is its parent's to say.
                             self.shared.borrow_mut().set(*c, Dirty::GEOM, |_| ());
+                            // A window taken into a container, or out of one.
+                            let alone = engine.untrack(|| crate::item::stands_alone(engine, *c));
+                            self.tree.set_alone(ce.node, alone);
                         }
                         let node = ce.node;
                         let at = self
@@ -5044,6 +5061,9 @@ fn inherit_prop(
     } else {
         parent.is_none_or(|q| e.read(q, p).to_boolean())
     };
+    // A window declared inside an item is a window of its own, which the
+    // item neither hides nor disables. Asked only under one that is off.
+    let parent_on = parent_on || crate::item::stands_alone(e, obj);
     match inherit_one(e, obj, p, shared, parent_on) {
         Ok(true) => *last = p,
         Ok(false) => {}
@@ -5527,6 +5547,7 @@ fn picture_area(tree: &RenderTree, node: NodeId, area: PictureArea) -> kurbo::Re
         PictureArea::Children => n
             .children()
             .iter()
+            .filter(|c| !tree.is_alone(**c))
             .filter_map(|c| tree.node(*c))
             .filter(|c| !c.is_unseen())
             .map(|c| {
@@ -5566,6 +5587,10 @@ fn in_view(tree: &RenderTree, node: NodeId, sampled: &FxHashSet<NodeId>) -> bool
         }
         if n.is_unseen() {
             return false;
+        }
+        // A window of its own is shown as it is, whatever holds it.
+        if tree.is_alone(id) {
+            return true;
         }
         at = n.parent();
     }
