@@ -17,10 +17,14 @@
 //! `layer.textureMirroring` and repeated by `layer.wrapMode`. One that is
 //! not `layer.live` keeps the picture it was first given.
 //!
-//! The picture and the copy given at another size are held within the
-//! [`crate::PictureBudget`]. One past it is refused, and its readers fill
-//! with their colour, as the desktop's do with no texture, until the item
-//! paints differently or the budget changes.
+//! The picture and the copy given out of it, cut, sized or mirrored, are
+//! held within the [`crate::PictureBudget`], with every buffer they are made
+//! in, and so is the picture a reader still draws while the next is made.
+//! One past it is refused, and its readers fill with their colour, as the
+//! desktop's do with no texture, until the item paints differently or the
+//! budget changes. A budget that changes keeps each picture that still
+//! fits, a frozen one too, and takes again only those it had refused
+//! ([`Layers::revalidate`]).
 
 use alloc::vec::Vec;
 use core::cell::RefCell;
@@ -83,6 +87,73 @@ impl Layers {
         self.pictures.borrow_mut().insert(item, Picture::Refused);
     }
 
+    /// Lets `item`'s picture go before it is taken again, and gives its
+    /// pixels to be drawn over when nothing else holds them. What a reader
+    /// still draws stays until it paints again, so `room` holds it. None
+    /// when that does not fit.
+    pub(crate) fn retake(&self, item: ObjectId, room: &mut Room) -> Option<Vec<u8>> {
+        let old = self.pictures.borrow_mut().insert(item, Picture::Wanted);
+        let Some(Picture::Taken(Taken { picture, given })) = old else {
+            return Some(Vec::new());
+        };
+        let drawn = given.as_ref().and_then(|g| still_drawn(g, &picture));
+        drop(given);
+        if let Some((w, h, bytes)) = drawn {
+            room.hold(w, h, bytes)?;
+        }
+        if picture.holders() == 1 {
+            return Some(picture.into_data());
+        }
+        room.hold(
+            picture.width() as usize,
+            picture.height() as usize,
+            picture.byte_len(),
+        )?;
+        Some(Vec::new())
+    }
+
+    /// Under a budget that changed, in the items' order: each picture taken
+    /// is kept when it still fits, a frozen one too, and given out again
+    /// under the new budget; one that does not is refused, and taken again
+    /// once the item paints differently or the budget changes again. Each
+    /// one refused before is wanted again. Gives the items whose readers
+    /// paint again, and those taken anew.
+    pub(crate) fn revalidate(&self, engine: &Engine) -> (Vec<ObjectId>, Vec<ObjectId>) {
+        let budget = engine.extension::<PictureBudget>();
+        let items = self.wanted();
+        for item in &items {
+            budget.release(Owner::Layer(*item));
+        }
+        let (mut told, mut again) = (Vec::new(), Vec::new());
+        let mut pictures = self.pictures.borrow_mut();
+        for item in items {
+            let Some(picture) = pictures.get_mut(&item) else {
+                continue;
+            };
+            match picture {
+                Picture::Wanted => continue,
+                Picture::Refused => {
+                    *picture = Picture::Wanted;
+                    again.push(item);
+                }
+                Picture::Taken(taken) => {
+                    taken.given = None;
+                    let p = &taken.picture;
+                    let mut room = Room::new(engine, Owner::Layer(item), "layer");
+                    let (w, h) = (p.width() as usize, p.height() as usize);
+                    if room.hold(w, h, p.byte_len()).is_some() {
+                        budget.settle(Owner::Layer(item), p.byte_len(), false);
+                    } else {
+                        *picture = Picture::Refused;
+                        budget.settle(Owner::Layer(item), 0, true);
+                    }
+                }
+            }
+            told.push(item);
+        }
+        (told, again)
+    }
+
     /// Whether `item` has a picture.
     pub(crate) fn has(&self, item: ObjectId) -> bool {
         self.pictures
@@ -136,13 +207,46 @@ impl Layers {
 }
 
 impl Taken {
-    /// The picture's bytes, and those of the copy given at another size.
+    /// The picture's bytes, and those of the copy given out of it.
     fn bytes(&self) -> usize {
         let given = match &self.given {
             Some((_, Ok(Some(g)))) if g.id() != self.picture.id() => g.byte_len(),
             _ => 0,
         };
         self.picture.byte_len() + given
+    }
+
+    /// The picture given as `how` says, in place of the copy given before,
+    /// within `room`: the picture stays while it is made, and so does the
+    /// copy before when a reader still draws it.
+    fn give(&mut self, how: How, room: &mut Room) -> Result<Option<ImageHandle>, NoRoom> {
+        let before = self.given.take();
+        let drawn = before.as_ref().and_then(|g| still_drawn(g, &self.picture));
+        drop(before);
+        let p = &self.picture;
+        let (w, h) = (p.width() as usize, p.height() as usize);
+        let image = room
+            .hold(w, h, p.byte_len())
+            .and_then(|()| drawn.map_or(Some(()), |(w, h, b)| room.hold(w, h, b)))
+            .ok_or(NoRoom)
+            .and_then(|()| how.give(p, room));
+        self.given = Some((how, image.clone()));
+        image
+    }
+}
+
+/// The size and bytes of the copy given out of `picture`, when it is a copy
+/// of its own and something besides `given` holds it: a reader that has
+/// not painted again since.
+fn still_drawn(
+    given: &(How, Result<Option<ImageHandle>, NoRoom>),
+    picture: &ImageHandle,
+) -> Option<(usize, usize, usize)> {
+    match given {
+        (_, Ok(Some(g))) if g.id() != picture.id() && g.holders() > 1 => {
+            Some((g.width() as usize, g.height() as usize, g.byte_len()))
+        }
+        _ => None,
     }
 }
 
@@ -188,49 +292,49 @@ impl How {
 
     /// `picture` as it is given, a pixel to a logical pixel, cut, sized
     /// and mirrored: `Ok(None)` when it is cut to nothing, [`NoRoom`] when
-    /// `room`, the picture budget, refuses the copy beside the picture it
-    /// is made from.
+    /// `room`, the picture budget, refuses a copy or a buffer it is made
+    /// in. Each is asked for before its memory is taken, as the size is the
+    /// app's and an allocation that fails aborts a device.
     fn give(&self, picture: &ImageHandle, room: &mut Room) -> Result<Option<ImageHandle>, NoRoom> {
-        let cut = match self.rect {
+        let (pw, ph) = (picture.width(), picture.height());
+        // Clamped to the picture, as the desktop's source rectangle is.
+        let [x, y, w, h] = match self.rect {
             Some([x, y, w, h]) => {
                 let at = |v: f64| libm::round(v.max(0.0)) as u32;
-                match picture.cropped(at(x), at(y), at(w), at(h)) {
-                    Some(cut) => cut,
-                    None => return Ok(None),
+                let (x, y) = (at(x), at(y));
+                let x1 = x.saturating_add(at(w)).min(pw);
+                let y1 = y.saturating_add(at(h)).min(ph);
+                if x >= x1 || y >= y1 {
+                    return Ok(None);
                 }
+                [x, y, x1 - x, y1 - y]
             }
-            None => picture.clone(),
+            None => [0, 0, pw, ph],
         };
-        let sized = match self.size {
-            Some((w, h)) if (w, h) != (cut.width(), cut.height()) => {
-                // The size is the app's, and what `resized` and `flipped`
-                // allocate aborts the device when it cannot be had, so it
-                // is asked for first: the picture, its mirrored copy and,
-                // smoothed, the row pass's four floats a pixel.
-                let out = (w as usize).checked_mul(h as usize);
-                let rows = match self.smooth {
-                    true => (w as usize).checked_mul(cut.height() as usize),
-                    false => Some(0),
-                };
-                let bytes = out
-                    .and_then(|o| o.checked_mul(8))
-                    .zip(rows.and_then(|r| r.checked_mul(16)))
-                    .and_then(|(o, r)| o.checked_add(r))
-                    .and_then(|b| b.checked_add(picture.byte_len()));
-                room.admit(w as usize, h as usize, bytes).ok_or(NoRoom)?;
-                let sized = if self.smooth {
-                    cut.resized(w, h)
-                } else {
-                    nearest(&cut, w, h)
-                };
-                match sized {
-                    Some(sized) => sized,
-                    None => return Ok(None),
-                }
+        if w == 0 || h == 0 {
+            return Ok(None);
+        }
+        let whole = [x, y, w, h] == [0, 0, pw, ph];
+        let flip = self.flip[0] || self.flip[1];
+        let Some((dw, dh)) = self.size.filter(|s| *s != (w, h)) else {
+            if whole && !flip {
+                return Ok(Some(picture.clone()));
             }
-            _ => cut,
+            return copy(picture, [x, y, w, h], self.flip, room).map(Some);
         };
-        Ok(Some(sized.flipped(self.flip[0], self.flip[1])))
+        let cut = match whole {
+            true => picture.clone(),
+            false => copy(picture, [x, y, w, h], [false; 2], room)?,
+        };
+        let sized = match self.smooth {
+            true => smooth(&cut, dw, dh, room)?,
+            false => nearest(&cut, dw, dh, room)?,
+        };
+        drop(cut);
+        match flip {
+            true => copy(&sized, [0, 0, dw, dh], self.flip, room).map(Some),
+            false => Ok(Some(sized)),
+        }
     }
 }
 
@@ -239,24 +343,75 @@ impl How {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct NoRoom;
 
-/// `p` sized to `w` by `h`, each pixel the one nearest its centre: what an
-/// unsmoothed texture of that size shows.
-fn nearest(p: &ImageHandle, w: u32, h: u32) -> Option<ImageHandle> {
-    let (sw, sh) = (p.width(), p.height());
-    if sw == 0 || sh == 0 || w == 0 || h == 0 {
-        return None;
-    }
-    let len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
-    let mut data = Vec::new();
-    data.try_reserve_exact(len).ok()?;
-    for y in 0..h {
-        let sy = ((f64::from(y) + 0.5) * f64::from(sh) / f64::from(h)) as u32;
-        for x in 0..w {
-            let sx = ((f64::from(x) + 0.5) * f64::from(sw) / f64::from(w)) as u32;
-            data.extend_from_slice(&p.pixel(sx.min(sw - 1), sy.min(sh - 1)));
+/// The `w` by `h` of `p` at `x`, `y`, which is inside it, mirrored across
+/// and down by `flip`, in memory `room` holds.
+fn copy(
+    p: &ImageHandle,
+    [x, y, w, h]: [u32; 4],
+    flip: [bool; 2],
+    room: &mut Room,
+) -> Result<ImageHandle, NoRoom> {
+    let (x, y, cw, ch) = (x as usize, y as usize, w as usize, h as usize);
+    let mut data = room.pixels(cw, ch, 4).ok_or(NoRoom)?;
+    let src = p.data();
+    let stride = p.width() as usize * 4;
+    for (r, out) in data.chunks_exact_mut(cw * 4).enumerate() {
+        let row = if flip[1] { ch - 1 - r } else { r };
+        let start = (y + row) * stride + x * 4;
+        let from = &src[start..start + cw * 4];
+        if flip[0] {
+            let pixels = from.as_chunks::<4>().0.iter().rev();
+            for (o, px) in out.as_chunks_mut::<4>().0.iter_mut().zip(pixels) {
+                *o = *px;
+            }
+        } else {
+            out.copy_from_slice(from);
         }
     }
-    ImageHandle::from_premultiplied(w, h, data).ok()
+    ImageHandle::from_premultiplied(w, h, data).map_err(|_| NoRoom)
+}
+
+/// `p` resampled smoothly to `w` by `h`, once `room` holds what
+/// [`ImageHandle::resized`] takes: the row pass's four floats a pixel, the
+/// picture, and each axis's spans and weights.
+fn smooth(p: &ImageHandle, w: u32, h: u32, room: &mut Room) -> Result<ImageHandle, NoRoom> {
+    let (sw, sh) = (p.width() as usize, p.height() as usize);
+    let (dw, dh) = (w as usize, h as usize);
+    let bytes = (|| {
+        let mid = dw.checked_mul(sh)?.checked_mul(16)?;
+        let out = dw.checked_mul(dh)?.checked_mul(4)?;
+        let spans = dw.checked_add(dh)?.checked_mul(32)?;
+        let weights = sw.checked_add(sh)?.checked_mul(4)?;
+        mid.checked_add(out)?
+            .checked_add(spans)?
+            .checked_add(weights)
+    })();
+    room.admit(dw, dh, bytes).ok_or(NoRoom)?;
+    p.resized(w, h).ok_or(NoRoom)
+}
+
+/// `p` sized to `w` by `h`, each pixel the one nearest its centre: what an
+/// unsmoothed texture of that size shows, in memory `room` holds.
+fn nearest(p: &ImageHandle, w: u32, h: u32, room: &mut Room) -> Result<ImageHandle, NoRoom> {
+    let (sw, sh) = (p.width(), p.height());
+    if sw == 0 || sh == 0 || w == 0 || h == 0 {
+        return Err(NoRoom);
+    }
+    let mut data = room.pixels(w as usize, h as usize, 4).ok_or(NoRoom)?;
+    let src = p.data();
+    let stride = sw as usize * 4;
+    let at = |d: usize, from: u32, to: u32| {
+        let s = (d as f64 + 0.5) * f64::from(from) / f64::from(to);
+        (s as u32).min(from - 1) as usize
+    };
+    for (y, row) in data.chunks_exact_mut(w as usize * 4).enumerate() {
+        let sy = at(y, sh, h);
+        for (x, px) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let i = sy * stride + at(x, sw, w) * 4;
+            px.copy_from_slice(&src[i..i + 4]);
+        }
+    }
+    ImageHandle::from_premultiplied(w, h, data).map_err(|_| NoRoom)
 }
 
 /// What an item gives a reader that samples it.
@@ -305,8 +460,7 @@ pub(crate) fn texture(engine: &Engine, reader: ObjectId, item: ObjectId) -> Text
         Some((given, image)) if *given == how => image.clone(),
         _ => {
             let mut room = Room::new(engine, Owner::Layer(item), "layer.textureSize");
-            let image = how.give(&taken.picture, &mut room);
-            taken.given = Some((how, image.clone()));
+            let image = taken.give(how, &mut room);
             let refused = room.is_refused();
             engine
                 .extension::<PictureBudget>()

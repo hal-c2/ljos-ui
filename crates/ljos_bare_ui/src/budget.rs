@@ -8,6 +8,11 @@
 //! colour, as the desktop's does for a layer with no texture, and an effect
 //! its source as it is. Each refusal is warned once for its size.
 //!
+//! An owner's ask counts what it keeps while it makes the new pictures:
+//! the picture a frame still draws until the new one replaces it, and the
+//! work buffers it grows. It is credited only with memory it draws over or
+//! lets go, so what is held never passes the budget, even for a moment.
+//!
 //! Nothing asks again on its own: a refused picture is asked for again
 //! when what it is of changes, and the scene lets every refused one ask
 //! again when the budget changes ([`crate::Scene::set_picture_budget`]). A
@@ -105,6 +110,13 @@ impl PictureBudget {
         self.refused.borrow_mut().remove(&owner);
     }
 
+    /// Keeps only the owners `keep` says, holdings and refusals: what
+    /// belonged to an item or an effect that is gone.
+    pub(crate) fn retain(&self, mut keep: impl FnMut(Owner) -> bool) {
+        self.held.borrow_mut().retain(|o, _| keep(*o));
+        self.refused.borrow_mut().retain(|o, _| keep(*o));
+    }
+
     /// What the owners other than `owner` hold.
     fn others(&self, owner: Owner) -> usize {
         self.held
@@ -117,7 +129,8 @@ impl PictureBudget {
 }
 
 /// One owner's ask for its pictures, made anew each time it makes them: what
-/// it takes replaces what it held, so it may have what the others leave.
+/// it takes replaces what it held, so it may have what the others leave,
+/// less what it keeps while it makes them ([`Room::hold`]).
 pub(crate) struct Room<'a> {
     engine: &'a Engine,
     budget: Rc<PictureBudget>,
@@ -155,29 +168,45 @@ impl<'a> Room<'a> {
         Some(out)
     }
 
-    /// Makes `buffer` `width` by `height` zeroed pixels of `per` bytes,
+    /// Makes `buffer` `width` by `height` zeroed pixels of `per` values,
     /// counting only the memory it does not have yet: a buffer kept from one
     /// picture to the next. None, warned, when that does not fit.
-    pub(crate) fn fill(
+    pub(crate) fn fill<T: Copy + Default>(
         &mut self,
-        buffer: &mut Vec<u8>,
+        buffer: &mut Vec<T>,
         width: usize,
         height: usize,
         per: usize,
     ) -> Option<()> {
-        let Some(len) = width.checked_mul(height).and_then(|n| n.checked_mul(per)) else {
+        let size = size_of::<T>();
+        let Some((len, bytes)) = width
+            .checked_mul(height)
+            .and_then(|n| n.checked_mul(per))
+            .and_then(|n| Some((n, n.checked_mul(size)?)))
+        else {
             return self.refuse(width, height, usize::MAX);
         };
-        let more = len.saturating_sub(buffer.capacity());
+        let more = bytes.saturating_sub(buffer.capacity().saturating_mul(size));
         if more > self.left {
-            return self.refuse(width, height, len);
+            return self.refuse(width, height, bytes);
         }
         buffer.clear();
         if buffer.try_reserve_exact(len).is_err() {
-            return self.refuse(width, height, len);
+            return self.refuse(width, height, bytes);
         }
-        buffer.resize(len, 0);
+        buffer.resize(len, T::default());
         self.left -= more;
+        Some(())
+    }
+
+    /// Counts `bytes` of a `width` by `height` picture the owner keeps
+    /// while it makes the new ones, which they cannot have: what a frame
+    /// still draws. None, warned, when they do not fit.
+    pub(crate) fn hold(&mut self, width: usize, height: usize, bytes: usize) -> Option<()> {
+        if bytes > self.left {
+            return self.refuse(width, height, bytes);
+        }
+        self.left -= bytes;
         Some(())
     }
 
@@ -206,8 +235,9 @@ impl<'a> Room<'a> {
     }
 
     /// Records the refusal, warning once for each size: the first of an
-    /// ask's, as what it asks for after that is not drawn anyway.
-    fn refuse<T>(&mut self, width: usize, height: usize, bytes: usize) -> Option<T> {
+    /// ask's, as what it asks for after that is not drawn anyway. A size
+    /// past counting is `usize::MAX` bytes.
+    pub(crate) fn refuse<T>(&mut self, width: usize, height: usize, bytes: usize) -> Option<T> {
         if self.refused {
             return None;
         }

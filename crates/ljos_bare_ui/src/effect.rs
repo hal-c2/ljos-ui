@@ -619,10 +619,27 @@ impl Glow {
             // frame being made replaces it.
             let reuse = self.spare.take();
             let mut room = Room::new(engine, Owner::Effect(obj), "MultiEffect");
+            // What it draws now stays until the frame being made replaces
+            // it, the shadow as the next one's spare: the new ones cannot
+            // have that memory.
+            let drawn = [
+                self.picture
+                    .as_ref()
+                    .map(|(i, _)| (i.width(), i.height(), i.byte_len())),
+                self.changed
+                    .as_ref()
+                    .map(|(i, _)| (i.width(), i.height(), i.byte_len())),
+            ];
+            let held = drawn
+                .into_iter()
+                .flatten()
+                .try_for_each(|(w, h, bytes)| room.hold(w as usize, h as usize, bytes));
             // Drawn from the copies, which leave this effect's own holder
             // out when the effect is in its source or its mask.
             let mask = mask.and(self.mask_copy);
-            let (shadow, changed) = if p.changes_source() {
+            let (shadow, changed) = if held.is_none() {
+                (None, None)
+            } else if p.changes_source() {
                 maker.change(tree, renderer, copy, mask, &p, stretch, reuse, &mut room)
             } else {
                 let shadow = maker.make(tree, renderer, copy, p.radius, stretch, reuse, &mut room);
@@ -708,10 +725,19 @@ impl Glow {
         self.refused
     }
 
-    /// Makes its pictures again before the next frame, under a budget
-    /// that changed: one refused may fit now, and one held may not.
-    pub(crate) fn remake(&mut self) {
+    /// Lets its pictures go under a budget that changed, and makes them
+    /// again the next time it is drawn: one refused may fit now, and one
+    /// held may not. One not drawn holds none until it is.
+    pub(crate) fn let_go(&mut self, tree: &mut RenderTree) {
+        self.picture = None;
+        self.spare = None;
+        self.changed = None;
+        self.made_with = None;
+        self.refused = false;
         self.stale = true;
+        self.drawn = None;
+        // The holder's content holds the pictures too.
+        self.draw(tree);
     }
 
     /// Puts the shadow, and the source's picture when the source is one,
@@ -946,6 +972,12 @@ const HALF_SCALE_FROM: f64 = 4.0;
 /// can ask for.
 const MAX_REACH: f64 = 256.0;
 
+/// How far, in a picture's own pixels, the blur reaches each way at most,
+/// however far the effect shrinks its source: [`MAX_REACH`] alone grows with
+/// the shrinking, and a box shrunk to almost nothing would ask for a mask
+/// past counting. A blur shrunk further than a quarter is cut nearer.
+const MAX_PICTURE_REACH: usize = 4 * MAX_REACH as usize;
+
 /// A blur of radius `r` in the effect's pixels along one axis of a picture
 /// at `scale` of the source, which the effect stretches by `stretch` along
 /// it: the radius in the picture's pixels, and how many of them it reaches
@@ -957,7 +989,9 @@ fn along(r: f64, scale: f64, stretch: f64) -> Blur {
         scale
     };
     let r = r * s;
-    let reach = (libm::ceil(r) as usize).min(libm::ceil(MAX_REACH * s) as usize);
+    let reach = (libm::ceil(r) as usize)
+        .min(libm::ceil(MAX_REACH * s) as usize)
+        .min(MAX_PICTURE_REACH);
     Blur { r, reach }
 }
 
@@ -972,8 +1006,26 @@ impl Blur {
     /// The pixels a picture blurred so is padded with on each side: what
     /// the blur spreads into, and one for the edge.
     fn pad(self) -> usize {
-        self.reach + 1
+        self.reach.saturating_add(1)
     }
+
+    /// The weights its kernel has: one each way as far as it reaches, and
+    /// the centre's ([`kernel`]).
+    fn taps(self) -> usize {
+        if self.r < 0.5 || self.reach == 0 {
+            return 1;
+        }
+        (libm::ceil(self.r) as usize)
+            .min(self.reach)
+            .saturating_mul(2)
+            .saturating_add(1)
+    }
+}
+
+/// A picture `inner` pixels wide padded by `pad` on each side, when that is
+/// a size there is.
+fn padded(inner: usize, pad: usize) -> Option<usize> {
+    inner.checked_add(pad.checked_mul(2)?)
 }
 
 /// How far in from a picture's left and top edges what is drawn into it
@@ -1066,11 +1118,27 @@ impl Painted {
 impl MaskMaker {
     /// Bytes it keeps between pictures.
     pub(crate) fn bytes(&self) -> usize {
-        self.own.as_ref().map_or(0, TileRenderer::buffer_bytes)
-            + self.band.capacity() * 2
+        self.own.as_ref().map_or(0, TileRenderer::buffer_bytes) + self.work_bytes()
+    }
+
+    /// Bytes of the buffers pictures are made in, which the picture budget
+    /// holds: its own renderer draws the scene's frame, as the screen's
+    /// does, and is not one.
+    pub(crate) fn work_bytes(&self) -> usize {
+        self.band.capacity() * 2
             + self.mask.capacity()
             + self.line.capacity()
             + (self.kernel.capacity() + self.kernel_down.capacity()) * 4
+    }
+
+    /// Lets the buffers pictures are made in go, under a budget that may
+    /// not hold them: the next picture asks for them again.
+    pub(crate) fn trim(&mut self) {
+        self.band = Vec::new();
+        self.mask = Vec::new();
+        self.line = Vec::new();
+        self.kernel = Vec::new();
+        self.kernel_down = Vec::new();
     }
 
     /// Its own renderer, lent out for a frame.
@@ -1119,13 +1187,14 @@ impl MaskMaker {
             x: across.pad(),
             y: down.pad(),
         };
-        let mw = at.width.checked_add(2 * pad.x)?;
-        let mh = at.height.checked_add(2 * pad.y)?;
+        let (Some(mw), Some(mh)) = (padded(at.width, pad.x), padded(at.height, pad.y)) else {
+            return room.refuse(at.width, at.height, usize::MAX);
+        };
         room.fill(&mut self.mask, mw, mh, 1)?;
         let view = FrameView::new(&snapshot, scale as f32);
-        self.cover(renderer, &view, &at, pad, mw);
+        self.cover(renderer, &view, &at, pad, mw, room)?;
         drop(snapshot);
-        self.blur(mw, mh, across, down);
+        self.blur(mw, mh, across, down, room)?;
         let image = self.picture(reuse, mw, mh, room)?;
         let origin = |p: u32, pad: usize| (f64::from(p) - pad as f64) / scale;
         let area = Rect::new(
@@ -1176,17 +1245,28 @@ impl MaskMaker {
         } else {
             Pad::default()
         };
-        let (Some(cw), Some(ch)) = (
-            at.width.checked_add(2 * pad.x),
-            at.height.checked_add(2 * pad.y),
-        ) else {
+        let (Some(cw), Some(ch)) = (padded(at.width, pad.x), padded(at.height, pad.y)) else {
+            room.refuse::<()>(at.width, at.height, usize::MAX);
             return (None, None);
         };
         let Some(mut pixels) = room.pixels(cw, ch, 4) else {
             return (None, None);
         };
         let view = FrameView::new(&snapshot, 1.0);
-        rgba(renderer, &mut self.band, &view, &at, &mut pixels, cw, pad);
+        if rgba(
+            renderer,
+            &mut self.band,
+            &view,
+            &at,
+            &mut pixels,
+            cw,
+            pad,
+            room,
+        )
+        .is_none()
+        {
+            return (None, None);
+        }
         drop(snapshot);
         if let (Some(shape), Some(mask)) = (p.mask, mask) {
             let Some(size) = self.cover_whole(tree, renderer, mask, room) else {
@@ -1217,7 +1297,11 @@ impl MaskMaker {
                 x: sx.pad(),
                 y: sy.pad(),
             };
-            let (mw, mh) = (at.width + 2 * spad.x, at.height + 2 * spad.y);
+            let size = padded(at.width, spad.x).zip(padded(at.height, spad.y));
+            let Some((mw, mh)) = size else {
+                room.refuse::<()>(at.width, at.height, usize::MAX);
+                return (None, None);
+            };
             room.fill(&mut self.mask, mw, mh, 1).and_then(|()| {
                 for row in 0..at.height {
                     let from = ((pad.y + row) * cw + pad.x) * 4;
@@ -1226,7 +1310,7 @@ impl MaskMaker {
                         self.mask[to + col] = pixels[from + col * 4 + 3];
                     }
                 }
-                self.blur(mw, mh, sx, sy);
+                self.blur(mw, mh, sx, sy, room)?;
                 let (x, y) = origin_of(spad);
                 self.picture(reuse, mw, mh, room)
                     .map(|image| (image, Rect::new(x, y, x + mw as f64, y + mh as f64)))
@@ -1235,8 +1319,9 @@ impl MaskMaker {
             None
         };
         if p.blur > 0.0 {
-            kernel(&mut self.kernel, across.r, across.reach);
-            kernel(&mut self.kernel_down, down.r, down.reach);
+            if self.kernels(across, down, cw.max(ch), room).is_none() {
+                return (None, None);
+            }
             blur_rgba(
                 &mut pixels,
                 cw,
@@ -1261,6 +1346,7 @@ impl MaskMaker {
         tree: &mut RenderTree,
         renderer: &mut TileRenderer<G>,
         node: NodeId,
+        reuse: Vec<u8>,
         room: &mut Room<'_>,
     ) -> Option<ImageHandle> {
         self.made += 1;
@@ -1278,7 +1364,8 @@ impl MaskMaker {
             width: w,
             height: h,
         };
-        let mut pixels = room.pixels(w, h, 4)?;
+        let mut pixels = reuse;
+        room.fill(&mut pixels, w, h, 4)?;
         let view = FrameView::new(&snapshot, 1.0);
         rgba(
             renderer,
@@ -1288,7 +1375,8 @@ impl MaskMaker {
             &mut pixels,
             w,
             Pad::default(),
-        );
+            room,
+        )?;
         ImageHandle::from_premultiplied(u32::try_from(w).ok()?, u32::try_from(h).ok()?, pixels).ok()
     }
 
@@ -1323,13 +1411,15 @@ impl MaskMaker {
             &at,
             Pad::default(),
             w,
-        );
+            room,
+        )?;
         Some((w, h))
     }
 
     /// Draws `at` of `view` into the mask, `pad` pixels in from its edges
     /// (`mw` to a row): coverage is what drawing over white lets through
-    /// less than drawing over black does.
+    /// less than drawing over black does. None when `room` does not hold
+    /// the band it is drawn in.
     fn cover<G: GlyphMasks>(
         &mut self,
         renderer: &mut TileRenderer<G>,
@@ -1337,10 +1427,11 @@ impl MaskMaker {
         at: &Painted,
         pad: Pad,
         mw: usize,
-    ) {
+        room: &mut Room<'_>,
+    ) -> Option<()> {
         let Self { band, mask, .. } = self;
         let width = at.width;
-        bands(renderer, band, view, at, |pass, row, line| {
+        bands(renderer, band, view, at, room, |pass, row, line| {
             let start = (pad.y + row) * mw + pad.x;
             for (m, p) in mask[start..start + width].iter_mut().zip(line) {
                 let g = green(*p);
@@ -1349,15 +1440,38 @@ impl MaskMaker {
                     _ => 255 - g.saturating_sub(*m),
                 };
             }
-        });
+        })
+    }
+
+    /// Makes the kernels of `across` and `down`, and a line `longest`
+    /// long, in memory `room` holds. None when it does not.
+    fn kernels(
+        &mut self,
+        across: Blur,
+        down: Blur,
+        longest: usize,
+        room: &mut Room<'_>,
+    ) -> Option<()> {
+        room.fill(&mut self.kernel, across.taps(), 1, 1)?;
+        room.fill(&mut self.kernel_down, down.taps(), 1, 1)?;
+        room.fill(&mut self.line, longest, 1, 1)?;
+        kernel(&mut self.kernel, across.r, across.reach);
+        kernel(&mut self.kernel_down, down.r, down.reach);
+        Some(())
     }
 
     /// Blurs the mask, `mw` by `mh`, along its rows by `across` and then
-    /// its columns by `down`, each a Gaussian cut where it reaches.
-    fn blur(&mut self, mw: usize, mh: usize, across: Blur, down: Blur) {
-        kernel(&mut self.kernel, across.r, across.reach);
-        kernel(&mut self.kernel_down, down.r, down.reach);
-        self.line.resize(mw.max(mh), 0);
+    /// its columns by `down`, each a Gaussian cut where it reaches. None
+    /// when `room` does not hold its kernels and line.
+    fn blur(
+        &mut self,
+        mw: usize,
+        mh: usize,
+        across: Blur,
+        down: Blur,
+        room: &mut Room<'_>,
+    ) -> Option<()> {
+        self.kernels(across, down, mw.max(mh), room)?;
         if self.kernel.len() > 1 {
             let half = self.kernel.len() / 2;
             for y in 0..mh {
@@ -1378,6 +1492,7 @@ impl MaskMaker {
                 });
             }
         }
+        Some(())
     }
 
     /// The mask as a coverage picture, a byte a pixel, in `reuse`'s memory
@@ -1402,17 +1517,19 @@ impl MaskMaker {
 /// Draws `at` of `view` with `renderer` a band at a time, over black and
 /// then over white, giving each line drawn to `put` with the pass (0 over
 /// black) and its row within `at`. The renderer's background is put back.
+/// None when `room` does not hold the band.
 fn bands<G: GlyphMasks>(
     renderer: &mut TileRenderer<G>,
     band: &mut Vec<u16>,
     view: &FrameView<'_>,
     at: &Painted,
+    room: &mut Room<'_>,
     mut put: impl FnMut(usize, usize, &[u16]),
-) {
+) -> Option<()> {
     let (dw, dh) = (at.width, at.height);
+    let rows = (BAND_PIXELS / dw.max(1)).clamp(1, dh.max(1));
+    room.fill(band, dw, rows, 1)?;
     let before = renderer.background();
-    let rows = (BAND_PIXELS / dw).clamp(1, dh);
-    band.resize(dw * rows, 0);
     let mut top = 0;
     'bands: while top < dh {
         let n = rows.min(dh - top);
@@ -1435,12 +1552,15 @@ fn bands<G: GlyphMasks>(
         top += n;
     }
     renderer.set_background(before);
+    Some(())
 }
 
 /// Draws `at` of `view` into `pixels`, premultiplied RGBA `cw` to a row,
 /// `pad` pixels in from its edges: the colour is what is drawn over black,
 /// and the alpha what drawing over white lets through less, both as
-/// precise as the panel's 16 bits.
+/// precise as the panel's 16 bits. None when `room` does not hold the band
+/// it is drawn in.
+#[expect(clippy::too_many_arguments, reason = "the picture and where in it")]
 fn rgba<G: GlyphMasks>(
     renderer: &mut TileRenderer<G>,
     band: &mut Vec<u16>,
@@ -1449,9 +1569,10 @@ fn rgba<G: GlyphMasks>(
     pixels: &mut [u8],
     cw: usize,
     pad: Pad,
-) {
+    room: &mut Room<'_>,
+) -> Option<()> {
     let width = at.width;
-    bands(renderer, band, view, at, |pass, row, line| {
+    bands(renderer, band, view, at, room, |pass, row, line| {
         let start = ((pad.y + row) * cw + pad.x) * 4;
         for (px, &c) in pixels[start..start + width * 4]
             .as_chunks_mut::<4>()
@@ -1471,7 +1592,7 @@ fn rgba<G: GlyphMasks>(
                 }
             }
         }
-    });
+    })
 }
 
 /// Masks and adjusts the `at.width` by `at.height` premultiplied pixels
@@ -1519,12 +1640,13 @@ fn adjust_pixels(
 /// Blurs premultiplied `pixels`, `w` by `h`, channel by channel along rows
 /// with the first of `kernels` and then columns with the second, outside
 /// the picture transparent.
-fn blur_rgba(pixels: &mut [u8], w: usize, h: usize, kernels: [&[u32]; 2], line: &mut Vec<u8>) {
+fn blur_rgba(pixels: &mut [u8], w: usize, h: usize, kernels: [&[u32]; 2], line: &mut [u8]) {
     let [across, down] = kernels;
     if across.len() <= 1 && down.len() <= 1 {
         return;
     }
-    line.resize(w.max(h), 0);
+    // Made `w.max(h)` long beforehand, within the budget.
+    debug_assert!(line.len() >= w.max(h));
     for c in 0..4 {
         if across.len() > 1 {
             let half = across.len() / 2;
@@ -1615,6 +1737,24 @@ fn pass(line: &[u8], kernel: &[u32], half: usize, mut put: impl FnMut(usize, u8)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blur_reaches_no_further_however_far_its_source_is_shrunk() {
+        for stretch in [1e-20, 1e-3, f64::MIN_POSITIVE] {
+            let blur = along(8.0, 0.5, stretch);
+            assert!(blur.reach <= MAX_PICTURE_REACH, "{stretch}: {blur:?}");
+            assert!(padded(20, blur.pad()).is_some(), "{stretch}: {blur:?}");
+            assert!(
+                blur.taps() <= 2 * MAX_PICTURE_REACH + 1,
+                "{stretch}: {blur:?}"
+            );
+        }
+        assert_eq!(
+            along(8.0, 0.5, 1.0).reach,
+            4,
+            "a blur not shrunk is as wide as asked"
+        );
+    }
 
     #[test]
     fn the_kernel_sums_to_one_and_falls_off_as_a_gaussian() {
