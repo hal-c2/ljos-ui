@@ -11,7 +11,7 @@ use ljos_controls::{Dialog, Drawer, item_popup};
 use ljos_engine::{LjosType, MetaRef, ObjectId};
 use ljos_quick::{Accessible, AccessibleAttached};
 
-use crate::cx::{Cx, is_a, place_of};
+use crate::cx::{Cx, is_a, place_at};
 
 fn popup_named(cx: &Cx, popup: ObjectId) -> bool {
     let e = cx.engine;
@@ -60,7 +60,6 @@ pub(crate) fn check(cx: &mut Cx) {
         } else {
             format!("the {heard}")
         };
-        let place = popup.and_then(|p| place_of(e, p));
         let f = cx.report(
             "a11y-unnamed-dialog",
             Some(item),
@@ -70,8 +69,8 @@ pub(crate) fn check(cx: &mut Cx) {
             ),
         );
         // The popup is what the QML declares; its item is made for it.
-        if place.is_some() {
-            f.place = place;
+        if let Some(popup) = popup {
+            place_at(e, f, popup);
         }
     }
 }

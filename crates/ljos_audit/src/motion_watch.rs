@@ -18,7 +18,7 @@ use ljos_design::limits::motion::FRAME_BUDGET_MS;
 use ljos_engine::{Engine, ObjectId};
 
 use crate::acting::Act;
-use crate::cx::{declared_by_app, place_of};
+use crate::cx::{declared_by_app, whereabouts};
 
 /// One frame of the display, as the audit's clock steps it.
 pub(crate) fn period() -> Duration {
@@ -155,7 +155,7 @@ pub(crate) fn anim_words(e: &Engine, anim: ObjectId) -> String {
         .meta_of(anim)
         .map(|m| m.name.to_string())
         .unwrap_or_else(|| "animation".into());
-    match place_of(e, anim) {
+    match whereabouts(e, anim) {
         Some(p) => format!("the {ty} at {p}"),
         None => format!("the {ty}"),
     }

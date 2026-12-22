@@ -65,7 +65,12 @@ impl<'a> Cx<'a> {
         message: String,
     ) -> &mut Finding {
         let rule = ljos_design::rule(code).unwrap_or_else(|| panic!("{code} is no rule"));
-        let place = item.and_then(|i| app_place(self.engine, i));
+        let declared = item.and_then(|i| app_declared(self.engine, i));
+        let used_at = declared
+            .as_ref()
+            .map(|(i, _)| used_at(self.engine, *i))
+            .unwrap_or_default();
+        let place = declared.map(|(_, place)| place);
         let data = item
             .and_then(|i| self.scene.accessible_node(i))
             .and_then(|k| self.scene.accessibility_tree().get(k).cloned());
@@ -100,6 +105,7 @@ impl<'a> Cx<'a> {
             rule,
             item,
             place,
+            used_at,
             role,
             name,
             locator,
@@ -187,10 +193,42 @@ pub(crate) fn declared_by_app(engine: &Engine, obj: ObjectId) -> bool {
 /// nearest item above it the application declared. A finding is fixed
 /// there, not in the style.
 pub(crate) fn app_place(engine: &Engine, item: ObjectId) -> Option<String> {
+    app_declared(engine, item).map(|(_, place)| place)
+}
+
+/// [`app_place`], with the item that is declared there.
+fn app_declared(engine: &Engine, item: ObjectId) -> Option<(ObjectId, String)> {
     std::iter::once(item)
         .chain(ancestors(engine, item))
-        .filter_map(|i| place_of(engine, i))
-        .find(|p| !ljos_controls::is_style_url(p))
+        .filter_map(|i| Some((i, place_of(engine, i)?)))
+        .find(|(_, p)| !ljos_controls::is_style_url(p))
+}
+
+/// Where the components `obj` is declared inside are used, the nearest
+/// first ([`Engine::used_at`]), a style's own left out.
+pub(crate) fn used_at(engine: &Engine, obj: ObjectId) -> Vec<String> {
+    engine
+        .used_at(obj)
+        .into_iter()
+        .map(|p| format!("{}:{}:{}", p.file, p.line, p.column))
+        .filter(|p| !ljos_controls::is_style_url(p))
+        .collect()
+}
+
+/// Places `f` at `obj` rather than at the item it is about: a popup is
+/// what the QML declares, and the item it is drawn as is made for it.
+pub(crate) fn place_at(engine: &Engine, f: &mut Finding, obj: ObjectId) {
+    if let Some(place) = place_of(engine, obj) {
+        f.place = Some(place);
+        f.used_at = used_at(engine, obj);
+    }
+}
+
+/// Where an item is, for a message that points at it: its place, and
+/// where the component it is part of is used. Two fields made by one
+/// component are declared at the same line.
+pub(crate) fn whereabouts(engine: &Engine, item: ObjectId) -> Option<String> {
+    place_of(engine, item).map(|p| crate::finding::place_words(&p, &used_at(engine, item), ""))
 }
 
 /// A node as a message names it: `button "Save"`.
@@ -229,7 +267,7 @@ pub(crate) fn words(cx: &Cx, item: ObjectId) -> String {
 
 /// ` (file:line:column)`, or nothing.
 pub(crate) fn at(engine: &Engine, item: ObjectId) -> String {
-    place_of(engine, item)
+    whereabouts(engine, item)
         .map(|p| format!(" ({p})"))
         .unwrap_or_default()
 }

@@ -124,6 +124,14 @@ Two rules keep allow comments honest:
 
 Every finding reports the rule code, the item's accessible role, name, and locator, the source file and line, what was measured against the limit (for example, a contrast ratio of `2.9:1 < 4.5:1`), the matrix point where it failed, a suggested fix, and a link to the rule guide. <!-- check: exact CLI text formatting of a printed finding from ljos check / ljos audit -->
 
+A finding of `ljos audit` that is inside a component also says where your files use the component, the nearest first, so you can tell which of several fields is meant:
+
+```text
+Field.ljos:6:3, used at Address.ljos:4:3, Main.ljos:9:5: the textinput with no name has no accessible name
+```
+
+In a Rust test, `Report::without` leaves out the findings you allow: every one of a rule (`"a11y-target-size"`), those in one file (`"a11y-target-size at Settings.ljos"`), or those of what one line makes (`"a11y-target-size at Settings.ljos:14"`).
+
 Consider a component with three common issues: a literal grey text colour that fails contrast (`color-text-contrast` and `color-literal`), an icon-only button without an accessible name or tooltip (`a11y-unnamed-icon-button` and `a11y-icon-button-no-tooltip`), and a dynamic label inside a bounded row with no elide mode (`text-unbounded-dynamic`):
 
 ```ljos

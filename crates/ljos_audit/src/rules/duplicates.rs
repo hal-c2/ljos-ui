@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use ljos_a11y::NodeKey;
 
-use crate::cx::{Cx, acted_on, node_words, place_of};
+use crate::cx::{Cx, acted_on, node_words, whereabouts};
 
 pub(crate) fn check(cx: &mut Cx) {
     let mut first: HashMap<(NodeKey, String, String), NodeKey> = HashMap::new();
@@ -22,7 +22,7 @@ pub(crate) fn check(cx: &mut Cx) {
             Some(other) => {
                 let other = cx
                     .item(*other)
-                    .and_then(|i| place_of(cx.engine, i))
+                    .and_then(|i| whereabouts(cx.engine, i))
                     .map(|p| format!(" at {p}"))
                     .unwrap_or_default();
                 let item = cx.item(*key);

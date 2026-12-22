@@ -7926,7 +7926,9 @@ ApplicationWindow {
                                         Accessible.name: text
                                         Layout.fillWidth: true
                                         visible: audit.finding !== null && !!audit.finding.source
-                                        text: audit.finding && audit.finding.source ? "Made at " + audit.finding.source : ""
+                                        text: audit.finding && audit.finding.source
+                                              ? "Made at " + audit.finding.source
+                                                + (audit.finding.usedAt ? "\nUsed at " + audit.finding.usedAt.join("\nUsed at ") : "") : ""
                                         wrapMode: Text.WrapAnywhere
                                         color: Colors.text
                                         font.family: window.mono

@@ -34,6 +34,8 @@ mod shift;
 mod surfaces;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod used_at_tests;
 
 use ljos_design::limits::{TARGET_MIN_DESKTOP, TARGET_MIN_TOUCH};
 use ljos_engine::{Engine, ObjectId};

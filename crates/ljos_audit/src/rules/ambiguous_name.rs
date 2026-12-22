@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use ljos_a11y::{NodeData, NodeKey, Role};
 use ljos_engine::ObjectId;
 
-use crate::cx::{Cx, DEPTH, acted_on, node_words, place_of};
+use crate::cx::{Cx, DEPTH, acted_on, node_words, whereabouts};
 
 /// A node above that gives a name its context: a row says which row's
 /// "Edit" it is.
@@ -81,7 +81,7 @@ pub(crate) fn check(cx: &mut Cx) {
             continue;
         }
         let at = other_item
-            .and_then(|i| place_of(cx.engine, i))
+            .and_then(|i| whereabouts(cx.engine, i))
             .map(|p| format!(" at {p}"))
             .unwrap_or_default();
         cx.report(

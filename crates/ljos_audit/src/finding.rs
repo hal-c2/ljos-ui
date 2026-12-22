@@ -36,6 +36,11 @@ pub struct Finding {
     /// `file:line:column` of the QML that made the item; `None` for an
     /// item made in Rust.
     pub place: Option<String>,
+    /// Where the component that declares the item is used, the nearest
+    /// first, when `place` is inside one: the line of the application's
+    /// page that says `Entry {}`, then the line that says `Page {}`. Tells
+    /// apart the uses of one component, which share `place`.
+    pub used_at: Vec<String>,
     /// The item's accessible role (`button`) and name, when it has a node.
     pub role: Option<String>,
     pub name: Option<String>,
@@ -55,6 +60,17 @@ pub struct Finding {
 impl Finding {
     pub fn severity(&self) -> Severity {
         self.rule.severity
+    }
+
+    /// Whether the finding is at `at`: at the item's own place, or where a
+    /// component it is part of is used. `at` is a file (`Settings.qml`,
+    /// `pages/Settings.qml`), with a line or a line and column when it
+    /// means one use (`Settings.qml:14`).
+    pub fn is_at(&self, at: &str) -> bool {
+        self.place
+            .iter()
+            .chain(&self.used_at)
+            .any(|p| names_place(at, p))
     }
 
     /// The finding for a tool or a UI to list and highlight.
@@ -77,6 +93,10 @@ impl Finding {
         put("name", self.name.clone().map(Value::from));
         put("locator", self.locator.clone().map(Value::from));
         put("source", self.place.clone().map(Value::from));
+        put(
+            "usedAt",
+            (!self.used_at.is_empty()).then(|| json!(self.used_at)),
+        );
         put("bounds", self.bounds.map(Bounds::json));
         put("measured", self.measured.clone().map(Value::from));
         if !self.points.is_empty() {
@@ -89,10 +109,58 @@ impl Finding {
     }
 }
 
+/// A place and where the component it is in is used, each without `strip`
+/// (the project's directory) at its front:
+/// `Entry.qml:4:5, used at Settings.qml:14:9, Main.qml:8:5`.
+pub(crate) fn place_words(place: &str, used_at: &[String], strip: &str) -> String {
+    let short = |p: &str| {
+        if strip.is_empty() {
+            return p.to_string();
+        }
+        p.strip_prefix(strip)
+            .unwrap_or(p)
+            .trim_start_matches('/')
+            .to_string()
+    };
+    let mut out = short(place);
+    for (i, used) in used_at.iter().enumerate() {
+        out.push_str(if i == 0 { ", used at " } else { ", " });
+        out.push_str(&short(used));
+    }
+    out
+}
+
+/// Whether `at` (`Settings.qml`, `pages/Settings.qml:14`) names `place`
+/// (`file:///app/pages/Settings.qml:14:9`): whole names of the path from
+/// its end, then as much of the line and column as `at` says.
+fn names_place(at: &str, place: &str) -> bool {
+    /// The file, and the numbers after it.
+    fn parts(p: &str) -> (&str, Vec<&str>) {
+        let mut file = p;
+        let mut numbers = Vec::new();
+        while let Some((rest, n)) = file.rsplit_once(':')
+            && numbers.len() < 2
+            && !n.is_empty()
+            && n.bytes().all(|b| b.is_ascii_digit())
+        {
+            numbers.insert(0, n);
+            file = rest;
+        }
+        (file, numbers)
+    }
+    let (at, said) = parts(at);
+    let (file, numbers) = parts(place);
+    !at.is_empty()
+        && file
+            .strip_suffix(at)
+            .is_some_and(|before| before.is_empty() || at.starts_with('/') || before.ends_with('/'))
+        && numbers.starts_with(&said)
+}
+
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(place) = &self.place {
-            write!(f, "{place}: ")?;
+            write!(f, "{}: ", place_words(place, &self.used_at, ""))?;
         }
         write!(f, "[{}] {}", self.code, self.message)
     }
@@ -146,9 +214,18 @@ impl Report {
         codes
     }
 
-    /// The report without the findings of the rules a test allows.
+    /// The report without the findings a test allows. An entry is a
+    /// rule's code, for every finding of it, or a code and a place
+    /// ([`Finding::is_at`]) for those there:
+    /// `a11y-target-size at Settings.qml:14` is what the component that
+    /// line of the application makes has, and no other use of it.
     pub fn without(mut self, allowed: &[&str]) -> Report {
-        self.findings.retain(|f| !allowed.contains(&f.code));
+        self.findings.retain(|f| {
+            !allowed.iter().any(|a| match a.split_once(" at ") {
+                Some((code, at)) => code == f.code && f.is_at(at),
+                None => *a == f.code,
+            })
+        });
         self
     }
 
@@ -248,8 +325,8 @@ impl Report {
                 let place = f
                     .place
                     .as_deref()
-                    .map(|p| p.strip_prefix(strip).unwrap_or(p).trim_start_matches('/'))
-                    .unwrap_or("(no source)");
+                    .map(|p| place_words(p, &f.used_at, strip))
+                    .unwrap_or_else(|| "(no source)".to_string());
                 let _ = writeln!(out, "  {place}: {}", printable(&f.message));
                 let mut more = Vec::new();
                 if let Some(m) = &f.measured {
@@ -304,5 +381,37 @@ impl fmt::Display for Report {
             writeln!(f, "{finding}")?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names_place;
+
+    #[test]
+    fn a_place_is_named_by_the_end_of_its_path() {
+        let place = "file:///app/pages/Settings.qml:14:9";
+        for at in [
+            "Settings.qml",
+            "Settings.qml:14",
+            "Settings.qml:14:9",
+            "pages/Settings.qml:14",
+            "/app/pages/Settings.qml",
+            "file:///app/pages/Settings.qml:14:9",
+        ] {
+            assert!(names_place(at, place), "{at}");
+        }
+        for at in [
+            "",
+            ":14",
+            "ttings.qml",
+            "Settings",
+            "Settings.qml:1",
+            "Settings.qml:14:90",
+            "ages/Settings.qml",
+            "other/Settings.qml",
+        ] {
+            assert!(!names_place(at, place), "{at}");
+        }
     }
 }

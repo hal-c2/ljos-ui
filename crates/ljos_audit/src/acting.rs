@@ -182,13 +182,21 @@ pub(crate) fn run(
             (check.run)(&mut act);
         }
     }
-    // Each instance of a delegate or a component says the same of the one
-    // place in the source that makes them all: one fix, one finding. What
-    // has no place is made by no one source, so each is its own.
+    // Each instance of a delegate says the same of the one place in the
+    // source that makes them all: one fix, one finding. Each use of a
+    // component is a place of its own in the application, to be fixed or
+    // allowed there. What has no place is made by no one source, so each
+    // is its own.
     let mut seen = std::collections::HashSet::new();
     act.out.retain(|f| {
         let which = f.place.is_none().then_some(f.item).flatten();
-        seen.insert((f.code, f.place.clone(), which, f.message.clone()))
+        seen.insert((
+            f.code,
+            f.place.clone(),
+            f.used_at.clone(),
+            which,
+            f.message.clone(),
+        ))
     });
     (act.out, act.now)
 }

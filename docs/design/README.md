@@ -23,7 +23,7 @@ Guidelines that are only prose get skipped, so Ljós makes them checks, in four 
 3. **The runtime audit** (`ljos audit`, the inspector's `app_audit`, BDD steps) lays the real scene out and draws it over a matrix — light and dark, normal and high contrast, font scales `limits::audit::FONT_SCALES` (up to 200 %), and a narrow and short window (`limits::audit::NARROW_FRACTION`, `limits::audit::SHORT_FRACTION`) — and measures what was drawn: contrast against the composited background, clipped text, controls off the window or covered, focus that is not drawn, popups that do not fit.
 4. **MCP design tools** answer while you write: `design_palette`, `design_contrast`, `design_motion`, `design_rules`.
 
-A finding names the rule, the item (role, name, locator), its source line, what was measured against which limit (`2.9:1 < 4.5:1`), the matrix point where it shows, the fix and the link to its section here.
+A finding names the rule, the item (role, name, locator), its source line (for one inside a component also the lines that use the component, `usedAt`), what was measured against which limit (`2.9:1 < 4.5:1`), the matrix point where it shows, the fix and the link to its section here.
 
 ### Severity is confidence
 
