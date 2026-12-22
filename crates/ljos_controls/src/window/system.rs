@@ -10,7 +10,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use ljos_engine::{Engine, ObjectFlags, ObjectId, Value, WriteKind};
+use ljos_engine::{Engine, ObjectId, Value, WriteKind};
 use ljos_quick::{ColorScheme, Item, Rectangle, give_host_size};
 
 use super::app::{self, Application, ApplicationState, ScreenSpec};
@@ -300,10 +300,10 @@ impl WindowSystem {
     }
 
     /// The windows there are, in the order they were made, but for those
-    /// a `WindowContainer` shows as part of another and those destroyed
-    /// and not yet deleted. A root the application replaced is such a
-    /// one until the deferred deletes: listed, a host would show it in a
-    /// window of its own.
+    /// a `WindowContainer` shows as part of another and those destroyed,
+    /// themselves or with what owns them, and not yet deleted. A root the
+    /// application replaced is such a one until the deferred deletes:
+    /// listed, a host would show it in a window of its own.
     pub fn windows(&self, engine: &Engine) -> Vec<ObjectId> {
         let mut out = Vec::new();
         self.windows_into(engine, &mut out);
@@ -661,8 +661,5 @@ impl WindowSystem {
 /// Whether `win` is a window of its own: not on its way out, and not taken
 /// in by a `WindowContainer`, which shows it as an item of its scene.
 pub(super) fn stands_free(engine: &Engine, win: ObjectId) -> bool {
-    engine
-        .flags(win)
-        .is_some_and(|f| !f.contains(ObjectFlags::PENDING_DELETE))
-        && state_of(engine, win).is_some_and(|s| s.container.get().is_none())
+    !engine.is_going(win) && state_of(engine, win).is_some_and(|s| s.container.get().is_none())
 }
