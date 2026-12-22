@@ -4641,7 +4641,7 @@ is offered as taking
 ```
 
 - A record is an object whose optional fields are left out of
-  `required`, closed with `additionalProperties: false`; an array is
+  `required`, an argument's closed with `additionalProperties: false`; an array is
   `items`, a literal is a `const`, a union of strings is an `enum` and another union is
   `anyOf`. `undefined` in a union is dropped: a field that may be left
   out is optional instead.
@@ -4661,6 +4661,16 @@ is offered as taking
   read, and takes a key of an object only if the key fits both ways such
   a pattern could go: held to its schema, and, when no pattern it reads
   matches, to `additionalProperties`.
+- What a call gives is held to `outputSchema` after the call has run, so
+  that schema lets by all the checker lets the call give, and some that
+  is none of it: a record is open, as TypeScript's are (`const r = { a: 1,
+  b: 2 }; return r` gives `{ a: number }` its `b`), closed only by a
+  string index, which every member fits; a template type is a string of a
+  `pattern` that finds every text of it (`row-1e+300` of
+  `` `row-${number}` ``). A key a number or template index reads for sure
+  is still held to it, as the checker holds every member of an answer. An
+  answer that does not fit is refused with where and what was wanted,
+  and none of what the call gave.
 - The property holds the schema of the types as they are; the server
   shapes it for MCP (`ljos_mcp_core::schema`). MCP's structured content
   is an object, so a `call` that returns something else (`boolean`,

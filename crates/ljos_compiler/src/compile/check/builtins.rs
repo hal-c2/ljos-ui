@@ -445,6 +445,11 @@ pub(super) fn to_string(arena: &mut Arena) -> Ty {
     arena.function(sig(vec![], None, Ty::STRING))
 }
 
+/// `() => symbol`: a symbol's `valueOf`, as lib's `Symbol` has it.
+pub(super) fn symbol_value_of(arena: &mut Arena) -> Ty {
+    arena.function(sig(vec![], None, Ty::SYMBOL))
+}
+
 /// What `array.name` is.
 pub(super) fn array_member(arena: &mut Arena, receiver: Ty, name: &str) -> Option<Ty> {
     if name == "length" {

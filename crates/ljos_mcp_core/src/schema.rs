@@ -34,7 +34,57 @@ pub struct SchemaError {
 /// Checks `value` against `schema`. The first place it does not fit is the
 /// error.
 pub fn validate(schema: &Map<String, Value>, value: &Value) -> Result<(), SchemaError> {
-    check(schema, value, &mut String::new())
+    check(schema, value, &mut At::default())
+}
+
+/// `validate` for what an application's tool gave, which only the
+/// application has seen: the error says where and what was wanted, and
+/// none of the value, so a refusal tells the agent nothing the tool would
+/// not have.
+pub fn validate_answer(schema: &Map<String, Value>, value: &Value) -> Result<(), SchemaError> {
+    check(
+        schema,
+        value,
+        &mut At {
+            path: String::new(),
+            quiet: true,
+        },
+    )
+}
+
+/// Where in the value the check is, as a JSON pointer, and whether its
+/// messages leave the value out.
+#[derive(Clone, Default)]
+struct At {
+    path: String,
+    quiet: bool,
+}
+
+impl std::ops::Deref for At {
+    type Target = String;
+
+    fn deref(&self) -> &String {
+        &self.path
+    }
+}
+
+impl std::ops::DerefMut for At {
+    fn deref_mut(&mut self) -> &mut String {
+        &mut self.path
+    }
+}
+
+impl At {
+    /// A short form of `value` for a message: its kind, and the value
+    /// itself when that is short and the check is not quiet.
+    fn shown(&self, value: &Value) -> String {
+        let text = value.to_string();
+        if !self.quiet && text.chars().count() <= 40 {
+            format!("{} `{text}`", kind(value))
+        } else {
+            kind(value).to_owned()
+        }
+    }
 }
 
 /// What the values a schema allows are: all objects, none, or some of
@@ -223,18 +273,7 @@ fn same(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// A short form of `value` for a message: its kind, and the value itself
-/// when that is short.
-fn shown(value: &Value) -> String {
-    let text = value.to_string();
-    if text.chars().count() <= 40 {
-        format!("{} `{text}`", kind(value))
-    } else {
-        kind(value).to_owned()
-    }
-}
-
-fn check(schema: &Map<String, Value>, value: &Value, at: &mut String) -> Result<(), SchemaError> {
+fn check(schema: &Map<String, Value>, value: &Value, at: &mut At) -> Result<(), SchemaError> {
     if let Some(ty) = schema.get("type") {
         let types: Vec<&str> = match ty {
             Value::String(ty) => vec![ty.as_str()],
@@ -244,14 +283,14 @@ fn check(schema: &Map<String, Value>, value: &Value, at: &mut String) -> Result<
         if !types.is_empty() && !types.iter().any(|ty| is(value, ty)) {
             return fail(
                 at,
-                format!("expected {}, got {}", types.join(" or "), shown(value)),
+                format!("expected {}, got {}", types.join(" or "), at.shown(value)),
             );
         }
     }
     if let Some(want) = schema.get("const")
         && !same(want, value)
     {
-        return fail(at, format!("expected `{want}`, got {}", shown(value)));
+        return fail(at, format!("expected `{want}`, got {}", at.shown(value)));
     }
     if let Some(Value::Array(choices)) = schema.get("enum")
         && !choices.iter().any(|choice| same(choice, value))
@@ -262,7 +301,7 @@ fn check(schema: &Map<String, Value>, value: &Value, at: &mut String) -> Result<
             format!(
                 "expected one of {}, got {}",
                 choices.join(", "),
-                shown(value)
+                at.shown(value)
             ),
         );
     }
@@ -274,7 +313,7 @@ fn check(schema: &Map<String, Value>, value: &Value, at: &mut String) -> Result<
                     at,
                     format!(
                         "expected a string that matches `{pattern}`, got {}",
-                        shown(value)
+                        at.shown(value)
                     ),
                 );
             }
@@ -283,7 +322,7 @@ fn check(schema: &Map<String, Value>, value: &Value, at: &mut String) -> Result<
                     at,
                     format!(
                         "expected a string that matches `{pattern}`, which this server cannot read, got {}",
-                        shown(value)
+                        at.shown(value)
                     ),
                 );
             }
@@ -335,10 +374,13 @@ fn check(schema: &Map<String, Value>, value: &Value, at: &mut String) -> Result<
 
 /// Checks `value` against a subschema, which JSON Schema lets be `true`,
 /// holding any value, or `false`, holding none.
-fn held(schema: &Value, value: &Value, at: &mut String) -> Result<(), SchemaError> {
+fn held(schema: &Value, value: &Value, at: &mut At) -> Result<(), SchemaError> {
     match schema {
         Value::Object(schema) => check(schema, value, at),
-        Value::Bool(false) => fail(at, format!("no value is taken here, got {}", shown(value))),
+        Value::Bool(false) => fail(
+            at,
+            format!("no value is taken here, got {}", at.shown(value)),
+        ),
         _ => Ok(()),
     }
 }
@@ -346,7 +388,7 @@ fn held(schema: &Value, value: &Value, at: &mut String) -> Result<(), SchemaErro
 fn object(
     schema: &Map<String, Value>,
     fields: &Map<String, Value>,
-    at: &mut String,
+    at: &mut At,
 ) -> Result<(), SchemaError> {
     if let Some(Value::Array(required)) = schema.get("required") {
         for name in required.iter().filter_map(Value::as_str) {
@@ -573,7 +615,9 @@ fn atom(escaped: char, chars: &mut Chars<'_>, class: bool) -> Option<Atom> {
             })
             .collect();
             chars.next_if_eq(&'}')?;
-            if name.is_empty() {
+            // The `regex` crate reads a name loosely (`\p{greek}`, a bare
+            // script), so only a name the flag takes is handed to it.
+            if !is_property(&name) {
                 return None;
             }
             return Some(Atom::Set(format!("\\{escaped}{{{name}}}")));
@@ -629,6 +673,563 @@ fn atom(escaped: char, chars: &mut Chars<'_>, class: bool) -> Option<Atom> {
 /// at an end (`[\d-a]`, `[a-\w]`), or one whose ends are out of order
 /// (`[z-a]`).
 #[cfg(any(feature = "server", feature = "inspect"))]
+/// Whether ECMA-262's `u` flag takes `name` in `\p{…}`: a general category
+/// or a binary property alone, or a general category or a script after the
+/// name of its property, each written exactly as Unicode names it. Any other
+/// is a syntax error there, so a pattern that has one is none.
+fn is_property(name: &str) -> bool {
+    let among = |names: &[&str], name: &str| names.binary_search(&name).is_ok();
+    match name.split_once('=') {
+        None => among(GENERAL_CATEGORIES, name) || among(BINARY_PROPERTIES, name),
+        Some(("General_Category" | "gc", value)) => among(GENERAL_CATEGORIES, value),
+        Some(("Script" | "sc" | "Script_Extensions" | "scx", value)) => among(SCRIPTS, value),
+        Some(_) => false,
+    }
+}
+
+// The names as QuickJS, the engine Ljós runs scripts in, takes them.
+/// The values of `General_Category` and their aliases, which ECMA-262 takes
+/// alone or after `General_Category=` or `gc=`.
+const GENERAL_CATEGORIES: &[&str] = &[
+    "C",
+    "Cased_Letter",
+    "Cc",
+    "Cf",
+    "Close_Punctuation",
+    "Cn",
+    "Co",
+    "Combining_Mark",
+    "Connector_Punctuation",
+    "Control",
+    "Cs",
+    "Currency_Symbol",
+    "Dash_Punctuation",
+    "Decimal_Number",
+    "Enclosing_Mark",
+    "Final_Punctuation",
+    "Format",
+    "Initial_Punctuation",
+    "L",
+    "LC",
+    "Letter",
+    "Letter_Number",
+    "Line_Separator",
+    "Ll",
+    "Lm",
+    "Lo",
+    "Lowercase_Letter",
+    "Lt",
+    "Lu",
+    "M",
+    "Mark",
+    "Math_Symbol",
+    "Mc",
+    "Me",
+    "Mn",
+    "Modifier_Letter",
+    "Modifier_Symbol",
+    "N",
+    "Nd",
+    "Nl",
+    "No",
+    "Nonspacing_Mark",
+    "Number",
+    "Open_Punctuation",
+    "Other",
+    "Other_Letter",
+    "Other_Number",
+    "Other_Punctuation",
+    "Other_Symbol",
+    "P",
+    "Paragraph_Separator",
+    "Pc",
+    "Pd",
+    "Pe",
+    "Pf",
+    "Pi",
+    "Po",
+    "Private_Use",
+    "Ps",
+    "Punctuation",
+    "S",
+    "Sc",
+    "Separator",
+    "Sk",
+    "Sm",
+    "So",
+    "Space_Separator",
+    "Spacing_Mark",
+    "Surrogate",
+    "Symbol",
+    "Titlecase_Letter",
+    "Unassigned",
+    "Uppercase_Letter",
+    "Z",
+    "Zl",
+    "Zp",
+    "Zs",
+    "cntrl",
+    "digit",
+    "punct",
+];
+
+/// The binary properties ECMA-262 takes alone, and their aliases.
+const BINARY_PROPERTIES: &[&str] = &[
+    "AHex",
+    "ASCII",
+    "ASCII_Hex_Digit",
+    "Alpha",
+    "Alphabetic",
+    "Any",
+    "Assigned",
+    "Bidi_C",
+    "Bidi_Control",
+    "Bidi_M",
+    "Bidi_Mirrored",
+    "CI",
+    "CWCF",
+    "CWCM",
+    "CWKCF",
+    "CWL",
+    "CWT",
+    "CWU",
+    "Case_Ignorable",
+    "Cased",
+    "Changes_When_Casefolded",
+    "Changes_When_Casemapped",
+    "Changes_When_Lowercased",
+    "Changes_When_NFKC_Casefolded",
+    "Changes_When_Titlecased",
+    "Changes_When_Uppercased",
+    "DI",
+    "Dash",
+    "Default_Ignorable_Code_Point",
+    "Dep",
+    "Deprecated",
+    "Dia",
+    "Diacritic",
+    "EBase",
+    "EComp",
+    "EMod",
+    "EPres",
+    "Emoji",
+    "Emoji_Component",
+    "Emoji_Modifier",
+    "Emoji_Modifier_Base",
+    "Emoji_Presentation",
+    "Ext",
+    "ExtPict",
+    "Extended_Pictographic",
+    "Extender",
+    "Gr_Base",
+    "Gr_Ext",
+    "Grapheme_Base",
+    "Grapheme_Extend",
+    "Hex",
+    "Hex_Digit",
+    "IDC",
+    "IDS",
+    "IDSB",
+    "IDST",
+    "IDSU",
+    "IDS_Binary_Operator",
+    "IDS_Trinary_Operator",
+    "IDS_Unary_Operator",
+    "ID_Compat_Math_Continue",
+    "ID_Compat_Math_Start",
+    "ID_Continue",
+    "ID_Start",
+    "Ideo",
+    "Ideographic",
+    "Join_C",
+    "Join_Control",
+    "LOE",
+    "Logical_Order_Exception",
+    "Lower",
+    "Lowercase",
+    "MCM",
+    "Math",
+    "Modifier_Combining_Mark",
+    "NChar",
+    "Noncharacter_Code_Point",
+    "Pat_Syn",
+    "Pat_WS",
+    "Pattern_Syntax",
+    "Pattern_White_Space",
+    "QMark",
+    "Quotation_Mark",
+    "RI",
+    "Radical",
+    "Regional_Indicator",
+    "SD",
+    "STerm",
+    "Sentence_Terminal",
+    "Soft_Dotted",
+    "Term",
+    "Terminal_Punctuation",
+    "UIdeo",
+    "Unified_Ideograph",
+    "Upper",
+    "Uppercase",
+    "VS",
+    "Variation_Selector",
+    "White_Space",
+    "XIDC",
+    "XIDS",
+    "XID_Continue",
+    "XID_Start",
+    "space",
+];
+
+/// The values of `Script` and `Script_Extensions` and their aliases, which
+/// ECMA-262 takes after `Script=`, `sc=`, `Script_Extensions=` or `scx=`.
+const SCRIPTS: &[&str] = &[
+    "Adlam",
+    "Adlm",
+    "Aghb",
+    "Ahom",
+    "Anatolian_Hieroglyphs",
+    "Arab",
+    "Arabic",
+    "Armenian",
+    "Armi",
+    "Armn",
+    "Avestan",
+    "Avst",
+    "Bali",
+    "Balinese",
+    "Bamu",
+    "Bamum",
+    "Bass",
+    "Bassa_Vah",
+    "Batak",
+    "Batk",
+    "Beng",
+    "Bengali",
+    "Berf",
+    "Beria_Erfe",
+    "Bhaiksuki",
+    "Bhks",
+    "Bopo",
+    "Bopomofo",
+    "Brah",
+    "Brahmi",
+    "Brai",
+    "Braille",
+    "Bugi",
+    "Buginese",
+    "Buhd",
+    "Buhid",
+    "Cakm",
+    "Canadian_Aboriginal",
+    "Cans",
+    "Cari",
+    "Carian",
+    "Caucasian_Albanian",
+    "Chakma",
+    "Cham",
+    "Cher",
+    "Cherokee",
+    "Chorasmian",
+    "Chrs",
+    "Common",
+    "Copt",
+    "Coptic",
+    "Cpmn",
+    "Cprt",
+    "Cuneiform",
+    "Cypriot",
+    "Cypro_Minoan",
+    "Cyrillic",
+    "Cyrl",
+    "Deseret",
+    "Deva",
+    "Devanagari",
+    "Diak",
+    "Dives_Akuru",
+    "Dogr",
+    "Dogra",
+    "Dsrt",
+    "Dupl",
+    "Duployan",
+    "Egyp",
+    "Egyptian_Hieroglyphs",
+    "Elba",
+    "Elbasan",
+    "Elym",
+    "Elymaic",
+    "Ethi",
+    "Ethiopic",
+    "Gara",
+    "Garay",
+    "Geor",
+    "Georgian",
+    "Glag",
+    "Glagolitic",
+    "Gong",
+    "Gonm",
+    "Goth",
+    "Gothic",
+    "Gran",
+    "Grantha",
+    "Greek",
+    "Grek",
+    "Gujarati",
+    "Gujr",
+    "Gukh",
+    "Gunjala_Gondi",
+    "Gurmukhi",
+    "Guru",
+    "Gurung_Khema",
+    "Han",
+    "Hang",
+    "Hangul",
+    "Hani",
+    "Hanifi_Rohingya",
+    "Hano",
+    "Hanunoo",
+    "Hatr",
+    "Hatran",
+    "Hebr",
+    "Hebrew",
+    "Hira",
+    "Hiragana",
+    "Hluw",
+    "Hmng",
+    "Hmnp",
+    "Hrkt",
+    "Hung",
+    "Imperial_Aramaic",
+    "Inherited",
+    "Inscriptional_Pahlavi",
+    "Inscriptional_Parthian",
+    "Ital",
+    "Java",
+    "Javanese",
+    "Kaithi",
+    "Kali",
+    "Kana",
+    "Kannada",
+    "Katakana",
+    "Katakana_Or_Hiragana",
+    "Kawi",
+    "Kayah_Li",
+    "Khar",
+    "Kharoshthi",
+    "Khitan_Small_Script",
+    "Khmer",
+    "Khmr",
+    "Khoj",
+    "Khojki",
+    "Khudawadi",
+    "Kirat_Rai",
+    "Kits",
+    "Knda",
+    "Krai",
+    "Kthi",
+    "Lana",
+    "Lao",
+    "Laoo",
+    "Latin",
+    "Latn",
+    "Lepc",
+    "Lepcha",
+    "Limb",
+    "Limbu",
+    "Lina",
+    "Linb",
+    "Linear_A",
+    "Linear_B",
+    "Lisu",
+    "Lyci",
+    "Lycian",
+    "Lydi",
+    "Lydian",
+    "Mahajani",
+    "Mahj",
+    "Maka",
+    "Makasar",
+    "Malayalam",
+    "Mand",
+    "Mandaic",
+    "Mani",
+    "Manichaean",
+    "Marc",
+    "Marchen",
+    "Masaram_Gondi",
+    "Medefaidrin",
+    "Medf",
+    "Meetei_Mayek",
+    "Mend",
+    "Mende_Kikakui",
+    "Merc",
+    "Mero",
+    "Meroitic_Cursive",
+    "Meroitic_Hieroglyphs",
+    "Miao",
+    "Mlym",
+    "Modi",
+    "Mong",
+    "Mongolian",
+    "Mro",
+    "Mroo",
+    "Mtei",
+    "Mult",
+    "Multani",
+    "Myanmar",
+    "Mymr",
+    "Nabataean",
+    "Nag_Mundari",
+    "Nagm",
+    "Nand",
+    "Nandinagari",
+    "Narb",
+    "Nbat",
+    "New_Tai_Lue",
+    "Newa",
+    "Nko",
+    "Nkoo",
+    "Nshu",
+    "Nushu",
+    "Nyiakeng_Puachue_Hmong",
+    "Ogam",
+    "Ogham",
+    "Ol_Chiki",
+    "Ol_Onal",
+    "Olck",
+    "Old_Hungarian",
+    "Old_Italic",
+    "Old_North_Arabian",
+    "Old_Permic",
+    "Old_Persian",
+    "Old_Sogdian",
+    "Old_South_Arabian",
+    "Old_Turkic",
+    "Old_Uyghur",
+    "Onao",
+    "Oriya",
+    "Orkh",
+    "Orya",
+    "Osage",
+    "Osge",
+    "Osma",
+    "Osmanya",
+    "Ougr",
+    "Pahawh_Hmong",
+    "Palm",
+    "Palmyrene",
+    "Pau_Cin_Hau",
+    "Pauc",
+    "Perm",
+    "Phag",
+    "Phags_Pa",
+    "Phli",
+    "Phlp",
+    "Phnx",
+    "Phoenician",
+    "Plrd",
+    "Prti",
+    "Psalter_Pahlavi",
+    "Qaac",
+    "Qaai",
+    "Rejang",
+    "Rjng",
+    "Rohg",
+    "Runic",
+    "Runr",
+    "Samaritan",
+    "Samr",
+    "Sarb",
+    "Saur",
+    "Saurashtra",
+    "Sgnw",
+    "Sharada",
+    "Shavian",
+    "Shaw",
+    "Shrd",
+    "Sidd",
+    "Siddham",
+    "Sidetic",
+    "Sidt",
+    "SignWriting",
+    "Sind",
+    "Sinh",
+    "Sinhala",
+    "Sogd",
+    "Sogdian",
+    "Sogo",
+    "Sora",
+    "Sora_Sompeng",
+    "Soyo",
+    "Soyombo",
+    "Sund",
+    "Sundanese",
+    "Sunu",
+    "Sunuwar",
+    "Sylo",
+    "Syloti_Nagri",
+    "Syrc",
+    "Syriac",
+    "Tagalog",
+    "Tagb",
+    "Tagbanwa",
+    "Tai_Le",
+    "Tai_Tham",
+    "Tai_Viet",
+    "Tai_Yo",
+    "Takr",
+    "Takri",
+    "Tale",
+    "Talu",
+    "Tamil",
+    "Taml",
+    "Tang",
+    "Tangsa",
+    "Tangut",
+    "Tavt",
+    "Tayo",
+    "Telu",
+    "Telugu",
+    "Tfng",
+    "Tglg",
+    "Thaa",
+    "Thaana",
+    "Thai",
+    "Tibetan",
+    "Tibt",
+    "Tifinagh",
+    "Tirh",
+    "Tirhuta",
+    "Tnsa",
+    "Todhri",
+    "Todr",
+    "Tolong_Siki",
+    "Tols",
+    "Toto",
+    "Tulu_Tigalari",
+    "Tutg",
+    "Ugar",
+    "Ugaritic",
+    "Vai",
+    "Vaii",
+    "Vith",
+    "Vithkuqi",
+    "Wancho",
+    "Wara",
+    "Warang_Citi",
+    "Wcho",
+    "Xpeo",
+    "Xsux",
+    "Yezi",
+    "Yezidi",
+    "Yi",
+    "Yiii",
+    "Zanabazar_Square",
+    "Zanb",
+    "Zinh",
+    "Zyyy",
+];
+
 fn class(chars: &mut Chars<'_>, out: &mut String) -> Option<()> {
     let negated = chars.next_if_eq(&'^').is_some();
     if chars.next_if_eq(&']').is_some() {
@@ -760,6 +1361,39 @@ mod tests {
             error(json!("title")),
             "at `/`: expected object, got string `\"title\"`"
         );
+    }
+
+    // What an application's tool gave is told where and why only: none of
+    // it reaches the agent, by whichever keyword refuses it.
+    #[test]
+    fn an_answer_is_refused_without_what_it_holds() {
+        let schema = schema(json!({
+            "type": "object",
+            "properties": {
+                "n": {"type": "number"},
+                "k": {"const": "a"},
+                "e": {"enum": ["a", "b"]},
+                "p": {"type": "string", "pattern": "^a$"},
+                "q": {"type": "string", "pattern": "^(?=a)a$"},
+                "f": false
+            }
+        }));
+        for (key, at) in [
+            ("n", "number"),
+            ("k", "`\"a\"`"),
+            ("e", "one of"),
+            ("p", "`^a$`"),
+            ("q", "cannot read"),
+            ("f", "no value"),
+        ] {
+            let value = Value::Object(Map::from_iter([(key.to_owned(), json!("hunter2"))]));
+            let loud = validate(&schema, &value).unwrap_err().to_string();
+            assert!(loud.contains("hunter2"), "{loud}");
+            let quiet = validate_answer(&schema, &value).unwrap_err().to_string();
+            assert!(!quiet.contains("hunter2"), "{quiet}");
+            assert!(quiet.contains(&format!("/{key}")), "{quiet}");
+            assert!(quiet.contains(at), "{quiet}");
+        }
     }
 
     #[test]
@@ -1067,6 +1701,27 @@ mod tests {
         assert_eq!(reads(r"^[\/]$", "/"), Some(true));
         assert_eq!(reads(r"^\p{L}+$", "é"), Some(true));
         assert_eq!(reads(r"^\P{L}$", "1"), Some(true));
+        // A property by a name the flag takes, as Unicode writes it; one the
+        // `regex` crate would read loosely, the flag refuses.
+        assert_eq!(reads(r"^\p{Lowercase_Letter}$", "a"), Some(true));
+        assert_eq!(reads(r"^\p{gc=Lu}$", "a"), Some(false));
+        assert_eq!(reads(r"^\p{Script=Greek}$", "α"), Some(true));
+        assert_eq!(reads(r"^\p{sc=Grek}$", "a"), Some(false));
+        assert_eq!(reads(r"^\p{scx=Latn}$", "a"), Some(true));
+        assert_eq!(reads(r"^\p{White_Space}$", " "), Some(true));
+        assert_eq!(reads(r"^[\p{Alpha}]$", "a"), Some(true));
+        for unread in [
+            r"\p{Greek}",
+            r"\p{letter}",
+            r"\p{Script=greek}",
+            r"\p{sc=Lu}",
+            r"\p{gc=Greek}",
+            r"\p{Block=Basic_Latin}",
+            r"\P{L u}",
+            r"[\p{lowercase}]",
+        ] {
+            assert_eq!(reads(unread, "a"), None, "{unread}");
+        }
         assert_eq!(reads(r"^\{\}\[\]\(\)\|$", "{}[]()|"), Some(true));
         assert_eq!(reads(r"^\t\n\v\f\r$", "\t\n\u{b}\u{c}\r"), Some(true));
         assert_eq!(reads(r"^a{2}b{1,}c{1,2}$", "aabcc"), Some(true));

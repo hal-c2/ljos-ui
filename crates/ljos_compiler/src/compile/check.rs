@@ -2777,7 +2777,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 | Kind::Number
                 | Kind::Num(_)
                 | Kind::Boolean
-                | Kind::Bool(_),
+                | Kind::Bool(_)
+                | Kind::Symbol,
             ) => self.primitive_shape_takes(target, source, strict, loose),
             (Kind::Tuple(t), Kind::Tuple(s)) => self.tuple_takes(t, s, strict, loose),
             (Kind::Array { .. }, Kind::Tuple(tuple)) => {
@@ -2912,48 +2913,84 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         strict: bool,
         loose: &mut Vec<(Ty, Ty)>,
     ) -> bool {
-        let (Some((tf, _, _)), Some((sf, _, _))) = (target.shape(), source.shape()) else {
+        self.shapes_take(target, &[source], interface, strict, loose)
+    }
+
+    /// `shape_takes` of what is of each of `sources` at once, an
+    /// intersection of object types, as tsc reads one: a member is of each
+    /// that has its key, all at once, optional or readonly only where each
+    /// is; an index signature is each one's; and with no index signature
+    /// covering a key, a member or index signature within it is each one's
+    /// of that key at once. `interface` where one of them is one.
+    fn shapes_take(
+        &self,
+        target: &Kind,
+        sources: &[&Kind],
+        interface: bool,
+        strict: bool,
+        loose: &mut Vec<(Ty, Ty)>,
+    ) -> bool {
+        let (Some((tf, _, _)), Some(t)) = (target.shape(), target.keyed()) else {
             return false;
         };
-        let (Some(t), Some(s)) = (target.keyed(), source.keyed()) else {
-            return false;
-        };
-        let fields = tf
-            .iter()
-            .all(|field| match sf.iter().find(|s| s.same_key(field)) {
-                Some(given) => {
-                    (field.optional || !given.optional)
-                        && (field.readonly || !given.readonly || !strict)
-                        && self.takes_in(field.ty, given.ty, strict, loose)
+        let mut shapes: Vec<(&[Field], &ty::Indexed)> = Vec::with_capacity(sources.len());
+        for source in sources {
+            let (Some((sf, _, _)), Some(s)) = (source.shape(), source.keyed()) else {
+                return false;
+            };
+            shapes.push((sf, s));
+        }
+        let fields = tf.iter().all(|field| {
+            let given: Vec<&Field> = shapes
+                .iter()
+                .filter_map(|(sf, _)| sf.iter().find(|s| s.same_key(field)))
+                .collect();
+            if given.is_empty() {
+                return field.optional;
+            }
+            let optional = given.iter().all(|given| given.optional);
+            let readonly = given.iter().all(|given| given.readonly);
+            let types: Vec<Ty> = given.iter().map(|given| given.ty).collect();
+            (field.optional || !optional)
+                && (field.readonly || !readonly || !strict)
+                && match types.as_slice() {
+                    [one] => self.takes_in(field.ty, *one, strict, loose),
+                    all => self.all_take(field.ty, all, strict, loose),
                 }
-                None => field.optional,
-            });
+        });
         if !fields {
             return false;
         }
         let mut reads = |key: Keys, value: Ty| {
-            let covering: Vec<Ty> = match key {
-                Keys::String => Vec::new(),
-                Keys::Number => s.number.into_iter().collect(),
-                Keys::Symbol => s.symbol.into_iter().collect(),
-                Keys::Pattern(pattern) => s
-                    .number
-                    .filter(|_| pattern.is_number())
-                    .into_iter()
-                    .chain(
-                        s.patterns
-                            .iter()
-                            .filter(|(p, _)| p.covers(pattern))
-                            .map(|(_, index)| *index),
-                    )
-                    .collect(),
-            }
-            .into_iter()
-            .map(|index| index.value)
-            .collect();
-            let covering = match (covering.is_empty(), s.string) {
-                (true, Some(string)) if !matches!(key, Keys::Symbol) => vec![string.value],
-                _ => covering,
+            let covering: Vec<Ty> = shapes
+                .iter()
+                .flat_map(|(_, s)| -> Vec<Index> {
+                    match key {
+                        Keys::String => Vec::new(),
+                        Keys::Number => s.number.into_iter().collect(),
+                        Keys::Symbol => s.symbol.into_iter().collect(),
+                        Keys::Pattern(pattern) => s
+                            .number
+                            .filter(|_| pattern.is_number())
+                            .into_iter()
+                            .chain(
+                                s.patterns
+                                    .iter()
+                                    .filter(|(p, _)| p.covers(pattern))
+                                    .map(|(_, index)| *index),
+                            )
+                            .collect(),
+                    }
+                })
+                .map(|index| index.value)
+                .collect();
+            let covering = if covering.is_empty() && !matches!(key, Keys::Symbol) {
+                shapes
+                    .iter()
+                    .filter_map(|(_, s)| s.string.map(|index| index.value))
+                    .collect()
+            } else {
+                covering
             };
             if !covering.is_empty() {
                 return self.all_take(value, &covering, strict, loose);
@@ -2962,39 +2999,57 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 return false;
             }
             // tsc's `membersRelatedToIndexer`: each field and index
-            // signature of the source within the target's keys.
-            let fields = sf.iter().filter(|f| match key {
-                Keys::String => !f.symbol,
-                Keys::Number => !f.symbol && is_number_name(&f.name),
-                Keys::Symbol => f.symbol,
-                Keys::Pattern(pattern) => !f.symbol && pattern.matches(&f.name),
-            });
-            let indexes: Vec<Index> = match key {
-                Keys::String => s
-                    .number
-                    .into_iter()
-                    .chain(s.patterns.iter().map(|(_, index)| *index))
-                    .collect(),
-                Keys::Number => s
-                    .patterns
-                    .iter()
-                    .filter(|(p, _)| p.is_number())
-                    .map(|(_, index)| *index)
-                    .collect(),
-                Keys::Symbol => Vec::new(),
-                Keys::Pattern(pattern) => s
-                    .patterns
-                    .iter()
-                    .filter(|(p, _)| pattern.covers(p))
-                    .map(|(_, index)| *index)
-                    .collect(),
-            };
-            fields
-                .map(|f| f.ty)
-                .chain(indexes.into_iter().map(|index| index.value))
-                .collect::<Vec<_>>()
+            // signature of the source within the target's keys, those of
+            // one key each one's at once.
+            type Within<'a> = Vec<(Option<&'a Field>, Option<&'a Pattern>, Vec<Ty>)>;
+            fn add<'a>(
+                within: &mut Within<'a>,
+                field: Option<&'a Field>,
+                pattern: Option<&'a Pattern>,
+                ty: Ty,
+            ) {
+                let same = within.iter_mut().find(|(f, p, _)| match (f, field) {
+                    (Some(f), Some(field)) => f.same_key(field),
+                    (None, None) => *p == pattern,
+                    _ => false,
+                });
+                match same {
+                    Some((_, _, types)) => types.push(ty),
+                    None => within.push((field, pattern, vec![ty])),
+                }
+            }
+            let mut within: Within = Vec::new();
+            for (sf, s) in &shapes {
+                for f in sf.iter().filter(|f| match key {
+                    Keys::String => !f.symbol,
+                    Keys::Number => !f.symbol && is_number_name(&f.name),
+                    Keys::Symbol => f.symbol,
+                    Keys::Pattern(pattern) => !f.symbol && pattern.matches(&f.name),
+                }) {
+                    add(&mut within, Some(f), None, f.ty);
+                }
+                // A number index signature is the pattern `${number}`'s,
+                // here none.
+                let number = s.number.map(|index| (None, index));
+                let patterns = s.patterns.iter().map(|(p, index)| (Some(p), *index));
+                for (pattern, index) in number.into_iter().chain(patterns) {
+                    let inside = match (key, pattern) {
+                        (Keys::String, _) => true,
+                        (Keys::Number, Some(p)) => p.is_number(),
+                        (Keys::Pattern(wide), Some(p)) => wide.covers(p),
+                        _ => false,
+                    };
+                    if inside {
+                        add(&mut within, None, pattern, index.value);
+                    }
+                }
+            }
+            within
                 .into_iter()
-                .all(|ty| self.takes_in(value, ty, strict, loose))
+                .all(|(_, _, types)| match types.as_slice() {
+                    [one] => self.takes_in(value, *one, strict, loose),
+                    all => self.all_take(value, all, strict, loose),
+                })
         };
         t.string
             .is_none_or(|index| reads(Keys::String, index.value))
@@ -3018,7 +3073,44 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             || self.intersection(values).iter().all(|term| {
                 term.iter()
                     .any(|&ty| self.takes_in(target, ty, strict, loose))
+                    || self.parts_take(target, term, strict, loose)
             })
+    }
+
+    /// Whether `target` takes what is of each of `parts` at once, object
+    /// types that may only together have what it wants: `{ a: number }`
+    /// and `{ b: number }` go into `{ a: number; b: number }`.
+    fn parts_take(
+        &self,
+        target: Ty,
+        parts: &[Ty],
+        strict: bool,
+        loose: &mut Vec<(Ty, Ty)>,
+    ) -> bool {
+        if parts.len() < 2 {
+            return false;
+        }
+        let wanted = self.arena.kind(target);
+        if let Kind::Union(options) = wanted {
+            return options
+                .iter()
+                .any(|&option| self.parts_take(option, parts, strict, loose));
+        }
+        if !matches!(wanted, Kind::Record(_) | Kind::Indexed(_)) {
+            return false;
+        }
+        let mut given: Vec<&Kind> = Vec::with_capacity(parts.len());
+        for &part in parts {
+            let kind = self.arena.kind(part);
+            if !matches!(kind, Kind::Record(_) | Kind::Indexed(_)) {
+                return false;
+            }
+            given.push(kind);
+        }
+        let interface = parts
+            .iter()
+            .any(|&part| self.arena.interface_name(part).is_some());
+        self.shapes_take(wanted, &given, interface, strict, loose)
     }
 
     /// What is of each of `values` at once, as a union of terms, each the
@@ -3210,9 +3302,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         })
     }
 
-    /// `takes_in` of an object type where a string, a number or a boolean
-    /// is given: by the members of its apparent type (`String`'s `length`
-    /// and methods), as TypeScript compares it. A string's number index
+    /// `takes_in` of an object type where a string, a number, a boolean or
+    /// a symbol is given: by the members of its apparent type (`String`'s
+    /// `length` and methods, `Symbol`'s `description`, `toString` and
+    /// `valueOf`), as TypeScript compares it. A string's number index
     /// gives a string; it has no string or symbol index, and no member
     /// named by a number. A method goes where a function does, as an
     /// array's does: `meets` holds it to its signature where the value is
@@ -3229,6 +3322,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         let (Some((fields, string, number)), Some(keyed)) = (target.shape(), target.keyed()) else {
             return false;
         };
+        let symbol = matches!(self.arena.kind(source), Kind::Symbol);
         let primitive = match self.arena.kind(source) {
             Kind::String | Kind::Str(_) | Kind::Template(_) | Kind::Color => P::String,
             Kind::Number | Kind::Num(_) => P::Number,
@@ -3266,6 +3360,28 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             let name = &*field.name;
             let fits = if field.symbol {
                 field.optional
+            } else if symbol {
+                // lib's `Symbol`: a readonly `description` that may be
+                // missing, `toString` and a `valueOf` that gives the symbol,
+                // besides any object's `toLocaleString` and the rest.
+                shared |= matches!(name, "description" | "toString" | "toLocaleString")
+                    || builtins::OBJECT_UNTYPED.contains(&name);
+                match name {
+                    // A field that may be missing takes a missing description.
+                    "description" => {
+                        self.takes_in(field.ty, Ty::STRING, strict, loose)
+                            && (field.optional
+                                || self.takes_in(field.ty, Ty::UNDEFINED, strict, loose))
+                    }
+                    "toString" | "toLocaleString" => {
+                        self.takes_in(field.ty, self.arena.to_string(), false, loose)
+                    }
+                    "valueOf" => {
+                        let value_of = self.arena.symbol_value_of();
+                        self.takes_in(field.ty, value_of, false, loose)
+                    }
+                    _ => builtins::OBJECT_UNTYPED.contains(&name) || field.optional,
+                }
             } else if text && name == "length" {
                 shared = true;
                 self.takes_in(field.ty, Ty::NUMBER, strict, loose)
