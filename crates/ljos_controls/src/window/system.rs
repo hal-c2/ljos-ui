@@ -124,7 +124,8 @@ pub enum WindowRequest {
     /// `alert(msec)`: ask for the user's attention.
     Alert,
     /// `update()`: draw the window once more, though nothing in it
-    /// changed, so that `frameSwapped` follows when it is shown.
+    /// changed, so that `frameSwapped` follows when it is shown. Asked
+    /// of a host only: without one the window's scene answers it.
     Update,
     /// `startSystemMove()`: let the user move the window with the pointer
     /// that is pressed.
@@ -304,17 +305,23 @@ impl WindowSystem {
     /// one until the deferred deletes: listed, a host would show it in a
     /// window of its own.
     pub fn windows(&self, engine: &Engine) -> Vec<ObjectId> {
+        let mut out = Vec::new();
+        self.windows_into(engine, &mut out);
+        out
+    }
+
+    /// [`windows`](Self::windows) in place of what `out` held, for a
+    /// caller that asks on every frame and keeps the list.
+    pub(super) fn windows_into(&self, engine: &Engine, out: &mut Vec<ObjectId>) {
         let mut all = self.windows.borrow_mut();
         all.retain(|w| engine.is_alive(*w));
-        all.iter()
-            .copied()
-            .filter(|w| {
-                engine
-                    .flags(*w)
-                    .is_some_and(|f| !f.contains(ObjectFlags::PENDING_DELETE))
-                    && state_of(engine, *w).is_some_and(|s| s.container.get().is_none())
-            })
-            .collect()
+        out.clear();
+        out.extend(all.iter().copied().filter(|w| {
+            engine
+                .flags(*w)
+                .is_some_and(|f| !f.contains(ObjectFlags::PENDING_DELETE))
+                && state_of(engine, *w).is_some_and(|s| s.container.get().is_none())
+        }));
     }
 
     /// The `Window` that QML sees for a plain `root`, once it asked for

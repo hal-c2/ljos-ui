@@ -19,8 +19,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+mod picture;
 mod records;
 
+pub use picture::{Picture, PictureMade, register_picture_made};
 use records::Records;
 
 thread_local! {
@@ -2215,6 +2217,11 @@ impl QuickScene {
             .is_some_and(|s| Arc::ptr_eq(s, &snap));
         self.snapshot = Some(Arc::clone(&snap));
         self.pictured = self.root;
+        // Before the wake is planned: what is told of it may ask for a
+        // turn of its own.
+        if changed {
+            picture::tell(engine, self);
+        }
         // What lies beneath a backdrop is measured on the picture just
         // composed; a picture that did not change has nothing new beneath.
         // Its writes mark what reads them, so the answer shows next frame.

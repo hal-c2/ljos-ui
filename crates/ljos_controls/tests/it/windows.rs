@@ -958,3 +958,102 @@ Rectangle {
     assert!(draws(&s, 17.0, 9.0), "the window is drawn");
     assert!(!draws(&s, 13.0, 11.0), "the rest of the source is not");
 }
+
+const SWAPPED: &str = r#"
+import QtQuick
+Item {
+    id: top
+    width: 300; height: 300
+    property int shown: 0
+    property int unseen: 0
+    property int beside: 0
+    Window {
+        objectName: "win"
+        width: 100; height: 100
+        onFrameSwapped: top.shown++
+        Rectangle { objectName: "box"; width: 10; height: 10; color: "red" }
+    }
+    Window {
+        objectName: "hidden"
+        width: 100; height: 100
+        onFrameSwapped: top.unseen++
+        Rectangle { width: 10; height: 10; color: "red" }
+    }
+    Window {
+        objectName: "other"
+        x: 150; width: 100; height: 100
+        visible: true
+        onFrameSwapped: top.beside++
+        Rectangle { width: 10; height: 10; color: "blue" }
+    }
+}
+"#;
+
+/// Without a host the scene's picture is each window's: a window hears
+/// `frameSwapped` when what it shows changed, and no other does.
+#[test]
+fn a_window_no_host_shows_hears_of_its_own_pictures() {
+    let e = engine();
+    let mut stage = ljos_drive::Stage::new(&e, 400.0, 400.0);
+    let top = load(&e, SWAPPED);
+    stage.scene.set_root(&e, top).unwrap();
+    stage.drive().settle().unwrap();
+    let (win, hidden) = (find(&e, top, "win"), find(&e, top, "hidden"));
+    let count = |name| int(&e, top, name);
+    assert_eq!(count("shown"), 0, "not shown yet");
+    assert_eq!(count("beside"), 1, "shown from the start");
+
+    e.write_by_name(win, "visible", Value::Bool(true)).unwrap();
+    stage.drive().settle().unwrap();
+    assert_eq!(count("shown"), 1, "its first picture");
+    assert_eq!(count("beside"), 1, "nothing of it changed");
+
+    stage.drive().advance(500).unwrap();
+    assert_eq!(count("shown"), 1, "no picture at rest");
+
+    let box_ = find(&e, win, "box");
+    e.write_by_name(box_, "color", Value::String("green".into()))
+        .unwrap();
+    stage.drive().advance(100).unwrap();
+    assert_eq!(count("shown"), 2, "what it shows changed");
+    assert_eq!(count("beside"), 1, "another window's change");
+
+    call(&e, win, "update");
+    stage.drive().advance(100).unwrap();
+    assert_eq!(count("shown"), 3, "update() asks for one");
+
+    call(&e, hidden, "update");
+    stage.drive().advance(100).unwrap();
+    assert_eq!(count("unseen"), 0, "a hidden window draws nothing");
+    assert_eq!(count("shown"), 3);
+    assert_eq!(count("beside"), 1);
+}
+
+/// A handler that changes the window it is told of draws once a display
+/// period, as on a screen, and the scene still comes to rest between.
+#[test]
+fn a_window_that_draws_on_each_picture_draws_once_a_period() {
+    let e = engine();
+    let mut stage = ljos_drive::Stage::new(&e, 400.0, 400.0);
+    let top = load(
+        &e,
+        r#"
+import QtQuick
+Window {
+    id: win
+    width: 100; height: 100
+    visible: true
+    property int shown: 0
+    onFrameSwapped: shown++
+    Rectangle { width: win.shown % 50 + 1; height: 10; color: "red" }
+}
+"#,
+    );
+    stage.scene.set_root(&e, top).unwrap();
+    stage.drive().settle().unwrap();
+    let first = int(&e, top, "shown");
+    assert!(first >= 1, "{first}");
+    stage.drive().advance(1000).unwrap();
+    let second = int(&e, top, "shown") - first;
+    assert!((50..=70).contains(&second), "{second} pictures in a second");
+}

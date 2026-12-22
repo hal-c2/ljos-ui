@@ -121,9 +121,9 @@ pub use animation::{
     Animation, AnimationController, AnimationPace, Behavior, BehaviorTarget, ColorAnimation,
     Easing, EasingGroup, FrameAnimation, NumberAnimation, ParallelAnimation, PauseAnimation,
     PropertyAction, PropertyAnimation, RotationAnimation, ScriptAction, SequentialAnimation,
-    SmoothedAnimation, Way, animation_paces, between, curve_of, easing, frame_time_due,
-    frames_only_while, running_animation_count, running_animations, set_animation_frame_period,
-    start_animation, stop_animation,
+    SmoothedAnimation, Way, animation_frame_period, animation_paces, between, curve_of, easing,
+    frame_time_due, frames_only_while, running_animation_count, running_animations,
+    set_animation_frame_period, start_animation, stop_animation,
 };
 pub use animation::{
     Passage, Transition, run_passage, run_passage_beside, run_transition, run_transition_to,
@@ -219,7 +219,8 @@ pub use router::{
 pub use safe_area::{SafeArea, SafeAreaAttached, safe_area_insets, set_safe_area_insets};
 pub use scene::{
     DOUBLE_CLICK_INTERVAL, DRAG_THRESHOLD, FrameOutput, INCUBATION_BUDGET, MAX_POLISH_PASSES,
-    POLISH_CATEGORY, QuickScene, SCENE_CATEGORY, SceneMemory, TimerHook, incubating,
+    POLISH_CATEGORY, Picture, PictureMade, QuickScene, SCENE_CATEGORY, SceneMemory, TimerHook,
+    incubating, register_picture_made,
 };
 pub use shader_effect::{Capture, GridMesh, ShaderEffect, ShaderEffectSource, ShaderItem};
 pub use shapes::{Shape, ShapePaint, ShapePath};
