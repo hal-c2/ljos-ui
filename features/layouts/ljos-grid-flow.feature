@@ -355,6 +355,41 @@ Feature: Ljós's Grid and Flow
       And the property "implicitWidth" of "grid" is 70
       And the property "implicitHeight" of "grid" is 15
 
+    # As in a Row (ljos-box.feature): a size the child says nothing about through its `Layout` is
+    # its own, and the size its binding gives it stands, as in Qt's Grid positioner (#1619).
+    @ljos-only
+    Scenario: A child sized from a box beside it keeps its size when that box grows as it shows
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Item {
+          id: root; objectName: "root"
+          property real grown: 0
+          Item {
+            visible: root.grown > 0
+            Grid {
+              id: outer; columns: 2; width: 300; spacing: 10
+              Column {
+                objectName: "message"
+                width: outer.width - (actions.visible ? actions.width + 10 : 0)
+                Rectangle { width: parent.width; height: 10 }
+              }
+              Row {
+                id: actions; objectName: "actions"; Layout.alignment: Align.Top
+                Item { implicitWidth: 40 + root.grown; implicitHeight: 10; Layout.fillWidth: false }
+              }
+            }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      And the property "grown" of "root" is set to 20.5
+      And 100 milliseconds pass
+      Then the property "width" of "actions" is 61
+      And the property "width" of "message" is 229
+      And the property "x" of "actions" is 239
+
   Rule: Ljós's Flow is Qt's
 
     @qt-parity

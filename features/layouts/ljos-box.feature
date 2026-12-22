@@ -197,6 +197,50 @@ Feature: Ljós's one arrangement: Row, Column and Box
       Then the property "width" of "filler" is 280
       And the property "implicitWidth" of "row" is 70
 
+    # A child that says nothing through its `Layout` about a size keeps the size its binding gives
+    # it, as a child of Qt's Row or Column positioner does: a positioner places its children and
+    # leaves their sizes alone. Here the message follows the buttons beside it. Shown with a longer
+    # button, the outer box is measured from inside the message's own box before the buttons'
+    # box has grown; the box read the message's old size, and written back, that size stayed over
+    # the one its binding gave it once the buttons grew (#1619).
+    @ljos-only
+    Scenario Outline: A child sized from a box beside it keeps its size when that box grows as it shows
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Item {
+          id: root; objectName: "root"
+          property real grown: 0
+          Item {
+            visible: root.grown > 0
+            <box> {
+              id: outer; <along>: 300; spacing: 10
+              <box> {
+                objectName: "message"
+                <along>: outer.<along> - (actions.visible ? actions.<along> + 10 : 0)
+                Rectangle { <along>: parent.<along>; <across>: 10 }
+              }
+              <box> {
+                id: actions; objectName: "actions"; Layout.alignment: <align>
+                Item { implicit<Along>: 40 + root.grown; implicit<Across>: 10; Layout.fill<Along>: false }
+              }
+            }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      And the property "grown" of "root" is set to 20.5
+      And 100 milliseconds pass
+      Then the property "<along>" of "actions" is 61
+      And the property "<along>" of "message" is 229
+      And the property "<at>" of "actions" is 239
+
+      Examples:
+        | box    | along  | across | Along  | Across | align      | at |
+        | Row    | width  | height | Width  | Height | Align.Top  | x  |
+        | Column | height | width  | Height | Width  | Align.Left | y  |
+
   Rule: A box that is a layout takes a size from its child's content in whole pixels
 
     # Qt's RowLayout rounds a child's implicit size up: an Item of implicit size 20.5 x 10.25 is
