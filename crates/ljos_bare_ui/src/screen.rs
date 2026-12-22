@@ -116,6 +116,13 @@ impl Screen {
     pub fn drawn(&self) -> Drawn {
         self.drawn
     }
+
+    /// Sets the bytes the scene's offscreen pictures may hold together:
+    /// what the board's memory leaves them once the frame and the bands
+    /// have theirs ([`Scene::set_picture_budget`]).
+    pub fn set_picture_budget(&mut self, bytes: usize) {
+        self.scene.set_picture_budget(bytes);
+    }
 }
 
 impl Program for Screen {

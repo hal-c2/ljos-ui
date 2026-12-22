@@ -16,6 +16,11 @@
 //! to the nearest pixel, by `layer.smooth`), mirrored by
 //! `layer.textureMirroring` and repeated by `layer.wrapMode`. One that is
 //! not `layer.live` keeps the picture it was first given.
+//!
+//! The picture and the copy given at another size are held within the
+//! [`crate::PictureBudget`]. One past it is refused, and its readers fill
+//! with their colour, as the desktop's do with no texture, until the item
+//! paints differently or the budget changes.
 
 use alloc::vec::Vec;
 use core::cell::RefCell;
@@ -24,16 +29,26 @@ use ljos_engine::{Engine, LjosType, ObjectId, Value};
 use ljos_render::ImageHandle;
 
 use crate::FxHashMap;
+use crate::budget::{Owner, PictureBudget, Room};
 use crate::item::{Item, LayerProps};
 
-/// The pictures an engine's scene took of layers, by item; `None` for one
-/// wanted and not taken yet.
+/// The pictures an engine's scene took of layers, by item.
 #[derive(Debug, Default)]
 pub struct Layers {
-    pictures: RefCell<FxHashMap<ObjectId, Option<Taken>>>,
+    pictures: RefCell<FxHashMap<ObjectId, Picture>>,
     /// The item each reader samples: a picture no reader samples any more
     /// is let go, though its layer stays enabled.
     readers: RefCell<FxHashMap<ObjectId, ObjectId>>,
+}
+
+/// A wanted layer's picture.
+#[derive(Debug)]
+enum Picture {
+    /// Not taken yet, or the item has no size.
+    Wanted,
+    Taken(Taken),
+    /// Past the budget: its readers fill with their colour.
+    Refused,
 }
 
 /// A picture as the scene took it, and the last one given out of it.
@@ -53,11 +68,19 @@ impl Layers {
 
     /// Keeps `image` as `item`'s picture.
     pub(crate) fn put(&self, item: ObjectId, image: Option<ImageHandle>) {
-        let taken = image.map(|picture| Taken {
-            picture,
-            given: None,
-        });
+        let taken = match image {
+            Some(picture) => Picture::Taken(Taken {
+                picture,
+                given: None,
+            }),
+            None => Picture::Wanted,
+        };
         self.pictures.borrow_mut().insert(item, taken);
+    }
+
+    /// `item`'s picture did not fit the budget.
+    pub(crate) fn refuse(&self, item: ObjectId) {
+        self.pictures.borrow_mut().insert(item, Picture::Refused);
     }
 
     /// Whether `item` has a picture.
@@ -65,7 +88,7 @@ impl Layers {
         self.pictures
             .borrow()
             .get(&item)
-            .is_some_and(Option::is_some)
+            .is_some_and(|p| matches!(p, Picture::Taken(_)))
     }
 
     /// Lets `item`'s picture go, and with it the wish for one, until a
@@ -104,15 +127,22 @@ impl Layers {
         self.pictures
             .borrow()
             .values()
-            .flatten()
-            .map(|t| {
-                let given = match &t.given {
-                    Some((_, Ok(Some(g)))) if g.id() != t.picture.id() => g.byte_len(),
-                    _ => 0,
-                };
-                t.picture.byte_len() + given
+            .map(|p| match p {
+                Picture::Taken(t) => t.bytes(),
+                _ => 0,
             })
             .sum()
+    }
+}
+
+impl Taken {
+    /// The picture's bytes, and those of the copy given at another size.
+    fn bytes(&self) -> usize {
+        let given = match &self.given {
+            Some((_, Ok(Some(g)))) if g.id() != self.picture.id() => g.byte_len(),
+            _ => 0,
+        };
+        self.picture.byte_len() + given
     }
 }
 
@@ -156,10 +186,11 @@ impl How {
         }
     }
 
-    /// `picture`, a pixel to a logical pixel, cut, sized and mirrored.
-    /// `picture`, as it is given: `Ok(None)` when it is cut to nothing,
-    /// [`NoRoom`] when the size it is given at cannot be held.
-    fn give(&self, picture: &ImageHandle) -> Result<Option<ImageHandle>, NoRoom> {
+    /// `picture` as it is given, a pixel to a logical pixel, cut, sized
+    /// and mirrored: `Ok(None)` when it is cut to nothing, [`NoRoom`] when
+    /// `room`, the picture budget, refuses the copy beside the picture it
+    /// is made from.
+    fn give(&self, picture: &ImageHandle, room: &mut Room) -> Result<Option<ImageHandle>, NoRoom> {
         let cut = match self.rect {
             Some([x, y, w, h]) => {
                 let at = |v: f64| libm::round(v.max(0.0)) as u32;
@@ -176,19 +207,17 @@ impl How {
                 // allocate aborts the device when it cannot be had, so it
                 // is asked for first: the picture, its mirrored copy and,
                 // smoothed, the row pass's four floats a pixel.
-                let out = (w as usize).checked_mul(h as usize).ok_or(NoRoom)?;
+                let out = (w as usize).checked_mul(h as usize);
                 let rows = match self.smooth {
-                    true => (w as usize)
-                        .checked_mul(cut.height() as usize)
-                        .ok_or(NoRoom)?,
-                    false => 0,
+                    true => (w as usize).checked_mul(cut.height() as usize),
+                    false => Some(0),
                 };
                 let bytes = out
-                    .checked_mul(8)
-                    .zip(rows.checked_mul(16))
+                    .and_then(|o| o.checked_mul(8))
+                    .zip(rows.and_then(|r| r.checked_mul(16)))
                     .and_then(|(o, r)| o.checked_add(r))
-                    .ok_or(NoRoom)?;
-                room_for(bytes)?;
+                    .and_then(|b| b.checked_add(picture.byte_len()));
+                room.admit(w as usize, h as usize, bytes).ok_or(NoRoom)?;
                 let sized = if self.smooth {
                     cut.resized(w, h)
                 } else {
@@ -209,12 +238,6 @@ impl How {
 /// its fill colour and the UI goes on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct NoRoom;
-
-/// Whether `bytes` can be had now.
-fn room_for(bytes: usize) -> Result<(), NoRoom> {
-    let mut probe: Vec<u8> = Vec::new();
-    probe.try_reserve_exact(bytes).map_err(|_| NoRoom)
-}
 
 /// `p` sized to `w` by `h`, each pixel the one nearest its centre: what an
 /// unsmoothed texture of that size shows.
@@ -273,14 +296,21 @@ pub(crate) fn texture(engine: &Engine, reader: ObjectId, item: ObjectId) -> Text
     let _ = engine.read(item, LayerProps::get().live);
     let how = How::read(engine, item);
     let mut pictures = layers.pictures.borrow_mut();
-    let Some(taken) = pictures.entry(item).or_insert(None) else {
-        return Texture::Pending;
+    let taken = match pictures.entry(item).or_insert(Picture::Wanted) {
+        Picture::Taken(taken) => taken,
+        Picture::Wanted => return Texture::Pending,
+        Picture::Refused => return Texture::None,
     };
     let image = match &taken.given {
         Some((given, image)) if *given == how => image.clone(),
         _ => {
-            let image = how.give(&taken.picture);
+            let mut room = Room::new(engine, Owner::Layer(item), "layer.textureSize");
+            let image = how.give(&taken.picture, &mut room);
             taken.given = Some((how, image.clone()));
+            let refused = room.is_refused();
+            engine
+                .extension::<PictureBudget>()
+                .settle(Owner::Layer(item), taken.bytes(), refused);
             image
         }
     };

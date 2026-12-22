@@ -23,6 +23,7 @@ use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, QtObject, Version};
 pub mod anchors;
 pub mod animation;
 pub mod attached;
+pub mod budget;
 pub mod effect;
 pub mod flow;
 pub mod input;
@@ -40,6 +41,7 @@ pub mod screen;
 pub mod shapes;
 pub mod text;
 
+pub use budget::{DEFAULT_PICTURE_BYTES, PictureBudget};
 pub use effect::{GlowMemory, MultiEffect};
 pub use item::Item;
 pub use positioner::{Positioner, PositionerAttached};
