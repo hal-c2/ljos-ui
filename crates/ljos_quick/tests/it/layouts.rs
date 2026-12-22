@@ -6,7 +6,7 @@ use crate::common;
 
 use common::*;
 use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
-use ljos_quick::{Layout, Positioner, layout_runs};
+use ljos_quick::{Item, Layout, Positioner, layout_runs};
 
 fn layout_attached(e: &Engine, o: ObjectId) -> ObjectId {
     e.attached_object(o, &MetaRef::Static(Layout::static_meta()))
@@ -621,11 +621,16 @@ const FIRST_THROUGH_A_CHILD: &str = r#"Item {
             objectName: "first"; implicitWidth: inner.width; implicitHeight: 10
             Item { id: inner; objectName: "inner"; width: 30 }
         }"#;
-/// A positioner of its own: its width is what it last laid out.
-const FIRST_NESTED: &str = r#"Column {
+/// A container of its own, of the type `kind`: its width is what it last
+/// laid out. `props` are more of its child's.
+fn first_nested(kind: &str, props: &str) -> String {
+    format!(
+        r#"{kind} {{
             objectName: "first"
-            Item { objectName: "inner"; implicitWidth: 30; implicitHeight: 10 }
-        }"#;
+            Item {{ objectName: "inner"; implicitWidth: 30; implicitHeight: 10; {props} }}
+        }}"#
+    )
+}
 /// A Text: its implicit width follows its text.
 const FIRST_TEXT: &str = r#"Text { objectName: "first"; text: "ab" }"#;
 /// A Text inside the child: its implicit width reaches the box through an
@@ -716,32 +721,299 @@ fn a_container_forced_in_the_change_measures_a_change_inside_a_child() {
     }
 }
 
+/// What a container and one nested in it are made of: the loader, the
+/// module, the containers with what each gives once its first child is 40
+/// wide, and the kinds to nest in them with more of the inner child's
+/// properties. The positioners that are told of a change (`Row`, `Column`),
+/// those that read again (`Grid`, `Flow`), the layouts, and Ljós's boxes as
+/// a positioner and as a layout.
+type Nested = (
+    fn(&Engine, &str) -> ObjectId,
+    &'static str,
+    &'static [(&'static str, [f64; 3])],
+    &'static [(&'static str, &'static str)],
+);
+
+const NESTED_KINDS: [Nested; 2] = [
+    (
+        load,
+        "QtQuick\nimport QtQuick.Layouts",
+        &[
+            ("Row", ROW_40),
+            ("Column", COLUMN_40),
+            ("Grid", ROW_40),
+            ("Flow", ROW_40),
+        ],
+        &[
+            ("Row", ""),
+            ("Column", ""),
+            ("Grid", ""),
+            ("Flow", ""),
+            ("RowLayout", ""),
+            ("ColumnLayout", ""),
+            ("GridLayout", ""),
+            ("StackLayout", ""),
+        ],
+    ),
+    (
+        load_ljos,
+        "Ljos.Ui\nimport Ljos.Layout",
+        &[("Row", ROW_40), ("Column", COLUMN_40), ("Grid", ROW_40)],
+        &[
+            ("Row", ""),
+            ("Column", ""),
+            ("Grid", ""),
+            ("Row", "Layout.fillWidth: false"),
+            ("Column", "Layout.fillWidth: false"),
+            ("Grid", "Layout.fillWidth: false"),
+        ],
+    ),
+];
+
+/// Calls `f` with each container of [`NESTED_KINDS`] holding each kind: what it
+/// is, the loader, the source and what the container gives at 40.
+fn each_nested(mut f: impl FnMut(&str, fn(&Engine, &str) -> ObjectId, &str, [f64; 3])) {
+    for (load, import, kinds, nested) in NESTED_KINDS {
+        for &(kind, want) in kinds {
+            for &(inside, props) in nested {
+                let src = forced_source(import, kind, &first_nested(inside, props));
+                f(&format!("{kind} with {inside} {props}"), load, &src, want);
+            }
+        }
+    }
+}
+
+fn widen_inner(e: &Engine, root: ObjectId) {
+    set(
+        e,
+        find(e, root, "inner"),
+        "implicitWidth",
+        Value::Real(40.0),
+    );
+}
+
+/// The box's width and the second child's x and y.
+fn box_and_second(e: &Engine, root: ObjectId) -> [f64; 3] {
+    let second = find(e, root, "second");
+    [
+        num(e, find(e, root, "box"), "width"),
+        num(e, second, "x"),
+        num(e, second, "y"),
+    ]
+}
+
+fn force(e: &Engine, root: ObjectId) {
+    e.invoke_by_name(find(e, root, "box"), "forceLayout", &[])
+        .unwrap();
+}
+
 /// The child is a positioner or an arrangement itself, whose content
 /// changed: it is laid out first, so its new size is the one measured
 /// (Qt 6.12.1 measures the size it had: see
 /// `features/layouts/force-layout-pending-sizes.feature`).
 #[test]
 fn a_container_forced_in_the_change_lays_out_a_nested_one_first() {
-    let wider = |e: &Engine, root: ObjectId| {
+    each_nested(|what, load, src, want| {
+        forced_like_the_frame(what, forced(load, src, widen_inner), want);
+    });
+}
+
+/// Before a scene shows them nothing follows what a nested container
+/// places its children by, as in `Component.onCompleted`; nor once the
+/// scene shows them no more.
+#[test]
+fn a_container_forced_with_no_scene_lays_out_a_nested_one_first() {
+    each_nested(|what, load, src, want| {
+        let e = engine();
+        let root = load(&e, src);
+        widen_inner(&e, root);
+        force(&e, root);
+        assert_eq!(box_and_second(&e, root), want, "{what}: before a scene");
+        let mut s = scene(&e, root, 400.0, 300.0);
+        frame(&mut s, &e);
+        assert_eq!(box_and_second(&e, root), want, "{what}: after the frame");
+
+        let box_ = find(&e, root, "box");
+        ljos_quick::set_parent_item(&e, box_, None).unwrap();
+        frame(&mut s, &e);
         set(
-            e,
-            find(e, root, "inner"),
+            &e,
+            find(&e, root, "inner"),
             "implicitWidth",
-            Value::Real(40.0),
+            Value::Real(30.0),
         );
+        force(&e, root);
+        let back = want.map(|v| if v >= 40.0 { v - 10.0 } else { v });
+        assert_eq!(box_and_second(&e, root), back, "{what}: out of the scene");
+    });
+}
+
+/// A nested positioner that gives up warns once as it is completed. Asked
+/// to lay out around it with nothing changed, neither that nor the scene's
+/// first polish says it again.
+#[test]
+fn a_nested_positioner_forced_with_no_scene_warns_once() {
+    let e = engine();
+    let src = forced_source(
+        "QtQuick",
+        "Row",
+        r#"Row {
+            objectName: "first"
+            Item { width: 30; height: 10; anchors.left: parent.left }
+        }"#,
+    );
+    let root = load(&e, &src);
+    let warned = |e: &Engine| {
+        (e.take_log().iter())
+            .filter(|l| l.category == "anchors" || l.message.contains("anchors"))
+            .count()
     };
-    for (kind, want) in [
-        ("Row", ROW_40),
-        ("Column", COLUMN_40),
-        ("Grid", ROW_40),
-        ("Flow", ROW_40),
+    assert_eq!(warned(&e), 1, "completed");
+    force(&e, root);
+    assert_eq!(warned(&e), 0, "forced");
+    let mut s = scene(&e, root, 400.0, 300.0);
+    frame(&mut s, &e);
+    assert_eq!(warned(&e), 0, "the first frame");
+}
+
+/// Forced twice before a frame, outside any batch: the child added before
+/// the first is followed by the second too, though the scene has not read
+/// the nested positioner's children again.
+#[test]
+fn a_container_forced_again_measures_a_child_added_before_the_first_time() {
+    for (nested, at) in [
+        ("Row", [40.0, 80.0]),
+        ("Column", [30.0, 50.0]),
+        ("Grid", [40.0, 80.0]),
+        ("Flow", [40.0, 80.0]),
+        ("RowLayout", [45.0, 85.0]),
     ] {
-        let src = forced_source("QtQuick", kind, FIRST_NESTED);
-        forced_like_the_frame(kind, forced(load, &src, wider), want);
+        let e = engine();
+        let root = load(
+            &e,
+            &forced_source(
+                "QtQuick\nimport QtQuick.Layouts",
+                "Row",
+                &first_nested(nested, ""),
+            ),
+        );
+        let mut s = scene(&e, root, 400.0, 300.0);
+        frame(&mut s, &e);
+        let added = make::<Item>(&e, Some(find(&e, root, "first")));
+        set(&e, added, "implicitHeight", Value::Real(10.0));
+        for (wide, x) in [(10.0, at[0]), (50.0, at[1])] {
+            set(&e, added, "implicitWidth", Value::Real(wide));
+            force(&e, root);
+            let got = num(&e, find(&e, root, "second"), "x");
+            assert_eq!(got, x, "{nested}: a child {wide} wide");
+        }
+        frame(&mut s, &e);
+        assert_eq!(num(&e, find(&e, root, "second"), "x"), at[1], "{nested}");
     }
-    for (kind, want) in [("Row", ROW_40), ("Column", COLUMN_40), ("Grid", ROW_40)] {
-        let src = forced_source("Ljos.Ui\nimport Ljos.Layout", kind, FIRST_NESTED);
-        forced_like_the_frame(kind, forced(load_ljos, &src, wider), want);
+}
+
+const CHAIN: &str = r#"KIND {
+    objectName: "first"
+    Item { objectName: "inner"; width: 30; height: 10 }
+    Item { width: 10; height: 10; onXChanged: if (x > 35) last.width = 20 }
+    Item { id: last; width: 10; height: 10 }
+}"#;
+
+/// Placing the children sets off a change to one of them: the next pass
+/// takes it, whether asked for or the frame's, and a frame leaves none
+/// (Qt 6.12.1 gives 70 after the frame).
+#[test]
+fn a_change_made_as_a_positioner_places_is_laid_out_next() {
+    for kind in ["Row", "Grid", "Flow"] {
+        for asked in [true, false] {
+            let e = engine();
+            let src = forced_source("QtQuick", "Row", &CHAIN.replace("KIND", kind));
+            let root = load(&e, &src);
+            let mut s = scene(&e, root, 400.0, 300.0);
+            frame(&mut s, &e);
+            let inner = find(&e, root, "inner");
+            set(&e, inner, "width", Value::Real(40.0));
+            if asked {
+                force(&e, root);
+                force(&e, root);
+                assert_eq!(
+                    num(&e, find(&e, root, "second"), "x"),
+                    70.0,
+                    "{kind}: asked"
+                );
+            }
+            frame(&mut s, &e);
+            let x = num(&e, find(&e, root, "second"), "x");
+            assert_eq!(x, 70.0, "{kind}, asked {asked}: the frame");
+        }
+    }
+}
+
+/// The host is woken inside the change, by the first thing the scene
+/// marks, and may ask for a layout there: a nested container the change
+/// reached is due by then.
+#[test]
+fn a_container_forced_as_the_host_is_woken_lays_out_a_nested_one_first() {
+    // Qt 6.12.1: a Grid with cells left in its row is wider by the spacing
+    // after its last child.
+    for (nested, at) in [("Row", 42.0), ("Grid", 49.0), ("Flow", 42.0)] {
+        let e = engine();
+        let first = format!(
+            r#"{nested} {{
+            objectName: "first"
+            Item {{ implicitWidth: 30; implicitHeight: 10 }}
+            Item {{ implicitWidth: 5; implicitHeight: 10 }}
+        }}"#
+        );
+        let src = forced_source("QtQuick\nimport QtQuick.Layouts", "Row", &first);
+        let root = load(&e, &src);
+        let mut s = scene(&e, root, 400.0, 300.0);
+        frame(&mut s, &e);
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (weak, saw) = (e.downgrade(), std::rc::Rc::clone(&seen));
+        s.set_waker(move || {
+            let Some(e) = weak.upgrade() else { return };
+            force(&e, root);
+            saw.borrow_mut()
+                .push(num(&e, find(&e, root, "second"), "x"));
+        });
+        set(&e, find(&e, root, "first"), "spacing", Value::Real(7.0));
+        assert_eq!(*seen.borrow(), [at], "{nested}");
+        frame(&mut s, &e);
+        let x = num(&e, find(&e, root, "second"), "x");
+        assert_eq!(x, at, "{nested}: after the frame");
+    }
+}
+
+/// A frozen container (a covered page's) waits for the thaw: asking one
+/// around it does not lay it out, whether the change came before it was
+/// frozen or after.
+#[test]
+fn a_container_forced_around_a_frozen_one_leaves_it_until_the_thaw() {
+    for before in [true, false] {
+        each_nested(|what, load, src, want| {
+            let e = engine();
+            let root = load(&e, src);
+            let mut s = scene(&e, root, 400.0, 300.0);
+            frame(&mut s, &e);
+            let first = find(&e, root, "first");
+            let was = box_and_second(&e, root);
+            if before {
+                widen_inner(&e, root);
+                e.set_frozen(first, true).unwrap();
+            } else {
+                e.set_frozen(first, true).unwrap();
+                widen_inner(&e, root);
+            }
+            force(&e, root);
+            assert_eq!(num(&e, first, "width"), 30.0, "{what}, {before}: frozen");
+            assert_eq!(box_and_second(&e, root), was, "{what}, {before}: frozen");
+            e.set_frozen(first, false).unwrap();
+            force(&e, root);
+            assert_eq!(box_and_second(&e, root), want, "{what}, {before}: thawed");
+            frame(&mut s, &e);
+            assert_eq!(box_and_second(&e, root), want, "{what}, {before}: frame");
+        });
     }
 }
 

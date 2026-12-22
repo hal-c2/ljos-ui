@@ -30,8 +30,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, PropIndex, Provenance, Value,
-    ljos_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, NodeId, ObjectId, PropIndex,
+    Provenance, Value, ljos_impl,
 };
 
 use crate::enums::{EnumTable, align, layout_direction};
@@ -550,6 +550,10 @@ type Geometry = [f64; 4];
 struct State {
     /// An input changed since the last measure.
     dirty: bool,
+    /// The effect of the scene that shows it, which reads the inputs
+    /// ([`read_inputs`]). None, or one that is gone, when no scene does:
+    /// then nothing sets `dirty`.
+    follower: Option<NodeId>,
     /// The width and height every child had when the layout first saw it:
     /// its preferred size while it has no implicit one. Qt reads the size
     /// once too, as the layout then owns it.
@@ -786,21 +790,38 @@ fn own_props(kind: Kind) -> &'static [PropIndex] {
     }
 }
 
+/// Notes the effect by which a scene follows what the positioner or layout
+/// `obj` lays out by. Nothing for what is neither.
+pub(crate) fn followed_by(e: &Engine, obj: ObjectId, effect: NodeId) {
+    if let Some(which) = positioners::which(e, obj) {
+        positioners::followed_by(e, obj, which, effect);
+    } else if kind(e, obj).is_some() {
+        let _ = state(e, obj, |s| s.follower = Some(effect));
+    }
+}
+
 /// Lays out now a positioner or layout nested in one asked to lay out
-/// (`forceLayout()`) if a change reached it since it last did, so that the
-/// one asked measures it at its new size, not the one it had
-/// ([`crate::tree::children_up_to_date`]).
+/// (`forceLayout()`) if a change reached it since it last did, or may have
+/// while no scene follows it, so that the one asked measures it at its new
+/// size, not the one it had ([`crate::tree::children_up_to_date`]). A
+/// frozen one waits for the thaw, as its effects do.
 pub(crate) fn lay_out_if_due(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     if let Some(which) = positioners::which(e, obj) {
-        if positioners::due(e, obj, which) {
-            return positioners::polish(e, obj, which);
+        if positioners::due(e, obj, which) && !e.is_frozen(obj) {
+            return positioners::lay_out_now(e, obj, which);
         }
         return Ok(());
     }
-    if kind(e, obj).is_some() && state(e, obj, |s| s.dirty)? {
-        return polish(e, obj);
+    if kind(e, obj).is_none() || e.is_frozen(obj) {
+        return Ok(());
     }
-    Ok(())
+    let follower = state(e, obj, |s| s.follower)?;
+    let followed = follower.is_some_and(|n| e.graph().is_alive(n));
+    let due = state(e, obj, |s| {
+        s.dirty |= !followed;
+        s.dirty
+    })?;
+    if due { polish(e, obj) } else { Ok(()) }
 }
 
 /// Lays out a layout, or positions the children of a `Grid` or `Flow`.
@@ -1032,7 +1053,13 @@ fn measure(e: &Engine, obj: ObjectId, kind: Kind) -> Result<bool, EngineError> {
         let child_kind = self::kind(e, *c);
         let own = match child_kind {
             Some(k) => {
-                measure(e, *c, k)?;
+                // A frozen one (a covered page's) stays as it was planned:
+                // its own effect or its own polish brings what reached it,
+                // and tells this one if its size changed.
+                let planned = state(e, *c, |s| s.plan.is_some() || s.lined.is_some())?;
+                if !planned || !e.is_frozen(*c) {
+                    measure(e, *c, k)?;
+                }
                 Some(state(e, *c, |s| s.hints)?)
             }
             None => None,
