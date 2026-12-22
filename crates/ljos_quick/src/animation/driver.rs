@@ -101,6 +101,11 @@ struct Run {
     /// stop cut them: a second stop and start in the same pass must not
     /// count from what the first start gave it.
     cut: Cell<i64>,
+    /// Started again while its timeline was out of reach (taken out by
+    /// the step one of its scripts or a handler of what it wrote runs
+    /// in): the time the start came at, for [`Timed::loops_again`] once
+    /// the step has it back.
+    again: Cell<Option<i64>>,
     /// `complete()` came from one of its own scripts.
     want_complete: Cell<bool>,
     /// `stop()` on the way emits `finished` too.
@@ -218,11 +223,38 @@ impl Run {
             scripts: true,
             quiet,
         };
+        // A start that came while something else had the timeline.
+        if let Some(at) = self.again.take() {
+            timeline.loops_again(at, self.cut.get());
+        }
         timeline.advance(t, &cx);
+        // One that came from inside this advance: the end it may have
+        // reached is no end any more, and the run goes on to `t`.
+        while let Some(at) = self.again.take()
+            && !self.cancelled.get()
+        {
+            timeline.loops_again_after(at, self.cut.get(), t, &cx);
+        }
         if self.cancelled.get() {
             timeline.release(engine);
         }
         *self.timeline.borrow_mut() = Some(timeline);
+    }
+
+    /// Gives a run that a stop cut the loops it was given again
+    /// ([`Timed::loops_again`]), counted from the pass it is in now. A
+    /// start from inside its own step finds the timeline taken out: the
+    /// step gives them when it has it back, before it says whether the
+    /// run ended.
+    fn loops_again(&self) {
+        let at = self.elapsed.get();
+        if let Ok(mut t) = self.timeline.try_borrow_mut()
+            && let Some(t) = t.as_mut()
+        {
+            t.loops_again(at, self.cut.get());
+        } else {
+            self.again.set(Some(at));
+        }
     }
 
     /// Whether reduced motion retimes it: not a run without end, nor one
@@ -278,11 +310,7 @@ pub(crate) fn start(engine: &Engine, anim: ObjectId) {
         if run.inert {
             // Its end is the next frame: started again before that, it
             // runs on however far the clock moved, so it is not caught up.
-            if let Ok(mut t) = run.timeline.try_borrow_mut()
-                && let Some(t) = t.as_mut()
-            {
-                t.loops_again(run.elapsed.get(), run.cut.get());
-            }
+            run.loops_again();
             run.finishing.set(false);
             show(engine, anim, Animation::RUNNING.index, true);
             return;
@@ -307,11 +335,7 @@ pub(crate) fn start(engine: &Engine, anim: ObjectId) {
             if loops == 1 {
                 d.remove(engine, &run);
             } else {
-                if let Ok(mut t) = run.timeline.try_borrow_mut()
-                    && let Some(t) = t.as_mut()
-                {
-                    t.loops_again(run.elapsed.get(), loops);
-                }
+                run.loops_again();
                 run.finishing.set(false);
                 show(engine, anim, Animation::RUNNING.index, true);
                 return;
@@ -453,6 +477,7 @@ pub(crate) fn start_timeline(engine: &Engine, key: ObjectId, timeline: Timed, do
         cancelled: Cell::new(false),
         finishing: Cell::new(false),
         cut: Cell::new(loops),
+        again: Cell::new(None),
         want_complete: Cell::new(false),
         driven: true,
         silent: true,
@@ -587,6 +612,7 @@ fn launch(
         cancelled: Cell::new(false),
         finishing: Cell::new(false),
         cut: Cell::new(loops),
+        again: Cell::new(None),
         want_complete: Cell::new(false),
         driven,
         silent: false,
@@ -849,8 +875,17 @@ pub(crate) fn stop(engine: &Engine, anim: ObjectId) {
     let to_end = engine
         .untrack(|| engine.read(anim, Animation::ALWAYS_RUN_TO_END.index))
         .to_boolean();
-    if to_end && let Some(timeline) = run.timeline.borrow_mut().as_mut() {
-        timeline.end_after_pass(run.elapsed.get());
+    // The timeline is let go before `running` shows false: a handler of
+    // that which starts it again gives it its loops back at once.
+    let cut = to_end
+        && match run.timeline.borrow_mut().as_mut() {
+            Some(timeline) => {
+                timeline.end_after_pass(run.elapsed.get());
+                true
+            }
+            None => false,
+        };
+    if cut {
         run.finishing.set(true);
         show(engine, anim, Animation::RUNNING.index, false);
         engine.request_wake();

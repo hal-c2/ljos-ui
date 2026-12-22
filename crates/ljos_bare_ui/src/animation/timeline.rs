@@ -255,6 +255,26 @@ impl Timed {
         };
     }
 
+    /// [`Timed::loops_again`] for a start that came from inside an
+    /// advance to `t` (a handler of what it wrote): the end that advance
+    /// reached, after the pass a stop let it finish, is no end any more,
+    /// and it goes on to `t` with the loops given. True once it is at its
+    /// end, as [`Timed::advance`].
+    pub(crate) fn loops_again_after(
+        &mut self,
+        engine: &Engine,
+        at: i64,
+        loops: i64,
+        t: i64,
+    ) -> bool {
+        self.loops_again(at, loops);
+        if self.ended && t < self.total() {
+            self.ended = false;
+            return self.advance(engine, t);
+        }
+        self.ended
+    }
+
     /// Whether it moves the property `defaults` names.
     pub(crate) fn touches(&self, engine: &Engine, d: &Defaults) -> bool {
         match &self.node {
@@ -509,6 +529,21 @@ impl Node {
     }
 }
 
+/// Whether `anim` may move the property it names `name`: as the
+/// desktop's, not one a file may not assign, which is warned of.
+fn movable(engine: &Engine, anim: ObjectId, obj: ObjectId, prop: PropIndex, name: &str) -> bool {
+    if !engine.is_read_only(obj, prop) {
+        return true;
+    }
+    // Qt 6.11: it runs on with the rest.
+    super::driver::warn(
+        engine,
+        anim,
+        &alloc::format!("Cannot animate read-only property \"{name}\""),
+    );
+    false
+}
+
 impl PropNode {
     /// The properties it names ([`PropNode::resolve_now`] as the run was
     /// made).
@@ -560,7 +595,9 @@ impl PropNode {
                 }
                 for n in &names {
                     for name in n.to_js_string().as_str().split(',') {
-                        if let Ok(p) = engine.property_index(o, name.trim()) {
+                        if let Ok(p) = engine.property_index(o, name.trim())
+                            && movable(engine, anim, o, p, name.trim())
+                        {
                             out.push((o, p));
                         }
                     }
@@ -617,6 +654,7 @@ impl PropNode {
             for n in &names {
                 if let Ok(p) = engine.property_index(o, n)
                     && !out.contains(&(o, p))
+                    && movable(engine, self.anim, o, p, n)
                 {
                     out.push((o, p));
                 }

@@ -52,6 +52,13 @@ struct Run {
     /// stop cut them: a second stop and start in the same pass must not
     /// count from what the first start gave it.
     cut: Cell<i64>,
+    /// Started again from inside its own step (a handler of what it
+    /// wrote), where the timeline is out of reach: the time the start
+    /// came at, for [`Timed::loops_again`] once the step is done with it.
+    again: Cell<Option<i64>>,
+    /// `complete()` came from a handler of what its own step wrote: done
+    /// when that step returns.
+    want_complete: Cell<bool>,
     /// Reached its end in the step just taken.
     at_end: Cell<bool>,
     /// Started by a Behavior: shows `running`, emits nothing.
@@ -115,8 +122,30 @@ impl Run {
         let Ok(mut timeline) = self.timeline.try_borrow_mut() else {
             return;
         };
-        if timeline.advance(engine, t) {
+        if let Some(at) = self.again.take() {
+            timeline.loops_again(at, self.cut.get());
+        }
+        let mut end = timeline.advance(engine, t);
+        // A start from a handler of what this step wrote: the end it may
+        // have reached is no end any more, and the run goes on to `t`.
+        while let Some(at) = self.again.take()
+            && !self.gone.get()
+        {
+            end = timeline.loops_again_after(engine, at, self.cut.get(), t);
+        }
+        if end {
             self.at_end.set(true);
+        }
+    }
+
+    /// Gives a run that a stop cut the loops it was given again
+    /// ([`Timed::loops_again`]), counted from the pass it is in now; from
+    /// inside its own step, once that step is done with the timeline.
+    fn loops_again(&self) {
+        let at = self.elapsed.get();
+        match self.timeline.try_borrow_mut() {
+            Ok(mut t) => t.loops_again(at, self.cut.get()),
+            Err(_) => self.again.set(Some(at)),
         }
     }
 }
@@ -149,7 +178,7 @@ pub fn running_count(engine: &Engine) -> usize {
         .count()
 }
 
-fn warn(engine: &Engine, anim: ObjectId, message: &str) {
+pub(super) fn warn(engine: &Engine, anim: ObjectId, message: &str) {
     let name = engine
         .meta_of(anim)
         .map(|m| m.name.clone())
@@ -204,9 +233,7 @@ pub(crate) fn start(engine: &Engine, anim: ObjectId) {
                 run.gone.set(true);
             } else {
                 run.finishing.set(false);
-                if let Ok(mut t) = run.timeline.try_borrow_mut() {
-                    t.loops_again(run.elapsed.get(), loops);
-                }
+                run.loops_again();
                 show(engine, anim, Animation::RUNNING.index, true);
                 return;
             }
@@ -258,6 +285,8 @@ fn begin(
         gone: Cell::new(false),
         finishing: Cell::new(false),
         cut: Cell::new(loops),
+        again: Cell::new(None),
+        want_complete: Cell::new(false),
         at_end: Cell::new(false),
         driven,
         silent,
@@ -341,7 +370,9 @@ fn catch_up(engine: &Engine, run: &Rc<Run>) {
     run.elapsed.set(t);
     run.last.set(Some(now));
     run.step(engine, t);
-    if run.at_end.get() {
+    if run.want_complete.take() {
+        complete(engine, run.anim);
+    } else if run.at_end.get() {
         finish(engine, run);
     }
 }
@@ -374,8 +405,15 @@ pub(crate) fn stop(engine: &Engine, anim: ObjectId) {
         engine.request_wake();
         return;
     }
-    if to_end && let Ok(mut timeline) = run.timeline.try_borrow_mut() {
-        timeline.end_after_pass(run.elapsed.get());
+    // The timeline is let go before `running` shows false: a handler of
+    // that which starts it again gives it its loops back at once.
+    let cut = to_end
+        && run
+            .timeline
+            .try_borrow_mut()
+            .map(|mut timeline| timeline.end_after_pass(run.elapsed.get()))
+            .is_ok();
+    if cut {
         run.finishing.set(true);
         show(engine, anim, Animation::RUNNING.index, false);
         engine.request_wake();
@@ -433,6 +471,8 @@ pub(crate) fn complete(engine: &Engine, anim: ObjectId) {
         return;
     };
     let Ok(mut timeline) = run.timeline.try_borrow_mut() else {
+        // From a handler of what its own step wrote: when that returns.
+        run.want_complete.set(true);
         return;
     };
     let end = if timeline.is_endless() {
