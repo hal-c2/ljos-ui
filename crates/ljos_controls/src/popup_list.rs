@@ -173,12 +173,7 @@ pub(crate) fn text_of(k: &ListKind, engine: &Engine, owner: ObjectId, row: usize
         return Atom::EMPTY;
     }
     let role = engine.untrack(|| engine.get(owner, k.text_role).unwrap_or_default());
-    let v = if role.is_empty() {
-        model.model_data(engine, row).unwrap_or_default()
-    } else {
-        engine.row_role(&*model, row, role.as_str())
-    };
-    engine.role_text(&v)
+    engine.row_text(&*model, row, role.as_str())
 }
 
 fn set_count(k: &ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
