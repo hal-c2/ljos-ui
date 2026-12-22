@@ -419,10 +419,10 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         """
 
     # TypeScript 7.0.2 (`--strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes`): TS2783
-    # at 4:22, 4:28, 5:24, 6:24 and 7:24, and TS1117 at 5:30, a member written twice, which Ljós
-    # does not say yet. Each member a spread overwrites is said, one at a time; a member written
-    # twice before spreads is said once, at the first, however many spreads overwrite it; a spread
-    # that may leave a member out (8) overwrites nothing, and the spread after it does (7).
+    # at 4:22, 4:28, 5:24, 6:24 and 7:24, and TS1117 at 5:30, a member written twice. Each member a
+    # spread overwrites is said, one at a time; a member written twice before spreads is said once, at
+    # the first, however many spreads overwrite it; a spread that may leave a member out (8) overwrites
+    # nothing, and the spread after it does (7).
     Scenario: Each member a spread overwrites is said once, at the first place it is written
       Given the file "objects.ts" without its indentation:
         """ts
@@ -442,10 +442,11 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:4:22: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
         objects.ts:4:28: error: `b` is given again by the spread after it, which always overwrites this one [ts-overwritten]
         objects.ts:5:24: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:5:30: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
         objects.ts:6:24: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
         objects.ts:7:24: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
-        2 files, 5 errors, 0 warnings
-        ljos: 5 errors
+        2 files, 6 errors, 0 warnings
+        ljos: 6 errors
         """
 
     # TypeScript 7.0.2, as above: all accepted, as TypeScript lets a mutable array go where a wider
@@ -520,6 +521,192 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:6:14: error: `p.t` is `2`; this gives it `number` [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
+        """
+
+  Rule: An object literal writes each of its members once
+
+    # TypeScript 7.0.2: TS1117 at each member after the first of its name. A quoted name, a number and an
+    # escape are the text they stand for (`1.0` and `0x1` are `"1"`), a member written by its name alone
+    # is one too, and each object written has names of its own. 10 is accepted: no two are one text.
+    Scenario: A name written twice is refused however it is spelt
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const a = 3
+        export const names = { a: 1, a: 2 }
+        export const quoted = { a: 1, "a": 2, 'a': 3 }
+        export const numbers = { 1: "x", "1": "y", 1.0: "z", 0x1: "w" }
+        export const short = { a, b: 1, a }
+        export const escaped = { a: 1, \u0061: 2 }
+        export const nested = { a: { b: 1, b: 2 }, b: { a: 1 } }
+        export const listed = [{ a: 1, a: 2 }]
+        export function given() { return { a: 1, a: 2 } }
+        export const apart = { a: 1, b: 2, A: 3, 1: 4, "01": 5, "1.0": 6 }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:30: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:3:31: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:3:39: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:4:34: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:4:44: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:4:54: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:5:33: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:6:32: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:7:36: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:8:32: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:9:42: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        2 files, 11 errors, 0 warnings
+        ljos: 11 errors
+        """
+
+    # TypeScript 7.0.2: TS1117 at the bracket of 2:31, 3:33, 4:31, 5:33 and 6:30 and at the `a` of 7:34,
+    # and TS2300 at the bracket of 9:51: of two methods a symbol names, only the later one is said. `-0`
+    # is no `0` (8), and a symbol is no string spelt like it (10). Ljós reads no key in brackets but a
+    # symbol's, and says so beside it (`ts-no-any`).
+    Scenario: A name in brackets is the member it stands for
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const key = "a"
+        export const quoted = { a: 1, ["a"]: 2 }
+        export const template = { a: 1, [`a`]: 2 }
+        export const number = { 1: 1, [1]: 2 }
+        export const minus = { "-1": 1, [-1]: 2 }
+        export const named = { a: 1, [key]: 2 }
+        export const first = { ["a"]: 1, a: 2 }
+        export const zero = { 0: 1, [-0]: 2 }
+        export const disposed = { [Symbol.dispose]() { }, [Symbol.dispose]() { } }
+        export const spelt = { [Symbol.dispose]() { }, "[Symbol.dispose]": 1 }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:31: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:2:32: error: `"a"` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:3:33: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:3:34: error: ``a`` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:4:31: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:4:32: error: `1` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:5:33: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:5:34: error: `-1` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:6:30: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:6:31: error: `key` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:7:25: error: `"a"` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:7:34: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:8:30: error: `-0` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:9:51: error: Duplicate identifier '[Symbol.dispose]'. [ts-duplicate-member]
+        2 files, 14 errors, 0 warnings
+        ljos: 14 errors
+        """
+
+    # TypeScript 7.0.2: 1 and 2 are accepted, a getter and its setter; TS1118 at 3:52, 4:56 and 5:76, an
+    # accessor written twice, with TS2300 there and at each one before it; TS1119 at 6:46, 7:34, 8:35 and
+    # 9:34, an accessor beside a plain member. TypeScript stops at an accessor it refuses: the `b` written
+    # twice at 9 is not said. Where TypeScript says two of these at one place, Ljós says the first.
+    Scenario: A getter and a setter are one member, and nothing else beside an accessor is
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const pair = { get a() { return 1 }, set a(value: number) { } }
+        export const turned = { set a(value: number) { }, b: 1, get a() { return 1 } }
+        export const getters = { get a() { return 1 }, get a() { return 2 } }
+        export const setters = { set a(value: number) { }, set a(value: number) { } }
+        export const third = { get a() { return 1 }, set a(value: number) { }, get a() { return 2 } }
+        export const plain = { get a() { return 1 }, a: 2 }
+        export const after = { a: 1, get a() { return 2 } }
+        export const quoted = { a: 1, set "a"(value: number) { } }
+        export const stops = { a: 1, get a() { return 2 }, b: 1, b: 2 }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:30: error: Duplicate identifier 'a'. [ts-duplicate-member]
+        objects.ts:3:52: error: An object literal cannot have multiple get/set accessors with the same name. [ts-duplicate-member]
+        objects.ts:4:30: error: Duplicate identifier 'a'. [ts-duplicate-member]
+        objects.ts:4:56: error: An object literal cannot have multiple get/set accessors with the same name. [ts-duplicate-member]
+        objects.ts:5:28: error: Duplicate identifier 'a'. [ts-duplicate-member]
+        objects.ts:5:50: error: Duplicate identifier 'a'. [ts-duplicate-member]
+        objects.ts:5:76: error: An object literal cannot have multiple get/set accessors with the same name. [ts-duplicate-member]
+        objects.ts:6:46: error: An object literal cannot have property and accessor with the same name. [ts-duplicate-member]
+        objects.ts:7:34: error: An object literal cannot have property and accessor with the same name. [ts-duplicate-member]
+        objects.ts:8:35: error: An object literal cannot have property and accessor with the same name. [ts-duplicate-member]
+        objects.ts:9:34: error: An object literal cannot have property and accessor with the same name. [ts-duplicate-member]
+        2 files, 11 errors, 0 warnings
+        ljos: 11 errors
+        """
+
+    # TypeScript 7.0.2: TS2300 at both places, and TS1119 too at the second where only one of the two is a
+    # method; 6 is accepted. The name is said as it is written there.
+    Scenario: A method written twice is said at each place it is written
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const methods = { a() { }, a() { } }
+        export const plain = { a: 1, a() { } }
+        export const after = { a() { }, a: 1 }
+        export const quoted = { a() { }, async "a"() { } }
+        export const getter = { a() { }, get a() { return 1 } }
+        export const one = { a() { }, b() { }, c: () => 1 }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:26: error: Duplicate identifier 'a'. [ts-duplicate-member]
+        objects.ts:1:35: error: Duplicate identifier 'a'. [ts-duplicate-member]
+        objects.ts:2:24: error: Duplicate identifier 'a'. [ts-duplicate-member]
+        objects.ts:2:30: error: An object literal cannot have property and accessor with the same name. [ts-duplicate-member]
+        objects.ts:3:24: error: Duplicate identifier 'a'. [ts-duplicate-member]
+        objects.ts:3:33: error: An object literal cannot have property and accessor with the same name. [ts-duplicate-member]
+        objects.ts:4:25: error: Duplicate identifier 'a'. [ts-duplicate-member]
+        objects.ts:4:40: error: Duplicate identifier '"a"'. [ts-duplicate-member]
+        objects.ts:5:25: error: Duplicate identifier 'a'. [ts-duplicate-member]
+        objects.ts:5:38: error: An object literal cannot have property and accessor with the same name. [ts-duplicate-member]
+        2 files, 10 errors, 0 warnings
+        ljos: 10 errors
+        """
+
+    # TypeScript 7.0.2: TS1117 at the second of each two at 2 to 8, and TS2300 at both methods of 9. Beside
+    # it, TS2322 at both places of 2 and 6, as each is held to the type the last one gives, and at neither
+    # of 3, whose last one fits; TS2783 at the first `a` of 4 and 5, and at the second method of 9; TS2353
+    # at 7:45, the first of the two that `{ a: number }` has not.
+    Scenario: A member written twice is said beside what else is wrong with it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const one: { a: number } = { a: 1 }
+        export const wrong: { a: number } = { a: 1, a: "x" }
+        export const right: { a: number } = { a: "x", a: 1 }
+        export const over = { a: 1, ...one, a: 2, ...one }
+        export const both: { a: number } = { a: 1, a: "x", ...one }
+        export const held = { a: 1, a: "x" } satisfies { a: number }
+        export const extra: { a: number } = { a: 1, b: 1, b: 2 }
+        export const empty: { a: number[] } | { a: string[] } = { a: [], a: ["x"] }
+        export const method = { a() { }, a() { }, ...one }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:39: error: `wrong.a` is a number; this gives it a string [ts-assign-type]
+        objects.ts:2:45: error: `wrong.a` is a number; this gives it a string [ts-assign-type]
+        objects.ts:2:45: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:3:47: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:4:23: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:4:37: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:5:38: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:5:44: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:6:23: error: this satisfies `{ a: number }`, whose `a` is a number; this gives it a string [ts-assign-type]
+        objects.ts:6:29: error: this satisfies `{ a: number }`, whose `a` is a number; this gives it a string [ts-assign-type]
+        objects.ts:6:29: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:7:45: error: `extra` is `{ a: number }`, which has no `b` [ts-assign-type]
+        objects.ts:7:51: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:8:66: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:9:25: error: Duplicate identifier 'a'. [ts-duplicate-member]
+        objects.ts:9:34: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:9:34: error: Duplicate identifier 'a'. [ts-duplicate-member]
+        2 files, 17 errors, 0 warnings
+        ljos: 17 errors
         """
 
   Rule: The library's utility types make the object types TypeScript says
