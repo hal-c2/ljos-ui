@@ -95,6 +95,25 @@ thread_local! {
 /// thread and an engine may not, so the engine is the thread's.
 struct ScriptTime;
 
+/// Holds the thread's engine for [`ScriptTime`] while it lives, and lets it
+/// go however the fixture ends, a panic too.
+struct TimedByScript;
+
+impl TimedByScript {
+    fn new(engine: &Engine) -> Self {
+        TIMED.set(Some(engine.clone()));
+        engine.set_turn_clock(Some(Rc::new(ScriptTime)));
+        TimedByScript
+    }
+}
+
+impl Drop for TimedByScript {
+    fn drop(&mut self) {
+        // Taken out first: an engine going away can end turns, which read it.
+        drop(TIMED.take());
+    }
+}
+
 impl Clock for ScriptTime {
     fn now(&self) -> Time {
         let polls = TIMED.with_borrow(|e| e.as_ref().map_or(0, Engine::script_work));
@@ -194,12 +213,12 @@ const FIXTURE_HEAP_LIMIT: usize = 96 * 1024 * 1024;
 fn run(source: &str, point: Option<MatrixPoint>, code: &str) -> Result<Report, String> {
     let e = engine();
     // No fixture is judged by how fast this machine is.
-    if code == WALL_CLOCK_RULE {
-        TIMED.set(Some(e.clone()));
-        e.set_turn_clock(Some(Rc::new(ScriptTime)));
+    let _timed = if code == WALL_CLOCK_RULE {
+        Some(TimedByScript::new(&e))
     } else {
         steady_turns(&e);
-    }
+        None
+    };
     // The default script heap follows the machine's memory (96 MiB on a
     // phone, up to 512 MiB on a desktop): a fixture is judged against the
     // phone's, so a heap fixture holds the same share of it on any runner.
@@ -260,10 +279,7 @@ fn check(path: &Path, code: &str) -> Option<String> {
         Ok(h) => h,
         Err(err) => return Some(err),
     };
-    let report = run(&source, head.point, code);
-    // Taken out first: an engine going away can end turns, which read it.
-    drop(TIMED.take());
-    let report = match report {
+    let report = match run(&source, head.point, code) {
         Ok(r) => r,
         Err(err) => return Some(err),
     };
