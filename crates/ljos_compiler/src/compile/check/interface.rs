@@ -92,21 +92,25 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             }
             return false;
         }
-        // DECISION: a base is held to member by member, as tsc says
-        // which one is wrong; an index signature the interface declares
-        // against a base's (tsc's TS2430 on index signatures) is not.
+        // DECISION: tsc says TS2430 once per base, all at the
+        // interface's name, each naming the first of that base's members
+        // the interface breaks; a check says one thing per place, so the
+        // first base's is said. A member's type is told before its being
+        // optional, as tsc tells them. An index signature the interface
+        // declares against a base's (tsc's TS2430 on index signatures) is
+        // not held to.
         for (&base, inherited) in types.iter().zip(bases) {
             for field in inherited.fields.iter() {
                 let Some(mine) = members.fields.iter().find(|f| f.same_key(field)) else {
                     continue;
                 };
                 let key = &field.name;
-                let message = if mine.optional && !field.optional {
-                    "is required; this makes it optional".to_string()
-                } else if !self.takes(field.ty, mine.ty) {
+                let message = if !self.takes(field.ty, mine.ty) {
                     let want_word = self.word(field.ty);
                     let (want, got) = self.told_apart(field.ty, want_word, mine.ty);
                     format!("is {want}; this makes it {got}")
+                } else if mine.optional && !field.optional {
+                    "is required; this makes it optional".to_string()
                 } else {
                     continue;
                 };
@@ -116,7 +120,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     format!("`{name}` extends `{base}`, where `{key}` {message}"),
                     at,
                 );
-                break;
+                return true;
             }
         }
         true

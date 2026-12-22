@@ -9933,7 +9933,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let arguments = self.type_arguments(arguments);
                 if let Some(index) = self.named_module(left, qualified.span.start) {
                     let ty = self.exported_type(index, right, qualified.right.span);
-                    return self.arena.instantiate(ty, &arguments);
+                    let name = format!("{left}.{right}");
+                    return self.given_arguments(ty, &arguments, &name, qualified.span);
                 }
                 if self.module.is_some() {
                     return Ty::ERROR;
@@ -9959,10 +9960,36 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 
+    /// The generic interface or type alias `ty` read with the type
+    /// `arguments` written after its `name`: as many as it takes, else
+    /// said at the name as tsc's TS2314 and TS2707 say it, and then, as
+    /// in tsc, a type that lets anything by, so nothing more is said
+    /// where it is read.
+    fn given_arguments(&mut self, ty: Ty, arguments: &[Ty], name: &str, at: Span) -> Ty {
+        if let Some((least, most)) = self.arena.type_arity(ty)
+            && !(least..=most).contains(&arguments.len())
+        {
+            let takes = match (least, most) {
+                (1, 1) => "1 type argument".to_string(),
+                (least, most) if least == most => format!("{most} type arguments"),
+                (least, most) if least + 1 == most => format!("{least} or {most} type arguments"),
+                (least, most) => format!("{least} to {most} type arguments"),
+            };
+            let given = arguments.len();
+            self.report(
+                Code::TsAssignType,
+                format!("`{name}` takes {takes}, and is given {given}"),
+                at,
+            );
+            return Ty::ERROR;
+        }
+        self.arena.instantiate(ty, arguments)
+    }
+
     fn named_type(&mut self, name: &str, arguments: &[TSType<'a>], span: Span) -> Ty {
         if let Some(ty) = self.type_local(name) {
             let arguments = self.type_arguments(arguments);
-            return self.arena.instantiate(ty, &arguments);
+            return self.given_arguments(ty, &arguments, name, span);
         }
         match (name, arguments) {
             ("Array", [elem]) => {
