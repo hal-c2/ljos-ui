@@ -301,6 +301,20 @@ pub struct RenderTree {
     content_queue: Vec<NodeId>,
     content_rebuilds: u64,
     pub(crate) cache: Option<CachedSnapshot>,
+    /// The nodes [`Self::set_alone`] set, each with the world its parent
+    /// had when it was last composed and the stamp that world was given.
+    /// Kept here, not as a flag on each node: there are seldom any, and a
+    /// node's bools already fill its padding, so a flag would make every
+    /// node bigger.
+    pub(crate) alone: Vec<Alone>,
+}
+
+/// A node drawn on its own, and what it was last composed against.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Alone {
+    pub(crate) node: NodeId,
+    pub(crate) parent_world: Affine,
+    pub(crate) stamp: u64,
 }
 
 impl Default for RenderTree {
@@ -322,6 +336,7 @@ impl RenderTree {
             content_queue: Vec::new(),
             content_rebuilds: 0,
             cache: None,
+            alone: Vec::new(),
         }
     }
 
@@ -624,6 +639,40 @@ impl RenderTree {
         });
     }
 
+    /// Draw `id` and what is below it as a window of its own: after the
+    /// root's subtree, where its parent puts it, and with none of the
+    /// opacity, clip, `drawn` or visibility of the nodes above it. Its
+    /// parent's bounds and pictures leave it out. A window declared inside
+    /// an item, with no screen to show it on, is drawn so.
+    pub fn set_alone(&mut self, id: NodeId, alone: bool) {
+        if id == self.root || self.is_alone(id) == alone {
+            return;
+        }
+        let changed = self.with_node(id, |n| {
+            // Its world and opacity are no longer its parent's times its own.
+            n.dirty.insert(Dirty::TRANSFORM | Dirty::OPACITY);
+            true
+        });
+        if !changed {
+            return;
+        }
+        self.alone.retain(|a| a.node != id);
+        if alone {
+            self.alone.push(Alone {
+                node: id,
+                parent_world: Affine::IDENTITY,
+                stamp: 0,
+            });
+        }
+        self.mark_bounds_of_parent(id);
+    }
+
+    /// Whether `id` is drawn as a window of its own ([`Self::set_alone`]):
+    /// what the nodes above it show does not reach it.
+    pub fn is_alone(&self, id: NodeId) -> bool {
+        !self.alone.is_empty() && self.alone.iter().any(|a| a.node == id)
+    }
+
     /// Set `visible`.
     pub fn set_visible(&mut self, id: NodeId, visible: bool) {
         let changed = self.with_node(id, |n| {
@@ -835,22 +884,45 @@ impl RenderTree {
     /// order and tests use it.
     pub fn walk_paint_order(&mut self, mut visit: impl FnMut(NodeId)) {
         let root = self.root;
-        self.walk_from(root, &mut visit);
+        self.walk_from(root, true, &mut visit);
+        self.order_alone();
+        for i in 0..self.alone.len() {
+            let id = self.alone[i].node;
+            self.walk_from(id, true, &mut visit);
+        }
     }
 
-    fn walk_from(&mut self, id: NodeId, visit: &mut impl FnMut(NodeId)) {
-        if self.nodes[id].is_pruned() {
+    /// Drop the nodes removed from the tree, and put those above
+    /// before those below them; otherwise they stay in the order they were
+    /// set, which is the order they are drawn in.
+    pub(crate) fn order_alone(&mut self) {
+        let nodes = &self.nodes;
+        self.alone.retain(|a| nodes.contains_key(a.node));
+        // Stable, and in place for the few there are.
+        self.alone.sort_by_key(|a| {
+            let mut depth = 0usize;
+            let mut at = nodes[a.node].parent;
+            while let Some(p) = at {
+                depth += 1;
+                at = nodes[p].parent;
+            }
+            depth
+        });
+    }
+
+    fn walk_from(&mut self, id: NodeId, top: bool, visit: &mut impl FnMut(NodeId)) {
+        if self.nodes[id].is_pruned() || (!top && self.is_alone(id)) {
             return;
         }
         self.ensure_order(id);
         let order = core::mem::take(&mut self.nodes[id].paint_order);
         let neg = self.nodes[id].neg_count as usize;
         for c in &order[..neg] {
-            self.walk_from(*c, visit);
+            self.walk_from(*c, false, visit);
         }
         visit(id);
         for c in &order[neg..] {
-            self.walk_from(*c, visit);
+            self.walk_from(*c, false, visit);
         }
         self.nodes[id].paint_order = order;
     }
@@ -882,7 +954,8 @@ impl RenderTree {
                 self.refresh_bounds(c);
             }
             let cn = &self.nodes[c];
-            if cn.is_pruned() {
+            // A node drawn on its own is no part of what its parent shows.
+            if cn.is_pruned() || self.is_alone(c) {
                 continue;
             }
             b = b.union(crate::compose::bbox_of(cn.local, cn.subtree_bounds));
