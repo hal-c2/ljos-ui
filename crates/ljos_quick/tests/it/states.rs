@@ -307,3 +307,46 @@ fn a_binding_element_gives_the_property_its_own_binding_back() {
     r.frames_now();
     assert!(r.idle());
 }
+
+const READ_ONLY_ALIAS: &str = r#"import QtQuick
+Item {
+  id: root; objectName: "root"
+  property bool bound
+  Item { id: inner; objectName: "inner"; property int size: 10 }
+  Item { id: holder; objectName: "holder"; readonly property alias size: inner.size }
+  states: State { name: "big"; PropertyChanges { target: holder; size: 500 } }
+  Binding { target: holder; property: "size"; value: 99; when: root.bound }
+}
+"#;
+
+/// A `readonly property alias` is read-only whatever it stands for: a
+/// state does not write what it stands for through it.
+#[test]
+fn a_state_takes_over_no_read_only_alias() {
+    let mut rig = Rig::new(READ_ONLY_ALIAS);
+    rig.set("root", "state", Value::from("big"));
+    rig.frames_now();
+    assert_eq!(rig.num("inner", "size"), 10.0);
+    assert_eq!(rig.num("holder", "size"), 10.0);
+}
+
+/// Nor does a `Binding`.
+#[test]
+fn a_binding_takes_over_no_read_only_alias() {
+    let mut rig = Rig::new(READ_ONLY_ALIAS);
+    rig.set("root", "bound", Value::Bool(true));
+    rig.frames_now();
+    assert_eq!(rig.num("inner", "size"), 10.0);
+    assert_eq!(rig.num("holder", "size"), 10.0);
+}
+
+/// Nor a script: the alias refuses the write as a read-only property of
+/// its own does.
+#[test]
+fn a_script_writes_nothing_through_a_read_only_alias() {
+    let rig = Rig::new(READ_ONLY_ALIAS);
+    let holder = rig.obj("holder");
+    let got = rig.e.write_by_name(holder, "size", Value::Int(7));
+    assert!(got.is_err(), "{got:?}");
+    assert_eq!(rig.num("inner", "size"), 10.0);
+}
