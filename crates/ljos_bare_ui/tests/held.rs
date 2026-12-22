@@ -33,9 +33,27 @@ thread_local! {
     // them at any time.
     static LIVE: Cell<isize> = const { Cell::new(0) };
     static PEAK: Cell<isize> = const { Cell::new(0) };
+    // Blocks of these sizes, a test's pictures, counted apart from the
+    // rest: the tables a frame grows are not in their count.
+    static SIZES: Cell<[usize; 2]> = const { Cell::new([0; 2]) };
+    static PICTURES: Cell<isize> = const { Cell::new(0) };
+    static PICTURES_PEAK: Cell<isize> = const { Cell::new(0) };
 }
 
 fn count(more: usize, less: usize) {
+    let _ = SIZES.try_with(|sizes| {
+        let sizes = sizes.get();
+        let is = |n: usize| n > 0 && sizes.contains(&n);
+        let more = if is(more) { more as isize } else { 0 };
+        let less = if is(less) { less as isize } else { 0 };
+        if more != 0 || less != 0 {
+            let _ = PICTURES.try_with(|live| {
+                let now = live.get() + more - less;
+                live.set(now);
+                let _ = PICTURES_PEAK.try_with(|peak| peak.set(peak.get().max(now)));
+            });
+        }
+    });
     let more = if more >= COUNTED { more as isize } else { 0 };
     let less = if less >= COUNTED { less as isize } else { 0 };
     let _ = LIVE.try_with(|live| {
@@ -101,6 +119,19 @@ fn peak() -> isize {
     PEAK.with(Cell::get)
 }
 
+/// Starts counting blocks of `sizes` bytes apart, from `held` of them.
+fn count_pictures(sizes: [usize; 2], held: usize) {
+    SIZES.with(|s| s.set(sizes));
+    PICTURES.with(|p| p.set(held as isize));
+    PICTURES_PEAK.with(|p| p.set(held as isize));
+}
+
+/// What blocks of the sizes counted apart hold now, and the most they
+/// have held.
+fn pictures() -> (isize, isize) {
+    (PICTURES.with(Cell::get), PICTURES_PEAK.with(Cell::get))
+}
+
 fn load(file: &str, main: &str) -> (Engine, ObjectId) {
     let engine = Engine::new();
     ljos_bare_ui::register(&engine);
@@ -139,6 +170,11 @@ fn rgb(px: u16) -> [u8; 3] {
         ((g << 2) | (g >> 4)) as u8,
         ((b << 3) | (b >> 2)) as u8,
     ]
+}
+
+/// Whether `a` is `b` as a panel of 16 bits draws it.
+fn near(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 16)
 }
 
 fn find(engine: &Engine, root: ObjectId, name: &str) -> ObjectId {
@@ -439,5 +475,164 @@ fn a_layer_no_longer_read_leaves_room_for_an_effect_made_again() {
         rgb(px[40 * 120 + 71])[1] > 0,
         "the shadow, made again: {:?}",
         rgb(px[40 * 120 + 71])
+    );
+}
+
+/// Two layers, 40 by 40 and 50 by 50, each filling a path of its own.
+const TWO: &str = r##"
+import Ljos.Ui
+
+Rectangle {
+    width: 120
+    height: 80
+    fill: "black"
+    Rectangle {
+        id: first
+        width: 40; height: 40; fill: "#3060e0"; visible: false
+        layer.enabled: true
+    }
+    Rectangle {
+        id: second
+        width: 50; height: 50; fill: "#f0c020"; visible: false
+        layer.enabled: true
+    }
+    Shape {
+        width: 40; height: 40
+        ShapePath {
+            objectName: "left"
+            strokeWidth: -1; fillColor: "red"; fillItem: first
+            PathRectangle { width: 40; height: 40 }
+        }
+    }
+    Shape {
+        x: 60; width: 50; height: 50
+        ShapePath {
+            objectName: "right"
+            strokeWidth: -1; fillColor: "red"; fillItem: second
+            PathRectangle { width: 50; height: 50 }
+        }
+    }
+}
+"##;
+
+/// A picture refused beside one the last frame still draws is taken in
+/// the frame that lets that one go: composed again with it, and the pixels
+/// it changes are said to have changed, so the panel draws them. The heap
+/// never holds both: the two pictures' blocks are counted apart from what
+/// composing a frame grows.
+#[test]
+fn a_picture_refused_beside_one_the_last_frame_draws_is_taken_once_that_frame_lets_it_go() {
+    let (small, large) = (40 * 40 * 4, 50 * 50 * 4);
+    count_pictures([small, large], 0);
+    let (engine, root) = load("Main.ljos", TWO);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    // Room for the larger picture alone, or the smaller: not both.
+    let limit = small + large - 1;
+    scene.set_picture_budget(limit);
+    let mut renderer = TileRenderer::new(NoGlyphs);
+    let _ = scene.frame_with(&mut renderer);
+    let budget = scene.picture_budget().expect("a budget");
+    let px = draw(&scene, 120, 80);
+    let first = rgb(px[5 * 120 + 5]);
+    assert!(
+        near(first, [0x30, 0x60, 0xe0]),
+        "the first, taken: {first:?}"
+    );
+    let second = rgb(px[5 * 120 + 65]);
+    assert!(
+        near(second, [0xff, 0, 0]),
+        "the second, refused: {second:?}"
+    );
+    assert_eq!(budget.refused(), 1);
+    assert_eq!(pictures().0, small as isize, "the first alone");
+
+    let left = find(&engine, root, "left");
+    engine
+        .write_by_name(left, "fillItem", Value::Null)
+        .expect("fillItem");
+    count_pictures([small, large], small);
+    let damage = scene.frame_with(&mut renderer);
+    let (now, most) = pictures();
+    assert!(
+        most <= limit as isize,
+        "the pictures: {most} on the heap under a budget of {limit}"
+    );
+    assert_eq!(now, large as isize, "the second alone");
+    assert!(held(&scene) <= limit as isize, "{} held", held(&scene));
+    let px = draw(&scene, 120, 80);
+    let second = rgb(px[5 * 120 + 65]);
+    assert!(
+        near(second, [0xf0, 0xc0, 0x20]),
+        "the second, taken once the first is let go: {second:?}"
+    );
+    assert_eq!(budget.refused(), 0);
+    let (x, y) = (65, 5);
+    assert!(
+        damage
+            .iter()
+            .any(|r| (r.x..r.x + r.width).contains(&x) && (r.y..r.y + r.height).contains(&y)),
+        "the second's pixels are said to have changed: {damage:?}"
+    );
+}
+
+/// A layer of 50 by 50 whose copy is refused, so its picture is drawn by
+/// nothing and taken again in its own memory when it grows.
+const GROWN: &str = r##"
+import QtQuick
+import QtQuick.Shapes
+Rectangle {
+    width: 120; height: 100; color: "black"
+    Rectangle {
+        id: tile
+        objectName: "tile"
+        width: 50; height: 50; color: "#3060e0"; visible: false
+        layer.enabled: true; layer.textureSize: "4000000000x4000000000"
+        Rectangle { width: 25; height: 25; color: "#f0c020" }
+    }
+    Shape {
+        anchors.fill: parent
+        ShapePath {
+            strokeWidth: -1; fillColor: "red"; fillItem: tile
+            PathRectangle { width: 120; height: 100 }
+        }
+    }
+}
+"##;
+
+/// A picture taken again larger than the memory of the one before never
+/// holds the two at once, and is counted in full: under a budget with room
+/// for the larger alone, the heap stays under it.
+#[test]
+fn a_layers_picture_taken_again_larger_never_holds_the_old_and_the_new() {
+    let (engine, root) = load("Main.qml", GROWN);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 100).expect("scene");
+    scene.frame();
+    let layers = engine.extension::<ljos_bare_ui::layer::Layers>();
+    assert_eq!(layers.bytes(), 50 * 50 * 4);
+    let other = besides(&scene);
+    // What else is held, and the larger picture: not the smaller beside it.
+    let limit = held(&scene) - 50 * 50 * 4 + 80 * 80 * 4 + 64;
+    scene.set_picture_budget(limit as usize);
+    let tile = find(&engine, root, "tile");
+    engine
+        .write_by_name(tile, "width", Value::Real(80.0))
+        .expect("width");
+    engine
+        .write_by_name(tile, "height", Value::Real(80.0))
+        .expect("height");
+    mark();
+    scene.frame();
+    let most = peak() - other;
+    assert!(
+        most <= limit + SLACK,
+        "{most} on the heap under a budget of {limit}"
+    );
+    assert_eq!(layers.bytes(), 80 * 80 * 4, "counted in full");
+    assert!(held(&scene) <= limit, "{} held", held(&scene));
+    let heap = live() - other;
+    assert!(
+        heap <= held(&scene) + SLACK,
+        "{heap} on the heap, {} counted",
+        held(&scene)
     );
 }

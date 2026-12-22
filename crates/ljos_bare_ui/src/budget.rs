@@ -289,7 +289,11 @@ impl<'a> Room<'a> {
         };
         let mut out = match reuse.capacity() == len {
             true => reuse,
-            false => Vec::new(),
+            false => {
+                // Now, not as this returns: the new memory is taken below.
+                drop(reuse);
+                Vec::new()
+            }
         };
         if bytes > self.left {
             return self.refuse(width, height, bytes);
