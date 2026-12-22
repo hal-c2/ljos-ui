@@ -515,6 +515,11 @@ struct Cell {
     align: i32,
     /// A layout itself: arranged right after it got its size.
     layout: bool,
+    /// Along each axis, whether the size is the child's own: a box reads
+    /// it and never writes it ([`arrangement`]'s rule). What it read may be
+    /// gone by the time it arranges: a sibling it measured after this child
+    /// grew, and a binding on this child's size followed it.
+    keeps: [bool; 2],
 }
 
 /// Everything arranging needs, worked out by measuring. Two equal plans
@@ -1082,6 +1087,8 @@ fn measure(e: &Engine, obj: ObjectId, kind: Kind) -> Result<bool, EngineError> {
             margins: a.margins,
             align: arrangement::aligned_in_cell(a.align, item_alignment),
             layout: child_kind.is_some(),
+            keeps: [H, V]
+                .map(|axis| kind.one_rule() && !follows[axis] && !arrangement::managed(&a, axis)),
         });
         wants.push(Want {
             row: a.row,
@@ -1339,14 +1346,22 @@ fn arrange(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     let done = e.batch(|| -> Result<(), EngineError> {
         // A child that is gone takes no place in the index a transition
         // reads, as it takes none in a positioner's.
-        let live = placed.iter().filter(|(c, _)| e.is_alive(*c));
-        for (i, (c, g)) in live.enumerate() {
+        let live = (placed.iter().enumerate()).filter(|(_, (c, _))| e.is_alive(*c));
+        for (i, (cell, (c, g))) in live.enumerate() {
             // A size given a child that follows its implicit size.
             let gives = given_to(e, *c)
                 .filter(|g| g.by == obj)
                 .map_or([false; 2], |g| g.at.map(|v| !v.is_nan()));
+            let keeps = (plan.cells.get(cell))
+                .filter(|cell| cell.item == *c)
+                .map_or([false; 2], |cell| cell.keeps);
             let sides = [Item::WIDTH.index, Item::HEIGHT.index];
-            for ((p, v), given) in sides.into_iter().zip(&g[2..]).zip(gives) {
+            for (((p, v), given), keeps) in sides.into_iter().zip(&g[2..]).zip(gives).zip(keeps) {
+                if keeps {
+                    // Its own size, as it was measured: written back, it
+                    // would hide what its binding gave it since.
+                    continue;
+                }
                 if given {
                     write_given_size(e, *c, p, Value::Real(*v))?;
                 } else {
