@@ -128,6 +128,17 @@ impl LjosValue for LjosList {
     }
 }
 
+/// See [`Engine::list_kept`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ListKept {
+    /// Its append hook: what the list holds is what the hook makes of each
+    /// entry, so a value given it whole goes in through
+    /// [`Engine::list_assign`].
+    Hooked,
+    /// Its type alone ([`PropertyFlags::FIXED`](crate::PropertyFlags::FIXED)).
+    Fixed,
+}
+
 impl Engine {
     /// Appends `item` to the list property `prop` of `obj`, through the
     /// property's append hook if it has one.
@@ -151,6 +162,9 @@ impl Engine {
                     ty: h.meta.name.to_string(),
                     name: format!("#{}", prop.0),
                 })?;
+            if p.is_fixed() {
+                return Err(EngineError::FixedList("an Append"));
+            }
             if !p.is_list() && matches!(p.ty, TypeTag::Object(_)) {
                 // A default property that holds one object
                 // (`Repeater.delegate`): the object written last is it.
@@ -184,10 +198,11 @@ impl Engine {
                 .objects
                 .get(obj)
                 .ok_or_else(|| EngineError::dead(obj))?;
-            h.meta
-                .property(prop)
-                .filter(|p| p.is_list())
-                .map(|p| (p.list_append, p.list_insert))
+            let p = h.meta.property(prop).filter(|p| p.is_list());
+            if p.is_some_and(|p| p.is_fixed()) {
+                return Err(EngineError::FixedList("an Append"));
+            }
+            p.map(|p| (p.list_append, p.list_insert))
         };
         match hooks {
             Some((_, Some(f))) => f(&Cx::new(self, obj), item, anchor).map(|()| true),
@@ -212,18 +227,25 @@ impl Engine {
         len: usize,
     ) -> Result<(), EngineError> {
         let (obj, prop) = self.redirect(obj, prop);
-        let hook = {
+        let (hook, fixed) = {
             let store = self.inner.store.borrow();
             let h = store
                 .objects
                 .get(obj)
                 .ok_or_else(|| EngineError::dead(obj))?;
-            h.meta.property(prop).and_then(|p| p.list_remove)
+            let p = h.meta.property(prop);
+            (
+                p.and_then(|p| p.list_remove),
+                p.is_some_and(|p| p.is_fixed()),
+            )
         };
         let taken: Vec<Value> = match self.untrack(|| self.read(obj, prop)) {
             Value::List(l) if l.len() > len => l[len..].iter().rev().cloned().collect(),
             _ => return Ok(()),
         };
+        if fixed {
+            return Err(EngineError::FixedList("a RemoveLast"));
+        }
         self.batch(|| {
             match hook {
                 Some(f) => {
@@ -237,17 +259,19 @@ impl Engine {
         })
     }
 
-    /// Whether the list property `prop` of `obj` has an append hook: what
-    /// it holds is what the hook makes of each entry, so a value given it
-    /// whole goes in through [`Engine::list_assign`].
-    pub(crate) fn list_appends_through_hook(&self, obj: ObjectId, prop: PropIndex) -> bool {
+    /// Who says what is in the list property `prop` of `obj`, when that is
+    /// not whoever gives it a value.
+    pub(crate) fn list_kept(&self, obj: ObjectId, prop: PropIndex) -> Option<ListKept> {
         let (obj, prop) = self.redirect(obj, prop);
         let store = self.inner.store.borrow();
-        store
-            .objects
-            .get(obj)
-            .and_then(|h| h.meta.property(prop))
-            .is_some_and(|p| p.is_list() && p.list_append.is_some())
+        let p = store.objects.get(obj)?.meta.property(prop)?;
+        if p.is_fixed() {
+            Some(ListKept::Fixed)
+        } else if p.is_list() && p.list_append.is_some() {
+            Some(ListKept::Hooked)
+        } else {
+            None
+        }
     }
 
     /// Keeps `obj`'s list property `prop` given what `given` gives, run by
@@ -342,7 +366,9 @@ impl Engine {
             .objects
             .get(obj)
             .and_then(|h| h.meta.property(prop))
-            .is_some_and(|p| p.is_list() && (p.list_insert.is_some() || p.list_append.is_none()))
+            .is_some_and(|p| {
+                p.is_list() && !p.is_fixed() && (p.list_insert.is_some() || p.list_append.is_none())
+            })
     }
 
     /// Appends without the hook: what a hook calls to store the item in

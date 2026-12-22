@@ -54,6 +54,8 @@ pub(crate) struct FieldAttrs {
     /// that depends on the object.
     pub(crate) unset: Option<syn::Path>,
     pub(crate) list: bool,
+    /// With `list`: only the type itself says what is in it.
+    pub(crate) fixed: bool,
     pub(crate) append: Option<syn::Path>,
     pub(crate) insert: Option<syn::Path>,
     pub(crate) remove: Option<syn::Path>,
@@ -189,6 +191,8 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
                 f.unset = Some(m.value()?.parse::<syn::Path>()?);
             } else if p.is_ident("list") {
                 f.list = true;
+            } else if p.is_ident("fixed") {
+                f.fixed = true;
             } else if p.is_ident("append") {
                 f.append = Some(m.value()?.parse::<syn::Path>()?);
             } else if p.is_ident("insert") {
@@ -225,7 +229,7 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
                 });
             } else {
                 return Err(m.error(
-                    "expected one of: base, notify, readonly, required, constant, sealed, group, lazy, unset, list, append, insert, remove, skip, rename, enumeration, flags, reset, object, holds, write, not_nan, given, change",
+                    "expected one of: base, notify, readonly, required, constant, sealed, group, lazy, unset, list, fixed, append, insert, remove, skip, rename, enumeration, flags, reset, object, holds, write, not_nan, given, change",
                 ));
             }
             Ok(())
@@ -346,6 +350,15 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
         }
         if a.list {
             flags.push(quote!(#e::PropertyFlags::LIST));
+        }
+        if a.fixed {
+            if !a.list || a.append.is_some() {
+                return Err(Error::new(
+                    ident.span(),
+                    "`fixed` is for a `list` nobody appends to",
+                ));
+            }
+            flags.push(quote!(#e::PropertyFlags::READONLY.union(#e::PropertyFlags::FIXED)));
         }
         if a.append.is_some() && !a.list {
             return Err(Error::new(

@@ -120,6 +120,10 @@ bitflags::bitflags! {
         /// [`FINAL`](Self::FINAL), which every Rust property has, it is
         /// what the front end refuses an override of.
         const SEALED = 1 << 8;
+        /// A list its type works out (`visibleChildren`): nobody puts
+        /// anything in it or takes anything out, a script that assigns it
+        /// another list included, and a file that gives it objects is told.
+        const FIXED = 1 << 9;
     }
 }
 
@@ -324,6 +328,11 @@ impl PropertyInfo {
 
     pub fn is_alias(&self) -> bool {
         self.flags.contains(PropertyFlags::ALIAS)
+    }
+
+    /// Whether only the type itself says what is in the list.
+    pub fn is_fixed(&self) -> bool {
+        self.flags.contains(PropertyFlags::FIXED)
     }
 }
 

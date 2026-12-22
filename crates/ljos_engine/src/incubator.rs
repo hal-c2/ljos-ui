@@ -46,6 +46,7 @@ use crate::error::EngineError;
 use crate::foreign::{ForeignMember, ForeignValue};
 use crate::ids::{ContextId, ObjectId, PropIndex};
 use crate::introspect::SourcePlace;
+use crate::list::ListKept;
 use crate::loader::LoadedFile;
 use crate::meta::{
     Declared, MemberIndex, MetaBuilder, MetaRef, OBJECT_METHODS, PropertyFlags, Reset,
@@ -1791,10 +1792,12 @@ impl Engine {
                     self.write_internal(t.obj, t.prop, Value::Object(value), WriteKind::Initial)
                 };
                 if let Err(e) = r {
-                    self.warn(format!(
-                        "{}{e}",
-                        self.declared_at(value).unwrap_or_default()
-                    ));
+                    let at = self.declared_at(value).unwrap_or_default();
+                    if matches!(e, EngineError::FixedList(_)) {
+                        self.not_assignable(format!("{at}Cannot assign object to read only list"));
+                    } else {
+                        self.warn(format!("{at}{e}"));
+                    }
                 }
             }
         }
@@ -2746,7 +2749,18 @@ impl Engine {
         // A `var` holds the array the expression gives, not a copy of it.
         let kept = matches!(hint, TypeTag::Var);
         let (obj, prop) = (t.obj, t.prop);
-        if self.list_appends_through_hook(obj, prop) {
+        let kept_by = self.list_kept(obj, prop);
+        if kept_by == Some(ListKept::Fixed) {
+            self.warn(format!(
+                "{}:{}:{}: {}",
+                inst.url(),
+                b.span.line,
+                b.span.column,
+                EngineError::ReadOnly(pb.name.to_string())
+            ));
+            return;
+        }
+        if kept_by == Some(ListKept::Hooked) {
             // What such a list holds is what its hook made of each entry
             // (`data: root.things` makes each item a child), not the
             // value given: each run gives the list again, entry by entry,

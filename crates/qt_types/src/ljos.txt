@@ -8365,6 +8365,7 @@ module QtQuick
 		prop children QtQml.var named list
 		prop resources QtQml.var named list
 		prop childrenRect QtQml.rect named readonly final
+		prop visibleChildren QtQuick.Item named list pointer readonly
 		prop baselineOffset QtQml.real named
 		prop antialiasing QtQml.bool named reset
 		prop smooth QtQml.bool named
@@ -8402,6 +8403,7 @@ module QtQuick
 		signal parentChanged
 		signal childrenChanged
 		signal childrenRectChanged
+		signal visibleChildrenChanged
 		signal baselineOffsetChanged
 		signal antialiasingChanged
 		signal smoothChanged

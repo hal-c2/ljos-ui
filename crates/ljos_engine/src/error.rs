@@ -27,6 +27,10 @@ pub enum EngineError {
     WrongType { ty: String, expected: String },
     #[error("Invalid property assignment: \"{0}\" is a read-only property")]
     ReadOnly(String),
+    /// A list its type works out ([`crate::PropertyFlags::FIXED`]) was
+    /// asked to change: `0` is what Qt says it has no function for.
+    #[error("List doesn't define {0} function")]
+    FixedList(&'static str),
     /// `border` in `border.width` is not itself assignable.
     #[error("Cannot assign to grouped property \"{0}\"; assign its members")]
     GroupProperty(String),
