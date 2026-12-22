@@ -88,6 +88,7 @@ impl Platform for LjosBackend {
     }
 
     fn answer_system_dialog(&mut self, answer: crate::backend::SystemDialogAnswer) -> Result<()> {
+        self.desktop_only("answers a system dialog");
         self.platform.answer(answer)?;
         let live = self.live()?;
         ljos_platform::Platform::of(&live.engine).finish(&live.engine);
@@ -99,6 +100,7 @@ impl Platform for LjosBackend {
     }
 
     fn system_back(&mut self, step: crate::backend::BackSwipe, progress: f64) -> Result<()> {
+        self.desktop_only("swipes back with the system");
         use crate::backend::BackSwipe;
         use ljos_quick::BackStep;
         let step = match step {
@@ -160,6 +162,7 @@ impl Platform for LjosBackend {
     }
 
     fn drag_from_outside(&mut self, step: &crate::backend::OutsideDrag) -> Result<()> {
+        self.desktop_only("drags something in from another application");
         use crate::backend::OutsideDrag;
         use ljos_platform::{DragData, ExternalDrag};
         let actions = self.outside_actions;
@@ -261,6 +264,7 @@ impl Platform for LjosBackend {
     }
 
     fn drag_out_ends(&mut self, action: Option<&str>) -> Result<()> {
+        self.desktop_only("ends a drag out of the window");
         let action = action.map(drop_action).transpose()?;
         let out = self
             .platform
@@ -277,6 +281,7 @@ impl Platform for LjosBackend {
     }
 
     fn drag_out_comes_back(&mut self, at: (f64, f64)) -> Result<()> {
+        self.desktop_only("brings a drag back into the window");
         let asked = self
             .platform
             .drag_out()
@@ -339,6 +344,7 @@ impl Platform for LjosBackend {
     }
 
     fn sensor_reads(&mut self, kind: &str, values: &[f64]) -> Result<()> {
+        self.desktop_only("gives a sensor reading");
         let timestamp = self.live()?.clock.now().as_micros();
         self.platform.sensor_reads(kind, timestamp, values)?;
         let live = self.live()?;
@@ -355,6 +361,7 @@ impl Platform for LjosBackend {
     }
 
     fn camera_captures(&mut self, name: &str, width: u32, height: u32) -> Result<()> {
+        self.desktop_only("gives a camera picture");
         self.live()?;
         self.platform.camera_captures(name, width, height)?;
         let live = self.live()?;
@@ -458,6 +465,7 @@ impl Platform for LjosBackend {
     }
 
     fn system_position(&mut self, latitude: f64, longitude: f64, altitude: f64) -> Result<()> {
+        self.desktop_only("gives a position");
         if self.live.is_some() {
             return Err(failed("say where the system is before the QML"));
         }
@@ -471,6 +479,7 @@ impl Platform for LjosBackend {
         longitude: f64,
         altitude: f64,
     ) -> Result<()> {
+        self.desktop_only("moves the position");
         self.platform
             .position_moves(latitude, longitude, altitude)?;
         let live = self.live()?;
@@ -509,6 +518,7 @@ impl Platform for LjosBackend {
     }
 
     fn choose_in_system_menu_bar(&mut self, path: &[String]) -> Result<()> {
+        self.desktop_only("chooses in the system menu bar");
         let bar = self
             .platform
             .system_menu_bar_shown()
@@ -527,6 +537,7 @@ impl Platform for LjosBackend {
     }
 
     fn choose_in_application_menu(&mut self, text: &str) -> Result<()> {
+        self.desktop_only("chooses in the application menu");
         let bar = self
             .platform
             .system_menu_bar_shown()
@@ -558,6 +569,7 @@ impl Platform for LjosBackend {
     }
 
     fn choose_in_system_toolbar(&mut self, text: &str) -> Result<()> {
+        self.desktop_only("chooses in a system toolbar");
         let shown = self.platform.system_toolbars_shown();
         let item = shown
             .iter()
@@ -581,6 +593,7 @@ impl Platform for LjosBackend {
     }
 
     fn answer_permission(&mut self, name: &str, granted: bool) -> Result<()> {
+        self.desktop_only("answers a permission request");
         self.platform.answer_permission(name, granted)?;
         let live = self.live()?;
         ljos_platform::Platform::of(&live.engine).finish(&live.engine);
