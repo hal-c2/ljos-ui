@@ -1034,16 +1034,22 @@ fn a_window_no_host_shows_hears_of_its_own_pictures() {
     assert_eq!(count("shown"), 3, "update() asks for one");
 
     call(&e, hidden, "update");
-    stage.drive().advance(100).unwrap();
+    stage.drive().advance(1).unwrap();
     assert_eq!(count("unseen"), 0, "a hidden window draws nothing");
     assert_eq!(count("shown"), 3);
     assert_eq!(count("beside"), 1);
+    // The turn that told no one paces nothing: the next picture is told
+    // of at once, not a period after it.
+    e.write_by_name(box_, "width", Value::Int(50)).unwrap();
+    stage.drive().advance(1).unwrap();
+    assert_eq!(count("shown"), 4, "not held back by a hidden window");
 
+    stage.drive().advance(100).unwrap();
     e.write_by_name(win, "visible", Value::Bool(false)).unwrap();
     stage.drive().advance(100).unwrap();
     e.write_by_name(win, "visible", Value::Bool(true)).unwrap();
     stage.drive().advance(100).unwrap();
-    assert_eq!(count("shown"), 4, "shown again, a picture again");
+    assert_eq!(count("shown"), 5, "shown again, a picture again");
 }
 
 /// A handler that changes the window it is told of draws once a display
@@ -1073,4 +1079,139 @@ Window {
     stage.drive().advance(1000).unwrap();
     let second = int(&e, top, "shown") - first;
     assert!((50..=70).contains(&second), "{second} pictures in a second");
+}
+
+/// A picture is told of a period after the last, and is then asked
+/// again: a window a `WindowContainer` took in since is an item of the
+/// container's window, no window of its own to tell.
+#[test]
+fn a_window_a_container_took_in_is_not_told_of_its_own_picture() {
+    let e = engine();
+    let mut stage = ljos_drive::Stage::new(&e, 400.0, 400.0);
+    let top = load(
+        &e,
+        r#"
+import QtQuick
+Item {
+    id: top
+    width: 300; height: 300
+    property int shown: 0
+    WindowContainer { objectName: "holder"; width: 100; height: 100 }
+    Window {
+        objectName: "win"
+        width: 100; height: 100
+        visible: true
+        onFrameSwapped: top.shown++
+        Rectangle { objectName: "box"; width: 10; height: 10; color: "red" }
+    }
+}
+"#,
+    );
+    stage.scene.set_root(&e, top).unwrap();
+    stage.drive().settle().unwrap();
+    let (win, holder) = (find(&e, top, "win"), find(&e, top, "holder"));
+    assert_eq!(int(&e, top, "shown"), 1, "its first picture");
+
+    // The picture is made now and told of a period later.
+    e.write_by_name(find(&e, win, "box"), "width", Value::Int(40))
+        .unwrap();
+    stage.drive().settle().unwrap();
+    e.write_by_name(holder, "window", Value::Object(win))
+        .unwrap();
+    stage.drive().advance(100).unwrap();
+    assert_eq!(int(&e, top, "shown"), 1, "taken in before it was told");
+}
+
+/// `update()` asks the scene that shows the window for a picture; a
+/// window no scene shows has none to be told of.
+#[test]
+fn update_is_answered_by_a_picture_that_holds_the_window() {
+    let e = engine();
+    let mut stage = ljos_drive::Stage::new(&e, 400.0, 400.0);
+    let top = load(
+        &e,
+        r#"
+import QtQuick
+Item {
+    id: top
+    property int shown: 0
+    property int away: 0
+    Item {
+        objectName: "stage"
+        width: 300; height: 300
+        Window {
+            objectName: "win"
+            width: 100; height: 100
+            visible: true
+            onFrameSwapped: top.shown++
+        }
+    }
+    Window {
+        objectName: "elsewhere"
+        width: 100; height: 100
+        visible: true
+        onFrameSwapped: top.away++
+    }
+}
+"#,
+    );
+    stage.scene.set_root(&e, find(&e, top, "stage")).unwrap();
+    stage.drive().settle().unwrap();
+    stage.drive().advance(100).unwrap();
+    assert_eq!(int(&e, top, "shown"), 1, "its first picture");
+    assert_eq!(int(&e, top, "away"), 0, "no scene shows it");
+
+    call(&e, find(&e, top, "elsewhere"), "update");
+    stage.drive().advance(100).unwrap();
+    assert_eq!(int(&e, top, "away"), 0, "no picture holds it");
+
+    call(&e, find(&e, top, "win"), "update");
+    stage.drive().advance(100).unwrap();
+    assert_eq!(int(&e, top, "shown"), 2, "the picture it asked for");
+}
+
+/// A window goes by its own say only while it is a window of its own:
+/// taken in by a container, it is shown and enabled as the container is,
+/// though it was declared in it all along, and given back it goes by its
+/// own say again.
+#[test]
+fn a_window_taken_in_goes_by_its_container() {
+    let e = engine();
+    let mut stage = ljos_drive::Stage::new(&e, 400.0, 400.0);
+    let top = load(
+        &e,
+        r#"
+import QtQuick
+Item {
+    width: 300; height: 300
+    WindowContainer {
+        objectName: "holder"
+        width: 100; height: 100
+        visible: false
+        enabled: false
+        Window {
+            objectName: "win"
+            width: 100; height: 100
+            visible: true
+            Rectangle { objectName: "box"; width: 10; height: 10 }
+        }
+    }
+}
+"#,
+    );
+    stage.scene.set_root(&e, top).unwrap();
+    stage.drive().settle().unwrap();
+    let (holder, win) = (find(&e, top, "holder"), find(&e, top, "win"));
+    let box_ = find(&e, win, "box");
+    let on = |name| flag(&e, box_, name);
+    assert!(on("visible") && on("enabled"), "a window of its own");
+
+    e.write_by_name(holder, "window", Value::Object(win))
+        .unwrap();
+    stage.drive().settle().unwrap();
+    assert!(!on("visible") && !on("enabled"), "an item of the container");
+
+    e.write_by_name(holder, "window", Value::Null).unwrap();
+    stage.drive().settle().unwrap();
+    assert!(on("visible") && on("enabled"), "its own again");
 }

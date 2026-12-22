@@ -21,6 +21,7 @@ use ljos_engine::{Engine, ObjectId};
 use ljos_quick::Picture;
 use ljos_runtime::Time;
 
+use super::system::stands_free;
 use super::{Window, WindowSystem, stand_in_made, stand_in_root};
 use crate::util::{DEPTH, check, flag};
 
@@ -37,6 +38,9 @@ struct Swaps {
     /// The windows looked at for a picture, kept: an animation makes one
     /// a frame.
     windows: RefCell<Vec<ObjectId>>,
+    /// The windows `update()` asked a picture of, told of by the next one
+    /// that holds them though nothing in them changed.
+    asked: RefCell<Vec<ObjectId>>,
 }
 
 struct Seen {
@@ -50,16 +54,20 @@ pub(super) fn register(engine: &Engine) {
     ljos_quick::register_picture_made(engine, picture_made);
 }
 
-/// `Window.update()` without a host: the window is told of a picture
-/// once it is shown, though nothing in it changed.
+/// `Window.update()` without a host: the scenes that show the window
+/// make a picture though nothing in it changed, and the window is told of
+/// it as of any other. One no scene shows is told nothing: no picture
+/// holds it.
 pub(super) fn asked(engine: &Engine, win: ObjectId) {
     let shows = stand_in_root(engine, win).unwrap_or(win);
-    engine
-        .extension::<Swaps>()
-        .due
-        .borrow_mut()
-        .push((win, shows));
-    queue(engine);
+    let swaps = engine.extension::<Swaps>();
+    {
+        let mut asked = swaps.asked.borrow_mut();
+        if !asked.contains(&win) {
+            asked.push(win);
+        }
+    }
+    ljos_quick::request_picture(engine, shows);
 }
 
 fn picture_made(engine: &Engine, picture: &Picture<'_>) {
@@ -82,16 +90,26 @@ fn picture_made(engine: &Engine, picture: &Picture<'_>) {
     {
         let mut seen = swaps.seen.borrow_mut();
         seen.retain(|s| engine.is_alive(s.window));
+        // Taken as the windows are: a binding read may ask again.
+        let mut asked = std::mem::take(&mut *swaps.asked.borrow_mut());
+        asked.retain(|w| engine.is_alive(*w));
         for (win, shows) in windows.iter().map(|w| (*w, *w)).chain(stand_in) {
             if !listens(engine, win) || !engine.untrack(|| flag(engine, win, Window::VISIBLE.index))
             {
-                // Shown again, or heard again, it is given a picture.
+                // Shown again, or heard again, it is given a picture. An
+                // `update()` asked of it hidden is answered by that one.
                 seen.retain(|s| s.window != win);
+                asked.retain(|w| *w != win);
                 continue;
             }
             if !picture.holds(shows) && top_of(engine, shows) != root {
                 continue;
             }
+            let was_asked = asked
+                .iter()
+                .position(|w| *w == win)
+                .map(|i| asked.swap_remove(i))
+                .is_some();
             // A window first drawn here, or drawn by another scene before,
             // is new to this one whatever its epochs say.
             let new = match seen.iter_mut().find(|s| s.window == win) {
@@ -114,9 +132,15 @@ fn picture_made(engine: &Engine, picture: &Picture<'_>) {
                     true
                 }
             };
-            if new {
+            if new || was_asked {
                 swaps.due.borrow_mut().push((win, shows));
                 told = true;
+            }
+        }
+        let mut now_asked = swaps.asked.borrow_mut();
+        for w in asked {
+            if !now_asked.contains(&w) {
+                now_asked.push(w);
             }
         }
     }
@@ -167,13 +191,18 @@ fn queue(engine: &Engine) {
 fn tell(engine: &Engine) {
     let swaps = engine.extension::<Swaps>();
     swaps.queued.set(false);
-    swaps.last.set(Some(engine.now()));
     let due = std::mem::take(&mut *swaps.due.borrow_mut());
     let mut told: Vec<ObjectId> = Vec::with_capacity(due.len());
     for (win, shows) in due {
         // Hidden, or gone, since the picture was made.
         if told.contains(&win) || !shown(engine, win, shows) {
             continue;
+        }
+        // Paced by the pictures told of, not by turns that told none (a
+        // hidden window's `update()`). Set before the first handler runs:
+        // one that asks for another picture is paced from this one.
+        if told.is_empty() {
+            swaps.last.set(Some(engine.now()));
         }
         told.push(win);
         check(
@@ -186,8 +215,12 @@ fn tell(engine: &Engine) {
 
 /// Whether `win` is shown, and `shows`, what it draws, is there. Only
 /// the window's own `visible` counts: the items above it do not hide it.
+/// Asked again when told, a period after the picture: a window a
+/// `WindowContainer` took in since, or one on its way out, is no window
+/// of its own to tell (a root's stand-in is never taken in).
 fn shown(engine: &Engine, win: ObjectId, shows: ObjectId) -> bool {
     engine.is_alive(win)
         && engine.is_alive(shows)
+        && (shows != win || stands_free(engine, win))
         && engine.untrack(|| flag(engine, win, Window::VISIBLE.index))
 }

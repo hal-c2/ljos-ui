@@ -316,12 +316,7 @@ impl WindowSystem {
         let mut all = self.windows.borrow_mut();
         all.retain(|w| engine.is_alive(*w));
         out.clear();
-        out.extend(all.iter().copied().filter(|w| {
-            engine
-                .flags(*w)
-                .is_some_and(|f| !f.contains(ObjectFlags::PENDING_DELETE))
-                && state_of(engine, *w).is_some_and(|s| s.container.get().is_none())
-        }));
+        out.extend(all.iter().copied().filter(|w| stands_free(engine, *w)));
     }
 
     /// The `Window` that QML sees for a plain `root`, once it asked for
@@ -661,4 +656,13 @@ impl WindowSystem {
             let _ = engine.list_push(app, Application::SCREENS.index, obj);
         }
     }
+}
+
+/// Whether `win` is a window of its own: not on its way out, and not taken
+/// in by a `WindowContainer`, which shows it as an item of its scene.
+pub(super) fn stands_free(engine: &Engine, win: ObjectId) -> bool {
+    engine
+        .flags(win)
+        .is_some_and(|f| !f.contains(ObjectFlags::PENDING_DELETE))
+        && state_of(engine, win).is_some_and(|s| s.container.get().is_none())
 }
