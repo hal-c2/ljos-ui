@@ -182,7 +182,7 @@ Feature: forceLayout() measures a size changed just before it
 
     # Qt 6.12.1 lays out only the positioner asked: one nested in it keeps the size it had (a Row in
     # the Row gives "35 30,0"). Ljós lays the nested boxes out first, deepest first, so the size
-    # read is the one the next frame shows.
+    # read is the size after the change is applied.
     @ljos-only
     Scenario Outline: A Ljós <kind> told to lay out measures a change <where>
       Given the QML:
@@ -216,7 +216,9 @@ Feature: forceLayout() measures a size changed just before it
         | Row    | in a nested box  | Column { Item { id: inner; implicitWidth: 30; implicitHeight: 10 } }               | 45 40,0 |
         | Column | two boxes deep   | Column { Row { Item { id: inner; implicitWidth: 30; implicitHeight: 10 } } }       | 40 0,10 |
 
-    @ljos-only
+    # Qt 6.12.1 lays out only the positioner asked, so the Column in the Row keeps the size it had
+    # and `seen` is "35 30,0". Ljós lays the Column out first.
+    @qt-diverges
     Scenario: A Qt Row told to lay out lays out a positioner nested in it first
       Given the QML:
         """qml
@@ -240,3 +242,59 @@ Feature: forceLayout() measures a size changed just before it
         """
       When the method "grow" of "root" is called
       Then the property "seen" of "root" is "45 40,0"
+
+    # Qt 6.12.1 lays out only the positioner asked, so the Column in the Row keeps the size it had
+    # when it was completed. Ljós lays the Column out first.
+    @qt-diverges
+    Scenario: A Row told to lay out as it is completed lays out a positioner nested in it first
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          width: 400; height: 400
+          property string seen: ""
+          Component.onCompleted: {
+            inner.implicitWidth = 40
+            box.forceLayout()
+            seen = box.width + " " + second.x + "," + second.y
+          }
+          Row {
+            id: box
+            Column { Item { id: inner; implicitWidth: 30; implicitHeight: 10 } }
+            Item { id: second; width: 5; height: 5 }
+          }
+        }
+        """
+      Then the property "seen" of "root" is "45 40,0"
+
+    # Qt 6.12.1 lays out only the positioner asked, so the inner Row keeps the size it had both
+    # times. Ljós lays the inner Row out first, both times.
+    @qt-diverges
+    Scenario: A Row told to lay out twice measures an item added to a nested one before the first
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          width: 400; height: 400
+          property string seen: ""
+          Component { id: extra; Item { implicitWidth: 10; implicitHeight: 10 } }
+          function grow() {
+            const added = extra.createObject(nested)
+            box.forceLayout()
+            seen = "" + second.x
+            added.implicitWidth = 50
+            box.forceLayout()
+            seen += " " + second.x
+          }
+          Row {
+            id: box
+            Row { id: nested; Item { implicitWidth: 30; implicitHeight: 10 } }
+            Item { id: second; width: 5; height: 5 }
+          }
+        }
+        """
+      When the method "grow" of "root" is called
+      Then the property "seen" of "root" is "40 80"
