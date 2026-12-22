@@ -147,7 +147,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     And the file "built.log" is:
       """
       cargo build --release in esp32s3-qemu on the toolchain esp
-      espflash save-image --chip esp32s3 --merge --flash-size 4mb from target-bands
+      espflash save-image --chip esp32s3 --merge --flash-size 8mb from target-bands
       qemu -machine esp32s3 -m 8M -global driver=ssi_psram,property=is_octal,value=true
       """
 
@@ -320,7 +320,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     And the file "built.log" mentions "cargo build --release --features smartwatch in esp32s3-qemu on the toolchain esp"
     # Both programs make the same ELF: a build of its own keeps a run of
     # one from flashing the other's.
-    And the file "built.log" mentions "espflash save-image --chip esp32s3 --merge --flash-size 4mb from target-smartwatch"
+    And the file "built.log" mentions "espflash save-image --chip esp32s3 --merge --flash-size 8mb from target-smartwatch"
 
   Scenario: A watch that is not the desktop's fails the run and says how much differs
     Given the file "dark":
@@ -478,7 +478,7 @@ Feature: The no_std core boots on an emulated ESP32-S3 and draws on its virtual 
     And the file "built.log" is:
       """
       cargo build --release --features smartwatch in esp32s3-qemu on the toolchain esp
-      espflash save-image --chip esp32s3 --merge --flash-size 4mb from target-smartwatch
+      espflash save-image --chip esp32s3 --merge --flash-size 8mb from target-smartwatch
       qemu -machine esp32s3 -m 8M -global driver=ssi_psram,property=is_octal,value=true
       """
 

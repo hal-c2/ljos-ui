@@ -1,8 +1,8 @@
 //! The memory gate's program, as a [`Program`] the bare-metal host runs:
 //! `Main.ljos`, a face around the smartwatch's own clock
-//! (`examples/smartwatch/WallClock.ljos`), compiled into a pack and into
-//! Rust when this crate is built, loaded into an engine with no JS engine,
-//! with a stand-in painter.
+//! (`examples/smartwatch/WallClock.ljos`), compiled into Rust when this
+//! crate is built, read where it lies by an engine with no JS engine, with
+//! a stand-in painter.
 //!
 //! Two hosts run it. The gate's binary (`src/main.rs`, `mise run
 //! check:memory`) runs it on `ljos_bare`'s stand-in seams and measures the
@@ -27,8 +27,11 @@ use ljos_engine::{
 };
 use ljos_runtime::{AllocTag, CountingAlloc, Time};
 
-/// The compiled program (build.rs).
-pub static PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/main.pack"));
+/// The program's files, as `static`s the engine reads in place (build.rs).
+#[allow(clippy::all, clippy::pedantic)]
+mod files {
+    include!(concat!(env!("OUT_DIR"), "/files.rs"));
+}
 
 /// The program's bindings and handlers, compiled to Rust (build.rs).
 mod compiled {
@@ -152,8 +155,6 @@ struct Painted {
 /// Why the program did not start.
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
-    #[error("the embedded pack does not read: {0}")]
-    Pack(EngineError),
     #[error("the compiled program: {0}")]
     Compiled(EngineError),
     #[error("Main.ljos does not load without a JS engine: {0}")]
@@ -230,7 +231,7 @@ impl<A: 'static> Gate<A> {
         engine
             .register_compiled(compiled::COMPILED)
             .map_err(LoadError::Compiled)?;
-        let files = MapSource::from_static_pack(PACK).map_err(LoadError::Pack)?;
+        let files = MapSource::from_placed(files::FILES);
         engine.set_component_source(files);
         let root = alloc
             .tagged(AllocTag::App, || {

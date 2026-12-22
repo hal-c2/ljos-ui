@@ -1,7 +1,7 @@
 # The smartwatch as a device runs it: `Main.ljos` and every file and
-# script it reaches, with `Ljos.Design`, compiled into a pack and into Rust
-# when this crate is built, the glyphs it draws baked beside them, and the
-# whole loaded into an engine with no JS engine and drawn by
+# script it reaches, with `Ljos.Design`, compiled into Rust the engine
+# reads in place when this crate is built, the glyphs it draws baked beside
+# it, and the whole loaded into an engine with no JS engine and drawn by
 # `ljos_bare_ui`. A board's firmware (examples/esp32s3-qemu,
 # examples/esp32s3-board) links it and runs the `Screen` it loads.
 #
@@ -10,7 +10,7 @@
 # build without it.
 [package]
 name = "ljos_example_smartwatch_device"
-description = "The smartwatch example compiled for a device: its pack, its bindings as Rust and its glyphs, loaded with no JS engine and drawn by ljos_bare_ui"
+description = "The smartwatch example compiled for a device: its files and bindings as Rust and its glyphs, loaded with no JS engine and drawn by ljos_bare_ui"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.98"
@@ -22,8 +22,9 @@ publish = false
 [dependencies]
 ljos_bare = { path = "../../../crates/ljos_bare" }
 ljos_bare_ui = { path = "../../../crates/ljos_bare_ui" }
-# Without `std` and without `js`: what a device links.
-ljos_engine = { path = "../../../crates/ljos_engine", default-features = false }
+# Without `std` and without `js`: what a device links. `in-place` reads the
+# files from the `static`s build.rs writes, not from a heap copy.
+ljos_engine = { path = "../../../crates/ljos_engine", default-features = false, features = ["in-place"] }
 ljos_runtime = { path = "../../../crates/ljos_runtime", default-features = false }
 thiserror = { version = "2.0", default-features = false }
 
@@ -32,7 +33,6 @@ thiserror = { version = "2.0", default-features = false }
 # an app's build does; the device links no parser and no font.
 ljos_compiler = { path = "../../../crates/ljos_compiler" }
 ljos_front = { path = "../../../crates/ljos_front" }
-ljos_engine = { path = "../../../crates/ljos_engine", default-features = false, features = ["std"] }
 ljos_glyphs_bake = { path = "../../../crates/ljos_glyphs_bake" }
 
 [dev-dependencies]

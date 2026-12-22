@@ -193,8 +193,10 @@ uart="$run/uart.log"
 screen="$run/screen.ppm"
 monitor="$run/monitor"
 
-# A 4 MB image: QEMU takes a flash of 2, 4, 8 or 16 MB, whole.
-"$espflash" save-image --chip esp32s3 --merge --flash-size 4mb "$elf" "$image"
+# QEMU takes a flash of 2, 4, 8 or 16 MB, whole. 8 MB, half the board's:
+# a program's files are read where the flash has them, not copied into the
+# heap, and the watch's do not fit in 4 beside its code and glyphs.
+"$espflash" save-image --chip esp32s3 --merge --flash-size 8mb "$elf" "$image"
 
 : >"$uart"
 mkfifo "$monitor"

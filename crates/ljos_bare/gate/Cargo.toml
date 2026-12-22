@@ -34,8 +34,9 @@ bench = ["ljos_bare/testing", "dep:critical-section"]
 
 [dependencies]
 ljos_bare = { path = ".." }
-# Without `std` and without `js`: what a device links.
-ljos_engine = { path = "../../ljos_engine", default-features = false }
+# Without `std` and without `js`: what a device links. `in-place` reads the
+# program's files from the `static`s build.rs writes.
+ljos_engine = { path = "../../ljos_engine", default-features = false, features = ["in-place"] }
 ljos_runtime = { path = "../../ljos_runtime", default-features = false }
 # The desktop's critical section, for the locks a device takes with its
 # interrupts masked.
@@ -47,7 +48,6 @@ thiserror = { version = "2.0", default-features = false }
 # the gate itself links no parser.
 ljos_compiler = { path = "../../ljos_compiler" }
 ljos_front = { path = "../../ljos_front" }
-ljos_engine = { path = "../../ljos_engine", default-features = false, features = ["std"] }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

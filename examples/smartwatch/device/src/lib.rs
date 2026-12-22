@@ -1,5 +1,5 @@
 //! The smartwatch as a device runs it: `examples/smartwatch`, compiled
-//! into packs and into Rust when this crate is built (build.rs), loaded
+//! into Rust when this crate is built (build.rs), read where it lies, loaded
 //! into an engine with no JS engine, and drawn into a panel's lines by
 //! `ljos_bare_ui`'s [`Screen`], which is the [`ljos_bare::Program`] a
 //! board's firmware runs.
@@ -19,18 +19,19 @@ use ljos_engine::{Engine, EngineError, MapSource, Value, Version};
 use ljos_runtime::Time;
 use thiserror::Error;
 
-/// The program: every file `Main.ljos` reaches (build.rs).
-pub static PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/main.pack"));
-
-/// `Ljos.Design`'s files, which the engine reads as a library when a type
-/// of it is first looked up (build.rs).
-pub static DESIGN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/design.pack"));
-
 /// The glyphs the program draws, in each size and weight it writes
 /// (build.rs).
 pub static GLYPHS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/glyphs.bake"));
 
-/// The bindings and handlers of both packs, compiled to Rust (build.rs).
+/// The files the engine reads, as `static`s the flash holds (build.rs):
+/// `MAIN`, every file `Main.ljos` reaches, and `DESIGN`, `Ljos.Design`'s,
+/// which it reads as a library when a type of it is first looked up.
+#[allow(clippy::all, clippy::pedantic)]
+mod files {
+    include!(concat!(env!("OUT_DIR"), "/files.rs"));
+}
+
+/// The bindings and handlers of both, compiled to Rust (build.rs).
 mod compiled {
     include!(concat!(env!("OUT_DIR"), "/compiled.rs"));
 }
@@ -49,8 +50,6 @@ const DESIGN_URI: &str = "Ljos.Design";
 pub enum LoadError {
     #[error("the compiled code: {0}")]
     Compiled(EngineError),
-    #[error("a pack: {0}")]
-    Pack(EngineError),
     #[error("Ljos.Design: {0}")]
     Design(EngineError),
     #[error("Main: {0}")]
@@ -81,13 +80,13 @@ pub fn load(engine: Engine, now: Time, width: u16, height: u16) -> Result<Screen
     engine
         .register_compiled(compiled::COMPILED)
         .map_err(LoadError::Compiled)?;
-    engine.add_component_library(MapSource::from_static_pack(DESIGN).map_err(LoadError::Pack)?);
-    for key in compiled::DESIGN_KEYS {
+    engine.add_component_library(MapSource::from_placed(files::DESIGN));
+    for (key, _) in files::DESIGN {
         engine
             .register_file_type(DESIGN_URI, Version::new(1, 0), key)
             .map_err(LoadError::Design)?;
     }
-    engine.set_component_source(MapSource::from_static_pack(PACK).map_err(LoadError::Pack)?);
+    engine.set_component_source(MapSource::from_placed(files::MAIN));
     let root = engine
         .create_from_url("Main", None, Vec::new())
         .map_err(LoadError::Create)?;

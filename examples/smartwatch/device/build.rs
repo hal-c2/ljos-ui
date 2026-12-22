@@ -1,8 +1,8 @@
 //! Compiles the smartwatch for a device, as an app's build does: the files
-//! `Main.ljos` reaches into one pack, `Ljos.Design`'s into another, the
-//! bindings and handlers of both into the Rust that runs them, and the
-//! glyphs the program draws into a bake. The device links no parser and no
-//! font, only the engine that reads the packs and the code made from them.
+//! `Main.ljos` reaches and `Ljos.Design`'s into Rust `static`s, which the
+//! engine reads where the flash has them, the bindings and handlers of both
+//! into the Rust that runs them, and the glyphs the program draws into a
+//! bake. The device links no parser and no font, and decodes no file.
 //!
 //! `Ljos.Design` is compiled from its own QML (`crates/ljos_design_qml`),
 //! as the desktop compiles it into the library it registers: the crate
@@ -13,7 +13,6 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use ljos_compiler::reach::{self, ReachFile};
-use ljos_engine::MapSource;
 use ljos_front::QtTypeOracle;
 use ljos_glyphs_bake::{Request, Severity, bake};
 
@@ -64,9 +63,8 @@ fn main() {
     // `Ljos.Design`, which the engine reads by its key when a type of it
     // is first looked up. The 3D watch and the showcase around it are not
     // reached.
-    let mut app_files = MapSource::new();
-    let mut design_files = MapSource::new();
-    let mut design_keys = Vec::new();
+    let mut app_files = Vec::new();
+    let mut design_files = Vec::new();
     let mut rust = String::new();
     let mut tables = String::new();
     for (r, file, _) in &compiled {
@@ -76,7 +74,7 @@ fn main() {
         }
         let module = module_of(&r.key);
         // The engine has no JS: the scripts' text and the translation
-        // catalogue list would be decoded into the heap and never read.
+        // catalogue list would take flash and never be read.
         let (generated, file) =
             ljos_compiler::aot::generate_stripped(file, &QtTypeOracle, "ljos_engine::aot");
         // The generated code is a build's, not ours to lint. A script's
@@ -91,23 +89,24 @@ fn main() {
             generated.rust
         );
         let _ = write!(tables, "&{module}::FILE, ");
-        if is_design {
-            design_keys.push(r.key.clone());
-            design_files.insert(&r.key, file);
+        let files = if is_design {
+            &mut design_files
         } else {
-            app_files.insert(&r.key, file);
-        }
+            &mut app_files
+        };
+        files.push((r.key.clone(), file));
     }
     let _ = writeln!(
         rust,
         "pub static COMPILED: &[&ljos_engine::aot::File] = &[{tables}];"
     );
-    let keys: Vec<String> = design_keys.iter().map(|k| format!("{k:?}")).collect();
-    let _ = writeln!(
-        rust,
-        "pub static DESIGN_KEYS: &[&str] = &[{}];",
-        keys.join(", ")
-    );
+    let app_files: Vec<_> = app_files.iter().map(|(k, f)| (k.as_str(), f)).collect();
+    let design_files: Vec<_> = design_files.iter().map(|(k, f)| (k.as_str(), f)).collect();
+    let files = ljos_compiler::aot::place(
+        &[("MAIN", &app_files), ("DESIGN", &design_files)],
+        "ljos_engine::aot",
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
 
     let (request, diagnostics) = Request::from_reach(&found, found.kept_characters([]), &[]);
     for d in &diagnostics {
@@ -138,14 +137,7 @@ fn main() {
     let write = |name: &str, bytes: &[u8]| {
         std::fs::write(out.join(name), bytes).expect("OUT_DIR is writable");
     };
-    write(
-        "main.pack",
-        &app_files.to_pack().expect("the program packs"),
-    );
-    write(
-        "design.pack",
-        &design_files.to_pack().expect("Ljos.Design packs"),
-    );
+    write("files.rs", files.as_bytes());
     write("compiled.rs", rust.as_bytes());
     write("glyphs.bake", &glyphs.bytes);
 }
