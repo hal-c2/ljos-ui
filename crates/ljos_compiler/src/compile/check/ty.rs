@@ -741,6 +741,14 @@ pub(crate) enum Kind {
     Function(Box<Sig>),
     /// `Promise<T>`: what an async function gives, and `fetch`.
     Promise(Ty),
+    /// `Generator<Y, R, unknown>`, `AsyncGenerator` where `asynchronous`:
+    /// what a generator function's call gives, which yields `yields` and
+    /// returns `returns`.
+    Generator {
+        yields: Ty,
+        returns: Ty,
+        asynchronous: bool,
+    },
     /// An object of a class of the web's: a `Response`, a `Headers`.
     Web(Web),
     Global(Global),
@@ -1025,6 +1033,9 @@ impl Arena {
             Kind::Tuple(tuple) => tuple.elems.iter().any(|elem| of(&elem.ty)),
             Kind::Map { key, value } | Kind::Mapped { key, value, .. } => of(key) || of(value),
             Kind::Promise(value) => of(value),
+            Kind::Generator {
+                yields, returns, ..
+            } => of(yields) || of(returns),
             Kind::Function(sig) => {
                 sig.params.iter().any(|p| of(&p.ty))
                     || sig.rest.as_ref().is_some_and(of)
@@ -1250,6 +1261,19 @@ impl Arena {
                 let key = self.substitute_under(key, with, bound);
                 let value = self.substitute_under(value, with, bound);
                 self.mapped(key, value, optional, readonly)
+            }
+            Kind::Generator {
+                yields,
+                returns,
+                asynchronous,
+            } => {
+                let yields = self.substitute_under(yields, with, bound);
+                let returns = self.substitute_under(returns, with, bound);
+                self.intern(Kind::Generator {
+                    yields,
+                    returns,
+                    asynchronous,
+                })
             }
             Kind::Function(sig) => {
                 let Sig {
@@ -1893,6 +1917,7 @@ impl Arena {
             | Kind::Tuple(_)
             | Kind::Map { .. }
             | Kind::Promise(_)
+            | Kind::Generator { .. }
             | Kind::Web(_)
             | Kind::NonPrimitive
             | Kind::Null => "object",
@@ -1946,6 +1971,9 @@ impl Arena {
                 .elems
                 .iter()
                 .all(|elem| self.written_within(elem.ty, budget)),
+            Kind::Generator {
+                yields, returns, ..
+            } => self.written_within(*yields, budget) && self.written_within(*returns, budget),
             Kind::Map { key, value } => {
                 self.written_within(*key, budget) && self.written_within(*value, budget)
             }
@@ -2106,6 +2134,20 @@ impl Arena {
                 format!("({}) => {ret}", params.join(", "))
             }
             Kind::Promise(value) => format!("Promise<{}>", self.display(*value, object)),
+            Kind::Generator {
+                yields,
+                returns,
+                asynchronous,
+            } => format!(
+                "{}<{}, {}, unknown>",
+                if *asynchronous {
+                    "AsyncGenerator"
+                } else {
+                    "Generator"
+                },
+                self.display(*yields, object),
+                self.display(*returns, object)
+            ),
             Kind::Web(web) => web.name().into(),
             Kind::Global(Global::Class(web)) => format!("typeof {}", web.name()),
             Kind::Global(global) => global.name().into(),
@@ -2288,7 +2330,7 @@ impl Arena {
                 Kind::Record(_) | Kind::Indexed(_) => self.object_word(*part, object),
                 Kind::Array { .. } | Kind::Tuple(_) => article(&self.display(*part, object)),
                 Kind::Map { .. } => "a Map".into(),
-                Kind::Promise(_) => article(&self.display(*part, object)),
+                Kind::Promise(_) | Kind::Generator { .. } => article(&self.display(*part, object)),
                 Kind::Web(web) => article(web.name()),
                 Kind::Function(_)
                 | Kind::Method(..)

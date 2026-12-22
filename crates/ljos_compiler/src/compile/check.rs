@@ -21,6 +21,7 @@
 
 mod builtins;
 mod controller;
+mod cycle;
 mod expr;
 mod javascript;
 mod mcp;
@@ -438,6 +439,42 @@ struct FnCtx {
     /// returns is held to it key by key (tsc's excess property check); a
     /// return type the function only takes from where it goes is not.
     written: bool,
+    /// The local a declared function is bound to: a `return` of its own
+    /// call adds nothing to what it returns, as TypeScript infers it, and
+    /// `recurs` says one was seen.
+    own: Option<u32>,
+    recurs: bool,
+    /// What a generator yields, each `yield` and `yield*`; `None` for a
+    /// function that is no generator.
+    yields: Option<Vec<Ty>>,
+    /// The literals a generator's yields and returns write, which widen
+    /// where one alone is what it yields or returns (tsc's fresh unit
+    /// types): `yield 2` yields `number`, `yield 1; yield 2` yields `1 | 2`.
+    fresh: Vec<Ty>,
+    /// Whether a generator's return type is written, or wanted where it
+    /// goes, which says what `next` passes in and so what a `yield` gives.
+    next_typed: bool,
+    /// Whether a `return` with no value was seen: as TypeScript infers
+    /// it, that adds `undefined` beside a value returned, and a function
+    /// that returns none returns `void`.
+    bare: bool,
+}
+
+/// What `callable` is to know of the function it walks next, which only
+/// its caller sees.
+#[derive(Clone, Copy, Default)]
+pub(super) struct NextFn {
+    /// The local a function declaration is bound to (`FnCtx::own`).
+    pub(super) own: Option<u32>,
+    /// Whether what it returns needs itself (`cycle`): TypeScript makes it
+    /// `any`, as the walk does.
+    pub(super) circular: bool,
+    /// Whether it is a generator: its call gives the generator.
+    pub(super) generator: bool,
+    /// Whether it is called where it is written, in a place that wants
+    /// what the call gives: TypeScript reads that as its return type, which
+    /// types what a `yield` in it gives.
+    pub(super) called_wanted: bool,
 }
 
 /// A function written with no return type, whose one `return` of a
@@ -518,6 +555,17 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// over, so that its members are what the whole gives them, as tsc
     /// reads them (`elaborate_object`).
     pub(super) spread_over: bool,
+    /// What `callable` is to know of the function it walks next.
+    next_fn: NextFn,
+    /// Where the functions of the module being read whose returns need
+    /// themselves start (`cycle`).
+    circular: Vec<u32>,
+    /// What `report` left unsaid while `quiet`: a quiet read that adds to
+    /// it found an error.
+    hushed: u32,
+    /// Where the `yield` about to be read starts, whose value nothing
+    /// reads (`expr_unused`).
+    unused_yield: Option<u32>,
     /// The generic function the last call of one was made, by the module
     /// and span of the call: what its guard narrows to is what its
     /// arguments made of it as they were read, not as reading them again
@@ -571,6 +619,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// What is wanted of the call checked next: what a `Promise.resolve`
     /// is written for says what it gives a promise of, as tsc infers it.
     call_want: Option<Ty>,
+    /// Where the function expression starts that a call with a wanted type
+    /// calls where it is written (`NextFn::called_wanted`).
+    called_wanted: Option<u32>,
     /// The QML object whose scope a script runs in: `this`.
     this: Option<usize>,
     /// The objects that are the roots of the file's components, with the
@@ -655,6 +706,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             exact_at: None,
             satisfying: false,
             spread_over: false,
+            next_fn: NextFn::default(),
+            circular: Vec::new(),
+            hushed: 0,
+            unused_yield: None,
             generic_call: None,
             locals: Vec::new(),
             next_local: 0,
@@ -676,6 +731,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             pattern_name: None,
             arm_want: None,
             call_want: None,
+            called_wanted: None,
             this: None,
             roots: HashMap::new(),
             nested: 0,
@@ -699,6 +755,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
 
     fn report(&mut self, code: Code, message: String, span: Span) {
         if self.quiet > 0 {
+            self.hushed = self.hushed.wrapping_add(1);
             return;
         }
         match self.module {
@@ -1903,11 +1960,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// function that calls itself, or a cycle of them, is read in the
     /// order written. What a body calls is what the file's scope makes of
     /// the names it reads: a member of another object spelt as a function
-    /// is not that function.
+    /// is not that function. One whose returns call itself, or a cycle of
+    /// them, returns `any`, which TypeScript says of each (TS7023).
     ///
     /// DECISION: a function with no return type written that a function of
-    /// the same cycle calls before it is read gets what the checker lets by
-    /// (`signature`).
+    /// the same cycle calls, not in what it returns, before it is read gets
+    /// what the checker lets by (`signature`).
     fn functions(&mut self, object: &LjosObject<'a>, owner: Option<usize>) {
         let mut all = Vec::new();
         self.collect_functions(object, owner, &mut all);
@@ -1925,10 +1983,50 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     }
                     by_name
                 });
-        let after: Vec<Vec<usize>> = if unwritten.is_empty() {
-            vec![Vec::new(); all.len()]
+        // Which of the file's functions with no return type written the
+        // names a body calls are, as the file's scope makes of them; the
+        // function's own name too where `itself`.
+        let resolve = |at: usize, index: usize, names: &Names, itself: bool| {
+            let object = |name: &str, offset: u32| {
+                self.c
+                    .lookup(name, offset)
+                    .filter(|r| r.aimed.is_none() && r.roles.is_empty())
+                    .and_then(|r| r.target)
+            };
+            let bare =
+                names
+                    .bare
+                    .iter()
+                    .filter_map(|(name, offset)| match object(name, *offset)? {
+                        Target::Property { object, name } => {
+                            unwritten.get(&(object, name.as_str())).cloned()
+                        }
+                        _ => None,
+                    });
+            let members = names.members.iter().filter_map(|(on, name)| {
+                let object = match on {
+                    None => index,
+                    Some((on, offset)) => match object(on, *offset)? {
+                        Target::Id(object) => object,
+                        _ => return None,
+                    },
+                };
+                unwritten.get(&(object, name.as_str())).cloned()
+            });
+            let mut before: Vec<usize> = bare
+                .chain(members)
+                .flatten()
+                .filter(|&other| itself || other != at)
+                .collect();
+            before.sort_unstable();
+            before.dedup();
+            before
+        };
+        let (after, circular): (Vec<Vec<usize>>, Vec<usize>) = if unwritten.is_empty() {
+            (vec![Vec::new(); all.len()], Vec::new())
         } else {
-            all.iter()
+            let after = all
+                .iter()
                 .enumerate()
                 .map(|(at, &(index, function))| {
                     let mut names = Names::default();
@@ -1937,41 +2035,39 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         function,
                         oxc_syntax::scope::ScopeFlags::Function,
                     );
-                    let object = |name: &str, offset: u32| {
-                        self.c
-                            .lookup(name, offset)
-                            .filter(|r| r.aimed.is_none() && r.roles.is_empty())
-                            .and_then(|r| r.target)
-                    };
-                    let bare = names.bare.iter().filter_map(|(name, offset)| {
-                        match object(name, *offset)? {
-                            Target::Property { object, name } => {
-                                unwritten.get(&(object, name.as_str())).cloned()
-                            }
-                            _ => None,
-                        }
-                    });
-                    let members = names.members.iter().filter_map(|(on, name)| {
-                        let object = match on {
-                            None => index,
-                            Some((on, offset)) => match object(on, *offset)? {
-                                Target::Id(object) => object,
-                                _ => return None,
-                            },
-                        };
-                        unwritten.get(&(object, name.as_str())).cloned()
-                    });
-                    let mut before: Vec<usize> = bare
-                        .chain(members)
-                        .flatten()
-                        .filter(|&other| other != at)
-                        .collect();
-                    before.sort_unstable();
-                    before.dedup();
-                    before
+                    resolve(at, index, &names, false)
                 })
-                .collect()
+                .collect();
+            // What a function's returns call it needs to say what it
+            // returns, and TypeScript makes `any` of each function on a
+            // cycle of those (TS7023).
+            let returned: Vec<Vec<usize>> = all
+                .iter()
+                .enumerate()
+                .map(|(at, &(index, function))| {
+                    resolve(at, index, &cycle::returned_calls(function), true)
+                })
+                .collect();
+            let mut circular = cycle::on_cycles(&returned);
+            circular.sort_unstable();
+            (after, circular)
         };
+        let mut starts = Vec::with_capacity(circular.len());
+        for at in circular {
+            let function = all[at].1;
+            if let Some(id) = &function.id {
+                self.report(
+                    Code::TsNoAny,
+                    format!(
+                        "`{}` has no return type, and what it returns depends on itself: write its return type",
+                        id.name
+                    ),
+                    id.span,
+                );
+            }
+            starts.push(function.span.start);
+        }
+        let outer_circular = std::mem::replace(&mut self.circular, starts);
         let mut state = vec![Reading::New; all.len()];
         let mut order = Vec::with_capacity(all.len());
         for at in 0..all.len() {
@@ -1998,6 +2094,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 );
             }
         }
+        self.circular = outer_circular;
     }
 
     /// The functions of `object` and the objects in it, in the order
@@ -2265,6 +2362,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         target: target.map(|(_, words)| words),
                         asynchronous: false,
                         written: false,
+                        own: None,
+                        recurs: false,
+                        yields: None,
+                        fresh: Vec::new(),
+                        next_typed: false,
+                        bare: false,
                     });
                     checker.statement(statement);
                     checker.fns.pop();
@@ -2311,6 +2414,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         target: None,
                         asynchronous: false,
                         written: false,
+                        own: None,
+                        recurs: false,
+                        yields: None,
+                        fresh: Vec::new(),
+                        next_typed: false,
+                        bare: false,
                     });
                     match value {
                         LjosBindingValue::Expression(expression) => {
@@ -2574,10 +2683,30 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 | Kind::Function(_)
                 | Kind::Method(..)
                 | Kind::Promise(_)
+                | Kind::Generator { .. }
                 | Kind::Web(_),
             ) => true,
             (Kind::Promise(t), Kind::Promise(s)) => self.takes_in(*t, *s, strict, loose),
-            (Kind::Undefined | Kind::Void, Kind::Undefined | Kind::Void) => true,
+            // What `next` takes is `unknown` on both, written or not.
+            (
+                Kind::Generator {
+                    yields: ty,
+                    returns: tr,
+                    asynchronous: ta,
+                },
+                Kind::Generator {
+                    yields: sy,
+                    returns: sr,
+                    asynchronous: sa,
+                },
+            ) => {
+                ta == sa
+                    && self.takes_in(*ty, *sy, strict, loose)
+                    && self.takes_in(*tr, *sr, strict, loose)
+            }
+            // What a function that returns nothing gives may be anything to
+            // its caller, so it goes into no `undefined`.
+            (Kind::Void, Kind::Undefined) => true,
             (Kind::NonNullish, source) => !matches!(
                 source,
                 Kind::Unknown | Kind::Null | Kind::Undefined | Kind::Void
@@ -2684,14 +2813,15 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 // same kind, whose type goes into the wanted one, as tsc
                 // compares type predicates; a guard goes where a boolean is
                 // wanted. A wanted assertion returns `void`, which asks for
-                // nothing of what is given. A function declared without a
-                // written return type has none to compare (`Ty::ERROR`).
+                // nothing of what is given. One returning `any` is no
+                // predicate, as tsc says of `(v: unknown): any`: what a
+                // function declared without a return type returns is read
+                // before it is used (`walk_scope`).
                 let taken = rest_ok
                     && (t.ret == Ty::VOID
                         || (self.takes_in(t.ret, s.ret, strict, loose)
                             && match (t.guard, s.guard) {
                                 (None, _) => true,
-                                (Some(_), _) if s.ret == Ty::ERROR => true,
                                 (Some(_), None) => false,
                                 (Some(want), Some(given)) => {
                                     want.asserts == given.asserts
@@ -3731,6 +3861,53 @@ mod tests {
         );
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].2, "extra", "{found:?}");
+    }
+
+    /// A module function whose return reads its own call, beside others,
+    /// is said to need a return type (TS7023), and what it gives is then
+    /// held to nothing; one that does not is read as ever.
+    #[test]
+    fn a_module_function_that_returns_through_itself_is_said() {
+        let source = "function loop(n: number) { return n > 0 ? loop(n - 1) : 0 }\n\
+                      export const l: string = loop(1)\n\
+                      function f() { return 1 }\n\
+                      export const k: string = f()\n";
+        let found = findings(source, Code::TsNoAny);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!((found[0].0, found[0].1), (1, 10), "{found:?}");
+        assert_eq!(found[0].2, "loop", "{found:?}");
+        let assigned = findings(source, Code::TsAssignType);
+        assert_eq!(assigned.len(), 1, "{assigned:?}");
+        assert_eq!(assigned[0].0, 4, "{assigned:?}");
+    }
+
+    /// A `return` with no value gives `void` where nothing else is
+    /// returned, and `undefined` beside a value, as TypeScript infers it.
+    #[test]
+    fn a_return_with_no_value_gives_void_or_undefined() {
+        let source = "function none() { return }\n\
+                      export const v: undefined = none()\n\
+                      function some(b: boolean) { if (b) return 1; return }\n\
+                      export const s: string = some(true)\n";
+        // `void` does not go where `undefined` is wanted.
+        let found = findings(source, Code::TsAssignType);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!((found[0].0, found[0].1), (2, 14), "{found:?}");
+        assert!(found[1].3.contains("a number or undefined"), "{found:?}");
+    }
+
+    /// A generator called where it is written returns what the call is
+    /// wanted as, as tsc reads it, which types what its `yield` gives;
+    /// called where nothing is wanted, its `yield` is still asked about.
+    #[test]
+    fn a_generator_called_where_a_type_is_wanted_types_its_yield() {
+        let source = "export function steps(k: number): Generator<number, number, number> {\n\
+                      return (function* () { const n = k + (yield 1) * 2; return n })()\n\
+                      }\n\
+                      export function plain() { return (function* () { const n = yield 1; return n })() }\n";
+        let found = findings(source, Code::TsNoAny);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!((found[0].0, found[0].1), (4, 60), "{found:?}");
     }
 
     /// Every integer and floating-point name Qt's tables give a property
