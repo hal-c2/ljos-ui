@@ -304,23 +304,24 @@ Feature: Checking files that use the modules Ljós adds
         1 files, 0 errors, 1 warnings
         """
 
-  Rule: A style Qt does not describe has what Basic has where it draws nothing of its own
+  Rule: A style Qt does not describe has what the style it is built on has where it draws nothing of its own
 
-    Qt builds each style on Basic, and a style's qmldir says so with an
-    import of Basic. Where Qt's table has no row of a style (macOS off a
-    Mac), Ljós's own table gives the style its own controls and an import
-    of Basic, so the style has what the table that describes Basic has:
-    Qt's where the build has it, with controls Ljós's Basic has not yet.
+    Qt builds each style on Basic, macOS by way of Fusion, and a style's
+    qmldir says so with an import. Where Qt's table has no row of a style
+    (macOS off a Mac), Ljós's own table gives the style its own controls
+    and that import, so the rest is what the table that describes the
+    imported style has: Qt's where the build has it, with controls Ljós
+    has not yet. What the style draws itself only Ljós describes.
 
-    Scenario: A control a style has of its own and ones it takes from Basic have nothing to report
+    Scenario: A control a style has of its own and ones it does not draw have nothing to report
       Given the file "Main.qml":
         """qml
         import QtQuick
         import QtQuick.Controls.macOS
         Item {
           Button { text: "Go" }
-          CheckBox { checked: true }
-          ScrollView { width: 100; height: 100 }
+          PageIndicator { count: 3 }
+          Tumbler { model: 5 }
         }
         """
       When the files are checked
@@ -329,8 +330,27 @@ Feature: Checking files that use the modules Ljós adds
         1 files, 0 errors, 0 warnings
         """
 
+    # A control macOS draws none of its own of, as `qt_types`' test
+    # `a_style_has_basic_from_the_table_that_describes_it` holds it to.
     @qt-table
-    Scenario: A control a native style leaves to Basic is the style's, with the members Qt's table describes
+    Scenario: A control a native style does not draw is the style's, with the members Qt's table describes
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        Item {
+          Tumbler { warp: true }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.qml:4:21: error: `warp` is not a property of `Tumbler`; did you mean `wrap`? [unknown-property]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A misspelt property of a control a native style draws itself is a warning
       Given the file "Main.qml":
         """qml
         import QtQuick
@@ -342,9 +362,8 @@ Feature: Checking files that use the modules Ljós adds
       When the files are checked
       Then the check reports:
         """
-        Main.qml:4:25: error: `lvie` is not a property of `SearchField`; did you mean `live`? [unknown-property]
-        1 files, 1 errors, 0 warnings
-        ljos: 1 errors
+        Main.qml:4:25: warning: `lvie` is not a property of `SearchField`; did you mean `live`? [unknown-property]
+        1 files, 0 errors, 1 warnings
         """
 
   Rule: Ljos.Controls' Overlay is known, by its name and through a namespace
