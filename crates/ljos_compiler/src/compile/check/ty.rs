@@ -3003,9 +3003,13 @@ impl Arena {
             return false;
         };
         *budget = left;
-        // An interface is written by its name.
+        // An interface is written by its name and its type arguments.
         if self.interface_name(ty).is_some() {
-            return true;
+            return self.instances.get(&ty).is_none_or(|(_, arguments)| {
+                arguments
+                    .iter()
+                    .all(|argument| self.written_within(*argument, budget))
+            });
         }
         match self.kind(ty) {
             Kind::Union(parts) => parts.iter().all(|&part| self.written_within(part, budget)),
@@ -3341,10 +3345,15 @@ impl Arena {
     }
 
     /// A named object type's name and type arguments: `Array` and
-    /// `[number]` of `number[]`.
+    /// `[number]` of `number[]`, `Box` and `[string]` of the interface
+    /// `Box<string>`.
     fn written_name(&self, ty: Ty, object: &dyn Fn(u32) -> String) -> (String, Vec<Ty>) {
         if let Some(name) = self.interface_name(ty) {
-            return (name.to_string(), Vec::new());
+            let arguments = self.instances.get(&ty);
+            return (
+                name.to_string(),
+                arguments.map_or_else(Vec::new, |(_, arguments)| arguments.to_vec()),
+            );
         }
         match self.kind(ty) {
             Kind::Array {

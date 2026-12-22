@@ -1170,68 +1170,62 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
         self.inherited_fit(&members, &own, &bases, interface);
         self.inherited_index_fit(&members, &own, &bases, interface);
-        self.base_index_fit(&members, &bases, &base_types, interface);
         self.arena.object(members)
     }
 
-    /// tsc's TS2430 of an index signature: the interface `members` is held
-    /// to each base it extends, so what it reads by a key of each index
-    /// signature of a base fits that signature, read as `pattern_indexes`
-    /// and `indexes_of` read a key, all at once where it reads more than
-    /// one. That signature is its own or another base's: one base that has
-    /// both of a pair is where `inherited_index_fit` leaves the pair to
-    /// this. Said at its name, once for each base, as tsc says it.
-    fn base_index_fit(
-        &mut self,
+    /// tsc's TS2430 of an index signature, for `heritage_fit` to say: the
+    /// interface `name`, whose members are `members`, is held to `inherited`,
+    /// the members of `base`, which it extends, so what it reads by a key of
+    /// each index signature of that base fits that signature, read as
+    /// `pattern_indexes` and `indexes_of` read a key, all at once where it
+    /// reads more than one. That signature is its own or another base's: one
+    /// base that has both of a pair is where `inherited_index_fit` leaves the
+    /// pair to this. The first that does not fit, in a message's words.
+    pub(super) fn base_index_misfit(
+        &self,
         members: &Indexed,
-        bases: &[Indexed],
-        named: &[Ty],
-        interface: &TSInterfaceDeclaration<'a>,
-    ) {
-        for (base, &ty) in bases.iter().zip(named) {
-            for (keys, index) in base.keyed_indexes() {
-                let read: Vec<Index> = match keys {
-                    Keys::String => members.string.into_iter().collect(),
-                    Keys::Number => members.number.or(members.string).into_iter().collect(),
-                    Keys::Symbol => members.symbol.into_iter().collect(),
-                    Keys::Pattern(pattern) => members.pattern_indexes(pattern),
-                };
-                let Some(first) = read.first().copied() else {
-                    continue;
-                };
-                // The interface reads a key of `keys` as every index that
-                // covers it gives at once: their intersection, which fits
-                // where all of it goes into the base's.
-                let values: Vec<Ty> = read.iter().map(|own| own.value).collect();
-                if self.all_take(index.value, &values, true, &mut Vec::new()) {
-                    continue;
-                }
-                // What it reads is named as tsc names it: the intersection
-                // where more than one object type is in it at once.
-                let (want, got) = match self.intersection(&values).as_slice() {
-                    [term] if term.len() > 1 => {
-                        let parts: Vec<String> = term
-                            .iter()
-                            .map(|&part| self.arena.display(part, &|o| self.obj_name(o)))
-                            .collect();
-                        (self.word(index.value), format!("`{}`", parts.join(" & ")))
-                    }
-                    _ => {
-                        let want = self.word(index.value);
-                        self.told_apart(index.value, want, first.value)
-                    }
-                };
-                let (key, name, base) = (keys.name(), interface.id.name.as_str(), self.word(ty));
-                self.report(
-                    Code::TsAssignType,
-                    format!(
-                        "a {key} key of `{name}` is {got}, and every {key} key of {base}, which it extends, is {want}"
-                    ),
-                    interface.id.span,
-                );
-                break;
+        base: Ty,
+        inherited: &Indexed,
+        name: &str,
+    ) -> Option<String> {
+        for (keys, index) in inherited.keyed_indexes() {
+            let read: Vec<Index> = match keys {
+                Keys::String => members.string.into_iter().collect(),
+                Keys::Number => members.number.or(members.string).into_iter().collect(),
+                Keys::Symbol => members.symbol.into_iter().collect(),
+                Keys::Pattern(pattern) => members.pattern_indexes(pattern),
+            };
+            let Some(first) = read.first().copied() else {
+                continue;
+            };
+            // The interface reads a key of `keys` as every index that
+            // covers it gives at once: their intersection, which fits
+            // where all of it goes into the base's.
+            let values: Vec<Ty> = read.iter().map(|own| own.value).collect();
+            if self.all_take(index.value, &values, true, &mut Vec::new()) {
+                continue;
             }
+            // What it reads is named as tsc names it: the intersection
+            // where more than one object type is in it at once.
+            let (want, got) = match self.intersection(&values).as_slice() {
+                [term] if term.len() > 1 => {
+                    let parts: Vec<String> = term
+                        .iter()
+                        .map(|&part| self.arena.display(part, &|o| self.obj_name(o)))
+                        .collect();
+                    (self.word(index.value), format!("`{}`", parts.join(" & ")))
+                }
+                _ => {
+                    let want = self.word(index.value);
+                    self.told_apart(index.value, want, first.value)
+                }
+            };
+            let (key, base) = (keys.name(), self.word(base));
+            return Some(format!(
+                "a {key} key of `{name}` is {got}, and every {key} key of {base}, which it extends, is {want}"
+            ));
         }
+        None
     }
 
     /// tsc's TS2411 where a base is in it: each member of the interface
@@ -1318,7 +1312,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     // tsc's rule, not a claim that the pair is that base's:
                     // tsc says no TS2413 here even where the two signatures
                     // come from two other bases and do not fit each other.
-                    // Its TS2430 (`base_index_fit`) then holds each base's
+                    // Its TS2430 (`base_index_misfit`) then holds each base's
                     // signatures alone, and nothing holds the pair.
                     let theirs: Vec<Keys<'_>> =
                         base.keyed_indexes().into_iter().map(|(k, _)| k).collect();

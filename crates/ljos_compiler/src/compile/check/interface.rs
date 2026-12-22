@@ -31,7 +31,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// tsc's checks of an interface against what it extends: a member two
     /// `bases` (each type with its members) give it, and it does not
     /// declare, is declared alike in both (TS2320); then each member of
-    /// its `members` goes where each base's of the same key goes (TS2430).
+    /// its `members` goes where each base's of the same key goes, and what it
+    /// reads by a key of each base's index signature fits that (TS2430).
     /// Said at its name. False where two bases differ, as tsc then holds
     /// it to nothing else, its index signatures neither.
     pub(super) fn heritage_fit(
@@ -94,36 +95,47 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
         // DECISION: tsc says TS2430 once per base, all at the
         // interface's name, each naming the first of that base's members
-        // the interface breaks; a check says one thing per place, so the
-        // first base's is said. A member's type is told before its being
-        // optional, as tsc tells them. An index signature the interface
-        // declares against a base's (tsc's TS2430 on index signatures) is
-        // not held to.
-        for (&base, inherited) in types.iter().zip(bases) {
-            for field in inherited.fields.iter() {
-                let Some(mine) = members.fields.iter().find(|f| f.same_key(field)) else {
-                    continue;
-                };
-                let key = &field.name;
-                let message = if !self.takes(field.ty, mine.ty) {
-                    let want_word = self.word(field.ty);
-                    let (want, got) = self.told_apart(field.ty, want_word, mine.ty);
-                    format!("is {want}; this makes it {got}")
-                } else if mine.optional && !field.optional {
-                    "is required; this makes it optional".to_string()
-                } else {
-                    continue;
-                };
-                let base = shown(self, base);
-                self.report(
-                    Code::TsAssignType,
-                    format!("`{name}` extends `{base}`, where `{key}` {message}"),
-                    at,
-                );
-                return true;
-            }
+        // the interface breaks, or, where it breaks none, the first of its
+        // index signatures; a check says one thing per place, so the first
+        // base's is said. A member's type is told before its being
+        // optional, as tsc tells them.
+        let misfit = types.iter().zip(bases).find_map(|(&base, inherited)| {
+            self.base_member_misfit(members, base, inherited, name)
+                .or_else(|| self.base_index_misfit(members, base, inherited, name))
+        });
+        if let Some(message) = misfit {
+            self.report(Code::TsAssignType, message, at);
         }
         true
+    }
+
+    /// The first member of `base`, whose members are `inherited`, that the
+    /// interface `name` with the members `members` does not fit, in a
+    /// message's words.
+    fn base_member_misfit(
+        &self,
+        members: &Indexed,
+        base: Ty,
+        inherited: &Indexed,
+        name: &str,
+    ) -> Option<String> {
+        inherited.fields.iter().find_map(|field| {
+            let mine = members.fields.iter().find(|f| f.same_key(field))?;
+            let key = &field.name;
+            let message = if !self.takes(field.ty, mine.ty) {
+                let want_word = self.word(field.ty);
+                let (want, got) = self.told_apart(field.ty, want_word, mine.ty);
+                format!("is {want}; this makes it {got}")
+            } else if mine.optional && !field.optional {
+                "is required; this makes it optional".to_string()
+            } else {
+                return None;
+            };
+            let base = self.arena.display(base, &|o| self.obj_name(o));
+            Some(format!(
+                "`{name}` extends `{base}`, where `{key}` {message}"
+            ))
+        })
     }
 }
 
