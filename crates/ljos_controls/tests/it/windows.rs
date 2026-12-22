@@ -1338,3 +1338,50 @@ Window {
     told(24);
     assert_eq!(told(25), (0, 1), "its own again");
 }
+
+/// A window put in a scene once its picture was composed is not in that
+/// picture, though the scene's root is above it by then: it hears of the
+/// next one, which holds it.
+#[test]
+fn a_window_hears_of_no_picture_made_before_it_joined_the_scene() {
+    let e = engine();
+    let mut stage = ljos_drive::Stage::new(&e, 400.0, 400.0);
+    let top = load(
+        &e,
+        r#"
+import QtQuick
+Item {
+    id: top
+    width: 300; height: 300
+    property int shown: 0
+    property Item away: Item {
+        Window {
+            id: win
+            objectName: "win"
+            width: 100; height: 100
+            visible: true
+            onFrameSwapped: top.shown++
+        }
+    }
+    function take() { win.parent = top; return "red" }
+    // What an item draws is read once a picture shows the item.
+    Rectangle { width: 10; height: 10; color: top.take() }
+}
+"#,
+    );
+    let away = e.read_by_name(top, "away").as_object().expect("an item");
+    let win = find(&e, away, "win");
+    stage.scene.set_root(&e, top).unwrap();
+    let now = stage.drive().now();
+    stage.scene.frame(&e, now);
+    assert_eq!(e.visual_parent(win), Some(top), "put there by the frame");
+    assert!(
+        stage.scene.node_of(win).is_none(),
+        "after the scene took its items in"
+    );
+    e.advance_timers(e.now());
+    assert_eq!(int(&e, top, "shown"), 0, "the picture was without it");
+
+    stage.drive().advance(100).unwrap();
+    assert_eq!(int(&e, top, "shown"), 1, "the first that holds it");
+}
