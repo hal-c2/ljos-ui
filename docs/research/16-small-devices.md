@@ -462,8 +462,11 @@ it also keeps two parts of the peak, which it is not to keep:
 - **The decoded IR, 1.14 MB.** The device decodes both packs into compiled files, and the engine
   its screen holds keeps them for as long as the screen runs: a copy of bytes already in flash.
 
-Removing both is #1585's work, not yet done; it also adds a memory check in QEMU that catches
-either part coming back.
+#1585 removes the first: without the standard library those tables no longer double (Heap, below).
+It does not remove the second. The decoded IR it keeps is smaller, as a stripped build leaves the
+scripts' text out of it, but the device still decodes both packs and the screen still holds them.
+`esp32:qemu` now holds the watch to its heap's high-water and live allocations, so either part
+growing back fails the run.
 
 **Flash** (2026-12-21, esp toolchain, release). With the watch, QEMU's app image is 3,721,344 B of
 the 4,128,768 B factory partition (90.13 %). The board's image is 3,693,485 B (.text 2,333,413,
