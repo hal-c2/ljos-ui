@@ -4,10 +4,12 @@
 
 use crate::support;
 
+use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
 
 use ljos_engine::{JournalKind, Phase, TurnCause, Value};
+use ljos_runtime::VirtualClock;
 use support::engine;
 
 const SRC: &str = r#"
@@ -53,6 +55,48 @@ fn host_code_past_the_budget_warns_how_long_it_took() {
             ),
         "{w}"
     );
+}
+
+#[test]
+fn a_turn_takes_as_long_as_the_clock_given_says() {
+    let h = engine();
+    let clock = VirtualClock::new();
+    h.engine.set_turn_clock(Some(Rc::new(clock.clone())));
+    h.engine.set_turn_budget(Some(Duration::from_millis(100)));
+    h.engine.record_turns(true);
+    // At the budget is within it.
+    h.engine.turn(None, || clock.advance_ms(100));
+    assert!(h.warnings().is_empty());
+    h.engine.turn(None, || clock.advance_ms(101));
+    let warnings = h.warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0]
+            .starts_with("a turn of the UI thread took 101 ms, longer than its budget of 100 ms"),
+        "{}",
+        warnings[0]
+    );
+    let record = h.engine.recorded_turns().expect("recording");
+    let took: Vec<_> = record.slowest.iter().map(|t| t.took.as_millis()).collect();
+    assert_eq!(took, [101, 100]);
+}
+
+#[test]
+fn a_turn_ends_on_the_clock_it_began_on() {
+    let h = engine();
+    let clock = VirtualClock::new();
+    h.engine.set_turn_clock(Some(Rc::new(clock.clone())));
+    h.engine.record_turns(true);
+    let other = VirtualClock::new();
+    other.advance_ms(60_000);
+    h.engine.turn(None, || {
+        clock.advance_ms(7);
+        h.engine.set_turn_clock(Some(Rc::new(other.clone())));
+    });
+    h.engine.turn(None, || other.advance_ms(3));
+    let record = h.engine.recorded_turns().expect("recording");
+    let took: Vec<_> = record.slowest.iter().map(|t| t.took.as_millis()).collect();
+    assert_eq!(took, [7, 3]);
 }
 
 #[test]
