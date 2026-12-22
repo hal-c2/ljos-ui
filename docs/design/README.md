@@ -77,7 +77,7 @@ Each layer sees what the one before cannot, so use them in this order; the comma
 | Before a commit, off-screen | `ljos audit` | What only the drawn scene shows, over the matrix (light and dark, high contrast, 200 % text, the small window): faint or cut-off text, controls off the window or covered, targets too small; Errors exit non-zero | `ljos audit app/Main.qml` (`--matrix current` is the quick one) |
 | On a running application | `app_audit` (inspector) | The same audit on the live state, with data in it, after the clicks that got it there | `ljos run --mcp app/Main.qml`, then the tool `app_audit` with `{"matrix": "full"}` |
 | On a running application, by eye | the observer's Audit page | The same findings listed by rule, with the fix, the guide, the source line and a box on a picture of the window where the item is | `ljos observe`, then the Audit page and Run audit |
-| In a test | the BDD steps, and `ljos_test` | A defect that comes back: the audit's findings as a step, under a state the scenario sets up | `the design audit finds nothing` (features/README.md); `ljos_test::a11y::audit` in a Rust test |
+| In a test | the BDD steps, and `ljos_test` | A defect that comes back: the audit's findings as a step, under a state the scenario sets up | `the design audit finds nothing` (features/README.md); `ljos_test::a11y::audit` in a Rust test, with `ljos_test::a11y::steady_turns` on its engine before the scene loads, so that no finding is of how fast the machine is |
 
 A Warning kept on purpose is written where it is, `// ljos-allow(<code>): <reason>`; `ljos check` reports an allow with no reason as an Error and an allow that keeps nothing as a Hint.
 
