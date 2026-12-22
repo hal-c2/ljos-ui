@@ -352,6 +352,40 @@ fn link_taken(w: &mut LjosWorld, what: String) -> StepResult {
     })
 }
 
+#[given(regex = r#"^the application's own code takes the links of the scheme "([^"]+)"$"#)]
+fn own_code_takes_links(w: &mut LjosWorld, scheme: String) -> StepResult {
+    w.each(|b| b.platform()?.own_code_takes_links(&scheme))
+}
+
+#[then(regex = r#"^the application's own code got the links "([^"]*)"$"#)]
+fn own_code_got_links(w: &mut LjosWorld, links: String) -> StepResult {
+    let want: Vec<String> = links.split(", ").map(str::to_owned).collect();
+    w.each(|b| {
+        let got = b.platform()?.own_code_links()?;
+        if got == want {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the application's own code got {got:?}, not {want:?}"
+            )))
+        }
+    })
+}
+
+#[then("the application's own code got no link")]
+fn own_code_got_no_link(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| {
+        let got = b.platform()?.own_code_links()?;
+        if got.is_empty() {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the application's own code got {got:?}"
+            )))
+        }
+    })
+}
+
 #[then(regex = r"^the application (took Back|left Back to the system)$")]
 fn back_taken(w: &mut LjosWorld, what: String) -> StepResult {
     let want = what == "took Back";
