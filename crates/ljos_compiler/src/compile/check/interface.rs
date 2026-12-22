@@ -6,6 +6,7 @@ use ljos_front::TypeOracle;
 use ljos_syntax::js::{TSInterfaceDeclaration, TSTypeParameterDeclaration};
 
 use super::Checker;
+use super::module::listed;
 use super::ty::{Field, Indexed, Ty};
 use crate::Code;
 
@@ -46,10 +47,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         let at = interface.id.span;
         let shown = |checker: &Self, ty: Ty| checker.arena.display(ty, &|o| checker.obj_name(o));
         // DECISION: tsc says TS2320 once per member, all at the
-        // interface's name; a check says one thing per place, so each
-        // two bases that differ are said once, with every member they
-        // declare differently.
-        let mut differ: Vec<((Ty, Ty), Vec<&str>)> = Vec::new();
+        // interface's name; a check says one thing per place, so one
+        // finding names each two bases that differ, with every member they
+        // declare differently: a second would be dropped.
+        let mut differ: Vec<((Ty, Ty), Vec<&Field>)> = Vec::new();
         for field in members.fields.iter() {
             if own.fields.iter().any(|f| f.same_key(field)) {
                 continue;
@@ -67,30 +68,34 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 .collect();
             for other in differs {
                 match differ.iter_mut().find(|(pair, _)| *pair == (first, other)) {
-                    Some((_, keys)) => keys.push(&field.name),
-                    None => differ.push(((first, other), vec![&field.name])),
+                    // A base written twice differs once.
+                    Some((_, keys)) if keys.iter().any(|key| key.same_key(field)) => {}
+                    Some((_, keys)) => keys.push(field),
+                    None => differ.push(((first, other), vec![field])),
                 }
             }
         }
         if !differ.is_empty() {
-            for ((first, other), keys) in differ {
-                let (first, other) = (shown(self, first), shown(self, other));
-                let (keys, it) = match keys.as_slice() {
-                    [key] => (format!("`{key}`"), "it"),
-                    [rest @ .., last] => {
-                        let rest: Vec<String> = rest.iter().map(|k| format!("`{k}`")).collect();
-                        (format!("{} and `{last}`", rest.join(", ")), "them")
-                    }
-                    [] => continue,
-                };
-                self.report(
-                    Code::TsAssignType,
-                    format!(
-                        "`{name}` extends `{first}` and `{other}`, which declare {keys} differently: declare {it} in `{name}`"
-                    ),
-                    at,
-                );
-            }
+            let pairs: Vec<String> = differ
+                .iter()
+                .map(|((first, other), keys)| {
+                    let (first, other) = (shown(self, *first), shown(self, *other));
+                    let keys: Vec<String> = keys.iter().map(|f| format!("`{}`", f.name)).collect();
+                    let keys = listed(&keys);
+                    format!("`{first}` and `{other}`, which declare {keys} differently")
+                })
+                .collect();
+            let pairs = pairs.join(", and ");
+            let mut keys = differ.iter().flat_map(|(_, keys)| keys);
+            let one = keys
+                .next()
+                .is_some_and(|first| keys.all(|key| key.same_key(first)));
+            let it = if one { "it" } else { "them" };
+            self.report(
+                Code::TsAssignType,
+                format!("`{name}` extends {pairs}: declare {it} in `{name}`"),
+                at,
+            );
             return false;
         }
         // DECISION: tsc says TS2430 once per base, all at the
