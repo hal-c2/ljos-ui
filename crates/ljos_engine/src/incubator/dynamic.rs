@@ -372,6 +372,7 @@ impl Engine {
             js: ljos_ir::JsModule::default(),
             invocable: Vec::new(),
             scripts: Vec::new(),
+            stripped: None,
             docs: ljos_ir::Docs::default(),
         };
         let file = Rc::new(LoadedFile::new(&key, String::new(), Arc::new(ir), None));

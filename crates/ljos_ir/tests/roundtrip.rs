@@ -424,6 +424,7 @@ fn sample() -> CompiledFile {
                 key: "app/util.js".into(),
             }],
         }],
+        stripped: None,
         docs: Docs {
             entries: vec![
                 docs::Doc {
@@ -457,6 +458,55 @@ fn postcard_round_trip() {
     assert_eq!(back, file);
     // Twice gives the same bytes: a cache can compare them.
     assert_eq!(back.to_bytes().unwrap(), bytes);
+}
+
+/// A stripped file still says which scripts its code was made from: two
+/// builds that differ only in a script's body have two keys, so the code of
+/// one is never matched to the other's file.
+#[test]
+fn stripping_the_scripts_text_keeps_what_it_was_in_the_content_key() {
+    let file = sample();
+    let mut stripped = file.clone();
+    stripped.strip_script_text();
+    assert!(stripped.scripts.iter().all(|s| s.source.is_empty()));
+    assert!(stripped.stripped.is_some());
+    assert_ne!(aot::content_key(&stripped), aot::content_key(&file));
+
+    let mut other = file.clone();
+    other.scripts[0].source = "(function () { return { changed: 1 }; })()".into();
+    other.strip_script_text();
+    // The two stripped files hold the same text, none, and only the digest
+    // tells them apart.
+    assert_eq!(other.scripts, stripped.scripts);
+    assert_ne!(other.stripped, stripped.stripped);
+    assert_ne!(aot::content_key(&other), aot::content_key(&stripped));
+
+    // A catalogue that differs is another file too.
+    let mut retold = file.clone();
+    retold.translations.push(Translatable {
+        kind: TranslationKind::Text,
+        context: "Main".into(),
+        source: "Hands".into(),
+        comment: None,
+        plural: None,
+        is_plural: false,
+        id: None,
+        placeholders: Vec::new(),
+    });
+    let mut retold_stripped = retold.clone();
+    retold_stripped.strip_script_text();
+    assert_ne!(
+        aot::content_key(&retold_stripped),
+        aot::content_key(&stripped)
+    );
+
+    // Stripped again, it is the same file, and it reads back as written.
+    let mut again = stripped.clone();
+    again.strip_script_text();
+    assert_eq!(again, stripped);
+    let back = CompiledFile::from_bytes(&stripped.to_bytes().unwrap()).unwrap();
+    assert_eq!(back, stripped);
+    assert_eq!(aot::content_key(&back), aot::content_key(&stripped));
 }
 
 #[test]

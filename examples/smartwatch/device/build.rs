@@ -75,8 +75,8 @@ fn main() {
             continue;
         }
         let module = module_of(&r.key);
-        // The engine has no JS: the scripts' text and the translatable
-        // strings' list would be decoded into the heap and never read.
+        // The engine has no JS: the scripts' text and the translation
+        // catalogue list would be decoded into the heap and never read.
         let (generated, file) =
             ljos_compiler::aot::generate_stripped(file, &QtTypeOracle, "ljos_engine::aot");
         // The generated code is a build's, not ours to lint. A script's
