@@ -82,3 +82,48 @@ Feature: A window with no screen is drawn as a window of its own
       When the property "visible" of "box" is set to false
       And 50 milliseconds pass
       Then the pixel at 5, 5 of the window is "#00ff00"
+
+    @api-QtQuick.WindowContainer.window @api-QtQuick.Item.visible
+    Scenario: A window goes with the container it was declared in once that takes it
+      Given the QML:
+        """qml
+        import QtQuick
+        Rectangle {
+          objectName: "root"
+          width: 120; height: 40; color: "#00ff00"
+          function take() { box.window = shown }
+          WindowContainer {
+            id: box; objectName: "box"; width: 30; height: 25
+            Window {
+              id: shown; visible: true; width: 30; height: 25
+              Rectangle { width: 30; height: 25; color: "#ff0000" }
+            }
+          }
+        }
+        """
+      When 50 milliseconds pass
+      And the method "take" of "root" is called
+      And 50 milliseconds pass
+      Then the pixel at 5, 5 of the window is "#ff0000"
+      When the property "visible" of "box" is set to false
+      And 50 milliseconds pass
+      Then the pixel at 5, 5 of the window is "#00ff00"
+
+    @api-QtQuick.WindowContainer.window @api-QtQuick.Item.visible
+    Scenario: A window its container gave back is drawn on its own again
+      Given the QML:
+        """qml
+        import QtQuick
+        Rectangle {
+          objectName: "root"
+          width: 120; height: 40; color: "#00ff00"
+          function give() { box.window = null }
+          Window { id: shown; Rectangle { width: 30; height: 25; color: "#ff0000" } }
+          WindowContainer { id: box; objectName: "box"; window: shown; width: 30; height: 25 }
+        }
+        """
+      When 50 milliseconds pass
+      And the method "give" of "root" is called
+      And the property "visible" of "box" is set to false
+      And 50 milliseconds pass
+      Then the pixel at 5, 5 of the window is "#ff0000"

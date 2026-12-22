@@ -865,3 +865,96 @@ ApplicationWindow {
     assert_eq!(int(&e, main, "visibility"), 2);
     assert_eq!(int(&e, main, "triggers"), 0);
 }
+
+/// Whether the last picture of `s` shows an item of this size.
+fn draws(s: &QuickScene, width: f64, height: f64) -> bool {
+    s.snapshot().is_some_and(|snap| {
+        snap.items
+            .iter()
+            .any(|i| i.size == kurbo::Size::new(width, height) && i.list.is_some())
+    })
+}
+
+const CONTAINED: &str = r#"
+import QtQuick
+Window {
+    objectName: "main"
+    width: 200; height: 100; visible: true
+    Item { objectName: "holder" }
+    Window { id: shown; objectName: "shown"; Rectangle { width: 17; height: 9; color: "red" } }
+    WindowContainer { objectName: "box"; window: shown; width: 30; height: 25 }
+}
+"#;
+
+/// The host moved a window out of its container into another item, and
+/// then the container gave it back: no parent changes as it is let go.
+#[test]
+fn a_window_let_go_where_it_stays_is_a_window_of_its_own() {
+    let e = engine();
+    let main = load(&e, CONTAINED);
+    let (holder, shown, container) = (
+        find(&e, main, "holder"),
+        find(&e, main, "shown"),
+        find(&e, main, "box"),
+    );
+    let mut s = scene(&e, main);
+    ljos_quick::set_parent_item(&e, shown, Some(holder)).unwrap();
+    e.write_by_name(holder, "visible", Value::Bool(false))
+        .unwrap();
+    ljos_drive::settle_at(&e, &mut s, Time::from_millis(20)).unwrap();
+    assert!(!draws(&s, 17.0, 9.0), "contained, it goes with its holder");
+    e.write_by_name(container, "window", Value::Null).unwrap();
+    ljos_drive::settle_at(&e, &mut s, Time::from_millis(40)).unwrap();
+    assert_eq!(e.visual_parent(shown), Some(holder));
+    assert!(draws(&s, 17.0, 9.0), "let go, it does not");
+}
+
+#[test]
+fn a_hosted_window_let_go_is_a_tree_of_its_own_wherever_it_was() {
+    let (e, _) = hosted();
+    let main = load(&e, CONTAINED);
+    let (holder, shown, container) = (
+        find(&e, main, "holder"),
+        find(&e, main, "shown"),
+        find(&e, main, "box"),
+    );
+    let sys = WindowSystem::of(&e);
+    assert_eq!(sys.windows(&e), vec![main]);
+    ljos_quick::set_parent_item(&e, shown, Some(holder)).unwrap();
+    e.write_by_name(container, "window", Value::Null).unwrap();
+    assert_eq!(e.visual_parent(shown), None);
+    assert_eq!(sys.windows(&e).len(), 2);
+}
+
+/// An item only pictures show (a `Texture.sourceItem` in no window) holds
+/// a window: qml6 shows that window, and the picture leaves it out.
+#[test]
+fn a_window_in_an_item_only_pictures_show_is_drawn() {
+    let e = engine();
+    let main = load(
+        &e,
+        r#"
+import QtQuick
+Rectangle {
+    objectName: "main"
+    width: 200; height: 100
+    property Item source: Item {
+        width: 40; height: 40
+        Rectangle { width: 13; height: 11; color: "blue" }
+        Window {
+            visible: true; width: 17; height: 9
+            Rectangle { width: 17; height: 9; color: "red" }
+        }
+    }
+}
+"#,
+    );
+    let source = e.read_by_name(main, "source").as_object().expect("an item");
+    let mut s = scene(&e, main);
+    assert!(!draws(&s, 17.0, 9.0), "nothing shows the source yet");
+    let area = ljos_quick::PictureArea::Bounds;
+    ljos_quick::item_picture(&e, main, source, area);
+    ljos_drive::settle_at(&e, &mut s, Time::from_millis(20)).unwrap();
+    assert!(draws(&s, 17.0, 9.0), "the window is drawn");
+    assert!(!draws(&s, 13.0, 11.0), "the rest of the source is not");
+}

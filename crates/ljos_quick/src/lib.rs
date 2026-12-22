@@ -174,7 +174,7 @@ pub use item::{
     AnchorLine, AnchorProps, Anchors, Edge, Item, ItemLayer, WindowContained, WindowPosition,
     effective_margin, give_host_size, init_item, is_item, local_transform, map_from_scene,
     map_to_scene, register_backdrop, register_window_contained, register_window_position,
-    register_window_type, scene_transform,
+    register_window_type, scene_transform, window_contained_changed,
 };
 pub use item_picture::{ItemPicture, PictureArea, item_picture};
 pub use layer::{

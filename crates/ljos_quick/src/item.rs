@@ -1210,11 +1210,21 @@ struct WindowsContained(std::cell::Cell<Option<WindowContained>>);
 
 /// Says which windows are shown in an item of another window. The
 /// container types live above this crate; without the hook, no window is.
+/// Whoever changes the answer for a window that a scene may already show
+/// calls [`window_contained_changed`].
 pub fn register_window_contained(engine: &Engine, contained: WindowContained) {
     engine
         .extension::<WindowsContained>()
         .0
         .set(Some(contained));
+}
+
+/// What the [`WindowContained`] hook says of `win` is another now. The
+/// scenes that show it look again at whether it is drawn on its own, and
+/// it takes again what the item it is in passes on: a container may take
+/// a window that is already its child, and no parent changes then.
+pub fn window_contained_changed(engine: &Engine, win: ObjectId) {
+    crate::scene::contained_changed(engine, win);
 }
 
 /// Whether `obj` is a window of its own: a window not shown in another's

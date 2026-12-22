@@ -477,6 +477,9 @@ struct Shared {
     /// each change told, read once ([`Record::place_read`]): a set cost
     /// each item that moved a hash insert every frame.
     placed: Vec<ObjectId>,
+    /// Windows put in a container or taken out of one
+    /// ([`contained_changed`]).
+    contained: Vec<ObjectId>,
     dead: Vec<ObjectId>,
     /// A ShaderEffectSource inside its own source took a picture that
     /// differs from the last, so the next frame takes another.
@@ -493,6 +496,7 @@ impl Shared {
     fn pending(&self) -> bool {
         self.queued.iter().any(|q| !q.is_empty())
             || !self.placed.is_empty()
+            || !self.contained.is_empty()
             || !self.dead.is_empty()
             || self.pictures
             || !self.posted.is_empty()
@@ -996,6 +1000,13 @@ pub(crate) fn reparented(e: &Engine, obj: ObjectId) {
         return;
     }
     inherited(e, obj, false, false);
+}
+
+/// A container took the window `win`, or gave it back
+/// ([`crate::item::window_contained_changed`]).
+pub(crate) fn contained_changed(e: &Engine, win: ObjectId) {
+    mark_shown(e, win, |s| s.contained.push(win));
+    reparented(e, win);
 }
 
 /// In each scene that shows `obj`, it takes again what its parent passes
@@ -2864,6 +2875,12 @@ impl QuickScene {
                 }
             }
         }
+        // A window taken into the container it was already in, or let go
+        // where it stays, has the parent it had.
+        let contained = std::mem::take(&mut self.shared.borrow_mut().contained);
+        for win in contained {
+            self.place_alone(engine, win);
+        }
         for (o, p) in orphans {
             // Still recorded under `p`: nobody claimed it, so it left the
             // scene.
@@ -3282,7 +3299,9 @@ impl QuickScene {
                     let top_node = self.tree.root();
                     let h = self.tree.insert_child(top_node, usize::MAX);
                     // Neither drawn in the window nor under its pointer:
-                    // only its pictures show it.
+                    // only its pictures show it. A window declared in it
+                    // is drawn, as Qt shows one there: it is no part of
+                    // the picture ([`Self::place_alone`]).
                     self.tree.set_visible(h, false);
                     self.picture_holder = Some(h);
                     h
