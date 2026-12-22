@@ -19,11 +19,12 @@
 //!
 //! The picture and the copy given out of it, cut, sized or mirrored, are
 //! held within the [`crate::PictureBudget`], with every buffer they are made
-//! in, and so is the picture a reader still draws while the next is made.
-//! One past it is refused, and its readers fill with their colour, as the
-//! desktop's do with no texture, until the item paints differently or the
-//! budget changes. A budget that changes keeps each picture that still
-//! fits, a frozen one too, and takes again only those it had refused
+//! in, and so is each picture let go while a reader or the last frame still
+//! draws it. One past it is refused, and its readers fill with their
+//! colour, as the desktop's do with no texture, until the item paints
+//! differently, the budget changes, or a frame frees what the one before
+//! held. A budget that changes keeps each picture that still fits, a
+//! frozen one too, and takes again only those it had refused
 //! ([`Layers::revalidate`]).
 
 use alloc::vec::Vec;
@@ -48,8 +49,11 @@ pub struct Layers {
 /// A wanted layer's picture.
 #[derive(Debug)]
 enum Picture {
-    /// Not taken yet, or the item has no size.
+    /// To be taken before the next frame is composed.
     Wanted,
+    /// Taken, of an item with no size: taken again when it paints
+    /// differently.
+    Empty,
     Taken(Taken),
     /// Past the budget: its readers fill with their colour.
     Refused,
@@ -77,7 +81,7 @@ impl Layers {
                 picture,
                 given: None,
             }),
-            None => Picture::Wanted,
+            None => Picture::Empty,
         };
         self.pictures.borrow_mut().insert(item, taken);
     }
@@ -87,29 +91,47 @@ impl Layers {
         self.pictures.borrow_mut().insert(item, Picture::Refused);
     }
 
+    /// Whether `item`'s picture is to be taken: a reader asked for it
+    /// first, or asked again for one refused.
+    pub(crate) fn is_wanted(&self, item: ObjectId) -> bool {
+        matches!(self.pictures.borrow().get(&item), Some(Picture::Wanted))
+    }
+
     /// Lets `item`'s picture go before it is taken again, and gives its
     /// pixels to be drawn over when nothing else holds them. What a reader
-    /// still draws stays until it paints again, so `room` holds it. None
-    /// when that does not fit.
-    pub(crate) fn retake(&self, item: ObjectId, room: &mut Room) -> Option<Vec<u8>> {
+    /// or the last frame still draws is left to `budget`, which counts it
+    /// until they let it go too.
+    pub(crate) fn retake(&self, item: ObjectId, budget: &PictureBudget) -> Vec<u8> {
         let old = self.pictures.borrow_mut().insert(item, Picture::Wanted);
-        let Some(Picture::Taken(Taken { picture, given })) = old else {
-            return Some(Vec::new());
+        let Some(Picture::Taken(taken)) = old else {
+            return Vec::new();
         };
-        let drawn = given.as_ref().and_then(|g| still_drawn(g, &picture));
-        drop(given);
-        if let Some((w, h, bytes)) = drawn {
-            room.hold(w, h, bytes)?;
-        }
+        let Taken { picture, given } = taken;
+        leave_given(given, &picture, budget);
         if picture.holders() == 1 {
-            return Some(picture.into_data());
+            return picture.into_data();
         }
-        room.hold(
-            picture.width() as usize,
-            picture.height() as usize,
-            picture.byte_len(),
-        )?;
-        Some(Vec::new())
+        budget.leave_image(picture);
+        Vec::new()
+    }
+
+    /// Lets each refused picture, and each copy refused, be asked for
+    /// again: the frame before held what they did not fit beside, and has
+    /// let it go. Gives the items whose readers paint again.
+    pub(crate) fn ask_again(&self) -> Vec<ObjectId> {
+        let mut told = Vec::new();
+        for (item, picture) in self.pictures.borrow_mut().iter_mut() {
+            match picture {
+                Picture::Refused => *picture = Picture::Wanted,
+                Picture::Taken(taken) if matches!(taken.given, Some((_, Err(NoRoom)))) => {
+                    taken.given = None;
+                }
+                _ => continue,
+            }
+            told.push(*item);
+        }
+        told.sort_unstable();
+        told
     }
 
     /// Under a budget that changed, in the items' order: each picture taken
@@ -131,20 +153,25 @@ impl Layers {
                 continue;
             };
             match picture {
-                Picture::Wanted => continue,
+                Picture::Wanted | Picture::Empty => continue,
                 Picture::Refused => {
                     *picture = Picture::Wanted;
                     again.push(item);
                 }
                 Picture::Taken(taken) => {
-                    taken.given = None;
+                    // A reader still draws the copy until it paints again,
+                    // with the copy given under the new budget.
+                    leave_given(taken.given.take(), &taken.picture, &budget);
                     let p = &taken.picture;
                     let mut room = Room::new(engine, Owner::Layer(item), "layer");
                     let (w, h) = (p.width() as usize, p.height() as usize);
                     if room.hold(w, h, p.byte_len()).is_some() {
                         budget.settle(Owner::Layer(item), p.byte_len(), false);
                     } else {
-                        *picture = Picture::Refused;
+                        if let Picture::Taken(taken) = core::mem::replace(picture, Picture::Refused)
+                        {
+                            budget.leave_image(taken.picture);
+                        }
                         budget.settle(Owner::Layer(item), 0, true);
                     }
                 }
@@ -162,23 +189,43 @@ impl Layers {
             .is_some_and(|p| matches!(p, Picture::Taken(_)))
     }
 
-    /// Lets `item`'s picture go, and with it the wish for one, until a
-    /// reader asks again.
-    pub(crate) fn forget(&self, item: ObjectId) {
-        self.pictures.borrow_mut().remove(&item);
+    /// Lets `item`'s picture go, and with it the wish for one and its
+    /// share of `budget`, until a reader asks again. What a reader or the
+    /// last frame still draws is left to `budget`.
+    pub(crate) fn forget(&self, item: ObjectId, budget: &PictureBudget) {
+        let old = self.pictures.borrow_mut().remove(&item);
+        if let Some(Picture::Taken(taken)) = old {
+            leave_given(taken.given, &taken.picture, budget);
+            budget.leave_image(taken.picture);
+        }
+        budget.release(Owner::Layer(item));
+    }
+
+    /// `item` is no longer shown: its picture goes, left to `budget` while
+    /// something still draws it, and it is taken again once the item is
+    /// shown again and a reader still samples it.
+    pub(crate) fn let_go(&self, item: ObjectId, budget: &PictureBudget) {
+        let mut pictures = self.pictures.borrow_mut();
+        if let Some(picture) = pictures.get_mut(&item)
+            && let Picture::Taken(taken) = core::mem::replace(picture, Picture::Wanted)
+        {
+            leave_given(taken.given, &taken.picture, budget);
+            budget.leave_image(taken.picture);
+        }
+        budget.release(Owner::Layer(item));
     }
 
     /// `obj` is destroyed: as an item, its picture goes; as a reader, what
     /// it sampled goes with it if nothing else samples that.
-    pub(crate) fn gone(&self, obj: ObjectId) {
-        self.read_by(obj, None);
+    pub(crate) fn gone(&self, obj: ObjectId, budget: &PictureBudget) {
+        self.read_by(obj, None, budget);
         self.readers.borrow_mut().retain(|_, item| *item != obj);
-        self.forget(obj);
+        self.forget(obj, budget);
     }
 
     /// `reader` samples `item` now, or nothing. The picture it sampled
     /// before goes when no other reader samples it.
-    pub(crate) fn read_by(&self, reader: ObjectId, item: Option<ObjectId>) {
+    pub(crate) fn read_by(&self, reader: ObjectId, item: Option<ObjectId>, budget: &PictureBudget) {
         let before = {
             let mut readers = self.readers.borrow_mut();
             match item {
@@ -189,7 +236,7 @@ impl Layers {
         if let Some(old) = before.filter(|old| Some(*old) != item)
             && !self.readers.borrow().values().any(|i| *i == old)
         {
-            self.forget(old);
+            self.forget(old, budget);
         }
     }
 
@@ -216,18 +263,14 @@ impl Taken {
         self.picture.byte_len() + given
     }
 
-    /// The picture given as `how` says, in place of the copy given before,
-    /// within `room`: the picture stays while it is made, and so does the
-    /// copy before when a reader still draws it.
+    /// The picture given as `how` says within `room`, which the copy
+    /// given before was left to the budget for: the picture stays while it
+    /// is made.
     fn give(&mut self, how: How, room: &mut Room) -> Result<Option<ImageHandle>, NoRoom> {
-        let before = self.given.take();
-        let drawn = before.as_ref().and_then(|g| still_drawn(g, &self.picture));
-        drop(before);
         let p = &self.picture;
         let (w, h) = (p.width() as usize, p.height() as usize);
         let image = room
             .hold(w, h, p.byte_len())
-            .and_then(|()| drawn.map_or(Some(()), |(w, h, b)| room.hold(w, h, b)))
             .ok_or(NoRoom)
             .and_then(|()| how.give(p, room));
         self.given = Some((how, image.clone()));
@@ -235,18 +278,18 @@ impl Taken {
     }
 }
 
-/// The size and bytes of the copy given out of `picture`, when it is a copy
-/// of its own and something besides `given` holds it: a reader that has
-/// not painted again since.
-fn still_drawn(
-    given: &(How, Result<Option<ImageHandle>, NoRoom>),
+/// Lets the copy `given` out of `picture` go, left to `budget` while a
+/// reader or the last frame still draws it. The picture given as it is
+/// stays with the picture.
+fn leave_given(
+    given: Option<(How, Result<Option<ImageHandle>, NoRoom>)>,
     picture: &ImageHandle,
-) -> Option<(usize, usize, usize)> {
-    match given {
-        (_, Ok(Some(g))) if g.id() != picture.id() && g.holders() > 1 => {
-            Some((g.width() as usize, g.height() as usize, g.byte_len()))
-        }
-        _ => None,
+    budget: &PictureBudget,
+) {
+    if let Some((_, Ok(Some(g)))) = given
+        && g.id() != picture.id()
+    {
+        budget.leave_image(g);
     }
 }
 
@@ -371,22 +414,11 @@ fn copy(
     ImageHandle::from_premultiplied(w, h, data).map_err(|_| NoRoom)
 }
 
-/// `p` resampled smoothly to `w` by `h`, once `room` holds what
-/// [`ImageHandle::resized`] takes: the row pass's four floats a pixel, the
-/// picture, and each axis's spans and weights.
+/// `p` resampled smoothly to `w` by `h`, once `room` holds the most
+/// [`ImageHandle::resized`] takes, which asks for each buffer fallibly.
 fn smooth(p: &ImageHandle, w: u32, h: u32, room: &mut Room) -> Result<ImageHandle, NoRoom> {
-    let (sw, sh) = (p.width() as usize, p.height() as usize);
-    let (dw, dh) = (w as usize, h as usize);
-    let bytes = (|| {
-        let mid = dw.checked_mul(sh)?.checked_mul(16)?;
-        let out = dw.checked_mul(dh)?.checked_mul(4)?;
-        let spans = dw.checked_add(dh)?.checked_mul(32)?;
-        let weights = sw.checked_add(sh)?.checked_mul(4)?;
-        mid.checked_add(out)?
-            .checked_add(spans)?
-            .checked_add(weights)
-    })();
-    room.admit(dw, dh, bytes).ok_or(NoRoom)?;
+    room.admit(w as usize, h as usize, p.resize_bytes(w, h))
+        .ok_or(NoRoom)?;
     p.resized(w, h).ok_or(NoRoom)
 }
 
@@ -436,15 +468,16 @@ pub(crate) enum Texture {
 /// scene for its picture when its layer is enabled.
 pub(crate) fn texture(engine: &Engine, reader: ObjectId, item: ObjectId) -> Texture {
     let layers = engine.extension::<Layers>();
+    let budget = engine.extension::<PictureBudget>();
     if !engine.is_alive(item) || !engine.untrack(|| engine.inherits(item, Item::static_meta())) {
-        layers.read_by(reader, None);
+        layers.read_by(reader, None, &budget);
         return Texture::None;
     }
     if !engine.read(item, LayerProps::get().enabled).to_boolean() {
-        layers.read_by(reader, None);
+        layers.read_by(reader, None, &budget);
         return Texture::None;
     }
-    layers.read_by(reader, Some(item));
+    layers.read_by(reader, Some(item), &budget);
     // Followed, though the picture does not depend on it: a layer made
     // live again paints what sampled it again, and so the scene takes the
     // picture the item paints by now.
@@ -453,18 +486,19 @@ pub(crate) fn texture(engine: &Engine, reader: ObjectId, item: ObjectId) -> Text
     let mut pictures = layers.pictures.borrow_mut();
     let taken = match pictures.entry(item).or_insert(Picture::Wanted) {
         Picture::Taken(taken) => taken,
-        Picture::Wanted => return Texture::Pending,
+        Picture::Wanted | Picture::Empty => return Texture::Pending,
         Picture::Refused => return Texture::None,
     };
     let image = match &taken.given {
         Some((given, image)) if *given == how => image.clone(),
         _ => {
+            // Left before the room is asked for, so the new copy is not
+            // given the memory a reader still draws.
+            leave_given(taken.given.take(), &taken.picture, &budget);
             let mut room = Room::new(engine, Owner::Layer(item), "layer.textureSize");
             let image = taken.give(how, &mut room);
             let refused = room.is_refused();
-            engine
-                .extension::<PictureBudget>()
-                .settle(Owner::Layer(item), taken.bytes(), refused);
+            budget.settle(Owner::Layer(item), taken.bytes(), refused);
             image
         }
     };
@@ -482,7 +516,8 @@ pub(crate) fn texture(engine: &Engine, reader: ObjectId, item: ObjectId) -> Text
 /// `reader` samples no layer now: one whose fill is a colour or a
 /// gradient, or that is gone.
 pub(crate) fn unread(engine: &Engine, reader: ObjectId) {
-    engine.extension::<Layers>().read_by(reader, None);
+    let budget = engine.extension::<PictureBudget>();
+    engine.extension::<Layers>().read_by(reader, None, &budget);
 }
 
 /// Whether `item`'s layer is enabled, read without following it.

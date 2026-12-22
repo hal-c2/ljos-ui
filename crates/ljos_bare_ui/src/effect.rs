@@ -51,7 +51,7 @@ use ljos_render::{
     ImageHandle, NodeId, PixelRect, RenderTree, Rgb565Target, Rgba, TileRenderer,
 };
 
-use crate::budget::{Owner, Room};
+use crate::budget::{Owner, PictureBudget, Room};
 use crate::item::Item;
 use crate::rectangle::{color_of, to_rgba};
 
@@ -593,8 +593,14 @@ impl Glow {
             if copy.is_some() || self.picture.is_some() || self.changed.is_some() {
                 self.drawn = None;
             }
-            self.picture = None;
-            self.changed = None;
+            // The last frame draws them until the next one replaces it.
+            let budget = engine.extension::<PictureBudget>();
+            if let Some((picture, _)) = self.picture.take() {
+                budget.leave_coverage(picture);
+            }
+            if let Some((changed, _)) = self.changed.take() {
+                budget.leave_image(changed);
+            }
             self.made_with = None;
             self.refused = false;
             self.stale = true;
@@ -616,8 +622,16 @@ impl Glow {
         if want && (self.stale || self.made_with != Some(recipe)) {
             // The shadow before last is no longer drawn by any frame, so
             // its memory is the new one's; the last stays drawn until the
-            // frame being made replaces it.
-            let reuse = self.spare.take();
+            // frame being made replaces it. One something still draws is
+            // left to the budget, which counts it until that lets it go.
+            let budget = engine.extension::<PictureBudget>();
+            let reuse = match self.spare.take() {
+                Some(spare) if spare.holders() > 1 => {
+                    budget.leave_coverage(spare);
+                    None
+                }
+                spare => spare,
+            };
             let mut room = Room::new(engine, Owner::Effect(obj), "MultiEffect");
             // What it draws now stays until the frame being made replaces
             // it, the shadow as the next one's spare: the new ones cannot
@@ -647,14 +661,14 @@ impl Glow {
             };
             self.refused = room.is_refused();
             if self.refused {
-                // Drawn without its pictures, it holds none: the budget
-                // counts what is kept.
-                self.spare = None;
-                self.picture = None;
-                self.changed = None;
+                // Drawn without its pictures, it holds none: what the last
+                // frame still draws is left to the budget.
+                self.leave_all(&budget);
             } else {
                 self.spare = core::mem::replace(&mut self.picture, shadow).map(|(image, _)| image);
-                self.changed = changed;
+                if let Some((before, _)) = core::mem::replace(&mut self.changed, changed) {
+                    budget.leave_image(before);
+                }
             }
             self.made_with = Some(recipe);
             self.stale = false;
@@ -725,13 +739,36 @@ impl Glow {
         self.refused
     }
 
+    /// Whether the pictures it last asked for were refused, which it asks
+    /// for again before the next frame: what they did not fit beside was
+    /// let go.
+    pub(crate) fn ask_again(&mut self) -> bool {
+        if self.refused {
+            self.stale = true;
+        }
+        self.refused
+    }
+
+    /// Lets its pictures go, left to `budget` while the last frame or the
+    /// holder's content still draws them.
+    pub(crate) fn leave_all(&mut self, budget: &PictureBudget) {
+        if let Some((picture, _)) = self.picture.take() {
+            budget.leave_coverage(picture);
+        }
+        if let Some(spare) = self.spare.take() {
+            budget.leave_coverage(spare);
+        }
+        if let Some((changed, _)) = self.changed.take() {
+            budget.leave_image(changed);
+        }
+    }
+
     /// Lets its pictures go under a budget that changed, and makes them
     /// again the next time it is drawn: one refused may fit now, and one
-    /// held may not. One not drawn holds none until it is.
-    pub(crate) fn let_go(&mut self, tree: &mut RenderTree) {
-        self.picture = None;
-        self.spare = None;
-        self.changed = None;
+    /// held may not. One not drawn holds none until it is. What the last
+    /// frame still draws is left to `budget`.
+    pub(crate) fn let_go(&mut self, tree: &mut RenderTree, budget: &PictureBudget) {
+        self.leave_all(budget);
         self.made_with = None;
         self.refused = false;
         self.stale = true;
@@ -1364,8 +1401,7 @@ impl MaskMaker {
             width: w,
             height: h,
         };
-        let mut pixels = reuse;
-        room.fill(&mut pixels, w, h, 4)?;
+        let mut pixels = room.picture(reuse, w, h, 4)?;
         let view = FrameView::new(&snapshot, 1.0);
         rgba(
             renderer,
@@ -1504,11 +1540,11 @@ impl MaskMaker {
         mh: usize,
         room: &mut Room<'_>,
     ) -> Option<CoverageImage> {
-        let mut pixels = match reuse {
+        let reuse = match reuse {
             Some(old) if old.holders() == 1 => old.into_data(),
             _ => Vec::new(),
         };
-        room.fill(&mut pixels, mw, mh, 1)?;
+        let mut pixels = room.picture(reuse, mw, mh, 1)?;
         pixels.copy_from_slice(&self.mask[..mw * mh]);
         CoverageImage::new(u32::try_from(mw).ok()?, u32::try_from(mh).ok()?, pixels).ok()
     }

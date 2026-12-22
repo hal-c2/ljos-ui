@@ -10,13 +10,19 @@
 //!
 //! An owner's ask counts what it keeps while it makes the new pictures:
 //! the picture a frame still draws until the new one replaces it, and the
-//! work buffers it grows. It is credited only with memory it draws over or
-//! lets go, so what is held never passes the budget, even for a moment.
+//! work buffers it grows. A picture an owner lets go while something else
+//! still holds it, the last frame or a display list not painted again yet,
+//! is counted for everyone until that lets it go too
+//! ([`PictureBudget::leave_image`]). An owner is credited only with memory
+//! it draws over or that is freed, and a picture made again in the memory
+//! of the one before is counted in full, so what is held never passes the
+//! budget, even for a moment.
 //!
-//! Nothing asks again on its own: a refused picture is asked for again
-//! when what it is of changes, and the scene lets every refused one ask
-//! again when the budget changes ([`crate::Scene::set_picture_budget`]). A
-//! refusal asked again at the same size and budget is not warned again.
+//! A refused picture is asked for again when what it is of changes, when
+//! the budget changes ([`crate::Scene::set_picture_budget`]), and once in
+//! the frame that frees what the last frame held, since that may be what
+//! it did not fit beside. A refusal asked again at the same size and budget
+//! is not warned again.
 
 use alloc::format;
 use alloc::rc::Rc;
@@ -24,6 +30,7 @@ use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
 use ljos_engine::{Engine, LogLevel, ObjectId};
+use ljos_render::{CoverageImage, ImageHandle};
 
 use crate::FxHashMap;
 
@@ -55,6 +62,42 @@ pub struct PictureBudget {
     /// Each owner's last refusal, its size and the budget it did not fit:
     /// warned once.
     refused: RefCell<FxHashMap<Owner, (usize, usize)>>,
+    /// Pictures their owners let go that something else still holds.
+    leaving: RefCell<Vec<Leaving>>,
+    /// The bytes of those freed since [`Self::take_freed`] last asked.
+    freed: Cell<usize>,
+}
+
+/// A picture an owner let go, kept only to see when nothing else holds it.
+#[derive(Debug)]
+enum Leaving {
+    Image(ImageHandle),
+    Coverage(CoverageImage),
+}
+
+impl Leaving {
+    /// Whether something besides this holds it.
+    fn held_elsewhere(&self) -> bool {
+        match self {
+            Self::Image(i) => i.holders() > 1,
+            Self::Coverage(c) => c.holders() > 1,
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        match self {
+            Self::Image(i) => i.byte_len(),
+            Self::Coverage(c) => c.byte_len(),
+        }
+    }
+
+    fn is_image(&self, image: &ImageHandle) -> bool {
+        matches!(self, Self::Image(i) if i.id() == image.id())
+    }
+
+    fn is_coverage(&self, coverage: &CoverageImage) -> bool {
+        matches!(self, Self::Coverage(c) if c == coverage)
+    }
 }
 
 impl Default for PictureBudget {
@@ -63,6 +106,8 @@ impl Default for PictureBudget {
             limit: Cell::new(DEFAULT_PICTURE_BYTES),
             held: RefCell::default(),
             refused: RefCell::default(),
+            leaving: RefCell::default(),
+            freed: Cell::new(0),
         }
     }
 }
@@ -79,9 +124,11 @@ impl PictureBudget {
         self.limit.set(bytes);
     }
 
-    /// The bytes pictures hold now.
+    /// The bytes pictures hold now: those their owners keep, and those
+    /// they let go that something still draws, the last frame until the
+    /// next one replaces it.
     pub fn held(&self) -> usize {
-        self.held.borrow().values().sum()
+        self.held.borrow().values().sum::<usize>() + self.leaving()
     }
 
     /// How many owners' pictures were refused and are not drawn.
@@ -117,14 +164,65 @@ impl PictureBudget {
         self.refused.borrow_mut().retain(|o, _| keep(*o));
     }
 
-    /// What the owners other than `owner` hold.
+    /// What the owners other than `owner` hold, and what is let go but
+    /// still held.
     fn others(&self, owner: Owner) -> usize {
         self.held
             .borrow()
             .iter()
             .filter(|(o, _)| **o != owner)
             .map(|(_, b)| *b)
-            .sum()
+            .sum::<usize>()
+            + self.leaving()
+    }
+
+    /// An owner lets `image` go: while something else holds it, a frame
+    /// or a display list, its bytes are still counted.
+    pub(crate) fn leave_image(&self, image: ImageHandle) {
+        if image.holders() > 1 {
+            let mut leaving = self.leaving.borrow_mut();
+            if !leaving.iter().any(|l| l.is_image(&image)) {
+                leaving.push(Leaving::Image(image));
+            }
+        }
+    }
+
+    /// [`Self::leave_image`], for a coverage picture.
+    pub(crate) fn leave_coverage(&self, coverage: CoverageImage) {
+        if coverage.holders() > 1 {
+            let mut leaving = self.leaving.borrow_mut();
+            if !leaving.iter().any(|l| l.is_coverage(&coverage)) {
+                leaving.push(Leaving::Coverage(coverage));
+            }
+        }
+    }
+
+    /// Frees what was let go that nothing else holds any more. The bytes
+    /// freed.
+    pub(crate) fn prune(&self) -> usize {
+        let mut freed = 0;
+        self.leaving.borrow_mut().retain(|l| {
+            let keep = l.held_elsewhere();
+            if !keep {
+                freed += l.bytes();
+            }
+            keep
+        });
+        self.freed.set(self.freed.get().saturating_add(freed));
+        freed
+    }
+
+    /// The bytes freed by pictures let go since this last asked, so a
+    /// picture refused beside them may ask again.
+    pub(crate) fn take_freed(&self) -> usize {
+        self.prune();
+        self.freed.replace(0)
+    }
+
+    /// The bytes let go that something still holds.
+    fn leaving(&self) -> usize {
+        self.prune();
+        self.leaving.borrow().iter().map(Leaving::bytes).sum()
     }
 }
 
@@ -163,14 +261,53 @@ impl<'a> Room<'a> {
     /// `width` by `height` zeroed pixels of `per` bytes each, when they
     /// fit; None, warned, when they do not.
     pub(crate) fn pixels(&mut self, width: usize, height: usize, per: usize) -> Option<Vec<u8>> {
-        let mut out = Vec::new();
-        self.fill(&mut out, width, height, per)?;
+        self.picture(Vec::new(), width, height, per)
+    }
+
+    /// `width` by `height` zeroed pixels of `per` values for a picture the
+    /// owner keeps, counted in full. They are made in `reuse`, the memory
+    /// of the owner's picture before, which its count no longer holds
+    /// ([`Room::new`]), only when that is exactly their size: memory kept
+    /// larger than what is counted would hold more than the budget says,
+    /// and memory grown in place holds the old and the new at once. Any
+    /// other `reuse` is let go before they are taken. None, warned, when
+    /// they do not fit.
+    pub(crate) fn picture<T: Copy + Default>(
+        &mut self,
+        reuse: Vec<T>,
+        width: usize,
+        height: usize,
+        per: usize,
+    ) -> Option<Vec<T>> {
+        let size = size_of::<T>();
+        let Some((len, bytes)) = width
+            .checked_mul(height)
+            .and_then(|n| n.checked_mul(per))
+            .and_then(|n| Some((n, n.checked_mul(size)?)))
+        else {
+            return self.refuse(width, height, usize::MAX);
+        };
+        let mut out = match reuse.capacity() == len {
+            true => reuse,
+            false => Vec::new(),
+        };
+        if bytes > self.left {
+            return self.refuse(width, height, bytes);
+        }
+        if out.capacity() < len && out.try_reserve_exact(len).is_err() {
+            return self.refuse(width, height, bytes);
+        }
+        out.clear();
+        out.resize(len, T::default());
+        self.left -= bytes;
         Some(out)
     }
 
     /// Makes `buffer` `width` by `height` zeroed pixels of `per` values,
-    /// counting only the memory it does not have yet: a buffer kept from one
-    /// picture to the next. None, warned, when that does not fit.
+    /// counting only the memory it does not have yet: a work buffer kept
+    /// from one picture to the next, counted by what it holds. One that
+    /// grows is let go before the larger is taken, so the two are never
+    /// held at once. None, warned, when that does not fit.
     pub(crate) fn fill<T: Copy + Default>(
         &mut self,
         buffer: &mut Vec<T>,
@@ -189,6 +326,9 @@ impl<'a> Room<'a> {
         let more = bytes.saturating_sub(buffer.capacity().saturating_mul(size));
         if more > self.left {
             return self.refuse(width, height, bytes);
+        }
+        if buffer.capacity() < len {
+            *buffer = Vec::new();
         }
         buffer.clear();
         if buffer.try_reserve_exact(len).is_err() {
