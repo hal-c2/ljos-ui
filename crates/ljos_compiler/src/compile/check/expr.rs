@@ -3,7 +3,11 @@
 
 use std::cell::Cell;
 
-use ljos_front::{TypeOracle, names::Target, types::Kind as QKind};
+use ljos_front::{
+    TypeOracle,
+    names::{DESTROY, Target},
+    types::Kind as QKind,
+};
 use ljos_syntax::{
     GetSpan, Span,
     js::{
@@ -118,6 +122,9 @@ impl Said {
 
 /// What a script may do with a symbol (DIALECT.md §5.1).
 const SYMBOL_RULE: &str = "a script names only `Symbol.customMatcher`, `Symbol.dispose` and `Symbol.asyncDispose`, each as the key of a method in an object literal";
+
+/// What stands for `destroy()` in a file of the dialect (DIALECT.md §4.11).
+const DESTROY_RULE: &str = "have a view's model or a `Loader` make the object, and remove its row or set `active` to false";
 
 impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     // Functions.
@@ -1055,9 +1062,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 object,
                 name: property,
             }) => {
-                let base = self
-                    .read_instance(object, &property)
-                    .map_or(Ty::ERROR, |own| own.ty);
+                let own = self.read_instance(object, &property);
+                if own.is_none() && property == DESTROY {
+                    return self.forbidden(name, DESTROY_RULE, id.span);
+                }
+                let base = own.map_or(Ty::ERROR, |own| own.ty);
                 self.fact(name, None).unwrap_or(base)
             }
             Some(Target::Type(found)) => {
@@ -1898,6 +1907,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Kind::Error | Kind::Never | Kind::Undefined | Kind::Void | Kind::Global(Global::Qt)
             );
             if checked && self.member_one(part, name).is_none() {
+                if self.destroys(part, name) {
+                    return self.forbidden(name, DESTROY_RULE, property.span);
+                }
                 let of = self.text(object.span());
                 // What is not known to have the member is narrowed, as
                 // TypeScript narrows it: the fix names how. Only a path
@@ -2033,7 +2045,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .read_member(o, name)
                 .map(|own| own.ty)
                 .or_else(|| self.singleton_key(o, name))
-                .or_else(|| self.attached_off(name)),
+                .or_else(|| self.attached_off(name))
+                .or_else(|| builtins::object_member(&mut self.arena, name)),
             Kind::Type(o) => self.type_member(o, name),
             Kind::Namespace(namespace) => {
                 let Some(found) = self.c.types.find(&[&namespace, name]) else {
@@ -6835,6 +6848,21 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         true
     }
 
+    /// Whether `name`, which the type `part` does not list, is the
+    /// `destroy` every object of QML's has at run time: the API leaves it
+    /// out, which is not that the object lacks it.
+    fn destroys(&self, part: Ty, name: &str) -> bool {
+        name == DESTROY
+            && match *self.arena.kind(part) {
+                Kind::Param { constraint, .. } => self
+                    .arena
+                    .members(constraint)
+                    .into_iter()
+                    .any(|part| self.holds_an_object(part)),
+                _ => self.holds_an_object(part),
+            }
+    }
+
     /// `p.Material.dark = true`: a write to a member of Material's
     /// attached type that is `Appearance`'s now, told as a binding to it
     /// is. A read is not: it reads the same either way.
@@ -9860,6 +9888,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Kind::Error | Kind::Never | Kind::Undefined | Kind::Void | Kind::Global(Global::Qt)
             );
             if checked && self.member_one(part, name).is_none() {
+                if self.destroys(part, name) {
+                    return self.forbidden(name, DESTROY_RULE, qualified.right.span);
+                }
                 let fix = format!("{} has no member of that name", self.word(part));
                 return self.untyped(name, &fix, qualified.right.span);
             }

@@ -184,7 +184,7 @@ Item {
 
 Initial property maps passed to `createObject` and `incubateObject` accept top-level properties, dotted value-type members (`"font.size": 20`; `font.pixelSize` in Qt's QML), grouped properties (`"border.width": 4`), and attached properties (`"Layout.fillWidth": true`, `"Accessible.name": "Open panel"`). Passing `bind(...)` for a top-level property installs a live binding in `setSource`, `createObject`, and `incubateObject`. For a dotted value-type member such as `"font.size"`, `createObject` evaluates the `bind` once at creation, whereas `incubateObject` keeps the member bound to the expression.
 
-To remove a dynamically created object, call `object.destroy()` (or `object.destroy(delayMs)`). Destruction runs `Component.onDestruction` handlers on child objects before their parent.
+A `.ljos` file has no `destroy()`, and `ljos check` reports one. Give an object that has to go away to something that removes it: a view makes one object for each row of its model and removes the object with its row, and a `Loader` removes its object when `active` becomes `false`. In Qt's QML, and in a file with `pragma Scripts: JavaScript`, call `object.destroy()` (or `object.destroy(delayMs)`). Destruction runs `Component.onDestruction` handlers on child objects before their parent.
 
 ## See also
 

@@ -1352,8 +1352,10 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             return;
         }
         // A capitalised member is an enumeration's key or what a type
-        // attaches; what every JavaScript object has is not in the table.
+        // attaches; what every object has, of QML or of JavaScript, is not
+        // in the table.
         if member.starts_with(|c: char| c.is_ascii_uppercase())
+            || member == ljos_front::names::DESTROY
             || JS_OBJECT_MEMBERS.contains(&member.as_str())
         {
             return;
