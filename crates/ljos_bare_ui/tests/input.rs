@@ -903,6 +903,79 @@ fn a_drag_keeps_to_its_enabled_axis_and_within_its_limits() {
     );
 }
 
+/// A pad whose drag can have its x axis turned off and limited to 10,
+/// with `extra` in the handler.
+fn lockable(extra: &str) -> String {
+    format!(
+        r#"
+import Ljos.Ui
+
+Item {{
+    id: root
+    width: 300
+    height: 300
+    property bool free: true
+    property real cap: 1000
+    Item {{
+        objectName: "pad"
+        width: 100
+        height: 100
+        Drag {{
+            objectName: "drag"
+            xAxis.enabled: root.free
+            xAxis.maximum: root.cap
+            {extra}
+        }}
+    }}
+}}
+"#
+    )
+}
+
+#[test]
+fn an_axis_turned_off_keeps_what_its_drags_added_up_to_whatever_its_limits() {
+    // The second drag presses 5 left of the pad's centre, which SnapAlways
+    // takes up; the others keep the pad where it is under the finger.
+    for (case, extra, pad) in [
+        ("its parent", "", (30.0, 30.0)),
+        ("snapping", "snapMode: Drag.SnapAlways", (30.0, 30.0)),
+        ("no target", "", (0.0, 0.0)),
+    ] {
+        let app = load(&lockable(extra));
+        if case == "no target" {
+            // The dialect has no `null` to write this with.
+            app.engine
+                .write_by_name(app.find("drag"), "target", Value::Null)
+                .unwrap();
+        }
+        app.touch(Phase::Down, 50, 50);
+        app.touch(Phase::Move, 80, 50);
+        app.touch(Phase::Up, 80, 50);
+        let drag = app.find("drag");
+        let persistent = || app.engine.read_by_name(drag, "persistentTranslation");
+        let at = |x, y| Value::Vector2d(ljos_engine::Vector2d { x, y });
+        assert_eq!(persistent(), at(30.0, 0.0), "{case}: the first drag");
+        // A maximum of 10 is short of the 30 x has: it is not where x
+        // goes once its axis is off.
+        app.engine
+            .write_by_name(app.root, "free", Value::Bool(false))
+            .unwrap();
+        app.engine
+            .write_by_name(app.root, "cap", Value::Real(10.0))
+            .unwrap();
+        app.touch(Phase::Down, 75, 50);
+        app.touch(Phase::Move, 75, 80);
+        assert_eq!(
+            persistent(),
+            at(30.0, 30.0),
+            "{case}: x keeps its 30 while y moves"
+        );
+        app.touch(Phase::Up, 75, 80);
+        assert_eq!(persistent(), at(30.0, 30.0), "{case}: released");
+        assert_eq!((app.num("pad", "x"), app.num("pad", "y")), pad, "{case}");
+    }
+}
+
 /// A knob dragged by a handler on the track, pressed beside it.
 fn snapping(mode: &str) -> String {
     format!(

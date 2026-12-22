@@ -523,9 +523,12 @@ Rectangle {
 #[test]
 fn a_picture_refused_beside_one_the_last_frame_draws_is_taken_once_that_frame_lets_it_go() {
     let (small, large) = (40 * 40 * 4, 50 * 50 * 4);
-    count_pictures([small, large], 0);
     let (engine, root) = load("Main.ljos", TWO);
     let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    // Counted from here, past the compiler: the type table it reads once a
+    // process keeps a block of 40 * 40 * 4 bytes for good, which a test run
+    // alone (as nextest runs each) would count as the first picture again.
+    count_pictures([small, large], 0);
     // Room for the larger picture alone, or the smaller: not both.
     let limit = small + large - 1;
     scene.set_picture_budget(limit);
