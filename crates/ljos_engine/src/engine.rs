@@ -3520,6 +3520,17 @@ impl Engine {
         }
     }
 
+    /// Whether an effect `obj` owns that is told of a change instead of
+    /// running ([`Engine::effect_told_in`]) has a change it has not read
+    /// yet, as [`Graph::told_due_in`] says: what `obj` makes from what it
+    /// follows (a positioner's places) is still to be made again.
+    ///
+    /// [`Graph::told_due_in`]: ljos_reactive::Graph::told_due_in
+    pub fn told_of_a_change(&self, obj: ObjectId) -> bool {
+        self.object_scope(obj)
+            .is_some_and(|scope| self.inner.graph.told_due_in(scope))
+    }
+
     /// Stops an effect made by [`Engine::effect`]: it runs no more.
     pub fn stop_effect(&self, effect: NodeId) {
         let _ = self.inner.graph.dispose(effect);

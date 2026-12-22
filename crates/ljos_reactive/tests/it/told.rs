@@ -164,3 +164,24 @@ fn disposed_it_is_told_nothing() {
     assert_eq!(tells.get(), 0);
     assert!(g.observers(a).is_empty());
 }
+
+#[test]
+fn a_telling_still_to_come_is_due_in_its_scope() {
+    let g = Graph::new();
+    let r = g.root();
+    let a = g.property(r, 1).unwrap();
+    g.effect_told(
+        r,
+        move |g| {
+            g.get(a);
+        },
+        || (),
+    )
+    .unwrap();
+    assert!(!g.told_due_in(r), "it read everything as it ran");
+    g.batch(|| {
+        g.set(a, 2);
+        assert!(g.told_due_in(r), "told only when the batch ends");
+    });
+    assert!(!g.told_due_in(r), "told: what it does next is its owner's");
+}
