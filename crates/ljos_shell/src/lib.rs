@@ -197,9 +197,10 @@ pub struct ShellConfig {
     /// `LJOS_COLOR_SPACE` (`srgb` or `untagged`) overrides it.
     pub color_space: ColorSpace,
     /// Links the application is opened at (`demo://users/3`), given to
-    /// the router that takes each once the root is made, as a link the
-    /// system opens later is (ARCHITECTURE.md §10.4). One no router takes
-    /// is logged.
+    /// the application's own handler ([`Setup::on_open_url`]) or else the
+    /// router that takes each once the root is made, as a link the system
+    /// opens later is (ARCHITECTURE.md §10.4). One neither takes is
+    /// logged.
     pub open_urls: Vec<String>,
     /// The name of the application's desktop entry (`org.example.Notes`)
     /// when it runs as one instance: on Linux the first process owns that
@@ -286,9 +287,10 @@ impl ShellConfig {
     }
 }
 
-/// A link from outside goes to the router that takes it; one no router
-/// takes is another application's, and the log says so. One that comes
-/// before any router waits for the first, which logs it if it does not take it.
+/// A link from outside goes to the application's own handler, if it took
+/// it, or else to the router that takes it; one neither takes is another
+/// application's, and the log says so. One that comes before any router
+/// waits for the first, which logs it if it does not take it.
 pub(crate) fn open_url(engine: &ljos_engine::Engine, url: &str) {
     if ljos_quick::deliver_url(engine, url) == ljos_quick::Delivery::NotTaken {
         engine.log(
@@ -449,6 +451,16 @@ impl<M> Setup<'_, M> {
         filter: impl Fn(&Engine, ObjectId, &ljos_quick::KeyEvent) -> bool + 'static,
     ) -> ljos_quick::keys::KeyFilterId {
         ljos_quick::keys::add_key_filter(self.engine, filter)
+    }
+
+    /// Gives every link the system opens the application at to `handler`
+    /// before any QML `Router`, on the UI thread: true takes the link,
+    /// false lets it go on to the routers. The links in
+    /// [`ShellConfig::open_urls`] come too, once the root is made, and so
+    /// does each link the platform brings later. See
+    /// [`ljos_quick::set_link_handler`].
+    pub fn on_open_url(&mut self, handler: impl Fn(&Engine, &str) -> bool + 'static) {
+        ljos_quick::set_link_handler(self.engine, handler);
     }
 
     /// See [`ljos_quick::TimerHook`]; times come from [`Setup::clock`].

@@ -32,9 +32,11 @@
 //! `Back`, made later, comes first. A link the system opens the
 //! application at goes to the first router whose `scheme` or `hosts`
 //! take it ([`deliver_url`]); links that come before there is a router
-//! wait, in order, for the first one.
+//! wait, in order, for the first one. An application that handles links
+//! in its own code sees each first ([`set_link_handler`]).
 //!
-//! Pinned by `features/navigation/router*.feature`.
+//! Pinned by `features/navigation/router*.feature` and
+//! `features/navigation/links-to-the-application.feature`.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -408,6 +410,9 @@ struct Routers {
     /// Links the application was opened at before it had a router, in
     /// the order they came.
     pending_urls: RefCell<Vec<String>>,
+    /// The application's own code, which sees a link from outside before
+    /// the routers do ([`set_link_handler`]).
+    own_links: RefCell<Option<LinkHandler>>,
     /// The implicit sizes of outlets that follow their pages: the router
     /// bound them, so a new page may bind them again. One an author gave
     /// is not here and stays as given.
@@ -1601,7 +1606,8 @@ pub fn routers(engine: &Engine) -> Vec<ObjectId> {
 /// What became of a link [`deliver_url`] was given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Delivery {
-    /// A router took it and went there.
+    /// The application's own code took it ([`set_link_handler`]), or a
+    /// router took it and went there.
     Taken,
     /// The application has no router yet: the link waits for the first
     /// one, which takes it or says, in the log, that no router does.
@@ -1610,11 +1616,36 @@ pub enum Delivery {
     NotTaken,
 }
 
-/// Hands a link the system opened the application at to the first router
-/// that takes it: its `scheme`, or https on one of its `hosts`. Before the
-/// application has a router, the link waits, behind any that came before
-/// it, for the first one, which starts at the first it takes.
+/// What [`set_link_handler`] keeps: true takes the link.
+type LinkHandler = Rc<dyn Fn(&Engine, &str) -> bool>;
+
+/// Gives every link the system opens the application at to `handler`
+/// before any router, for an application that handles links in its own
+/// code rather than (or as well as) in QML. `handler` answers true for a
+/// link it takes, which then goes no further; one it answers false for
+/// goes on to the routers as if there were no handler, and waits for a
+/// router when there is none yet. A second call replaces the first.
+///
+/// Every host hands its links to [`deliver_url`], so the handler sees the
+/// links of each platform alike, those the application was started at
+/// first. It runs on the engine's thread and may navigate, deliver
+/// another link or set another handler.
+pub fn set_link_handler(engine: &Engine, handler: impl Fn(&Engine, &str) -> bool + 'static) {
+    *Routers::of(engine).own_links.borrow_mut() = Some(Rc::new(handler));
+}
+
+/// Hands a link the system opened the application at to the application's
+/// own code, when it set a handler ([`set_link_handler`]), and else to the
+/// first router that takes it: its `scheme`, or https on one of its
+/// `hosts`. Before the application has a router, a link its own code did
+/// not take waits, behind any that came before it, for the first one,
+/// which starts at the first it takes.
 pub fn deliver_url(engine: &Engine, url: &str) -> Delivery {
+    // A clone, not a borrow: the handler may set another while it runs.
+    let own = Routers::of(engine).own_links.borrow().clone();
+    if own.is_some_and(|take| take(engine, url)) {
+        return Delivery::Taken;
+    }
     let all = routers(engine);
     if all.is_empty() {
         engine.log(

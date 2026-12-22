@@ -817,6 +817,30 @@ impl<M> App<M> {
         self
     }
 
+    /// Gives every link the system opens the application at (its URL
+    /// scheme on a desktop, an Android VIEW intent, an Apple event on
+    /// macOS, a link handed over by a second instance) to `handler`, on
+    /// the Engine thread, before any QML `Router`. `handler` answers true
+    /// for a link it takes, which then goes no further; one it answers
+    /// false for goes on to the routers as if there were no handler. The
+    /// links the application is started at come too, once the root is
+    /// made. A second call replaces the first. See
+    /// [`ljos_quick::set_link_handler`].
+    ///
+    /// ```no_run
+    /// let app = ljos::App::new("Notes").on_open_url(|_engine, url| {
+    ///     // The application's own handling, then: taken.
+    ///     url.starts_with("notes:")
+    /// });
+    /// ```
+    #[must_use]
+    pub fn on_open_url(mut self, handler: impl Fn(&Engine, &str) -> bool + 'static) -> Self {
+        self.context.push(Box::new(move |engine: &Engine| {
+            ljos_quick::set_link_handler(engine, handler);
+        }));
+        self
+    }
+
     /// Runs on the Engine thread for every message a worker thread
     /// posts through the shell's handle, and so chooses the message
     /// type `N` of the application. Each message is a turn of its own:
