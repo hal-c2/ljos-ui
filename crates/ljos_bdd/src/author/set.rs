@@ -1584,8 +1584,8 @@ impl Thread {
 #[cfg(test)]
 mod tests {
     use super::{
-        Dynamic, MODULE_HEADER, RUNTIME, STD, Thread, Threads, is_library, key, laid_out,
-        loaded_in_log, of_another_build, pattern_of, provide,
+        Dynamic, MODULE_HEADER, RUNTIME, STD, Set, Thread, Threads, is_library, key, laid_out,
+        loaded_in_log, not_kept, of_another_build, pattern_of, provide,
     };
     use crate::backend::testrun;
 
