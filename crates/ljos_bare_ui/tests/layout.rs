@@ -1039,3 +1039,39 @@ Item {
     e.set_frozen(page, false).unwrap();
     expect(&e, root, &[("inner", "width", 200.0)]);
 }
+
+/// features/layouts/implicit-size-binding.feature: the implicit size a box
+/// works out leaves a binding the program put on it, which gives the size
+/// again when what it reads changes; laid out again, the box keeps that
+/// size until its content asks for another.
+#[test]
+fn a_bound_implicit_size_follows_its_binding_again() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Item {
+  objectName: "root"
+  property real wanted: 10
+  Row {
+    objectName: "row"
+    implicitWidth: parent.wanted
+    Item { objectName: "cell"; implicitWidth: 30; implicitHeight: 10 }
+  }
+}
+"#,
+    );
+    // Each read of the cell's width lays the box out again first.
+    set(&e, root, "cell", "implicitWidth", Value::Real(40.0));
+    let _ = num(&e, root, "cell", "width");
+    expect(&e, root, &[("row", "implicitWidth", 40.0)]);
+    set(&e, root, "root", "wanted", Value::Real(70.0));
+    let _ = num(&e, root, "cell", "width");
+    expect(&e, root, &[("row", "implicitWidth", 70.0)]);
+    set(&e, root, "cell", "implicitWidth", Value::Real(50.0));
+    let _ = num(&e, root, "cell", "width");
+    expect(&e, root, &[("row", "implicitWidth", 50.0)]);
+    set(&e, root, "root", "wanted", Value::Real(80.0));
+    let _ = num(&e, root, "cell", "width");
+    expect(&e, root, &[("row", "implicitWidth", 80.0)]);
+}

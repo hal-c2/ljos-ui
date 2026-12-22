@@ -1275,11 +1275,25 @@ pub(crate) fn is_a<T: LjosType>(engine: &Engine, obj: ObjectId) -> bool {
     engine.inherits(obj, T::static_meta())
 }
 
-/// Writes a value Ljós works out (an implicit size, a status, a count). As
-/// a type's own setter does in Qt, it leaves a binding the program put on
-/// the property, which gives the value again when what it reads changes
-/// (features/layouts/implicit-size-binding.feature).
+/// Writes a property from native code without breaking a binding the user
+/// put on it later. Used for values Ljós computes (implicit sizes).
 pub(crate) fn write_computed(
+    engine: &Engine,
+    obj: ObjectId,
+    p: PropIndex,
+    v: Value,
+) -> Result<(), EngineError> {
+    if engine.untrack(|| engine.read(obj, p)).change_equals(&v) {
+        return Ok(());
+    }
+    engine.write_internal(obj, p, v, WriteKind::Imperative)
+}
+
+/// Writes the implicit size a layout works out for itself. As in Qt, it
+/// leaves a binding the program put on it, which gives the value again when
+/// what it reads changes; a Shape's or a Text's own size takes the place of
+/// one (features/layouts/implicit-size-binding.feature).
+pub(crate) fn write_layout_implicit(
     engine: &Engine,
     obj: ObjectId,
     p: PropIndex,

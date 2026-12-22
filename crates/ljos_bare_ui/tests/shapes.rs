@@ -413,10 +413,10 @@ Item {
 }
 
 /// features/layouts/implicit-size-binding.feature: the implicit size a
-/// Shape works out from its paths leaves a binding the program put on it,
-/// which gives the size again when what it reads changes.
+/// Shape works out from its paths takes the place of a binding the program
+/// put on it, as in Qt: what the binding read changing no longer moves it.
 #[test]
-fn a_bound_implicit_size_follows_its_binding_again() {
+fn a_shapes_path_replaces_a_binding_on_its_implicit_size() {
     let (engine, root) = load(
         "Main.qml",
         r##"
@@ -452,5 +452,9 @@ Item {
         .write_by_name(root, "wanted", Value::Real(70.0))
         .expect("wanted");
     scene.frame();
-    assert_eq!(implicit(), 70.0, "the binding, which the path left");
+    assert_eq!(
+        implicit(),
+        40.0,
+        "the path's, which took the binding's place"
+    );
 }
