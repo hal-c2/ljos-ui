@@ -52,6 +52,90 @@ Feature: The design audit looks at what the window shows
       """
     Then the design audit reports "color-text-contrast" on the "label" named "Saved a minute ago"
 
+  Rule: A finding inside a component says which use of it is meant
+    # What a component's file declares is at one line however often the
+    # component is used, so the line alone leaves an application to guess
+    # which of its fields is meant (hal-c2/ljos-ui#1683).
+
+    Scenario: The one of two uses that is wrong
+      Given the file "Field.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Column {
+          property string label
+          Text { text: parent.label }
+          TextField { Accessible.name: parent.label }
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+          width: 400; height: 300
+          color: "white"
+          Column {
+            x: 20; y: 20
+            spacing: 12
+            Field { label: "Street" }
+            Field {}
+          }
+        }
+        """
+      When "Main.qml" is loaded
+      Then the design audit reports "a11y-unnamed-interactive" at line 6 of "Field.qml", used at line 9 of "Main.qml"
+      And the design audit does not report "a11y-unnamed-interactive" used at line 8 of "Main.qml"
+
+    Scenario: A component inside another names both lines that lead to it
+      Given the file "Field.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Column {
+          TextField {}
+        }
+        """
+      And the file "Address.qml":
+        """qml
+        import QtQuick
+        Column {
+          spacing: 12
+          Field {}
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+          width: 400; height: 300
+          color: "white"
+          Address { x: 20; y: 20 }
+        }
+        """
+      When "Main.qml" is loaded
+      Then the design audit reports "a11y-unnamed-interactive" at line 4 of "Field.qml", used at line 4 of "Address.qml"
+      And the design audit reports "a11y-unnamed-interactive" at line 4 of "Field.qml", used at line 5 of "Main.qml"
+
+    Scenario: A component declared in the page's own file
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Rectangle {
+          width: 400; height: 300
+          color: "white"
+          component Field: Column {
+            property string label
+            TextField { Accessible.name: parent.label }
+          }
+          Field { x: 20; y: 20; label: "Street" }
+          Field { x: 20; y: 80 }
+        }
+        """
+      When "Main.qml" is loaded
+      Then the design audit reports "a11y-unnamed-interactive" at line 8 of "Main.qml", used at line 11 of "Main.qml"
+      And the design audit does not report "a11y-unnamed-interactive" used at line 10 of "Main.qml"
+
   Rule: Larger text in a smaller window
 
     Background:

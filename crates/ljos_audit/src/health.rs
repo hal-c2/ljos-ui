@@ -27,7 +27,7 @@ use ljos_quick::{Loader, QuickScene};
 use ljos_runtime::{Fault, Time};
 
 use crate::Options;
-use crate::cx::{Cx, belongs_to, is_a, place_of};
+use crate::cx::{Cx, belongs_to, is_a, place_of, used_at};
 use crate::finding::Finding;
 
 /// The codes only letting the application run can check.
@@ -347,10 +347,12 @@ fn faults(cx: &mut Cx) {
 }
 
 /// `health-loader-failed`: by the place in the source that makes the
-/// Loaders, as every delegate's Loader is the same fix.
+/// Loaders, as every delegate's Loader is the same fix, and by where the
+/// component that place is in is used.
 fn loaders(cx: &mut Cx) {
     let e = cx.engine;
-    let mut by_place: BTreeMap<Option<String>, (Vec<ObjectId>, usize, usize)> = BTreeMap::new();
+    type Place = (Option<String>, Vec<String>);
+    let mut by_place: BTreeMap<Place, (Vec<ObjectId>, usize, usize)> = BTreeMap::new();
     for obj in e.object_ids() {
         if !e.is_alive(obj)
             || !is_a::<Loader>(e, obj)
@@ -371,7 +373,9 @@ fn loaders(cx: &mut Cx) {
         // An asynchronous Loader has no item until its job is done.
         let loading = status == f64::from(ljos_quick::enums::loader_status::LOADING);
         let empty = active && wanted && !loading && item.is_nullish();
-        let entry = by_place.entry(place_of(e, obj)).or_default();
+        let entry = by_place
+            .entry((place_of(e, obj), used_at(e, obj)))
+            .or_default();
         entry.2 += 1;
         if error || empty {
             entry.0.push(obj);
@@ -380,7 +384,7 @@ fn loaders(cx: &mut Cx) {
             }
         }
     }
-    for (place, (failed, errors, all)) in by_place {
+    for ((place, used), (failed, errors, all)) in by_place {
         let Some(&first) = failed.first() else {
             continue;
         };
@@ -402,6 +406,7 @@ fn loaders(cx: &mut Cx) {
         let f = cx.report("health-loader-failed", Some(first), message);
         if place.is_some() {
             f.place = place;
+            f.used_at = used;
         }
         f.measured = Some(format!("{} of {all} failed", failed.len()));
     }

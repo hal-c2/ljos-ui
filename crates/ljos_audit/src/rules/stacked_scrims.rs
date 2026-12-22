@@ -6,7 +6,7 @@
 use ljos_controls::{Popup, item_popup};
 use ljos_engine::ObjectId;
 
-use crate::cx::{Cx, is_a, place_of, shown_items};
+use crate::cx::{Cx, is_a, place_at, shown_items, whereabouts};
 
 /// Whether the popup is open and dims: `dim`, which follows `modal`
 /// unless it is set.
@@ -33,9 +33,8 @@ pub(crate) fn check(cx: &mut Cx) {
     let Some(&(first, _)) = dimming.first() else {
         return;
     };
-    let under = place_of(e, first).unwrap_or_else(|| "another popup".to_string());
+    let under = whereabouts(e, first).unwrap_or_else(|| "another popup".to_string());
     for &(popup, item) in &dimming[1..] {
-        let place = place_of(e, popup);
         let f = cx.report(
             "layout-stacked-scrims",
             Some(item),
@@ -45,8 +44,6 @@ pub(crate) fn check(cx: &mut Cx) {
                  topmost"
             ),
         );
-        if place.is_some() {
-            f.place = place;
-        }
+        place_at(e, f, popup);
     }
 }

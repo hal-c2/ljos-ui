@@ -9,8 +9,8 @@
 //! Each finding in the JSON is what a UI needs to list it and draw a box
 //! where it is: the rule (code, severity, fix, guide), the item's role,
 //! name and a locator `app_find` and the acting tools take, its QML
-//! `file:line`, its bounds in the window, what was measured, and the
-//! points it shows at.
+//! `file:line` and where the component that line is in is used, its
+//! bounds in the window, what was measured, and the points it shows at.
 
 use ljos_audit::{Matrix, Options};
 use ljos_engine::{Engine, ObjectId};
@@ -23,8 +23,8 @@ use serde::Deserialize;
 pub const AUDIT: &str = "\
 The design audit of what the app shows: off-window, covered, cut or faint text, small targets, \
 popups that do not fit, unnamed controls. Each finding: rule, fix, role, locator, file:line, \
-bounds. `matrix`: current, full or points; all is put back. `act`: also press and toggle, \
-running app handlers.";
+usedAt, bounds. `matrix`: current, full or points; all put back. `act`: also press and toggle, \
+running handlers.";
 
 /// The most findings an answer lists unless told otherwise.
 const DEFAULT_MAX: usize = 100;

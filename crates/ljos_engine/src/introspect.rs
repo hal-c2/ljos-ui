@@ -131,6 +131,48 @@ impl Engine {
         })
     }
 
+    /// Where the components `obj` was made inside are used, the nearest
+    /// first: for the field a form's `Entry.qml` declares, the line of
+    /// `Form.qml` that says `Entry {}`, then the line of `Main.qml` that
+    /// says `Form {}`. What a component's file declares has one place
+    /// however often the component is used; these tell its uses apart.
+    ///
+    /// A `Loader` that loads another file counts as using it. Empty for an
+    /// object of the file the application starts with, for one made in
+    /// Rust and for a dead one.
+    pub fn used_at(&self, obj: ObjectId) -> Vec<SourcePlace> {
+        let mut out: Vec<SourcePlace> = Vec::new();
+        let mut file = self.place_of(obj).map(|p| p.file);
+        let mut next = self.context_of(obj);
+        while let Some(ctx) = next {
+            let Some((root, instance, parent)) = self.context_use(ctx) else {
+                break;
+            };
+            next = parent;
+            // The root of a file or a delegate that is made by itself lives
+            // in its own context; one a declaration made (`Entry {}`) lives
+            // in the context of the file that says so.
+            let Some(root) = root.filter(|r| self.context_of(*r) != Some(ctx)) else {
+                continue;
+            };
+            let Some(place) = self.place_of(root) else {
+                continue;
+            };
+            // The scope a Loader makes its item in is no instance: what it
+            // makes of the file it is in itself is at its own place there.
+            if !instance && file.as_ref() == Some(&place.file) {
+                continue;
+            }
+            file = Some(place.file.clone());
+            // A component whose root is another component is one object, at
+            // the one place that uses the outer.
+            if out.last() != Some(&place) {
+                out.push(place);
+            }
+        }
+        out
+    }
+
     /// A short name for `obj` that a person can find it by: its type and
     /// `objectName` (`Item "content"`), else its type and `id`
     /// (`Timer#tick`), else its type and where it is written

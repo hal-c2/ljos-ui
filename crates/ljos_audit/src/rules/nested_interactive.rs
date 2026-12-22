@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use ljos_a11y::{NodeData, NodeKey, Role};
 
-use crate::cx::{Cx, DEPTH, acted_on, is_a, node_words, place_of};
+use crate::cx::{Cx, DEPTH, acted_on, is_a, node_words, whereabouts};
 
 /// What holds its parts to press as one control.
 fn composite(data: &NodeData) -> bool {
@@ -70,7 +70,7 @@ pub(crate) fn check(cx: &mut Cx) {
         };
         let at = cx
             .item(outer_key)
-            .and_then(|i| place_of(cx.engine, i))
+            .and_then(|i| whereabouts(cx.engine, i))
             .map(|p| format!(" ({p})"))
             .unwrap_or_default();
         let item = cx.item(*key);

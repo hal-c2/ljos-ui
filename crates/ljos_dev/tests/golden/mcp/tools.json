@@ -981,7 +981,7 @@
     "read_only": true
   },
   {
-    "description": "The design audit of what the app shows: off-window, covered, cut or faint text, small targets, popups that do not fit, unnamed controls. Each finding: rule, fix, role, locator, file:line, bounds. `matrix`: current, full or points; all is put back. `act`: also press and toggle, running app handlers.",
+    "description": "The design audit of what the app shows: off-window, covered, cut or faint text, small targets, popups that do not fit, unnamed controls. Each finding: rule, fix, role, locator, file:line, usedAt, bounds. `matrix`: current, full or points; all put back. `act`: also press and toggle, running handlers.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {

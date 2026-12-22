@@ -3941,6 +3941,19 @@ impl Engine {
         contexts.get(ctx).map(|c| (c.parent, c.serial))
     }
 
+    /// What a context is made for, for a walk from an object to the uses of
+    /// the components it is inside: [`Context::root`], whether that is an
+    /// instance of a file ([`Context::file`]), and the parent.
+    pub(crate) fn context_use(
+        &self,
+        ctx: ContextId,
+    ) -> Option<(Option<ObjectId>, bool, Option<ContextId>)> {
+        let contexts = self.inner.contexts.borrow();
+        contexts
+            .get(ctx)
+            .map(|c| (c.root, c.file.is_some(), c.parent))
+    }
+
     pub(crate) fn destroy_context(&self, ctx: ContextId) {
         if ctx != self.inner.root_context {
             self.inner.contexts.borrow_mut().remove(ctx);
