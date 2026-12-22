@@ -20,6 +20,7 @@
 //! said again.
 
 mod builtins;
+mod constants;
 mod controller;
 mod cycle;
 mod duplicates;
@@ -27,6 +28,7 @@ mod expr;
 mod interface;
 mod javascript;
 mod mcp;
+mod members;
 mod messages;
 mod module;
 mod shader;
@@ -41,7 +43,7 @@ pub(super) use module::{Module, modules};
 pub(super) use worker::{writes_worker, written_modules};
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ljos_front::{
     Special, TypeOracle,
@@ -386,6 +388,15 @@ struct Fact<'a> {
     base: Ty,
 }
 
+/// Where an optional chain may have ended: at a `?.` that met undefined.
+struct Ended<'a> {
+    /// How many facts and assignments there were at the first.
+    facts: usize,
+    assigned: usize,
+    /// The facts since then at each.
+    ends: Vec<Vec<Fact<'a>>>,
+}
+
 /// Why what `x[key]` reads may be undefined.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Undefined {
@@ -694,6 +705,14 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// another, nested, would otherwise be compared three times at each
     /// level (`(a: F, b: F, c: F) => void`).
     taken: RefCell<HashMap<(Ty, Ty, bool), bool>>,
+    /// What each `const` given a string or a number is worth, by local.
+    constants: HashMap<u32, constants::Constant>,
+    /// The members of object literals a spread after them always writes
+    /// again, by the module and where the key starts: that is all
+    /// TypeScript says of one (`excess_object`).
+    overwritten: HashSet<(Option<usize>, u32)>,
+    /// Where the optional chain being read may have ended.
+    ended: Option<Ended<'a>>,
 }
 
 impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
@@ -760,6 +779,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             tuples_read: 0,
             tuples_as_objects: false,
             taken: RefCell::new(HashMap::new()),
+            constants: HashMap::new(),
+            overwritten: HashSet::new(),
+            ended: None,
         }
     }
 
@@ -2739,9 +2761,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             // literal is not a key.
             (Kind::Enum { .. }, Kind::Number | Kind::Enum { .. }) => true,
             (Kind::Object(t), Kind::Object(s)) => self.object_takes(*t, *s),
-            (Kind::Record(tf), Kind::Record(sf)) => {
+            (Kind::Record(tf), Kind::Record(_)) => {
                 tf.iter()
-                    .all(|field| match sf.iter().find(|s| s.same_key(field)) {
+                    .all(|field| match arena.same_field(source, field) {
                         // A readonly member does not go where it may be
                         // written: TypeScript lets it, and the write lands
                         // in what was readonly.
@@ -3478,13 +3500,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
 
     /// The readonly member of `given` that `target` would let be written.
     fn readonly_given(&self, target: Ty, given: Ty) -> Option<String> {
-        let (Kind::Record(wanted), Kind::Record(fields)) =
+        let (Kind::Record(wanted), Kind::Record(_)) =
             (self.arena.kind(target), self.arena.kind(given))
         else {
             return None;
         };
         wanted.iter().find_map(|field| {
-            let f = fields.iter().find(|f| f.same_key(field))?;
+            let f = self.arena.same_field(given, field)?;
             if f.readonly && !field.readonly {
                 Some(f.name.to_string())
             } else {
@@ -3498,11 +3520,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     fn variance_in_function(&self, target: Ty, given: Ty) -> bool {
         match (self.arena.kind(target), self.arena.kind(given)) {
             (Kind::Function(_), _) => true,
-            (Kind::Record(wanted), Kind::Record(fields)) => wanted.iter().any(|field| {
-                fields.iter().any(|f| {
-                    f.same_key(field)
-                        && !self.takes(field.ty, f.ty)
-                        && self.variance_in_function(field.ty, f.ty)
+            (Kind::Record(wanted), Kind::Record(_)) => wanted.iter().any(|field| {
+                self.arena.same_field(given, field).is_some_and(|f| {
+                    !self.takes(field.ty, f.ty) && self.variance_in_function(field.ty, f.ty)
                 })
             }),
             (Kind::Array { elem: te, .. }, Kind::Array { elem: se, .. }) => {
@@ -3733,14 +3753,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// first field of the place it does not fill: its name, its type, and
     /// what is given for it, if anything.
     fn field_refused(&self, target: Ty, given: Ty) -> Option<(Box<str>, Ty, Option<Ty>)> {
-        let (Some((want, ..)), Some((got, ..))) = (
+        let (Some((want, ..)), Some(_)) = (
             self.arena.kind(target).shape(),
             self.arena.kind(given).shape(),
         ) else {
             return None;
         };
         for field in want.iter() {
-            match got.iter().find(|g| g.same_key(field)) {
+            match self.arena.same_field(given, field) {
                 Some(g) if !self.takes(field.ty, g.ty) => {
                     return Some((field.name.clone(), field.ty, Some(g.ty)));
                 }
@@ -3932,7 +3952,7 @@ mod tests {
     #[test]
     fn a_member_written_twice_is_said_where_typescript_says_it() {
         type Said = &'static [(usize, u16)];
-        const LITERALS: [(&str, Said); 31] = [
+        const LITERALS: [(&str, Said); 46] = [
             ("{ a() { }, [key]: 1 }", &[(3, 2300), (12, 1119)]),
             ("{ [key]: 1, a() { } }", &[(3, 2300), (13, 1119)]),
             ("{ a: 1, [key]() { } }", &[(3, 2300), (9, 1119)]),
@@ -3979,6 +3999,24 @@ mod tests {
                 "{ async *a() { }, get a() { return 1 }, a: 1 }",
                 &[(10, 2300), (23, 1119), (41, 2300)],
             ),
+            ("{ a: 1, [`${one}`]: 2 }", &[]),
+            ("{ 1: 1, [`${one}`]: 2 }", &[]),
+            ("{ a: 1, [`${held.key}`]: 2 }", &[]),
+            ("{ a: 1, [`${key as \"a\"}`]: 2 }", &[]),
+            ("{ a: 1, [`${name()}`]: 2 }", &[]),
+            ("{ a: 1, [`${(key)}`]: 2 }", &[(9, 1117)]),
+            ("{ aa: 1, [`${key + key}`]: 2 }", &[(10, 1117)]),
+            ("{ a: (either = \"a\"), [either]: 2 }", &[(22, 1117)]),
+            ("{ a: (either = \"b\"), [either]: 2 }", &[]),
+            ("{ [either]: (either = \"a\"), a: 2 }", &[]),
+            ("{ a: 1, [(either = \"a\")]: 2 }", &[(9, 1117)]),
+            ("{ a: 1, c: text && (either = \"a\"), [either]: 2 }", &[]),
+            (
+                "{ a: 1, c: ((either = \"a\"), 1), [either]: 2 }",
+                &[(33, 1117)],
+            ),
+            ("{ a: 1, c: () => (either = \"a\"), [either]: 2 }", &[]),
+            ("{ [text]: 1, a: 1, a: 2 }", &[(20, 1117)]),
         ];
         for (literal, said) in LITERALS {
             let source = format!(
@@ -4007,6 +4045,47 @@ mod tests {
             // A literal read twice is said once, by the report.
             found.dedup();
             assert_eq!(found, said, "{literal}");
+        }
+    }
+
+    /// A table's members are found by name (`Arena::position`, `Members`)
+    /// where a few are looked through: what is said is the same however
+    /// many there are.
+    #[test]
+    fn a_table_of_members_is_held_to_what_a_few_are() {
+        for more in [0, 12, 13, 14, 40] {
+            let wants: String = (0..more).map(|at| format!("m{at}: number; ")).collect();
+            let gives: String = (0..more).map(|at| format!("m{at}: {at}, ")).collect();
+            let source = format!(
+                "type Table = {{ {wants}a: number; b: string }}\n\
+                 const given = {{ {gives}a: 1, b: \"b\" }}\n\
+                 export const right: Table = given\n\
+                 export const again: Table = {{ ...given, a: 1, a: 2, b: \"b\" }}\n\
+                 export const over: Table = {{ a: 1, a: 2, ...given }}\n\
+                 export const short: Table = {{ {gives}a: 1 }}\n\
+                 export const wrong: Table = {{ {gives}a: 1, b: 2 }}\n\
+                 export const extra: Table = {{ {gives}a: 1, b: \"b\", c: 1 }}\n"
+            );
+            let said = |code: Code| -> Vec<(usize, String)> {
+                let mut found: Vec<(usize, String)> = findings(&source, code)
+                    .into_iter()
+                    .map(|(line, _, text, _)| (line, text))
+                    .collect();
+                found.dedup();
+                found
+            };
+            let at = |line: usize, text: &str| (line, text.to_string());
+            assert_eq!(
+                said(Code::TsDuplicateMember),
+                [at(4, "a"), at(5, "a")],
+                "{more} more"
+            );
+            assert_eq!(said(Code::TsOverwritten), [at(5, "a")], "{more} more");
+            assert_eq!(
+                said(Code::TsAssignType),
+                [at(6, "short"), at(7, "b"), at(8, "c")],
+                "{more} more"
+            );
         }
     }
 
