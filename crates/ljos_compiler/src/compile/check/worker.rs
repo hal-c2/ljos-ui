@@ -50,7 +50,7 @@ pub(super) type Written<'a> = (Span, &'a str);
 
 /// Where a module writes `onMessage`'s message type and return type,
 /// where it names `onMessage`, and whether it writes the return type, where
-/// the function is its own.
+/// it is a function the module declares.
 type OnMessageAt<'a> = (
     Option<Written<'a>>,
     Option<Written<'a>>,
@@ -517,8 +517,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         // What a function with no return type written returns is read from
         // its body, as TypeScript infers it; a Worker's message is not: it
         // is what the module and the file agree on, so it is asked for, and
-        // lets anything be heard meanwhile. Where `onMessage` is another
-        // module's, only a return type read as nothing is known unwritten.
+        // lets anything be heard meanwhile. Where `onMessage` is a `const`
+        // or another module's, only a return type read as nothing is known
+        // unwritten: a `const` is typed as its value is.
         // An `.lts` module's export says so already (`lts-export-type`).
         let unwritten = returns_written.map_or(sig.ret == Ty::ERROR, |written| !written);
         let ret = if unwritten { Ty::ERROR } else { sig.ret };
@@ -699,12 +700,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Some(a) => (a.type_annotation.span(), text(a.type_annotation.span())),
                 None => (handler.name, GIVES),
             };
-            (
-                Some(param),
-                Some(ret),
-                Some(handler.name),
-                Some(handler.returns.is_some()),
-            )
+            (Some(param), Some(ret), Some(handler.name), handler.written)
         };
         let body = &module.program.body;
         // The local name `export { }` gives as `onMessage`, and where.
@@ -921,6 +917,11 @@ struct Handler<'b, 'a> {
     first: Option<&'b FormalParameter<'a>>,
     returns: Option<&'b TSTypeAnnotation<'a>>,
     name: Span,
+    /// Whether the function writes its return type, where only that
+    /// leaves it unknown: a function declared with none has it read from
+    /// its body. A `const` is typed as its value is, by the type written
+    /// on it or what its function is read to return, so it is `None`.
+    written: Option<bool>,
 }
 
 /// The function `name` that `declaration` declares: a function, or a
@@ -934,6 +935,7 @@ fn handler<'b, 'a>(declaration: &'b Declaration<'a>, name: &str) -> Option<Handl
                 first: function.params.items.first(),
                 returns: function.return_type.as_deref(),
                 name: id.span,
+                written: Some(function.return_type.is_some()),
             })
         }
         Declaration::VariableDeclaration(declaration) => {
@@ -961,6 +963,7 @@ fn handler<'b, 'a>(declaration: &'b Declaration<'a>, name: &str) -> Option<Handl
                     first,
                     returns,
                     name: id.span,
+                    written: None,
                 })
             })
         }
