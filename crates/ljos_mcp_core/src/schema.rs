@@ -668,15 +668,11 @@ fn atom(escaped: char, chars: &mut Chars<'_>, class: bool) -> Option<Atom> {
     Some(Atom::Char(found))
 }
 
-/// A class's inside after its `[`, through its `]`, written to `out`;
-/// `None` for one the `u` flag refuses: one never closed, a range with a set
-/// at an end (`[\d-a]`, `[a-\w]`), or one whose ends are out of order
-/// (`[z-a]`).
-#[cfg(any(feature = "server", feature = "inspect"))]
 /// Whether ECMA-262's `u` flag takes `name` in `\p{…}`: a general category
 /// or a binary property alone, or a general category or a script after the
 /// name of its property, each written exactly as Unicode names it. Any other
 /// is a syntax error there, so a pattern that has one is none.
+#[cfg(any(feature = "server", feature = "inspect"))]
 fn is_property(name: &str) -> bool {
     let among = |names: &[&str], name: &str| names.binary_search(&name).is_ok();
     match name.split_once('=') {
@@ -690,6 +686,7 @@ fn is_property(name: &str) -> bool {
 // The names as QuickJS, the engine Ljós runs scripts in, takes them.
 /// The values of `General_Category` and their aliases, which ECMA-262 takes
 /// alone or after `General_Category=` or `gc=`.
+#[cfg(any(feature = "server", feature = "inspect"))]
 const GENERAL_CATEGORIES: &[&str] = &[
     "C",
     "Cased_Letter",
@@ -774,6 +771,7 @@ const GENERAL_CATEGORIES: &[&str] = &[
 ];
 
 /// The binary properties ECMA-262 takes alone, and their aliases.
+#[cfg(any(feature = "server", feature = "inspect"))]
 const BINARY_PROPERTIES: &[&str] = &[
     "AHex",
     "ASCII",
@@ -883,6 +881,7 @@ const BINARY_PROPERTIES: &[&str] = &[
 
 /// The values of `Script` and `Script_Extensions` and their aliases, which
 /// ECMA-262 takes after `Script=`, `sc=`, `Script_Extensions=` or `scx=`.
+#[cfg(any(feature = "server", feature = "inspect"))]
 const SCRIPTS: &[&str] = &[
     "Adlam",
     "Adlm",
@@ -1230,6 +1229,11 @@ const SCRIPTS: &[&str] = &[
     "Zyyy",
 ];
 
+/// A class's inside after its `[`, through its `]`, written to `out`;
+/// `None` for one the `u` flag refuses: one never closed, a range with a set
+/// at an end (`[\d-a]`, `[a-\w]`), or one whose ends are out of order
+/// (`[z-a]`).
+#[cfg(any(feature = "server", feature = "inspect"))]
 fn class(chars: &mut Chars<'_>, out: &mut String) -> Option<()> {
     let negated = chars.next_if_eq(&'^').is_some();
     if chars.next_if_eq(&']').is_some() {
