@@ -170,25 +170,34 @@ Feature: An application offers its own tools and resources to agents
         {"id": "a", "1.23456789": 1, "-0.000123456789012345": 2}
         """
       Then the answer's "/value" is null
+
+    Scenario Outline: A key a number index or a template index reads is refused a value that index does not take
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "mark"
+            description: "Marks the selection."
+            call: (args: { id: string; [at: number]: number; [key: `data-${string}`]: string }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
       When the agent calls the tool "mark" with:
         """json
-        {"id": "a", "3": true}
+        <args>
         """
       Then the agent is refused with "invalid_argument"
-      And the refusal mentions "/3"
-      When the agent calls the tool "mark" with:
-        """json
-        {"id": "a", "data-x": 1}
-        """
-      Then the agent is refused with "invalid_argument"
-      And the refusal mentions "/data-x"
-      And the refusal mentions "string"
-      When the agent calls the tool "mark" with:
-        """json
-        {"id": "a", "colour": "red"}
-        """
-      Then the agent is refused with "invalid_argument"
-      And the refusal mentions "colour"
+      And the refusal mentions "<at>"
+      And the refusal mentions "<why>"
+
+      Examples:
+        | args                           | at      | why             |
+        | {"id": "a", "3": true}         | /3      | number          |
+        | {"id": "a", "data-x": 1}       | /data-x | string          |
+        | {"id": "a", "colour": "red"}   | colour  | not an argument |
 
     Scenario: A template index's key is the text its holes read as the checker reads them
       Given the QML:
@@ -209,18 +218,32 @@ Feature: An application offers its own tools and resources to agents
         {"row-1.5": true, "row-0x10": false, "-12n": "a"}
         """
       Then the answer's "/value" is null
+
+    Scenario Outline: A key whose holes the checker does not read as a template's is no key of it
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "pick"
+            description: "Picks the rows."
+            call: (args: { [row: `row-${number}`]: boolean; [id: `${bigint}n`]: string }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
       When the agent calls the tool "pick" with:
         """json
-        {"row-x": true}
+        {"<key>": <value>}
         """
       Then the agent is refused with "invalid_argument"
-      And the refusal mentions "row-x"
-      When the agent calls the tool "pick" with:
-        """json
-        {"1.5n": "a"}
-        """
-      Then the agent is refused with "invalid_argument"
-      And the refusal mentions "1.5n"
+      And the refusal mentions "<key>"
+
+      Examples:
+        | key   | value |
+        | row-x | true  |
+        | 1.5n  | "a"   |
 
     # A pattern is a regular expression, and some keys of a template are past what one says
     # exactly: "1e400" is no number, and ".1.2" is no `${number}.${number}`, as its first hole reads
@@ -272,6 +295,26 @@ Feature: An application offers its own tools and resources to agents
         | row-1 |
         | 1.2   |
 
+    Scenario: A key each template index reads is taken with no string index
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "near"
+            description: "Fills the cells."
+            call: (args: { ".1.2": string; [at: `${number}.${number}`]: number; [row: `row-${number}`]: number; [other: `other-${string}`]: string }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "near" with:
+        """json
+        {".1.2": "ok", "1.2": 3, "row-1": 2, "other-x": "y"}
+        """
+      Then the answer's "/value" is null
+
     # tsc: "1e400.5" and "row-1e400" are no key of any index signature here, and no member: TS2353,
     # as the first hole of each reads a number that is not finite. A member's name near a template,
     # ".1.2", lets by no other key near it, and another index's value holds no key of none.
@@ -291,11 +334,6 @@ Feature: An application offers its own tools and resources to agents
       And the inspector is connected with the capabilities "app"
       When the agent calls the tool "near" with:
         """json
-        {".1.2": "ok", "1.2": 3, "row-1": 2, "other-x": "y"}
-        """
-      Then the answer's "/value" is null
-      When the agent calls the tool "near" with:
-        """json
         {".1.2": "ok", "<key>": "x"}
         """
       Then the agent is refused with "invalid_argument"
@@ -307,7 +345,7 @@ Feature: An application offers its own tools and resources to agents
         | row-1e400 |
 
     # tsc: `row-${number}` takes "row-1" and not "row-1e400", whose number is not finite.
-    Scenario: A template type is held to the pattern that finds only its strings
+    Scenario: A template type takes a string of it
       Given the QML:
         """ljos
         import Ljos.Mcp
@@ -326,6 +364,21 @@ Feature: An application offers its own tools and resources to agents
         {"id": "row-1"}
         """
       Then the answer's "/value" is null
+
+    Scenario: A template type refuses a string near it that is not of it
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "open"
+            description: "Opens a row."
+            call: (args: { id: `row-${number}` }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
       When the agent calls the tool "open" with:
         """json
         {"id": "row-1e400"}
@@ -354,6 +407,21 @@ Feature: An application offers its own tools and resources to agents
         {"-0": "x", "1e+5": "x", "01": "x", "12345678901234567890": "x", "1": 2}
         """
       Then the answer's "/value" is null
+
+    Scenario: A key JavaScript writes of a number is held to the number index
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "cells"
+            description: "Fills the cells."
+            call: (args: { [key: string]: string | number; [at: number]: number }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
       When the agent calls the tool "cells" with:
         """json
         {"1": "x"}
@@ -489,7 +557,7 @@ Feature: An application offers its own tools and resources to agents
       Then the agent is refused with "app_faulted"
       And the refusal mentions "/words"
 
-    Scenario: A tool's answer is held to the value of each template index its keys are of
+    Scenario: A tool's answer of a template index is its keys and their values
       Given the QML:
         """ljos
         import Ljos.Mcp
@@ -499,12 +567,6 @@ Feature: An application offers its own tools and resources to agents
             name: "flags"
             description: "Gives the flags."
             call: (args: {}): { [key: `data-${string}`]: boolean } => ({ "data-on": true })
-          }
-          McpTool {
-            name: "tags"
-            description: "Gives the tags."
-            outputSchema: '{"type": "object", "patternProperties": {"^data-": {"type": "string"}}, "additionalProperties": false}'
-            call: (args: {}) => ({ "data-one": 1 })
           }
         }
         """
@@ -520,13 +582,30 @@ Feature: An application offers its own tools and resources to agents
         """
       When the agent calls the tool "flags"
       Then the answer's "/data-on" is true
+
+    Scenario: A tool's answer is refused a value a template index its key is of does not take
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "tags"
+            description: "Gives the tags."
+            outputSchema: '{"type": "object", "patternProperties": {"^data-": {"type": "string"}}, "additionalProperties": false}'
+            call: (args: {}) => ({ "data-one": 1 })
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
       When the agent calls the tool "tags"
       Then the agent is refused with "app_faulted"
       And the refusal mentions "/data-one"
 
     # JSON Schema holds a key no pattern matches to "additionalProperties". A pattern the server
-    # cannot read, a lookahead here, matches no key it is sure of, so its keys are held there too.
-    Scenario: A key of a pattern the server cannot read is held to the rule for other keys
+    # cannot read, a lookahead here, may match a key or not, so the key is taken only if it fits
+    # both ways: held to that pattern's schema, and to "additionalProperties" as well.
+    Scenario Outline: A key of a pattern the server cannot read is taken only if it fits whether the pattern matches or not
       Given the QML:
         """ljos
         import Ljos.Mcp
@@ -535,8 +614,8 @@ Feature: An application offers its own tools and resources to agents
           McpTool {
             name: "pairs"
             description: "Gives the pairs."
-            outputSchema: '{"type": "object", "patternProperties": {"^(?=a)a+$": {"type": "number"}}, "additionalProperties": false}'
-            call: (args: {}) => ({ "aa": 1 })
+            outputSchema: '{"type": "object", "patternProperties": {"^(?=a)a+$": {"type": "number"}}, "additionalProperties": <rest>}'
+            call: (args: {}) => ({ "aa": <value> })
           }
         }
         """
@@ -545,6 +624,30 @@ Feature: An application offers its own tools and resources to agents
       Then the agent is refused with "app_faulted"
       And the refusal mentions "aa"
       And the refusal mentions "cannot read"
+
+      Examples:
+        | rest               | value |
+        | false              | 1     |
+        | {"type": "string"} | 1     |
+        | {"type": "string"} | "x"   |
+
+    Scenario: A key of a pattern the server cannot read is taken when it fits both ways
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "pairs"
+            description: "Gives the pairs."
+            outputSchema: '{"type": "object", "patternProperties": {"^(?=a)a+$": {"type": "number"}}, "additionalProperties": {"type": "number"}}'
+            call: (args: {}) => ({ "aa": 1 })
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "pairs"
+      Then the answer's "/aa" is 1
 
     Scenario: An application's resource is read through its read
       Given the inspector is connected with the capabilities "app"
