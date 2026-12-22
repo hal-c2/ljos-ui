@@ -14,8 +14,10 @@
 //! that flag refuses (`\x{41}`, `\a`), one this crate cannot read (a
 //! lookaround or a back reference), and any without the `server` or
 //! `inspect` feature, which bring the `regex` crate, matches nothing it is
-//! sure of: a string held to it is refused, and a key it is for is held
-//! to `properties` and `additionalProperties` as a key no pattern matches.
+//! sure of, so it never lets a value through that it might refuse: a string
+//! held to it is refused, and a key is taken only if it fits both ways,
+//! held to the pattern's schema as a key the pattern matches and to
+//! `properties` and `additionalProperties` as a key no pattern matches.
 
 use serde_json::{Map, Value};
 
@@ -362,8 +364,10 @@ fn object(
         at.push_str(&name.replace('~', "~0").replace('/', "~1"));
         // Every pattern a key matches holds its value, a property or not;
         // `additionalProperties` is for a key neither names. A pattern this
-        // crate cannot read is not sure to match, so it does not take the
-        // key from `additionalProperties`.
+        // crate cannot read may match or not, so the key is taken only if
+        // it fits either way: held to that pattern's schema, and, when no
+        // pattern it can read matches, to `additionalProperties` too. That
+        // refuses every value some reading of the pattern would refuse.
         let mut patterned = false;
         let mut unread = Vec::new();
         for (pattern, by) in patterns.into_iter().flatten() {
@@ -373,7 +377,16 @@ fn object(
                     held(by, value, at)?;
                 }
                 Some(false) => {}
-                None => unread.push(format!("`{pattern}`")),
+                None => {
+                    held(by, value, at).map_err(|error| SchemaError {
+                        message: format!(
+                            "{}; this server cannot read `{pattern}`, so it holds the key to it as if it matched",
+                            error.message
+                        ),
+                        ..error
+                    })?;
+                    unread.push(format!("`{pattern}`"));
+                }
             }
         }
         match (
@@ -408,7 +421,19 @@ fn object(
                 }
                 return fail(at, format!("`{name}` is not an argument: {takes}"));
             }
-            (None, Some(rest)) => held(rest, value, at)?,
+            (None, Some(rest)) => held(rest, value, at).map_err(|error| {
+                if unread.is_empty() {
+                    return error;
+                }
+                SchemaError {
+                    message: format!(
+                        "{}; this server cannot read {}, so it holds the key to `additionalProperties` as if none matched",
+                        error.message,
+                        unread.join(", ")
+                    ),
+                    ..error
+                }
+            })?,
             (None, None) => {}
         }
         at.truncate(len);
@@ -902,8 +927,8 @@ mod tests {
         assert_eq!(other.at, "");
         assert!(other.message.contains("`colour`"), "{}", other.message);
         assert!(other.message.contains("^data-"), "{}", other.message);
-        // A pattern this crate cannot read matches no key it is sure of, so
-        // each key is held to what holds a key no pattern matches.
+        // A pattern this crate cannot read may match or not, so a key is
+        // held both to it and to what holds a key no pattern matches.
         let unread = schema(json!({
             "type": "object",
             "patternProperties": {"^(a)\\1$": {"type": "number"}},
@@ -917,8 +942,32 @@ mod tests {
             "patternProperties": {"^(?=a)a+$": {"type": "number"}},
             "additionalProperties": {"type": "string"}
         }));
-        assert_eq!(validate(&rest, &json!({"aa": "x"})), Ok(()));
-        assert_eq!(validate(&rest, &json!({"aa": 1})).unwrap_err().at, "/aa");
+        // Read one way `"x"` fits, read the other it does not: refused.
+        let either = validate(&rest, &json!({"aa": "x"})).unwrap_err();
+        assert_eq!(either.at, "/aa");
+        assert!(either.message.contains("cannot read"), "{}", either.message);
+        let other = validate(&rest, &json!({"aa": 1})).unwrap_err();
+        assert_eq!(other.at, "/aa");
+        assert!(other.message.contains("cannot read"), "{}", other.message);
+        // A key that fits both ways is taken.
+        let both = schema(json!({
+            "type": "object",
+            "patternProperties": {"^(?=a)a+$": {"type": "number"}},
+            "additionalProperties": {"type": "number"}
+        }));
+        assert_eq!(validate(&both, &json!({"aa": 1})), Ok(()));
+        let any = schema(json!({
+            "type": "object",
+            "patternProperties": {"^(?=a)a+$": true},
+            "additionalProperties": {"type": "string"}
+        }));
+        let unsure_rest = validate(&any, &json!({"aa": 1})).unwrap_err();
+        assert!(
+            unsure_rest.message.contains("cannot read"),
+            "{}",
+            unsure_rest.message
+        );
+        assert_eq!(validate(&any, &json!({"aa": "x"})), Ok(()));
         // So is a string held to one: it is not sure to match.
         let text = schema(json!({"type": "string", "pattern": "^(?=a)"}));
         let unsure = validate(&text, &json!("a")).unwrap_err();

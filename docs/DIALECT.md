@@ -4657,8 +4657,10 @@ is offered as taking
   string index, or with none refused, as a key near one is (`-0`,
   `row-1e400`). A number's key is the text JavaScript writes of it, so
   `1e21` is the key `1e+21`, never `1000000000000000000000`. The server reads a pattern with ECMA-262's `u` flag, as
-  JSON Schema has it, and refuses a value a pattern it cannot read would
-  decide.
+  JSON Schema has it. It refuses a string held to a pattern it cannot
+  read, and takes a key of an object only if the key fits both ways such
+  a pattern could go: held to its schema, and, when no pattern it reads
+  matches, to `additionalProperties`.
 - The property holds the schema of the types as they are; the server
   shapes it for MCP (`ljos_mcp_core::schema`). MCP's structured content
   is an object, so a `call` that returns something else (`boolean`,
