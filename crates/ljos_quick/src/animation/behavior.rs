@@ -18,7 +18,7 @@
 //! `Component.onCompleted` comes after that, and is animated, as on Qt.
 
 use rustc_hash::FxHashMap;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
@@ -96,13 +96,26 @@ pub struct MemberValue {
 #[derive(Default)]
 struct Attached {
     by_prop: RefCell<FxHashMap<(ObjectId, PropIndex), Follower>>,
+    /// The last [`Hold::Over`] given out.
+    runs: Cell<u64>,
+}
+
+/// How a Behavior takes a property to the value a change of state gave it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hold {
+    /// An override keeps the property at the animated value, over the
+    /// value the state gave it.
+    Override(OverrideId),
+    /// The animation writes over the binding the state gave the property,
+    /// as over any binding, which stays (the run's number).
+    Over(u64),
 }
 
 struct Follower {
     behavior: ObjectId,
-    /// What keeps the property at the animated value, over the value a
-    /// state gave it, while the animation takes it there.
-    hold: Option<OverrideId>,
+    /// What takes the property to the state's value, while the animation
+    /// does.
+    hold: Option<Hold>,
     /// For a Behavior on a member of a value: what its animation moves.
     member: Option<Rc<Member>>,
 }
@@ -193,9 +206,23 @@ pub(crate) fn follow(
         Some(to) if member.is_some() => to.clone(),
         _ => after.clone(),
     };
+    // A binding the state gave stays under the animation, as a
+    // property's own binding does under its Behavior: it keeps the value
+    // it gave, also one a binding loop left it at, and a change of what it
+    // reads takes the animation somewhere else. An override over it would
+    // have it worked out again when it comes off.
+    let bound = engine.is_bound(target, prop);
     note_bound_target(engine, behavior, (target, prop), &to);
-    let Ok(hold) = engine.push_override(target, prop, OverrideContent::Value(held)) else {
-        return false;
+    let hold = if bound {
+        let _ = engine.write_internal(target, prop, held, WriteKind::Animation);
+        let run = attached.runs.get() + 1;
+        attached.runs.set(run);
+        Hold::Over(run)
+    } else {
+        let Ok(id) = engine.push_override(target, prop, OverrideContent::Value(held)) else {
+            return false;
+        };
+        Hold::Override(id)
     };
     if let Some((proxy, from)) = from {
         let _ = engine.write_internal(
@@ -222,7 +249,7 @@ pub(crate) fn follow(
                     None
                 }
             });
-        if let Some(id) = mine {
+        if let Some(Hold::Override(id)) = mine {
             let _ = e.remove_override(target, prop, id, RestoreMode::BindingOrValue);
         }
     });
@@ -254,7 +281,9 @@ fn unhold(engine: &Engine, target: ObjectId, prop: PropIndex, mode: RestoreMode,
     {
         driver::stop_driven(engine, anim);
     }
-    let _ = engine.remove_override(target, prop, id, mode);
+    if let Hold::Override(id) = id {
+        let _ = engine.remove_override(target, prop, id, mode);
+    }
 }
 
 /// Puts `behavior` in front of `prop` of `target` (`Behavior on prop`).
