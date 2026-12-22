@@ -35,6 +35,7 @@ use crate::js_common::PARENT_ID;
 pub(crate) use crate::js_common::{
     NEEDS_JS, QT_ENUM_KEYS, forwarded_prop, holds_js, obj_to_u64, qt_class, qt_enum_key, u64_to_obj,
 };
+use crate::list::ListKept;
 use crate::log::LogLevel;
 use crate::meta::{Declared, MemberIndex, MetaRef, PropertyAccess, PropertyFlags};
 use crate::object::ObjectFlags;
@@ -642,7 +643,16 @@ impl EngineHost {
 }
 
 fn host_err(e: EngineError) -> HostError {
-    HostError::msg(e.to_string())
+    match e {
+        EngineError::FixedList(_) => HostError::type_error(e.to_string()),
+        e => HostError::msg(e.to_string()),
+    }
+}
+
+/// What a script that assigns the read-only property `name` catches, as
+/// Qt's engine throws it.
+fn read_only(name: &str) -> HostError {
+    HostError::type_error(format!("Cannot assign to read-only property \"{name}\""))
 }
 
 impl HostObjects for EngineHost {
@@ -853,7 +863,10 @@ impl HostObjects for EngineHost {
                         Ok(e.js_to_value_kept(s, out, &hint))
                     })
                 })
-                .map_err(host_err);
+                .map_err(|e| match e {
+                    EngineError::ReadOnly(name) => read_only(&name),
+                    e => host_err(e),
+                });
         }
         // What Qt's engine calls the value when it is refused, where that
         // is not what the conversion calls it.
@@ -861,6 +874,7 @@ impl HostObjects for EngineHost {
             JsValue::Number(n) if crate::types::is_whole_int(*n) => Some("int"),
             JsValue::Null => Some("std::nullptr_t"),
             JsValue::Object(_) => Some("QObject*"),
+            JsValue::LiveList { .. } => Some("QQmlListReference"),
             // No property but a var takes a function.
             JsValue::Handle(r)
                 if !matches!(ty, TypeTag::Var | TypeTag::Data | TypeTag::Copied)
@@ -895,9 +909,7 @@ impl HostObjects for EngineHost {
         };
         written.map_err(|e| match e {
             // What a script catches, as Qt's engine throws it.
-            EngineError::ReadOnly(name) => {
-                HostError::type_error(format!("Cannot assign to read-only property \"{name}\""))
-            }
+            EngineError::ReadOnly(name) => read_only(&name),
             // A binding's warning says "null" where a script is told
             // std::nullptr_t (Qt 6.11.2).
             EngineError::Convert(c) => HostError::msg(format!(
@@ -909,6 +921,9 @@ impl HostObjects for EngineHost {
                 // An enum is named as its type declares it.
                 match ty {
                     TypeTag::Enum(_) | TypeTag::Flags(_) => c.to,
+                    // Its type says what a native list holds, which the
+                    // property's own does not.
+                    TypeTag::List(None) if engine.list_kept(id, p) == Some(ListKept::Fixed) => c.to,
                     _ => engine.qt_type(&ty),
                 }
             )),

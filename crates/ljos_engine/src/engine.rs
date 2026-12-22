@@ -45,6 +45,7 @@ use crate::context::Context;
 use crate::cx::Cx;
 use crate::error::EngineError;
 use crate::ids::{ContextId, MethodIndex, ObjectId, PropIndex, PropKey};
+use crate::list::ListKept;
 use crate::log::LogState;
 use crate::made_on_read::KeepOnRead;
 use crate::meta::{
@@ -2056,9 +2057,14 @@ impl Engine {
         // or object empties it too: Qt 6.12 neither throws nor keeps the
         // children. A read-only list takes it as well, and the assignment
         // stops its binding: a script may give a read-only list another
-        // list (features/items/list-bound-to-data.feature).
-        if how == WriteKind::Imperative && self.list_appends_through_hook(obj, prop) {
-            return self.assign_hooked_list(obj, prop, &v);
+        // list (features/items/list-bound-to-data.feature), but not one
+        // its type works out.
+        match self.list_kept(obj, prop) {
+            Some(ListKept::Fixed) => return Err(self.fixed_list_refuses(obj, prop, &v)),
+            Some(ListKept::Hooked) if how == WriteKind::Imperative => {
+                return self.assign_hooked_list(obj, prop, &v);
+            }
+            _ => {}
         }
         self.write_impl(obj, prop, v, how, false)
     }
@@ -2190,6 +2196,43 @@ impl Engine {
         None
     }
 
+    /// Drops what would make the value of `prop` ([`Self::drop_maker`]),
+    /// which a write is about to give another. A write that is refused
+    /// leaves it: the property goes on reading what its type makes of it.
+    fn drop_maker_to_write(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        internal: bool,
+    ) -> Result<(), EngineError> {
+        {
+            let store = self.inner.store.borrow();
+            let h = store.objects.get(obj);
+            if let Some((h, p)) = h.and_then(|h| Some((h, h.meta.property(prop)?)))
+                && (p.is_fixed() || !internal && refuses_qml(h, p))
+            {
+                return Err(EngineError::ReadOnly(p.name.to_string()));
+            }
+        }
+        self.drop_maker(obj, prop);
+        Ok(())
+    }
+
+    /// What a script that gives the fixed list `prop` of `obj` the value
+    /// `v` is told.
+    fn fixed_list_refuses(&self, obj: ObjectId, prop: PropIndex, v: &Value) -> EngineError {
+        let (obj, prop) = self.redirect(obj, prop);
+        let entry = self
+            .meta_of(obj)
+            .and_then(|m| m.property(prop).and_then(|p| p.holds.clone()));
+        let from = match v {
+            Value::List(_) => "QList<QObject*>".to_owned(),
+            v => crate::types::describe(v),
+        };
+        let to = self.qt_type(&TypeTag::List(entry));
+        EngineError::Convert(crate::types::ConvertError::new(from, to))
+    }
+
     pub(crate) fn write_impl(
         &self,
         obj: ObjectId,
@@ -2227,11 +2270,11 @@ impl Engine {
                     return self.write_member(target, &v, how, internal);
                 }
                 let (obj, prop) = self.redirect(obj, prop);
-                self.drop_maker(obj, prop);
+                self.drop_maker_to_write(obj, prop, internal)?;
                 (obj, prop)
             }
             WriteLook::Maker => {
-                self.drop_maker(obj, prop);
+                self.drop_maker_to_write(obj, prop, internal)?;
                 (obj, prop)
             }
             WriteLook::Plain => (obj, prop),
@@ -2260,6 +2303,10 @@ impl Engine {
                 .get(obj)
                 .ok_or_else(|| EngineError::dead(obj))?;
             let ty = self.check_writable(h, prop, internal)?;
+            // Nor does the toolkit give a list its type works out another.
+            if let Some(p) = h.meta.property(prop).filter(|p| p.is_fixed()) {
+                return Err(EngineError::ReadOnly(p.name.to_string()));
+            }
             let (node, hook) = node_and_hook(h, prop, internal);
             // What an author gives: an animation, a layout or the toolkit
             // writing is not the property being given.
@@ -3002,7 +3049,6 @@ impl Engine {
         prop: PropIndex,
         internal: bool,
     ) -> Result<(NodeId, TypeTag, Value), EngineError> {
-        self.drop_maker(obj, prop);
         let ty = {
             let store = self.inner.store.borrow();
             let h = store
@@ -3011,6 +3057,7 @@ impl Engine {
                 .ok_or_else(|| EngineError::dead(obj))?;
             self.check_writable(h, prop, internal)?.clone()
         };
+        self.drop_maker(obj, prop);
         let n = self.ensure_node(obj, prop)?;
         let g = &self.inner.graph;
         // What a failing binding keeps. The creator may be replacing a

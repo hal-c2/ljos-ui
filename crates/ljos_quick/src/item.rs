@@ -94,6 +94,10 @@ pub struct Item {
     pub resources: LjosList,
     #[ljos(notify, readonly, sealed)]
     pub children_rect: Rect,
+    /// The children that are visible, in the order of `children`. Bound
+    /// when something first reads it (`init_item`), as `children_rect` is.
+    #[ljos(notify, list, fixed, holds = "Item")]
+    pub visible_children: LjosList,
     #[ljos(notify)]
     pub baseline_offset: f64,
     /// Off for a plain item; `Text` turns it on and a `Rectangle` follows
@@ -201,6 +205,7 @@ impl Default for Item {
             children: LjosList::new(),
             resources: LjosList::new(),
             children_rect: Rect::default(),
+            visible_children: LjosList::new(),
             baseline_offset: 0.0,
             antialiasing: false,
             smooth: true,
@@ -937,6 +942,18 @@ pub fn init_item(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
                 Value::Rect(std::sync::Arc::new(children_rect(e, obj)))
             })
         })?;
+        engine.bind_on_read(obj, Item::VISIBLE_CHILDREN.index, |e, obj, p| {
+            let mut last = LjosList::new();
+            e.bind_initial(obj, p, move |e| {
+                let now = visible_children(e, obj);
+                // The same children are the same list: a list is equal to
+                // itself alone, and nobody is told of a change there is not.
+                if now != last {
+                    last = now;
+                }
+                last.to_value()
+            })
+        })?;
         let declared = engine.untrack(|| engine.read(obj, Item::PARENT.index).as_object());
         let actual = engine.untrack(|| engine.visual_parent(obj));
         if declared != actual {
@@ -988,6 +1005,14 @@ fn take_parent(e: &Engine, obj: ObjectId, parent: Option<ObjectId>) -> Result<()
     );
     let has = e.untrack(|| e.visual_parent(obj));
     crate::tree::sync_parent(e, obj, has)
+}
+
+/// The children that are visible, in the order of `children`.
+fn visible_children(engine: &Engine, obj: ObjectId) -> LjosList {
+    crate::tree::child_items(engine, obj)
+        .into_iter()
+        .filter(|&c| engine.read(c, Item::VISIBLE.index).to_boolean())
+        .collect()
 }
 
 /// The union of the children's geometry, in this item's coordinates.

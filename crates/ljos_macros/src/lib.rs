@@ -55,7 +55,9 @@
 //! names a `fn(&Self) -> &'static T` to read instead, when what an unset
 //! group reads depends on the object, and a first write starts from a clone
 //! of it), `list` (a QML `list<T>` property, on a
-//! `LjosList` field), `append = path` (with `list`: a
+//! `LjosList` field), `fixed` (with `list`: a read-only list whose type
+//! works out what is in it, which nothing is put in or taken out of,
+//! `PropertyFlags::FIXED`), `append = path` (with `list`: a
 //! `fn(&Cx, ObjectId) -> Result<(), EngineError>` every append goes
 //! through), `insert = path` (with `append`: a
 //! `fn(&Cx, ObjectId, ObjectId) -> Result<(), EngineError>` that puts an
