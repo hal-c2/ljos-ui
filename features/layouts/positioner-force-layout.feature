@@ -111,3 +111,32 @@ Feature: A positioner lays its children out at once when told to
       """
     When the method "grow" of "root" is called
     Then the property "seen" of "root" is "100x40 40,0"
+
+  # Measured on Qt 6.12.1; the docs say only that forceLayout() responds to changes in the children.
+  Scenario Outline: A <kind> told to lay out with nothing changed since it was completed leaves a moved child
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        width: 400; height: 400
+        property string seen: ""
+        Component.onCompleted: {
+          second.<axis> = 99
+          positioner.forceLayout()
+          seen = positioner.width + "x" + positioner.height + " " + second.x + "," + second.y
+        }
+        <kind> {
+          id: positioner
+          Rectangle { width: 10; height: 10 }
+          Rectangle { id: second; width: 10; height: 10 }
+        }
+      }
+      """
+    Then the property "seen" of "root" is "<seen>"
+
+    Examples:
+      | kind   | axis | seen       |
+      | Row    | x    | 20x10 99,0 |
+      | Column | y    | 10x20 0,99 |

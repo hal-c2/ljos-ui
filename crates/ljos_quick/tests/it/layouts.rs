@@ -1081,6 +1081,160 @@ fn a_container_forced_around_a_frozen_one_leaves_it_until_the_thaw() {
     }
 }
 
+/// How a source is loaded, what it imports and the row it lays out with.
+type Rows = (fn(&Engine, &str) -> ObjectId, &'static str, &'static str);
+const ROWS: [Rows; 2] = [
+    (load, "QtQuick\nimport QtQuick.Layouts", "RowLayout"),
+    (load_ljos, "Ljos.Ui\nimport Ljos.Layout", "Row"),
+];
+
+/// Being frozen follows who owns what, and a layout may sit in one of
+/// another owner: a page's layout that is frozen waits for the thaw when
+/// something in it that is not frozen changes its size, or only how small
+/// it can be.
+#[test]
+fn a_frozen_layout_around_one_that_is_not_waits_for_the_thaw() {
+    for (load, import, kind) in ROWS {
+        for (change, to, asked) in [
+            ("wide", 40.0, true),
+            ("wide", 40.0, false),
+            ("least", 30.0, true),
+            ("least", 30.0, false),
+        ] {
+            let what = format!("{kind}, {change}, asked {asked}");
+            let e = engine();
+            let root = load(
+                &e,
+                &format!(
+                    r#"
+import {import}
+Item {{
+    id: root
+    width: 400; height: 300
+    property real wide: 30
+    property real least: 10
+    Row {{
+        objectName: "box"
+        {kind} {{
+            objectName: "page"; spacing: 0; width: 40
+            Item {{
+                objectName: "rest"; implicitWidth: 30; implicitHeight: 10
+                Layout.fillWidth: true
+            }}
+        }}
+    }}
+    {kind} {{
+        objectName: "visitor"; spacing: 0
+        Layout.fillWidth: true
+        Item {{
+            implicitWidth: root.wide; implicitHeight: 10
+            Layout.fillWidth: true; Layout.minimumWidth: root.least
+        }}
+    }}
+}}
+"#
+                ),
+            );
+            let mut s = scene(&e, root, 400.0, 300.0);
+            let [page, visitor] = ["page", "visitor"].map(|n| find(&e, root, n));
+            ljos_quick::set_parent_item(&e, visitor, Some(page)).unwrap();
+            frame(&mut s, &e);
+            let widths =
+                |e: &Engine| ["rest", "visitor"].map(|n| num(e, find(e, root, n), "width"));
+            let was = (widths(&e), num(&e, page, "implicitWidth"));
+            assert_eq!(was.0.iter().sum::<f64>(), 40.0, "{what}: at first");
+            let runs = layout_runs(&e, page);
+            e.set_frozen(page, true).unwrap();
+            set(&e, root, change, Value::Real(to));
+            if asked {
+                force(&e, root);
+            } else {
+                frame(&mut s, &e);
+            }
+            let now = (widths(&e), num(&e, page, "implicitWidth"));
+            assert_eq!(now, was, "{what}: frozen");
+            assert_eq!(layout_runs(&e, page), runs, "{what}: frozen");
+            e.set_frozen(page, false).unwrap();
+            frame(&mut s, &e);
+            assert!(layout_runs(&e, page) > runs, "{what}: thawed");
+            let [rest, visitor] = widths(&e);
+            assert_eq!(rest + visitor, 40.0, "{what}: thawed");
+            assert!(visitor > was.0[1], "{what}: {visitor}, was {was:?}");
+        }
+    }
+}
+
+/// A frozen layout is given its size by one around it that is not, and
+/// shares it out at the thaw; also when it was frozen before the first
+/// frame.
+#[test]
+fn a_frozen_layout_given_a_new_size_shares_it_out_at_the_thaw() {
+    for (load, import, kind) in ROWS {
+        for first in [true, false] {
+            let what = format!("{kind}, frozen before the first frame {first}");
+            let e = engine();
+            let root = load(
+                &e,
+                &format!(
+                    r#"
+import {import}
+Item {{
+    width: 400; height: 300
+    {kind} {{
+        objectName: "around"; width: 100
+        {kind} {{
+            objectName: "page"; Layout.fillWidth: true
+            Item {{
+                objectName: "inner"; implicitWidth: 30; implicitHeight: 10
+                Layout.fillWidth: true
+            }}
+        }}
+    }}
+}}
+"#
+                ),
+            );
+            let mut s = scene(&e, root, 400.0, 300.0);
+            let [around, page, inner] = ["around", "page", "inner"].map(|n| find(&e, root, n));
+            if first {
+                e.set_frozen(page, true).unwrap();
+                frame(&mut s, &e);
+            } else {
+                frame(&mut s, &e);
+                assert_eq!(num(&e, inner, "width"), 100.0, "{what}: at first");
+                e.set_frozen(page, true).unwrap();
+            }
+            let was = num(&e, inner, "width");
+            set(&e, around, "width", Value::Real(200.0));
+            frame(&mut s, &e);
+            assert_eq!(num(&e, page, "width"), 200.0, "{what}: frozen");
+            assert_eq!(num(&e, inner, "width"), was, "{what}: frozen");
+            e.set_frozen(page, false).unwrap();
+            frame(&mut s, &e);
+            assert_eq!(num(&e, inner, "width"), 200.0, "{what}: thawed");
+        }
+    }
+}
+
+/// `Ljos.Layout`'s Row and Column put a moved child back whenever they are
+/// asked, before the first frame too. QtQuick's leave it, as Qt's do
+/// (`features/layouts/positioner-force-layout.feature`).
+#[test]
+fn an_arrangement_asked_before_the_first_frame_puts_a_moved_child_back() {
+    for (kind, axis) in [("Row", "x"), ("Column", "y")] {
+        let e = engine();
+        let first = r#"Item { width: 10; height: 10 }"#;
+        let src = forced_source("Ljos.Ui\nimport Ljos.Layout", kind, first);
+        let root = load_ljos(&e, &src);
+        let second = find(&e, root, "second");
+        for _ in 0..2 {
+            force(&e, root);
+            assert_eq!(num(&e, second, axis), 10.0, "{kind}");
+            set(&e, second, axis, Value::Real(99.0));
+        }
+    }
+}
+
 /// A Text's content changed, as the child or inside it: the width its
 /// new text takes is measured.
 #[test]

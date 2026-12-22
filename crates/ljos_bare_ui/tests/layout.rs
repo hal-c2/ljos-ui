@@ -893,3 +893,149 @@ Item {
         has(second, "the binding's next");
     }
 }
+
+/// A child a script only put in the box's `children`, which is another
+/// item's, is measured with the rest: a box, whose size its effect gives.
+#[test]
+fn a_box_forced_measures_a_child_that_is_only_in_its_list() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Item {
+    width: 400; height: 300
+    Row { objectName: "box"; Item { width: 5; height: 5 } }
+    Column {
+        objectName: "listed"
+        Item { objectName: "inner"; implicitWidth: 30; implicitHeight: 10 }
+    }
+}
+"#,
+    );
+    let [box_, listed] = ["box", "listed"].map(|n| find(&e, root, n));
+    let children = ljos_bare_ui::Item::CHILDREN.index;
+    e.list_push(box_, children, listed).unwrap();
+    assert_eq!(num(&e, root, "box", "width"), 35.0);
+    e.batch(|| {
+        set(&e, root, "inner", "implicitWidth", Value::Real(40.0));
+        e.invoke_by_name(box_, "forceLayout", &[]).unwrap();
+        assert_eq!(num(&e, root, "box", "width"), 45.0, "asked");
+    });
+    assert_eq!(
+        num(&e, root, "box", "width"),
+        45.0,
+        "once the batch is over"
+    );
+}
+
+/// Being frozen follows who owns what, and a box may sit in one of another
+/// owner: a frozen box waits for the thaw when something in it that is not
+/// frozen changes its size, or only how small it can be.
+#[test]
+fn a_frozen_box_around_one_that_is_not_waits_for_the_thaw() {
+    for (change, to, asked) in [
+        ("wide", 40.0, true),
+        ("wide", 40.0, false),
+        ("least", 30.0, true),
+        ("least", 30.0, false),
+    ] {
+        let what = format!("{change}, asked {asked}");
+        let (e, root) = load(
+            r#"
+import Ljos.Ui
+import Ljos.Layout
+Item {
+    id: root
+    width: 400; height: 300
+    property real wide: 30
+    property real least: 10
+    Row {
+        objectName: "box"
+        Row {
+            objectName: "page"; width: 40
+            Item {
+                objectName: "rest"; implicitWidth: 30; implicitHeight: 10
+                Layout.fillWidth: true
+            }
+        }
+    }
+    Row {
+        objectName: "visitor"
+        Layout.fillWidth: true
+        Item {
+            implicitWidth: root.wide; implicitHeight: 10
+            Layout.fillWidth: true; Layout.minimumWidth: root.least
+        }
+    }
+}
+"#,
+        );
+        let [box_, page, visitor] = ["box", "page", "visitor"].map(|n| find(&e, root, n));
+        let data = ljos_bare_ui::Item::DATA.index;
+        e.list_append(page, data, visitor).unwrap();
+        let widths = || {
+            [
+                num(&e, root, "rest", "width"),
+                num(&e, root, "visitor", "width"),
+                num(&e, root, "page", "implicitWidth"),
+            ]
+        };
+        let was = widths();
+        assert_eq!(was[0] + was[1], 40.0, "{what}: at first");
+        let runs = layout_runs(&e, page);
+        e.set_frozen(page, true).unwrap();
+        e.batch(|| {
+            e.write_by_name(root, change, Value::Real(to)).unwrap();
+            if asked {
+                e.invoke_by_name(box_, "forceLayout", &[]).unwrap();
+                assert_eq!(widths(), was, "{what}: asked");
+            }
+        });
+        assert_eq!(widths(), was, "{what}: frozen");
+        assert_eq!(layout_runs(&e, page), runs, "{what}: frozen");
+        e.set_frozen(page, false).unwrap();
+        let [rest, visitor, _] = widths();
+        assert_eq!(rest + visitor, 40.0, "{what}: thawed");
+        assert!(visitor > was[1], "{what}: {visitor}, was {was:?}");
+    }
+}
+
+/// A frozen box is given its size by one around it that is not, and shares
+/// it out at the thaw.
+#[test]
+fn a_frozen_box_given_a_new_size_shares_it_out_at_the_thaw() {
+    let (e, root) = load(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Item {
+    width: 400; height: 300
+    Row {
+        objectName: "around"; width: 100
+        Row {
+            objectName: "page"; Layout.fillWidth: true
+            Item {
+                objectName: "inner"; implicitWidth: 30; implicitHeight: 10
+                Layout.fillWidth: true
+            }
+        }
+    }
+}
+"#,
+    );
+    expect(
+        &e,
+        root,
+        &[("page", "width", 100.0), ("inner", "width", 100.0)],
+    );
+    let page = find(&e, root, "page");
+    e.set_frozen(page, true).unwrap();
+    set(&e, root, "around", "width", Value::Real(200.0));
+    expect(
+        &e,
+        root,
+        &[("page", "width", 200.0), ("inner", "width", 100.0)],
+    );
+    e.set_frozen(page, false).unwrap();
+    expect(&e, root, &[("inner", "width", 200.0)]);
+}
