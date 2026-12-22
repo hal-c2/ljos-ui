@@ -122,6 +122,63 @@ Feature: Interfaces in a TypeScript module, as TypeScript checks them
         ljos: 3 errors
         """
 
+    # TypeScript: TS2430 at 3 and 4 twice each (`A`'s number index and `B`'s `x`), at 6 once, for
+    # `x`, and at 10, for `T3`'s `b`, beside a TS2411 there for `a`. A base is held to by its
+    # members, then by its index signatures, before the next base is. Ljós says one thing at a
+    # place, the first of them in the order the bases are written.
+    Scenario: An interface is told the first base it breaks, by a member before an index signature
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface A { [key: number]: string }
+        interface B { x: string }
+        interface C extends A, B { [key: number]: boolean; x: number }
+        interface D extends B, A { [key: number]: boolean; x: number }
+        interface AB { [key: number]: string; x: string }
+        interface E extends AB { [key: number]: boolean; x: number }
+        interface T1 { a: string }
+        interface T2 { [key: string]: number }
+        interface T3 { a: string; b: string }
+        interface F extends T1, T2, T3 { b: number }
+        export type All = C | D | E | F
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:11: error: a number key of `C` is a boolean, and every number key of `A`, which it extends, is a string [ts-assign-type]
+        objects.ts:4:11: error: `D` extends `B`, where `x` is a string; this makes it a number [ts-assign-type]
+        objects.ts:6:11: error: `E` extends `AB`, where `x` is a string; this makes it a number [ts-assign-type]
+        objects.ts:10:11: error: `F` extends `T3`, where `b` is a string; this makes it a number [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+    # TypeScript: TS2411 at 4, TS2320 at 5, TS2430 at 6; 7 is accepted, as its key is a name
+    # spelled as the symbol is written. A member keyed by a well-known symbol is held to a base's
+    # as one keyed by a name is.
+    Scenario: A symbol's member of an interface is held to each interface it extends
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface S { [key: symbol]: number }
+        interface N { [Symbol.dispose](): void }
+        interface M { [Symbol.dispose]: number }
+        interface F extends S, N {}
+        interface G extends N, M {}
+        interface H extends N { [Symbol.dispose]: string }
+        interface I extends N { "[Symbol.dispose]": string }
+        export type All = F | G | H | I
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:11: error: `[Symbol.dispose]` is a function, and every symbol key of this object type is a number [ts-assign-type]
+        objects.ts:5:11: error: `G` extends `N` and `M`, which declare `[Symbol.dispose]` differently: declare it in `G` [ts-assign-type]
+        objects.ts:6:11: error: `H` extends `N`, where `[Symbol.dispose]` is a function; this makes it a string [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
   Rule: A generic interface is read with the type arguments it is given
 
     # TypeScript: TS2322 at 3, 4, 7 and 8.
@@ -145,6 +202,65 @@ Feature: Interfaces in a TypeScript module, as TypeScript checks them
         objects.ts:4:31: error: `m.x` is a string; this gives it a number [ts-assign-type]
         objects.ts:7:23: error: `h.a` is a string; this gives it a number [ts-assign-type]
         objects.ts:8:23: error: `n.x` is a string; this gives it a number [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+    # TypeScript: TS2430 at 4 and 9, TS2413 at 5 and 7, TS2411 at 8 and 10, TS2322 at 12; 6 and 11
+    # are accepted. An index signature of each kind of key is read with the type arguments, and an
+    # interface is held to it so.
+    Scenario: A generic interface's index signatures hold what extends it by its type arguments
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface G<T> { [key: string]: T }
+        interface P<T> { [key: `k${string}`]: T }
+        interface Y<T> { [key: symbol]: T }
+        interface A extends G<string>, G<number> {}
+        interface B extends G<string>, P<number> {}
+        interface C<T> extends G<T> { [key: `k${string}`]: T }
+        interface D<T> extends G<T> { [key: `k${string}`]: string }
+        interface E extends Y<string> { [Symbol.dispose]: number }
+        interface F<T> extends Y<T> { [key: symbol]: string }
+        interface I<T> extends G<string> { a: T }
+        interface K<T extends string> extends G<string> { a: T }
+        export const c: C<string> = { a: "a", kb: 1 }
+        export type All = A | B | D<number> | E | F<number> | I<number> | K<"a">
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:11: error: a string key of `A` is a string, and every string key of `G<number>`, which it extends, is a number [ts-assign-type]
+        objects.ts:5:11: error: a `k${string}` key of this object type is a number, and every string key is a string: a `k${string}` key is a string key too [ts-assign-type]
+        objects.ts:7:31: error: a `k${string}` key of this object type is a string, and every string key is a `T`: a `k${string}` key is a string key too [ts-assign-type]
+        objects.ts:8:33: error: `[Symbol.dispose]` is a number, and every symbol key of this object type is a string [ts-assign-type]
+        objects.ts:9:11: error: a symbol key of `F` is a string, and every symbol key of `Y<T>`, which it extends, is a `T` [ts-assign-type]
+        objects.ts:10:36: error: `a` is a `T`, and every string key of this object type is a string [ts-assign-type]
+        objects.ts:12:39: error: `c.kb` is a string; this gives it a number [ts-assign-type]
+        2 files, 7 errors, 0 warnings
+        ljos: 7 errors
+        """
+
+    # TypeScript: TS2322 at 3, 4, 5 and 6, each naming the union in the order it is here: one
+    # interface given different type arguments goes by them, in the order their own union would.
+    Scenario: A union of one generic interface's types is written in the order of their type arguments
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface Box<T> { item: T }
+        interface Zed { z: 1 }
+        export const two = (given: Box<number> | Box<string>): number => given
+        export const flipped = (given: Box<string> | Box<number>): number => given
+        export const many = (given: Zed | Box<boolean> | Box<string> | Box<number>): number => given
+        export const nested = (given: Box<Zed> | Box<Box<string>> | Box<number>): number => given
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:66: error: this function returns a number; this gives it `Box<string>` or `Box<number>` [ts-assign-type]
+        objects.ts:4:70: error: this function returns a number; this gives it `Box<string>` or `Box<number>` [ts-assign-type]
+        objects.ts:5:88: error: this function returns a number; this gives it `Box<string>` or `Box<number>` or `Box<boolean>` or `Zed` [ts-assign-type]
+        objects.ts:6:85: error: this function returns a number; this gives it `Box<number>` or `Box<Box<string>>` or `Box<Zed>` [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
