@@ -12,9 +12,9 @@
 //!
 //! Differences from Qt: the window's `x` and `y` stay what they were (Qt
 //! reports where it is in the container's window). Its pictures are the
-//! container's window's, which hears `frameSwapped` for them, and what is
-//! in it is hidden and disabled with the container; in Qt 6.11 the window
-//! hears its own, and its items stay visible and enabled. A window taken
+//! container's window's, which hears `frameSwapped` for them; in Qt 6.11
+//! the window hears its own. In a hidden container it is not drawn but
+//! still reads `visible: true`, where Qt's reads false. A window taken
 //! out of its container is a window of its own again only once the scene
 //! or the host takes it, as one made with no parent is. A container a hot
 //! reload took out of the file gives its window back too, since the file

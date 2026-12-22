@@ -16,7 +16,9 @@ Item {
     implicitWidth: IOSStyle.activitySize
     implicitHeight: IOSStyle.activitySize
 
-    QtObject {
+    // An item's, so that the step asks for no frames while nobody can see
+    // the spokes.
+    Item {
         id: turning
         property int step: 0
     }

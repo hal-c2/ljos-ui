@@ -19,13 +19,13 @@ Rectangle {
 
     RenderStatistics { id: stats }
 
-    // Only while the panel is shown: a hidden one wakes nothing. The
-    // numbers are copied, so a scene that is not drawn changes none of
-    // them and nothing is painted.
+    // Only while the panel and its window are shown: a hidden one wakes
+    // nothing. The numbers are copied, so a scene that is not drawn
+    // changes none of them and nothing is painted.
     Timer {
         interval: 500
         repeat: true
-        running: root.visible && root.source !== null
+        running: root.visible && root.source !== null && root.Window.visibility !== Window.Hidden
         onTriggered: stats.refresh()
     }
 

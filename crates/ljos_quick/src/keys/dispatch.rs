@@ -24,7 +24,7 @@ use super::attached::{
 use super::{event, key, shortcut};
 use crate::focus::{FocusReason, tab, tree as focus};
 use crate::input::{KeyEvent, KeyKind, Modifiers};
-use crate::item::{Item, is_item};
+use crate::item::{Item, is_item, on_screen_now};
 use crate::scene::QuickScene;
 
 /// A tree deeper than this, or a chain of `forwardTo` or `KeyNavigation`
@@ -86,10 +86,10 @@ fn tab_reason(forward: bool) -> FocusReason {
 }
 
 /// Whether focus can go to the item: shown and enabled, with all its
-/// parents.
+/// parents and its window.
 fn takes_focus(engine: &Engine, item: ObjectId) -> bool {
     is_item(engine, item)
-        && engine.read(item, Item::VISIBLE.index).to_boolean()
+        && on_screen_now(engine, item)
         && engine.read(item, Item::ENABLED.index).to_boolean()
 }
 

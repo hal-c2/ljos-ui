@@ -74,6 +74,27 @@ Feature: A window shown in a WindowContainer
     Then the property "width" of "shown" is 50
     And the property "height" of "shown" is 40
 
+  @api-QtQuick.WindowContainer.window @api-QtQuick.Item.visible @api-QtQuick.Item.enabled
+  Scenario Outline: The window's items stay <property> when the container is not
+    Given the QML:
+      """qml
+      import QtQuick
+      Window {
+        width: 200; height: 100; visible: true
+        Window { id: shown; width: 30; height: 25; Item { objectName: "inside" } }
+        WindowContainer { objectName: "box"; window: shown }
+      }
+      """
+    When 50 milliseconds pass
+    And the property "<property>" of "box" is set to false
+    And 50 milliseconds pass
+    Then the property "<property>" of "inside" is true
+
+    Examples:
+      | property |
+      | visible  |
+      | enabled  |
+
   @api-QtQuick.WindowContainer.window
   Scenario: A container that is destroyed takes the window it shows with it
     Given the QML:

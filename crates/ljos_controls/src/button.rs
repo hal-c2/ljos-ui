@@ -26,7 +26,7 @@ use ljos_quick::focus::{FocusReason, force_active_focus};
 use ljos_quick::keys::{KeyItem, Shortcut, key, register_key_item};
 use ljos_quick::{
     DOUBLE_CLICK_INTERVAL, Item, KeyEvent, Modifiers, PointerEvent, PointerItem, child_items,
-    contains_point, is_item, register_pointer_item,
+    contains_point, is_item, on_screen, register_pointer_item,
 };
 use ljos_render::kurbo;
 use ljos_runtime::Time;
@@ -348,11 +348,7 @@ fn make_mnemonic(engine: &Engine, obj: ObjectId, st: &ButtonState) -> Result<(),
         }
     })?;
     engine.bind(s, Shortcut::ENABLED.index, move |e| {
-        Value::Bool(
-            flag(e, obj, Item::ENABLED.index)
-                && flag(e, obj, Item::VISIBLE.index)
-                && !in_menu(e, obj),
-        )
+        Value::Bool(flag(e, obj, Item::ENABLED.index) && on_screen(e, obj) && !in_menu(e, obj))
     })?;
     engine.connect_by_name(s, "activated", move |e, _| {
         if e.is_alive(obj) && takes_input(e, obj) {

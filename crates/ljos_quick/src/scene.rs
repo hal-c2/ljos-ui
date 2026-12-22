@@ -911,6 +911,7 @@ pub(crate) fn reshaped(cx: &ljos_engine::Cx<'_>, p: PropIndex) {
 /// Qt, so this cannot wait for the frame.
 pub(crate) fn visible_changed(cx: &ljos_engine::Cx<'_>, p: PropIndex) {
     let _hold = cx.engine.hold_change_observers(cx.this, p);
+    crate::item::window_visible_changed(cx.engine, cx.this);
     reshaped(cx, p);
     told_inherited(cx.engine, cx.this, p);
 }
@@ -4189,14 +4190,9 @@ impl QuickScene {
         // What was hidden since the frame is still in its picture: a tool
         // tip that closed as the pointer moved off what it was shown for,
         // on the move just before this press. qml6 finds the items as they
-        // are, so the pointer goes through it. `visible` tells what an
-        // item inherits at once, so its own is enough.
+        // are, so the pointer goes through it.
         if !self.shared.borrow().queued[Dirty::GEOM.slot()].is_empty() {
-            hits.retain(|o| {
-                engine
-                    .untrack(|| engine.read(*o, Item::VISIBLE.index))
-                    .to_boolean()
-            });
+            hits.retain(|o| crate::item::on_screen_now(engine, *o));
         }
         crate::layer::trim(engine, self.layer, &mut hits);
         hits
@@ -4898,8 +4894,7 @@ fn text_polish(e: &Engine, obj: ObjectId, t: TextInputs, shared: &SharedRc) {
     // only not shown yet (new, as a view makes its rows) is measured by
     // the polish, which its first frame needs anyway.
     let blank = t.rich.is_none() && t.text.is_empty();
-    if polish && (blank || (!shown && !e.untrack(|| e.read(obj, Item::VISIBLE.index)).to_boolean()))
-    {
+    if polish && (blank || (!shown && !crate::item::on_screen_now(e, obj))) {
         let lazy = t.clone();
         let t = Rc::new(t);
         let keep = |s: &mut Shared, t: Rc<TextInputs>| {
@@ -5097,11 +5092,19 @@ fn inherit_prop(
         // follows a disabled ancestor nor disables what is inside.
         mouse_area || parent.is_none_or(|q| item_enabled(e, q))
     } else {
-        parent.is_none_or(|q| e.read(q, p).to_boolean())
+        // A hidden window hides none of its items: they read as they were
+        // given, and `on_screen` says whether they can be seen.
+        parent.is_none_or(|q| e.read(q, p).to_boolean() || crate::item::is_window(e, q))
     };
     // A window declared inside an item is a window of its own, which the
-    // item neither hides nor disables. Asked only under one that is off.
-    let parent_on = parent_on || crate::item::stands_alone(e, obj);
+    // item neither hides nor disables. One in a container goes away with
+    // it, but is not disabled. Asked only under one that is off.
+    let parent_on = parent_on
+        || if p == Item::ENABLED.index {
+            crate::item::is_window(e, obj)
+        } else {
+            crate::item::stands_alone(e, obj)
+        };
     match inherit_one(e, obj, p, shared, parent_on) {
         Ok(true) => *last = p,
         Ok(false) => {}

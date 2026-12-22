@@ -30,7 +30,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use slotmap::{Key, KeyData};
 
 use crate::input::PointerEvent;
-use crate::item::{Item, is_a, is_unset_tracked, num};
+use crate::item::{Item, is_a, is_unset_tracked, is_window, num, on_screen, on_screen_now};
 use crate::loader::shown_children;
 use crate::repeater::Repeater;
 use crate::scene::{QuickScene, SCENE_CATEGORY};
@@ -1241,6 +1241,11 @@ impl A11yPass {
             return;
         }
         let key = key_of(obj);
+        // A window shown or hidden, whether or not it is told of itself,
+        // puts what is in it in or takes it out.
+        if is_window(engine, obj) {
+            self.restructure.insert(obj);
+        }
         match d {
             Some(mut data) => {
                 if let Some(old) = self.tree.get(key) {
@@ -1344,6 +1349,11 @@ impl A11yPass {
                 out.push(key);
                 continue;
             }
+            // What is in a hidden window reads visible, but is not there.
+            let visible = engine.untrack(|| engine.read(o, Item::VISIBLE.index));
+            if !visible.to_boolean() && is_window(engine, o) {
+                continue;
+            }
             let mut kids = engine.untrack(|| described_children(engine, o));
             kids.reverse();
             stack.extend(kids);
@@ -1361,6 +1371,12 @@ fn warn(engine: &Engine, msg: String) {
 fn describe(e: &Engine, obj: ObjectId, is_text: bool) -> Option<NodeData> {
     // `visible` already reads false under a hidden ancestor.
     if !e.read(obj, Item::VISIBLE.index).to_boolean() {
+        return None;
+    }
+    // In a hidden window it is told of once the window is shown. Only
+    // then does it follow the window: an item on the screen is taken out
+    // with it by the walk that lists the children.
+    if !on_screen_now(e, obj) && !on_screen(e, obj) {
         return None;
     }
     let att = e.existing_attached_object(obj, &attacher())?;

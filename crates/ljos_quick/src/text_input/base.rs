@@ -26,7 +26,9 @@ use super::pointer::PointerState;
 use super::{cursor_position, selection_mode};
 use crate::enums::{align, wrap_mode};
 use crate::focus;
-use crate::item::{Item, bump_node, init_item, is_item, is_unset, write_computed};
+use crate::item::{
+    Item, bump_node, init_item, is_item, is_unset, on_screen, on_screen_now, write_computed,
+};
 use crate::tree::set_parent_item;
 
 /// The log category of an editor that cannot do its work.
@@ -94,6 +96,8 @@ pub(crate) struct State {
     /// The blinking cursor is in its shown half.
     pub blink_on: bool,
     pub blink_timer: Option<ObjectId>,
+    /// [`follow_screen`] has made its effect.
+    pub follows_screen: bool,
     pub layout_epoch: Option<NodeId>,
     /// Counts the changes of highlight spans that change the glyphs, which
     /// the layout reads.
@@ -623,9 +627,9 @@ pub(crate) fn init_editor(engine: &Engine, obj: ObjectId) -> Result<(), EngineEr
             check(e, "readOnly", publish(e, obj, &st));
         }
     })?;
-    for p in [Item::VISIBLE.index, TextEditor::CURSOR_VISIBLE.index] {
-        engine.watch(obj, p, move |e, _| sync_blink(e, obj))?;
-    }
+    engine.watch(obj, TextEditor::CURSOR_VISIBLE.index, move |e, _| {
+        cursor_changed(e, obj);
+    })?;
     engine.watch(obj, TextEditor::CURSOR_DELEGATE.index, move |e, _| {
         check(e, "cursorDelegate", sync_delegate(e, obj));
         sync_blink(e, obj);
@@ -656,7 +660,7 @@ pub(crate) fn init_editor(engine: &Engine, obj: ObjectId) -> Result<(), EngineEr
         focus_changed(engine, obj, true);
     }
     sync_delegate(engine, obj)?;
-    sync_blink(engine, obj);
+    cursor_changed(engine, obj);
     Ok(())
 }
 
@@ -966,8 +970,35 @@ fn focus_changed(engine: &Engine, obj: ObjectId, active: bool) {
 /// draws it itself.
 fn blinks(engine: &Engine, obj: ObjectId, st: &SharedState) -> bool {
     st.borrow().delegate.is_none()
-        && flag(engine, obj, Item::VISIBLE.index)
         && flag(engine, obj, TextEditor::CURSOR_VISIBLE.index)
+        && on_screen_now(engine, obj)
+}
+
+/// `cursorVisible` changed, or the editor is new.
+fn cursor_changed(engine: &Engine, obj: ObjectId) {
+    if flag(engine, obj, TextEditor::CURSOR_VISIBLE.index) {
+        follow_screen(engine, obj);
+    }
+    sync_blink(engine, obj);
+}
+
+/// Stops the blinking while the editor cannot be seen. Made with the
+/// first cursor: most editors never show one.
+fn follow_screen(engine: &Engine, obj: ObjectId) {
+    let Some(st) = state_of(engine, obj) else {
+        return;
+    };
+    if std::mem::replace(&mut st.borrow_mut().follows_screen, true) {
+        return;
+    }
+    let last = std::cell::Cell::new(None);
+    let made = engine.effect_in(obj, move |e| {
+        let on = on_screen(e, obj);
+        if last.replace(Some(on)).is_some_and(|was| was != on) {
+            e.untrack(|| sync_blink(e, obj));
+        }
+    });
+    check(engine, "cursor", made.map(|_| ()));
 }
 
 /// Starts or stops the blink timer. It is an engine `Timer` the editor
