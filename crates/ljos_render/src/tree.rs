@@ -307,12 +307,17 @@ pub struct RenderTree {
     /// node's bools already fill its padding, so a flag would make every
     /// node bigger.
     pub(crate) alone: Vec<Alone>,
+    /// What the next one is given as its [`Alone::seq`].
+    next_alone: u64,
 }
 
 /// A node drawn on its own, and what it was last composed against.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Alone {
     pub(crate) node: NodeId,
+    /// Counts up with each node set alone. The list itself is reordered
+    /// in place, so it does not hold that order.
+    seq: u64,
     pub(crate) parent_world: Affine,
     pub(crate) stamp: u64,
 }
@@ -337,6 +342,7 @@ impl RenderTree {
             content_rebuilds: 0,
             cache: None,
             alone: Vec::new(),
+            next_alone: 0,
         }
     }
 
@@ -664,8 +670,11 @@ impl RenderTree {
         }
         self.alone.retain(|a| a.node != id);
         if alone {
+            let seq = self.next_alone;
+            self.next_alone += 1;
             self.alone.push(Alone {
                 node: id,
+                seq,
                 parent_world: Affine::IDENTITY,
                 stamp: 0,
             });
@@ -898,22 +907,29 @@ impl RenderTree {
         }
     }
 
-    /// Drop the nodes removed from the tree, and put those above
-    /// before those below them; otherwise they stay in the order they were
-    /// set, which is the order they are drawn in.
+    /// Drop the nodes removed from the tree, and put the rest in the order
+    /// they were set, which is the order they are drawn in, but for one set
+    /// after another it holds, which goes right before that one. Only
+    /// that: how deep in the tree a node is says nothing of what it covers,
+    /// so moving the node that holds it does not restack it.
     pub(crate) fn order_alone(&mut self) {
         let nodes = &self.nodes;
         self.alone.retain(|a| nodes.contains_key(a.node));
-        // Stable, and in place for the few there are.
-        self.alone.sort_by_key(|a| {
-            let mut depth = 0usize;
-            let mut at = nodes[a.node].parent;
+        self.alone.sort_unstable_by_key(|a| a.seq);
+        // In place, for the few there are.
+        for i in 0..self.alone.len().saturating_sub(1) {
+            let mut outermost = None;
+            let mut at = nodes[self.alone[i].node].parent;
             while let Some(p) = at {
-                depth += 1;
+                if let Some(j) = self.alone[i + 1..].iter().position(|a| a.node == p) {
+                    outermost = Some(i + 1 + j);
+                }
                 at = nodes[p].parent;
             }
-            depth
-        });
+            if let Some(j) = outermost {
+                self.alone[i..=j].rotate_right(1);
+            }
+        }
     }
 
     fn walk_from(&mut self, id: NodeId, top: bool, visit: &mut impl FnMut(NodeId)) {
