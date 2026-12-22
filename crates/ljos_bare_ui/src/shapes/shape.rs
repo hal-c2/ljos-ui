@@ -248,7 +248,7 @@ fn fill_holds(engine: &Engine, shape: ObjectId, p: kurbo::Point) -> bool {
 /// path that did not change is not built again.
 pub fn paint(engine: &Engine, obj: ObjectId, _size: Size, out: &mut DisplayListBuilder) {
     for path in shape_paths(engine, obj) {
-        let Some(p) = PathPaint::read(engine, path) else {
+        let Some(p) = PathPaint::read(engine, obj, path) else {
             continue;
         };
         if let Some((rule, brush)) = p.fill {

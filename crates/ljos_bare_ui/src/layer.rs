@@ -11,11 +11,20 @@
 //! visibility are not in it. Nothing is drawn for an item nobody samples,
 //! and the item itself is drawn in the scene as it is without a layer.
 //!
+//! A picture may have others in it: a layer's, through a `Shape` in the
+//! item, and a [`crate::MultiEffect`]'s. Those are brought up to date before
+//! it, and what samples each is told as soon as it is taken, so one taking
+//! has them all as the frame shows them.
+//!
 //! What samples a picture is given it as the desktop's `SourcePaint` gives
 //! it: cut to `layer.sourceRect`, sized to `layer.textureSize` (smoothly or
 //! to the nearest pixel, by `layer.smooth`), mirrored by
 //! `layer.textureMirroring` and repeated by `layer.wrapMode`. One that is
-//! not `layer.live` keeps the picture it was first given.
+//! not `layer.live` keeps the picture the frame that first takes it ends
+//! with, and in it whatever each layer in it gave in that frame: its
+//! picture, or the colour its reader fills with when it was not enabled yet
+//! or past the budget. Nothing that comes later gets in, as in Qt, and so
+//! nothing is asked again for it.
 //!
 //! The picture and the copy given out of it, cut, sized or mirrored, are
 //! held within the [`crate::PictureBudget`], with every buffer they are made
@@ -28,7 +37,7 @@
 //! ([`Layers::revalidate`]).
 
 use alloc::vec::Vec;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 
 use ljos_engine::{Engine, LjosType, ObjectId, Value};
 use ljos_render::ImageHandle;
@@ -41,9 +50,19 @@ use crate::item::{Item, LayerProps};
 #[derive(Debug, Default)]
 pub struct Layers {
     pictures: RefCell<FxHashMap<ObjectId, Picture>>,
-    /// The item each reader samples: a picture no reader samples any more
-    /// is let go, though its layer stays enabled.
-    readers: RefCell<FxHashMap<ObjectId, ObjectId>>,
+    /// By reader: a picture no reader samples any more is let go, though its
+    /// layer stays enabled.
+    readers: RefCell<FxHashMap<ObjectId, Read>>,
+    /// The frame being made, counted by [`Self::next_frame`].
+    frame: Cell<u64>,
+}
+
+/// What a reader, a `ShapePath`, samples.
+#[derive(Clone, Copy, Debug)]
+struct Read {
+    item: ObjectId,
+    /// The `Shape` that draws the reader: where the picture is drawn.
+    shape: ObjectId,
 }
 
 /// A wanted layer's picture.
@@ -63,6 +82,8 @@ enum Picture {
 #[derive(Debug)]
 struct Taken {
     picture: ImageHandle,
+    /// The frame it was taken in.
+    frame: u64,
     given: Option<(How, Result<Option<ImageHandle>, NoRoom>)>,
 }
 
@@ -74,11 +95,24 @@ impl Layers {
         items
     }
 
+    /// The layers read, each with a `Shape` its picture is drawn by.
+    pub(crate) fn drawn(&self) -> Vec<(ObjectId, ObjectId)> {
+        let readers = self.readers.borrow();
+        readers.values().map(|r| (r.item, r.shape)).collect()
+    }
+
+    /// Another frame starts: a layer that is not live and has a picture
+    /// keeps it from here on.
+    pub(crate) fn next_frame(&self) {
+        self.frame.set(self.frame.get().wrapping_add(1));
+    }
+
     /// Keeps `image` as `item`'s picture.
     pub(crate) fn put(&self, item: ObjectId, image: Option<ImageHandle>) {
         let taken = match image {
             Some(picture) => Picture::Taken(Taken {
                 picture,
+                frame: self.frame.get(),
                 given: None,
             }),
             None => Picture::Empty,
@@ -106,7 +140,7 @@ impl Layers {
         let Some(Picture::Taken(taken)) = old else {
             return Vec::new();
         };
-        let Taken { picture, given } = taken;
+        let Taken { picture, given, .. } = taken;
         leave_given(given, &picture, budget);
         if picture.holders() == 1 {
             return picture.into_data();
@@ -181,12 +215,19 @@ impl Layers {
         (told, again)
     }
 
-    /// Whether `item` has a picture.
-    pub(crate) fn has(&self, item: ObjectId) -> bool {
+    /// Whether `item` is still sampled.
+    pub(crate) fn is_sampled(&self, item: ObjectId) -> bool {
+        self.pictures.borrow().contains_key(&item)
+    }
+
+    /// Whether `item` has a picture from a frame before, which stays when
+    /// its layer is not live. One taken in this frame may be taken again in
+    /// it, with a picture that fits only once the frame has let others go.
+    pub(crate) fn has_from_before(&self, item: ObjectId) -> bool {
         self.pictures
             .borrow()
             .get(&item)
-            .is_some_and(|p| matches!(p, Picture::Taken(_)))
+            .is_some_and(|p| matches!(p, Picture::Taken(t) if t.frame != self.frame.get()))
     }
 
     /// Lets `item`'s picture go, and with it the wish for one and its
@@ -219,22 +260,23 @@ impl Layers {
     /// it sampled goes with it if nothing else samples that.
     pub(crate) fn gone(&self, obj: ObjectId, budget: &PictureBudget) {
         self.read_by(obj, None, budget);
-        self.readers.borrow_mut().retain(|_, item| *item != obj);
+        self.readers.borrow_mut().retain(|_, read| read.item != obj);
         self.forget(obj, budget);
     }
 
-    /// `reader` samples `item` now, or nothing. The picture it sampled
-    /// before goes when no other reader samples it.
-    pub(crate) fn read_by(&self, reader: ObjectId, item: Option<ObjectId>, budget: &PictureBudget) {
+    /// `reader` samples what `read` says now, or nothing. The picture it
+    /// sampled before goes when no other reader samples it.
+    fn read_by(&self, reader: ObjectId, read: Option<Read>, budget: &PictureBudget) {
         let before = {
             let mut readers = self.readers.borrow_mut();
-            match item {
-                Some(item) => readers.insert(reader, item),
+            match read {
+                Some(read) => readers.insert(reader, read),
                 None => readers.remove(&reader),
             }
         };
-        if let Some(old) = before.filter(|old| Some(*old) != item)
-            && !self.readers.borrow().values().any(|i| *i == old)
+        let item = read.map(|r| r.item);
+        if let Some(old) = before.map(|r| r.item).filter(|old| Some(*old) != item)
+            && !self.readers.borrow().values().any(|r| r.item == old)
         {
             self.forget(old, budget);
         }
@@ -464,9 +506,14 @@ pub(crate) enum Texture {
     },
 }
 
-/// What `item` gives `reader`, which samples it (tracked), asking the
-/// scene for its picture when its layer is enabled.
-pub(crate) fn texture(engine: &Engine, reader: ObjectId, item: ObjectId) -> Texture {
+/// What `item` gives `reader`, which `shape` draws and which samples it
+/// (tracked), asking the scene for its picture when its layer is enabled.
+pub(crate) fn texture(
+    engine: &Engine,
+    shape: ObjectId,
+    reader: ObjectId,
+    item: ObjectId,
+) -> Texture {
     let layers = engine.extension::<Layers>();
     let budget = engine.extension::<PictureBudget>();
     if !engine.is_alive(item) || !engine.untrack(|| engine.inherits(item, Item::static_meta())) {
@@ -477,7 +524,7 @@ pub(crate) fn texture(engine: &Engine, reader: ObjectId, item: ObjectId) -> Text
         layers.read_by(reader, None, &budget);
         return Texture::None;
     }
-    layers.read_by(reader, Some(item), &budget);
+    layers.read_by(reader, Some(Read { item, shape }), &budget);
     // Followed, though the picture does not depend on it: a layer made
     // live again paints what sampled it again, and so the scene takes the
     // picture the item paints by now.
