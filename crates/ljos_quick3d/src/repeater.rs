@@ -95,7 +95,8 @@ impl DelegateHost for Host {
     }
 
     fn released(&self, e: &Engine, object: ObjectId) {
-        let _ = e.list_remove(self.0, Object3D::DATA.index, object);
+        // A script may have pushed it into `data` once more.
+        let _ = e.list_remove_all(self.0, Object3D::DATA.index, object);
     }
 
     fn moved(&self, e: &Engine) {

@@ -808,3 +808,30 @@ fn a_geometry_a_resource_loader_lists_is_resident() {
     w.advance(100).expect("advanced");
     assert_eq!(resident_meshes(&kept(&e, root)), 0);
 }
+
+/// `data` takes what a script pushes as it is, a node it has already too.
+#[test]
+fn a_node_pushed_into_its_repeaters_data_again_leaves_it_with_its_row() {
+    const TWICE: &str = r##"
+Node {
+    function said() {
+        const out = []
+        for (let i = 0; i < rep.data.length; i++) out.push(rep.data[i].objectName)
+        return out.join(" ")
+    }
+    function twice() { rep.data.push(rep.objectAt(0)); return said() }
+    // Read before the frame that destroys the node, which drops it from
+    // every list.
+    function gone() { m.remove(0); return said() }
+    ListModel { id: m; ListElement { n: "a" } ListElement { n: "b" } }
+    Repeater3D { id: rep; model: m; Node { required property string n; objectName: n } }
+}
+"##;
+    let (e, _, root) = make(TWICE, false);
+    let said = |name: &str| {
+        let got = e.invoke_by_name(root, name, &[]).expect("runs");
+        got.to_js_string().to_string()
+    };
+    assert_eq!(said("twice"), "a b a");
+    assert_eq!(said("gone"), "b");
+}

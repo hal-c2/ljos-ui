@@ -23,8 +23,8 @@ use ljos_engine::{
     ModelChange, ObjectId, Prop, PropIndex, RemovalOrder, Value, WriteKind,
 };
 use ljos_quick::{
-    DelegateModel, Item, ItemView, drive_delegate_model, is_item, set_parent_item,
-    set_parent_item_before, view_row_of,
+    DelegateModel, Item, ItemView, drive_delegate_model, follow_data, is_item, set_parent_item,
+    set_parent_item_before, unfollow_data, view_row_of,
 };
 
 use crate::button::AbstractButton;
@@ -84,6 +84,72 @@ pub(crate) struct ListState {
     /// That popup's content item when the delegates were last given their
     /// source: another one, given to the same popup, gets them anew.
     content: Cell<Option<ObjectId>>,
+    /// Whether the delegates the control places itself are as [`order`]
+    /// leaves them.
+    row_order: RowOrder,
+}
+
+/// What is known of the order of the rows among the children of the item
+/// they are in, without a look through them for each row put there.
+///
+/// Every change of that item's `data` is counted. The rows are in order
+/// while the only changes since [`order`] ran are a row put in its place
+/// or taken out; a child someone else puts among them, or takes, is one
+/// change more than those account for.
+#[derive(Default)]
+struct RowOrder {
+    /// The item whose changes are counted.
+    of: Cell<Option<ObjectId>>,
+    changes: Rc<Cell<u64>>,
+    /// The count at which the rows were last in order.
+    known_at: Cell<Option<u64>>,
+}
+
+impl RowOrder {
+    /// Counts the changes of `content` from now on, on behalf of `owner`.
+    fn follow(&self, e: &Engine, owner: ObjectId, content: ObjectId) {
+        let old = self.of.replace(Some(content));
+        if old == Some(content) {
+            return;
+        }
+        if let Some(old) = old {
+            unfollow_data(e, old, owner);
+        }
+        self.known_at.set(None);
+        let changes = self.changes.clone();
+        let count = Rc::new(move |_: &Engine| changes.set(changes.get() + 1));
+        follow_data(e, content, owner, count);
+    }
+
+    /// Whether the rows are in order among the children of `content`.
+    fn is_known(&self, content: ObjectId) -> bool {
+        self.of.get() == Some(content) && self.known_at.get() == Some(self.changes.get())
+    }
+
+    /// Runs `edit`, which puts one row in its place among the followed
+    /// item's children or takes one out of them: rows in order before it
+    /// are in order after it, unless what heard of it changed the children
+    /// too.
+    fn keeping<T>(&self, edit: impl FnOnce() -> T) -> T {
+        let known = self.known_at.get() == Some(self.changes.get());
+        let after = self.changes.get() + 1;
+        let done = edit();
+        if known && self.changes.get() == after {
+            self.known_at.set(Some(after));
+        }
+        done
+    }
+
+    /// Runs `order`, which says whether it changed `data`.
+    fn made(&self, order: impl FnOnce() -> Result<bool, EngineError>) -> Result<(), EngineError> {
+        let before = self.changes.get();
+        let own = u64::from(order()?);
+        let now = self.changes.get();
+        // Its own change may be told only when the batch ends. The rows are
+        // put in order once more then, which changes nothing.
+        self.known_at.set((now <= before + own).then_some(now));
+        Ok(())
+    }
 }
 
 impl Drop for ListState {
@@ -422,7 +488,9 @@ fn rows_home(k: &ListKind, engine: &Engine, owner: ObjectId) -> Option<ObjectId>
 
 /// Puts `items` at the end of `parent`'s lists of children, in their
 /// order: a positioner lays its children out in the order of the list.
-fn order(engine: &Engine, parent: ObjectId, items: &[ObjectId]) -> Result<(), EngineError> {
+/// Whether `data` was not so already.
+fn order(engine: &Engine, parent: ObjectId, items: &[ObjectId]) -> Result<bool, EngineError> {
+    let mut changed = false;
     for p in [Item::CHILDREN.index, Item::DATA.index] {
         let Value::List(old) = engine.untrack(|| engine.read(parent, p)) else {
             continue;
@@ -435,11 +503,13 @@ fn order(engine: &Engine, parent: ObjectId, items: &[ObjectId]) -> Result<(), En
                 .filter(|i| old.iter().any(|v| v.as_object() == Some(**i)))
                 .map(|i| Value::Object(*i)),
         );
-        if new.as_slice() != old.as_slice() {
+        // `data` is the last of the two.
+        changed = new.as_slice() != old.as_slice();
+        if changed {
             engine.write_internal(parent, p, Value::list(new), WriteKind::Initial)?;
         }
     }
-    Ok(())
+    Ok(changed)
 }
 
 struct Host {
@@ -448,24 +518,9 @@ struct Host {
 }
 
 impl Host {
-    /// Whether the lists of `content` end with a row of this control, as
-    /// [`order`] leaves them: a child put there since comes after it.
-    fn rows_are_last(&self, e: &Engine, content: ObjectId) -> bool {
-        let owners = e.extension::<RowOwners>();
-        let owners = owners.of.borrow();
-        [Item::CHILDREN.index, Item::DATA.index].iter().all(|p| {
-            let last = match e.untrack(|| e.read(content, *p)) {
-                Value::List(l) => l.last().and_then(Value::as_object),
-                _ => None,
-            };
-            last.and_then(|o| owners.get(&o))
-                .is_some_and(|(owner, _)| *owner == self.owner)
-        })
-    }
-
     /// Makes `object` a child of `content`, before the row after it. Only
-    /// when something else came after the rows are all of them put in
-    /// order: done for each, a row would cost more the more there are.
+    /// when something else came to the children since are all the rows put
+    /// in order: done for each, a row would cost more the more there are.
     fn put(
         &self,
         e: &Engine,
@@ -473,24 +528,39 @@ impl Host {
         object: ObjectId,
         before: Option<ObjectId>,
     ) -> Result<(), EngineError> {
+        let state = (self.kind.state)(e, self.owner);
+        let known = state.as_ref().map(|s| &s.row_order);
         let parent = |o| e.untrack(|| e.visual_parent(o));
-        let in_order = parent(object) != Some(content)
+        if let Some(o) = known.filter(|o| o.is_known(content))
+            && parent(object) != Some(content)
             && before.is_none_or(|b| parent(b) == Some(content))
-            && self.rows_are_last(e, content);
-        if in_order {
-            let placed = match before {
-                Some(b) => set_parent_item_before(e, object, content, b)?,
-                None => {
-                    set_parent_item(e, object, Some(content))?;
-                    true
-                }
-            };
+        {
+            let placed = o.keeping(|| match before {
+                Some(b) => set_parent_item_before(e, object, content, b),
+                None => set_parent_item(e, object, Some(content)).map(|()| true),
+            })?;
             if placed {
                 return Ok(());
             }
         }
         set_parent_item(e, object, Some(content))?;
-        order(e, content, &self.with(e, object, before))
+        self.put_in_order(e, content, &self.with(e, object, before))
+    }
+
+    /// [`order`], and remembers that `content`'s rows are in it.
+    fn put_in_order(
+        &self,
+        e: &Engine,
+        content: ObjectId,
+        rows: &[ObjectId],
+    ) -> Result<(), EngineError> {
+        match (self.kind.state)(e, self.owner) {
+            Some(s) => {
+                s.row_order.follow(e, self.owner, content);
+                s.row_order.made(|| order(e, content, rows))
+            }
+            None => order(e, content, rows).map(drop),
+        }
     }
 
     /// The delegates that exist, with `object` where row `index` puts it.
@@ -540,7 +610,14 @@ impl DelegateHost for Host {
         }
         // Out of the popup now; the object itself goes at the next frame.
         if is_item(e, object) {
-            let _ = set_parent_item(e, object, None);
+            let out = || set_parent_item(e, object, None);
+            let parent = e.untrack(|| e.visual_parent(object));
+            let _ = match (self.kind.state)(e, self.owner) {
+                Some(s) if parent.is_some() && parent == s.row_order.of.get() => {
+                    s.row_order.keeping(out)
+                }
+                _ => out(),
+            };
         }
     }
 
@@ -552,7 +629,11 @@ impl DelegateHost for Host {
         ) else {
             return;
         };
-        check(e, "delegate", order(e, content, &delegates.objects()));
+        check(
+            e,
+            "delegate",
+            self.put_in_order(e, content, &delegates.objects()),
+        );
     }
 
     fn count_changed(&self, _: &Engine, _: usize) {}

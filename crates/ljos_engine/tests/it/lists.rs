@@ -1,8 +1,8 @@
 //! Object lists changed one item at a time: `Engine::list_push`,
-//! `list_insert_before` and `list_remove`. What a scenario cannot see is
-//! that the list is changed where it is (a parent with n children does
-//! not copy n items for the next one), and that this stays true to what
-//! readers hold.
+//! `list_insert_before`, `list_remove` and `list_remove_all`. What a
+//! scenario cannot see is that the list is changed where it is (a parent
+//! with n children does not copy n items for the next one), and that this
+//! stays true to what readers hold.
 
 use crate::support;
 
@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ljos_engine::{LjosType, ObjectId, Value, WriteKind};
+use ljos_engine::{JournalKind, LjosType, ObjectId, Value, WriteKind};
 use support::{Harness, Item, engine};
 
 fn item(h: &Harness) -> ObjectId {
@@ -93,6 +93,65 @@ fn a_watched_list_tells_its_readers_and_fills_the_field() {
     });
     assert_eq!(*seen.borrow(), [0, 1, 2, 3, 2, 2]);
     assert_eq!(field(&h, parent), [c, d]);
+}
+
+#[test]
+fn an_item_is_taken_out_wherever_it_is_in_one_change() {
+    let h = engine();
+    let e = &h.engine;
+    let p = Item::CHILDREN.index;
+    let [a, b] = [item(&h), item(&h)];
+    let parent = item(&h);
+    for o in [a, b, a, a] {
+        e.list_push(parent, p, o).unwrap();
+    }
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = seen.clone();
+    e.effect(move |e| log.borrow_mut().push(e.list_count(parent, p)))
+        .unwrap();
+    assert!(e.list_remove_all(parent, p, a).unwrap());
+    assert!(!e.list_remove_all(parent, p, a).unwrap());
+    assert_eq!(*seen.borrow(), [4, 1]);
+    assert_eq!(field(&h, parent), [b]);
+}
+
+#[test]
+fn a_journaled_list_keeps_each_change_old_and_new() {
+    let h = engine();
+    let e = &h.engine;
+    let p = Item::CHILDREN.index;
+    let [a, b, c] = [item(&h), item(&h), item(&h)];
+    let list = |items: &[ObjectId]| Value::list(items.iter().copied().map(Value::Object).collect());
+    for watched in [false, true] {
+        let parent = item(&h);
+        if watched {
+            e.effect(move |e| {
+                e.list_count(parent, p);
+            })
+            .unwrap();
+        }
+        e.set_journaled(true);
+        e.list_push(parent, p, a).unwrap();
+        e.list_push(parent, p, c).unwrap();
+        assert!(e.list_insert_before(parent, p, b, c).unwrap());
+        assert!(e.list_remove(parent, p, a).unwrap());
+        assert!(e.list_remove_all(parent, p, c).unwrap());
+        let kept: Vec<_> = e
+            .take_journal()
+            .entries
+            .into_iter()
+            .filter(|j| j.kind == JournalKind::Changed && j.object == parent)
+            .map(|j| (j.name, j.old.unwrap(), j.new.unwrap()))
+            .collect();
+        e.set_journaled(false);
+        let steps: [&[ObjectId]; 6] = [&[], &[a], &[a, c], &[a, b, c], &[b, c], &[b]];
+        let want: Vec<_> = steps
+            .windows(2)
+            .map(|w| ("children".to_string(), list(w[0]), list(w[1])))
+            .collect();
+        assert_eq!(kept, want, "watched {watched}");
+        assert_eq!(field(&h, parent), [b], "watched {watched}");
+    }
 }
 
 #[test]
