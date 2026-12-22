@@ -1112,9 +1112,11 @@ fn activate(engine: &Engine, h: ObjectId, press: Point, d: Vec2) {
         Some(t) if snaps(engine, h, t, press) => {
             let w = engine.read_number(t, Item::WIDTH.index);
             let ht = engine.read_number(t, Item::HEIGHT.index);
-            // In the target's own units, which are its parent's unless the
-            // target itself is scaled.
-            local(engine, t, press) - Point::new(w / 2.0, ht / 2.0)
+            // From the target's centre to the press, in its parent's
+            // coordinates, as the drag it is added to is: a scaled or
+            // turned target's centre goes under the pointer too.
+            let centre = scene_transform(engine, t) * Point::new(w / 2.0, ht / 2.0);
+            in_parent(engine, t, centre, press - centre)
         }
         _ => Vec2::ZERO,
     };
@@ -1269,11 +1271,11 @@ fn drag_move(engine: &Engine, drag: &Dragging, press: Point, d: Vec2) {
         return;
     }
     let d = dragged(engine, h, d);
-    let (_, x_min, x_max) = axis(engine, h, DragHandler::X_AXIS.index);
-    let (_, y_min, y_max) = axis(engine, h, DragHandler::Y_AXIS.index);
+    let (x_on, x_min, x_max) = axis(engine, h, DragHandler::X_AXIS.index);
+    let (y_on, y_min, y_max) = axis(engine, h, DragHandler::Y_AXIS.index);
     let target = target_of(engine, h);
     let base = drag.base;
-    let persistent = match target {
+    let moved = match target {
         // The target is what the axes limit; the persistent translation
         // goes as far as the target did.
         Some(t) => {
@@ -1290,6 +1292,12 @@ fn drag_move(engine: &Engine, drag: &Dragging, press: Point, d: Vec2) {
             clamp(base.y + d.y, y_min, y_max),
         ),
     };
+    // An axis that is off moves nothing, so what it had stays: its limits
+    // are not the place it was in.
+    let persistent = Vec2::new(
+        if x_on { moved.x } else { base.x },
+        if y_on { moved.y } else { base.y },
+    );
     put(
         engine,
         h,

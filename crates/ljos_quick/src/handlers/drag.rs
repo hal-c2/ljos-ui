@@ -345,10 +345,12 @@ pub(super) fn activate(engine: &Engine, h: ObjectId, ev: &PointerEvent, press: k
         if snaps(engine, h, t, press) {
             let w = num(engine, t, Item::WIDTH.index);
             let ht = num(engine, t, Item::HEIGHT.index);
-            // In the target's own units, which are its parent's unless
-            // the target itself is scaled.
-            st.snap
-                .set(local(engine, t, press) - kurbo::Point::new(w / 2.0, ht / 2.0));
+            // From the target's centre to the press, in its parent's
+            // coordinates, as the drag it is added to is: a scaled or
+            // turned target's centre goes under the pointer too.
+            let to_scene = engine.untrack(|| crate::item::scene_transform(engine, t));
+            let centre = to_scene * kurbo::Point::new(w / 2.0, ht / 2.0);
+            st.snap.set(in_parent(engine, t, centre, press - centre));
         }
     }
     set_active(engine, h, true);
@@ -362,11 +364,11 @@ pub(super) fn active_move(engine: &Engine, h: ObjectId, ev: &PointerEvent, press
     let Some(st) = state(engine, h) else { return };
     centroid(engine, h, ev, press);
     let d = dragged(engine, h, ev, press);
-    let (_, x_min, x_max) = axis(engine, h, DragHandler::X_AXIS.index);
-    let (_, y_min, y_max) = axis(engine, h, DragHandler::Y_AXIS.index);
+    let (x_on, x_min, x_max) = axis(engine, h, DragHandler::X_AXIS.index);
+    let (y_on, y_min, y_max) = axis(engine, h, DragHandler::Y_AXIS.index);
     let target = handler_target(engine, h);
     let base = st.persistent.get();
-    let persistent = match target {
+    let moved = match target {
         // The target is what the axes limit; the persistent translation
         // goes as far as the target did.
         Some(t) => {
@@ -383,6 +385,12 @@ pub(super) fn active_move(engine: &Engine, h: ObjectId, ev: &PointerEvent, press
             clamp(base.y + d.y, y_min, y_max),
         ),
     };
+    // An axis that is off moves nothing, so what it had stays: its limits
+    // are not the place it was in.
+    let persistent = kurbo::Vec2::new(
+        if x_on { moved.x } else { base.x },
+        if y_on { moved.y } else { base.y },
+    );
     put(
         engine,
         h,

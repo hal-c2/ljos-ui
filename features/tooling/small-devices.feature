@@ -273,6 +273,7 @@ Feature: A program runs on a small device in the runtime's 256 KB
         Rectangle {
           fill: "black"
           Rectangle {
+            objectName: "knob"
             x: 10; y: 20; width: 20; height: 20; radius: 10; fill: "#40c0f0"
             Drag {
               xAxis.minimum: 0; xAxis.maximum: 90
@@ -284,16 +285,20 @@ Feature: A program runs on a small device in the runtime's 256 KB
       When "Main.ljos" is loaded
       And the window is 120 by 60 pixels
       And the user drags from 20, 30 to 140, 55
-      Then a device draws the window as the desktop does
+      Then the property "x" of "knob" is 90
+      And the property "y" of "knob" is 20
+      And a device draws the window as the desktop does
 
     Scenario: A Drag pressed beside its target on a device snaps it under the finger as the desktop's
       Given the file "Main.ljos":
         """ljos
         import Ljos.Ui
         Rectangle {
+          width: 120; height: 60
           fill: "#202830"
           Rectangle {
             id: knob
+            objectName: "knob"
             x: 10; y: 20; width: 20; height: 20; radius: 10; fill: "#40c0f0"
           }
           Drag {
@@ -306,7 +311,58 @@ Feature: A program runs on a small device in the runtime's 256 KB
       When "Main.ljos" is loaded
       And the window is 120 by 60 pixels
       And the user drags from 80, 15 to 70, 40
-      Then a device draws the window as the desktop does
+      Then the property "x" of "knob" is 60
+      And the property "y" of "knob" is 30
+      And a device draws the window as the desktop does
+
+    Scenario: A Drag snaps a scaled target's centre under the finger on a device as on the desktop
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 120; height: 60
+          fill: "#202830"
+          Rectangle {
+            id: knob
+            objectName: "knob"
+            x: 10; y: 20; width: 20; height: 20; radius: 10; scale: 2; fill: "#40c0f0"
+          }
+          Drag {
+            target: knob
+            xAxis.minimum: 0; xAxis.maximum: 100
+            yAxis.minimum: 0; yAxis.maximum: 40
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 120 by 60 pixels
+      And the user drags from 80, 15 to 70, 40
+      Then the property "x" of "knob" is 60
+      And the property "y" of "knob" is 30
+      And a device draws the window as the desktop does
+
+    Scenario: A Drag's axis that is off keeps its persistent translation however often it is dragged
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          fill: "black"
+          Rectangle {
+            x: 10; width: 20; height: 20; fill: "#40c0f0"
+            Drag {
+              objectName: "drag"
+              yAxis.enabled: false; yAxis.minimum: 10
+            }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 120 by 60 pixels
+      And the user drags from 20, 10 to 50, 10
+      And the user drags from 50, 10 to 80, 10
+      Then the property "persistentTranslation.x" of "drag" is 60
+      And the property "persistentTranslation.y" of "drag" is 0
+      And a device draws the window as the desktop does
 
     Scenario Outline: A MultiEffect that <does> on a device is the desktop's
       Given the file "Main.ljos":
