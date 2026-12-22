@@ -33,7 +33,7 @@ use super::types::{
     ScriptAction, SequentialAnimation, SmoothedAnimation, SpringAnimation, UniformAnimator,
     XAnimator, YAnimator,
 };
-use crate::item::{Item, is_a, is_item, is_unset};
+use crate::item::{is_a, is_item, is_unset, on_screen_now};
 
 /// "Never": a duration or a loop count without end. Far from `i64::MAX`, so
 /// sums of a few of them do not overflow.
@@ -600,10 +600,7 @@ impl Slot {
     }
 
     fn shown(&self, engine: &Engine) -> bool {
-        !self.item
-            || engine
-                .untrack(|| engine.read(self.obj, Item::VISIBLE.index))
-                .to_boolean()
+        !self.item || on_screen_now(engine, self.obj)
     }
 
     /// Gives `v` without telling anyone, or where something follows the

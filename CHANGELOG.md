@@ -5,6 +5,13 @@ The rest is in `git log`.
 
 ## Unreleased
 
+- The items of a hidden `Window`, and of one in a hidden or disabled
+  `WindowContainer`, keep their `visible` and `enabled`, as on Qt: hiding a
+  window no longer makes them read `visible: false`. An animation of an
+  item that nobody can see still asks for no frames. A `Timer`, or an
+  animation of an object that is no item, that ran by an item's `visible`
+  runs on in a hidden window; ask `Window.visibility` too. A Rust item asks
+  `ljos_quick::on_screen`.
 - `section.property`, a DelegateChooser's `role` and a ComboBox's `textRole`
   and `valueRole` read a row the same way, whatever the row is: a JavaScript
   object's own fields, a value type's members, `modelData`. Sections now

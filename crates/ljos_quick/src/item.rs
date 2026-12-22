@@ -20,7 +20,8 @@ use crate::palette::Palette;
 /// in a [`crate::QuickScene`]: a hidden ancestor makes the item read
 /// `visible: false`, as Qt documents. The scene does that with an override
 /// layer, so the value the item was given comes back when the ancestor is
-/// shown again.
+/// shown again. A hidden window is no such ancestor: its items keep their
+/// own `visible`, and [`on_screen`] says whether one can be seen.
 #[derive(Debug, LjosObject)]
 #[ljos(
     module = "QtQuick",
@@ -1187,7 +1188,8 @@ pub(crate) fn is_backdrop(engine: &Engine, obj: ObjectId) -> bool {
 struct WindowTypes(std::cell::RefCell<Vec<ljos_engine::MetaRef>>);
 
 /// Says the items of type `meta`, and of the types built on it, are
-/// windows: one that is not shown keeps its items from a grab. The window
+/// windows: one that is not shown keeps its items from a grab, and does
+/// not make them read `visible: false`. The window
 /// types live above this crate. A type is matched as itself, not by its
 /// name: a program's own component called `Window` is no window.
 ///
@@ -1231,7 +1233,7 @@ pub fn register_window_contained(engine: &Engine, contained: WindowContained) {
 
 /// What the [`WindowContained`] hook says of `win` is another now. The
 /// scenes that show it look again at whether it is drawn on its own, and
-/// it takes again what the item it is in passes on: a container may take
+/// it takes again whether the item it is in is shown: a container may take
 /// a window that is already its child, and no parent changes then.
 pub fn window_contained_changed(engine: &Engine, win: ObjectId) {
     crate::scene::contained_changed(engine, win);
@@ -1244,6 +1246,88 @@ pub fn window_contained_changed(engine: &Engine, win: ObjectId) {
 pub(crate) fn stands_alone(engine: &Engine, obj: ObjectId) -> bool {
     is_window(engine, obj)
         && !(engine.extension::<WindowsContained>().0.get()).is_some_and(|f| f(engine, obj))
+}
+
+/// A walk up longer than this is a cycle someone built.
+const DEPTH: usize = 4096;
+
+/// The windows that are off, so that asking about an item costs a walk up
+/// only while there is one. A window is put in and taken out by the change
+/// hook of its `visible`, however that was written.
+#[derive(Default)]
+struct HiddenWindows(std::cell::RefCell<Vec<ObjectId>>);
+
+/// `obj`'s `visible` changed: keeps [`HiddenWindows`].
+pub(crate) fn window_visible_changed(engine: &Engine, obj: ObjectId) {
+    if !is_window(engine, obj) {
+        return;
+    }
+    let shown = own_visible(engine, obj);
+    let hidden = engine.extension::<HiddenWindows>();
+    let mut hidden = hidden.0.borrow_mut();
+    hidden.retain(|w| *w != obj && engine.is_alive(*w));
+    if !shown {
+        hidden.push(obj);
+    }
+}
+
+fn own_visible(engine: &Engine, obj: ObjectId) -> bool {
+    engine
+        .untrack(|| engine.read(obj, Item::VISIBLE.index))
+        .to_boolean()
+}
+
+/// Whether `item` can be seen: it reads `visible`, and so does the window
+/// it is in. The items of a hidden window read `visible: true`, as on Qt,
+/// so what only matters on the screen (a blinking cursor, a poll) goes by
+/// this. Where the item is (off the edge, covered, transparent) does not
+/// count. A window the system shows is a scene of its own, which its host
+/// stops while it is hidden, so it counts as shown here, and so does the
+/// root of what was loaded. Asked inside a binding or an effect, it is
+/// asked again when the answer changes.
+pub fn on_screen(engine: &Engine, item: ObjectId) -> bool {
+    if !engine.read(item, Item::VISIBLE.index).to_boolean() {
+        return false;
+    }
+    let mut at = Some(item);
+    for _ in 0..DEPTH {
+        let Some(o) = at else { break };
+        if is_window(engine, o) {
+            // The items up to here inherit from each other, so only the
+            // windows are left to ask.
+            if !engine.read(o, Item::VISIBLE.index).to_boolean() {
+                return false;
+            }
+            if stands_alone(engine, o) {
+                return true;
+            }
+        }
+        at = engine.visual_parent(o);
+    }
+    true
+}
+
+/// [`on_screen`] now, followed by nobody: what a frame asks of many items.
+pub(crate) fn on_screen_now(engine: &Engine, item: ObjectId) -> bool {
+    if !own_visible(engine, item) {
+        return false;
+    }
+    let hidden = engine.extension::<HiddenWindows>();
+    if hidden.0.borrow().is_empty() {
+        return true;
+    }
+    engine.untrack(|| {
+        let mut at = Some(item);
+        for _ in 0..DEPTH {
+            let Some(o) = at else { break };
+            if hidden.0.borrow().contains(&o) {
+                // A window of its own on the way may be shown all the same.
+                return on_screen(engine, item);
+            }
+            at = engine.visual_parent(o);
+        }
+        true
+    })
 }
 
 /// Where the window an item is shown in is on the desktop, as a

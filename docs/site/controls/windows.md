@@ -21,6 +21,8 @@ A `Window` starts hidden (`visible: false`, `visibility: Window.Hidden` `0`), wi
 
 You can change visibility by setting `visible` or `visibility`, or by calling `show()`, `hide()`, `showNormal()`, `showMaximized()`, `showFullScreen()`, and `showMinimized()`. Showing a hidden window puts it in `Windowed` state, except that hiding a maximized window and showing it again restores its maximized state. Calling `showNormal()` returns a maximized, minimized, or full-screen window to its windowed size.
 
+Hiding a window changes nothing inside it: its items keep reading the `visible` and `enabled` they were given. An item's animations ask for no frames while its window is hidden, but a `Timer` runs on, so give one that is only of use on the screen `running: page.Window.visibility !== Window.Hidden`, where `page` is an item of the window.
+
 `minimumWidth`, `maximumWidth`, `minimumHeight`, and `maximumHeight` clamp the window's dimensions: setting a minimum larger than the current size grows the window, and setting a maximum smaller than the current size shrinks it, while limits that already contain the current size leave it unchanged.
 
 Write this as `Main.ljos` and run `ljos check` on its directory:

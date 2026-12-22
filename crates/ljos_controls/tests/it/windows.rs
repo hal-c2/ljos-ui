@@ -9,7 +9,7 @@ use ljos_controls::{
     WindowShow, WindowSystem,
 };
 use ljos_engine::{Engine, ObjectId, Value};
-use ljos_quick::{Item, QuickScene};
+use ljos_quick::{Item, QuickScene, on_screen};
 use ljos_render::kurbo;
 use ljos_runtime::Time;
 
@@ -1182,9 +1182,9 @@ Item {
 }
 
 /// A window goes by its own say only while it is a window of its own:
-/// taken in by a container, it is shown and enabled as the container is,
-/// though it was declared in it all along, and given back it goes by its
-/// own say again.
+/// taken in by a container, it can be seen as the container can, though it
+/// was declared in it all along, and given back it goes by its own say
+/// again. Its items read visible and enabled throughout, as on Qt.
 #[test]
 fn a_window_taken_in_goes_by_its_container() {
     let e = engine();
@@ -1214,17 +1214,122 @@ Item {
     stage.drive().settle().unwrap();
     let (holder, win) = (find(&e, top, "holder"), find(&e, top, "win"));
     let box_ = find(&e, win, "box");
-    let on = |name| flag(&e, box_, name);
-    assert!(on("visible") && on("enabled"), "a window of its own");
+    let on = || flag(&e, box_, "visible") && flag(&e, box_, "enabled");
+    assert!(on() && on_screen(&e, box_), "a window of its own");
 
     e.write_by_name(holder, "window", Value::Object(win))
         .unwrap();
     stage.drive().settle().unwrap();
-    assert!(!on("visible") && !on("enabled"), "an item of the container");
+    assert!(on() && !on_screen(&e, box_), "a window of the container");
 
     e.write_by_name(holder, "window", Value::Null).unwrap();
     stage.drive().settle().unwrap();
-    assert!(on("visible") && on("enabled"), "its own again");
+    assert!(on() && on_screen(&e, box_), "its own again");
+}
+
+/// The items of a hidden window read `visible: true`, so what runs by it
+/// runs on; none of it may wake the host while nobody can see it.
+#[test]
+fn a_hidden_window_wakes_nobody() {
+    for (what, item) in [
+        (
+            "an animation",
+            "Rectangle { id: r; width: 9; height: 9; NumberAnimation on x { running: r.visible; \
+             from: 0; to: 50; duration: 100; loops: Animation.Infinite } }",
+        ),
+        (
+            "a busy indicator",
+            "BusyIndicatorImpl { width: 40; height: 40; running: true; pen: \"red\"; fill: \"red\" }",
+        ),
+        (
+            "a cursor",
+            "TextInput { width: 40; text: \"a\"; cursorVisible: true }",
+        ),
+    ] {
+        let e = engine();
+        let mut stage = ljos_drive::Stage::new(&e, 400.0, 400.0);
+        let top = load(
+            &e,
+            &format!(
+                "import QtQuick\nimport QtQuick.Controls.Basic.impl\nWindow {{\n\
+                 visible: true; width: 300; height: 300\n\
+                 Window {{ objectName: \"win\"; width: 100; height: 100\n{item} }}\n}}"
+            ),
+        );
+        stage.scene.set_root(&e, top).unwrap();
+        stage.drive().settle().unwrap();
+        let win = find(&e, top, "win");
+        assert!(!wakes(&e, &mut stage), "{what} in a window never shown");
+
+        call(&e, win, "show");
+        stage.drive().settle().unwrap();
+        assert!(wakes(&e, &mut stage), "{what} in a shown window");
+
+        call(&e, win, "hide");
+        stage.drive().settle().unwrap();
+        assert!(!wakes(&e, &mut stage), "{what} in a window hidden again");
+    }
+}
+
+/// Whether the scene, at rest, asks to be woken.
+fn wakes(e: &Engine, stage: &mut ljos_drive::Stage) -> bool {
+    let out = stage.scene.frame(e, e.now());
+    stage.scene.needs_frame() || out.next_wake.is_some()
+}
+
+/// `on_screen` asked in an effect is asked again as the window, and not
+/// the item, changes.
+#[test]
+fn on_screen_follows_the_windows_an_item_is_in() {
+    let e = engine();
+    let top = load(
+        &e,
+        r#"
+import QtQuick
+Window {
+    visible: true
+    Window {
+        objectName: "win"
+        Item { objectName: "plain" }
+    }
+    Item {
+        objectName: "holder"
+        visible: false
+        Window {
+            visible: true
+            Item { objectName: "deep" }
+        }
+    }
+}
+"#,
+    );
+    let _s = scene(&e, top);
+    let seen = |name: &str| {
+        let item = find(&e, top, name);
+        let told = Rc::new(Cell::new((false, 0)));
+        let t = told.clone();
+        e.effect_in(item, move |e| t.set((on_screen(e, item), t.get().1 + 1)))
+            .unwrap();
+        told
+    };
+    let (plain, deep) = (seen("plain"), seen("deep"));
+    assert_eq!(plain.get(), (false, 1));
+    assert_eq!(deep.get(), (true, 1), "a window of its own");
+
+    let win = find(&e, top, "win");
+    call(&e, win, "show");
+    assert_eq!(plain.get(), (true, 2));
+    call(&e, win, "hide");
+    assert_eq!(plain.get(), (false, 3));
+
+    let holder = find(&e, top, "holder");
+    e.write_by_name(holder, "visible", Value::Bool(true))
+        .unwrap();
+    assert_eq!(
+        deep.get(),
+        (true, 1),
+        "it never asked what its window is in"
+    );
 }
 
 /// A turn whose window was hidden after its picture was made tells no

@@ -12,8 +12,9 @@ Item {
 
     // Twenty steps of a tenth of a second: ten that fill the dots from the
     // top, ten that empty them in the same order. A ring that is not
-    // running holds half of them, as Qt draws it then.
-    QtObject {
+    // running holds half of them, as Qt draws it then. The step is an
+    // item's, so that it asks for no frames while nobody can see the ring.
+    Item {
         id: turning
         property int step: 0
         readonly property int shown: ring.running ? step : 4
