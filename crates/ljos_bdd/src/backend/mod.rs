@@ -1351,6 +1351,21 @@ pub trait Platform: Backend {
         Err(BackendError::NotImplemented("links from outside"))
     }
 
+    /// The application's own code, the code that starts it, takes the
+    /// links of `scheme` from now on, before any router sees them.
+    fn own_code_takes_links(&mut self, _scheme: &str) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "links taken by the application's own code",
+        ))
+    }
+
+    /// The links the application's own code took, oldest first.
+    fn own_code_links(&mut self) -> Result<Vec<String>> {
+        Err(BackendError::NotImplemented(
+            "links taken by the application's own code",
+        ))
+    }
+
     /// A step of a drag from another application, as the window system
     /// reports it.
     fn drag_from_outside(&mut self, _step: &OutsideDrag) -> Result<()> {

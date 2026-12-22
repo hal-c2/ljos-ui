@@ -212,6 +212,9 @@ pub struct LjosBackend {
     back_taken: Option<bool>,
     /// What became of the last link the application was opened at.
     link_taken: Option<crate::backend::LinkOutcome>,
+    /// The scheme whose links the application's own code takes, and the
+    /// links it took.
+    own_links: Option<(String, Rc<RefCell<Vec<String>>>)>,
     /// The wall clock the scenario pinned, in milliseconds since the UNIX
     /// epoch; given before anything was loaded.
     wall_clock: Option<f64>,
@@ -633,6 +636,9 @@ impl LjosBackend {
         }
         for said in self.settings.drain(..) {
             apply(&live.engine, said);
+        }
+        if let Some((scheme, got)) = &self.own_links {
+            platform::take_own_links(&live.engine, scheme, got);
         }
         if self.bindings_when_read {
             live.engine.set_eager_bindings(false);

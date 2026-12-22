@@ -852,7 +852,9 @@ type takes Back), so Ljós runs them anywhere; they take no phone.
 | `When the user cancels the back swipe` / `When the user completes the back swipe` | the swipe let go short, or let go to go back |
 | `Then the application took Back` / `Then the application left Back to the system` | whether a handler took the last step, or none was there for it |
 | `When the application is opened at the link "<url>"` | the system opens the application at a link, as a desktop entry's scheme or an app link does |
-| `Then the application took the link` / `Then the application left the link to the system` / `Then the application left the link waiting for a router` | a router took the last link, none takes it, or the application has no router yet and the first one made decides |
+| `Then the application took the link` / `Then the application left the link to the system` / `Then the application left the link waiting for a router` | the application's own code or a router took the last link, none takes it, or the application has no router yet and the first one made decides |
+| `Given the application's own code takes the links of the scheme "<scheme>"` | the code that starts the application (Rust) takes the links of that scheme before any router sees them |
+| `Then the application's own code got the links "<a>, <b>"` / `Then the application's own code got no link` | the links the application's own code took, oldest first, or none |
 
 ### Planned (backlog scenarios may use them; not built yet)
 

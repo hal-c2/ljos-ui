@@ -4,7 +4,11 @@
 
 use ljos_runtime::Clock as _;
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+
+use ljos_engine::Engine;
 
 use super::{HostSetting, LjosBackend, drop_action, failed};
 use crate::backend::{Backend as _, BackendError, HeardSound, Platform, Result};
@@ -132,6 +136,22 @@ impl Platform for LjosBackend {
     fn link_taken(&mut self) -> Result<crate::backend::LinkOutcome> {
         self.link_taken
             .ok_or_else(|| BackendError::Failed("the application was opened at no link".into()))
+    }
+
+    fn own_code_takes_links(&mut self, scheme: &str) -> Result<()> {
+        let got = Rc::default();
+        if let Some(live) = self.live.as_ref() {
+            take_own_links(&live.engine, scheme, &got);
+        }
+        self.own_links = Some((scheme.to_owned(), got));
+        Ok(())
+    }
+
+    fn own_code_links(&mut self) -> Result<Vec<String>> {
+        let (_, got) = self.own_links.as_ref().ok_or_else(|| {
+            BackendError::Failed("the application's own code takes no links".into())
+        })?;
+        Ok(got.borrow().clone())
     }
 
     fn system_dialogs_stay(&mut self) -> Result<()> {
@@ -643,4 +663,20 @@ impl Platform for LjosBackend {
             glass,
         }))
     }
+}
+
+/// The application's own code takes the links of `scheme`, as an
+/// application that handles links in Rust does, and keeps them in `got`.
+pub(super) fn take_own_links(engine: &Engine, scheme: &str, got: &Rc<RefCell<Vec<String>>>) {
+    let scheme = scheme.to_owned();
+    let got = Rc::clone(got);
+    ljos_quick::set_link_handler(engine, move |_, url| {
+        let ours = url
+            .split_once(':')
+            .is_some_and(|(s, _)| s.eq_ignore_ascii_case(&scheme));
+        if ours {
+            got.borrow_mut().push(url.to_owned());
+        }
+        ours
+    });
 }
