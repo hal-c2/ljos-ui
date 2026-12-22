@@ -827,6 +827,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             .collect();
         let ahead = bases_first(declarations);
         let mut pending = Vec::new();
+        let from = self.locals.len();
         self.bind_values_ahead(&ahead);
         for &declaration in &ahead {
             if !is_value(declaration) && self.bind_ahead_reading(declaration) {
@@ -843,9 +844,31 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if module.declarations {
             return self.exports(module);
         }
-        for statement in body {
+        let mut circular = Vec::new();
+        for found in super::cycle::circular(&module.program) {
+            circular.extend(found.function);
+            let message = match found.said {
+                super::cycle::Circular::Function(name) => format!(
+                    "`{name}` has no return type, and what it returns depends on itself: write its return type"
+                ),
+                super::cycle::Circular::Variable(name) => format!(
+                    "`{name}` has no type, and its value depends on itself: write its type"
+                ),
+                // The arrow a `match` is lowered to is the compiler's: the
+                // function it is in is said.
+                super::cycle::Circular::Anonymous if self.desugared(found.at.start) => continue,
+                super::cycle::Circular::Anonymous => {
+                    "this function has no return type, and what it returns depends on itself: write its return type".to_string()
+                }
+            };
+            self.report(Code::TsNoAny, message, found.at);
+        }
+        let outer = std::mem::replace(&mut self.circular, circular);
+        self.walk_scope(body, from, |checker, statement| {
             match statement {
-                Statement::ExportDeclaration(export) => self.walk_declaration(&export.declaration),
+                Statement::ExportDeclaration(export) => {
+                    checker.walk_declaration(&export.declaration);
+                }
                 Statement::ImportDeclaration(_)
                 | Statement::ExportNamedDeclaration(_)
                 | Statement::ExportFromDeclaration(_)
@@ -854,7 +877,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 | Statement::TSExportAssignment(_)
                 | Statement::TSNamespaceExportDeclaration(_) => {}
                 other => {
-                    self.statement(other);
+                    checker.statement(other);
                 }
             }
             let binds = match statement {
@@ -864,9 +887,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 other => matches!(other, Statement::VariableDeclaration(_)),
             };
             if binds {
-                self.rebind_ahead(&mut pending, &ahead);
+                checker.rebind_ahead(&mut pending, &ahead);
             }
-        }
+            true
+        });
+        self.circular = outer;
         self.exports(module)
     }
 

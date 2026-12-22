@@ -48,9 +48,15 @@ const DEPTH: u32 = 16;
 /// A type as the module writes it: where, and its text.
 pub(super) type Written<'a> = (Span, &'a str);
 
-/// Where a module writes `onMessage`'s message type and return type, and
-/// where it names `onMessage`.
-type OnMessageAt<'a> = (Option<Written<'a>>, Option<Written<'a>>, Option<Span>);
+/// Where a module writes `onMessage`'s message type and return type,
+/// where it names `onMessage`, and whether it writes the return type, where
+/// the function is its own.
+type OnMessageAt<'a> = (
+    Option<Written<'a>>,
+    Option<Written<'a>>,
+    Option<Span>,
+    Option<bool>,
+);
 
 /// What the file's Worker is typed by: the module named on it, as
 /// written, what it is sent, and what it posts back. A component's Worker
@@ -495,7 +501,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         // DECISION: an `onMessage` that takes nothing is sent anything:
         // what it is sent is not read.
         let incoming = sig.params.first().map_or(Ty::UNKNOWN, |p| p.ty);
-        let (param_at, return_at, named) = self.on_message_at(module);
+        let (param_at, return_at, named, returns_written) = self.on_message_at(module);
         // The worker calls `onMessage` with the message alone: a
         // parameter after it that the function needs is never given.
         if let Some(extra) = sig.params.iter().skip(1).find(|p| !p.optional)
@@ -508,10 +514,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             self.module_found
                 .push((module, Code::WorkerMessage, message, at));
         }
-        // A function with no return type written gives the checker's
-        // error type (`signature_of`), which would let anything be heard.
+        // What a function with no return type written returns is read from
+        // its body, as TypeScript infers it; a Worker's message is not: it
+        // is what the module and the file agree on, so it is asked for, and
+        // lets anything be heard meanwhile. Where `onMessage` is another
+        // module's, only a return type read as nothing is known unwritten.
         // An `.lts` module's export says so already (`lts-export-type`).
-        if sig.ret == Ty::ERROR
+        let unwritten = returns_written.map_or(sig.ret == Ty::ERROR, |written| !written);
+        let ret = if unwritten { Ty::ERROR } else { sig.ret };
+        if unwritten
             && !erase::is_lts(&self.modules[module].key)
             && let Some((at, GIVES)) = return_at
         {
@@ -523,7 +534,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             ));
         }
         // A Promise is settled before it is posted, as one in a union is.
-        let returned = web::awaited(&mut self.arena, sig.ret);
+        let returned = web::awaited(&mut self.arena, ret);
         // What is returned is posted unless it is nothing.
         let returned = self.arena.filter(returned, |arena, ty| {
             !matches!(arena.kind(ty), Kind::Void | Kind::Undefined)
@@ -688,7 +699,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Some(a) => (a.type_annotation.span(), text(a.type_annotation.span())),
                 None => (handler.name, GIVES),
             };
-            (Some(param), Some(ret), Some(handler.name))
+            (
+                Some(param),
+                Some(ret),
+                Some(handler.name),
+                Some(handler.returns.is_some()),
+            )
         };
         let body = &module.program.body;
         // The local name `export { }` gives as `onMessage`, and where.
@@ -717,19 +733,22 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         .find(|s| s.exported.name().as_str() == "onMessage")
                     {
                         let span = specifier.exported.span();
-                        return (Some((span, GIVEN)), Some((span, GIVES)), Some(span));
+                        return (Some((span, GIVEN)), Some((span, GIVES)), Some(span), None);
                     }
                 }
                 _ => {}
             }
         }
         let Some((local, span)) = exported else {
-            return (None, None, None);
+            return (None, None, None, None);
         };
         body.iter()
             .filter_map(|statement| statement.as_declaration())
             .find_map(|declaration| handler(declaration, local))
-            .map_or((Some((span, GIVEN)), Some((span, GIVES)), Some(span)), at)
+            .map_or(
+                (Some((span, GIVEN)), Some((span, GIVES)), Some(span), None),
+                at,
+            )
     }
 
     /// Reports, in the module at `index`, what of a message of type `ty`,
