@@ -1403,6 +1403,13 @@ files do not pay for a second model of states. The typed union and
   written out that share none, and a state's `extend` naming one not
   declared.
 
+DECISION: the Animators are in `Ljos.Ui` as they are, like Qt's other
+animations, and are not rewritten to a `NumberAnimation`. An Animator
+moves the picture and writes its property once, when it ends; a
+`NumberAnimation` writes it at every step, so a script that reads the
+property meanwhile, a binding to it and its change handler would do
+something else (features/animation/ljos-animators.feature).
+
 DECISION: a target that is not an id (a property, `parent`, a path) stays
 a target. The id form has no spelling for it, and `Ljos.Ui`'s
 `PropertyChanges` still has `target`, so the file is lowered rather than
@@ -1907,6 +1914,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `State`, `PropertyChanges { target: }` | `PropertyChanges { id.prop: }` | mechanical when the target is an id; another target stays; a group or attached member set through a target keeps the file (§4.9) |
 | `StateGroup` | the same | none |
 | `AnchorChanges`, `ParentChange`, `StateChangeScript` | the same | none (§4.9), and `AnchorAnimation` and `ParentAnimation` with them |
+| `Animator`, `OpacityAnimator`, `XAnimator`, `YAnimator`, `ScaleAnimator`, `RotationAnimator`, `UniformAnimator` | the same | none (§4.9); `Ljos.Ui` has them as Qt's (#1640) |
 | `Loader { source: "X.qml" }` | `Loader { component: X }` | mechanical when the string is static and `X.qml` is beside the file; built |
 | `Loader { sourceComponent: c }` | `Loader { component: c }` | mechanical; built |
 | `Qt.createComponent(...).createObject` | `X.createObject` | mechanical when the string is static |
@@ -3808,7 +3816,7 @@ cannot read says so in its name, and so does a component that Qt cannot.
   file `.qml`, and migrate names the import: what the file names of it is
   a person's to rewrite. One imported under a name (`import QtQuick as
   Q`) is taken out with the name when each `Q.Name` the file says is the
-  same type in a Ljós module it imports; where one is not (`Q.OpacityAnimator`,
+  same type in a Ljós module it imports; where one is not (`Q.AnimationController`,
   which Ljós's API has not yet), the file stays `.qml` and migrate names
   that type. A file is written for Ljós when it imports `Ljos.Ui`, or
   only modules of Ljós's API (a singleton of `Ljos.Core`, a file of
@@ -5171,12 +5179,12 @@ reason says which and to what.
 
 | Kept because | Phase |
 |---|---|
-| A type or module the API has not taken (`Column`, `Behavior`, `OpacityAnimator`, `QtQuick.Controls.Fusion`, …) | Lowered as the API grows (M1, M6) |
+| A type or module the API has not taken (`Column`, `Behavior`, `AnimationController`, `QtQuick.Controls.Fusion`, …) | Lowered as the API grows (M1, M6) |
 | `import QtQuick.Controls` in a program that starts with a style other than Basic | Lowered once Ljós has that style's controls (M6) |
 | A module of the project whose types are native (C++ with no QML file here) | Kept while its types are not described to the pass |
 | A module of the project imported under a name (`import Gauges as G`) | Kept until the pass follows a qualified type |
 | A module of Qt's imported under a name whose uses cannot lose it (`Item` beside `Q.Item`, `Q` read as a value, `Name` another type without `Q.`; §6.1) | Kept until the author writes the file one way; the reason says which use |
-| A file in Ljós's API names a type of Qt's under an import's name (`Q.OpacityAnimator`) that Ljós's API has not, has as a type of its own (`Q.Rectangle`), or has in a module the file does not import (`Q.Timer`, `Ljos.Core`'s) | Kept, `ljos migrate` naming the type; lowered once the API has it, or once a person writes Ljós's type (#788) |
+| A file in Ljós's API names a type of Qt's under an import's name (`Q.AnimationController`) that Ljós's API has not, has as a type of its own (`Q.Rectangle`), or has in a module the file does not import (`Q.Timer`, `Ljos.Core`'s) | Kept, `ljos migrate` naming the type; lowered once the API has it, or once a person writes Ljós's type (#788) |
 | A Ljós module beside Qt's that has a type of its own under one of Qt's names (`Ljos.Ui` or `Ljos.Layout` beside `QtQuick`); `Ljos.Core` beside it is merged into the lowered imports | Kept until the author writes the file one way |
 | A file in Ljós's API binds on the file's type a name lowering renames (`color` on a `Rectangle`) | Lowered with that binding renamed to Ljós's name (`fill`) by hand, as the reason says |
 | `createQmlObject` read off something other than `Qt`, or `Qt.createComponent` with a mode, a parent or a module | Kept. `Qt.createQmlObject(t, p, place)` is `Component.createFromText`; its text runs as written, and is lowered only if the pass runs at that call too (M5) |
