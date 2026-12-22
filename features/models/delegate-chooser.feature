@@ -149,6 +149,69 @@ Feature: DelegateChooser
       And the method "show" of "root" is called
       Then the property "shown" of "root" is "other,two,other"
 
+  Rule: The role is read from whatever a row is
+
+    Scenario Outline: The choices for <rows> go by <role>
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQml.Models
+        Item {
+          id: root; objectName: "root"
+          property string shown: ""
+          function show() { var s = []; for (var i = 0; i < rep.count; ++i) s.push(rep.itemAt(i).tag); shown = s.join(",") }
+          QtObject { id: one; property string kind: "a" }
+          Repeater {
+            id: rep
+            model: <model>
+            delegate: DelegateChooser {
+              role: "<role>"
+              DelegateChoice { roleValue: "a"; Item { property string tag: "A" } }
+              DelegateChoice { roleValue: 1; Item { property string tag: "1" } }
+              DelegateChoice { Item { property string tag: "other" } }
+            }
+          }
+        }
+        """
+      When the method "show" of "root" is called
+      Then the property "shown" of "root" is "<shown>"
+
+      Examples:
+        | rows                         | role      | shown     | model                               |
+        | an array of objects          | kind      | A,1,other | [{ kind: "a" }, { kind: 1 }, {}]    |
+        | QtObjects and objects in one | kind      | A,A,other | [one, { kind: "a" }, { kind: "b" }] |
+        | an array of points           | x         | 1,other   | [Qt.point(1, 2), Qt.point(3, 4)]    |
+        | an array of strings          | modelData | A,other   | ["a", "b"]                          |
+        | a number                     | modelData | other,1   | 2                                   |
+
+    Scenario Outline: A row without the role is chosen by its own value, <model>
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQml.Models
+        Item {
+          id: root; objectName: "root"
+          property string shown: ""
+          function show() { var s = []; for (var i = 0; i < rep.count; ++i) s.push(rep.itemAt(i).tag); shown = s.join(",") }
+          Repeater {
+            id: rep
+            model: <model>
+            delegate: DelegateChooser {
+              role: "nope"
+              DelegateChoice { roleValue: "a"; Item { property string tag: "A" } }
+              DelegateChoice { Item { property string tag: "other" } }
+            }
+          }
+        }
+        """
+      When the method "show" of "root" is called
+      Then the property "shown" of "root" is "<shown>"
+
+      Examples:
+        | model                          | shown       |
+        | ["a", "b"]                     | A,other     |
+        | [{ kind: "a" }, { kind: "b" }] | other,other |
+
   Rule: Every view that takes a delegate takes a chooser
 
     Scenario Outline: An Instantiator makes the chosen object for each row, again when a write through <path> changes its role

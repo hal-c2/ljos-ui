@@ -211,19 +211,12 @@ fn choose(
 
 fn row_role_value(engine: &Engine, model: &dyn ItemModel, index: usize, role: &str) -> Value {
     if !role.is_empty() {
-        let v = model.data(engine, index, role);
+        let v = engine.row_role(model, index, role);
         if !matches!(v, Value::Undefined) {
             return v;
         }
-        if role == "modelData"
-            && let Some(md) = model.model_data(engine, index)
-        {
-            return md;
-        }
-        if let Some(Value::Object(o)) = model.model_data(engine, index) {
-            return engine.read_by_name(o, role);
-        }
-        return Value::Undefined;
+        // Qt 6.11: a row without the role is chosen by its own value, as
+        // when no role is given.
     }
     if let Some(md) = model.model_data(engine, index) {
         return md;

@@ -1911,19 +1911,12 @@ impl ViewDelegates {
         (index < model.row_count()).then(|| model.row_key(index))
     }
 
-    /// Role `role` of row `index`, straight from the model. For a row
-    /// that is an object, that property of it.
+    /// Role `role` of row `index`, straight from the model
+    /// ([`Engine::row_role`]).
     pub fn role(&self, engine: &Engine, index: usize, role: &str) -> Value {
-        let Some(model) = self.model() else {
-            return Value::Undefined;
-        };
-        match model.data(engine, index, role) {
-            Value::Undefined => match model.model_data(engine, index) {
-                Some(Value::Object(o)) => engine.read_by_name(o, role),
-                _ => Value::Undefined,
-            },
-            v => v,
-        }
+        self.model()
+            .map(|m| engine.row_role(&*m, index, role))
+            .unwrap_or_default()
     }
 
     /// The complete delegate of row `index`, when the row has one.

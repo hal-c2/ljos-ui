@@ -397,7 +397,7 @@ fn value_of(engine: &Engine, combo: ObjectId, row: usize) -> Value {
     if role.is_empty() {
         model.model_data(engine, row).unwrap_or_default()
     } else {
-        list::role_of(engine, &*model, row, role.as_str())
+        engine.row_role(&*model, row, role.as_str())
     }
 }
 

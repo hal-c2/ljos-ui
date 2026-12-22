@@ -434,12 +434,7 @@ impl Sections {
         if let Some(s) = self.seen.get(&row) {
             return s.clone();
         }
-        let v = d.role(e, row, &self.property);
-        let mut s = if v.is_nullish() {
-            String::new()
-        } else {
-            v.to_js_string().to_string()
-        };
+        let mut s = e.role_text(&d.role(e, row, &self.property)).to_string();
         if self.first_character {
             s = s.chars().next().map(String::from).unwrap_or_default();
         }

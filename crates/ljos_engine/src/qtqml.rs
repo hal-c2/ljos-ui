@@ -1654,6 +1654,20 @@ impl Engine {
         (!matches!(out, Value::Undefined)).then_some(out)
     }
 
+    /// The own field `key` of a plain JS object; `undefined` for one it
+    /// only inherits, and for any other value.
+    pub(crate) fn js_own_member(&self, v: &Value, key: &str) -> Value {
+        let Value::Js(h) = v else {
+            return Value::Undefined;
+        };
+        let r = h.0.clone();
+        self.run_js("member", |s| {
+            let field = s.own_field(&r, key)?;
+            Ok(self.js_to_value(s, field, &crate::TypeTag::Var))
+        })
+        .unwrap_or_default()
+    }
+
     /// Runs `f` on the script's own value `v`, for Rust that copies it out
     /// of this engine (a message to a worker's runtime) before any script
     /// runs again. `f` is handed, with the value, what tells an object the

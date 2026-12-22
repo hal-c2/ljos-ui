@@ -299,6 +299,58 @@ impl LjosListModel for Labels {
 }
 
 #[test]
+fn a_model_written_in_rust_has_sections_that_follow_its_rows() {
+    let e = engine();
+    let root = load(
+        &e,
+        r##"import QtQuick
+ListView {
+  width: 200; height: 300
+  model: null
+  section.property: "label"
+  section.criteria: ViewSection.FirstCharacter
+  section.delegate: Item {
+    required property string section
+    objectName: "s" + section; width: 200; height: 20
+  }
+  delegate: Item {
+    required property string label
+    objectName: "r" + label; width: 200; height: 10
+  }
+}
+"##,
+    );
+    let labels = Rc::new(Labels::default());
+    labels.rows.borrow_mut().extend([
+        (0, "apple".into()),
+        (1, "avocado".into()),
+        (2, "banana".into()),
+    ]);
+    let holder = e.create_native(QtObject::default(), Some(root)).unwrap();
+    let signals = e.set_list_model(holder, labels.clone()).unwrap();
+    *labels.signals.borrow_mut() = Some(signals);
+    set(&e, root, "model", Value::Object(holder));
+    let mut s = settled(&e, root);
+    assert_eq!(num(&e, row(&e, root, "sa"), "y"), 0.0);
+    assert_eq!(num(&e, row(&e, root, "sb"), "y"), 40.0);
+
+    labels.signals().rows_about_to_be_inserted(&e, 0, 1);
+    labels.rows.borrow_mut().insert(0, (3, "zucchini".into()));
+    labels.signals().rows_inserted(&e, 0, 1);
+    settle(&mut s, &e, 1000);
+    assert_eq!(num(&e, row(&e, root, "rapple"), "y"), 50.0);
+    assert_eq!(num(&e, row(&e, root, "rbanana"), "y"), 90.0);
+
+    labels.signals().rows_about_to_be_removed(&e, 1, 2);
+    labels.rows.borrow_mut().drain(1..3);
+    labels.signals().rows_removed(&e, 1, 2);
+    settle(&mut s, &e, 2000);
+    assert_eq!(num(&e, row(&e, root, "rbanana"), "y"), 50.0);
+    assert_eq!(num(&e, root, "contentHeight"), 60.0);
+    assert_eq!(warnings(&e), Vec::<String>::new());
+}
+
+#[test]
 fn a_model_written_in_rust_drives_a_view_with_its_row_signals() {
     let e = engine();
     let root = load(

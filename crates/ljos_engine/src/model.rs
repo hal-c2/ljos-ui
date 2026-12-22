@@ -1628,6 +1628,59 @@ impl Engine {
         }
     }
 
+    /// Role `role` of row `row` of `model`, as a view that is given the
+    /// name of a role reads it (`section.property`, `textRole`, a
+    /// chooser's `role`). A row that is one value has its roles in the
+    /// value: the properties of an object, the fields of a JS object or a
+    /// value type, and `modelData`, which is the value itself.
+    pub fn row_role(&self, model: &dyn ItemModel, row: usize, role: &str) -> Value {
+        match model.data(self, row, role) {
+            Value::Undefined => {}
+            v => return v,
+        }
+        let Some(value) = model.model_data(self, row) else {
+            return Value::Undefined;
+        };
+        if role == "modelData" {
+            return value;
+        }
+        match &value {
+            Value::Object(o) => self.read_by_name(*o, role),
+            Value::Js(_) => self.js_own_member(&value, role),
+            Value::Map(fields) => fields
+                .iter()
+                .find(|(k, _)| k == role)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default(),
+            // Their `length` is a member to a script and no role to a view.
+            Value::String(_) | Value::Url(_) | Value::List(_) => Value::Undefined,
+            v => v.member(role).unwrap_or_default(),
+        }
+    }
+
+    /// The text a view shows for the value `v` of a role (the name of a
+    /// section, the text of a combo box's row): none for a value that has
+    /// no text, which is an object, a list, and a point and its like.
+    pub fn role_text(&self, v: &Value) -> Atom {
+        match v {
+            Value::Undefined
+            | Value::Null
+            | Value::Object(_)
+            | Value::Js(_)
+            | Value::Map(_)
+            | Value::List(_)
+            | Value::Point(_)
+            | Value::IntPoint(_)
+            | Value::Size(_)
+            | Value::Rect(_)
+            | Value::Vector2d(_)
+            | Value::Vector3d(_)
+            | Value::Vector4d(_)
+            | Value::Quaternion(_) => Atom::EMPTY,
+            v => v.to_js_string(),
+        }
+    }
+
     /// Makes `obj` a model: `model: obj` then shows `model`'s rows rather
     /// than `obj` as one row. For model types written in Rust.
     pub fn set_object_model(

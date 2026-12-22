@@ -944,6 +944,22 @@ impl<'js> Scope<'js> {
         }
     }
 
+    /// The own enumerable field `key` of the object behind `r`: what
+    /// [`Scope::entries`] gives for it, without reading the others.
+    /// `undefined` when it has none, and for an array and a function.
+    pub fn own_field(&self, r: &JsRef, key: &str) -> rquickjs::Result<JsValue> {
+        let v = self.restore(r)?;
+        let Some(o) = v.as_object().filter(|o| !o.is_array() && !o.is_function()) else {
+            return Ok(JsValue::Undefined);
+        };
+        for k in o.keys::<String>() {
+            if k? == key {
+                return self.from_value(&o.get(key)?);
+            }
+        }
+        Ok(JsValue::Undefined)
+    }
+
     /// The own enumerable fields of the object behind `r`, in JS order.
     pub fn entries(&self, r: &JsRef) -> rquickjs::Result<Vec<(String, JsValue)>> {
         let v = self.restore(r)?;
