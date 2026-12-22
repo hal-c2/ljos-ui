@@ -1465,6 +1465,26 @@ impl<V: Clone + 'static> Graph<V> {
         self.flush_if_idle();
     }
 
+    /// Whether an effect `scope` owns (not its child scopes') that is told
+    /// of a change instead of running ([`Graph::effect_told`]) has a change
+    /// it has not read yet: its telling is still to come (in a batch, or
+    /// before the flush), or it is to run again. For a caller about to read
+    /// what its owner makes from what it follows (a layout asked for now,
+    /// before the frame its owner waits for).
+    pub fn told_due_in(&self, scope: ScopeId) -> bool {
+        let i = self.inner.borrow();
+        i.scopes.get(scope).is_some_and(|s| {
+            s.nodes.iter().any(|n| {
+                i.nodes.get(*n).is_some_and(|node| match &node.kind {
+                    Kind::Told { due, .. } => {
+                        due.is_some() || matches!(node.state, NodeState::Dirty | NodeState::Check)
+                    }
+                    _ => false,
+                })
+            })
+        })
+    }
+
     /// Brings the effect `n` up to date before the flush reaches it. In a
     /// [`Graph::watch_ahead`] handler the bindings its change reached read
     /// as they were only to the handler: the effect reads them as they are
