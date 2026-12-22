@@ -873,6 +873,46 @@ mod tests {
         assert_eq!(order(&mut t, 5), [a, b, c, outer, holder]);
     }
 
+    /// What changes in a node drawn alone is no change to those above it,
+    /// whose picture leaves it out; taken back, it is one again, though it
+    /// was marked while it was alone.
+    #[test]
+    fn a_change_in_a_node_drawn_alone_is_none_to_those_above_it() {
+        let mut t = RenderTree::new();
+        let root = t.root();
+        let outer = t.add_child(root);
+        let holder = t.add_child(outer);
+        let win = t.add_child(holder);
+        let item = t.add_child(win);
+        for n in [outer, win, item] {
+            t.set_size(n, Size::new(20.0, 10.0));
+        }
+        t.set_alone(win, true);
+        let vp = Rect::new(0.0, 0.0, 100.0, 80.0);
+        t.compose(vp, 1);
+        // Which of them changed since the last picture.
+        let changed = |t: &RenderTree| {
+            let at = t.composed_epoch().unwrap();
+            [outer, holder, win, item].map(|n| t.node(n).unwrap().changed() > at)
+        };
+        assert_eq!(changed(&t), [false; 4]);
+        t.set_pos(item, 3.0, 0.0);
+        assert_eq!(changed(&t), [false, false, true, true]);
+        let snap = t.compose(vp, 2);
+        let moved = snap.items.iter().find(|i| i.node == item).unwrap();
+        assert_eq!(moved.world, Affine::translate((3.0, 0.0)));
+        t.set_size(item, Size::new(5.0, 5.0));
+        assert_eq!(changed(&t), [false, false, true, true]);
+        t.compose(vp, 3);
+        t.set_pos(win, 7.0, 0.0);
+        assert_eq!(changed(&t), [false, false, true, false]);
+        t.set_alone(win, false);
+        assert_eq!(changed(&t), [true, true, true, false]);
+        t.compose(vp, 4);
+        t.set_pos(item, 4.0, 0.0);
+        assert_eq!(changed(&t), [true; 4]);
+    }
+
     /// Two trees take the same changes; one composes from its previous
     /// snapshot, the other from nothing. They must agree item for item.
     #[test]
