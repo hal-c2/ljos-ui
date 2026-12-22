@@ -4,7 +4,6 @@
 //! `std` gave it: the same cells on a device. The rules are Qt's, found by
 //! experiment with `qml6` and pinned by `features/layouts/grid-layout.feature`.
 
-use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 /// What a child asks for: `Layout.row`, `Layout.column` and the spans.
@@ -54,7 +53,9 @@ pub(crate) fn place(
     let limit = if top_to_bottom { rows } else { columns }
         .filter(|n| *n > 0)
         .unwrap_or(usize::MAX);
-    let mut taken: BTreeSet<(usize, usize)> = BTreeSet::new();
+    // The cells taken, a child's span at a time: lines `.0...1`, along
+    // them `.2...3`. A span is as cheap as a cell, however large.
+    let mut taken: Vec<(usize, usize, usize, usize)> = Vec::new();
     let (mut line, mut at) = (0usize, 0usize);
     wants
         .iter()
@@ -72,22 +73,29 @@ pub(crate) fn place(
             } else {
                 loop {
                     if at > 0 && at.saturating_add(along) > limit {
-                        line += 1;
+                        line = line.saturating_add(1);
                         at = 0;
                     }
-                    let free = (line..line + across)
-                        .all(|l| (at..at + along).all(|a| !taken.contains(&(l, a))));
-                    if free {
-                        break;
+                    let (l1, a1) = (line.saturating_add(across), at.saturating_add(along));
+                    // Past every span in the way at once: the cells
+                    // between are taken by it.
+                    let blocked = taken
+                        .iter()
+                        .filter(|t| t.0 < l1 && line < t.1 && t.2 < a1 && at < t.3)
+                        .map(|t| t.3)
+                        .max();
+                    match blocked {
+                        Some(end) => at = end,
+                        None => break,
                     }
-                    at += 1;
                 }
             }
-            for l in line..line + across {
-                for a in at..at + along {
-                    taken.insert((l, a));
-                }
-            }
+            taken.push((
+                line,
+                line.saturating_add(across),
+                at,
+                at.saturating_add(along),
+            ));
             let slot = if top_to_bottom {
                 Slot {
                     row: at,
@@ -103,7 +111,7 @@ pub(crate) fn place(
                     column_span: along,
                 }
             };
-            at += along;
+            at = at.saturating_add(along);
             slot
         })
         .collect()
@@ -147,5 +155,23 @@ mod tests {
         assert_eq!(cells(&s), vec![(0, 0), (0, 1), (1, 0), (2, 0), (2, 1)]);
         let s = place(&[tall, AUTO, AUTO, AUTO], None, Some(2), false);
         assert_eq!(cells(&s), vec![(0, 0), (0, 1), (1, 1), (2, 0)]);
+    }
+
+    #[test]
+    fn a_span_of_more_cells_than_memory_holds_is_placed_as_one() {
+        // The span is the program's: counted cell by cell it would hold
+        // the device until it ran out of memory.
+        let tall = Want {
+            row_span: 1 << 40,
+            ..AUTO
+        };
+        let s = place(&[tall, AUTO, AUTO, AUTO], None, Some(2), false);
+        assert_eq!(cells(&s), vec![(0, 0), (0, 1), (1, 1), (2, 1)]);
+        let wide = Want {
+            column_span: usize::MAX,
+            ..AUTO
+        };
+        let s = place(&[AUTO, wide, AUTO], None, None, false);
+        assert_eq!(cells(&s), vec![(0, 0), (0, 1), (0, usize::MAX)]);
     }
 }
