@@ -707,6 +707,35 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 9 errors
         """
 
+    # TypeScript: TS2741 at 7 and 10; 4 is accepted. Omit keeps each member whose key no index of
+    # the type covers and that it does not name: a string names no symbol's member, a symbol index
+    # covers each symbol's member and a number index each member named by a number, as tsc's
+    # `Exclude<keyof T, K>` reads them.
+    Scenario: Omit leaves out a member an index of the type covers, and keeps a symbol's member a string names
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type W = { [Symbol.dispose](): void }
+        type S = { [k: number]: unknown; [Symbol.dispose](): void }
+        declare const kept: Omit<S, "[Symbol.dispose]">
+        export const named: W = kept
+        type SI = { [k: symbol]: () => void; [Symbol.dispose](): void }
+        declare const si: Omit<SI, "x">
+        export const symbolic: W = si
+        type NI = { [k: number]: string; 0: "zero"; name: "n" }
+        declare const ni: Omit<NI, "x">
+        export const zero: { 0: "zero" } = ni
+        export const name: { name: "n" } = ni
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:7:14: error: `symbolic.[Symbol.dispose]` is a function, and this leaves it out [ts-assign-type]
+        objects.ts:10:14: error: `zero.0` is a string, and this leaves it out [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     # TypeScript: TS2322 at 3, 5 and 10; 2, 6, 8 and 9 are accepted.
     Scenario: keyof names a key written as a number by that number
       Given the file "objects.ts" without its indentation:
@@ -1271,6 +1300,27 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 3 errors
         """
 
+    # TypeScript: TS2322 at the `object` hole of 1 and at both of 2; 3 is accepted. A hole that is
+    # itself a template of a type parameter, or one already said, does not keep the holes after it
+    # from being checked.
+    Scenario: A template's holes after a template hole are checked too
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function nested<T extends string>(x: `${`${T}`}-${object}`): void {}
+        export function inner<T extends string>(x: `${`${T}-${object}`}-${object}`): void {}
+        export function fine<T extends string>(x: `${`${T}`}-${number}`): void {}
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:58: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is an object [ts-assign-type]
+        objects.ts:2:55: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is an object [ts-assign-type]
+        objects.ts:2:67: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is an object [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
     # TypeScript: TS2322 at 6; 2 to 5 are accepted. A `never` hole makes the template no string,
     # however many the holes before it would make; tsc says `never` before it counts. The checker
     # says the error at the name, as tsc does.
@@ -1309,6 +1359,31 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:2:35: error: this is to satisfy `{ id: `id-${number}` }`; its `id` is `"id-x"`, not a string of `id-${number}` [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
+        """
+
+    # TypeScript: TS2322 at 7 and 8; 1 to 6 are accepted. A template is a string: it has a string's
+    # members by name, by a dot or in brackets, and goes where an object type of them is wanted. A
+    # number in brackets reads one of its characters, which may be past its end.
+    Scenario: A template has a string's members and goes where an object type of them is wanted
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function lengthOf(s: `a${string}`): number { return s["length"] }
+        export function upper(s: `a${string}`): string { return s["toUpperCase"]() }
+        export function size(s: `a${string}`): number {
+          const shaped: { length: number } = s
+          return shaped.length
+        }
+        export function first(s: `a${string}`): string { return s[0] }
+        export function wrong(s: `a${string}`): { length: string } { return s }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:7:50: error: this function returns a string; this gives it a string or undefined [ts-assign-type]
+        objects.ts:8:62: error: this function returns `{ length: string }`; this gives it a string of `a${string}` [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
         """
 
   Rule: An index signature is held to each wider one whose keys hold its own
@@ -1434,6 +1509,32 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:7:28: error: a number key of this object type is a boolean, and every string key is a string: a number key is a string key too [ts-assign-type]
         2 files, 3 errors, 0 warnings
         ljos: 3 errors
+        """
+
+    # TypeScript: TS2413 at 8; 7 is accepted. A base's index is held to what the interface reads by
+    # its key from every index that covers it at once: `E` reads a `x${string}z` key as `"a" | "b"`
+    # from A and `"b" | "c"` from B together, `"b"`, which fits C's. `G` has no base with both of
+    # its pair, so the pair is held to each other.
+    Scenario: An interface's index is held to a base by all the indexes that read its key together
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface A { [k: `x${string}`]: "a" | "b" }
+        interface B {
+          [k: `x${string}`]: unknown
+          [k: `x${string}z`]: "b" | "c"
+        }
+        interface C { [k: `x${string}z`]: "b" | "d" }
+        interface E extends A, B, C {}
+        interface G extends A, C {}
+        export type All = E | G
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:8:11: error: a `x${string}z` key of this object type is `"b" | "d"`, and every `x${string}` key is `"a" | "b"`: a `x${string}z` key is a `x${string}` key too [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
         """
 
     # TypeScript: TS2413 at 5, and twice at 7, once for each template of the union. An index
