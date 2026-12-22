@@ -2351,6 +2351,54 @@ impl Slot {
         return Err(format!("no symbolic link for {from:?} on this platform"));
     }
 
+    /// Makes `dir` in the project a directory of links to the programs on
+    /// the runner's own `PATH`, each name to the one a search of it finds
+    /// first, but for those `left_out` names. A `PATH` of that directory is
+    /// the runner's without them, so a scenario can run a command on a
+    /// machine that lacks a program and still has everything else.
+    ///
+    /// # Errors
+    /// A name climbs out, a link cannot be made, or the platform has no
+    /// symbolic links.
+    pub fn path_without(
+        &mut self,
+        files: &Files,
+        dir: &str,
+        left_out: &[&str],
+    ) -> Result<(), String> {
+        let to = self.rig(files)?.path(dir)?;
+        let failed = |e: std::io::Error| format!("cannot make {dir:?}: {e}");
+        fs::create_dir_all(&to).map_err(failed)?;
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        for search in std::env::split_paths(&path) {
+            // A directory of the PATH that is not there is skipped, as a
+            // search skips it.
+            let Ok(entries) = fs::read_dir(&search) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if left_out.iter().any(|out| name == *out) {
+                    continue;
+                }
+                let link = to.join(&name);
+                // An earlier directory of the PATH has it.
+                if fs::symlink_metadata(&link).is_ok() {
+                    continue;
+                }
+                let from = entry.path();
+                if !is_program(&from) {
+                    continue;
+                }
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&from, &link).map_err(failed)?;
+                #[cfg(not(unix))]
+                return Err(format!("no symbolic link for {from:?} on this platform"));
+            }
+        }
+        Ok(())
+    }
+
     /// Checks a value of a JSON file of the project.
     ///
     /// # Errors
@@ -2741,4 +2789,19 @@ mod tests {
             ("busy", "run-1 is running")
         );
     }
+}
+
+/// Whether a search of the `PATH` would run `path`: a file, or a link to
+/// one, that may be executed.
+fn is_program(path: &Path) -> bool {
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    meta.is_file()
 }
