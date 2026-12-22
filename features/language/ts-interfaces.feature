@@ -141,10 +141,10 @@ Feature: Interfaces in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:3:14: error: `g` is `G<string>`; this gives it `{ a: 1 }` [ts-assign-type]
-        objects.ts:4:14: error: `m.x` is a string; this gives it a number [ts-assign-type]
-        objects.ts:7:14: error: `h` is `H`; this gives it `{ a: 1 }` [ts-assign-type]
-        objects.ts:8:14: error: `n.x` is a string; this gives it a number [ts-assign-type]
+        objects.ts:3:31: error: `g.a` is a string; this gives it a number [ts-assign-type]
+        objects.ts:4:31: error: `m.x` is a string; this gives it a number [ts-assign-type]
+        objects.ts:7:23: error: `h.a` is a string; this gives it a number [ts-assign-type]
+        objects.ts:8:23: error: `n.x` is a string; this gives it a number [ts-assign-type]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
@@ -169,9 +169,9 @@ Feature: Interfaces in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:3:14: error: `b.label` is a string; this gives it a number [ts-assign-type]
-        objects.ts:6:14: error: `e.second` is a string; this gives it a number [ts-assign-type]
-        objects.ts:7:14: error: `f.item` is `Box<string>`; this gives it `{ item: 2 }` [ts-assign-type]
+        objects.ts:3:47: error: `b.label` is a string; this gives it a number [ts-assign-type]
+        objects.ts:6:46: error: `e.second` is a string; this gives it a number [ts-assign-type]
+        objects.ts:7:46: error: `f.item.item` is a string; this gives it a number [ts-assign-type]
         objects.ts:9:14: error: `g` is a string; this gives it a number [ts-assign-type]
         objects.ts:11:14: error: `i.item` is a number; this gives it a string [ts-assign-type]
         2 files, 5 errors, 0 warnings
@@ -227,8 +227,8 @@ Feature: Interfaces in a TypeScript module, as TypeScript checks them
       When the files are checked
       Then the check reports:
         """
-        objects.ts:3:14: error: `a.item` is a string; this gives it a number [ts-assign-type]
-        objects.ts:4:14: error: `b.item` is a number; this gives it a string [ts-assign-type]
+        objects.ts:3:33: error: `a.item` is a string; this gives it a number [ts-assign-type]
+        objects.ts:4:39: error: `b.item` is a number; this gives it a string [ts-assign-type]
         objects.ts:5:17: error: `Boxes.Box` takes 1 type argument, and is given 0 [ts-assign-type]
         3 files, 3 errors, 0 warnings
         ljos: 3 errors
@@ -254,7 +254,7 @@ Feature: Interfaces in a TypeScript module, as TypeScript checks them
       Then the check reports:
         """
         objects.ts:5:37: error: a number key of this object type is a string, and every string key is a `U`: a number key is a string key too [ts-assign-type]
-        objects.ts:7:14: error: `b.item` is a string; this gives it a number [ts-assign-type]
+        objects.ts:7:33: error: `b.item` is a string; this gives it a number [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
