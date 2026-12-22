@@ -7,6 +7,9 @@
 #   https://github.com/hal-c2/ljos-ui/issues/1378
 #   https://github.com/hal-c2/ljos-ui/issues/1379
 #   https://github.com/hal-c2/ljos-ui/issues/1380
+#   https://github.com/hal-c2/ljos-ui/issues/1640
+#   https://doc.qt.io/qt-6/qml-qtquick-animator.html
+#   https://doc.qt.io/qt-6/qml-qtquick-uniformanimator.html
 # `ljos migrate` is Ljós's own: Qt has nothing to compare it with.
 
 @ljos-only @headless
@@ -36,12 +39,12 @@ Feature: `ljos migrate` lowers what Ljós's modules have, around the files it ke
           width: 200; height: 100
           Badge { id: badge; x: 10; y: 10 }
           Swatch { x: 60; color: "red" }
-          OpacityAnimator { target: badge; from: 0; to: 1; running: true }
+          AnimationController { progress: 0.5; animation: NumberAnimation { target: badge; property: "x" } }
         }
         """
       When the author runs "ljos migrate --write ."
       Then the command's output mentions "lowered ./Badge.qml"
-      And the command's output mentions "kept ./Main.qml"
+      And the command's output mentions "kept ./Main.qml:6:3: `AnimationController` is not in Ljos.Ui yet"
       And the command's output mentions "kept ./Swatch.qml:1:1: `Main.qml` is left as it is and binds `color` on it, which Ljós's `Rectangle` calls `fill`"
       And the file "Badge.ljos" mentions "import Ljos.Ui"
 
@@ -90,6 +93,43 @@ Feature: `ljos migrate` lowers what Ljós's modules have, around the files it ke
       When the author runs "ljos migrate --write ."
       Then the command's output mentions "lowered ./Card.qml"
       And the file "Card.ljos" mentions "front: BorderImage { source: \"front.png\"; border.left: 4 }"
+
+    Scenario Outline: A file that moves an item with an animator is lowered with it as it is
+      Given the file "Fade.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+          width: 100; height: 100
+          <animator> { from: 0; to: 1; duration: 200 }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output mentions "lowered ./Fade.qml"
+      And the file "Fade.ljos" mentions "import Ljos.Ui"
+      And the file "Fade.ljos" mentions "<animator> { from: 0; to: 1; duration: 200 }"
+
+      Examples:
+        | animator                     |
+        | OpacityAnimator on opacity   |
+        | XAnimator on x               |
+        | YAnimator on y               |
+        | ScaleAnimator on scale       |
+        | RotationAnimator on rotation |
+
+    Scenario: A file that moves a shader's uniform with an animator is lowered with it as it is
+      Given the file "Wave.qml":
+        """qml
+        import QtQuick
+        ShaderEffect {
+          width: 100; height: 100
+          property real amount: 0
+          fragmentShader: "wave.frag.qsb"
+          UniformAnimator on amount { uniform: "amount"; from: 0; to: 1; duration: 200 }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output mentions "lowered ./Wave.qml"
+      And the file "Wave.ljos" mentions "UniformAnimator on amount { uniform: \"amount\"; from: 0; to: 1; duration: 200 }"
 
   Rule: Ljos.Controls.Basic has every control the Basic style draws
 
