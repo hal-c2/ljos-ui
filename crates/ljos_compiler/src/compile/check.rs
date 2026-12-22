@@ -2772,6 +2772,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 target @ (Kind::Record(_) | Kind::Indexed(_)),
                 Kind::String
                 | Kind::Str(_)
+                | Kind::Template(_)
                 | Kind::Color
                 | Kind::Number
                 | Kind::Num(_)
@@ -3229,7 +3230,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             return false;
         };
         let primitive = match self.arena.kind(source) {
-            Kind::String | Kind::Str(_) | Kind::Color => P::String,
+            Kind::String | Kind::Str(_) | Kind::Template(_) | Kind::Color => P::String,
             Kind::Number | Kind::Num(_) => P::Number,
             _ => P::Boolean,
         };
