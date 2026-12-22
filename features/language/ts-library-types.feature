@@ -138,7 +138,6 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         """
 
     # TypeScript (`--lib es2024,esnext.disposable`): TS2322 at 3, 4, 7, 8, 11 and 14, TS2339 at 9, TS2532 at 17; 5, 13 and 16 are accepted.
-    # Ljós says 7 at the name it gives the member, where tsc says the `y` inside it.
     Scenario: typeof reads a member of a value, and an object literal's symbol member is in its type
       Given the file "objects.ts" without its indentation:
         """ts
@@ -166,7 +165,7 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         """
         objects.ts:3:14: error: `five` is `{ a: number; [Symbol.dispose]: () => void }`; this gives it a number [ts-assign-type]
         objects.ts:4:14: error: `kept` is `{ [Symbol.dispose]: () => void }`; this gives it a number [ts-assign-type]
-        objects.ts:7:14: error: `d.y` is a string; this gives it a number [ts-assign-type]
+        objects.ts:7:35: error: `d.y` is a string; this gives it a number [ts-assign-type]
         objects.ts:8:14: error: `d2` is a string; this gives it a number [ts-assign-type]
         objects.ts:9:35: error: `z` has no type: `{ x: { y: string } }` has no member of that name [ts-no-any]
         objects.ts:11:14: error: `s` is `1`; this gives it `"x"` [ts-assign-type]
@@ -347,7 +346,7 @@ Feature: The library's types of functions, promises, strings and array-likes in 
   Rule: A library type over a call's type parameter is the type a call puts in its place
 
     # TypeScript: TS2322 at 4, 11 and 20, TS2741 at 5, 7 and 13, TS2540 at 16; 3, 6, 8, 10, 15, 19
-    # and 21 are accepted. Ljós says 11 at the object, where tsc says its `a`.
+    # and 21 are accepted.
     Scenario: Record of a type parameter is the record of the keys a call gives it, Partial and Readonly of it too
       Given the file "objects.ts" without its indentation:
         """ts
@@ -380,7 +379,7 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         objects.ts:4:14: error: `r2.a` is a string; this gives it a number [ts-assign-type]
         objects.ts:5:14: error: `r3.b` is a string, and this leaves it out [ts-assign-type]
         objects.ts:7:14: error: `r5.a` is a number, and this leaves it out [ts-assign-type]
-        objects.ts:11:11: error: `r.a` is a number; this gives it a string [ts-assign-type]
+        objects.ts:11:13: error: `r.a` is a number or undefined; this gives it a string [ts-assign-type]
         objects.ts:13:12: error: `r.a` is a number, and this leaves it out [ts-assign-type]
         objects.ts:16:13: error: `a` is readonly: build a new object with the value it should have [ts-readonly]
         objects.ts:20:14: error: `text` is `0`; this gives it `"0"` [ts-assign-type]
