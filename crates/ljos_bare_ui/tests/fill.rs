@@ -570,3 +570,125 @@ fn a_layer_past_the_picture_budget_leaves_the_fill_colour_and_warns_once() {
     assert_eq!(budget.refused(), 0);
     assert!(refusals(&engine).is_empty());
 }
+
+/// Each copy a layer's picture is given as, cut, mirrored or sized, and
+/// the band the picture is drawn through, is asked for before it is made:
+/// under any budget, what pictures hold stays within it, and the path is
+/// filled, with the picture or with its colour.
+#[test]
+fn under_any_budget_a_layer_and_its_copies_hold_no_more_than_it() {
+    for layer in [
+        "; layer.sourceRect: \"5,5,10x10\"",
+        "; layer.textureMirroring: 3",
+        "; layer.textureSize: \"20x20\"; layer.textureMirroring: 0",
+        "; layer.textureSize: \"10x10\"",
+        "; layer.sourceRect: \"5,5,10x10\"; layer.textureSize: \"20x20\"; layer.smooth: true",
+    ] {
+        for limit in (0..=8000).step_by(400) {
+            let (engine, root) = load_as("Main.qml", &quartered(layer));
+            let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+            scene.set_picture_budget(limit);
+            scene.frame();
+            let px = draw(&scene, 60, 40);
+            let held = scene.picture_budget().expect("a budget").held();
+            assert!(held <= limit, "{layer} under {limit}: {held} held");
+            assert!(
+                [(5, 5), (30, 20), (55, 35)]
+                    .iter()
+                    .all(|&(x, y)| !is(px[y * 60 + x], [0, 0, 0])),
+                "{layer} under {limit}: the path is filled"
+            );
+        }
+    }
+}
+
+/// A budget changed under a layer that is not live keeps its picture while
+/// it fits, without taking it again, and lets it go when it does not: the
+/// path fills with its colour. A larger budget again takes the picture the
+/// item paints by then.
+#[test]
+fn a_frozen_layers_picture_stays_while_the_budget_holds_it() {
+    let (engine, root) = load_as("Main.qml", &quartered("; layer.live: false"));
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+    scene.frame();
+    let budget = scene.picture_budget().expect("a budget");
+    let corner = find(&engine, root, "corner");
+    engine
+        .write_by_name(corner, "color", Value::from("red"))
+        .expect("color");
+    scene.frame();
+    let made = scene.glow_memory().made;
+
+    scene.set_picture_budget(ljos_bare_ui::DEFAULT_PICTURE_BYTES * 2);
+    scene.frame();
+    assert_eq!(scene.glow_memory().made, made, "not taken again");
+    let px = draw(&scene, 60, 40);
+    assert!(is(px[5 * 60 + 5], YELLOW), "{:?}", rgb(px[5 * 60 + 5]));
+    assert!(budget.held() >= 1600, "{} held", budget.held());
+
+    // Less than its 20 × 20 × 4 bytes.
+    scene.set_picture_budget(1000);
+    scene.frame();
+    assert!(budget.held() <= 1000, "{} held", budget.held());
+    assert_eq!(layer_bytes(&engine), 0);
+    let px = draw(&scene, 60, 40);
+    assert!(is(px[5 * 60 + 5], RED), "{:?}", rgb(px[5 * 60 + 5]));
+    let warned = refusals(&engine);
+    assert_eq!(warned.len(), 1, "{warned:?}");
+
+    scene.set_picture_budget(ljos_bare_ui::DEFAULT_PICTURE_BYTES);
+    scene.frame();
+    let px = draw(&scene, 60, 40);
+    // The corner as it is painted now, red, over the fill's red: the
+    // quarter beside it says it is the picture.
+    assert!(is(px[5 * 60 + 5], RED), "{:?}", rgb(px[5 * 60 + 5]));
+    assert!(is(px[5 * 60 + 15], BLUE), "{:?}", rgb(px[5 * 60 + 15]));
+    assert_eq!(budget.refused(), 0);
+}
+
+/// A size a frozen layer's picture could not be given at under one budget
+/// is asked for again under a larger one.
+#[test]
+fn a_larger_budget_gives_a_frozen_layer_at_the_size_it_refused() {
+    let (engine, root) = load_as(
+        "Main.qml",
+        &quartered("; layer.live: false; layer.textureSize: \"40x40\""),
+    );
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+    // The picture and its band, and not the copy 40 by 40.
+    scene.set_picture_budget(5000);
+    scene.frame();
+    let px = draw(&scene, 60, 40);
+    assert!(is(px[5 * 60 + 5], RED), "{:?}", rgb(px[5 * 60 + 5]));
+    assert_eq!(refusals(&engine).len(), 1);
+
+    scene.set_picture_budget(ljos_bare_ui::DEFAULT_PICTURE_BYTES);
+    scene.frame();
+    let px = draw(&scene, 60, 40);
+    // At twice the size, a quarter is 20 by 20.
+    assert!(is(px[5 * 60 + 5], YELLOW), "{:?}", rgb(px[5 * 60 + 5]));
+    assert!(is(px[5 * 60 + 25], BLUE), "{:?}", rgb(px[5 * 60 + 25]));
+    let budget = scene.picture_budget().expect("a budget");
+    assert_eq!(budget.refused(), 0);
+}
+
+/// A picture let go after the budget changed, by the last path that filled
+/// with it, gives back what it held of the budget.
+#[test]
+fn a_picture_let_go_after_a_budget_change_gives_back_its_bytes() {
+    let (engine, root) = load(TILED);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 60, 40).expect("scene");
+    scene.frame();
+    let bytes = layer_bytes(&engine);
+    let budget = scene.picture_budget().expect("a budget");
+    let held = budget.held();
+    scene.set_picture_budget(ljos_bare_ui::DEFAULT_PICTURE_BYTES * 2);
+    let path = find(&engine, root, "path");
+    engine
+        .write_by_name(path, "fillItem", Value::Null)
+        .expect("fillItem");
+    scene.frame();
+    scene.frame();
+    assert_eq!(layer_bytes(&engine), 0);
+    assert_eq!(budget.held(), held - bytes, "what it held of the budget");
+}

@@ -1026,3 +1026,145 @@ Rectangle {
         .unwrap_or(0);
     assert!(apart <= 10, "live {live:?}, pictured {pictured:?}");
 }
+
+/// A white square lit by an effect that changes it: darkened, blurred
+/// and with a glow, so it is drawn through every buffer the scene keeps.
+const CHANGED: &str = r##"
+import Ljos.Ui
+
+Rectangle {
+    width: 120
+    height: 80
+    fill: "black"
+    Item {
+        id: lit
+        anchors.fill: parent
+        visible: false
+        Rectangle {
+            objectName: "square"
+            x: 50
+            y: 30
+            width: 20
+            height: 20
+            fill: "white"
+        }
+    }
+    MultiEffect {
+        anchors.fill: lit
+        source: lit
+        brightness: -0.25
+        blurEnabled: true
+        blur: 0.5
+        blurMax: 16
+        shadowEnabled: true
+        shadowColor: "#00ff00"
+        shadowBlur: 0.5
+    }
+}
+"##;
+
+/// Under any budget, an effect's pictures, the shadow before the last that
+/// it keeps to reuse and the buffers they are made in hold no more than
+/// it: each is asked for before it is made. What does not fit is drawn
+/// without, and the source is drawn either way.
+#[test]
+fn under_any_budget_an_effect_and_its_buffers_hold_no_more_than_it() {
+    for (name, source, step, to) in [("glow", SQUARE, 96, 4800), ("changed", CHANGED, 512, 25600)] {
+        for limit in (0..=to).step_by(step) {
+            let (engine, root) = load(source);
+            let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+            scene.set_picture_budget(limit);
+            let budget = scene.picture_budget().expect("a budget");
+            let square = find(&engine, root, "square");
+            for x in [50.0, 52.0, 54.0] {
+                engine
+                    .write_by_name(square, "x", Value::Real(x))
+                    .expect("x");
+                scene.frame();
+                let held = budget.held();
+                assert!(held <= limit, "{name} under {limit}, at {x}: {held} held");
+                let panel = Panel::draw(&scene, 120, 80);
+                assert_ne!(
+                    panel.at(x as i32 + 10, 40),
+                    0,
+                    "{name} under {limit}: the source"
+                );
+            }
+        }
+    }
+}
+
+/// An effect drawn far smaller than its source would blur it across more
+/// pixels than there are: it is refused, and the rest of the scene drawn.
+#[test]
+fn an_effect_shrunk_to_almost_nothing_is_refused_and_the_scene_drawn() {
+    for changes in ["", "; brightness: -0.25; blurEnabled: true; blur: 0.5"] {
+        let source = SQUARE.replace(
+            "anchors.fill: lit\n        source: lit",
+            &format!("width: 1e-20; height: 1e-20\n        source: lit{changes}"),
+        );
+        assert_ne!(source, SQUARE);
+        let (engine, root) = load(&source);
+        let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+        scene.frame();
+        let panel = Panel::draw(&scene, 120, 80);
+        assert_eq!(
+            panel.rgb(1, 1),
+            [255, 0, 0],
+            "{changes}: the rest of the scene"
+        );
+        let budget = scene.picture_budget().expect("a budget");
+        assert!(budget.held() <= budget.limit());
+    }
+}
+
+/// A budget lowered below what the scene's buffers keep lets them go.
+#[test]
+fn a_lower_budget_lets_the_buffers_go() {
+    let (engine, root) = load(CHANGED);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    scene.frame();
+    let budget = scene.picture_budget().expect("a budget");
+    assert!(budget.held() > 0);
+    let buffers = scene.glow_memory().buffers;
+    scene.set_picture_budget(0);
+    scene.frame();
+    assert_eq!(budget.held(), 0);
+    // The renderer's own tile stays: it draws, as the panel's does.
+    assert!(
+        scene.glow_memory().buffers < buffers,
+        "{:?}",
+        scene.glow_memory()
+    );
+    let panel = Panel::draw(&scene, 120, 80);
+    assert_eq!(panel.at(60, 40), 0xffff, "the source, drawn as it is");
+    let _ = engine;
+}
+
+/// An effect that is not drawn lets its pictures go when the budget
+/// changes, and makes them again once it is.
+#[test]
+fn an_effect_not_drawn_lets_its_pictures_go_when_the_budget_changes() {
+    let (engine, root) = load(SQUARE);
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 120, 80).expect("scene");
+    scene.frame();
+    assert!(scene.glow_memory().pictures > 0);
+    let effect = find(&engine, root, "effect");
+    engine
+        .write_by_name(effect, "visible", Value::Bool(false))
+        .expect("visible");
+    scene.frame();
+    scene.set_picture_budget(64);
+    scene.frame();
+    assert_eq!(scene.glow_memory().pictures, 0);
+    let budget = scene.picture_budget().expect("a budget");
+    assert!(budget.held() <= 64, "{} held", budget.held());
+
+    scene.set_picture_budget(ljos_bare_ui::DEFAULT_PICTURE_BYTES);
+    engine
+        .write_by_name(effect, "visible", Value::Bool(true))
+        .expect("visible");
+    scene.frame();
+    let panel = Panel::draw(&scene, 120, 80);
+    assert!(panel.green(71, 40) > 0, "the glow, made again");
+}

@@ -176,9 +176,13 @@ impl Scene {
 
     /// Sets the bytes its offscreen pictures may hold together (layers'
     /// pictures, effects' pictures and the buffers they are made in), which
-    /// starts at [`crate::DEFAULT_PICTURE_BYTES`]. Each picture is made again
-    /// under the new budget before the next frame: one refused may fit, and
-    /// one held may not. The same budget again changes nothing.
+    /// starts at [`crate::DEFAULT_PICTURE_BYTES`]. Before the next frame,
+    /// under the new budget: a layer's picture that still fits is kept, a
+    /// frozen one too, and one that does not is refused; one refused is
+    /// taken again; each effect's pictures are made again from what its
+    /// source paints now, once the layers have theirs; and a lower budget
+    /// lets the buffers pictures are made in go. The same budget again
+    /// changes nothing.
     pub fn set_picture_budget(&self, bytes: usize) {
         let Some(engine) = self.engine.upgrade() else {
             return;
@@ -187,22 +191,42 @@ impl Scene {
         if budget.limit() == bytes {
             return;
         }
+        let lower = bytes < budget.limit();
         budget.set_limit(bytes);
-        let mut s = self.state.borrow_mut();
-        let State {
-            tree,
-            glows,
-            layers: copies,
-            ..
-        } = &mut *s;
-        for glow in glows.values_mut() {
-            glow.remake();
+        let told = {
+            let mut s = self.state.borrow_mut();
+            let State {
+                tree,
+                glows,
+                masks,
+                layers: copies,
+                ..
+            } = &mut *s;
+            for (obj, glow) in glows.iter_mut() {
+                glow.let_go(tree);
+                budget.release(Owner::Effect(*obj));
+            }
+            if lower {
+                masks.trim();
+            }
+            budget.settle(Owner::Work, masks.work_bytes(), false);
+            let (mut told, again) = engine.extension::<Layers>().revalidate(&engine);
+            // Taken again from a fresh copy, which says what it paints
+            // changed.
+            for item in &again {
+                if let Some(copy) = copies.remove(item) {
+                    let _ = tree.remove(copy);
+                }
+            }
+            told.extend(again);
+            s.changed = true;
+            told
+        };
+        // Out of the borrow: what samples a picture paints again with it,
+        // or with its colour.
+        for item in told {
+            let _ = engine.notify(item, LayerProps::get().enabled);
         }
-        // A fresh copy is taken again.
-        for (_, copy) in copies.drain() {
-            let _ = tree.remove(copy);
-        }
-        s.changed = true;
     }
 
     /// What its offscreen pictures may hold together, and hold.
@@ -256,6 +280,7 @@ impl Scene {
             rounds -= 1;
         }
         self.update_glows(renderer);
+        self.release_orphans();
         let mut s = self.state.borrow_mut();
         if !s.changed {
             return Vec::new();
@@ -272,6 +297,23 @@ impl Scene {
         };
         s.last = Some(now);
         damage
+    }
+
+    /// Lets go of the budget's count for an item no reader samples any more
+    /// and an effect that is gone, whose pictures went with them.
+    fn release_orphans(&self) {
+        let Some(engine) = self.engine.upgrade() else {
+            return;
+        };
+        let wanted = engine.extension::<Layers>().wanted();
+        let s = self.state.borrow();
+        engine
+            .extension::<PictureBudget>()
+            .retain(|owner| match owner {
+                Owner::Layer(item) => wanted.binary_search(&item).is_ok(),
+                Owner::Effect(obj) => s.glows.contains_key(&obj),
+                Owner::Work => true,
+            });
     }
 
     /// Brings each glow's shadow up to date with what it draws, those a
@@ -311,7 +353,7 @@ impl Scene {
             let (source, mask) = (node(glow.params.source), node(glow.params.mask_source));
             glow.update(&engine, obj, tree, source, mask, masks, renderer, needed);
             budget.settle(Owner::Effect(obj), glow.bytes(), glow.is_refused());
-            budget.settle(Owner::Work, masks.bytes(), false);
+            budget.settle(Owner::Work, masks.work_bytes(), false);
         }
     }
 
@@ -375,10 +417,14 @@ impl Scene {
                 let size = tree.node(node).map_or(Size::ZERO, |n| n.size());
                 if effect::copy_root(tree, node, copy, copy, size) || fresh {
                     let mut room = Room::new(&engine, Owner::Layer(item), "layer");
-                    let image = masks.layer_picture(tree, renderer, node, &mut room);
+                    // The picture before is drawn over when nothing else
+                    // holds it, and counted while a reader still draws it.
+                    let image = layers.retake(item, &mut room).and_then(|reuse| {
+                        masks.layer_picture(tree, renderer, node, reuse, &mut room)
+                    });
                     let bytes = image.as_ref().map_or(0, ImageHandle::byte_len);
                     budget.settle(Owner::Layer(item), bytes, room.is_refused());
-                    budget.settle(Owner::Work, masks.bytes(), false);
+                    budget.settle(Owner::Work, masks.work_bytes(), false);
                     if room.is_refused() {
                         layers.refuse(item);
                     } else {
