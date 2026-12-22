@@ -96,6 +96,22 @@ Feature: A directory of QML built into a small program of its own
       And the command's output mentions "Missing.ljos"
       And the command's output mentions "Missing.qml"
 
+    # Not --dry, so CI keeps each refusal for its shards as it keeps a
+    # program (features/README.md, "A set of programs that share the
+    # runtime"): it is also the ledger's one build that fails, and its one
+    # outline that builds. scripts/kept_programs_test.py holds it here.
+    Scenario Outline: A bundle asked for <what> is refused before anything is built
+      When the author runs "mise-tasks/bundle . <options> --out app"
+      Then the command exits with status 1
+      And the command's output mentions "<why>"
+      And the project has no "app"
+
+      Examples:
+        | what                                | options        | why                                                |
+        | a root it does not have             | --root Missing | has no Missing.ljos or Missing.qml                 |
+        | a way to shake there is not         | --shake some   | --shake is types, modules or none                  |
+        | the JS engine both with and without | --js --no-js   | --js keeps the JS engine and --no-js leaves it out |
+
   # Built on this machine or not, a set is laid out for a Linux target:
   # each scenario names one, so that it says the same on any machine.
   Rule: --dylib lays out a program and the shared runtime it loads

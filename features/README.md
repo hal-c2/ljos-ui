@@ -607,8 +607,8 @@ files above) are a project, compiled into a pack the way a program's build scrip
 A scenario that builds a program as the bundle ships it (`When the author runs "mise-tasks/bundle .
 --out app"`, not `--dry` or `--update-for`) links it in the bundle's small profile, LTO and
 stripped; that build's time does not count against the scenario's deadline ("The scenario
-deadline"). A runner with no Rust copies what the bundle wrote, and what it said, from
-`LJOS_DYLIB_PROGRAMS`'s `bundled/` instead, where a run that builds them and sets
+deadline"). A runner with no Rust copies what the bundle wrote, what it said and its exit status
+from `LJOS_DYLIB_PROGRAMS`'s `bundled/` instead, where a run that builds them and sets
 `LJOS_DYLIB_PROGRAMS_OUT` kept each build, named by its command, the author's environment and the
 project's files. CI keeps them for any feature file, as it keeps the programs of a set (below).
 
