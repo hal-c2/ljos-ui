@@ -778,12 +778,12 @@ pub(super) fn line(
             p[main] = if rtl { room - at - s[main] } else { at } + lead[main];
             p[cross] = lead[cross];
             at += s[main] + spacing;
-            // A size equal to the child's own is not written.
+            // Only a size the box gives is written: one it read is the
+            // child's own, and may have moved on since through a binding
+            // that followed what this pass wrote before it.
             for ((prop, v), given) in sides.iter().zip([s[0], s[1]]).zip(*given) {
                 if given {
                     write_given_size(e, *c, *prop, Value::Real(v))?;
-                } else {
-                    write_placed(e, *c, *prop, Value::Real(v))?;
                 }
             }
             let at = moves.as_mut().map(|(m, ts)| (m, &*ts));
