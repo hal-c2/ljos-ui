@@ -152,6 +152,10 @@ impl<U: From<Wake> + Send + 'static> PlatformHost for WinitHost<U> {
         {
             let waker = event_loop.create_proxy();
             appkit_reopen::install(Box::new(move || drop(waker.send_event(U::from(Wake)))));
+            // Before the loop runs: AppKit hands over the links the
+            // application is launched at while it finishes launching.
+            let waker = event_loop.create_proxy();
+            appkit_open_urls::install(Box::new(move || drop(waker.send_event(U::from(Wake)))));
         }
         // Until the application asks for a time, the loop sleeps.
         event_loop.set_control_flow(ControlFlow::Wait);
@@ -769,6 +773,10 @@ where
                 },
             );
         }
+        #[cfg(target_os = "macos")]
+        for url in appkit_open_urls::take() {
+            self.deliver(event_loop, Event::OpenUrl(url));
+        }
         // Here and not at each focus event: when the keyboard goes from
         // one window of the application to another, the first loses it
         // before the second has it, and the application was never left.
@@ -1356,29 +1364,144 @@ mod appkit_reopen {
             return;
         };
         // SAFETY: the function has the selector's signature, as `types`
-        // says; the class is winit's, made at run time, and gets one
-        // method it did not have.
-        let added = unsafe {
-            let imp: Imp = std::mem::transmute::<
+        // says.
+        let imp: Imp = unsafe {
+            std::mem::transmute::<
                 unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, Bool) -> Bool,
                 Imp,
-            >(should_handle_reopen);
+            >(should_handle_reopen)
+        };
+        // SAFETY: `imp` has the signature `types` names.
+        if unsafe { add_method(class, sel, imp, &types) } {
+            // AppKit looks at what a delegate answers when it is set.
+            app.setDelegate(Some(&delegate));
+        }
+    }
+
+    /// Gives winit's delegate class, made at run time, a method it did
+    /// not have; whether it was added.
+    ///
+    /// # Safety
+    /// `imp` has the signature `types` encodes, which is the selector's.
+    pub(super) unsafe fn add_method(class: &AnyClass, sel: Sel, imp: Imp, types: &CString) -> bool {
+        // SAFETY: as the caller says; the class is a live one.
+        unsafe {
             objc2::ffi::class_addMethod(
                 std::ptr::from_ref(class).cast_mut(),
                 sel,
                 imp,
                 types.as_ptr(),
             )
-        };
-        if added.as_bool() {
-            // AppKit looks at what a delegate answers when it is set.
-            app.setDelegate(Some(&delegate));
         }
+        .as_bool()
     }
 
     /// What was heard since the last call, oldest first.
     pub(crate) fn take() -> Option<bool> {
         REOPENED.with_borrow_mut(|r| (!r.is_empty()).then(|| r.remove(0)))
+    }
+}
+
+/// The links the system opens the application at: a scheme the bundle
+/// declares in `CFBundleURLTypes`, opened anywhere. macOS sends them as an
+/// Apple event (GetURL), not in the arguments, whether the link launches
+/// the application or finds it running, and AppKit hands them to the
+/// delegate's `application:openURLs:`, which winit's delegate does not
+/// answer: it is answered here, and each link becomes an
+/// [`Event::OpenUrl`], as a link a second instance hands over is on
+/// Linux. A second instance never starts: Launch Services gives the link
+/// to the one that runs.
+#[cfg(target_os = "macos")]
+mod appkit_open_urls {
+    use std::cell::RefCell;
+    use std::ffi::CString;
+
+    use objc2::encode::Encode;
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    use objc2::{MainThreadMarker, sel};
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::{NSArray, NSURL};
+
+    thread_local! {
+        static WAKE: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+        static OPENED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// The delegate's `application:openURLs:`.
+    unsafe extern "C-unwind" fn open_urls(
+        _this: *mut AnyObject,
+        _cmd: Sel,
+        _app: *mut AnyObject,
+        urls: *mut AnyObject,
+    ) {
+        // SAFETY: AppKit passes an `NSArray<NSURL *> *`, alive for the
+        // call; a null one has nothing in it.
+        let Some(urls) = (unsafe { urls.cast::<NSArray<NSURL>>().as_ref() }) else {
+            return;
+        };
+        let links: Vec<String> = urls
+            .iter()
+            .filter_map(|url| url.absoluteString())
+            .map(|s| s.to_string())
+            .collect();
+        if links.is_empty() {
+            return;
+        }
+        OPENED.with_borrow_mut(|o| o.extend(links));
+        WAKE.with_borrow(|w| {
+            if let Some(wake) = w {
+                wake();
+            }
+        });
+    }
+
+    /// Answers for winit's delegate from now on; `wake` brings the loop
+    /// round to deliver what was heard. Called before the loop runs, so
+    /// that the links the application is launched at, which AppKit hands
+    /// over while it finishes launching, are heard.
+    pub(crate) fn install(wake: Box<dyn Fn()>) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        WAKE.with_borrow_mut(|w| *w = Some(wake));
+        let app = NSApplication::sharedApplication(mtm);
+        let Some(delegate) = app.delegate() else {
+            return;
+        };
+        let sel = sel!(application:openURLs:);
+        let object: &AnyObject = delegate.as_ref();
+        let class: &AnyClass = object.class();
+        if class.responds_to(sel) {
+            return;
+        }
+        let Ok(types) = CString::new(format!(
+            "{}{}{}{}{}",
+            objc2::encode::Encoding::Void,
+            <*mut AnyObject>::ENCODING,
+            Sel::ENCODING,
+            <*mut AnyObject>::ENCODING,
+            <*mut AnyObject>::ENCODING,
+        )) else {
+            return;
+        };
+        // SAFETY: the function has the selector's signature, as `types`
+        // says.
+        let imp: Imp = unsafe {
+            std::mem::transmute::<
+                unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject),
+                Imp,
+            >(open_urls)
+        };
+        // SAFETY: `imp` has the signature `types` names.
+        if unsafe { super::appkit_reopen::add_method(class, sel, imp, &types) } {
+            // AppKit looks at what a delegate answers when it is set.
+            app.setDelegate(Some(&delegate));
+        }
+    }
+
+    /// The links heard since the last call, oldest first.
+    pub(crate) fn take() -> Vec<String> {
+        OPENED.with_borrow_mut(std::mem::take)
     }
 }
 
