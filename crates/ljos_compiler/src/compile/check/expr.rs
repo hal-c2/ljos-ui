@@ -2053,7 +2053,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         for part in parts {
             let index = match self.arena.kind(part) {
                 Kind::Array { .. } | Kind::Tuple(_) | Kind::String | Kind::Str(_) => {
-                    match self.by_name(part, index, span, &mut refused, &mut found) {
+                    match self.by_name(part, index, span, key, &mut refused, &mut found) {
                         Some(index) => index,
                         None => continue,
                     }
@@ -2106,13 +2106,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// `part` by name, as tsc does: one that writes a number
     /// (`pair["1"]`) is that index, and any other names a member
     /// (`pair["length"]`, `list["push"]`), whose type goes into `found`. A
-    /// name it has no member of is tsc's TS7015, refused once. What is left
-    /// of `index` to read it by, None where nothing is.
+    /// name it has no member of is tsc's TS7015, refused once at the key
+    /// `key`, as tsc says it. What is left of `index` to read it by, None
+    /// where nothing is.
     fn by_name(
         &mut self,
         part: Ty,
         index: Ty,
         span: Span,
+        key_span: Span,
         refused: &mut bool,
         found: &mut Vec<Ty>,
     ) -> Option<Ty> {
@@ -2144,7 +2146,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         self.untyped(
                             text,
                             &format!("`{shown}` has no member `{name}`; index it by a number"),
-                            span,
+                            key_span,
                         );
                     }
                     found.push(Ty::ERROR);
@@ -2157,7 +2159,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// What the tuple `part` read by a key of type `index` gives: what it
     /// holds at a number it has a place for, which may be missing where the
     /// place is optional or a rest; any of its elements by a number not
-    /// known. A number past its last place is tsc's TS2493, reported.
+    /// known. A number past its last place is tsc's TS2493, said at the
+    /// key, and reads `undefined`, as tsc reads it.
     #[allow(clippy::too_many_arguments)]
     fn tuple_index(
         &mut self,
@@ -2206,13 +2209,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                                 Kind::Num(bits) => number_key(f64::from_bits(bits)),
                                 _ => at.to_string(),
                             };
-                            self.untyped(
-                                text,
-                                &format!("`{shown}` has no element at index {written}"),
-                                span,
-                            );
+                            self.past_end(text, &shown, &written, key_span);
                         }
-                        Ty::ERROR
+                        Ty::UNDEFINED
                     }
                 },
                 None if self.arena.is_number(key) || key == Ty::ERROR => {
@@ -5979,13 +5978,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // type gives the index, as tsc reads `target[at]`: its member
             // of that name, else its number or string index signature. A
             // template one (`${number}`) tsc does not read by a number, so
-            // what only it covers is said of the whole.
+            // what only it covers is said of the whole. A tuple's member is
+            // a place before its rest: an element in or after the rest is
+            // said of the whole, and so is one an optional place, read
+            // with `undefined`, takes (`[number, string?]` given
+            // `[1, undefined]`).
             let key = at.to_string();
             let mut wants: Vec<Ty> = Vec::with_capacity(parts.len());
             for part in &parts {
                 let kind = self.arena.kind(*part);
                 let want = match (kind, kind.shape()) {
                     (Kind::Array { elem, .. }, _) => Some((*elem, false)),
+                    (Kind::Tuple(tuple), _) => tuple.member(at),
                     (_, Some((fields, string, number))) => {
                         match fields.iter().find(|field| field.named(&key)) {
                             Some(field) => Some((field.ty, field.optional)),
@@ -8238,15 +8242,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                                 false => held,
                             }
                         }
-                        // tsc's TS2493.
+                        // tsc's TS2493: what it binds is `undefined`.
                         None => {
                             let shown = self.arena.display(ty, &|o| self.obj_name(o));
                             let text = self.text(element.span()).to_owned();
-                            self.untyped(
-                                &text,
-                                &format!("`{shown}` has no element at index {at}"),
-                                element.span(),
-                            )
+                            self.past_end(&text, &shown, &at.to_string(), element.span())
                         }
                     };
                     self.bind_pattern(element, elem, binding);
