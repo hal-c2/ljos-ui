@@ -2683,11 +2683,13 @@ impl QuickScene {
                 obj,
                 move |e| polish_effect(e, obj, kind, &shared),
                 move || {
-                    if let Some(shared) = told.upgrade() {
-                        mark(&shared, |s| s.set(obj, Dirty::POLISH, |_| ()));
-                    }
+                    // Due first: marking may wake the host, which may ask
+                    // for a layout then and there.
                     if let Some(e) = weak.upgrade() {
                         positioners::mark_due(&e, obj);
+                    }
+                    if let Some(shared) = told.upgrade() {
+                        mark(&shared, |s| s.set(obj, Dirty::POLISH, |_| ()));
                     }
                 },
             )?;
@@ -2699,6 +2701,9 @@ impl QuickScene {
         } else {
             None
         };
+        if let Some(n) = effect {
+            crate::layouts::followed_by(engine, obj, n);
+        }
         if let Some(e) = self.items.get_mut(obj) {
             e.effect = effect;
         }
@@ -4852,8 +4857,9 @@ fn polish_effect(e: &Engine, obj: ObjectId, kind: Kind, shared: &SharedRc) {
     let retrack =
         (shared.borrow_mut().marks.get_mut(obj)).is_some_and(|m| std::mem::take(&mut m.retrack));
     if !retrack {
-        mark(shared, |s| s.set(obj, Dirty::POLISH, |_| ()));
+        // Due first, as where it is told: the host may be woken.
         positioners::mark_due(e, obj);
+        mark(shared, |s| s.set(obj, Dirty::POLISH, |_| ()));
     }
 }
 

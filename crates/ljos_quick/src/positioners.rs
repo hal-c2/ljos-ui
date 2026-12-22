@@ -15,8 +15,8 @@
 use std::collections::HashMap;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, PropIndex, Value,
-    ljos_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, MetaRef, NodeId, ObjectId, PropIndex,
+    Value, ljos_impl,
 };
 
 use crate::enums::{EnumTable, align, layout_direction};
@@ -464,13 +464,30 @@ struct Memory {
     moves: Moves,
     /// A child anchored along the axis made the last pass give up.
     gave_up: bool,
-    /// What the pass a Row or Column made as it was completed read, until
-    /// the next pass: one that reads the same is the scene's first polish
-    /// of it, which Qt does not make, and is left out with its warning.
+    /// What the pass a Row or Column made as it was completed read, or one
+    /// asked for since, until the scene's first polish of it: a pass that
+    /// reads the same is one Qt does not make, and is left out with its
+    /// warning.
     completed: Option<Box<Inputs>>,
     /// A change reached what it places its children by since its last
-    /// pass, and the scene was told to lay it out again ([`mark_due`]).
+    /// pass (a Row's or Column's: the scene's last), and the scene was told
+    /// to lay it out again ([`mark_due`]).
     due: bool,
+    /// The effect of the scene that shows it, which follows what it places
+    /// its children by. None, or one that is gone, when no scene does: then
+    /// nothing says that a change reached it.
+    follower: Option<NodeId>,
+}
+
+/// Who asked for a pass.
+#[derive(Clone, Copy, PartialEq)]
+enum Pass {
+    /// The positioner is completed.
+    Completing,
+    /// A script, of it or of one around it, ahead of the scene.
+    Asked,
+    /// The scene, at a frame.
+    Scene,
 }
 
 /// Where the children of something that places them were put, so that it
@@ -679,7 +696,7 @@ fn init(engine: &Engine, obj: ObjectId, which: Which) -> Result<(), EngineError>
         })?;
     }
     // The children were completed first, their own positioners laid out.
-    engine.untrack(|| run(engine, obj, which, true))
+    engine.untrack(|| run(engine, obj, which, Pass::Completing))
 }
 
 /// `rowSpacing = undefined`: the grid uses `spacing` between its rows
@@ -817,7 +834,18 @@ struct Placed {
 /// made before they are measured, then placed now.
 fn forced(engine: &Engine, obj: ObjectId, which: Which) -> Result<(), EngineError> {
     crate::tree::children_up_to_date(engine, obj)?;
-    polish(engine, obj, which)
+    lay_out_now(engine, obj, which)
+}
+
+/// A pass asked for ahead of the scene's.
+pub(crate) fn lay_out_now(engine: &Engine, obj: ObjectId, which: Which) -> Result<(), EngineError> {
+    engine.untrack(|| run(engine, obj, which, Pass::Asked))
+}
+
+/// Notes the effect by which a scene follows what the positioner `obj`
+/// places its children by.
+pub(crate) fn followed_by(engine: &Engine, obj: ObjectId, which: Which, effect: NodeId) {
+    with_memory(engine, obj, which, |m| m.follower = Some(effect));
 }
 
 /// Notes that a change reached what the positioner `obj` places its
@@ -831,11 +859,13 @@ pub(crate) fn mark_due(engine: &Engine, obj: ObjectId) {
 }
 
 /// Whether a change reached what the positioner `obj` places its children
-/// by since it last placed them ([`mark_due`]), so that one nested in a
-/// positioner asked to lay out now lays out first
-/// ([`crate::tree::children_up_to_date`]).
+/// by since it last placed them ([`mark_due`]), or may have, while no scene
+/// follows it: so that one nested in a positioner asked to lay out now lays
+/// out first ([`crate::tree::children_up_to_date`]).
 pub(crate) fn due(engine: &Engine, obj: ObjectId, which: Which) -> bool {
-    with_memory(engine, obj, which, |m| m.due).unwrap_or(false)
+    let (due, follower) =
+        with_memory(engine, obj, which, |m| (m.due, m.follower)).unwrap_or_default();
+    due || !follower.is_some_and(|n| engine.graph().is_alive(n))
         // A Row's or Column's effect is told of a change (scene.rs), and
         // in a batch it is told only at the batch's end.
         || (matches!(which, Which::Row | Which::Column) && engine.told_of_a_change(obj))
@@ -846,12 +876,18 @@ pub(crate) fn due(engine: &Engine, obj: ObjectId, which: Which) -> bool {
 /// Invisible children and children of zero size are skipped, as the Qt
 /// docs say ("items with a width or height of 0 are not positioned").
 pub(crate) fn polish(engine: &Engine, obj: ObjectId, which: Which) -> Result<(), EngineError> {
-    engine.untrack(|| run(engine, obj, which, false))
+    engine.untrack(|| run(engine, obj, which, Pass::Scene))
 }
 
-/// One pass; `completing` as the positioner is completed.
-fn run(engine: &Engine, obj: ObjectId, which: Which, completing: bool) -> Result<(), EngineError> {
-    with_memory(engine, obj, which, |m| m.due = false);
+/// One pass.
+fn run(engine: &Engine, obj: ObjectId, which: Which, pass: Pass) -> Result<(), EngineError> {
+    // A Row's or Column's effect, once told of a change, hears of no other
+    // until it has read again, which the scene has it do at the frame: until
+    // then the positioner stays due, as a child added since may have changed.
+    // (A Grid's or Flow's runs again at each change.)
+    if pass != Pass::Asked || matches!(which, Which::Grid | Which::Flow) {
+        with_memory(engine, obj, which, |m| m.due = false);
+    }
     let p = props(which);
     let pad = paddings(engine, obj, &p);
     let spacing = num(engine, obj, p.spacing);
@@ -883,7 +919,9 @@ fn run(engine: &Engine, obj: ObjectId, which: Which, completing: bool) -> Result
         m.completed.take()
     })
     .flatten();
-    if matches!(which, Which::Row | Which::Column) && (completing || completed.is_some()) {
+    if matches!(which, Which::Row | Which::Column)
+        && (pass == Pass::Completing || completed.is_some())
+    {
         let inputs = Inputs {
             pad,
             spacing,
@@ -894,11 +932,12 @@ fn run(engine: &Engine, obj: ObjectId, which: Which, completing: bool) -> Result
         // Nothing it reads moved since it was completed: Qt lays it out
         // then and again only on a change, and this pass would place
         // everyone where they are and warn a second time.
-        if completed.is_some_and(|c| *c == inputs) {
-            return Ok(());
-        }
-        if completing {
+        let same = completed.is_some_and(|c| *c == inputs);
+        if pass != Pass::Scene {
             with_memory(engine, obj, which, |m| m.completed = Some(Box::new(inputs)));
+        }
+        if same {
+            return Ok(());
         }
     }
     if let Some(conflict) = conflict {
@@ -937,8 +976,9 @@ fn run(engine: &Engine, obj: ObjectId, which: Which, completing: bool) -> Result
             0.0
         };
         let moves = transitions_of(engine, obj, which);
-        // Taken out while the transitions run, and put back after.
-        let mut memory = with_memory(engine, obj, which, std::mem::take);
+        // Taken out while the transitions run, and put back after. The rest
+        // stays: a change they make may mark the positioner due.
+        let mut memory = with_memory(engine, obj, which, |m| std::mem::take(&mut m.moves));
         for k in &placed {
             let x = if rtl {
                 width - pad.right - k.x - k.w
@@ -960,9 +1000,8 @@ fn run(engine: &Engine, obj: ObjectId, which: Which, completing: bool) -> Result
         }
         if let Some(mem) = memory.take() {
             let mut mem = mem;
-            mem.moves
-                .placed(engine, obj, |id| placed.iter().any(|p| p.id == id));
-            with_memory(engine, obj, which, |m| *m = mem);
+            mem.placed(engine, obj, |id| placed.iter().any(|p| p.id == id));
+            with_memory(engine, obj, which, |m| m.moves = mem);
         }
         let across = match which {
             Which::Row => Some((Item::Y.index, pad.top)),
@@ -1225,7 +1264,7 @@ fn arrive(
     engine: &Engine,
     obj: ObjectId,
     which: Which,
-    mem: &mut Memory,
+    mem: &mut Moves,
     moves: &[Option<ObjectId>; 3],
     item: ObjectId,
     index: usize,
@@ -1254,16 +1293,7 @@ fn arrive(
         Which::Column => a[1] != dest[1],
         Which::Grid | Which::Flow => a != dest,
     };
-    arrive_at(
-        engine,
-        obj,
-        &mut mem.moves,
-        moves,
-        item,
-        index,
-        dest,
-        differs,
-    )
+    arrive_at(engine, obj, mem, moves, item, index, dest, differs)
 }
 
 /// Sees to a child of `obj` that is placed at `dest`, as [`arrive`] says:
