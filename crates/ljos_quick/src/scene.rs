@@ -5113,6 +5113,14 @@ fn inherit_prop(
     }
 }
 
+/// Asks each scene that shows `item` for a frame although nothing in it
+/// changed, so that the next picture is made: a `Window.update()` with no
+/// host is answered by a picture holding the window. A scene that does
+/// not show it is asked nothing.
+pub fn request_picture(e: &Engine, item: ObjectId) {
+    mark_shown(e, item, |_| {});
+}
+
 /// Goes round for as long as the item is asked again, its first `rounds`
 /// done, and leaves it no longer busy.
 fn inherit_settle(

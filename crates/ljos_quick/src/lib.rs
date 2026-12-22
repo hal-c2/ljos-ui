@@ -220,7 +220,7 @@ pub use safe_area::{SafeArea, SafeAreaAttached, safe_area_insets, set_safe_area_
 pub use scene::{
     DOUBLE_CLICK_INTERVAL, DRAG_THRESHOLD, FrameOutput, INCUBATION_BUDGET, MAX_POLISH_PASSES,
     POLISH_CATEGORY, Picture, PictureMade, QuickScene, SCENE_CATEGORY, SceneMemory, TimerHook,
-    incubating, register_picture_made,
+    incubating, register_picture_made, request_picture,
 };
 pub use shader_effect::{Capture, GridMesh, ShaderEffect, ShaderEffectSource, ShaderItem};
 pub use shapes::{Shape, ShapePaint, ShapePath};
