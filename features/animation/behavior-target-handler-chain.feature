@@ -3,7 +3,7 @@
 #   https://doc.qt.io/qt-6/qtqml-syntax-propertybinding.html
 #   hal-c2/ljos-ui#1615 (whether a handler that a Behavior's binding loop
 #   wakes is held with the binding)
-# Measured on Qt 6.12.1 (qml6, offscreen).
+# Verified on Qt 6.12.1 (qml6, offscreen).
 
 @qt-parity
 Feature: A handler the input's change wakes inside a Behavior's binding loop
