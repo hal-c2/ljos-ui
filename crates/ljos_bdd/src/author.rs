@@ -2619,6 +2619,21 @@ fn place_wake(ago: Duration, asking: Counting, counted: Counting) -> Option<Wake
     }))
 }
 
+/// Whether a search of the `PATH` would run `path`: a file, or a link to
+/// one, that may be executed.
+fn is_program(path: &Path) -> bool {
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    meta.is_file()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2789,19 +2804,4 @@ mod tests {
             ("busy", "run-1 is running")
         );
     }
-}
-
-/// Whether a search of the `PATH` would run `path`: a file, or a link to
-/// one, that may be executed.
-fn is_program(path: &Path) -> bool {
-    let Ok(meta) = fs::metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        meta.is_file() && meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    meta.is_file()
 }
