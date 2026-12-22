@@ -639,6 +639,32 @@ Feature: A Worker runs a typed module on a thread of its own
         ljos: 1 errors
         """
 
+    Scenario: An onMessage bound to a const is typed by the const's type, or by what its function returns
+      Given the file "typed.ts":
+        """ts
+        export const onMessage: (n: number) => { readonly doubled: number } = (n) => ({ doubled: n * 2 })
+        """
+      And the file "arrow.ts":
+        """ts
+        export const onMessage = (n: number) => ({ halved: n / 2 })
+        """
+      And the file "Main.ljos" without its indentation:
+        """ljos
+        Item {
+          property string shown: ""
+          Worker { module: "./typed.ts"; onMessage: (reply) => shown = reply.total }
+          Worker { module: "./arrow.ts"; onMessage: (reply) => shown = reply.total }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:3:70: error: `total` has no type: `{ readonly doubled: number }` has no member of that name [ts-no-any]
+        Main.ljos:4:70: error: `total` has no type: `{ halved: number }` has no member of that name [ts-no-any]
+        4 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     Scenario: onMessage is called with the message alone, so a parameter after it is optional
       Given the file "scale.lts":
         """ts
