@@ -7,9 +7,13 @@
 //! objects, the render tree's nodes, the graph's scopes and the tables
 //! beside them were 1.5 MB of such room for one watch face (#1544).
 //!
-//! Here a table's room comes in pages of 1024 slots. A page of slots whose
-//! values have all gone goes back to the allocator, and new values fill the
-//! lowest pages first so the high ones empty. With the standard library a
+//! Here a table's room comes in pages of 1024 slots. A page of a primary
+//! table ([`Slots`]) whose values have all gone is kept until another page
+//! empties, so one value made and dropped over and over makes no page each
+//! time; then it goes back to the allocator, and the newly emptied page is
+//! the one kept. A page of a secondary table ([`SecondarySlots`]) goes back
+//! as soon as its last value goes. New values fill the lowest pages first
+//! so the high ones empty. With the standard library a
 //! page is made whole ([`Slots::whole`]), so the room its values keep has
 //! none spare for a doubling to leave (MEM3). Without it a page's slots are
 //! made as it fills ([`Slots::growing`]), its room doubling up to the

@@ -420,8 +420,8 @@ moments above; more frames take a minute each. QEMU's speed says nothing of the 
 
 **Memory.** The runtime the memory gate measures is unchanged (`check:memory`: 125,134 B of
 262,144). The watch itself is far bigger than the gate's program: on the host 9.07 MB live after
-load in some 53,000 allocations (high-water 9.47 MB); in QEMU a high-water mark of 6.93 MB with some
-96,000 allocations live, 3.17 MB of it charged to the runtime and 3.76 MB to the app, with esp-alloc
+load in some 53,000 allocations (high-water 9.47 MB); in QEMU a high-water mark of 6.93 MB after some
+96,000 allocations made, 3.17 MB of it charged to the runtime and 3.76 MB to the app, with esp-alloc
 using 7.23 MB of 8.55 MB. So the QEMU example and the board give the heap the PSRAM the frame leaves
 (E9's Heap).
 
@@ -473,15 +473,25 @@ statics and 132,376 B left for the stack. The baked glyphs are some 700 KB of it
 **Heap** (E11, 2026-12-22, QEMU, release). Without std the runtime's tables no longer double: the
 engine's objects, contexts and node keys, its signal connections and their by-object index, the
 graph's scopes and the render tree's nodes are `ljos_runtime::slots` tables, pages of 1,024 that grow
-by a bounded step and go back to the allocator once empty; with std they stay slotmaps, so the host
-is no slower. A program built for an engine without JavaScript also leaves its scripts' text and
-translatable strings out of the IR it embeds, and its compiled code is keyed to that file; the
-module's text stays, as the engine reads it at load. The watch's high-water in QEMU falls from
+by a bounded step. A secondary table (the by-object index) gives a page back to the allocator as soon
+as its last value goes; a primary table keeps the page that emptied last, so one value made and
+dropped over and over makes no page each time, and gives it back when another page empties. With std
+they stay slotmaps, so the host is no slower. Stripping the IR is a build's choice: the watch's build
+makes its code with `ljos_compiler::aot::generate_stripped`, and any other build for an engine
+without JavaScript must choose it too (`generate` keeps the file whole). Stripped, the IR the
+program embeds leaves out its scripts' text and the translation catalogue list
+(`CompiledFile::translations`); the values the file translates stay where it uses them
+(`Literal::Translatable`), and so does the module's text, as the engine reads it at load. The file
+keeps a digest of what was dropped (`CompiledFile::stripped`, IR version 23), so its content key,
+which the compiled code is keyed to, still changes with a script's body. The watch's high-water in QEMU falls from
 7,119,114 B to 6,677,116 B (runtime 3,345,771 to 2,686,871 B; app 3,773,343 to 3,990,245 B, a
 shift of charge not yet traced), with 95,745 allocations live (95,872)
 and esp-alloc using 6,978,972 B (7,421,724). The panel is pixel for pixel what it was.
 `check:memory`'s runtime falls to 123,118 B. `esp32:qemu` now holds a program that
 `bench/baseline/esp32-heap.json` names to its high-water and live allocations, 2 % more allowed.
+Until then the heap's lines (`esp32:qemu`, the board's and `check:memory`'s) counted every allocation
+made since boot as the allocations live; they now print the ones live and, after them, those made,
+and the counts above from before are of allocations made.
 
 ## E11: what the device drew differently from the desktop
 
