@@ -439,6 +439,9 @@ pub(crate) struct ReloadState {
     /// Objects whose layout a reload in place is giving again, while it
     /// does: see [`Engine::reload_renewing`].
     pub(crate) renewing: RefCell<HashSet<ObjectId>>,
+    /// Whether an object is being destroyed because its file no longer
+    /// has it: see [`Engine::reload_removing`].
+    removing: Cell<bool>,
     /// Roots a full reload makes again beside the ones its host gives, and
     /// whom to tell: see [`Engine::remake_on_reload`].
     remade: RefCell<Vec<(ObjectId, Remade)>>,
@@ -678,6 +681,22 @@ impl Engine {
     pub fn reload_renewing(&self, obj: ObjectId) -> bool {
         let renewing = self.inner.reload.renewing.borrow();
         !renewing.is_empty() && renewing.contains(&obj)
+    }
+
+    /// Whether what is being destroyed right now goes because a reload in
+    /// place found its text taken out of the file. What takes another
+    /// object with it as it goes leaves that one be: the new text may
+    /// still have it, as a fresh load would.
+    pub fn reload_removing(&self) -> bool {
+        self.inner.reload.removing.get()
+    }
+
+    /// Destroys `obj`, which its file no longer has.
+    pub(crate) fn remove_reloaded(&self, obj: ObjectId) {
+        self.tell_removed(obj);
+        let before = self.inner.reload.removing.replace(true);
+        self.destroy_now(obj);
+        self.inner.reload.removing.set(before);
     }
 
     /// The generation of the last patch applied; 0 before any.

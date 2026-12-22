@@ -7,15 +7,22 @@
 //! window's. Documentation: doc.qt.io/qt-6/qml-qtquick-windowcontainer.html;
 //! pinned by `features/window/window-container.feature`.
 //!
+//! A container that is destroyed takes the window it shows with it, as in
+//! Qt; one given another window, or none, gives the first back.
+//!
 //! Differences from Qt: the window's `x` and `y` stay what they were (Qt
 //! reports where it is in the container's window), and a window taken out
 //! of its container is a window of its own again only once the scene or
-//! the host takes it, as one made with no parent is.
+//! the host takes it, as one made with no parent is. A container a hot
+//! reload took out of the file gives its window back too, since the file
+//! may still have the window.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ljos_engine::{Cx, Engine, EngineError, LjosObject, ObjectId, Value, WriteKind, ljos_impl};
+use ljos_engine::{
+    Cx, Engine, EngineError, LjosObject, ObjectId, SignalIndex, Value, WriteKind, ljos_impl,
+};
 use ljos_quick::{Item, set_parent_item, window_contained_changed};
 
 use super::{WINDOWED, Window, WindowSystem, adopt_loose, put, state_of};
@@ -53,6 +60,12 @@ fn contained(e: &Engine, me: ObjectId) -> Option<ObjectId> {
 
 fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     let held = e.with::<WindowContainer, _>(me, |c| c.held.clone())?;
+    let last = held.clone();
+    e.connect(me, SignalIndex::DESTROYED, move |e, _| {
+        if let Some(win) = last.take() {
+            gone(e, me, win);
+        }
+    })?;
     e.effect_in(me, move |e| {
         let win = contained(e, me);
         let before = held.replace(win);
@@ -140,6 +153,16 @@ fn embed(e: &Engine, me: ObjectId, win: ObjectId) {
     });
     window_contained_changed(e, win);
     WindowSystem::of(e).notify();
+}
+
+/// The container `me` is being destroyed while it shows `win`. Another
+/// container may have taken the window since: it is that one's then.
+fn gone(e: &Engine, me: ObjectId, win: ObjectId) {
+    if e.reload_removing() {
+        release(e, me, win);
+    } else if state_of(e, win).is_some_and(|st| st.container.get() == Some(me)) {
+        e.destroy(win);
+    }
 }
 
 /// Gives `win` back: a window of its own again.

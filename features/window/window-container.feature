@@ -73,3 +73,30 @@ Feature: A window shown in a WindowContainer
     When 50 milliseconds pass
     Then the property "width" of "shown" is 50
     And the property "height" of "shown" is 40
+
+  @api-QtQuick.WindowContainer.window
+  Scenario: A container that is destroyed takes the window it shows with it
+    Given the QML:
+      """qml
+      import QtQuick
+      Window {
+        id: root; objectName: "root"
+        width: 200; height: 100; visible: true
+        property bool shownGone: false
+        property bool givenGone: false
+        function give() { second.item.window = null }
+        function drop() { first.active = false; second.active = false }
+        function look() { shownGone = shown === null; givenGone = given === null }
+        Window { id: shown; width: 30; height: 25 }
+        Window { id: given; width: 30; height: 25 }
+        Loader { id: first; sourceComponent: Component { WindowContainer { window: shown } } }
+        Loader { id: second; sourceComponent: Component { WindowContainer { window: given } } }
+      }
+      """
+    When 50 milliseconds pass
+    And the method "give" of "root" is called
+    And the method "drop" of "root" is called
+    And 50 milliseconds pass
+    And the method "look" of "root" is called
+    Then the property "shownGone" of "root" is true
+    And the property "givenGone" of "root" is false
