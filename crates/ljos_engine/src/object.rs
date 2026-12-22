@@ -10,6 +10,7 @@ use core::any::{Any, TypeId};
 
 use crate::collections::FxHashMap;
 use ljos_reactive::{NodeId, Reader, ScopeId};
+use ljos_runtime::room;
 use smallvec::SmallVec;
 
 use crate::atom::Atom;
@@ -151,8 +152,9 @@ pub struct ObjectHeader {
     pub(crate) flags: ObjectFlags,
     /// Graph scope owning this object's nodes, created with the first node.
     pub(crate) scope: Option<ScopeId>,
-    /// Reactive node per property, allocated on first observation or bind.
-    pub(crate) nodes: Option<Box<[Option<NodeId>]>>,
+    /// The reactive nodes of its properties, each made on first
+    /// observation or bind.
+    pub(crate) nodes: PropNodes,
     /// Properties written while they had no node, for provenance.
     pub(crate) assigned: SmallVec<[u64; 2]>,
     /// Tracked reads of properties that have no node.
@@ -192,6 +194,78 @@ pub(crate) struct FieldReads {
     last: usize,
 }
 
+/// The nodes of an object's properties, by property. Of the seventy
+/// properties an item has a handful are bound or watched, so only theirs are
+/// kept, in the order of the properties, and a bit for each property tells
+/// which they are: an entry for every property was 570 bytes an item on a
+/// 32-bit device, nearly all of it empty (#1585). A property's node is found
+/// by counting the bits before its own, without a search.
+#[derive(Default)]
+pub(crate) struct PropNodes {
+    has: SmallVec<[u64; HAS_WORDS]>,
+    nodes: Vec<NodeId>,
+}
+
+/// Words of [`PropNodes`]'s bits kept in the object: enough for a desktop's
+/// Text, which has some 170 properties, and for a device's items, which have
+/// under 128.
+const HAS_WORDS: usize = if cfg!(feature = "std") { 3 } else { 2 };
+
+impl PropNodes {
+    /// Where `prop`'s node is, or would be put.
+    fn place(&self, prop: PropIndex) -> usize {
+        let (word, bit) = (prop.0 as usize / 64, prop.0 % 64);
+        let whole: u32 = self.has[..word].iter().map(|w| w.count_ones()).sum();
+        (whole + (self.has[word] & ((1 << bit) - 1)).count_ones()) as usize
+    }
+
+    pub(crate) fn get(&self, prop: PropIndex) -> Option<NodeId> {
+        has_bit(&self.has, prop).then(|| self.nodes[self.place(prop)])
+    }
+
+    pub(crate) fn set(&mut self, prop: PropIndex, n: NodeId) {
+        let word = prop.0 as usize / 64;
+        if self.has.len() <= word {
+            self.has.resize(word + 1, 0);
+        }
+        let at = self.place(prop);
+        if has_bit(&self.has, prop) {
+            self.nodes[at] = n;
+            return;
+        }
+        if self.nodes.len() == self.nodes.capacity() {
+            // A desktop makes the room most objects need at once: one
+            // allocation each, as its budget counts them.
+            let more = if cfg!(feature = "std") && self.nodes.is_empty() {
+                16
+            } else {
+                room::more(self.nodes.len())
+            };
+            self.nodes.reserve_exact(more);
+        }
+        self.nodes.insert(at, n);
+        set_bit(&mut self.has, prop);
+    }
+
+    /// The nodes, in the order of their properties.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.nodes.iter().copied()
+    }
+
+    /// About the bytes it holds, itself left out.
+    pub(crate) fn bytes(&self) -> usize {
+        let bits = if self.has.spilled() {
+            self.has.capacity() * 8
+        } else {
+            0
+        };
+        bits + self.nodes.capacity() * core::mem::size_of::<NodeId>()
+    }
+}
+
+/// Runs an object's reads have room for from the start.
+const FEW_RUNS: usize = if cfg!(feature = "std") { 8 } else { 0 };
+
 /// Runs past which [`FieldReads`] indexes its runs by reader.
 const INDEX_RUNS: usize = 16;
 
@@ -217,9 +291,10 @@ impl FieldReads {
             props: smallvec::smallvec![0; words],
             // An object read at all is read by a few runs: its bindings,
             // its effects and their next runs, which
-            // come before the old ones are swept.
-            runs: Vec::with_capacity(8),
-            bits: Vec::with_capacity(8 * words),
+            // come before the old ones are swept. A device has no room to
+            // guess how few, and makes it as they come.
+            runs: Vec::with_capacity(FEW_RUNS),
+            bits: Vec::with_capacity(FEW_RUNS * words),
             at: FxHashMap::default(),
             sweep_at: 0,
             last: usize::MAX,
@@ -262,8 +337,10 @@ impl FieldReads {
                     self.sweep_at = (self.runs.len() * 2).max(16);
                 }
                 let i = self.runs.len();
-                self.runs.push(r);
-                self.bits.resize(self.bits.len() + self.words, 0);
+                room::push(&mut self.runs, r);
+                for _ in 0..self.words {
+                    room::push(&mut self.bits, 0);
+                }
                 if self.runs.len() == INDEX_RUNS {
                     self.index();
                 } else if self.runs.len() > INDEX_RUNS {
@@ -545,14 +622,14 @@ impl ObjectHeader {
             made: None,
             flags: ObjectFlags::empty(),
             scope: None,
-            nodes: None,
+            nodes: PropNodes::default(),
             assigned: SmallVec::new(),
             field_reads: None,
         }
     }
 
     pub(crate) fn node(&self, prop: PropIndex) -> Option<NodeId> {
-        self.nodes.as_ref()?.get(prop.0 as usize).copied().flatten()
+        self.nodes.get(prop)
     }
 
     /// Whether a reader may follow `prop` without its node: a change has
@@ -583,11 +660,7 @@ impl ObjectHeader {
     }
 
     pub(crate) fn set_node(&mut self, prop: PropIndex, n: NodeId) {
-        let len = self.meta.properties.len();
-        let nodes = self
-            .nodes
-            .get_or_insert_with(|| vec![None; len].into_boxed_slice());
-        nodes[prop.0 as usize] = Some(n);
+        self.nodes.set(prop, n);
     }
 
     pub(crate) fn mark_assigned(&mut self, prop: PropIndex) {
@@ -784,6 +857,25 @@ pub(crate) type WriteHook = Rc<dyn Fn(&Engine, PropIndex, &Value) -> bool>;
 mod tests {
     use super::*;
     use slotmap::KeyData;
+
+    #[test]
+    fn a_property_has_its_own_node_whatever_order_they_were_made_in() {
+        let node = |i: u32| NodeId::from(KeyData::from_ffi(u64::from(i) + 1));
+        let mut nodes = PropNodes::default();
+        assert_eq!(nodes.get(PropIndex(0)), None);
+        assert_eq!(nodes.get(PropIndex(500)), None);
+        for p in [70, 3, 199, 0, 64, 63, 128] {
+            nodes.set(PropIndex(p), node(p));
+        }
+        for p in 0..200 {
+            let made = [70, 3, 199, 0, 64, 63, 128].contains(&p);
+            assert_eq!(nodes.get(PropIndex(p)), made.then(|| node(p)), "{p}");
+        }
+        nodes.set(PropIndex(64), node(900));
+        assert_eq!(nodes.get(PropIndex(64)), Some(node(900)));
+        let all: Vec<NodeId> = nodes.iter().collect();
+        assert_eq!(all, [0, 3, 63, 900, 70, 128, 199].map(node));
+    }
 
     #[test]
     fn a_reader_run_every_frame_keeps_two_entries_and_the_last_finished_one() {

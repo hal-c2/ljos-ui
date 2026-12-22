@@ -1833,11 +1833,6 @@ impl Engine {
                 }
             }
             h.dynamic = dynamic.into_boxed_slice();
-            if let Some(nodes) = h.nodes.take() {
-                let mut nodes = nodes.into_vec();
-                nodes.resize(meta.properties.len(), None);
-                h.nodes = Some(nodes.into_boxed_slice());
-            }
             h.meta = meta;
         }
         // The JS wrapper was made for the old type and does not know the
@@ -1990,8 +1985,11 @@ impl Engine {
                         continue;
                     };
                     stack.extend(h.children.iter().copied());
-                    let nodes = h.nodes.iter().flat_map(|n| n.iter().flatten());
-                    due.extend(nodes.filter(|n| g.state(**n) != Some(NodeState::Clean)));
+                    due.extend(
+                        h.nodes
+                            .iter()
+                            .filter(|n| g.state(*n) != Some(NodeState::Clean)),
+                    );
                 }
                 due
             };

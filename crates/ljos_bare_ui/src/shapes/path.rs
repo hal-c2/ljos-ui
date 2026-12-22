@@ -900,6 +900,10 @@ fn build(engine: &Engine, path: ObjectId) -> PathGeometry {
     if scale != (1.0, 1.0) && scale.0.is_finite() && scale.1.is_finite() {
         outline.apply_affine(Affine::scale_non_uniform(scale.0, scale.1));
     }
+    // Kept as long as the shape is, so without the room its builder grew.
+    let mut kept = outline.into_elements();
+    kept.shrink_to_fit();
+    let outline = BezPath::from_vec(kept);
     PathGeometry {
         bounds: bounds_of(&outline),
         path: Arc::new(outline),

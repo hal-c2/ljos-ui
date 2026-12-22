@@ -419,9 +419,7 @@ impl Engine {
                     due.extend(
                         h.nodes
                             .iter()
-                            .flatten()
-                            .flatten()
-                            .filter(|n| g.state(**n).is_some_and(|s| s != NodeState::Clean)),
+                            .filter(|n| g.state(*n).is_some_and(|s| s != NodeState::Clean)),
                     );
                 }
             }

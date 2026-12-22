@@ -243,7 +243,7 @@ impl ObjectHeader {
             + vec_bytes(&self.visual_children)
             + small_bytes(&self.attached)
             + self.ext.as_deref().map_or(0, ObjectExt::bytes)
-            + self.nodes.as_deref().map_or(0, size_of_val)
+            + self.nodes.bytes()
             + small_bytes(&self.assigned)
             + self.field_reads.as_deref().map_or(0, |r| r.bytes())
     }

@@ -2310,8 +2310,8 @@ impl Engine {
     fn in_place_refresh(&self, obj: ObjectId) {
         let nodes: Vec<NodeId> = {
             let store = self.inner.store.borrow();
-            match store.objects.get(obj).and_then(|h| h.nodes.as_ref()) {
-                Some(n) => n.iter().flatten().copied().collect(),
+            match store.objects.get(obj) {
+                Some(h) => h.nodes.iter().collect(),
                 None => return,
             }
         };

@@ -12,6 +12,7 @@ use core::fmt;
 use smallvec::SmallVec;
 
 use crate::sparse::Sparse;
+use ljos_runtime::room;
 use ljos_runtime::slots::{Slots, Table};
 
 use crate::types::{
@@ -125,10 +126,13 @@ impl Past {
 /// override.
 struct Overrides<V>(Option<Box<OverrideList<V>>>);
 
-/// The layers, bottom first, and the id of each.
+/// The layers, bottom first, and the id of each. The first is kept in the
+/// box itself: a property overridden at all nearly always has one, and a
+/// list of its own for the layer and another for its id made it three
+/// allocations with room for four.
 struct OverrideList<V> {
-    layers: Vec<Layer<V>>,
-    ids: Vec<OverrideId>,
+    layers: SmallVec<[Layer<V>; 1]>,
+    ids: SmallVec<[OverrideId; 1]>,
 }
 
 impl<V> Overrides<V> {
@@ -148,8 +152,8 @@ impl<V> Overrides<V> {
     fn insert(&mut self, idx: usize, id: OverrideId, layer: Layer<V>) {
         let list = self.0.get_or_insert_with(|| {
             Box::new(OverrideList {
-                layers: Vec::new(),
-                ids: Vec::new(),
+                layers: SmallVec::new(),
+                ids: SmallVec::new(),
             })
         });
         list.layers.insert(idx, layer);
@@ -1048,7 +1052,8 @@ impl<V: Clone + 'static> Graph<V> {
     pub fn reserve_scope(&self, scope: ScopeId, nodes: usize) {
         if let Some(s) = self.inner.borrow_mut().scopes.get_mut(scope) {
             let more = nodes.saturating_sub(s.nodes.len());
-            s.nodes.reserve(more);
+            // The size is known, so no room beyond it.
+            s.nodes.reserve_exact(more);
         }
     }
 
@@ -1650,7 +1655,7 @@ impl<V: Clone + 'static> Graph<V> {
         let i = &mut *g;
         let h = i.nodes[target].height;
         // `n` is new, so the target is its only source: index 0.
-        i.nodes[target].observers.push(Edge { node: n, back: 0 });
+        room::push_small(&mut i.nodes[target].observers, Edge { node: n, back: 0 });
         let at = i.nodes[target].observers.len() as u32 - 1;
         let node = &mut i.nodes[n];
         node.sources.push(Edge {
@@ -2194,7 +2199,7 @@ impl<V: Clone + 'static> Graph<V> {
                 node: n,
                 back: slot,
             });
-            i.nodes[n].observers.push(Edge { node: r.node, back });
+            room::push_small(&mut i.nodes[n].observers, Edge { node: r.node, back });
             i.edge_added();
         }
     }
@@ -4706,7 +4711,7 @@ impl<V: Clone + 'static> Inner<V> {
             marked_by: 0,
             note_holds: 0,
         });
-        self.scopes[scope].nodes.push(n);
+        room::push(&mut self.scopes[scope].nodes, n);
         Ok(n)
     }
 
@@ -5466,10 +5471,11 @@ impl<V: Clone + 'static> Inner<V> {
                 slot
             } else {
                 added = true;
-                src.observers.push(Edge {
+                let edge = Edge {
                     node: n,
                     back: fresh.len() as u32,
-                });
+                };
+                room::push_small(&mut src.observers, edge);
                 src.observers.len() as u32 - 1
             };
             src.mark = new_tag;
