@@ -30,7 +30,7 @@ use super::ty::{
     Arena, Case, Elem, Field, Global, Guard, Index, IndexKey, Indexed, Keys, Kind, Method, Param,
     Pattern, Piece, Place as Slot, Sig, Tuple, Ty, Web, is_number_name, number_key,
 };
-use super::{Binding, Checker, Fact, FnCtx, Obj, Reads, Refine, builtins, primitive, web};
+use super::{Binding, Checker, Fact, FnCtx, Obj, Reads, Refine, beside, builtins, primitive, web};
 use crate::Code;
 
 /// What a function's body is: statements, or an arrow's expression.
@@ -4973,6 +4973,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 self.arena.array(all, false)
             }
             Expression::ObjectExpression(object) => {
+                let firsts = self.duplicates(object);
                 let want = want.map(|want| self.discriminated(want, object));
                 let mut fields: Vec<Field> = Vec::with_capacity(object.properties.len());
                 let mut indexes = Indexed::default();
@@ -4981,16 +4982,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // The members written so far, which a spread after them
                 // may write again (TS2783).
                 let mut written: Vec<(Box<str>, bool, Span)> = Vec::new();
+                let mut spread = false;
                 for (at, property) in object.properties.iter().enumerate() {
                     let property = match property {
                         ObjectPropertyKind::ObjectProperty(property) => property,
-                        ObjectPropertyKind::SpreadProperty(spread) => {
+                        ObjectPropertyKind::SpreadProperty(from) => {
+                            spread = true;
                             if !self.spread_into(
                                 &mut fields,
                                 &mut indexes,
                                 &mut nests,
                                 &mut written,
-                                spread,
+                                from,
                                 at == 0,
                             ) {
                                 return Ty::ERROR;
@@ -5039,10 +5042,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     let wanted = want.and_then(|want| self.member_want(want, name, symbol));
                     let field_want = wanted.map(|field| field.0);
                     self.own_literal = own;
-                    let key = match property.computed {
-                        true => Span::new(property.span.start, property.key.span().end + 1),
-                        false => property.key.span(),
-                    };
+                    let key = self.key_span(property);
                     let ty = self.placed(Some(key), |this| this.expr(&property.value, field_want));
                     // What `satisfies` is given keeps its own type, which
                     // is a literal only where one is wanted (`{ n: 1 }`
@@ -5088,8 +5088,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     } else {
                         ty
                     };
-                    // A member written again replaces the one before it.
+                    // A member written again replaces the one before it, one
+                    // a spread gave too: the one of its key, which a symbol's
+                    // text is not. A spread after it then finds only the last.
                     nests.retain(|nested| *nested.name != *name || nested.symbol != symbol);
+                    let (first, again) = firsts[at];
+                    if again || spread {
+                        fields.retain(|field| *field.name != *name || field.symbol != symbol);
+                    }
                     if self.renested(&property.value, ty) {
                         nests.push(Nested {
                             name: name.into(),
@@ -5102,7 +5108,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     // An accessor is no member a spread overwrites, as tsc
                     // says it: its getter still runs.
                     if property.kind == PropertyKind::Init {
-                        written.push((name.into(), symbol, property.key.span()));
+                        if again {
+                            written.retain(|(other, s, _)| **other != *name || *s != symbol);
+                        }
+                        written.push((name.into(), symbol, first));
                     }
                     fields.push(Field {
                         name: name.into(),
@@ -5113,15 +5122,6 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         numeric,
                     });
                 }
-                // A member written after a spread replaces the one it gave:
-                // the one of its key, which a symbol's text is not.
-                let mut seen = std::collections::HashSet::new();
-                let mut kept: Vec<Field> = fields
-                    .into_iter()
-                    .rev()
-                    .filter(|field| seen.insert((field.name.clone(), field.symbol)))
-                    .collect();
-                kept.reverse();
                 // A member written beside a spread has no index signature
                 // to meet the spread's, so the object has none, as tsc's
                 // `{ ...dict, bad: "x" }` is `{ bad: string }`.
@@ -5132,7 +5132,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 {
                     indexes = Indexed::default();
                 }
-                indexes.fields = kept.into_boxed_slice();
+                indexes.fields = fields.into_boxed_slice();
                 let made = self.arena.object(indexes);
                 // An empty array is TypeScript's `never[]`, which goes into
                 // any array: the object is the one of the union wanted its
@@ -5712,8 +5712,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         .iter()
                         .any(|level| level.start <= span.start && span.end <= level.end)
                 };
-                let found = self.found[said.0..].iter().map(|(_, _, span)| span);
-                let found = found.chain(self.module_found[said.1..].iter().map(|f| &f.3));
+                // A member written again, or over by a spread, is said beside
+                // what the value is, and is no reason to leave that unsaid.
+                let found = self.found[said.0..]
+                    .iter()
+                    .map(|(code, _, span)| (code, span));
+                let modules = self.module_found[said.1..].iter().map(|f| (&f.1, &f.3));
+                let found = found
+                    .chain(modules)
+                    .filter(|(code, _)| beside(**code) == 0)
+                    .map(|(_, span)| span);
                 let mut found = found.peekable();
                 let clean = found.peek().is_none() || (given != Ty::ERROR && found.all(within));
                 self.levels.truncate(levels);
@@ -5955,19 +5963,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         for field in spread_fields {
             let optional = field.optional || maybe;
             // A member the spread always has makes the one written before
-            // it a value nothing reads (TS2783), said once, at the first.
+            // it a value nothing reads (TS2783), said once, where it was
+            // first declared.
             if !optional
                 && let Some(at) = written
                     .iter()
                     .position(|(name, symbol, _)| *symbol == field.symbol && *name == field.name)
             {
-                let (name, _, span) = written.remove(at);
+                let (name, _, span) = written.swap_remove(at);
                 self.report(
                     Code::TsOverwritten,
                     format!("`{name}` is given again by the spread after it, which always overwrites this one"),
                     span,
                 );
-                written.retain(|(other, symbol, _)| *symbol != field.symbol || *other != name);
             }
             let same = |nested: &Nested<'_, 'a>| {
                 nested.symbol == field.symbol && *nested.name == *field.name
@@ -6040,8 +6048,25 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 
-    /// The member an object literal's `property` writes, as a record names
-    /// it; None for a key the checker does not name.
+    /// For each of `object`'s properties, whether a member after it has its
+    /// key, and so replaces it.
+    fn written_again(&self, object: &oxc_ast::ast::ObjectExpression<'a>) -> Vec<bool> {
+        let mut later = std::collections::HashSet::new();
+        let mut again: Vec<bool> = object
+            .properties
+            .iter()
+            .rev()
+            .map(|property| match property {
+                ObjectPropertyKind::ObjectProperty(property) => self
+                    .literal_key(property)
+                    .is_some_and(|key| !later.insert(key)),
+                ObjectPropertyKind::SpreadProperty(_) => false,
+            })
+            .collect();
+        again.reverse();
+        again
+    }
+
     /// The member an object literal's `property` writes, and whether its
     /// key is a symbol, which `name` then spells.
     fn literal_key(&self, property: &oxc_ast::ast::ObjectProperty<'a>) -> Option<(String, bool)> {
@@ -6285,6 +6310,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             .into_iter()
             .filter(|&part| !self.arena.is_primitive(part))
             .collect();
+        let again = self.written_again(object);
         let mut said_any = false;
         for (place, property) in object.properties.iter().enumerate() {
             // A spread's keys are not written here, nor are an accessor's
@@ -6314,12 +6340,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 continue;
             }
             let want = self.arena.union(wants);
-            // tsc reads a member from the whole, so one a later spread
-            // writes over is what the spread gives it, said at the key
+            // tsc reads a member from the whole, so one a later spread or
+            // member writes over is what that gives it, said at the key
             // written here, and so is each member of a literal written
             // there (`{ a: { b: [] }, ...{ a: { b: ["x"] } } }` is said at
             // `b`).
-            let over = self.spread_over || last_spread.is_some_and(|spread| spread > place);
+            let over = self.spread_over
+                || last_spread.is_some_and(|spread| spread > place)
+                || again[place];
             let whole = over
                 .then(|| self.record_key(given, &name, symbol))
                 .flatten();
@@ -6332,11 +6360,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             said_any = true;
             // A computed key is said with its brackets, as tsc says it.
-            let key = property.key.span();
-            let at = match property.computed {
-                true => Span::new(property.span.start, key.end + 1),
-                false => key,
-            };
+            let at = self.key_span(property);
             let value = (!property.method && !property.shorthand).then_some(&property.value);
             let was = std::mem::replace(&mut self.spread_over, whole.is_some());
             self.elaborate_at(value, want, got, &said.member(&name), at);
@@ -6541,13 +6565,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
         // A member written that does not go where it is wanted is what tsc
         // says in place of a key the type does not name: the place says it.
-        for property in &object.properties {
+        let again = self.written_again(object);
+        for (at, property) in object.properties.iter().enumerate() {
             let ObjectPropertyKind::ObjectProperty(property) = property else {
                 continue;
             };
             let Some((name, symbol)) = self.literal_key(property) else {
                 continue;
             };
+            // The object has the last of a member written twice.
+            if again[at] {
+                continue;
+            }
             let values: Vec<Ty> = candidates
                 .iter()
                 .filter_map(|part| {
@@ -6752,24 +6781,21 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let Kind::Record(fields) = self.arena.kind(read).clone() else {
             return None;
         };
+        let again = self.written_again(object);
         let mut members = Vec::new();
         for (at, property) in object.properties.iter().enumerate() {
             let ObjectPropertyKind::ObjectProperty(property) = property else {
                 return None;
             };
             let key = self.literal_key(property)?;
-            // A key written again is the later one's.
-            let again = object.properties[at + 1..].iter().any(|later| {
-                matches!(later, ObjectPropertyKind::ObjectProperty(later)
-                    if self.literal_key(later).as_ref() == Some(&key))
-            });
             let Some(field) = fields
                 .iter()
                 .position(|field| *field.name == *key.0 && field.symbol == key.1)
             else {
                 continue;
             };
-            if !again && self.renested(&property.value, fields[field].ty) {
+            // A key written again is the later one's.
+            if !again[at] && self.renested(&property.value, fields[field].ty) {
                 members.push((field, key, &property.value));
             }
         }
@@ -7663,7 +7689,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// `Symbol.name`'s name, where `Symbol` is the global.
-    fn symbol_member(
+    pub(super) fn symbol_member(
         &self,
         object: &Expression<'a>,
         property: &ljos_syntax::js::IdentifierName<'a>,
@@ -11639,14 +11665,14 @@ fn listed_span(written: &TSTypeParameterInstantiation<'_>) -> Span {
     }
 }
 
-fn is_const(annotation: &TSType<'_>) -> bool {
+pub(super) fn is_const(annotation: &TSType<'_>) -> bool {
     matches!(annotation, TSType::TSTypeReference(reference)
         if matches!(&reference.type_name, TSTypeName::IdentifierReference(id) if id.name == "const"))
 }
 
 /// The number a written `-1` or `+1` is: the one unary form TypeScript
 /// gives a literal type.
-fn signed_literal(operator: UnaryOperator, argument: &Expression<'_>) -> Option<f64> {
+pub(super) fn signed_literal(operator: UnaryOperator, argument: &Expression<'_>) -> Option<f64> {
     let Expression::NumericLiteral(n) = argument else {
         return None;
     };

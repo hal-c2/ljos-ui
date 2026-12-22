@@ -227,6 +227,9 @@ pub enum Code {
     /// it again, a value nothing reads (TypeScript's TS2783). Said apart
     /// from what is said at the same place, as TypeScript says both.
     TsOverwritten,
+    /// The checker: a member an object literal writes twice (TypeScript's
+    /// TS1117, TS1118, TS1119 and TS2300, in its words). Said apart too.
+    TsDuplicateMember,
     /// The checker: what the subset leaves out of JavaScript.
     TsForbidden,
     /// The checker: a JavaScript file reached with no declarations beside
@@ -376,6 +379,7 @@ impl Code {
             Code::TsOptionalExact => "ts-optional-exact",
             Code::TsVariance => "ts-variance",
             Code::TsOverwritten => "ts-overwritten",
+            Code::TsDuplicateMember => "ts-duplicate-member",
             Code::TsForbidden => "ts-forbidden",
             Code::TsBoundary => "ts-boundary",
             Code::JsScript => "js-script",
