@@ -20,11 +20,12 @@
 //!   fraction it writes rounded up, anything else as `Math.ceil(…)`), which
 //!   makes the child as large as its cell where Qt's leaves it the fraction
 //!   smaller; a size a file's root binds, or a child's `width`, keeps it;
-//! - a layout with nothing to fill it that may be sized along its line:
-//!   `RowLayout` spreads the room, Ljós's `Row` leaves it at the end. The
-//!   file may size it, or, for the root of the file, of an inline component
-//!   or of a `Component`, or an object given as a value, whatever uses or
-//!   holds it may, which the file does not show;
+//! - a layout with nothing to fill it, or only children that fill up to a
+//!   maximum, that may be sized along its line: `RowLayout` spreads the
+//!   room, Ljós's `Row` leaves it at the end. The file may size it, or, for
+//!   the root of the file, of an inline component or of a `Component`, or an
+//!   object given as a value, whatever uses or holds it may, which the file
+//!   does not show;
 //! - a layout in a layout that is sized, bounded or told to fill where
 //!   none of its children can grow;
 //! - an anchored child, and `uniformCellSizes`.
@@ -318,6 +319,7 @@ const PREFERRED: [&str; 2] = ["Layout.preferredWidth", "Layout.preferredHeight"]
 const FILL: [&str; 2] = ["Layout.fillWidth", "Layout.fillHeight"];
 const MINIMUM: [&str; 2] = ["Layout.minimumWidth", "Layout.minimumHeight"];
 const MAXIMUM: [&str; 2] = ["Layout.maximumWidth", "Layout.maximumHeight"];
+const SPAN: [&str; 2] = ["Layout.columnSpan", "Layout.rowSpan"];
 
 impl Arrange<'_, '_> {
     fn keep(&self, cause: Layout, at: usize) -> Kept {
@@ -787,6 +789,7 @@ impl Arrange<'_, '_> {
 
     /// Whether Qt's layout may spread room along `axis` that no child
     /// fills, which Ljós's leaves at the end unless told to `spread` it. A
+    /// child that fills up to a maximum leaves the room past it. A
     /// `GridLayout` is lowered with `spread: true`, which shares the room
     /// as Qt's does; a line layout keeps the file, as a `Column` would
     /// leave a child at the top of its widened cell where Qt's centres it.
@@ -814,6 +817,7 @@ impl Arrange<'_, '_> {
                 Some(line) => Some(Some(self.nested_fills(child, line, axis)?)),
                 None => self.said(child, FILL[axis]).map(|s| s.boolean()),
             };
+            let some = some && !self.bounded(child, axis);
             if told == Some(Some(true)) && (shown == Some(None) || !some) {
                 told = Some(None);
             }
@@ -837,6 +841,7 @@ impl Arrange<'_, '_> {
                     ljos,
                     root: !sized(own, axis),
                     fill: FILL[axis],
+                    maximum: MAXIMUM[axis],
                 },
                 object.type_name.span.start as usize,
             ));
@@ -945,13 +950,31 @@ impl Arrange<'_, '_> {
         }
     }
 
+    /// Whether `child` is told a largest size along `axis` that may be
+    /// less than the room there is.
+    fn bounded(&self, child: &LjosObject<'_>, axis: usize) -> bool {
+        match self.said(child, MAXIMUM[axis]) {
+            Some(Said::Written(b)) => !infinite(&b.value),
+            Some(Said::Root(_)) => true,
+            None => false,
+        }
+    }
+
+    /// Whether `child` may cover more than one column (`W`) or row (`H`) of
+    /// the grid it is in.
+    fn spans(&self, child: &LjosObject<'_>, axis: usize) -> bool {
+        self.said(child, SPAN[axis])
+            .is_some_and(|span| span.number() != Some(1.0))
+    }
+
     /// Whether a `RowLayout`, `ColumnLayout` or `GridLayout` (`shape`) in a
     /// layout grows along `axis` in Qt's: where one of its children fills
     /// with no maximum, whichever cell it is in (qml6: a `GridLayout` told
     /// to fill a `RowLayout` 200 wide takes all 200 where one child of it
-    /// fills). Keeps the file where Ljós's box would read it otherwise:
-    /// one sized or bounded by the file, with a child that fills up to a
-    /// maximum, or told to fill where none of its children can grow.
+    /// fills), and whatever maximum another that fills stops at. Keeps the
+    /// file where Ljós's box would read it otherwise: one sized or bounded
+    /// by the file, one whose children fill only up to a maximum, or told
+    /// to fill where none of its children can grow.
     fn nested_fills(
         &self,
         nested: &LjosObject<'_>,
@@ -996,7 +1019,19 @@ impl Arrange<'_, '_> {
         // some of the time.
         let (mut grows, mut maybe) = (false, false);
         let maybe_none = inner.maybe_none(nested);
-        for child in inner.laid_out(nested)? {
+        let children = inner.laid_out(nested)?;
+        // A child over several columns grows only those no other child is
+        // in alone, and which it is in the pass does not work out.
+        let alone = shape == Shape::GridLayout
+            && children.iter().any(|child| {
+                inner.said(child, "visible").map(|s| s.boolean()) != Some(Some(false))
+                    && inner
+                        .said(child, SPAN[axis])
+                        .and_then(|s| s.number())
+                        .unwrap_or(1.0)
+                        == 1.0
+            });
+        for child in children {
             // A hidden child takes no room in Qt's layout or in Ljós's box,
             // so it grows neither; one shown and hidden as the file runs
             // grows it only while shown, which no binding says.
@@ -1009,20 +1044,20 @@ impl Arrange<'_, '_> {
             let child_name = child.type_name.to_string();
             let can = match inner.nested_layout(&child_name) {
                 Some(line) => inner.nested_fills(child, line, axis)?,
-                // One that fills up to a maximum lets Qt's layout grow
-                // only that far, which a Ljós box that fills does not
-                // stop at.
                 None => match inner.said(child, FILL[axis]).map(|s| s.boolean()) {
-                    Some(Some(true)) if inner.said(child, MAXIMUM[axis]).is_none() => true,
-                    Some(Some(true)) => return Err(fills(self)),
-                    Some(None) => {
+                    Some(Some(true)) if !inner.bounded(child, axis) => true,
+                    // Alone, one that fills up to a maximum lets Qt's
+                    // layout grow only that far, which a Ljós box that
+                    // fills does not stop at.
+                    Some(Some(true) | None) => {
                         maybe = true;
                         false
                     }
                     _ => false,
                 },
             };
-            if can && (shown == Some(None) || !some) {
+            let sure = shown != Some(None) && some && !(alone && inner.spans(child, axis));
+            if can && !sure {
                 maybe = true;
                 continue;
             }
@@ -1630,6 +1665,20 @@ fn sized(own: &[(String, &LjosBinding<'_>)], axis: usize) -> bool {
         ("anchors.top", "anchors.bottom")
     };
     has(SIZE[axis]) || has("anchors.fill") || (has(a) && has(b)) || has(FILL[axis])
+}
+
+/// `Infinity` or `Number.POSITIVE_INFINITY`: the maximum Qt's layouts say
+/// a child has when it is told none.
+fn infinite(value: &LjosBindingValue<'_>) -> bool {
+    let is =
+        |e: &Expression<'_>, name: &str| matches!(e, Expression::Identifier(id) if id.name == name);
+    match value {
+        LjosBindingValue::Expression(Expression::StaticMemberExpression(m)) => {
+            is(&m.object, "Number") && m.property.name == "POSITIVE_INFINITY"
+        }
+        LjosBindingValue::Expression(e) => is(e, "Infinity"),
+        _ => false,
+    }
 }
 
 fn number(value: &LjosBindingValue<'_>) -> Option<f64> {
