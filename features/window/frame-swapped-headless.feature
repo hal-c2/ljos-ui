@@ -129,6 +129,41 @@ Feature: A window with no screen still says when its picture was made
         PASS   : Nested::test_nested()
         """
 
+    Scenario: The window a plain root is in hears of its pictures, in a container or not
+      Given the file "tst_root.qml":
+        """qml
+        import QtQuick
+        import QtTest
+        Item {
+          id: top
+          width: 100; height: 100
+          Rectangle { id: box; width: 10; height: 10; color: "red" }
+          Window {
+            width: 200; height: 200; visible: true
+            WindowContainer { id: holder; width: 100; height: 100 }
+          }
+          SignalSpy { id: swapped; target: top.Window.window; signalName: "frameSwapped" }
+          TestCase {
+            name: "Root"
+            when: windowShown
+            function test_root() {
+              for (const win of [null, top.Window.window, null]) {
+                holder.window = win
+                wait(300)
+                const before = swapped.count
+                for (let i = 1; i <= 3; i++) { box.width += 5; wait(100) }
+                compare(swapped.count - before, 3)
+              }
+            }
+          }
+        }
+        """
+      When the tests are run
+      Then the test report has the lines:
+        """
+        PASS   : Root::test_root()
+        """
+
   Rule: No new picture, no frameSwapped
 
     Scenario: A window at rest hears nothing
