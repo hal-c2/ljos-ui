@@ -402,6 +402,9 @@ fn ten_listview_delegates() {
     // which keeps 3.7 kB less here.
     // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
     // bytes, in both copies a text keeps of its inputs (16 bytes a text).
+    // An object keeps the nodes its properties have, not a place for one
+    // for every property (#1585): 25 kB less here, and with a written-over
+    // property's first layer in one allocation, 20 fewer.
     assert_eq!(
         b,
         Budget {
@@ -418,8 +421,8 @@ fn ten_listview_delegates() {
                 names: 0,
                 atoms: 0,
             },
-            allocations: 1218,
-            bytes: 152296,
+            allocations: 1198,
+            bytes: 127336,
         }
     );
 }
@@ -462,6 +465,8 @@ fn ten_wrapped_listview_delegates() {
     // 23.2 kB kept a delegate.
     // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
     // bytes, in both copies a text keeps of its inputs (16 bytes a text).
+    // An object keeps the nodes its properties have, not a place for one
+    // for every property (#1585): 23.5 kB less here.
     assert_eq!(
         b,
         Budget {
@@ -479,7 +484,7 @@ fn ten_wrapped_listview_delegates() {
                 atoms: 0,
             },
             allocations: 1251,
-            bytes: 209009,
+            bytes: 185489,
         }
     );
 }
@@ -522,6 +527,8 @@ fn ten_plain_items() {
     // (128 bytes).
     // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
     // bytes, in both copies a text keeps of its inputs (16 bytes a text).
+    // An object keeps the nodes its properties have, not a place for one
+    // for every property (#1585): 12.6 kB less here.
     assert_eq!(
         b,
         Budget {
@@ -539,7 +546,7 @@ fn ten_plain_items() {
                 atoms: 0,
             },
             allocations: 665,
-            bytes: 120632,
+            bytes: 108072,
         }
     );
 }
@@ -559,7 +566,7 @@ fn ten_plain_items_torn_down() {
     // fewer since B30, which has no structure effect an item, and eight
     // fewer for the `parent` and `focus` it no longer watches. Three
     // allocations fewer since the scene sweeps the dead its destroy hook
-    // lists, not a list it gathered by walking all its items. 6.9 kB
+    // lists, not a list it gathered by walking all its items. 5.5 kB
     // given back an instance; the rest of what one kept is room the next
     // ones use.
     // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
@@ -571,7 +578,7 @@ fn ten_plain_items_torn_down() {
             scopes: 20,
             nodes: 30,
             allocations: 53,
-            freed: 68974,
+            freed: 55214,
         }
     );
 }
@@ -634,12 +641,15 @@ fn bytes_a_thousand_instances_keep() {
     // is mostly the graph's nodes, the objects and the text's runs.
     // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
     // bytes, in both copies a text keeps of its inputs (16 bytes a text).
+    // An object keeps the nodes its properties have, where it kept a place
+    // for one for every property, 8 bytes each (21.2, 23.3 and 11.2 kB
+    // before, #1585).
     assert_eq!(
         kept,
         Kept {
-            one_line: 21198,
-            wrapped: 23286,
-            plain: 11167,
+            one_line: 18607,
+            wrapped: 20839,
+            plain: 9863,
         }
     );
 }
