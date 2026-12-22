@@ -1338,3 +1338,31 @@ fn an_overridden_spacing_unit_moves_the_steps_a_theme_had_saturated() {
         "0 5 10 15 20 30 40 60 80"
     );
 }
+
+#[test]
+fn a_file_another_is_read_in_the_place_of_is_told_at_the_start_and_when_it_is_saved() {
+    let main = "import QtQuick\nItem {\n  Used { }\n}\n";
+    let used = "import Ljos.Ui\nItem { }\n";
+    let old = "import QtQuick\nItem { }\n";
+    let left_out = |reports: &[Report]| -> Vec<String> {
+        reports
+            .iter()
+            .flat_map(|r| match r {
+                Report::Warnings(w) => w.iter().map(|w| w.file.clone()).collect(),
+                _ => Vec::new(),
+            })
+            .collect()
+    };
+    let files = [("Main.qml", main), ("Used.ljos", used), ("Used.qml", old)];
+    let mut both = app(&files);
+    assert_eq!(left_out(&both.pump()), ["Used.qml"]);
+
+    let mut one = app(&files[..2]);
+    assert_eq!(left_out(&one.pump()), Vec::<String>::new());
+    one.save("Used.qml", old);
+    let mut told = Vec::new();
+    while told.is_empty() {
+        told = left_out(&one.wait());
+    }
+    assert_eq!(told, ["Used.qml"]);
+}

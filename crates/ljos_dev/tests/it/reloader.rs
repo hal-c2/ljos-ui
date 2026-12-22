@@ -432,3 +432,78 @@ fn a_reload_asked_for_tells_an_error_at_once() {
     r.save("Main", Some("import QtQuick\nItem {".to_owned()));
     assert!(matches!(r.build_now(), Build::Failed(_)));
 }
+
+const LJOS: &str = "import Ljos.Ui\nItem {\n  width: 40\n}\n";
+
+#[test]
+fn a_ljos_file_saved_beside_a_qml_one_takes_its_place_until_it_is_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (qml, ljos) = (root.join("Main.qml"), root.join("Main.ljos"));
+    fs::write(&qml, MAIN).unwrap();
+    let mut r = Reloader::open(&root, QtTypeOracle).unwrap();
+    r.start();
+    assert_eq!(r.take_left_out(), None);
+
+    fs::write(&ljos, LJOS).unwrap();
+    assert!(r.touch(&ljos, false));
+    assert_eq!(patch_of(&mut r), 1);
+    r.ack(1);
+    assert_eq!(r.session().dialect("Main"), ljos_ir::Dialect::Ljos);
+    let said = r.take_left_out().expect("the `.qml` file is left out");
+    assert_eq!(said.len(), 1);
+    assert_eq!(said[0].file, "Main.qml");
+    assert_eq!(said[0].message, "`Main.ljos` is read in its place");
+
+    // A save of the file nobody reads is no change, and was said.
+    fs::write(&qml, MAIN.replace("10", "20")).unwrap();
+    assert!(r.touch(&qml, false));
+    assert_eq!(r.build(), Build::NoChange);
+    assert_eq!(r.take_left_out(), None);
+
+    // What it says now is what runs once the other is gone.
+    fs::remove_file(&ljos).unwrap();
+    assert!(r.touch(&ljos, false));
+    assert_eq!(patch_of(&mut r), 2);
+    r.ack(2);
+    assert_eq!(r.session().dialect("Main"), ljos_ir::Dialect::Qml);
+    assert_eq!(
+        r.session().source("Main"),
+        Some(MAIN.replace("10", "20").as_str())
+    );
+    assert_eq!(r.take_left_out(), Some(Vec::new()));
+}
+
+#[test]
+fn a_qml_file_saved_beside_a_ljos_one_is_said_though_nothing_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    fs::write(root.join("Main.ljos"), LJOS).unwrap();
+    let mut r = Reloader::open(&root, QtTypeOracle).unwrap();
+    r.start();
+    let qml = root.join("Main.qml");
+    fs::write(&qml, MAIN).unwrap();
+    assert!(r.touch(&qml, false));
+    assert_eq!(r.build(), Build::NoChange);
+    assert_eq!(r.take_left_out().map(|said| said.len()), Some(1));
+    fs::remove_file(&qml).unwrap();
+    assert!(r.touch(&qml, false));
+    assert_eq!(r.build(), Build::NoChange);
+    assert_eq!(r.take_left_out(), Some(Vec::new()));
+}
+
+#[test]
+fn a_file_renamed_to_the_other_extension_with_its_text_as_it_is_is_built_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (qml, ljos) = (root.join("Main.qml"), root.join("Main.ljos"));
+    fs::write(&ljos, LJOS).unwrap();
+    let mut r = Reloader::open(&root, QtTypeOracle).unwrap();
+    r.start();
+    fs::rename(&ljos, &qml).unwrap();
+    assert!(r.touch(&ljos, false));
+    assert!(r.touch(&qml, false));
+    // Ljós's API in a `.qml` file does not compile (docs/DIALECT.md §4.23).
+    let built = told(&mut r);
+    assert!(matches!(built, Build::Failed(_)), "{built:?}");
+}

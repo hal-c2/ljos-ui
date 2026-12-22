@@ -418,6 +418,8 @@ const PICTURES_KEY: CoalesceKey = CoalesceKey(0x006c_6a6f_7364_6578);
 const THEME_KEY: CoalesceKey = CoalesceKey(0x006c_6a6f_7364_6579);
 /// Data files saved: added to what waits, like pictures.
 const DATA_KEY: CoalesceKey = CoalesceKey(0x006c_6a6f_7364_657a);
+/// Each has every file left out, so the last says it all.
+const LEFT_OUT_KEY: CoalesceKey = CoalesceKey(0x006c_6a6f_7364_657b);
 
 /// An application under the watcher: its files compiled, its root made,
 /// and every save applied as it comes.
@@ -456,6 +458,8 @@ pub struct DevSession {
     /// not repeat what another's were. Not by line, which an edit above
     /// moves.
     told: HashMap<(String, String), usize>,
+    /// The files another is read in the place of, as the watcher last said.
+    left_out: Vec<CompileFault>,
     /// The watcher answered a [`reload_now`](Self::reload_now).
     flushed: bool,
     /// What `Qt.createQmlObject` compiles against.
@@ -819,12 +823,21 @@ impl DevSession {
                 // it does, the session's own warnings may be a build's the
                 // application has not taken. A module's warning is one of
                 // each file that reaches it, so it goes by that file's key.
+                let reloader = lock(&reloader);
+                let session = reloader.session();
+                let asked = |key: &str| keys.iter().any(|k| k == key);
+                // What a file was read in the place of goes with it.
+                let left_out = session.left_out();
                 once(
-                    lock(&reloader)
-                        .session()
+                    session
                         .running_warnings(running.get())
-                        .filter(|(key, _)| keys.iter().any(|k| k == key))
-                        .map(|(_, w)| w.clone()),
+                        .filter(|(key, _)| asked(key))
+                        .map(|(_, w)| w.clone())
+                        .chain(
+                            left_out
+                                .into_iter()
+                                .filter(|w| key_of(&w.file).is_some_and(asked)),
+                        ),
                 )
             }))
         };
@@ -837,6 +850,7 @@ impl DevSession {
         let watcher = Watcher::spawn_shared(reloader, crate::debounce::QUIET, move |msg| {
             let (key, msg) = match msg {
                 DevMsg::Idle => (IDLE_KEY, msg),
+                DevMsg::LeftOut(_) => (LEFT_OUT_KEY, msg),
                 DevMsg::Theme { .. } | DevMsg::ThemeFailed(_) => (THEME_KEY, msg),
                 DevMsg::Pictures(paths) => {
                     lock(&saved).extend(paths);
@@ -871,6 +885,7 @@ impl DevSession {
             root,
             settling: false,
             told: HashMap::new(),
+            left_out: Vec::new(),
             more_errors,
             reloads: 0,
             flushed: false,
@@ -1015,6 +1030,7 @@ impl DevSession {
         for message in messages {
             match message {
                 DevMsg::Idle => self.flushed = true,
+                DevMsg::LeftOut(files) => out.extend(self.tell_left_out(files)),
                 DevMsg::Pictures(_) => {
                     let mut paths = std::mem::take(&mut *lock(&self.pictures));
                     paths.sort();
@@ -1132,6 +1148,23 @@ impl DevSession {
             *told = (*told).max(n);
         }
         (!new.is_empty()).then_some(Report::Warnings(new))
+    }
+
+    /// Tells of the files another is read in the place of from now on, as
+    /// the warnings of the files that are read are told. One that is read
+    /// again, or gone, is told of again if it comes back.
+    fn tell_left_out(&mut self, files: Vec<CompileFault>) -> Option<Report> {
+        let before = std::mem::replace(&mut self.left_out, files);
+        for file in before.iter().filter(|f| !self.left_out.contains(f)) {
+            self.told.remove(&(file.file.clone(), file.message.clone()));
+        }
+        lock(&self.loaded).extend(
+            before
+                .iter()
+                .chain(&self.left_out)
+                .filter_map(|f| key_of(&f.file).map(str::to_owned)),
+        );
+        self.tell_loaded()
     }
 
     /// Makes the root of the first entry `has` that can be made and puts
