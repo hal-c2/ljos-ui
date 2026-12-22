@@ -262,7 +262,7 @@ fn over_black([r, g, b, a]: [u8; 4]) -> [u8; 3] {
 fn window_pixel_near(w: &mut LjosWorld, x: u32, y: u32, tolerance: u8, colour: &str) -> StepResult {
     let wanted = rgb(colour)?;
     w.each(|b| {
-        let seen = window_pixel_seen(b, x, y)?;
+        let (seen, size) = window_pixel_seen(b, x, y)?;
         if seen
             .iter()
             .zip(wanted)
@@ -270,10 +270,11 @@ fn window_pixel_near(w: &mut LjosWorld, x: u32, y: u32, tolerance: u8, colour: &
         {
             Ok(())
         } else {
-            Err(BackendError::Failed(format!(
+            let what = format!(
                 "the pixel at {x}, {y} is #{:02x}{:02x}{:02x}, not {colour}",
                 seen[0], seen[1], seen[2]
-            )))
+            );
+            Err(other_picture(b, size, &what))
         }
     })
 }
@@ -307,10 +308,10 @@ fn kept_pixel_never(w: &mut LjosWorld, x: u32, y: u32, colour: String) -> StepRe
 fn window_pixel_not(w: &mut LjosWorld, x: u32, y: u32, colour: String) -> StepResult {
     let unwanted = rgb(&colour)?;
     w.each(|b| {
-        if window_pixel_seen(b, x, y)? == unwanted {
-            Err(BackendError::Failed(format!(
-                "the pixel at {x}, {y} is {colour}"
-            )))
+        let (seen, size) = window_pixel_seen(b, x, y)?;
+        if seen == unwanted {
+            let what = format!("the pixel at {x}, {y} is {colour}");
+            Err(other_picture(b, size, &what))
         } else {
             Ok(())
         }
@@ -404,10 +405,8 @@ fn window_picture_size(w: &mut LjosWorld, width: u32, height: u32) -> StepResult
         if (picture.width, picture.height) == (width, height) {
             Ok(())
         } else {
-            Err(BackendError::Failed(format!(
-                "the window's picture is {} by {} pixels, not {width} by {height}",
-                picture.width, picture.height
-            )))
+            let what = format!("the window's picture is not {width} by {height} pixels");
+            Err(other_picture(b, (picture.width, picture.height), &what))
         }
     })
 }
@@ -418,17 +417,33 @@ fn rgb(colour: &str) -> Result<[u8; 3], String> {
     Ok([(c >> 16) as u8, (c >> 8) as u8, c as u8])
 }
 
-fn window_pixel_seen(b: &mut dyn Backend, x: u32, y: u32) -> Result<[u8; 3], BackendError> {
+/// The window's picture, of `size`, is not the one wanted: `what` is wrong
+/// with it, and which frame and root it is of where the backend can tell.
+fn other_picture(b: &mut dyn Backend, size: (u32, u32), what: &str) -> BackendError {
+    let which = b.grabbed().map_or_else(String::new, |w| format!(", {w}"));
+    BackendError::Failed(format!(
+        "{what} (the picture is {} by {} pixels{which})",
+        size.0, size.1
+    ))
+}
+
+/// The pixel, and the size of the picture it was read in.
+fn window_pixel_seen(
+    b: &mut dyn Backend,
+    x: u32,
+    y: u32,
+) -> Result<([u8; 3], (u32, u32)), BackendError> {
     let png = b.grab()?;
     let picture = ljos_render::RgbaImage::from_png(&png)
         .map_err(|e| BackendError::Failed(format!("the picture of the window: {e}")))?;
     if x >= picture.width || y >= picture.height {
-        return Err(BackendError::Failed(format!(
-            "{x}, {y} is outside the window's picture, which is {} by {}",
-            picture.width, picture.height
-        )));
+        let what = format!("{x}, {y} is outside the window's picture");
+        return Err(other_picture(b, (picture.width, picture.height), &what));
     }
-    Ok(over_black(picture.pixel(x, y)))
+    Ok((
+        over_black(picture.pixel(x, y)),
+        (picture.width, picture.height),
+    ))
 }
 
 #[cfg(test)]

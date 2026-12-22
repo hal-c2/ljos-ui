@@ -52,6 +52,86 @@ impl Reached for Reaped {
     }
 }
 
+/// Who answers `app_watch`: the inspector, apart so a test can answer in
+/// the order it wants.
+trait Watches {
+    fn watch(&mut self, arguments: Value) -> Result<Value>;
+}
+
+impl<P: Reached> Watches for Running<P> {
+    fn watch(&mut self, arguments: Value) -> Result<Value> {
+        self.ask("app_watch", arguments)
+    }
+}
+
+/// Watches until the UI thread rests as `done` wants, or until
+/// `deadline`: whether it did, and the last answer. A rest from before a
+/// reload or input a tool sent (`stale`) is never the one wanted: both
+/// are told while their pass still runs, and the window shows the picture
+/// from before it until that pass ends.
+fn rest_until(
+    app: &mut impl Watches,
+    deadline: Instant,
+    done: impl Fn(&Value) -> bool,
+) -> Result<(bool, Value)> {
+    let mut told = app.watch(json!({"topics": ["rests"]}))?;
+    let mut settle_ms = 0;
+    loop {
+        if !is_stale(&told["rest"]) && done(&told["rest"]) {
+            return Ok((true, told));
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok((false, told));
+        }
+        let count = told["counts"]["rests"].as_u64().unwrap_or(0);
+        let wait_ms = u64::try_from(left.as_millis()).unwrap_or(u64::MAX).max(1);
+        told = app.watch(json!({
+            "since": {"rests": count}, "topics": ["rests"],
+            "wait_ms": wait_ms, "settle_ms": settle_ms,
+        }))?;
+        // An animating application rests every frame. Once a rest has
+        // not been the one wanted, the rests of a burst are gathered so
+        // the watches stay under the inspector's calls per second.
+        settle_ms = BURST_MS;
+    }
+}
+
+/// Waits until the application rests with its window's last frame
+/// presented, and gives the counts it was told with. One that keeps
+/// drawing is taken as it goes; one whose pass has not ended by `deadline`
+/// still shows the picture from before it, which is nobody's to read.
+fn presented(app: &mut impl Watches, deadline: Instant) -> Result<Value> {
+    let (_, told) = rest_until(app, deadline, |rest| {
+        rest["wake_in_ms"].as_u64() != Some(0) && rest["frame_owed"] == Value::Bool(false)
+    })?;
+    if is_stale(&told["rest"]) {
+        return Err(BackendError::Failed(format!(
+            "the application has not ended the pass of its last reload or input: its window \
+             still shows the frame from before it ({})",
+            counted(&told["counts"])
+        )));
+    }
+    Ok(told["counts"].clone())
+}
+
+/// Whether a rest is from before a reload or input a tool sent, whose
+/// pass has not ended.
+pub(super) fn is_stale(rest: &Value) -> bool {
+    rest["stale"] == Value::Bool(true)
+}
+
+/// Which frame `counts` (`app_watch`'s) were told at.
+pub(super) fn counted(counts: &Value) -> String {
+    let n = |k: &str| counts[k].as_u64().unwrap_or(0);
+    format!(
+        "frame {}, paint {}, reload {}",
+        n("frames"),
+        n("paints"),
+        n("reloads")
+    )
+}
+
 /// The running application and the ways in to it.
 #[derive(Debug)]
 pub(crate) struct Running<P: Reached = Reaped> {
@@ -319,38 +399,14 @@ impl<P: Reached> Running<P> {
     }
 
     /// Waits until the UI thread rests as `done` wants, or until
-    /// `deadline`: whether it did. The watch waits on the inspector's
-    /// thread, so the application runs no pass for it.
+    /// `deadline`: whether it did ([`rest_until`]). The watch waits on the
+    /// inspector's thread, so the application runs no pass for it.
     pub(super) fn rest_until(
         &mut self,
         deadline: Instant,
         done: impl Fn(&Value) -> bool,
     ) -> Result<bool> {
-        let (mut count, mut rest) = self.rest()?;
-        let mut settle_ms = 0;
-        loop {
-            if done(&rest) {
-                return Ok(true);
-            }
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Ok(false);
-            }
-            let wait_ms = u64::try_from(left.as_millis()).unwrap_or(u64::MAX).max(1);
-            let told = self.ask(
-                "app_watch",
-                json!({
-                    "since": {"rests": count}, "topics": ["rests"],
-                    "wait_ms": wait_ms, "settle_ms": settle_ms,
-                }),
-            )?;
-            // An animating application rests every frame. Once a rest has
-            // not been the one wanted, the rests of a burst are gathered so
-            // the watches stay under the inspector's calls per second.
-            settle_ms = BURST_MS;
-            count = told["counts"]["rests"].as_u64().unwrap_or(count);
-            rest = told["rest"].clone();
-        }
+        Ok(rest_until(self, deadline, done)?.0)
     }
 
     /// Waits until no pass of the UI thread is due: what was asked of it
@@ -368,14 +424,16 @@ impl<P: Reached> Running<P> {
     /// presented: no pass due, and none owed to the window. Under load
     /// the window system lets a window draw late, and the thread rests
     /// meanwhile with only that stall's wake due, so a rest alone can
-    /// come before the frame (`features/window/cpu-drawing.feature`).
-    pub(super) fn presented(&mut self, deadline: Instant) -> Result<()> {
-        self.rest_until(deadline, |rest| {
-            rest["wake_in_ms"].as_u64() != Some(0) && rest["frame_owed"] == Value::Bool(false)
-        })?;
-        // A window that keeps drawing owes a frame at every rest; the
-        // compositor's picture is then never still, which `grab` says.
-        Ok(())
+    /// come before the frame (`features/window/cpu-drawing.feature`). The
+    /// counts told with that rest say which frame it was.
+    ///
+    /// # Errors
+    /// The pass of the last reload or input has not ended by `deadline`.
+    /// A window that keeps drawing is no error: it owes a frame at every
+    /// rest, and the compositor's picture is then never still, which
+    /// `grab` says.
+    pub(super) fn presented(&mut self, deadline: Instant) -> Result<Value> {
+        presented(self, deadline)
     }
 
     pub(super) fn eval(&mut self, object: &str, source: &str) -> Result<Value> {
@@ -393,5 +451,68 @@ impl<P: Reached> Drop for Running<P> {
         // The way in before what it leads to.
         let _ = self.attach.stop();
         self.app.end();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An inspector that gives `answers` in their order and keeps what it
+    /// was asked.
+    struct Scripted {
+        answers: VecDeque<Value>,
+        asked: Vec<Value>,
+    }
+
+    impl Watches for Scripted {
+        fn watch(&mut self, arguments: Value) -> Result<Value> {
+            self.asked.push(arguments);
+            Ok(self.answers.pop_front().expect("one watch too many"))
+        }
+    }
+
+    fn answers(answers: &[Value]) -> Scripted {
+        Scripted {
+            answers: answers.iter().cloned().collect(),
+            asked: Vec::new(),
+        }
+    }
+
+    /// The UI thread at rest with its window's frame presented; `stale`
+    /// while the pass that comes after that rest still runs.
+    fn told(rests: u64, paints: u64, stale: bool) -> Value {
+        json!({
+            "counts": {"frames": paints, "paints": paints, "reloads": 1, "rests": rests},
+            "rest": {"wake_in_ms": null, "frame_owed": false, "animating": false, "stale": stale},
+        })
+    }
+
+    /// A reload is counted as its pass starts, so the first answer after
+    /// it is the rest of the root before it.
+    #[test]
+    fn the_rest_from_before_a_reload_is_not_its_frame_presented() {
+        let mut app = answers(&[told(4, 7, true), told(5, 8, false)]);
+        let counts = presented(&mut app, Instant::now() + SEEN).unwrap();
+        assert_eq!(counts["paints"], json!(8), "the frame of the new root");
+        assert_eq!(app.asked.len(), 2);
+        assert_eq!(app.asked[1]["since"], json!({"rests": 4}));
+    }
+
+    #[test]
+    fn a_reload_whose_pass_does_not_end_in_time_is_said_with_the_frame_still_shown() {
+        let mut app = answers(&[told(4, 7, true)]);
+        let why = presented(&mut app, Instant::now()).unwrap_err().to_string();
+        assert!(why.contains("the frame from before it"), "{why}");
+        assert!(why.contains("frame 7, paint 7, reload 1"), "{why}");
+    }
+
+    /// `grab` finds that its picture is never still, and says so.
+    #[test]
+    fn a_window_that_keeps_drawing_is_read_as_it_goes() {
+        let mut drawing = told(4, 7, false);
+        drawing["rest"]["frame_owed"] = json!(true);
+        let mut app = answers(&[drawing]);
+        presented(&mut app, Instant::now()).unwrap();
     }
 }
