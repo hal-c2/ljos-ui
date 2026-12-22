@@ -120,8 +120,8 @@ fn a_kept_file_keeps_the_files_it_binds_a_renamed_name_on() {
         ("app/Button".to_string(), alone(button)),
         (
             "app/Main".to_string(),
-            // Kept: `OpacityAnimator` is not in Ljos.Ui.
-            alone("import QtQuick\nItem { OpacityAnimator { } Button { color: \"blue\" } }\n"),
+            // Kept: `AnimationController` is not in Ljos.Ui.
+            alone("import QtQuick\nItem { AnimationController { } Button { color: \"blue\" } }\n"),
         ),
         ("other/Lone".to_string(), alone(button)),
         // Uses the kept file, which keeps nothing it does not use.
@@ -928,31 +928,31 @@ fn a_root_two_files_may_be_is_read_through_either() {
 #[test]
 fn a_file_kept_for_another_reason_that_hides_its_uses_keeps_them() {
     let swatch = "import QtQuick\nRectangle { color: \"red\" }\n";
-    // Each is kept first for `OpacityAnimator`, which is not in Ljos.Ui,
+    // Each is kept first for `AnimationController`, which is not in Ljos.Ui,
     // and then hides what it does with `Swatch`.
     for (main, hides) in [
         (
-            "OpacityAnimator { } Swatch { } function f(q) { q.createQmlObject(\"Swatch { color: 'blue' }\", this) }",
+            "AnimationController { } Swatch { } function f(q) { q.createQmlObject(\"Swatch { color: 'blue' }\", this) }",
             "makes objects from QML text",
         ),
         (
-            "OpacityAnimator { } Swatch { } function f(q) { q[\"createQmlObject\"](\"Swatch { color: 'blue' }\", this) }",
+            "AnimationController { } Swatch { } function f(q) { q[\"createQmlObject\"](\"Swatch { color: 'blue' }\", this) }",
             "makes objects from QML text",
         ),
         (
-            "OpacityAnimator { } Swatch { } function f() { Qt.createQmlObject(\"Swatch { color: 'blue' }\", this) }",
+            "AnimationController { } Swatch { } function f() { Qt.createQmlObject(\"Swatch { color: 'blue' }\", this) }",
             "makes objects from QML text",
         ),
         (
-            "OpacityAnimator { } Loader { id: l; source: \"Swatch.qml\" } function f() { l.source = \"Swatch.qml\" }",
+            "AnimationController { } Loader { id: l; source: \"Swatch.qml\" } function f() { l.source = \"Swatch.qml\" }",
             "a `Loader`'s `source`",
         ),
         (
-            "OpacityAnimator { } Loader { source: \"Swatch.qml\"; onSourceChanged: {} }",
+            "AnimationController { } Loader { source: \"Swatch.qml\"; onSourceChanged: {} }",
             "a `Loader`'s `source`",
         ),
         (
-            "OpacityAnimator { } Loader { source: \"Swatch.qml\"; function f() { setSource(\"Swatch.qml\") } }",
+            "AnimationController { } Loader { source: \"Swatch.qml\"; function f() { setSource(\"Swatch.qml\") } }",
             "a `Loader`'s `source`",
         ),
     ] {
@@ -966,7 +966,7 @@ fn a_file_kept_for_another_reason_that_hides_its_uses_keeps_them() {
         let Outcome::Kept(first) = &files["app/Main"].outcome else {
             panic!("{main}: {:?}", files["app/Main"].outcome);
         };
-        assert!(first.to_string().contains("OpacityAnimator"), "{first}");
+        assert!(first.to_string().contains("AnimationController"), "{first}");
         let outcomes = group(&files);
         let Outcome::Kept(kept) = &outcomes["app/Swatch"] else {
             panic!("{main}: {:?}", outcomes["app/Swatch"]);
@@ -986,9 +986,9 @@ fn a_file_kept_for_another_reason_that_hides_its_uses_keeps_them() {
 fn a_kept_file_that_hides_nothing_keeps_only_what_it_binds_on() {
     let swatch = "import QtQuick\nRectangle { color: \"red\" }\n";
     for main in [
-        "OpacityAnimator { } Swatch { }",
-        "OpacityAnimator { } Loader { id: l; source: \"Swatch.qml\" } Item { property url source; function f() { source = \"x\" } }",
-        "OpacityAnimator { } Swatch { } function f(o) { o.createObject(this) }",
+        "AnimationController { } Swatch { }",
+        "AnimationController { } Loader { id: l; source: \"Swatch.qml\" } Item { property url source; function f() { source = \"x\" } }",
+        "AnimationController { } Swatch { } function f(o) { o.createObject(this) }",
     ] {
         let files = std::collections::BTreeMap::from([
             (
@@ -1055,7 +1055,7 @@ fn a_kept_file_naming_a_member_by_a_string_keeps_the_file_it_renames() {
             (
                 "app/Main".to_string(),
                 alone(&format!(
-                    "import QtQuick\nimport Qt.labs.synchronizer\nItem {{ OpacityAnimator {{ }} {main} }}\n"
+                    "import QtQuick\nimport Qt.labs.synchronizer\nItem {{ AnimationController {{ }} {main} }}\n"
                 )),
             ),
             ("app/Swatch".to_string(), alone(swatch)),
@@ -1093,7 +1093,7 @@ fn a_kept_file_whose_loader_source_is_made_as_it_runs_keeps_what_it_uses() {
     let made = "property string page: \"Swatch\"; Loader { source: page + \".qml\" }";
     for main in [
         format!("Swatch {{ }} {made}"),
-        format!("OpacityAnimator {{ }} Swatch {{ }} {made}"),
+        format!("AnimationController {{ }} Swatch {{ }} {made}"),
     ] {
         let files = std::collections::BTreeMap::from([
             (
@@ -1145,7 +1145,9 @@ fn a_file_placed_in_a_kept_layout_the_pass_cannot_size_is_kept() {
         let locals = move |n: &str| (n == name).then(|| root.clone());
         for main in [
             format!("ColumnLayout {{ width: 200; {name} {{ }} }}"),
-            format!("Item {{ OpacityAnimator {{ }} ColumnLayout {{ width: 200; {name} {{ }} }} }}"),
+            format!(
+                "Item {{ AnimationController {{ }} ColumnLayout {{ width: 200; {name} {{ }} }} }}"
+            ),
         ] {
             let source = format!("import QtQuick\nimport QtQuick.Layouts\n{main}\n");
             let files = std::collections::BTreeMap::from([

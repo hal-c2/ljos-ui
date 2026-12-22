@@ -68,6 +68,17 @@ fn a_shader_effect_is_a_shader_item_of_its_source() {
     );
 }
 
+/// A uniform keeps its name, so the `UniformAnimator` that names it does.
+#[test]
+fn a_uniform_animator_moves_the_shader_item_s_uniform() {
+    assert_eq!(
+        lowered(
+            "import QtQuick\nShaderEffect {\n    property real amount: 0\n    fragmentShader: \"a.frag.qsb\"\n    UniformAnimator on amount { uniform: \"amount\"; to: 1 }\n}\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nShaderItem {\n    property real amount: 0\n    shader: \"a.frag\"\n    UniformAnimator on amount { uniform: \"amount\"; to: 1 }\n}\n"
+    );
+}
+
 /// What a `ShaderItem` has nothing of by Qt's name, or writes as a string
 /// where Qt has an enum, keeps the file.
 #[test]

@@ -1674,15 +1674,15 @@ mod tests {
                 edits: 2
             }
         );
-        let wave = "import Ljos.Ui\nimport QtQuick as Q\nItem { Q.OpacityAnimator { } }\n";
+        let wave = "import Ljos.Ui\nimport QtQuick as Q\nItem { Q.AnimationController { } }\n";
         assert_eq!(
             qt_imports(wave, &qml_compat::no_locals),
             QtImports::Aliased {
-                why: "it names `Q.OpacityAnimator`, which is not lowered yet: Ljós's API has no \
-                      OpacityAnimator yet; until it is, a `.qml` file of Qt's API of its own \
-                      can hold it, for this file to name"
+                why: "it names `Q.AnimationController`, which is not lowered yet: Ljós's API \
+                      has no AnimationController yet; until it is, a `.qml` file of Qt's API \
+                      of its own can hold it, for this file to name"
                     .to_owned(),
-                at: wave.find("Q.OpacityAnimator").unwrap()
+                at: wave.find("Q.AnimationController").unwrap()
             }
         );
     }

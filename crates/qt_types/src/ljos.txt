@@ -4989,6 +4989,7 @@ module Ljos.Ui
 	AnchorChanges QtQuick.AnchorChanges
 	AnimatedImage QtQuick.AnimatedImage
 	Animation QtQuick.Animation
+	Animator QtQuick.Animator
 	Application QtQuick.Application
 	ApplicationState Ljos.Ui.ApplicationState
 	ArrowType Ljos.Ui.ArrowType
@@ -5079,6 +5080,7 @@ module Ljos.Ui
 	MultiPointTouchArea QtQuick.MultiPointTouchArea
 	NativeGestureType Ljos.Ui.NativeGestureType
 	NumberAnimation QtQuick.NumberAnimation
+	OpacityAnimator QtQuick.OpacityAnimator
 	Orientation Ljos.Ui.Orientation
 	ParallelAnimation QtQuick.ParallelAnimation
 	ParentAnimation QtQuick.ParentAnimation
@@ -5119,8 +5121,10 @@ module Ljos.Ui
 	Repeater QtQuick.Repeater
 	Rotation QtQuick.Rotation
 	RotationAnimation QtQuick.RotationAnimation
+	RotationAnimator QtQuick.RotationAnimator
 	SafeArea QtQuick.SafeArea
 	Scale QtQuick.Scale
+	ScaleAnimator QtQuick.ScaleAnimator
 	Screen QtQuick.Screen
 	ScreenOrientation Ljos.Ui.ScreenOrientation
 	ScriptAction QtQuick.ScriptAction
@@ -5170,6 +5174,7 @@ module Ljos.Ui
 	Transition QtQuick.Transition
 	Translate QtQuick.Translate
 	TreeView QtQuick.TreeView
+	UniformAnimator QtQuick.UniformAnimator
 	Vector3dAnimation QtQuick.Vector3dAnimation
 	VectorImage QtQuick.VectorImage.VectorImage
 	ViewSection QtQuick.ViewSection
@@ -5180,6 +5185,8 @@ module Ljos.Ui
 	WindowModality Ljos.Ui.WindowModality
 	WindowState Ljos.Ui.WindowState
 	WindowType Ljos.Ui.WindowType
+	XAnimator QtQuick.XAnimator
+	YAnimator QtQuick.YAnimator
 	type Ljos.Ui.Align Align
 		is uncreatable
 		flags Align Left=1 Leading=1 Right=2 Trailing=2 HCenter=4 Justify=8 Absolute=16 HorizontalMask=31 Top=32 Bottom=64 VCenter=128 Baseline=256 VerticalMask=480 Center=132
