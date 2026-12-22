@@ -485,6 +485,12 @@ impl RenderTree {
                 stack.extend(node.children);
             }
         }
+        // `is_alone` looks through this list on every compose and bounds
+        // pass, so what was removed leaves it now.
+        if !self.alone.is_empty() {
+            let nodes = &self.nodes;
+            self.alone.retain(|a| nodes.contains_key(a.node));
+        }
         if let Some(p) = parent {
             self.touch(p);
         } else {
