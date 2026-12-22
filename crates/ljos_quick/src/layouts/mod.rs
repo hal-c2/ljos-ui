@@ -1332,6 +1332,11 @@ fn measure(e: &Engine, obj: ObjectId, kind: Kind) -> Result<bool, EngineError> {
 /// on the implicit size gives the value until the content asks for another:
 /// measuring again because the binding changed leaves its value
 /// (features/layouts/implicit-size-binding.feature).
+///
+/// Both are given before anyone hears of either, as Qt gives an item its
+/// implicit size: a handler of the width that lays the layout out again
+/// gives its newer height after this one, never before it, and what is
+/// recorded as given stays what the layout shows.
 pub(super) fn show_implicit_size(
     e: &Engine,
     obj: ObjectId,
@@ -1339,15 +1344,17 @@ pub(super) fn show_implicit_size(
 ) -> Result<(), EngineError> {
     let pref = [hints[H].pref, hints[V].pref];
     let before = state(e, obj, |s| s.shown.replace(pref))?;
-    for (axis, p) in [
-        (H, Item::IMPLICIT_WIDTH.index),
-        (V, Item::IMPLICIT_HEIGHT.index),
-    ] {
-        if before.is_none_or(|b| b[axis].to_bits() != pref[axis].to_bits()) {
-            write_layout_implicit(e, obj, p, Value::Real(pref[axis]))?;
+    e.batch(|| {
+        for (axis, p) in [
+            (H, Item::IMPLICIT_WIDTH.index),
+            (V, Item::IMPLICIT_HEIGHT.index),
+        ] {
+            if before.is_none_or(|b| b[axis].to_bits() != pref[axis].to_bits()) {
+                write_layout_implicit(e, obj, p, Value::Real(pref[axis]))?;
+            }
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// The implicit sizes the box `obj` gives children it leaves out, along

@@ -734,7 +734,7 @@ pub(super) fn line(
         }
     };
     let hints = [fixed(H), fixed(V)];
-    let changed = state(e, obj, |s| {
+    let (changed, runs) = state(e, obj, |s| {
         let changed = s.hints != hints;
         s.hints = hints;
         // Nothing of a plan is kept: a child given a `Layout` makes the box
@@ -752,10 +752,17 @@ pub(super) fn line(
         s.check = false;
         s.arranged = None;
         s.runs += 1;
-        changed
+        (changed, s.runs)
     })?;
     show_implicit_size(e, obj, &hints)?;
     show_own_minimum(e, obj, &hints)?;
+    // A handler of the size just given may have laid the box out again,
+    // from what its children are now: that pass placed them, and placing
+    // them here from the sizes read before would undo it (a child given
+    // its older height no longer follows its implicit one).
+    if state(e, obj, |s| s.runs)? != runs {
+        return Ok(changed);
+    }
     let sides = [Item::WIDTH.index, Item::HEIGHT.index];
     // Taken out while the transitions run, and put back after.
     let mut moves = match transitions(e, obj) {
