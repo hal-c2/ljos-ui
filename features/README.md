@@ -654,8 +654,10 @@ laid out from the scenario's own files, with every module library the bundle mak
 lottie`). A runner with no Rust copies it from `LJOS_DYLIB_PROGRAMS` instead, where a run that
 builds them and sets `LJOS_DYLIB_PROGRAMS_OUT` kept each program, named by its flags and files (CI's
 `features-build` runs the file so for the shards). A pull request leaves the file to the main check
-unless it changes what the set is made of (`SET_RUNTIME` in `scripts/ci_changes.py`): laying the set
-out takes a runner longer than building everything else the ledger runs. Linux only, as the layout is.
+unless it changes what the set is made of (`SET_RUNTIME` in `scripts/ci_changes.py`) or runs another
+file that needs the set: laying the set out takes a runner longer than building everything else the
+ledger runs. The steps that need it are listed in `scripts/set-steps.txt`, which `features:run` and
+CI's selection both read; a new step that reads the set goes there. Linux only, as the layout is.
 
 | Step | Meaning |
 |---|---|

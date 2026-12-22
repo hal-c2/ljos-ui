@@ -1,0 +1,13 @@
+# The steps of the ledger that need what `mise run bundle` lays out before the scenarios
+# start, as a runner with no Rust cannot lay it out itself. Two scripts read this list, so
+# that a file CI selects is never one whose set nobody built:
+#   scripts/ci_changes.py     keeps features/tooling/runtime-modules.feature, whose run
+#                             builds and keeps them, beside every file that has such a step
+#   mise-tasks/features/run   builds them before the ledger
+# scripts/ci_changes_test.py fails when a step in crates/ljos_bdd reaches a set and is not here.
+#
+# One a line: what the step needs, then its text up to the quote its flags follow.
+#   set       the one set LJOS_DYLIB_SET names
+#   programs  the runtime of a program with those flags, which LJOS_DYLIB_PROGRAMS names
+set       a set laid out by the bundle with "
+programs  a program built with "

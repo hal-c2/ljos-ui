@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -171,6 +172,63 @@ class Plans(unittest.TestCase):
             files("features/tooling/user-files.feature"), {"features/tooling/user-files.feature", cc.SET_PROGRAMS}
         )
         self.assertEqual(files("Cargo.lock"), set(features))
+
+    def test_a_file_that_only_reads_the_set_keeps_it(self):
+        features = dict(FEATURES)
+        features[cc.SET_PROGRAMS] = 'Feature: r\n  Scenario: a\n    Given a program built with "--dylib"\n'
+        reads = "features/tooling/set-size.feature"
+        features[reads] = 'Feature: s\n  Scenario: a\n    Given a set laid out by the bundle with "--dylib"\n'
+        ws = cc.Workspace.from_metadata(META)
+        for quick in (True, False):
+            for path, wanted in ((reads, {reads, cc.SET_PROGRAMS}), ("Cargo.lock", set(features))):
+                with self.subTest(path=path, quick=quick):
+                    out, _ = cc.plan("pr", [path], ws, features, quick=quick)
+                    self.assertEqual(feature_files(out), wanted)
+
+    def test_a_file_with_any_listed_step_keeps_the_set(self):
+        ws = cc.Workspace.from_metadata(META)
+        for _, step in cc.SET_STEPS:
+            features = dict(FEATURES)
+            features[cc.SET_PROGRAMS] = "Feature: r\n  Scenario: a\n    Given nothing\n"
+            reads = "features/tooling/set-size.feature"
+            features[reads] = f'Feature: s\n  Scenario: a\n    Given {step}--dylib"\n'
+            with self.subTest(step=step):
+                out, _ = cc.plan("pr", [reads], ws, features, quick=True)
+                self.assertEqual(feature_files(out), {reads, cc.SET_PROGRAMS})
+
+    def test_every_step_that_reaches_a_set_is_listed(self):
+        """From the runner's own code: the steps that call an author function that finds the
+        set or builds a program on it. One of them missing from the list would run on a shard
+        with nothing built for it."""
+        bdd = Path(__file__).resolve().parent.parent / "crates/ljos_bdd/src"
+        reach = {"Set::find(": "set", "Program::built_with(": "programs"}
+        makers = {}
+        for path in sorted(bdd.rglob("*.rs")):
+            name = None
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if fn := re.search(r"\bfn (\w+)", line):
+                    name = fn[1]
+                for call, kind in reach.items():
+                    if call in line and not line.lstrip().startswith("//"):
+                        makers[name] = kind
+        self.assertEqual(set(makers.values()), set(reach.values()), "the calls that reach a set were renamed")
+        found = set()
+        for path in sorted((bdd / "steps").rglob("*.rs")):
+            # Each step: its attributes, then its function up to the next step's attributes.
+            for step in re.split(r"\n(?=(?:#\[[^\n]*\]\n)*#\[(?:given|when|then)\()", path.read_text(encoding="utf-8")):
+                attributes = step.partition("fn ")[0]
+                for maker, kind in makers.items():
+                    if re.search(rf"\b{maker}\(", step):
+                        listed = [(k, s) for k, s in cc.SET_STEPS if k == kind and s in attributes]
+                        self.assertTrue(listed, f"{path.name}: not in scripts/set-steps.txt as {kind}: {attributes.strip()}")
+                        found.update(listed)
+        self.assertEqual(found, set(cc.SET_STEPS), "a listed step that no step of the runner has")
+
+    def test_a_set_step_list_it_cannot_read_is_refused(self):
+        self.assertEqual(cc.set_steps('# why\n\nset  a set "\n'), [("set", 'a set "')])
+        for text in ("", "# only why\n", 'sets  a set "\n', "set  a set\n", "set\n"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                cc.set_steps(text)
 
     def test_the_shared_runtime_paths_exist(self):
         root = Path(__file__).resolve().parent.parent
