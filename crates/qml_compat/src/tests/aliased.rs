@@ -257,20 +257,20 @@ fn in_ljos_api(source: &str, locals: &dyn Locals) -> (String, usize) {
 /// API lacks of it, by name (docs/DIALECT.md §6).
 #[test]
 fn a_file_in_ljos_api_is_kept_for_the_qt_type_it_names_under_a_name() {
-    let source = "import Ljos.Ui\nimport QtQuick as Q\nItem {\n  Rectangle { }\n  Q.OpacityAnimator { }\n}\n";
+    let source = "import Ljos.Ui\nimport QtQuick as Q\nItem {\n  Rectangle { }\n  Q.AnimationController { }\n}\n";
     assert_eq!(
         in_ljos_api_cause(source, &no_locals),
         (
             Aliased::Missing {
                 qualifier: "Q".into(),
-                name: "OpacityAnimator".into()
+                name: "AnimationController".into()
             },
-            source.find("Q.OpacityAnimator").unwrap()
+            source.find("Q.AnimationController").unwrap()
         )
     );
     assert_eq!(
         Cause::Aliased(in_ljos_api_cause(source, &no_locals).0).to_string(),
-        "it names `Q.OpacityAnimator`, which is not lowered yet: Ljós's API has no OpacityAnimator yet; \
+        "it names `Q.AnimationController`, which is not lowered yet: Ljós's API has no AnimationController yet; \
          until it is, a `.qml` file of Qt's API of its own can hold it, for this file to name"
     );
     assert_eq!(

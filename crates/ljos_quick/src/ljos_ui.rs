@@ -19,6 +19,10 @@ use ljos_engine::{
     Version,
 };
 
+use crate::animation::{
+    Animator, OpacityAnimator, RotationAnimator, ScaleAnimator, UniformAnimator, XAnimator,
+    YAnimator,
+};
 use crate::backdrop::{BackdropEffect, BackdropGroup};
 use crate::canvas::Canvas;
 use crate::effects::MultiEffect;
@@ -327,13 +331,16 @@ pub(crate) fn register(engine: &Engine) {
     // member of what it moves by the name that object has, so in a file of
     // Ljós's API it is `fill` on a `Rectangle`; the compat pass renames it.
     // `AnchorAnimation` and `ParentAnimation` move what an `AnchorChanges`
-    // and a `ParentChange` change. The Animators, `AnimationController` and
-    // the 3D ones stay `QtQuick`'s.
+    // and a `ParentChange` change. The Animators are here too, rather than
+    // rewritten to a `NumberAnimation`: they move the picture and write the
+    // property once, at the end, which a script reads. `AnimationController`
+    // and the 3D ones stay `QtQuick`'s.
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
         Animation, PropertyAnimation, NumberAnimation, ColorAnimation, RotationAnimation,
         SmoothedAnimation, SpringAnimation, SequentialAnimation, ParallelAnimation,
         PauseAnimation, ScriptAction, PropertyAction, Behavior, Transition, ViewTransition,
-        Easing, FrameAnimation, AnchorAnimation, ParentAnimation,
+        Easing, FrameAnimation, AnchorAnimation, ParentAnimation, Animator, OpacityAnimator,
+        XAnimator, YAnimator, ScaleAnimator, RotationAnimator, UniformAnimator,
     ]));
     // Qt's `PinchArea`, as it is, beside the `Pinch` gesture
     // (docs/DIALECT.md §4.14). Its grouped `pinch` is a member, not a
@@ -740,12 +747,20 @@ mod tests {
             // What moves what a state re-anchors or reparents.
             ("AnchorAnimation", AnchorAnimation::static_meta()),
             ("ParentAnimation", ParentAnimation::static_meta()),
+            // What moves the picture and writes the property at the end.
+            ("Animator", Animator::static_meta()),
+            ("OpacityAnimator", OpacityAnimator::static_meta()),
+            ("XAnimator", XAnimator::static_meta()),
+            ("YAnimator", YAnimator::static_meta()),
+            ("ScaleAnimator", ScaleAnimator::static_meta()),
+            ("RotationAnimator", RotationAnimator::static_meta()),
+            ("UniformAnimator", UniformAnimator::static_meta()),
         ] {
             let ty = engine.lookup_type(MODULE, name).expect(name);
             assert!(MetaRef::ptr_eq(&ty, &MetaRef::Static(native)), "{name}");
         }
-        // An animator, run on the render thread in Qt, is not Ljos.Ui's yet.
-        assert!(engine.lookup_type(MODULE, "OpacityAnimator").is_none());
+        // What drives an animation by hand is not Ljos.Ui's yet.
+        assert!(engine.lookup_type(MODULE, "AnimationController").is_none());
     }
 
     #[test]

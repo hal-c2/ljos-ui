@@ -458,13 +458,37 @@ fn the_touch_areas_and_what_a_state_changes_lower_as_they_are() {
     }
 }
 
-/// A value source Ljos.Ui does not have keeps the file, though what it is
+/// The Animators are `Ljos.Ui`'s as they are (docs/DIALECT.md §4.9), as
+/// objects and as value sources: a `NumberAnimation` in their place would
+/// write the property at every step.
+#[test]
+fn the_animators_lower_as_they_are() {
+    for animator in [
+        "OpacityAnimator on opacity { from: 0; to: 1; duration: 200 }",
+        "XAnimator on x { to: 1 }",
+        "YAnimator on y { to: 1 }",
+        "ScaleAnimator on scale { to: 1 }",
+        "RotationAnimator on rotation { to: 1; direction: RotationAnimator.Shortest }",
+        "Behavior on opacity { OpacityAnimator { duration: 250 } }",
+        "transitions: Transition { OpacityAnimator { easing.type: Easing.InQuad } }",
+        "SequentialAnimation { XAnimator { to: 1 } YAnimator { to: 1 } }",
+    ] {
+        let text = lowered(&format!("import QtQuick\nItem {{ {animator} }}\n"));
+        assert!(text.contains("import Ljos.Ui\n"), "{animator}: {text}");
+        assert!(
+            text.ends_with(&format!("\nItem {{ {animator} }}\n")),
+            "{animator}: {text}"
+        );
+    }
+}
+
+/// A type Ljos.Ui does not have keeps the file, though what it is written
 /// on is a member Ljós renames.
 #[test]
 fn a_type_outside_the_slice_keeps_the_file_whatever_it_is_on() {
     assert!(
-        kept_for("import QtQuick\nRectangle {\n    OpacityAnimator on color { }\n}\n")
-            .contains("`OpacityAnimator` is not in Ljos.Ui yet")
+        kept_for("import QtQuick\nRectangle {\n    AnimationController on color { }\n}\n")
+            .contains("`AnimationController` is not in Ljos.Ui yet")
     );
 }
 
@@ -472,8 +496,8 @@ fn a_type_outside_the_slice_keeps_the_file_whatever_it_is_on() {
 fn what_the_pass_cannot_type_keeps_the_file() {
     assert!(kept_for("import QtQuick\nItem { width: parent.color.r }\n").contains("`.color`"));
     assert!(
-        kept_for("import QtQuick\nItem { OpacityAnimator { } }\n")
-            .contains("`OpacityAnimator` is not in Ljos.Ui")
+        kept_for("import QtQuick\nItem { AnimationController { } }\n")
+            .contains("`AnimationController` is not in Ljos.Ui")
     );
     assert!(
         kept_for("import QtQuick\nItem { MyThing { color: \"red\" } }\n")
@@ -617,9 +641,9 @@ fn a_file_in_ljos_api_beside_a_module_ljos_has_no_api_for_is_unchanged() {
 #[test]
 fn a_file_is_kept_for_a_type_its_module_lacks() {
     assert_eq!(
-        cause_of("import QtQuick\nItem { OpacityAnimator { } }\n"),
+        cause_of("import QtQuick\nItem { AnimationController { } }\n"),
         Cause::NotInModule {
-            name: "OpacityAnimator".into(),
+            name: "AnimationController".into(),
             module: MODULE
         }
     );
@@ -716,7 +740,7 @@ fn a_kept_file_keeps_only_the_files_it_binds_a_renamed_name_on() {
         (
             "app/Main".to_string(),
             alone(
-                "import QtQuick\nItem {\n    OpacityAnimator { }\n    Badge { }\n    Swatch { color: \"blue\" }\n}\n",
+                "import QtQuick\nItem {\n    AnimationController { }\n    Badge { }\n    Swatch { color: \"blue\" }\n}\n",
             ),
         ),
     ]);
