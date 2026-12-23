@@ -1,7 +1,8 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qtqml-syntax-propertybinding.html
 #   https://doc.qt.io/qt-6/qtqml-javascript-expressions.html
-# Verified on Qt 6.11.2 (qml6, offscreen).
+#   https://doc.qt.io/qt-6/qml-geocoordinate.html
+# Verified on Qt 6.11.2 (qml6, offscreen), and what a member does not take on 6.12.1.
 
 @qt-parity
 Feature: Binding loops
@@ -280,6 +281,30 @@ Feature: Binding loops
       """
     Then the property "font.pixelSize" of "label" is 12
     And the log has a warning matching "Binding loop detected for property .font.pixelSize."
+
+  # The coordinate stays the one the member read.
+  Scenario Outline: A member that reads its value and gives what it does not take is not a loop
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtPositioning
+      Item {
+        id: root
+        objectName: "root"
+        property var none
+        property geoCoordinate at
+        property bool known: at.isValid
+        at.latitude: { at.<read>; return root.none }
+      }
+      """
+    Then the property "known" of "root" is false
+    And the log has a warning matching "Unable to assign \[undefined\] to double"
+    And the log has no warning matching "Binding loop"
+
+    Examples:
+      | read      |
+      | longitude |
+      | latitude  |
 
   @backlog
   Scenario: One member of a font that reads a size the font ignored is not a loop
