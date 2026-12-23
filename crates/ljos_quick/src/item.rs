@@ -95,7 +95,8 @@ pub struct Item {
     #[ljos(notify, readonly, sealed)]
     pub children_rect: Rect,
     /// The children that are visible, in the order of `children`. Bound
-    /// when something first reads it (`init_item`), as `children_rect` is.
+    /// when something first reads it (`follow_children`), as
+    /// `children_rect` is.
     #[ljos(notify, list, fixed, holds = "Item")]
     pub visible_children: LjosList,
     #[ljos(notify)]
@@ -113,19 +114,19 @@ pub struct Item {
     // Anchor lines (`parent.left`). Set in `on_complete`, when the object
     // knows its own id.
     #[ljos(notify, readonly, sealed)]
-    pub left: LineOf,
+    pub left: LineOf<{ Edge::Left.code() }>,
     #[ljos(notify, readonly, sealed)]
-    pub right: LineOf,
+    pub right: LineOf<{ Edge::Right.code() }>,
     #[ljos(notify, readonly, sealed)]
-    pub top: LineOf,
+    pub top: LineOf<{ Edge::Top.code() }>,
     #[ljos(notify, readonly, sealed)]
-    pub bottom: LineOf,
+    pub bottom: LineOf<{ Edge::Bottom.code() }>,
     #[ljos(notify, readonly, sealed)]
-    pub horizontal_center: LineOf,
+    pub horizontal_center: LineOf<{ Edge::HorizontalCenter.code() }>,
     #[ljos(notify, readonly, sealed)]
-    pub vertical_center: LineOf,
+    pub vertical_center: LineOf<{ Edge::VerticalCenter.code() }>,
     #[ljos(rename = "baseline", notify, readonly, sealed)]
-    pub baseline_line: LineOf,
+    pub baseline_line: LineOf<{ Edge::Baseline.code() }>,
     /// Whether the item is its focus scope's focus item (see
     /// [`crate::focus`]).
     #[ljos(notify, change = crate::focus::focus_written, sealed)]
@@ -205,7 +206,7 @@ impl Default for Item {
             children: LjosList::new(),
             resources: LjosList::new(),
             children_rect: Rect::default(),
-            visible_children: LjosList::new(),
+            visible_children: LjosList::nothing(),
             baseline_offset: 0.0,
             antialiasing: false,
             smooth: true,
@@ -659,7 +660,7 @@ pub enum Edge {
 }
 
 impl Edge {
-    fn code(self) -> i32 {
+    const fn code(self) -> i32 {
         match self {
             Edge::Left => 0x01,
             Edge::Right => 0x02,
@@ -704,19 +705,26 @@ pub struct AnchorLine {
 
 /// One of an item's own anchor lines, as its field holds it: the line
 /// becomes a value only when it is read, so an item that nobody anchors to
-/// makes none of its seven.
+/// makes none of its seven. The field holds the item alone, once that
+/// knows its id. Its edge, by [`Edge::code`], never changes and is part of
+/// the type: kept in each of the seven it was 28 bytes an item.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LineOf(pub Option<AnchorLine>);
+pub struct LineOf<const EDGE: i32>(pub Option<ObjectId>);
 
-impl LjosValue for LineOf {
+impl<const EDGE: i32> LjosValue for LineOf<EDGE> {
     fn type_tag() -> TypeTag {
         TypeTag::Var
     }
     fn to_value(&self) -> Value {
-        self.0.map_or(Value::Undefined, AnchorLine::to_value)
+        self.0
+            .zip(Edge::from_code(EDGE))
+            .map_or(Value::Undefined, |(item, edge)| {
+                AnchorLine { item, edge }.to_value()
+            })
     }
     fn from_value(v: &Value) -> Result<Self, ConvertError> {
-        Ok(LineOf(AnchorLine::from_value(v)))
+        let line = AnchorLine::from_value(v).filter(|l| l.edge.code() == EDGE);
+        Ok(LineOf(line.map(|l| l.item)))
     }
 }
 
@@ -760,8 +768,8 @@ impl Item {
 
 #[ljos_impl]
 impl Item {
-    /// Fills in what needs the object's own id: anchor lines, the lazy
-    /// `childrenRect`, and the implicit-size fallback for `width`/`height`.
+    /// Fills in what needs the object's own id: anchor lines and the
+    /// implicit-size fallback for `width`/`height`.
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_item(cx.engine, cx.this)?;
@@ -890,18 +898,17 @@ impl Item {
 /// What `on_complete` does, for trees built natively before completion or
 /// when the hook did not run. Idempotent.
 pub fn init_item(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
-    let line = |edge| LineOf(Some(AnchorLine { item: obj, edge }));
     let already = engine.with_mut(obj, |i: &mut Item| {
         if i.left.0.is_some() {
             return true;
         }
-        i.left = line(Edge::Left);
-        i.right = line(Edge::Right);
-        i.top = line(Edge::Top);
-        i.bottom = line(Edge::Bottom);
-        i.horizontal_center = line(Edge::HorizontalCenter);
-        i.vertical_center = line(Edge::VerticalCenter);
-        i.baseline_line = line(Edge::Baseline);
+        i.left = LineOf(Some(obj));
+        i.right = LineOf(Some(obj));
+        i.top = LineOf(Some(obj));
+        i.bottom = LineOf(Some(obj));
+        i.horizontal_center = LineOf(Some(obj));
+        i.vertical_center = LineOf(Some(obj));
+        i.baseline_line = LineOf(Some(obj));
         false
     })?;
     if already {
@@ -935,25 +942,6 @@ pub fn init_item(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
             }
             follow_implicit_size(engine, obj, size)?;
         }
-        // Made when something first reads `childrenRect`: nearly nothing
-        // does, and a binding is a node on every item.
-        engine.bind_on_read(obj, Item::CHILDREN_RECT.index, |e, obj, p| {
-            e.bind_initial(obj, p, move |e| {
-                Value::Rect(std::sync::Arc::new(children_rect(e, obj)))
-            })
-        })?;
-        engine.bind_on_read(obj, Item::VISIBLE_CHILDREN.index, |e, obj, p| {
-            let mut last = LjosList::new();
-            e.bind_initial(obj, p, move |e| {
-                let now = visible_children(e, obj);
-                // The same children are the same list: a list is equal to
-                // itself alone, and nobody is told of a change there is not.
-                if now != last {
-                    last = now;
-                }
-                last.to_value()
-            })
-        })?;
         let declared = engine.untrack(|| engine.read(obj, Item::PARENT.index).as_object());
         let actual = engine.untrack(|| engine.visual_parent(obj));
         if declared != actual {
@@ -1007,12 +995,72 @@ fn take_parent(e: &Engine, obj: ObjectId, parent: Option<ObjectId>) -> Result<()
     crate::tree::sync_parent(e, obj, has)
 }
 
+/// Says how `childrenRect` and `visibleChildren` of `obj` are worked out,
+/// once: as its first child joins it. An item without one has the empty
+/// ones it began with, and a child that completes before its parent does
+/// already makes a binding of the parent's read them. Nearly nothing does
+/// read them, and a binding is a node, so each is made on the first read.
+pub(crate) fn follow_children(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
+    let visible = Item::VISIBLE_CHILDREN.index;
+    if engine.is_made_on_read(obj, visible) || engine.is_bound(obj, visible) {
+        return Ok(());
+    }
+    engine.bind_on_read(obj, Item::CHILDREN_RECT.index, |e, obj, p| {
+        e.bind_initial(obj, p, move |e| {
+            Value::Rect(std::sync::Arc::new(children_rect(e, obj)))
+        })
+    })?;
+    follow_visible_children(engine, obj)
+}
+
+fn follow_visible_children(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
+    engine.bind_on_read(obj, Item::VISIBLE_CHILDREN.index, |e, obj, p| {
+        // From the list it has, which is no change if it is the right one.
+        let mut last = LjosList::from_value(&e.peek(obj, p)).unwrap_or_default();
+        e.bind_initial(obj, p, move |e| {
+            let now = visible_children(e, obj);
+            // The same children are the same list: a list is equal to
+            // itself alone, and nobody is told of a change there is not.
+            if now != last {
+                last = now;
+            }
+            last.to_value()
+        })
+    })
+}
+
+/// `obj` is visible now: a child still being made, which its
+/// `visibleChildren` left out as one to be hidden, is not hidden after all,
+/// and nothing that list read says so.
+pub(crate) fn shown(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
+    if engine.is_bound(obj, Item::VISIBLE_CHILDREN.index)
+        && crate::tree::child_items(engine, obj)
+            .iter()
+            .any(|&c| !crate::scene::is_completed(engine, c))
+    {
+        follow_visible_children(engine, obj)?;
+    }
+    Ok(())
+}
+
 /// The children that are visible, in the order of `children`.
 fn visible_children(engine: &Engine, obj: ObjectId) -> LjosList {
-    crate::tree::child_items(engine, obj)
+    // A child still being made in a hidden item is hidden only as it
+    // completes, once whoever listens to it is connected and can be told.
+    // The item's own `visible` is taken as it stands: read, it would make a
+    // loop of an item that shows itself while it has visible children.
+    let hidden = !engine.peek(obj, Item::VISIBLE.index).to_boolean();
+    let listed: LjosList = crate::tree::child_items(engine, obj)
         .into_iter()
-        .filter(|&c| engine.read(c, Item::VISIBLE.index).to_boolean())
-        .collect()
+        .filter(|&c| {
+            let visible = engine.read(c, Item::VISIBLE.index).to_boolean();
+            visible && (!hidden || crate::scene::is_completed(engine, c))
+        })
+        .collect();
+    if listed.is_empty() {
+        return LjosList::nothing();
+    }
+    listed
 }
 
 /// The union of the children's geometry, in this item's coordinates.

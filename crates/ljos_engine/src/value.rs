@@ -1445,12 +1445,13 @@ impl Value {
             return false;
         }
         // Every empty list shares one allocation, but a new one given is
-        // a change all the same (Qt 6.11.2).
+        // a change all the same (Qt 6.11.2). One worked out to be empty
+        // again is not.
         if let (Value::List(a), Value::List(b)) = (self, other)
             && a.is_empty()
             && b.is_empty()
         {
-            return false;
+            return crate::list::is_nothing(a) && crate::list::is_nothing(b);
         }
         self.same_kind_equals(other)
     }

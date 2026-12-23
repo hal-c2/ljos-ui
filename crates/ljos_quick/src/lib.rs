@@ -364,6 +364,11 @@ fn register_scene(engine: &Engine) {
     engine.on_incubated(scene::incubated);
     // Idempotent, so registering twice does no harm.
     engine.on_visual_parent_changed(|e, obj, parent| {
+        // Hidden with its new parent first, as in Qt: an item that shows
+        // itself only while it has visible children would otherwise count
+        // one that it hides, and show both. The engine calls this in a
+        // batch, so handlers run after both.
+        scene::reparented(e, obj);
         if let Err(err) = tree::sync_parent(e, obj, parent) {
             e.log(
                 ljos_engine::LogLevel::Warning,
@@ -371,7 +376,6 @@ fn register_scene(engine: &Engine) {
                 format!("cannot follow a reparent: {err}"),
             );
         }
-        scene::reparented(e, obj);
     });
     // An object made under an item goes in it only when it is an item
     // itself, as its visual child, and in no property of the item's own:

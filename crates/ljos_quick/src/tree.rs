@@ -209,7 +209,7 @@ pub fn set_parent_item_before(
         set_parent_item(engine, child, Some(parent))?;
         return Ok(true);
     }
-    // The lists are written first here, so it is refused before them.
+    // Refused before anything is recorded.
     outside_of(engine, child, parent)?;
     // `children` has items only: before one that is not, an item goes
     // before the first item after it in `data`. Looked for from the end and
@@ -228,10 +228,16 @@ pub fn set_parent_item_before(
         _ => None,
     };
     engine.batch(|| {
+        // Recorded as in step, so the reparent has nothing to append. It
+        // comes first: the item is hidden with its new parent before that
+        // parent counts it among its visible children.
+        engine.with_mut(child, |i: &mut Item| i.synced_parent = Some(parent))?;
+        engine.set_visual_parent_before(child, parent, item_anchor.unwrap_or(anchor))?;
         if let Some(o) = old.filter(|o| engine.is_alive(*o) && is_item(engine, *o)) {
             engine.list_remove(o, Item::CHILDREN.index, child)?;
             engine.list_remove(o, Item::DATA.index, child)?;
         }
+        crate::item::follow_children(engine, parent)?;
         for (p, a) in [
             (Item::CHILDREN.index, item_anchor),
             (Item::DATA.index, Some(anchor)),
@@ -244,10 +250,6 @@ pub fn set_parent_item_before(
                 engine.list_push(parent, p, child)?;
             }
         }
-        // The lists are in step already, which is what this records: the
-        // reparent below then has nothing to append.
-        engine.with_mut(child, |i: &mut Item| i.synced_parent = Some(parent))?;
-        engine.set_visual_parent_before(child, parent, item_anchor.unwrap_or(anchor))?;
         sync_parent(engine, child, Some(parent))
     })?;
     Ok(true)
@@ -293,6 +295,7 @@ pub fn sync_parent(
             // not in these: no look through them, which would make adding
             // a child cost more the more children there are.
             if let Some(p) = parent.filter(|p| is_item(engine, *p)) {
+                crate::item::follow_children(engine, p)?;
                 engine.list_push(p, Item::CHILDREN.index, child)?;
                 engine.list_push(p, Item::DATA.index, child)?;
             }

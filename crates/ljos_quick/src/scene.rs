@@ -915,6 +915,15 @@ pub(crate) fn visible_changed(cx: &ljos_engine::Cx<'_>, p: PropIndex) {
     crate::item::window_visible_changed(cx.engine, cx.this);
     reshaped(cx, p);
     told_inherited(cx.engine, cx.this, p);
+    if cx.engine.peek(cx.this, p).to_boolean()
+        && let Err(err) = crate::item::shown(cx.engine, cx.this)
+    {
+        cx.engine.log(
+            LogLevel::Warning,
+            SCENE_CATEGORY,
+            format!("cannot follow the visible children: {err}"),
+        );
+    }
 }
 
 /// The change hook of an item's `enabled`: passed on at once, as
@@ -958,7 +967,7 @@ fn told_inherited(e: &Engine, obj: ObjectId, p: PropIndex) {
     inherited_as(e, obj, true, false, Some(p));
 }
 
-fn is_completed(e: &Engine, obj: ObjectId) -> bool {
+pub(crate) fn is_completed(e: &Engine, obj: ObjectId) -> bool {
     e.flags(obj)
         .is_some_and(|f| f.contains(ljos_engine::ObjectFlags::COMPLETED))
 }
@@ -1003,7 +1012,14 @@ pub(crate) fn reparented(e: &Engine, obj: ObjectId) {
     {
         return;
     }
-    inherited(e, obj, false, false);
+    // One that no scene has yet, shown nowhere before, is hidden by a
+    // parent that is, before that counts it among its visible children. One
+    // still being made is hidden as it completes ([`completed`]). The
+    // parent's `visible` is taken as it stands, so none of its bindings
+    // runs for this.
+    let hidden = |p| shows(e, p) && !e.peek(p, Item::VISIBLE.index).to_boolean();
+    let new = is_completed(e, obj) && e.visual_parent(obj).is_some_and(hidden) && !recorded(e, obj);
+    inherited(e, obj, new, new);
 }
 
 /// A container took the window `win`, or gave it back
