@@ -862,14 +862,25 @@ mod tests {
 
     /// A UI thread that does not answer has not looked at the fields, so
     /// the masks cannot know what an owner's name holds: a worker's inbox
-    /// is withheld, and the UI thread's own are still told.
+    /// is withheld, and the UI thread's own are still told. Each is asked
+    /// for by name: the process has more mailboxes than the answer has
+    /// room for, here its own crowd and beside it what other tests make,
+    /// and those registered last are counted and not listed.
     #[tokio::test]
     async fn a_worker_inbox_is_withheld_when_the_ui_thread_does_not_answer() {
-        let worker = Worker::start(
-            "surface-test w unlearned-secret (rest.js)",
-            "ljos-worker-surface-test-unanswered",
-        );
+        const WORKER: &str = "surface-test w unlearned-secret (rest.js)";
+        const ROOM: usize = 4 * 1024;
         let (_inbox, handle) = UiInbox::channel(INBOX_CAPACITY);
+        let _crowd: Vec<_> = (0..32)
+            .map(|_| {
+                handle.batch::<()>(
+                    "surface-test.crowd",
+                    2,
+                    ljos_runtime::BatchPolicy::DropOldest,
+                )
+            })
+            .collect();
+        let worker = Worker::start(WORKER, "ljos-worker-surface-test-unanswered");
         let _ui = handle.batch::<()>("surface-test.ui", 2, ljos_runtime::BatchPolicy::DropOldest);
         let surface = InspectorSurface::new(
             handle,
@@ -882,20 +893,44 @@ mod tests {
         );
         let ctx = CallCtx::new(CapSet::of([Cap::Inspect]));
         for args in [json!({ "kind": "mailbox" }), json!({})] {
-            let reply = surface
-                .run("app_processes", &ctx, args.clone(), 64 * 1024)
-                .await
-                .unwrap();
-            let all = format!("{} {}", reply.structured, reply.text.unwrap_or_default());
-            assert!(!all.contains("unlearned-secret"), "{args}: {all}");
-            assert!(all.contains("surface-test.ui"), "{args}: {all}");
+            for (name, listed) in [
+                (None, None),
+                (Some("surface-test.ui"), Some(1)),
+                (Some(WORKER), Some(0)),
+            ] {
+                let mut args = args.clone();
+                if let Some(name) = name {
+                    args["mailbox"] = json!(name);
+                }
+                let reply = surface
+                    .run("app_processes", &ctx, args.clone(), ROOM)
+                    .await
+                    .unwrap();
+                let s = &reply.structured;
+                let all = format!("{s} {}", reply.text.as_deref().unwrap_or_default());
+                assert!(!all.contains("unlearned-secret"), "{args}: {all}");
+                assert!(s["mailboxes_withheld"].as_u64() >= Some(1), "{args}: {all}");
+                match listed {
+                    Some(n) => {
+                        let rows = s["mailboxes"].as_array().unwrap();
+                        assert_eq!(rows.len(), n, "{args}: {all}");
+                        assert!(rows.iter().all(|m| m["name"] == *name.unwrap()), "{all}");
+                    }
+                    None => assert!(
+                        s["mailboxes_left_out"].as_u64() >= Some(1),
+                        "the crowd fits, so this shows nothing: {args}: {all}"
+                    ),
+                }
+            }
         }
         drop(worker);
     }
 
     /// A worker that starts while the UI thread answers has an owner
     /// whose fields the UI thread looked at before it was there: what the
-    /// masks learned cannot cover its name, so it is not told.
+    /// masks learned cannot cover its name, so it is not told. It is asked
+    /// for by name: in a list of all, one that is crowded out would look
+    /// the same as one that is not told.
     #[tokio::test]
     async fn a_worker_that_starts_while_the_ui_thread_answers_is_not_told() {
         let (woken, wakes) = std::sync::mpsc::channel::<()>();
@@ -931,12 +966,15 @@ mod tests {
             super::super::app::AppOffer::new(),
         );
         let ctx = CallCtx::new(CapSet::of([Cap::Inspect]));
+        let args = json!({ "mailbox": "surface-test w late-secret (late.js)" });
         let reply = surface
-            .run("app_processes", &ctx, json!({}), 64 * 1024)
+            .run("app_processes", &ctx, args, 64 * 1024)
             .await
             .unwrap();
         let started = ui.join().unwrap();
         let all = format!("{} {}", reply.structured, reply.text.unwrap_or_default());
+        assert_eq!(reply.structured["mailboxes"], json!([]), "{all}");
+        assert!(all.contains("no mailbox by that name"), "{all}");
         assert!(!all.contains("late-secret"), "{all}");
         drop(started);
     }

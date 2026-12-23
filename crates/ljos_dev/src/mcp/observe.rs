@@ -1285,32 +1285,31 @@ mod tests {
         assert_eq!(shown("C:\\app\\keep.js"), "keep.js");
     }
 
+    /// The crowd is a sample made here, not mailboxes: those would be the
+    /// whole process's, and crowd the answers other tests read (#1742).
     #[test]
     fn a_crowd_of_mailboxes_leaves_the_processes_their_rows() {
-        let (_inbox, handle) = ljos_runtime::UiInbox::<()>::channel(4);
-        let _crowd: Vec<_> = (0..400)
-            .map(|_| {
-                handle.batch::<()>(
-                    "observe-test.crowd",
-                    2,
-                    ljos_runtime::BatchPolicy::DropOldest,
-                )
-            })
-            .collect();
+        let crowd = Mailboxes {
+            all: (0..400)
+                .map(|_| MailboxSample {
+                    name: "observe-test.crowd".into(),
+                    kind: MailboxKind::Batch,
+                    capacity: 2,
+                    ..Default::default()
+                })
+                .collect(),
+            peek: 0,
+        };
         let mut rows = vec![json!({ "kind": "timer", "name": "Timer#tick" })];
         for i in 0..20 {
             rows.push(json!({ "kind": "thread", "name": format!("worker {i}") }));
         }
         let all = rows.len();
-        let args = ProcessesArgs {
-            mailbox: Some("observe-test.crowd".into()),
-            ..ProcessesArgs::default()
-        };
         let per_copy = ljos_mcp_core::DEFAULT_RESULT_BYTES / 2;
         let reply = with_mailboxes(
             ToolReply::from(json!({ "processes": rows })).with_text("the processes"),
-            Mailboxes::sample(&args),
-            &args,
+            crowd,
+            &ProcessesArgs::default(),
             Owners::Told,
             per_copy,
             &[],
