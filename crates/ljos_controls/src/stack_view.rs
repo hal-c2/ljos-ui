@@ -1285,7 +1285,7 @@ fn say(e: &Engine, me: ObjectId, op: &str, what: &str) {
 }
 
 /// What a script gets from a pop: the page that was on top, or `null` and
-/// a warning when the one below it could not be made.
+/// a warning when the one it goes back to could not be made.
 fn popped(
     e: &Engine,
     me: ObjectId,
@@ -1325,21 +1325,27 @@ fn pop_to(
         .flatten();
     interrupt(e, me, &taken, &both(pair));
     let mut gone: Vec<Entry> = st.entries.borrow_mut().drain(keep..).collect();
-    let kept = st.kept.replace(st.kept.get().min(keep));
+    st.kept.set(st.kept.get().min(keep));
     let new = match keep {
         0 => None,
-        k => match load(e, me, k - 1) {
-            Ok(new) => new,
-            Err(err) => {
-                // As `replace`: with no page to go back to, those above it
-                // stay in the stack, which is what removes them one day.
-                st.entries.borrow_mut().extend(gone);
-                st.kept.set(kept);
+        k => {
+            let made = load(e, me, k - 1);
+            if !matches!(made, Ok(Some(_))) {
+                // The pages above it stay, shown and in the stack, which is
+                // what removes them one day. The one that cannot be made
+                // leaves it, so that the next pop gets past it.
+                {
+                    let mut entries = st.entries.borrow_mut();
+                    entries.truncate(k - 1);
+                    entries.extend(gone);
+                }
+                st.kept.set(st.kept.get().min(k - 1));
                 update(e, me)?;
                 idle(e, me);
-                return Err(err);
+                return made;
             }
-        },
+            made?
+        }
     };
     // The top page first: the others were covered and are only removed.
     let top = gone.pop();
