@@ -1417,17 +1417,13 @@ Feature: A web page in a WebEngineView
     And the property "loading" of "view" becomes false within 10000 milliseconds
 
   # The first request for the page is never answered, so only a reload that
-  # asks for it again brings it. It comes once another page, gone to later,
-  # is in: the first request was sent by then.
+  # asks for it again brings it. The other view's page comes once the server
+  # has that first request.
   @api-QtWebEngine.WebEngineView.reload @api-QtWebEngine.WebEngineView.loadingChanged
   Scenario: A first page reloaded while it is on its way is asked for again
     Given the web server serves the text file "from.html":
       """
       <!doctype html><html><head><title>From</title></head><body></body></html>
-      """
-    And the web server serves the text file "other.html":
-      """
-      <!doctype html><html><head><title>Other</title></head><body></body></html>
       """
     And the QML:
       """qml
@@ -1439,7 +1435,7 @@ Feature: A web page in a WebEngineView
           id: view; objectName: "view"; width: 200; height: 100
           property string seen: ""
           url: "$SERVER/held-once/from.html"
-          onLoadingChanged: info => { seen += info.status; if (seen === "0") other.url = "$SERVER/other.html" }
+          onLoadingChanged: info => { seen += info.status; if (seen === "0") other.url = "$SERVER/when-held/from.html" }
         }
         WebEngineView {
           id: other; y: 100; width: 200; height: 100
@@ -1451,6 +1447,43 @@ Feature: A web page in a WebEngineView
     And the property "title" of "view" is "From"
     And the property "canGoBack" of "view" is false
 
+  # The page would come if it was asked for again. Qt 6 crashes when a view is
+  # stopped from its navigationRequested.
+  @qt-diverges @api-QtWebEngine.WebEngineView.reload @api-QtWebEngine.WebEngineView.stop @api-QtWebEngine.WebEngineView.navigationRequested
+  Scenario Outline: A first page stopped as its reload is asked for stays stopped, <when>
+    Given the web server serves the text file "from.html":
+      """
+      A page
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Item {
+        width: 200; height: 200
+        WebEngineView {
+          id: view; objectName: "view"; width: 200; height: 100
+          property string seen: ""
+          url: "$SERVER/held-once/from.html"
+          onNavigationRequested: request => { if (request.navigationType === WebEngineNavigationRequest.ReloadNavigation) { seen += "r"; stop() } }
+          onLoadingChanged: info => { seen += info.status; if (seen === "0") { <then> } }
+        }
+        WebEngineView {
+          id: other; y: 100; width: 200; height: 100
+          onLoadingChanged: info => { if (info.status === WebEngineView.LoadSucceededStatus) view.reload() }
+        }
+      }
+      """
+    Then the property "seen" of "view" becomes "0r1" within 10000 milliseconds
+    When 1 second passes
+    Then the property "seen" of "view" is "0r1"
+    And the property "loading" of "view" is false
+
+    Examples:
+      | when                     | then                                      |
+      | reloaded as it starts    | reload()                                  |
+      | once the server is asked | other.url = "$SERVER/when-held/from.html" |
+
   @api-QtWebEngine.WebEngineView.reload @api-QtWebEngine.WebEngineView.newWindowRequested
   Scenario: A window a page opened that is reloaded while its page is on its way asks for it again
     Given the web server serves the text file "opener.html":
@@ -1461,10 +1494,6 @@ Feature: A web page in a WebEngineView
     And the web server serves the text file "popup.html":
       """
       <!doctype html><html><head><title>Popup</title></head><body></body></html>
-      """
-    And the web server serves the text file "other.html":
-      """
-      <!doctype html><html><head><title>Other</title></head><body></body></html>
       """
     And the QML:
       """qml
@@ -1480,7 +1509,7 @@ Feature: A web page in a WebEngineView
         WebEngineView {
           id: popup; objectName: "popup"; y: 100; width: 200; height: 100
           property string seen: ""
-          onLoadingChanged: info => { seen += info.status; if (seen === "0") other.url = "$SERVER/other.html" }
+          onLoadingChanged: info => { seen += info.status; if (seen === "0") other.url = "$SERVER/when-held/popup.html" }
         }
         WebEngineView {
           id: other; y: 200; width: 200; height: 100
