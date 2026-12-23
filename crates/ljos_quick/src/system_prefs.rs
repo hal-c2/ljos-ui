@@ -542,8 +542,13 @@ pub fn update_system_prefs(engine: &Engine, change: impl FnOnce(&mut SystemPrefs
 }
 
 /// What is in effect: the host's settings and those set over them. Not
-/// tracked: for a host that compares, and for
-/// what looks once (an audit).
+/// tracked: for a host that compares, and for what looks once (an audit).
+/// A binding, an effect or a native type's tracked read asks the getter of
+/// the one setting instead and runs again when it changes:
+/// [`color_scheme`], [`contrast`], [`reduced_motion`], [`font_scale`],
+/// [`screen_reader_active`], [`reduced_transparency`], [`show_borders`]
+/// (which `differentiate_without_color` turns on too), [`liquid_glass`],
+/// [`glass_look`], [`glass_tint`], [`sidebar_size`] and [`accent_color`].
 pub fn system_prefs(engine: &Engine) -> SystemPrefs {
     state(engine).system.get()
 }

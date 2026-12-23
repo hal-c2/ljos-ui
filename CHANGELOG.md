@@ -66,6 +66,12 @@ The rest is in `git log`.
   `DragThreshold`, the default, used to tap wherever it was let go within
   the drag distance. A button that is easier to hit than it looks sets a
   `margin`.
+- `ljos` has a tracked getter for each of the system's settings beside
+  `reduced_motion`, `reduced_transparency` and `color_scheme`: `contrast`,
+  `font_scale`, `screen_reader_active`, `show_borders`, `liquid_glass`,
+  `glass_look`, `glass_tint`, `sidebar_size` and `accent_color`. A binding,
+  an effect or a native type that read `system_prefs(engine).font_scale`,
+  which is not tracked, asks `ljos::font_scale(engine)` and follows it.
 - `section.property`, a DelegateChooser's `role` and a ComboBox's `textRole`
   and `valueRole` read a row the same way, whatever the row is: a JavaScript
   object's own fields, a value type's members, `modelData`. Sections now

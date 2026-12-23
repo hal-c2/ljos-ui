@@ -512,6 +512,77 @@ pub fn reduced_transparency(engine: &Engine) -> bool {
     ljos_quick::reduced_transparency(engine)
 }
 
+/// The contrast the user asked for
+/// (`Qt.styleHints.accessibility.contrastPreference`). Tracked, as
+/// [`reduced_motion`] is.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn contrast(engine: &Engine) -> system::Contrast {
+    ljos_quick::contrast(engine)
+}
+
+/// How much larger than written the user wants text
+/// (`Qt.styleHints.accessibility.fontScale`), 1 for as written. Tracked,
+/// as [`reduced_motion`] is.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn font_scale(engine: &Engine) -> f64 {
+    ljos_quick::font_scale(engine)
+}
+
+/// Whether a screen reader reads the application
+/// (`Qt.styleHints.accessibility.screenReaderActive`). Tracked, as
+/// [`reduced_motion`] is.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn screen_reader_active(engine: &Engine) -> bool {
+    ljos_quick::screen_reader_active(engine)
+}
+
+/// Whether shapes are to be outlined: the user asked for borders
+/// (`Qt.styleHints.accessibility.showBorders`), or that nothing be told by
+/// colour alone (`differentiateWithoutColor`). Tracked, as
+/// [`reduced_motion`] is.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn show_borders(engine: &Engine) -> bool {
+    ljos_quick::show_borders(engine)
+}
+
+/// Whether the platform itself draws Liquid Glass
+/// (`Qt.styleHints.liquidGlass`). Tracked, as [`reduced_motion`] is.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn liquid_glass(engine: &Engine) -> bool {
+    ljos_quick::liquid_glass(engine)
+}
+
+/// Clear or Tinted Liquid Glass (`Qt.styleHints.glassLook`). Tracked, as
+/// [`reduced_motion`] is.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn glass_look(engine: &Engine) -> system::GlassLook {
+    ljos_quick::glass_look(engine)
+}
+
+/// Where the user's Liquid Glass slider stands, from 0 (Clear) to 1
+/// (Tinted) (`Qt.styleHints.glassTint`). Tracked, as [`reduced_motion`]
+/// is.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn glass_tint(engine: &Engine) -> f64 {
+    ljos_quick::glass_tint(engine)
+}
+
+/// How large the user wants a sidebar's rows and icons
+/// (`Qt.styleHints.sidebarRowHeight` reads its row height). Tracked, as
+/// [`reduced_motion`] is.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn sidebar_size(engine: &Engine) -> system::SidebarSize {
+    ljos_quick::sidebar_size(engine)
+}
+
+/// The accent colour the user picked, as the system draws it in the colour
+/// scheme shown (`Qt.styleHints.accentColor`); `None` while the system
+/// names none. Tracked, as [`reduced_motion`] is.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn accent_color(engine: &Engine) -> Option<prelude::Color> {
+    ljos_quick::accent_color(engine)
+}
+
 /// Makes `font` the application font while the application runs, or the
 /// default again for `None`: every control, label and window that
 /// inherits its font takes it, keeping what it or an object above it set,

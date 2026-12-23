@@ -4,6 +4,10 @@
 //! on each change and reports them ([`report_system_prefs`]); what an
 //! application sets itself ([`set_system_prefs`], [`update_system_prefs`])
 //! stays over those reports until it is set to the platform's value again.
+//! [`system_prefs`] reads them all at once and is not tracked; what follows
+//! a setting reads it with the getter of its name at the crate's root
+//! ([`font_scale`](crate::font_scale), [`contrast`](crate::contrast),
+//! [`reduced_motion`](crate::reduced_motion) and the others).
 //! [`DesktopSettings`] turns a Linux desktop's settings-portal keys into a
 //! report, for a host of the application's own.
 //!
@@ -34,11 +38,12 @@ use ljos_engine::{Engine, EngineError};
 pub use ljos_platform::{
     NetworkStatus, Reachability, TransportMedium, network_status, report_network_status,
 };
-pub use ljos_quick::{ApplicationPalette, application_palette, set_application_palette};
 pub use ljos_quick::{
-    ColorScheme, Contrast, DesktopSettings, HostPrefs, SettingValue, SystemPrefs,
-    report_system_prefs, set_system_prefs, system_prefs, update_system_prefs,
+    Accent, ColorScheme, Contrast, DesktopSettings, GlassLook, HostPrefs, SettingValue,
+    SidebarSize, SystemColor, SystemPrefs, report_system_prefs, set_system_prefs, system_prefs,
+    update_system_prefs,
 };
+pub use ljos_quick::{ApplicationPalette, application_palette, set_application_palette};
 
 /// What [`on_network_change`] returns: the subscription, until it is
 /// stopped.
