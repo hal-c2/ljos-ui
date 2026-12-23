@@ -33,7 +33,7 @@ use crate::backend::{
     Navigation, Sink, Start,
 };
 use crate::host::{HOST, POSTING, deliver_script};
-use crate::loads::{Loads, Reload, same_url};
+use crate::loads::{Loads, same_url};
 use crate::types::{
     DEFERRED, DOCUMENT_CREATION, DOCUMENT_READY, ProfileSpec, Script, WebEngineProfile,
     permissions_policy,
@@ -2133,6 +2133,22 @@ impl Shared {
         }
     }
 
+    /// The blank page leaves the history as the view's first page comes in,
+    /// while that is the only page after it: later the first page would go
+    /// with it. Asked again once the page is done, had Chromium refused.
+    fn forget_blank(&self) {
+        {
+            let mut boot = Self::lock(&self.boot);
+            if !boot.behind || boot.forgetting {
+                return;
+            }
+            boot.forgetting = true;
+        }
+        let m =
+            Self::lock(&self.dev).call("Page.resetNavigationHistory", json!({}), Pending::Forgot);
+        self.send_dev(vec![m]);
+    }
+
     /// The page is drawn again as it is.
     fn redraw(&self) {
         if let Some(host) = self.host() {
@@ -2514,23 +2530,13 @@ wrap_load_handler! {
             if self.shared.booting() {
                 return;
             }
-            // The blank page behind the first is no page to go back to.
-            let (can_go_back, forget) = {
-                let mut boot = Shared::lock(&self.shared.boot);
-                // Asked once the first page is in: while its renderer is
-                // swapped DevTools is attached to no page.
-                let forget = boot.behind && is_loading == 0 && !boot.forgetting;
-                boot.forgetting |= forget;
-                (if boot.behind { 0 } else { can_go_back }, forget)
-            };
-            if forget {
-                let m = Shared::lock(&self.shared.dev).call(
-                    "Page.resetNavigationHistory",
-                    json!({}),
-                    Pending::Forgot,
-                );
-                self.shared.send_dev(vec![m]);
+            // One stopped on its way left the blank page the one shown.
+            if is_loading == 0 && Shared::lock(&self.shared.loads).showing() {
+                self.shared.forget_blank();
             }
+            // The blank page behind the first is no page to go back to.
+            let behind = Shared::lock(&self.shared.boot).behind;
+            let can_go_back = if behind { 0 } else { can_go_back };
             let url = browser
                 .as_ref()
                 .and_then(|b| b.main_frame())
@@ -2626,6 +2632,9 @@ wrap_display_handler! {
         ) {
             if !self.shared.booting() && is_main(frame).is_some() {
                 let url = shown_url(browser.as_deref(), string_of(url));
+                if url != "about:blank" {
+                    self.shared.forget_blank();
+                }
                 // A load within the document never passes
                 // `on_before_browse`: once the view's URL is there, the
                 // page going there again is the page's own and is asked.
@@ -2833,6 +2842,9 @@ wrap_life_span_handler! {
     }
 }
 
+/// `WebEngineNavigationRequest.ReloadNavigation`: a page loaded again.
+const RELOAD_NAVIGATION: i32 = 4;
+
 /// The `WebEngineNavigationRequest.NavigationType` of a navigation that
 /// came with `transition`.
 fn navigation_kind(transition: TransitionType, redirect: bool) -> i32 {
@@ -2849,7 +2861,7 @@ fn navigation_kind(transition: TransitionType, redirect: bool) -> i32 {
         3
     } else {
         match source {
-            8 => 4,
+            8 => RELOAD_NAVIGATION,
             7 => 2,
             0 => 0,
             1 => 1,
@@ -3259,7 +3271,7 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
                     forward: false,
                 });
             }
-            // Asked again when the next page is in.
+            // Asked again when the page is done.
             Some(Pending::Forgot) => Shared::lock(&shared.boot).forgetting = false,
             Some(Pending::Heard(origin, kind)) => heard = Some((origin, kind)),
             Some(Pending::Setup(what)) if !success => note = Some(setup_refused(what, &result)),
@@ -4192,6 +4204,39 @@ fn adopt(e: &Engine, view: ObjectId, made: Made) -> Option<Adopted> {
 }
 
 impl CefPage {
+    /// Loads `url`, the view's first page that is not in yet, once more. The
+    /// browser, asked to reload, would load the blank page it shows.
+    fn reload_first(&self, url: &str) {
+        let goes = engine_of(&self.shared).is_none_or(|e| {
+            let nav = Navigation {
+                url: url.to_owned(),
+                kind: RELOAD_NAVIGATION,
+                main_frame: true,
+                form_data: false,
+            };
+            crate::view::ask_navigation(&e, self.shared.sink.view(), nav)
+        });
+        let (first, waiting) = {
+            let loads = Shared::lock(&self.shared.loads);
+            (loads.first_page(), loads.waiting())
+        };
+        // The handler sent the view elsewhere.
+        if first.as_deref() != Some(url) {
+            return;
+        }
+        match (goes, waiting) {
+            (true, false) => self.navigate(url),
+            // The browser was not asked for it yet.
+            (true, true) if self.shared.booting() => {}
+            (true, true) => {
+                Shared::lock(&self.shared.loads).again();
+                self.shared.load(url);
+            }
+            (false, true) => self.stop(),
+            (false, false) => self.shared.load_step(|l| l.rejected(url, false)),
+        }
+    }
+
     fn browser(&self) -> Option<::cef::Browser> {
         told_work();
         Shared::lock(&self.shared.browser).clone()
@@ -4269,10 +4314,6 @@ impl Page for CefPage {
     }
 
     fn go_back(&self) {
-        // The blank page behind the first is no page to go back to.
-        if Shared::lock(&self.shared.boot).behind {
-            return;
-        }
         if let Some(b) = self.browser()
             && b.can_go_back() == 1
         {
@@ -4289,16 +4330,14 @@ impl Page for CefPage {
     }
 
     fn reload(&self) {
-        // The browser would load the blank page behind the first again.
-        let first = Shared::lock(&self.shared.loads).reload_first();
-        match first {
-            Some(Reload::UnderWay) => return,
-            Some(Reload::Again(url)) => {
-                self.navigate(&url);
-                return;
-            }
-            None => {}
+        let first = Shared::lock(&self.shared.loads).first_page();
+        if let Some(url) = first {
+            self.reload_first(&url);
+            return;
         }
+        // A window's first page the browser has to load again, on its way or
+        // not.
+        Shared::lock(&self.shared.loads).again();
         if let Some(b) = self.browser() {
             b.reload();
         }
