@@ -1413,7 +1413,149 @@ Feature: A web page in a WebEngineView
       """
     Then the property "seen" of "view" becomes "0102" within 10000 milliseconds
     And the property "title" of "view" is "From"
+    And the property "canGoBack" of "view" is false
     And the property "loading" of "view" becomes false within 10000 milliseconds
+
+  # The first request for the page is never answered, so only a reload that
+  # asks for it again brings it. It comes once another page, gone to later,
+  # is in: the first request was sent by then.
+  @api-QtWebEngine.WebEngineView.reload @api-QtWebEngine.WebEngineView.loadingChanged
+  Scenario: A first page reloaded while it is on its way is asked for again
+    Given the web server serves the text file "from.html":
+      """
+      <!doctype html><html><head><title>From</title></head><body></body></html>
+      """
+    And the web server serves the text file "other.html":
+      """
+      <!doctype html><html><head><title>Other</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Item {
+        width: 200; height: 200
+        WebEngineView {
+          id: view; objectName: "view"; width: 200; height: 100
+          property string seen: ""
+          url: "$SERVER/held-once/from.html"
+          onLoadingChanged: info => { seen += info.status; if (seen === "0") other.url = "$SERVER/other.html" }
+        }
+        WebEngineView {
+          id: other; y: 100; width: 200; height: 100
+          onLoadingChanged: info => { if (info.status === WebEngineView.LoadSucceededStatus) view.reload() }
+        }
+      }
+      """
+    Then the property "seen" of "view" becomes "02" within 10000 milliseconds
+    And the property "title" of "view" is "From"
+    And the property "canGoBack" of "view" is false
+
+  @api-QtWebEngine.WebEngineView.reload @api-QtWebEngine.WebEngineView.newWindowRequested
+  Scenario: A window a page opened that is reloaded while its page is on its way asks for it again
+    Given the web server serves the text file "opener.html":
+      """
+      <!doctype html><html><head><title>Opener</title></head>
+      <body style="margin:0"><div onclick="window.open('/held-once/popup.html')" style="height:100px; background:#ff0000"></div></body></html>
+      """
+    And the web server serves the text file "popup.html":
+      """
+      <!doctype html><html><head><title>Popup</title></head><body></body></html>
+      """
+    And the web server serves the text file "other.html":
+      """
+      <!doctype html><html><head><title>Other</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Item {
+        width: 200; height: 300
+        WebEngineView {
+          id: opener; objectName: "opener"; width: 200; height: 100
+          url: "$SERVER/opener.html"
+          onNewWindowRequested: request => { request.openIn(popup) }
+        }
+        WebEngineView {
+          id: popup; objectName: "popup"; y: 100; width: 200; height: 100
+          property string seen: ""
+          onLoadingChanged: info => { seen += info.status; if (seen === "0") other.url = "$SERVER/other.html" }
+        }
+        WebEngineView {
+          id: other; y: 200; width: 200; height: 100
+          onLoadingChanged: info => { if (info.status === WebEngineView.LoadSucceededStatus) popup.reload() }
+        }
+      }
+      """
+    Then the property "title" of "opener" becomes "Opener" within 10000 milliseconds
+    When 1 second passes
+    And the user presses the pointer at 100, 50
+    And the user releases the pointer at 100, 50
+    Then the property "seen" of "popup" becomes "02" within 10000 milliseconds
+    And the property "title" of "popup" is "Popup"
+
+  # The first page is in and not done, its image answered by nobody and
+  # given up after a second: there is no page before it, whatever the
+  # browser started on.
+  @api-QtWebEngine.WebEngineView.goBack @api-QtWebEngine.WebEngineView.canGoBack
+  Scenario: Going back from the first page before it is done leaves it there
+    Given the web server serves the text file "from.html":
+      """
+      <!doctype html><html><head><title>From</title></head><body><img src="/held">
+      <script>setTimeout(() => document.images[0].removeAttribute("src"), 1000)</script></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string at: url.toString().replace("$SERVER", "")
+        url: "$SERVER/from.html"
+        onLoadingChanged: info => seen += info.status
+        onTitleChanged: if (title === "From") { seen += " " + canGoBack + " "; goBack() }
+      }
+      """
+    Then the property "seen" of "view" becomes "0 false 2" within 10000 milliseconds
+    When 1 second passes
+    Then the property "seen" of "view" is "0 false 2"
+    And the property "title" of "view" is "From"
+    And the property "at" of "view" is "/from.html"
+    And the property "canGoBack" of "view" is false
+
+  @api-QtWebEngine.WebEngineView.goBack @api-QtWebEngine.WebEngineView.canGoBack
+  Scenario: A first page the view left before it was done is there to go back to
+    Given the web server serves the text file "from.html":
+      """
+      <!doctype html><html><head><title>From</title></head><body><img src="/held">
+      <script>setTimeout(() => document.images[0].removeAttribute("src"), 1000)</script></body></html>
+      """
+    And the web server serves the text file "to.html":
+      """
+      <!doctype html><html><head><title>To</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property bool onward: false
+        url: "$SERVER/from.html"
+        onTitleChanged: if (title === "From" && !onward) { onward = true; url = "$SERVER/to.html" }
+      }
+      """
+    Then the property "title" of "view" becomes "To" within 10000 milliseconds
+    And the property "loading" of "view" becomes false within 10000 milliseconds
+    And the property "canGoBack" of "view" is true
+    When the method "goBack" of "view" is called
+    Then the property "title" of "view" becomes "From" within 10000 milliseconds
+    And the property "loading" of "view" becomes false within 10000 milliseconds
+    And the property "canGoBack" of "view" is false
 
   @api-QtWebEngine.WebEngineView.goBack @api-QtWebEngine.WebEngineView.goForward @api-QtWebEngine.WebEngineView.canGoBack @api-QtWebEngine.WebEngineView.canGoForward
   Scenario: The view goes back and forward through the pages it showed

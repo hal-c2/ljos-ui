@@ -223,6 +223,39 @@ Feature: A view is asked before its page goes somewhere
     Then the property "seen" of "view" is "asked"
     And the property "loading" of "view" is false
 
+  # The page is never answered, so the view has shown none when it is asked;
+  # a load that goes on all the same is given up, for the text to show it.
+  @api-QtWebEngine.WebEngineNavigationRequest.navigationType @api-QtWebEngine.WebEngineNavigationRequest.reject @api-QtWebEngine.WebEngineView.reload
+  Scenario Outline: Reloading a first page <when> is asked for, and does not load when rejected
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        url: "$SERVER/held"
+        onNavigationRequested: request => {
+          seen += (seen ? " " : "") + "ask:" + request.navigationType + ":" + request.isMainFrame + ":" + request.url.toString().endsWith("/held")
+          if (request.navigationType === WebEngineNavigationRequest.ReloadNavigation) request.reject() }
+        onLoadingChanged: info => {
+          seen += " load:" + info.status
+          news.start() }
+        Timer { id: news; interval: 0; onTriggered: { <then> } }
+        Timer { id: given; interval: 0; onTriggered: view.stop() }
+      }
+      """
+    Then the property "seen" of "view" becomes "<seen>" within 10000 milliseconds
+    When 1 second passes
+    Then the property "seen" of "view" is "<seen>"
+    And the property "loading" of "view" is false
+
+    Examples:
+      | when                   | then                                                                    | seen                                                        |
+      | while it is on its way | if (view.loading) { view.reload(); given.start() }                      | ask:1:true:true load:0 ask:4:true:true load:1               |
+      | that was stopped       | if (view.loading) view.stop(); else if (seen.length < 40) view.reload() | ask:1:true:true load:0 load:1 ask:4:true:true load:0 load:1 |
+
   @api-QtWebEngine.WebEngineNavigationRequest.reject @api-QtWebEngine.WebEngineView.url
   Scenario: A URL whose request is rejected leaves the view at the page before
     Given the QML:
