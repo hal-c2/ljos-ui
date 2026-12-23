@@ -765,3 +765,32 @@ fn the_rows_written_beside_a_lowered_file_are_not_a_script_of_the_project() {
     assert_eq!(s.source(rows), Some(own));
     assert_eq!(s.scripts().collect::<Vec<_>>(), [(rows, own)]);
 }
+
+/// The error of reading a file whose bytes are no text.
+fn not_text() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, "not text")
+}
+
+/// The files the next build of `s` is refused for, each with why.
+fn refused(s: &mut ReloadSession<QtTypeOracle>) -> Vec<(String, String)> {
+    let faults = s.build().expect_err("the build is held");
+    faults.into_iter().map(|f| (f.file, f.message)).collect()
+}
+
+#[test]
+fn a_text_compiled_while_a_script_cannot_be_read_leaves_the_build_held_for_it() {
+    let uses = "import QtQuick\nimport \"logic.js\" as Logic\nItem { width: Logic.size() }\n";
+    let mut s = session(&[
+        ("logic.js", "function size() { return 10 }\n"),
+        ("Main", uses),
+    ]);
+    // A save the application has not taken, and then one that is no text:
+    // the text of the first gives way to what runs while a text compiles.
+    s.set_file("logic.js", "function size() { return 20 }\n");
+    assert!(s.set_unread("logic.js", std::path::Path::new("logic.js"), &not_text()));
+    let held = [("logic.js".to_owned(), "not UTF-8".to_owned())];
+    assert_eq!(refused(&mut s), held);
+    let compiled = s.compile_text("inline", uses, &[]).expect("compiles");
+    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    assert_eq!(refused(&mut s), held, "it still cannot be read");
+}

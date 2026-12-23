@@ -208,6 +208,129 @@ fn a_module_is_found_only_through_an_import_directory() {
     }
 }
 
+/// What a test of a file that is a link writes: the link itself, `at`, to a
+/// file of the text `text` that is in no directory the tests are read from.
+#[cfg(unix)]
+fn link(dir: &Path, at: &str, text: &str) {
+    let target = dir
+        .join("elsewhere")
+        .join(Path::new(at).file_name().unwrap());
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    std::fs::write(&target, text).unwrap();
+    std::os::unix::fs::symlink(&target, dir.join(at)).unwrap();
+}
+
+/// A test that imports `path` as `File` and does nothing with it.
+#[cfg(unix)]
+fn importing(path: &str) -> String {
+    PASSING.replace(
+        "import QtTest\n",
+        &format!("import QtTest\nimport \"{path}\" as File\n"),
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn a_test_that_imports_a_script_or_a_shader_that_is_a_link_fails_and_says_so() {
+    const SCRIPT: &str = "function size() { return 10 }\n";
+    const SHADER: &str = "@fragment fn main() -> @location(0) vec4<f32> {\n    \
+                          return vec4<f32>(1.0, 0.0, 0.0, 1.0);\n}\n";
+    // Beside the test, and out of the directory of the tests.
+    for (at, import, kind, text) in [
+        ("tests/calc.js", "calc.js", "script", SCRIPT),
+        ("calc.js", "../calc.js", "script", SCRIPT),
+        ("tests/glow.wgsl", "glow.wgsl", "shader", SHADER),
+        ("glow.wgsl", "../glow.wgsl", "shader", SHADER),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("tests")).unwrap();
+        std::fs::write(dir.path().join("tests/tst_sums.qml"), importing(import)).unwrap();
+        link(dir.path(), at, text);
+        let out = ljos_test(dir.path(), &["tests"]);
+        let said = stdout(&out);
+        assert_eq!(out.status.code(), Some(1), "{at}: {said}");
+        let expected = format!(
+            "FAIL!  : tst_sums::compile() the {kind} \"{import}\" is unavailable: \
+             it is a link, which the compile does not follow"
+        );
+        assert!(said.contains(&expected), "{at}: {said}");
+
+        // The same text in a file of its own is imported.
+        std::fs::remove_file(dir.path().join(at)).unwrap();
+        std::fs::write(dir.path().join(at), text).unwrap();
+        let out = ljos_test(dir.path(), &["tests"]);
+        assert_eq!(out.status.code(), Some(0), "{at}: {}", stdout(&out));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_typescript_test_that_imports_a_module_that_is_a_link_fails_and_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("sums.test.ts"),
+        "import { test, expect } from \"ljos:test\";\nimport { one } from \"./one.ts\";\n\
+         test(\"one\", () => { expect(one).toBe(1); });\n",
+    )
+    .unwrap();
+    link(dir.path(), "one.ts", "export const one: number = 1;\n");
+    let out = ljos_test(dir.path(), &[]);
+    let said = stdout(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("cannot be read: a link, which the compile does not follow"),
+        "{said}"
+    );
+}
+
+/// A type is a file beside the test, of a directory above it, or of a
+/// module: a link is none of them, and the `.qml` file beside a `.ljos`
+/// link does not take its place.
+#[cfg(unix)]
+#[test]
+fn a_component_that_is_a_link_is_no_type_of_a_test_and_is_said_to_be_left_out() {
+    let card = "import QtQuick\nItem { property int side: 4 }\n";
+    let uses = |import: &str| {
+        format!(
+            "import QtQuick\nimport QtTest\n{import}\nTestCase {{\n    name: \"Cards\"\n    \
+             Card {{ id: card }}\n    function test_side() {{ compare(card.side, 4) }}\n}}\n"
+        )
+    };
+    for (at, import) in [
+        ("tests/Card.ljos", ""),
+        ("parts/Card.ljos", "import \"../parts\""),
+        ("imports/Cards/Card.ljos", "import Cards"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        for made in ["tests", "parts", "imports/Cards"] {
+            std::fs::create_dir_all(dir.path().join(made)).unwrap();
+        }
+        std::fs::write(
+            dir.path().join("imports/Cards/qmldir"),
+            "module Cards\nCard 1.0 Card.qml\n",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("tests/tst_cards.qml"), uses(import)).unwrap();
+        std::fs::write(dir.path().join(at).with_extension("qml"), card).unwrap();
+        let args = ["tests", "-import", "imports"];
+        let out = ljos_test(dir.path(), &args);
+        assert_eq!(out.status.code(), Some(0), "{at}: {}", stdout(&out));
+
+        link(dir.path(), at, "import Ljos.Ui\nItem { }\n");
+        let out = ljos_test(dir.path(), &args);
+        let (said, err) = (stdout(&out), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(1), "{at}: {said}");
+        assert!(said.contains("tst_cards::compile()"), "{at}: {said}");
+        assert_eq!(
+            err.matches("a link, which the compile does not follow [left-out]")
+                .count(),
+            1,
+            "{at}: {err}"
+        );
+        assert!(err.contains("Card.ljos"), "{at}: {err}");
+    }
+}
+
 #[test]
 fn nothing_to_run_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
