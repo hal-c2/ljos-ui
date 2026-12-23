@@ -204,7 +204,11 @@ impl LjosWorld {
     /// It cannot listen.
     pub fn web(&mut self) -> Result<&crate::web::WebServer, String> {
         if self.web.is_none() {
-            self.web = Some(crate::web::WebServer::start()?);
+            let web = crate::web::WebServer::start()?;
+            for backend in &mut self.backends {
+                backend.served_by(&web);
+            }
+            self.web = Some(web);
         }
         self.web
             .as_ref()
