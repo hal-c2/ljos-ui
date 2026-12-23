@@ -209,7 +209,7 @@ pub struct MenuBar {
     pub control: Control,
     #[ljos(notify, list, append = bar_append)]
     pub content_data: LjosList,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, append = bar_append)]
     pub content_children: LjosList,
     /// How many items the bar has.
     #[ljos(notify, readonly)]
@@ -541,7 +541,7 @@ fn take_in_declared(e: &Engine, bar: ObjectId) -> Result<bool, EngineError> {
     host_complete(e, bar, BAR)?;
     for child in declared.into_iter().chain(menus) {
         if e.is_alive(child) {
-            take_in(e, bar, child, None)?;
+            e.warn_if_inside(child, take_in(e, bar, child, None))?;
         }
     }
     Ok(true)
@@ -644,6 +644,11 @@ fn join(
             }
             return Ok(());
         }
+    }
+    // Refused before it is one of the items, which tell the lists and
+    // `count` what the bar holds.
+    if popup::is_inside(e, bar, item) {
+        return Err(EngineError::InsideItself);
     }
     let mut slot = Slot {
         item,
@@ -779,7 +784,10 @@ fn add(
         return Ok(());
     }
     declared_first(e, bar)?;
-    take_in(e, bar, obj, at)?;
+    let taken = take_in(e, bar, obj, at);
+    if taken.is_err() {
+        return e.warn_if_inside(obj, taken);
+    }
     changed(e, bar)
 }
 
@@ -826,7 +834,7 @@ fn changed(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
                     set_parent_item(e, *item, None)?;
                 }
                 for item in &items {
-                    set_parent_item(e, *item, Some(ci))?;
+                    e.warn_if_inside(*item, set_parent_item(e, *item, Some(ci)))?;
                 }
                 Ok::<(), EngineError>(())
             })?;

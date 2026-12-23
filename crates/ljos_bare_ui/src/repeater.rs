@@ -128,7 +128,8 @@ impl DelegateHost for Host {
 /// Makes `object` a child of `parent` right before `anchor`, in the lists
 /// a scene and a layout read and among the visual children. A reparent
 /// appends to the lists (`item.rs`'s `sync_parent`), so a place among them
-/// is made here.
+/// is made here, before anybody hears of it. An item `parent` is inside
+/// stays where it was.
 fn place(
     e: &Engine,
     object: ObjectId,
@@ -139,24 +140,29 @@ fn place(
     if old == Some(parent) && e.untrack(|| e.visual_parent(object)) == Some(parent) {
         return place_before(e, parent, &[object], anchor);
     }
-    if let Some(old) = old.filter(|o| e.is_alive(*o) && is_item(e, *o)) {
+    let lists = |e: &Engine| {
+        if let Some(old) = old.filter(|o| e.is_alive(*o) && is_item(e, *o)) {
+            for p in [Item::CHILDREN.index, Item::DATA.index] {
+                e.list_remove(old, p, object)?;
+            }
+        }
+        // Out of the old lists: a failed insert below must not leave the
+        // cache naming them, or the next sync would not put the item
+        // anywhere.
+        e.with_mut(object, |i: &mut Item| i.synced_parent = None)?;
         for p in [Item::CHILDREN.index, Item::DATA.index] {
-            e.list_remove(old, p, object)?;
+            if !e.list_insert_before(parent, p, object, anchor)? {
+                e.list_push(parent, p, object)?;
+            }
         }
-    }
-    // Out of the old lists: a failed insert below must not leave the cache
-    // naming them, or the next sync would not put the item anywhere.
-    e.with_mut(object, |i: &mut Item| i.synced_parent = None)?;
-    for p in [Item::CHILDREN.index, Item::DATA.index] {
-        if !e.list_insert_before(parent, p, object, anchor)? {
-            e.list_push(parent, p, object)?;
-        }
-    }
-    // The lists are in step already, which is what this records: the
-    // reparent below then has nothing to add.
-    e.with_mut(object, |i: &mut Item| i.synced_parent = Some(parent))?;
-    e.set_visual_parent_before(object, parent, anchor)?;
-    sync_parent(e, object, Some(parent))
+        // The lists are in step already, which is what this records: the
+        // listener then has nothing to add.
+        e.with_mut(object, |i: &mut Item| i.synced_parent = Some(parent))
+    };
+    e.batch(|| {
+        e.set_visual_parent_listed(object, parent, anchor, lists)?;
+        sync_parent(e, object, Some(parent))
+    })
 }
 
 /// Moves `items`, which are children of `parent`, so that they sit in

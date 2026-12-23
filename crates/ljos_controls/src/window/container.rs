@@ -18,7 +18,9 @@
 //! the window hears its own. One taken in by a container that is shown is
 //! shown at once, in Qt 6.11 a turn later. A window taken
 //! out of its container is a window of its own again only once the scene
-//! or the host takes it, as one made with no parent is. A container a hot
+//! or the host takes it, as one made with no parent is. A window the
+//! container is in is refused with a warning, where Qt 6.12 never comes
+//! back from taking it. A container a hot
 //! reload took out of the file gives its window back too, since the file
 //! may still have the window.
 
@@ -34,6 +36,7 @@ use super::{
     Asked, FULL_SCREEN, HIDDEN, WINDOWED, WinState, Window, WindowSystem, adopt_loose, put,
     show_waiting, state_of, window_above,
 };
+use crate::popup::is_inside;
 use crate::util::{DEPTH, check, flag, is_a, num, object, set_computed};
 
 /// `WindowContainer`.
@@ -66,9 +69,15 @@ impl WindowContainer {
     }
 }
 
-/// The window `me` shows (tracked).
-fn contained(e: &Engine, me: ObjectId) -> Option<ObjectId> {
+/// The window `me` was given (tracked).
+fn given(e: &Engine, me: ObjectId) -> Option<ObjectId> {
     object(e, me, WindowContainer::WINDOW.index).filter(|w| is_a::<Window>(e, *w))
+}
+
+/// The window `me` shows (tracked): the one it was given, unless it is in
+/// that one itself.
+fn contained(e: &Engine, me: ObjectId) -> Option<ObjectId> {
+    given(e, me).filter(|w| !is_inside(e, me, *w))
 }
 
 /// Whether the container is shown in its window, `None` while that window
@@ -101,6 +110,12 @@ fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     })?;
     e.effect_in(me, move |e| {
         let win = contained(e, me);
+        if win.is_none()
+            && let Some(outer) = given(e, me)
+        {
+            let refused = e.warn_if_inside(outer, Err(EngineError::InsideItself));
+            check(e, "WindowContainer", refused);
+        }
         let before = held.replace(win);
         if before == win {
             return;

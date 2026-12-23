@@ -5,15 +5,17 @@
 //! state is: what the property had before is underneath, a binding there
 //! goes on following what it reads, and `restoreMode` says what of it
 //! shows again when the `Binding` lets go. What was written or bound to the
-//! property after the `Binding` last gave it a value stays instead.
+//! property after the `Binding` last gave it a value stays instead. A list
+//! whose entries go in one by one (`children`) has no value to lay another
+//! over: it is given the entries, and the ones it had when they go.
 //!
 //! `Binding { box.width: 10 }` gives properties of other objects, by
 //! their ids: each is a layer of its own, under the one `when`.
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, ForeignMember, ForeignValue, LjosObject, LogLevel, ObjectId,
-    OverrideContent, OverrideId, PropIndex, PropertyFlags, QtObject, RestoreMode, TypeTag, Value,
-    ljos_impl,
+    Atom, CoveredList, Cx, Engine, EngineError, ForeignMember, ForeignValue, LjosObject, LogLevel,
+    ObjectId, OverrideContent, OverrideId, PropIndex, PropertyFlags, QtObject, RestoreMode,
+    TypeTag, Value, ljos_impl,
 };
 use ljos_reactive::WriteKind;
 
@@ -31,6 +33,31 @@ pub(crate) fn binding_enums() -> EnumTable {
             ("RestoreBindingOrValue", 3),
         ],
     )]
+}
+
+/// How it holds one property.
+#[derive(Clone, Debug)]
+enum Hold {
+    Layer(OverrideId),
+    /// A list whose entries go in one by one.
+    List(CoveredList),
+}
+
+/// Gives `p` of `t` what `content` says until [`let_go`].
+fn hold(engine: &Engine, t: ObjectId, p: PropIndex, content: OverrideContent) -> Option<Hold> {
+    if engine.list_appends_through_hook(t, p) {
+        let covered = engine.cover_list(t, p, content).ok()?;
+        return Some(Hold::List(covered));
+    }
+    let id = engine.push_override_as_write(t, p, content).ok()?;
+    Some(Hold::Layer(id))
+}
+
+fn let_go(engine: &Engine, t: ObjectId, p: PropIndex, hold: Hold, mode: RestoreMode) {
+    let _ = match hold {
+        Hold::Layer(id) => engine.let_go_override(t, p, id, mode),
+        Hold::List(covered) => engine.let_go_list(covered, mode),
+    };
 }
 
 /// `Binding` (QtQml).
@@ -63,7 +90,7 @@ pub struct Binding {
     pub delayed: bool,
     /// Its layer, while it holds the property.
     #[ljos(skip)]
-    held: Option<(ObjectId, PropIndex, OverrideId)>,
+    held: Option<(ObjectId, PropIndex, Hold)>,
     /// A delayed value is on its way.
     #[ljos(skip)]
     waiting: bool,
@@ -74,7 +101,7 @@ pub struct Binding {
     members: Vec<ForeignMember>,
     /// Their layers, while it holds them.
     #[ljos(skip)]
-    holds: Option<Vec<(ObjectId, PropIndex, OverrideId)>>,
+    holds: Option<Vec<(ObjectId, PropIndex, Hold)>>,
     #[ljos(skip)]
     complete: bool,
     /// `value` was given, even as undefined: until it is, the Binding
@@ -163,8 +190,11 @@ fn property_of(engine: &Engine, target: ObjectId, name: &str) -> Option<(ObjectI
     Some((attached, p))
 }
 
-fn held(engine: &Engine, me: ObjectId) -> Option<(ObjectId, PropIndex, OverrideId)> {
-    engine.with::<Binding, _>(me, |b| b.held).ok().flatten()
+fn held(engine: &Engine, me: ObjectId) -> Option<(ObjectId, PropIndex, Hold)> {
+    engine
+        .with::<Binding, _>(me, |b| b.held.clone())
+        .ok()
+        .flatten()
 }
 
 /// Takes or lets go of the property, as `target`, `property` and `when`
@@ -196,12 +226,12 @@ fn sync(engine: &Engine, me: ObjectId) {
     let given = engine.with::<Binding, _>(me, |b| b.given).unwrap_or(false);
     let want = aim.filter(|_| given && read(Binding::WHEN.index).to_boolean());
     let has = held(engine, me);
-    if has.map(|(t, p, _)| (t, p)) == want {
+    if has.as_ref().map(|(t, p, _)| (*t, *p)) == want {
         return;
     }
     engine.batch(|| {
-        if let Some((t, p, id)) = has {
-            let _ = engine.let_go_override(t, p, id, restore_mode(engine, me));
+        if let Some((t, p, by)) = has {
+            let_go(engine, t, p, by, restore_mode(engine, me));
         }
         let mut now = None;
         if let Some((t, p)) = want {
@@ -211,10 +241,7 @@ fn sync(engine: &Engine, me: ObjectId) {
             // Taking the property is never delayed, only a later value.
             let v = as_variant(engine, t, p, read(Binding::VALUE.index))
                 .unwrap_or_else(|| engine.untrack(|| engine.read(t, p)));
-            now = engine
-                .push_override_as_write(t, p, OverrideContent::Value(v))
-                .ok()
-                .map(|id| (t, p, id));
+            now = hold(engine, t, p, OverrideContent::Value(v)).map(|by| (t, p, by));
         }
         let _ = engine.with_mut::<Binding, _>(me, |b| {
             b.held = now;
@@ -265,8 +292,8 @@ fn let_go_of_members(engine: &Engine, me: ObjectId, mode: RestoreMode) {
         .with_mut::<Binding, _>(me, |b| b.holds.take())
         .ok()
         .flatten();
-    for (t, p, id) in holds.into_iter().flatten().rev() {
-        let _ = engine.let_go_override(t, p, id, mode);
+    for (t, p, by) in holds.into_iter().flatten().rev() {
+        let_go(engine, t, p, by, mode);
     }
 }
 
@@ -327,8 +354,8 @@ fn sync_members(engine: &Engine, me: ObjectId) {
             }
             ForeignValue::Handler(_) => continue,
         };
-        if let Ok(id) = engine.push_override_as_write(t, p, content) {
-            holds.push((t, p, id));
+        if let Some(by) = hold(engine, t, p, content) {
+            holds.push((t, p, by));
         }
     }
     let _ = engine.with_mut::<Binding, _>(me, |b| b.holds = Some(holds));
@@ -407,18 +434,27 @@ fn pass_on(engine: &Engine, me: ObjectId) {
 }
 
 fn write(engine: &Engine, me: ObjectId) {
-    let Some((t, p, id)) = held(engine, me) else {
+    let Some((t, p, by)) = held(engine, me) else {
         return;
     };
     let v = engine.untrack(|| engine.read(me, Binding::VALUE.index));
     if let Some(v) = as_variant(engine, t, p, v) {
-        let _ = engine.write_internal(t, p, v, WriteKind::Override(id));
+        let _ = match by {
+            Hold::Layer(id) => engine.write_internal(t, p, v, WriteKind::Override(id)),
+            Hold::List(covered) => engine.write_cover(covered, v),
+        };
     }
 }
 
 /// What `value`, a variant, gives the property: a number given an int is
-/// rounded rather than truncated, and NaN gives nothing (qml6).
+/// rounded rather than truncated, and NaN gives nothing (qml6). A list
+/// whose entries go in one by one takes it as it is.
+// Qt 6.11: a `var` holding an array empties `children` and gives it
+// nothing; here it gives its items, as `Binding { box.children: [a] }` does.
 fn as_variant(engine: &Engine, t: ObjectId, p: PropIndex, v: Value) -> Option<Value> {
+    if engine.list_appends_through_hook(t, p) {
+        return Some(v);
+    }
     match engine
         .meta_of(t)
         .and_then(|m| m.property(p).map(|p| p.ty.clone()))

@@ -23,9 +23,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, BindingLayer, Color, ConnectionId, Engine, ForeignMember, ForeignValue, Interception,
-    LogLevel, ObjectId, OverrideContent, OverrideId, PropIndex, RestoreMode, TypeTag, Value,
-    handler_name,
+    Atom, BindingLayer, Color, ConnectionId, CoveredList, Engine, ForeignMember, ForeignValue,
+    Interception, LogLevel, ObjectId, OverrideContent, OverrideId, PropIndex, RestoreMode, TypeTag,
+    Value, handler_name,
 };
 use ljos_reactive::WriteKind;
 use ljos_render::kurbo::{Affine, Point};
@@ -120,6 +120,15 @@ enum Applied {
     Parent {
         target: ObjectId,
         old: Option<ObjectId>,
+    },
+    /// Another list in place of one whose entries go in one by one
+    /// (`children`), which has no value to lay another over.
+    List {
+        covered: CoveredList,
+        obj: ObjectId,
+        prop: PropIndex,
+        restore: RestoreMode,
+        held: BindingLayer,
     },
     /// A handler in place of the target's own.
     Handler(ConnectionId),
@@ -919,6 +928,20 @@ impl Group {
                         let _ = crate::tree::set_parent_item(engine, target, old);
                     }
                 }
+                // Qt 6.11: a list that has no binding of its own keeps what
+                // the state gave it.
+                Applied::List {
+                    covered,
+                    obj,
+                    prop,
+                    restore,
+                    held,
+                } => {
+                    let _ = engine.uncover_list(covered, restore);
+                    if held != BindingLayer::OWN {
+                        engine.forget_held_warnings(obj, prop, held);
+                    }
+                }
                 Applied::Handler(id) => {
                     engine.disconnect(id);
                 }
@@ -1016,7 +1039,10 @@ impl Group {
     /// the state changes is then no loop through that one's binding.
     /// Without `bind` only the values go in, and the expressions wait.
     fn flush(&self, engine: &Engine, round: &mut Round, bind: bool) {
-        let mut pending = std::mem::take(&mut round.pending);
+        let (lists, mut pending): (Vec<_>, Vec<_>) = std::mem::take(&mut round.pending)
+            .into_iter()
+            .partition(|p| engine.list_appends_through_hook(p.target, p.prop));
+        let waiting = self.flush_lists(engine, lists, bind);
         for p in &pending {
             round.note(engine, p.target, p.prop, ChangeKind::Property);
         }
@@ -1084,6 +1110,7 @@ impl Group {
         }
         if !bind {
             round.pending = exprs;
+            round.pending.extend(waiting);
             return;
         }
         round.bound.extend(exprs.iter().map(|p| (p.target, p.prop)));
@@ -1094,6 +1121,43 @@ impl Group {
         for (obj, prop, id) in holds {
             let _ = engine.remove_override(obj, prop, id, RestoreMode::None);
         }
+    }
+
+    /// Gives the lists whose entries go in one by one (`children`) what the
+    /// state says, the last of what it says of each. Nothing animates one.
+    /// Without `bind` the expressions wait, and are given back.
+    fn flush_lists(&self, engine: &Engine, mut lists: Vec<Pending>, bind: bool) -> Vec<Pending> {
+        let mut i = 0;
+        while i < lists.len() {
+            let at = (lists[i].target, lists[i].prop);
+            if lists[i + 1..].iter().any(|p| (p.target, p.prop) == at) {
+                lists.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        let (now, waiting): (Vec<_>, Vec<_>) = lists
+            .into_iter()
+            .partition(|p| bind || matches!(p.content, OverrideContent::Value(_)));
+        for p in now {
+            let Pending {
+                target: obj,
+                prop,
+                content,
+                restore,
+                held,
+            } = p;
+            if let Ok(covered) = engine.cover_list(obj, prop, content) {
+                self.applied.borrow_mut().push(Applied::List {
+                    covered,
+                    obj,
+                    prop,
+                    restore,
+                    held,
+                });
+            }
+        }
+        waiting
     }
 
     fn enter_properties(&self, engine: &Engine, change: ObjectId, round: &mut Round) {

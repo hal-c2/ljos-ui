@@ -5,8 +5,11 @@
 use crate::common;
 
 use common::*;
-use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
-use ljos_quick::{Item, Layout, Positioner, layout_runs};
+use ljos_engine::{Engine, EngineError, LjosType, MetaRef, ObjectId, Value, WriteKind};
+use ljos_quick::{
+    Column, Flow, Grid, Item, Layout, Positioner, Row, layout_runs, set_parent_item,
+    set_parent_item_before,
+};
 
 fn layout_attached(e: &Engine, o: ObjectId) -> ObjectId {
     e.attached_object(o, &MetaRef::Static(Layout::static_meta()))
@@ -976,6 +979,117 @@ fn a_parent_inside_the_item_itself_is_refused() {
     assert_eq!(said(&e), 1, "written");
     assert_eq!(e.visual_parent(outer), Some(root));
     assert_eq!(e.read_by_name(outer, "parent").as_object(), Some(root));
+}
+
+fn children(e: &Engine, o: ObjectId) -> Vec<ObjectId> {
+    match e.read_by_name(o, "children") {
+        Value::List(l) => l.iter().filter_map(Value::as_object).collect(),
+        other => panic!("children is {other:?}"),
+    }
+}
+
+/// Who hears that an item goes before another may move it on, or on and
+/// back: it is once in the lists of the parent it ends with, and in no other.
+#[test]
+fn an_item_moved_on_as_it_is_put_before_another_is_listed_once() {
+    for back in [false, true] {
+        let e = engine();
+        let [from, to, on] = [(); 3].map(|()| make::<Item>(&e, None));
+        let [it, anchor] = [from, to].map(|p| make::<Item>(&e, Some(p)));
+        let heard = std::cell::Cell::new(false);
+        e.on_visual_parent_changed(move |e, o, _| {
+            if o == it && !heard.replace(true) {
+                set_parent_item(e, it, Some(on)).unwrap();
+                if back {
+                    set_parent_item(e, it, Some(to)).unwrap();
+                }
+            }
+        });
+        set_parent_item_before(&e, it, to, anchor).unwrap();
+        let (end, in_to, in_on) = if back {
+            (to, vec![anchor, it], vec![])
+        } else {
+            (on, vec![anchor], vec![it])
+        };
+        assert_eq!(e.visual_parent(it), Some(end), "back {back}");
+        assert_eq!(e.read_by_name(it, "parent").as_object(), Some(end));
+        assert!(children(&e, from).is_empty(), "back {back}");
+        assert_eq!(children(&e, to), in_to, "back {back}");
+        assert_eq!(children(&e, on), in_on, "back {back}");
+    }
+}
+
+/// Positioners put in each other's `children` before either was laid out:
+/// the first is in, the one that would close the ring is not, and laying
+/// them out ends (#1675).
+#[test]
+fn positioners_put_in_each_other_are_laid_out() {
+    fn ring<T: LjosType + Default>(by_hook: bool, batched: bool) {
+        let e = engine();
+        let list = Item::CHILDREN.index;
+        let [a, b] = [(); 2].map(|()| {
+            let o = e.create_native_incomplete(T::default(), None).unwrap();
+            for (prop, v) in [("width", 10.0), ("height", 10.0), ("padding", 2.0)] {
+                set(&e, o, prop, Value::Real(v));
+            }
+            o
+        });
+        let put = |at: ObjectId, item: ObjectId| {
+            if by_hook {
+                e.list_append(at, list, item)
+            } else {
+                e.list_push(at, list, item)
+            }
+        };
+        let kind = T::static_meta().name.to_string();
+        let what = format!("{kind}, by the hook {by_hook}, batched {batched}");
+        let lay_out = || {
+            assert_eq!(put(a, b).is_ok(), by_hook, "{what}");
+            assert!(put(b, a).is_err(), "{what}: the ring");
+            assert!(put(a, a).is_err(), "{what}: itself");
+            let whole = Value::list(vec![Value::Object(a), Value::Object(b)]);
+            e.write_internal(b, list, whole, WriteKind::Host).unwrap();
+            assert!(children(&e, b).is_empty(), "{what}: written whole");
+            for o in [a, b] {
+                e.invoke_by_name(o, "forceLayout", &[]).unwrap();
+                e.complete(o).unwrap();
+                e.invoke_by_name(o, "forceLayout", &[]).unwrap();
+            }
+        };
+        if batched {
+            e.batch(lay_out);
+        } else {
+            lay_out();
+        }
+        assert_eq!(e.visual_parent(a), None, "{what}");
+        assert_eq!(e.visual_parent(b), by_hook.then_some(a), "{what}");
+        if by_hook {
+            assert_eq!([num(&e, b, "x"), num(&e, b, "y")], [2.0, 2.0], "{what}");
+        }
+    }
+    for by_hook in [false, true] {
+        for batched in [false, true] {
+            ring::<Row>(by_hook, batched);
+            ring::<Column>(by_hook, batched);
+            ring::<Grid>(by_hook, batched);
+            ring::<Flow>(by_hook, batched);
+        }
+    }
+}
+
+/// Native code that puts an item another holds straight in `children` is
+/// told so: the list says whose parent this is, `list_append` places it.
+#[test]
+fn an_item_another_holds_is_not_put_straight_in_children() {
+    let e = engine();
+    let [a, b] = [(); 2].map(|()| make::<Item>(&e, None));
+    let it = make::<Item>(&e, Some(a));
+    let list = Item::CHILDREN.index;
+    let got = e.list_push(b, list, it);
+    assert!(matches!(got, Err(EngineError::NotPlaced(_))), "{got:?}");
+    e.list_append(b, list, it).unwrap();
+    assert_eq!(children(&e, b), [it]);
+    assert!(children(&e, a).is_empty());
 }
 
 /// Moved some other way than by its `parent:` binding, an item reads the

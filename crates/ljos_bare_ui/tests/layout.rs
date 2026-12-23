@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use ljos_bare_ui::layout::layout_runs;
 use ljos_compiler::{Project, compile_file};
-use ljos_engine::{Engine, MapSource, ObjectId, Value};
+use ljos_engine::{Engine, EngineError, LjosType, MapSource, ObjectId, Value, WriteKind};
 use ljos_front::QtTypeOracle;
 use ljos_runtime::VirtualClock;
 
@@ -808,9 +808,21 @@ fn an_item_put_inside_itself_stays_where_it_was() {
     assert_eq!(e.visual_parent(first), Some(box_));
     assert!(e.visual_children(inner).is_empty());
 
-    // The list alone, which has no say in who is whose parent.
+    // The list alone, written from native code.
     let children = ljos_bare_ui::Item::CHILDREN.index;
-    e.list_push(inner, children, first).unwrap();
+    let pushed = e.list_push(inner, children, first);
+    assert!(
+        matches!(pushed, Err(EngineError::NotPlaced(_))),
+        "{pushed:?}"
+    );
+    let given = Value::list(vec![Value::Object(first)]);
+    e.write_internal(inner, children, given, WriteKind::Host)
+        .unwrap();
+    assert!(
+        e.read(inner, children)
+            .as_list()
+            .is_some_and(<[_]>::is_empty)
+    );
     e.batch(|| {
         e.write_by_name(inner, "implicitWidth", Value::Real(40.0))
             .unwrap();
@@ -894,10 +906,10 @@ Item {
     }
 }
 
-/// A child a script only put in the box's `children`, which is another
-/// item's, is measured with the rest: a box, whose size its effect gives.
+/// What a script gives the box's `children` moves there, and is measured
+/// with the rest: a box, whose size its effect gives.
 #[test]
-fn a_box_forced_measures_a_child_that_is_only_in_its_list() {
+fn a_box_forced_measures_a_child_given_to_its_children() {
     let (e, root) = load(
         r#"
 import Ljos.Ui
@@ -906,15 +918,17 @@ Item {
     width: 400; height: 300
     Row { objectName: "box"; Item { width: 5; height: 5 } }
     Column {
-        objectName: "listed"
+        objectName: "given"
         Item { objectName: "inner"; implicitWidth: 30; implicitHeight: 10 }
     }
 }
 "#,
     );
-    let [box_, listed] = ["box", "listed"].map(|n| find(&e, root, n));
+    let [box_, given] = ["box", "given"].map(|n| find(&e, root, n));
     let children = ljos_bare_ui::Item::CHILDREN.index;
-    e.list_push(box_, children, listed).unwrap();
+    e.list_append(box_, children, given).unwrap();
+    assert_eq!(e.visual_parent(given), Some(box_));
+    assert_eq!(e.read_by_name(given, "parent").as_object(), Some(box_));
     assert_eq!(num(&e, root, "box", "width"), 35.0);
     e.batch(|| {
         set(&e, root, "inner", "implicitWidth", Value::Real(40.0));
@@ -926,6 +940,52 @@ Item {
         45.0,
         "once the batch is over"
     );
+}
+
+/// Boxes put in each other's `children` before either was laid out: the
+/// first is in, the one that would close the ring is not, and laying them
+/// out ends (#1675).
+#[test]
+fn boxes_put_in_each_other_are_laid_out() {
+    use ljos_bare_ui::Item;
+    use ljos_bare_ui::layout::{Column, Grid, Row};
+
+    fn ring<T: LjosType + Default>(by_hook: bool) {
+        let e = Engine::new();
+        ljos_bare_ui::register(&e);
+        let children = Item::CHILDREN.index;
+        let [a, b] = [(); 2].map(|()| {
+            let o = e.create_native_incomplete(T::default(), None).unwrap();
+            for size in ["width", "height"] {
+                e.write_by_name(o, size, Value::Real(10.0)).unwrap();
+            }
+            o
+        });
+        let put = |at: ObjectId, item: ObjectId| {
+            if by_hook {
+                e.list_append(at, children, item)
+            } else {
+                e.list_push(at, children, item)
+            }
+        };
+        let kind = T::static_meta().name.to_string();
+        assert_eq!(put(a, b).is_ok(), by_hook, "{kind}");
+        assert!(put(b, a).is_err(), "{kind}: the ring");
+        assert!(put(a, a).is_err(), "{kind}: itself");
+        e.complete(b).unwrap();
+        e.complete(a).unwrap();
+        for o in [a, b] {
+            e.invoke_by_name(o, "forceLayout", &[]).unwrap();
+        }
+        assert_eq!(e.visual_parent(a), None, "{kind}");
+        assert_eq!(e.visual_parent(b), by_hook.then_some(a), "{kind}");
+    }
+    for by_hook in [false, true] {
+        ring::<Row>(by_hook);
+        ring::<Column>(by_hook);
+        ring::<Grid>(by_hook);
+        ring::<ljos_bare_ui::flow::Flow>(by_hook);
+    }
 }
 
 /// Being frozen follows who owns what, and a box may sit in one of another

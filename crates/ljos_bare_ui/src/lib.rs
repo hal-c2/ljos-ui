@@ -52,8 +52,6 @@ pub use screen::{Drawn, Screen, ScreenError};
 /// The hash maps here: `hashbrown`'s, with the hasher `rustc-hash` has
 /// without `std`.
 pub(crate) type FxHashMap<K, V> = hashbrown::HashMap<K, V, rustc_hash::FxBuildHasher>;
-/// The hash sets here, as [`FxHashMap`].
-pub(crate) type FxHashSet<T> = hashbrown::HashSet<T, rustc_hash::FxBuildHasher>;
 
 /// A type's enumerations as `#[ljos(enums = …)]` takes them.
 pub(crate) type EnumTable = Vec<(&'static str, Vec<(&'static str, i64)>)>;
@@ -96,6 +94,17 @@ pub fn register(engine: &Engine) {
     input::register_input(engine);
     attached::register_attached(engine);
     engine.on_destroyed(anchors::destroyed);
+    // The one place the lists and `parent` follow the tree, whoever moves
+    // an item.
+    engine.on_visual_parent_changed(|e, obj, parent| {
+        if let Err(err) = item::sync_parent(e, obj, parent) {
+            e.log(
+                ljos_engine::LogLevel::Warning,
+                "qml",
+                alloc::format!("cannot follow a reparent: {err}"),
+            );
+        }
+    });
 }
 
 /// The painters of the types here, most derived first.

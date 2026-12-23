@@ -223,3 +223,37 @@ Feature: A window shown in a WindowContainer
     And the method "look" of "root" is called
     Then the property "shownGone" of "root" is true
     And the property "givenGone" of "root" is false
+
+  @qt-diverges @api-QtQuick.WindowContainer.window
+  # Qt 6.12 takes the window into itself, and never comes back.
+  Scenario: A container does not take the window it is in
+    Given the QML:
+      """qml
+      import QtQuick
+      Window {
+        id: outer
+        objectName: "root"
+        width: 200; height: 100; visible: true
+        property string seen: ""
+        function take() {
+          box.window = outer
+          seen = (box.parent === mid) + " " + outer.visible + " " + outer.width + " " + outer.height
+        }
+        function takeOther() { box.window = other }
+        Item {
+          id: mid
+          WindowContainer { id: box; width: 50; height: 40 }
+        }
+        Window { id: other; objectName: "other"; width: 30; height: 25 }
+      }
+      """
+    When the method "take" of "root" is called
+    And 50 milliseconds pass
+    Then the property "seen" of "root" is "true true 200 100"
+    And the property "visible" of "root" is true
+    And the property "width" of "root" is 200
+    And the log has a warning matching "Cannot set parent: .*"
+    When the method "takeOther" of "root" is called
+    And 50 milliseconds pass
+    Then the property "visible" of "other" is true
+    And the property "width" of "other" is 50
