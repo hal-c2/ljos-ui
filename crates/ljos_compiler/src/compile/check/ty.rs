@@ -1810,7 +1810,7 @@ struct Met {
 
 /// The most terms an intersection of unions may be a union of: tsc's own
 /// limit, past which it says the type is too complex.
-const MEET_MOST: usize = 100_000;
+pub(crate) const MEET_MOST: usize = 100_000;
 
 impl Arena {
     pub(crate) fn new() -> Self {
@@ -2287,7 +2287,7 @@ impl Arena {
 
     /// The types of one term of an intersection without those another of
     /// them makes needless, or None where no value is of them all.
-    fn reduced(&self, mut parts: Vec<Ty>) -> Option<Vec<Ty>> {
+    pub(crate) fn reduced(&self, mut parts: Vec<Ty>) -> Option<Vec<Ty>> {
         parts.retain(|ty| *ty != Ty::UNKNOWN);
         if parts.contains(&Ty::NEVER) {
             return None;
@@ -4527,6 +4527,76 @@ mod tests {
         // One of a union is that of each of its parts.
         let either = arena.union([a, Ty::NULL]);
         assert_eq!(arena.meet([either, b]), both);
+    }
+
+    /// An intersection is worked out to its end however deep its types' own
+    /// members meet: a type holds only types made before it, so each member
+    /// met is of older types than the whole. What it is hangs neither on
+    /// which was asked for first nor on what was asked for before.
+    #[test]
+    fn an_intersection_of_deep_types_ends_and_is_one_whichever_is_asked_first() {
+        const DEEP: usize = 64;
+        let field = |name: &str, ty: Ty| Field {
+            name: name.into(),
+            ty,
+            optional: false,
+            readonly: false,
+            symbol: false,
+            numeric: false,
+        };
+        // `{ self: { self: …; list: …[] }; list: …[] }`, `DEEP` times.
+        let chain = |arena: &mut Arena, tag: &str| {
+            let tag = arena.intern(Kind::Str(tag.into()));
+            let mut chain = vec![arena.intern(Kind::Record(Box::new([field("k", tag)])))];
+            for _ in 0..DEEP {
+                let last = chain[chain.len() - 1];
+                let list = arena.array(last, false);
+                let fields = [field("self", last), field("list", list)];
+                chain.push(arena.intern(Kind::Record(Box::new(fields))));
+            }
+            chain
+        };
+        let mut down = Arena::new();
+        let (a, b) = (chain(&mut down, "a"), chain(&mut down, "b"));
+        let whole = down.meet([a[DEEP], b[DEEP]]);
+        let mut up = Arena::new();
+        let (c, d) = (chain(&mut up, "a"), chain(&mut up, "b"));
+        let met: Vec<Ty> = (0..=DEEP).map(|at| up.meet([c[at], d[at]])).collect();
+        assert_eq!(down.meet([a[DEEP], b[DEEP]]), whole);
+        for at in 0..=DEEP {
+            let first = down.meet([a[at], b[at]]);
+            // Only the innermost has a member that tells its types apart.
+            assert_eq!(down.is_never(first), at == 0, "{at} asked for last");
+            assert_eq!(up.is_never(met[at]), at == 0, "{at} asked for first");
+        }
+        let inner = down.field(whole, "self", false).expect("a member").ty;
+        assert_eq!(inner, down.meet([a[DEEP - 1], b[DEEP - 1]]));
+    }
+
+    /// `A & B` and `B & A` are two types that hold the same values, as tsc
+    /// keeps them: which is first is what an overload is looked up by, and
+    /// how the type is written.
+    #[test]
+    fn an_intersection_keeps_the_order_it_is_written_in() {
+        let mut arena = Arena::new();
+        let record = |arena: &mut Arena, name: &str| {
+            let field = Field {
+                name: name.into(),
+                ty: Ty::NUMBER,
+                optional: false,
+                readonly: false,
+                symbol: false,
+                numeric: false,
+            };
+            arena.intern(Kind::Record(Box::new([field])))
+        };
+        let (a, b) = (record(&mut arena, "a"), record(&mut arena, "b"));
+        let (one, other) = (arena.meet([a, b]), arena.meet([b, a]));
+        assert_ne!(one, other);
+        assert!(arena.same(one, other));
+        let written = |ty| arena.display(ty, &|_| String::new());
+        assert_eq!(written(one), "{ a: number } & { b: number }");
+        assert_eq!(written(other), "{ b: number } & { a: number }");
     }
 
     /// Case mappings one inside another map a text one after another, the

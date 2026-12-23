@@ -2712,7 +2712,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if let Kind::Union(parts) = arena.kind(target) {
             return parts
                 .iter()
-                .any(|part| self.takes_in(*part, source, strict, loose));
+                .any(|part| self.takes_in(*part, source, strict, loose))
+                || self.ways_go(target, source, strict, loose);
         }
         // An intersection goes where one of its types does, or where they
         // have together what is wanted.
@@ -2724,7 +2725,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 return true;
             }
             if let Kind::Meet(_) = arena.kind(source) {
-                return self.takes_met(arena.kind(target), source, strict, loose);
+                return self.takes_met(arena.kind(target), source, false, strict, loose);
             }
         }
         match (arena.kind(target), arena.kind(source)) {
@@ -2820,42 +2821,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         None => field.optional,
                     })
             }
-            (wanted @ (Kind::Record(_) | Kind::Indexed(_)), Kind::Record(_) | Kind::Indexed(_)) => {
-                self.shapes_take(wanted, &[source], strict, loose)
+            (target @ (Kind::Record(_) | Kind::Indexed(_)), _) => {
+                self.member_shape_takes(target, source, strict, loose)
             }
-            (target @ (Kind::Record(_) | Kind::Indexed(_)), Kind::Array { elem, readonly }) => {
-                self.array_shape_takes(target, source, *elem, *readonly, None, strict, loose)
-            }
-            (target @ (Kind::Record(_) | Kind::Indexed(_)), Kind::Tuple(tuple)) => self
-                .array_shape_takes(
-                    target,
-                    tuple.array,
-                    tuple.elem,
-                    tuple.readonly,
-                    Some(tuple),
-                    strict,
-                    loose,
-                ),
-            (
-                target @ (Kind::Record(_) | Kind::Indexed(_)),
-                Kind::String
-                | Kind::Str(_)
-                | Kind::Template(_)
-                | Kind::Color
-                | Kind::Number
-                | Kind::Num(_)
-                | Kind::Boolean
-                | Kind::Bool(_)
-                | Kind::Symbol,
-            ) => self.primitive_shape_takes(target, source, strict, loose),
-            (
-                Kind::Record(fields),
-                Kind::Map { .. }
-                | Kind::Promise(_)
-                | Kind::Generator { .. }
-                | Kind::Web(_)
-                | Kind::Global(_),
-            ) => self.library_shape_takes(fields, source, strict, loose),
             (Kind::Tuple(t), Kind::Tuple(s)) => self.tuple_takes(t, s, strict, loose),
             (Kind::Array { .. }, Kind::Tuple(tuple)) => {
                 self.takes_in(target, tuple.array, strict, loose)
@@ -2874,8 +2842,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     && self.takes_in(*te, *se, strict, loose)
                     && (*tr || !strict || self.takes_in(*se, *te, strict, loose))
             }
+            // What a `Map` holds is read and written: each way, as `A & B`
+            // and `B & A` are one type to hold but two to the arena.
             (Kind::Map { key: tk, value: tv }, Kind::Map { key: sk, value: sv }) => {
-                tk == sk && tv == sv
+                [(*tk, *sk), (*tv, *sv)].into_iter().all(|(t, s)| {
+                    self.takes_in(t, s, true, loose) && self.takes_in(s, t, true, loose)
+                })
             }
             (Kind::Function(t), Kind::Function(s)) => {
                 let depth = loose.len();
@@ -2929,9 +2901,6 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             // (`member_one`): only one with no signature to be comes
             // here, and it goes where any function does.
             (Kind::Function(_), Kind::Method(..)) => true,
-            (Kind::Record(fields), Kind::Function(_) | Kind::Method(..)) => {
-                self.function_shape_takes(fields, strict, loose)
-            }
             _ => false,
         }
     }
@@ -2965,41 +2934,129 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 || (mixed
                     && matches!(self.arena.kind(part), Kind::Record(fields)
                         if fields.iter().all(|field| field.optional))
-                    && self.takes_met(self.arena.kind(part), source, strict, loose))
+                    && self.takes_met(self.arena.kind(part), source, true, strict, loose))
         }))
     }
 
     /// Whether the object type `target` takes `source` read member by
     /// member: an intersection of an object type and something else has
     /// each from any of its types (`number[] & { unit: string }` has a
-    /// `length` and a `unit`). A member that may be missing is taken where
-    /// `source` has none of its name.
+    /// `length` and a `unit`), whichever of the types it may be of. `part`
+    /// says `target` is a part of what is wanted, which need share no member
+    /// with `source`.
     fn takes_met(
         &self,
         target: &Kind,
         source: Ty,
+        part: bool,
+        strict: bool,
+        loose: &mut Vec<(Ty, Ty)>,
+    ) -> bool {
+        self.ways(source).is_none_or(|ways| {
+            ways.iter()
+                .all(|way| self.way_met(target, way, part, strict, loose))
+        })
+    }
+
+    /// Whether the intersection `source` goes where `target` is by what a
+    /// type parameter in it extends: each type of a union that is goes
+    /// there with the rest of `source` (`T & { tag: string }` of a `T
+    /// extends { a: 1 } | { b: 2 }` goes into a union of two object types,
+    /// though into neither of them whole).
+    fn ways_go(&self, target: Ty, source: Ty, strict: bool, loose: &mut Vec<(Ty, Ty)>) -> bool {
+        if !matches!(self.arena.kind(source), Kind::Meet(_)) {
+            return false;
+        }
+        let Some(ways) = self.ways(source) else {
+            return true;
+        };
+        ways.len() > 1
+            && ways.iter().all(|way| {
+                way.iter()
+                    .any(|&part| self.takes_in(target, part, strict, loose))
+                    || self
+                        .arena
+                        .parts(target)
+                        .iter()
+                        .any(|&one| self.way_met(self.arena.kind(one), way, false, strict, loose))
+            })
+    }
+
+    /// The types a value of `source` is of together, one list for each way
+    /// it may be: a type parameter is what it extends, and a union each of
+    /// its types. A way no value is of is left out.
+    //
+    // DECISION: None, which lets by, past tsc's limit of terms (TS2590), as
+    // `Arena::meet` does.
+    fn ways(&self, source: Ty) -> Option<Vec<Vec<Ty>>> {
+        let arena = &self.arena;
+        match arena.kind(source) {
+            Kind::NoInfer(ty) | Kind::Param { constraint: ty, .. } => self.ways(*ty),
+            Kind::Union(parts) => {
+                let mut ways = Vec::new();
+                for part in parts {
+                    ways.extend(self.ways(*part)?);
+                }
+                Some(ways)
+            }
+            Kind::Meet(parts) => {
+                let others = parts
+                    .iter()
+                    .copied()
+                    .filter(|part| arena.object_part(*part).is_none());
+                let mut ways: Vec<Vec<Ty>> = vec![Vec::new()];
+                for part in others.chain(arena.object_part(source)) {
+                    let more = self.ways(part)?;
+                    if ways.len().saturating_mul(more.len()) > ty::MEET_MOST {
+                        return None;
+                    }
+                    ways = ways
+                        .iter()
+                        .flat_map(|way| more.iter().map(move |more| [&way[..], &more[..]].concat()))
+                        .filter_map(|way| arena.reduced(way))
+                        .collect();
+                }
+                Some(ways)
+            }
+            _ => Some(vec![vec![source]]),
+        }
+    }
+
+    /// Whether the object type `target` takes a value that is of each of
+    /// `way`'s types. A member that may be missing is taken where none of
+    /// them has one of its name; where all of `target`'s may be, one of them
+    /// must have one (tsc's TS2559), but for a `part` of what is wanted.
+    fn way_met(
+        &self,
+        target: &Kind,
+        way: &[Ty],
+        part: bool,
         strict: bool,
         loose: &mut Vec<(Ty, Ty)>,
     ) -> bool {
         let (Some((fields, _, _)), Some(keyed)) = (target.shape(), target.keyed()) else {
             return false;
         };
-        let sources: Vec<Ty> = match self.arena.kind(source) {
-            Kind::Meet(parts) => {
-                let joint = self.arena.object_part(source);
-                parts
+        // What a constraint the checker let by may have, as `takes_in` says.
+        let unsaid =
+            |ty: &Ty| *ty == Ty::ERROR || matches!(self.arena.kind(*ty), Kind::Mapped { .. });
+        if way.iter().any(unsaid) {
+            return true;
+        }
+        // `undefined` has no member, and none is known of a type parameter
+        // that extends nothing, which leaves `way` empty.
+        let missing = |ty: &Ty| matches!(*ty, Ty::UNDEFINED | Ty::VOID | Ty::NULL);
+        if way.iter().all(missing) {
+            return false;
+        }
+        let (objects, others): (Vec<Ty>, Vec<Ty>) = way
+            .iter()
+            .partition(|ty| self.arena.kind(**ty).shape().is_some());
+        let mut any = |target: &Kind, others: &[Ty]| {
+            (!objects.is_empty() && self.shapes_take(target, &objects, strict, loose))
+                || others
                     .iter()
-                    .copied()
-                    .filter(|part| self.arena.object_part(*part).is_none())
-                    .chain(joint)
-                    .collect()
-            }
-            _ => vec![source],
-        };
-        let mut any = |target: Kind| {
-            sources
-                .iter()
-                .any(|&source| self.member_shape_takes(&target, source, strict, loose))
+                    .any(|&source| self.member_shape_takes(target, source, strict, loose))
         };
         let one = |field: &Field, ty: Ty| {
             Kind::Record(Box::new([Field {
@@ -3008,21 +3065,44 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 ..field.clone()
             }]))
         };
-        fields.iter().all(|field| {
-            any(one(field, field.ty)) || (field.optional && !any(one(field, Ty::UNKNOWN)))
-        }) && keyed.keyed_indexes().into_iter().all(|(key, index)| {
-            let mut only = ty::Indexed::default();
-            match key {
-                ty::Keys::String => only.string = Some(index),
-                ty::Keys::Number => only.number = Some(index),
-                ty::Keys::Symbol => only.symbol = Some(index),
-                ty::Keys::Pattern(pattern) => only.add_pattern(pattern.clone(), index),
+        let indexes = keyed.keyed_indexes();
+        let mut shared = part
+            || !indexes.is_empty()
+            || fields.is_empty()
+            || objects
+                .iter()
+                .any(|&object| matches!(self.arena.kind(object), Kind::Indexed(_)));
+        let taken = fields.iter().all(|field| {
+            let own = objects
+                .iter()
+                .any(|&object| self.arena.same_field(object, field).is_some());
+            if !own && !any(&one(field, Ty::UNKNOWN), &others) {
+                return field.optional;
             }
-            any(Kind::Indexed(Box::new(only)))
-        })
+            shared = true;
+            // One that `objects` too may lack goes where it may be missing.
+            // The others are not asked: having none, they would take any.
+            any(&one(field, field.ty), &others)
+                || (own && field.optional && any(&Kind::Record(Box::new([field.clone()])), &[]))
+        });
+        taken
+            && shared
+            && indexes.into_iter().all(|(key, index)| {
+                let mut only = ty::Indexed::default();
+                match key {
+                    ty::Keys::String => only.string = Some(index),
+                    ty::Keys::Number => only.number = Some(index),
+                    ty::Keys::Symbol => only.symbol = Some(index),
+                    ty::Keys::Pattern(pattern) => only.add_pattern(pattern.clone(), index),
+                }
+                any(&Kind::Indexed(Box::new(only)), &others)
+            })
     }
 
-    /// `takes_in` of an object type the arena need not have.
+    /// `takes_in` of an object type the arena need not have, by the members
+    /// of `source`: the one place that says, for each kind of value, what
+    /// its members are compared by, so that a value goes where its members
+    /// are wanted whether it is given alone or as a part of an intersection.
     fn member_shape_takes(
         &self,
         target: &Kind,
@@ -3046,16 +3126,27 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 strict,
                 loose,
             ),
+            Kind::String
+            | Kind::Str(_)
+            | Kind::Template(_)
+            | Kind::Color
+            | Kind::Number
+            | Kind::Num(_)
+            | Kind::Boolean
+            | Kind::Bool(_)
+            | Kind::Symbol => self.primitive_shape_takes(target, source, strict, loose),
             Kind::Function(_) | Kind::Method(..) => match target {
                 Kind::Record(fields) => self.function_shape_takes(fields, strict, loose),
                 _ => false,
             },
-            Kind::Param { constraint, .. } => {
-                self.member_shape_takes(target, *constraint, strict, loose)
-            }
-            _ if self.arena.is_primitive(source) || source == Ty::SYMBOL => {
-                self.primitive_shape_takes(target, source, strict, loose)
-            }
+            Kind::Map { .. }
+            | Kind::Promise(_)
+            | Kind::Generator { .. }
+            | Kind::Web(_)
+            | Kind::Global(_) => match target {
+                Kind::Record(fields) => self.library_shape_takes(fields, source, strict, loose),
+                _ => false,
+            },
             _ => false,
         }
     }
