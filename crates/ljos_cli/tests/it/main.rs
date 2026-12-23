@@ -12,6 +12,7 @@ mod docs_site;
 mod fmt;
 mod i18n;
 mod migrate;
+mod migrate_layouts;
 mod own_types;
 mod reload_after_write;
 mod run;
