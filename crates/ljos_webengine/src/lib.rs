@@ -41,6 +41,8 @@ mod errors;
 #[cfg(any(test, web_cef, web_system))]
 mod host;
 mod input;
+#[cfg(any(test, web_cef))]
+mod loads;
 pub mod mac_bundle;
 #[cfg(any(test, web_system))]
 mod system;

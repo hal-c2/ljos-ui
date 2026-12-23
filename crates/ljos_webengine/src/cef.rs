@@ -33,6 +33,7 @@ use crate::backend::{
     Navigation, Sink, Start,
 };
 use crate::host::{HOST, POSTING, deliver_script};
+use crate::loads::{Loads, Reload, same_url};
 use crate::types::{
     DEFERRED, DOCUMENT_CREATION, DOCUMENT_READY, ProfileSpec, Script, WebEngineProfile,
     permissions_policy,
@@ -316,7 +317,7 @@ fn loading() -> bool {
                         .as_ref()
                         .is_some_and(|u| u.waiting.is_some() && !u.held());
                 live && !shared.closing.load(Ordering::Relaxed)
-                    && (shared.booting() || Shared::lock(&shared.load).url.is_some())
+                    && (shared.booting() || Shared::lock(&shared.loads).under_way())
             }),
             _ => false,
         })
@@ -1295,14 +1296,6 @@ fn world_name(world: i32) -> String {
     format!("ljos-world-{world}")
 }
 
-/// The load the view was told of last, until it is told how it ended.
-#[derive(Default)]
-struct Load {
-    url: Option<String>,
-    /// The HTTP status the main frame's page came with.
-    status: Option<i32>,
-}
-
 /// The pictures a page painted, in two buffers taking turns: the one on
 /// screen, which a display list may still be drawing, and the one before,
 /// which nothing draws by the next paint and is written again in place.
@@ -1348,7 +1341,8 @@ struct Shared {
     zoom: Mutex<f64>,
     frame: Mutex<Frames>,
     popup: Mutex<Popup>,
-    load: Mutex<Load>,
+    /// The loads of the main frame, and what the view was told of them.
+    loads: Mutex<Loads>,
     dev: Mutex<Dev>,
     closing: AtomicBool,
     browser: Mutex<Option<::cef::Browser>>,
@@ -1359,9 +1353,6 @@ struct Shared {
     /// refused before it starts leaves it here, and the page going
     /// anywhere else is asked about.
     typed: Mutex<Option<String>>,
-    /// Where the view kept the main frame from going: the load that
-    /// would have been there stops before it starts.
-    rejected: Mutex<Option<String>>,
     /// What the page asked and the view has not answered yet, by the id
     /// the view answers with.
     asked: Mutex<HashMap<u64, Asked>>,
@@ -2023,13 +2014,12 @@ impl Shared {
                 width: 0,
                 height: 0,
             }),
-            load: Mutex::default(),
+            loads: Mutex::default(),
             dev: Mutex::default(),
             closing: AtomicBool::new(false),
             browser: Mutex::default(),
             observer: Mutex::default(),
             typed: Mutex::default(),
-            rejected: Mutex::default(),
             asked: Mutex::default(),
             answered: Mutex::default(),
             boot: Mutex::new(Boot {
@@ -2163,38 +2153,13 @@ impl Shared {
         }
     }
 
-    /// The view hears that a load began, once per load.
-    fn started(&self, url: &str) {
-        let mut load = Self::lock(&self.load);
-        load.status = None;
-        if let Some(old) = load.url.replace(url.to_owned()) {
-            // A load that another replaces was stopped.
-            self.sink.send(Ev::LoadEnded {
-                url: old,
-                status: LoadStatus::Stopped,
-                code: -3,
-                error: crate::errors::name(-3),
-                domain: crate::errors::domain(-3),
-            });
+    /// The view hears what `step` makes of its loads. It is said while they
+    /// are locked, so what the view hears is in the order it happened.
+    fn load_step(&self, step: impl FnOnce(&mut Loads) -> Vec<Ev>) {
+        let mut loads = Self::lock(&self.loads);
+        for event in step(&mut loads) {
+            self.sink.send(event);
         }
-        drop(load);
-        self.sink.send(Ev::LoadStarted {
-            url: url.to_owned(),
-        });
-    }
-
-    /// The view hears how the load it was told of ended.
-    fn ended(&self, url: String, status: LoadStatus, code: i32, error: String, domain: i32) {
-        if Self::lock(&self.load).url.take().is_none() {
-            return;
-        }
-        self.sink.send(Ev::LoadEnded {
-            url,
-            status,
-            code,
-            error,
-            domain,
-        });
     }
 
     /// Chromium stops asking an origin whose last few questions went
@@ -2237,9 +2202,6 @@ fn refuse_asked(shared: &Shared) {
         }
     }
 }
-
-/// Chromium's `net::ERR_HTTP_RESPONSE_CODE_FAILURE`.
-const ERR_HTTP_RESPONSE_CODE_FAILURE: i32 = -379;
 
 /// A view's browser, as the view sees it.
 pub(crate) struct CefPage {
@@ -2580,23 +2542,9 @@ wrap_load_handler! {
             let source = (is_loading == 0)
                 .then(|| shown_url(browser.as_deref(), url.clone()))
                 .filter(|shown| *shown != url);
-            let none_told = Shared::lock(&self.shared.load).url.is_none();
-            // The view was told the rejected load stopped before it began.
-            let rejected = Shared::lock(&self.shared.rejected).is_some();
-            if is_loading == 0 {
-                Shared::lock(&self.shared.rejected).take();
-            }
-            if rejected && none_told {
-                // Nothing loads, and the view knows.
-            } else if is_loading != 0 && none_told {
-                // The page went somewhere by itself (a link, a script).
-                self.shared.started(&url);
-            } else if is_loading == 0 && !none_told {
-                // Nothing said how it ended (a load within the document).
-                self.shared.ended(url, LoadStatus::Succeeded, 200, String::new(), 7);
-            }
+            self.shared.load_step(|l| l.loading(is_loading != 0, &url));
             if let Some(source) = source {
-                self.shared.sink.send(Ev::Url(source));
+                self.shared.load_step(|l| l.at(&source));
             }
             self.shared.sink.send(Ev::Navigation {
                 back: can_go_back != 0,
@@ -2623,6 +2571,8 @@ wrap_load_handler! {
                 return;
             }
             media_gone(&self.shared, None);
+            let url = frame_url(frame);
+            self.shared.load_step(|l| l.came_in(&url));
             if let Some(host) = browser.and_then(|b| b.host()) {
                 // Chromium zooms by site; a view keeps its zoom on every page.
                 self.shared.apply_zoom(&host);
@@ -2641,13 +2591,7 @@ wrap_load_handler! {
             let Some(url) = is_main(frame) else {
                 return;
             };
-            let code = http_status_code;
-            if code >= 400 {
-                self.shared.ended(url, LoadStatus::Failed, code, String::new(), 7);
-            } else {
-                let domain = if code == 0 { 0 } else { 7 };
-                self.shared.ended(url, LoadStatus::Succeeded, code, String::new(), domain);
-            }
+            self.shared.load_step(|l| l.finished(&url, http_status_code));
         }
 
         fn on_load_error(
@@ -2658,45 +2602,15 @@ wrap_load_handler! {
             _error_text: Option<&CefString>,
             failed_url: Option<&CefString>,
         ) {
-            if self.shared.booting() || is_main(frame).is_none() {
+            if self.shared.booting() {
                 return;
             }
+            let Some(shown) = is_main(frame) else {
+                return;
+            };
             let code = *error_code.as_ref() as i32;
             let url = string_of(failed_url);
-            if code == -3 && Shared::lock(&self.shared.rejected).as_deref() == Some(url.as_str()) {
-                return;
-            }
-            let http = {
-                // A load another replaced was already said to have stopped.
-                let load = Shared::lock(&self.shared.load);
-                if code == -3 && load.url.as_deref().is_some_and(|u| u != url) {
-                    return;
-                }
-                load.status
-            };
-            // A server's error page with nothing in it: the load failed
-            // with the status the server gave, as one with a body does.
-            if code == ERR_HTTP_RESPONSE_CODE_FAILURE
-                && let Some(status) = http.filter(|s| *s >= 400)
-            {
-                self.shared.ended(url, LoadStatus::Failed, status, String::new(), 7);
-                return;
-            }
-            let status = if code == -3 {
-                LoadStatus::Stopped
-            } else {
-                // Chromium keeps the address of the page before; a view
-                // shows the page that failed, as qml6 does.
-                self.shared.sink.send(Ev::Url(url.clone()));
-                LoadStatus::Failed
-            };
-            self.shared.ended(
-                url,
-                status,
-                code,
-                crate::errors::name(code),
-                crate::errors::domain(code),
-            );
+            self.shared.load_step(|l| l.failed(&url, code, &shown));
         }
     }
 }
@@ -2720,7 +2634,7 @@ wrap_display_handler! {
                     *typed = None;
                 }
                 drop(typed);
-                self.shared.sink.send(Ev::Url(url));
+                self.shared.load_step(|l| l.at(&url));
             }
         }
 
@@ -2877,7 +2791,7 @@ wrap_life_span_handler! {
             };
             start.url = url.clone();
             if let Err(why) = begin(&e, &adopted, start) {
-                adopted.started(&url);
+                adopted.load_step(|l| l.go(&url));
                 Shared::lock(&adopted.boot).url = Some(url);
                 not_born(&adopted, &why);
             }
@@ -3121,11 +3035,14 @@ wrap_request_handler! {
             }
             let main_frame = frame.is_main() == 1;
             let url = CefString::from(&request.url()).to_string();
+            let mut rewritten = false;
             if main_frame && is_redirect == 0 {
                 let typed = Shared::lock(&self.shared.typed).take();
-                if typed.is_some_and(|t| same_url(&t, &url)) {
+                if typed.as_deref().is_some_and(|t| same_url(t, &url)) {
                     return 0;
                 }
+                // `view-source:` goes to the page it shows the source of.
+                rewritten = typed.is_some();
             }
             let Some(e) = engine_of(&self.shared) else {
                 return 0;
@@ -3136,31 +3053,18 @@ wrap_request_handler! {
                 main_frame,
                 form_data: request.post_data().is_some(),
             };
-            if crate::view::ask_navigation(&e, self.shared.sink.view(), nav) {
-                return 0;
-            }
+            let goes = crate::view::ask_navigation(&e, self.shared.sink.view(), nav);
             if main_frame {
-                *Shared::lock(&self.shared.rejected) = Some(url.clone());
-                // A link may have started the load the view was told of
-                // before it was asked: that load stops here.
-                let told = Shared::lock(&self.shared.load).url.clone();
-                if told.is_none() {
-                    self.shared.sink.send(Ev::LoadStarted { url: url.clone() });
-                }
-                let error = crate::errors::name(-3);
-                let domain = crate::errors::domain(-3);
-                match told {
-                    Some(told) => self.shared.ended(told, LoadStatus::Stopped, -3, error, domain),
-                    None => self.shared.sink.send(Ev::LoadEnded {
-                        url,
-                        status: LoadStatus::Stopped,
-                        code: -3,
-                        error,
-                        domain,
-                    }),
-                }
+                self.shared.load_step(|l| match (goes, is_redirect != 0) {
+                    (true, true) => {
+                        l.redirected(&url);
+                        Vec::new()
+                    }
+                    (true, false) => l.leaving(&url, rewritten),
+                    (false, redirect) => l.rejected(&url, redirect),
+                });
             }
-            1
+            c_int::from(!goes)
         }
 
         // A link clicked holding Ctrl or Shift, or with the middle button,
@@ -3240,7 +3144,7 @@ wrap_resource_request_handler! {
             response: Option<&mut Response>,
         ) -> c_int {
             if let Some(r) = response {
-                Shared::lock(&self.shared.load).status = Some(r.status());
+                Shared::lock(&self.shared.loads).answered(r.status());
             }
             0
         }
@@ -3603,11 +3507,6 @@ fn dev_event(shared: &Shared, method: &str, params: &Json) {
     }
 }
 
-/// Whether `a` and `b`, as a view and Chromium write them, are one URL.
-fn same_url(a: &str, b: &str) -> bool {
-    a == b || matches!((url::Url::parse(a), url::Url::parse(b)), (Ok(a), Ok(b)) if a == b)
-}
-
 /// What the page before asked for its camera, microphone or screen is
 /// refused: a document that is gone cannot be given them. With `only`,
 /// just what that frame asked for, its own document gone.
@@ -3955,7 +3854,7 @@ fn begin(e: &Engine, shared: &Arc<Shared>, mut start: Start) -> Result<(), Strin
         Some((context, ready)) if unready => {
             // The first page waits as it does for the blank one.
             if !start.url.is_empty() {
-                shared.started(&start.url);
+                shared.load_step(|l| l.go(&start.url));
                 Shared::lock(&shared.boot).url = Some(std::mem::take(&mut start.url));
             }
             let wait = crate::backend::profile_wait();
@@ -4014,14 +3913,7 @@ fn not_born(shared: &Arc<Shared>, why: &str) {
         );
     }
     if let Some(url) = url {
-        let code = -2;
-        shared.ended(
-            url,
-            LoadStatus::Failed,
-            code,
-            crate::errors::name(code),
-            crate::errors::domain(code),
-        );
+        shared.load_step(|l| l.dropped(&url, LoadStatus::Failed, -2));
     }
 }
 
@@ -4196,7 +4088,7 @@ fn attach(shared: &Arc<Shared>, browser: ::cef::Browser, start: &Start, made: Ma
             &mut out,
         );
         if !start.url.is_empty() {
-            shared.started(&start.url);
+            shared.load_step(|l| l.go(&start.url));
             Shared::lock(&shared.boot).url = Some(start.url.clone());
         }
         out.push(dev.call(
@@ -4363,7 +4255,7 @@ impl Page for CefPage {
         if self.browser().is_none() && Shared::lock(&self.shared.unborn).is_none() {
             return;
         }
-        self.shared.started(url);
+        self.shared.load_step(|l| l.go(url));
         {
             let mut boot = Shared::lock(&self.shared.boot);
             if !boot.done() {
@@ -4377,6 +4269,10 @@ impl Page for CefPage {
     }
 
     fn go_back(&self) {
+        // The blank page behind the first is no page to go back to.
+        if Shared::lock(&self.shared.boot).behind {
+            return;
+        }
         if let Some(b) = self.browser()
             && b.can_go_back() == 1
         {
@@ -4393,6 +4289,16 @@ impl Page for CefPage {
     }
 
     fn reload(&self) {
+        // The browser would load the blank page behind the first again.
+        let first = Shared::lock(&self.shared.loads).reload_first();
+        match first {
+            Some(Reload::UnderWay) => return,
+            Some(Reload::Again(url)) => {
+                self.navigate(&url);
+                return;
+            }
+            None => {}
+        }
         if let Some(b) = self.browser() {
             b.reload();
         }
@@ -4402,14 +4308,8 @@ impl Page for CefPage {
         // A page still waiting for the blank one never loads.
         let held = Shared::lock(&self.shared.boot).url.take();
         if let Some(url) = held {
-            let code = -3;
-            self.shared.ended(
-                url,
-                LoadStatus::Stopped,
-                code,
-                crate::errors::name(code),
-                crate::errors::domain(code),
-            );
+            self.shared
+                .load_step(|l| l.dropped(&url, LoadStatus::Stopped, -3));
             return;
         }
         if let Some(b) = self.browser() {
