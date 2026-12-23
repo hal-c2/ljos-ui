@@ -919,6 +919,11 @@ fn waiting(e: &Engine, me: ObjectId) -> bool {
 /// Shows a location that is ready, or refuses it when its pages cannot be
 /// made.
 fn commit(e: &Engine, me: ObjectId, p: Prepared) {
+    // Told that it is going, it makes no page to show there, and so does
+    // not say that it went.
+    if e.past_making(me) {
+        return refuse(e, me, "it was let go with the tree it is in");
+    }
     let routers = Routers::of(e);
     // Known before anything is taken down: what is shown stays as it is.
     if let Some(at) = p.chain.iter().position(|r| component(e, *r).is_none()) {
