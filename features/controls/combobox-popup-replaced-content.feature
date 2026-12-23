@@ -257,6 +257,149 @@ Feature: The rows of a popup list whose content item was replaced
       And the method "pick" of "root" is called
       Then the property "picked" of "root" is 2
 
+  # Qt 6.12 makes no rows of its own in a content item that is no list, so
+  # once the list goes the popup is empty there.
+  Rule: A list that comes, moves or goes while the popup is open
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          id: root; objectName: "root"
+          property Item box; property int beside: -1; property string seen: ""; property int picked: -1
+          readonly property var names: Array.from({ length: 30 }, (_, i) => "r" + i)
+          component Rows: ListView { width: 90; height: 60; cacheBuffer: 0 }
+          component Row: ItemDelegate { required property string modelData; width: 90; height: 20; text: modelData }
+          component Lists: Popup {
+            id: popup; property Item of; implicitWidth: 90; implicitHeight: 180
+            contentItem: Item { Rows {} Rows { y: 60 } Loader { y: 120; active: false; sourceComponent: Rows { model: popup.of.delegateModel } } }
+          }
+          ComboBox { id: combo; model: root.names; delegate: Row {} popup: Lists { of: combo } onActivated: index => root.picked = index }
+          SearchField { id: search; suggestionModel: root.names; delegate: Row {} popup: Lists { of: search } onActivated: index => root.picked = index }
+          Rows { id: outside; x: 300 }
+          function part(at) { return box.popup.contentItem.children[at] }
+          function rowsIn(item) { return Array.from(item.children).filter(k => k.text !== undefined && k.visible).sort((a, b) => a.y - b.y) }
+          function open(kind) { box = kind === "combo" ? combo : search; box.popup.open() }
+          function first() { part(0).model = box.delegateModel; part(1).model = null }
+          function second() { part(0).model = null; part(1).model = box.delegateModel }
+          function load() { part(2).active = true }
+          function loseModel() { part(0).model = null }
+          function destroyList() { part(0).destroy() }
+          function unload() { part(2).active = false }
+          function lend() { outside.model = box.delegateModel }
+          function scroll() { outside.contentY = 60 }
+          function takeBack() { outside.model = null }
+          function all() { return [box.popup.contentItem, part(0).contentItem, part(1).contentItem, part(2).item?.contentItem].reduce((rows, i) => i ? rows.concat(rowsIn(i)) : rows, []) }
+          function look() { beside = rowsIn(box.popup.contentItem).length; seen = all().slice(0, 3).map(r => r.text).join(",") }
+          function pick(row) { all().find(r => r.text === row).clicked() }
+        }
+        """
+
+    @qt-parity @api-QtQuick.Controls.ComboBox.delegateModel
+    Scenario Outline: A list that gets the rows of the open <kind> late has them, and none are beside it
+      When the method "open" of "root" is called with "<kind>"
+      And 100 milliseconds pass
+      And the method "<comes>" of "root" is called
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "r0,r1,r2"
+      And the property "beside" of "root" is 0
+      When the method "pick" of "root" is called with "r1"
+      Then the property "picked" of "root" is 1
+
+      Examples:
+        | kind   | comes |
+        | combo  | first |
+        | combo  | load  |
+        | search | first |
+        | search | load  |
+
+    @qt-parity @api-QtQuick.Controls.ComboBox.activated-signal
+    Scenario Outline: A click picks a row of the <to> list, which has the rows of the other in the open <kind>
+      When the method "open" of "root" is called with "<kind>"
+      And 100 milliseconds pass
+      And the method "<from>" of "root" is called
+      And 100 milliseconds pass
+      And the method "<to>" of "root" is called
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "r0,r1,r2"
+      And the property "beside" of "root" is 0
+      When the method "pick" of "root" is called with "r1"
+      Then the property "picked" of "root" is 1
+
+      Examples:
+        | kind   | from   | to     |
+        | combo  | first  | second |
+        | combo  | second | first  |
+        | search | first  | second |
+        | search | second | first  |
+
+    @qt-diverges
+    Scenario Outline: The open <kind> shows the rows itself once the list goes (<goes>)
+      When the method "open" of "root" is called with "<kind>"
+      And 100 milliseconds pass
+      And the method "<comes>" of "root" is called
+      And 100 milliseconds pass
+      And the method "<goes>" of "root" is called
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "r0,r1,r2"
+      And the property "beside" of "root" is 30
+      When the method "pick" of "root" is called with "r1"
+      Then the property "picked" of "root" is 1
+
+      Examples:
+        | kind   | comes | goes        |
+        | combo  | first | loseModel   |
+        | combo  | first | destroyList |
+        | combo  | load  | unload      |
+        | search | first | loseModel   |
+        | search | first | destroyList |
+        | search | load  | unload      |
+
+    @qt-parity @api-QtQuick.Controls.ComboBox.delegateModel
+    Scenario Outline: A list that went from the open <kind> and is there again has the rows, and none are beside it
+      When the method "open" of "root" is called with "<kind>"
+      And 100 milliseconds pass
+      And the method "load" of "root" is called
+      And 100 milliseconds pass
+      And the method "unload" of "root" is called
+      And 100 milliseconds pass
+      And the method "load" of "root" is called
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "r0,r1,r2"
+      And the property "beside" of "root" is 0
+
+      Examples:
+        | kind   |
+        | combo  |
+        | search |
+
+    @qt-diverges
+    Scenario Outline: The open <kind> shows again the rows a list elsewhere had, those scrolled away too
+      When the method "open" of "root" is called with "<kind>"
+      And 100 milliseconds pass
+      And the method "lend" of "root" is called
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "<left>"
+      When the method "scroll" of "root" is called
+      And 100 milliseconds pass
+      And the method "takeBack" of "root" is called
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "r0,r1,r2"
+      And the property "beside" of "root" is 30
+
+      Examples:
+        | kind   | left     |
+        | combo  | r4,r5,r6 |
+        | search | r4,r5,r6 |
+
   # Qt 6.12 leaves the rows in the list of the popup the control had first,
   # and no other popup shows any.
   Rule: Another popup given to the control
