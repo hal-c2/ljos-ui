@@ -974,6 +974,44 @@ fn blinks(engine: &Engine, obj: ObjectId, st: &SharedState) -> bool {
         && on_screen_now(engine, obj)
 }
 
+/// The editors that show a cursor which blinks, and whether the blink is
+/// held.
+#[derive(Default)]
+struct Cursors {
+    held: std::cell::Cell<bool>,
+    shown: RefCell<Vec<ObjectId>>,
+}
+
+/// Holds every cursor in its shown half, those shown later too, or lets
+/// them blink again. The blink follows the engine's clock, so whoever
+/// compares two pictures of an editor (the design audit) would else see
+/// the cursor or not by how long the machine took between them.
+pub fn hold_cursor_blink(engine: &Engine, held: bool) {
+    let cursors = engine.extension::<Cursors>();
+    if cursors.held.replace(held) == held {
+        return;
+    }
+    // Each that still shows its cursor puts itself back on the list.
+    let shown = std::mem::take(&mut *cursors.shown.borrow_mut());
+    for obj in shown {
+        if engine.is_alive(obj) {
+            engine.untrack(|| sync_blink(engine, obj));
+        }
+    }
+}
+
+/// Notes whether `obj` shows a cursor that blinks. Returns whether it may
+/// blink now.
+fn note_cursor(engine: &Engine, obj: ObjectId, shown: bool) -> bool {
+    let cursors = engine.extension::<Cursors>();
+    let mut list = cursors.shown.borrow_mut();
+    list.retain(|o| *o != obj && engine.is_alive(*o));
+    if shown {
+        list.push(obj);
+    }
+    shown && !cursors.held.get()
+}
+
 /// `cursorVisible` changed, or the editor is new.
 fn cursor_changed(engine: &Engine, obj: ObjectId) {
     if flag(engine, obj, TextEditor::CURSOR_VISIBLE.index) {
@@ -1008,8 +1046,10 @@ fn sync_blink(engine: &Engine, obj: ObjectId) {
     let Some(st) = state_of(engine, obj) else {
         return;
     };
-    let want = blinks(engine, obj, &st);
+    let shown = blinks(engine, obj, &st);
     let timer = st.borrow().blink_timer.filter(|t| engine.is_alive(*t));
+    // Most editors never show a cursor: they are not looked up.
+    let want = (shown || timer.is_some()) && note_cursor(engine, obj, shown);
     let r = match (want, timer) {
         (false, None) => Ok(()),
         (false, Some(t)) => engine.set(t, Timer::RUNNING, false),

@@ -11,6 +11,11 @@
 //! from there, and the report says that time ([`crate::Report::until`]): a
 //! host that keeps its own clock moves it there. A `Timer` keeps the
 //! engine's clock, which the audit leaves alone, so none fires early.
+//!
+//! The cursor of a focused editor blinks by such a timer. It is held in its
+//! shown half while the checks run: on a machine that stalls between giving
+//! the focus and drawing, it would else be hidden in the picture, and the
+//! editor would seem to show no focus.
 
 use std::time::Duration;
 
@@ -157,6 +162,23 @@ pub(crate) fn every_item(act: &Act) -> Vec<ObjectId> {
     out
 }
 
+/// Text cursors held shown, until this is dropped: a check that panics
+/// leaves them blinking too.
+struct SteadyCursors<'a>(&'a Engine);
+
+impl<'a> SteadyCursors<'a> {
+    fn hold(engine: &'a Engine) -> Self {
+        ljos_quick::hold_cursor_blink(engine, true);
+        Self(engine)
+    }
+}
+
+impl Drop for SteadyCursors<'_> {
+    fn drop(&mut self) {
+        ljos_quick::hold_cursor_blink(self.0, false);
+    }
+}
+
 /// Runs the acting checks the options ask for, after the reading ones,
 /// with the scene's clock at `now`. Returns what they found and the time
 /// the scene was last framed at, from which the audit goes on.
@@ -177,10 +199,17 @@ pub(crate) fn run(
         out: Vec::new(),
         reopened: None,
     };
+    let cursors = SteadyCursors::hold(engine);
     for check in crate::rules::ACTS {
         if check.codes.iter().any(|c| options.wants(c)) {
             (check.run)(&mut act);
         }
+    }
+    // A cursor that blinks again asks for a frame.
+    let waited = act.scene.needs_frame();
+    drop(cursors);
+    if !waited && act.scene.needs_frame() {
+        act.settle();
     }
     // Each instance of a delegate says the same of the one place in the
     // source that makes them all: one fix, one finding. Each use of a

@@ -53,7 +53,7 @@ use crate::keys::{KeyItem, register_key_item, register_text_input_client};
 use crate::pointer_item::{PointerItem, register_hover_move, register_pointer_item};
 
 pub use a11y::AccessibleTextAction;
-pub use base::TextEditor;
+pub use base::{TextEditor, hold_cursor_blink};
 pub use clipboard::Clipboard;
 pub use edit::TextEdit;
 pub use highlight::{
