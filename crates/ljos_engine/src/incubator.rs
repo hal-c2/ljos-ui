@@ -57,7 +57,7 @@ use crate::qtqml::{Component, Connections};
 use crate::types::{TypeTag, Url};
 use crate::value::{Color, Value};
 use crate::{Provenance, WriteKind};
-use request::{Allocated, By, Request};
+use request::{Allocated, By, Request, Source};
 
 pub(crate) mod aot;
 #[cfg(feature = "js")]
@@ -3535,6 +3535,9 @@ pub struct CreationJob {
     /// The context made for the request's scope ([`Request::in_scope`]),
     /// until the object made in it owns it.
     scope_ctx: Option<ContextId>,
+    /// The context the component it is made of is written in
+    /// ([`Engine::source_let_go`]).
+    written: Option<ContextId>,
     /// What a reload asks with to make the object again, once it is made.
     record: Option<Request>,
 }
@@ -3561,6 +3564,10 @@ impl CreationJob {
         owner: ProcId,
     ) -> (Self, CreationHandle) {
         let handle = CreationHandle::default();
+        let written = match req.source {
+            Source::Component { component, .. } => engine.context_of(component),
+            _ => None,
+        };
         (
             Self {
                 engine: Rc::downgrade(&engine.inner),
@@ -3575,6 +3582,7 @@ impl CreationJob {
                 })),
                 errors: None,
                 scope_ctx: None,
+                written,
                 record,
             },
             handle,
@@ -3604,6 +3612,7 @@ impl CreationJob {
                 allocated: None,
                 errors: None,
                 scope_ctx: None,
+                written: None,
                 record: None,
             },
             SharedCreation(inner),
@@ -3789,6 +3798,15 @@ impl CreationJob {
                 // there is nowhere to put the object.
                 self.unmake(Some(&e));
                 return self.finish(Some(&e), Err(EngineError::DeadObject(p)));
+            }
+            // As in Qt, the tree the object is written in takes with it
+            // what is not complete yet. What has begun to hear that it is
+            // complete goes on: it would name a tree half torn down either
+            // way, and it is told when it goes itself.
+            let completing = matches!(&self.phase, Phase::Making(m) if m.completing());
+            if !completing && e.source_let_go(&req.source, req.scope, self.written) {
+                self.unmake(Some(&e));
+                return self.finish(Some(&e), Err(EngineError::InvalidContext));
             }
             match core::mem::replace(&mut self.phase, Phase::Done) {
                 Phase::Load => match e.template_of(&req.source, req.scope) {

@@ -367,11 +367,11 @@ impl Engine {
         source: &Source,
         scope: Option<ObjectId>,
     ) -> Result<(Made, Option<ContextId>), EngineError> {
+        if self.source_let_go(source, scope, None) {
+            return Err(EngineError::InvalidContext);
+        }
         match source {
             Source::Url(url) => {
-                if scope.is_some_and(|s| self.past_making(s)) {
-                    return Err(EngineError::InvalidContext);
-                }
                 let mut t = self.file_template(url)?;
                 let ctx = scope.map(|s| self.scope_context(s));
                 t.context = ctx;
@@ -383,14 +383,34 @@ impl Engine {
             Source::Component {
                 component,
                 template: None,
-            } => {
-                let t = self.component_template(*component)?;
-                if self.past_making(*component) {
-                    return Err(EngineError::InvalidContext);
-                }
-                Ok((Made::Shared(t), None))
-            }
+            } => Ok((Made::Shared(self.component_template(*component)?), None)),
             Source::Template(t) => Ok((Made::Shared(t.clone()), None)),
+        }
+    }
+
+    /// Whether the tree `source` is written in, or the one `scope` asks
+    /// for a file from, was told it is going. `written` is the context of
+    /// the component, for one that is gone: destroyed by itself it leaves
+    /// its tree standing, and what is made of it goes on.
+    pub(super) fn source_let_go(
+        &self,
+        source: &Source,
+        scope: Option<ObjectId>,
+        written: Option<ContextId>,
+    ) -> bool {
+        match source {
+            Source::Url(_) => scope.is_some_and(|s| self.past_making(s)),
+            Source::Component {
+                component,
+                template: None,
+            } => {
+                if self.is_alive(*component) {
+                    self.past_making(*component)
+                } else {
+                    written.is_some_and(|c| self.context_lineage(c).is_none())
+                }
+            }
+            Source::Component { .. } | Source::Template(_) => false,
         }
     }
 
