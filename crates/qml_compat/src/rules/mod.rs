@@ -179,9 +179,13 @@ impl FileRoot {
 pub(crate) struct Content {
     /// The type of Qt's of the object that holds them (`ColumnLayout`).
     pub qt: &'static Type,
-    /// Whether the file that object is in stays in Qt's QML for a reason of
-    /// its own, so that Qt's type holds them still.
+    /// Whether the file that object is in stays in Qt's QML, for a reason
+    /// of its own or for another file: Qt's type holds them still, and what
+    /// is written there is written for it.
     pub kept: bool,
+    /// Whether it stays so for a reason of its own, whatever is written
+    /// there.
+    pub kept_alone: bool,
     /// Whether it is a root that spaces its cells, or bounds them both ways:
     /// Qt's `Grid` measures one by how many children it has.
     pub counted: bool,
