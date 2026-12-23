@@ -751,6 +751,56 @@ fn what_is_wrong_is_said_where_it_is_written() {
     });
 }
 
+/// An object of an inline component based on itself would be made of
+/// itself with no end, whether anything makes one yet or not (#1660).
+#[test]
+fn an_inline_component_based_on_itself_is_refused() {
+    for (components, expected) in [
+        (
+            "component Tile: Tile { }\n    Tile { }",
+            &[("`Tile` is based on itself", "Tile")][..],
+        ),
+        (
+            "component A: B { }\n    component B: A { }",
+            &[
+                ("`A` is based on itself, through `B`", "B"),
+                ("`B` is based on itself, through `A`", "A"),
+            ],
+        ),
+        (
+            "component A: B { }\n    component B: C { }\n    component C: A { }",
+            &[
+                ("`A` is based on itself, through `B` and `C`", "B"),
+                ("`B` is based on itself, through `C` and `A`", "C"),
+                ("`C` is based on itself, through `A` and `B`", "A"),
+            ],
+        ),
+        // One based on a cycle is not part of it.
+        (
+            "component Tile: Tile { }\n    component Wide: Tile { }",
+            &[("`Tile` is based on itself", "Tile")],
+        ),
+        // Nor is one that holds itself, or is named as an import's type.
+        ("component Tile: Item { Tile { } }", &[]),
+        ("component Rectangle: Item { }\n    Rectangle { }", &[]),
+    ] {
+        let source = format!("import QtQuick\nItem {{\n    {components}\n}}");
+        analyzed(&[("Sample", &source)], "Sample", |_, _, errors| {
+            let said: Vec<(&str, &str)> = errors
+                .iter()
+                .map(|error| {
+                    let message = error.message.strip_prefix("the inline component ");
+                    (
+                        message.unwrap_or(&error.message),
+                        ljos_syntax::text(&source, error.span),
+                    )
+                })
+                .collect();
+            assert_eq!(said, expected, "{source}");
+        });
+    }
+}
+
 #[test]
 fn errors_say_what_kind_of_error_they_are() {
     let source = "import QtQuick\nItem {\n    Item { id: twice }\n    Nothing { id: twice }\n    property alias a: nobody.x\n}";
