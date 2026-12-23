@@ -11,7 +11,9 @@
 //!
 //! A popup whose content item is a view makes the delegates of the rows it
 //! shows; under any other content item the control makes one for every
-//! row itself, as children of that item in the order of the rows.
+//! row itself, as children of that item in the order of the rows. A view
+//! somewhere inside that other content item, given `delegateModel`, shows
+//! them instead for as long as it is there and has that model.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -20,7 +22,7 @@ use std::rc::Rc;
 use ljos_a11y::Role;
 use ljos_engine::{
     Atom, ConnectionId, DelegateHost, DelegateRows, Delegates, Engine, EngineError, ItemModel,
-    ModelChange, ObjectId, OutOfUse, Prop, PropIndex, RemovalOrder, Value, WriteKind,
+    ModelChange, NodeId, ObjectId, OutOfUse, Prop, PropIndex, RemovalOrder, Value, WriteKind,
 };
 use ljos_quick::{
     DelegateModel, Item, ItemView, drive_delegate_model, follow_data, is_item, set_parent_item,
@@ -91,6 +93,12 @@ pub(crate) struct ListState {
     /// The views inside that content item, itself no view, that show
     /// `delegateModel` ([`look_for_lists`]).
     inner_lists: RefCell<Vec<ObjectId>>,
+    /// Written when a view is given `delegateModel` or has it no more:
+    /// what follows the views reads it. Made at the first opening.
+    views: Cell<Option<NodeId>>,
+    /// The last of those lists went, and the next turn sees whether another
+    /// came.
+    lists_went: Cell<bool>,
 }
 
 /// What is known of the order of the rows among the children of the item
@@ -531,27 +539,115 @@ fn list_of(k: &ListKind, engine: &Engine, owner: ObjectId) -> Option<ObjectId> {
     content_of(k, engine, owner).filter(|c| is_a::<ItemView>(engine, *c))
 }
 
+/// The views that show `delegateModel`, wherever they are.
+fn views_of_rows(engine: &Engine, st: &ListState) -> Vec<ObjectId> {
+    let Some(rows) = st.list_rows.borrow().clone() else {
+        return Vec::new();
+    };
+    let mut views: Vec<ObjectId> = engine
+        .shown_models()
+        .into_iter()
+        .filter(|(view, model)| {
+            std::ptr::addr_eq(Rc::as_ptr(model), Rc::as_ptr(&rows))
+                && is_a::<ItemView>(engine, *view)
+        })
+        .map(|(view, _)| view)
+        .collect();
+    views.sort_unstable();
+    views
+}
+
+/// Those of them inside the popup's content item, when that is no view
+/// itself.
+fn lists_inside(k: &ListKind, engine: &Engine, owner: ObjectId, st: &ListState) -> Vec<ObjectId> {
+    let content = content_of(k, engine, owner).filter(|c| !is_a::<ItemView>(engine, *c));
+    let Some(content) = content else {
+        return Vec::new();
+    };
+    let mut lists = views_of_rows(engine, st);
+    lists.retain(|v| popup::is_inside(engine, *v, content));
+    lists
+}
+
 /// Looks for the views inside the popup's content item that show
 /// `delegateModel`, and says whether they are others than before.
 fn look_for_lists(k: &ListKind, engine: &Engine, owner: ObjectId, st: &ListState) -> bool {
-    let content = content_of(k, engine, owner).filter(|c| !is_a::<ItemView>(engine, *c));
-    let rows = st.list_rows.borrow().clone();
-    let mut lists: Vec<ObjectId> = match (content, rows) {
-        (Some(content), Some(rows)) => engine
-            .shown_models()
-            .into_iter()
-            .filter(|(view, model)| {
-                std::ptr::addr_eq(Rc::as_ptr(model), Rc::as_ptr(&rows))
-                    && is_a::<ItemView>(engine, *view)
-                    && popup::is_inside(engine, *view, content)
-            })
-            .map(|(view, _)| view)
-            .collect(),
-        _ => Vec::new(),
-    };
-    lists.sort_unstable();
+    let lists = lists_inside(k, engine, owner, st);
     let before = st.inner_lists.replace(lists);
     before != *st.inner_lists.borrow()
+}
+
+/// Follows the views that show `delegateModel` from the first opening on:
+/// one may be given it, moved into the popup or out of it, or go, while
+/// the popup and its content item stay.
+fn follow_views(
+    k: &'static ListKind,
+    engine: &Engine,
+    owner: ObjectId,
+    st: &Rc<ListState>,
+) -> Result<(), EngineError> {
+    let Some(rows) = st.list_rows.borrow().clone() else {
+        return Ok(());
+    };
+    let Some(scope) = engine.object_scope(owner) else {
+        return Ok(());
+    };
+    let node = engine.graph().property(scope, Value::Int(0))?;
+    st.views.set(Some(node));
+    let changes = Cell::new(0);
+    rows.on_views(Some(Rc::new(move |e: &Engine, view| {
+        // The control's own delegates come and go by what is found here.
+        if view != owner && e.is_alive(owner) {
+            changes.set(changes.get() + 1);
+            let n = Value::Int(changes.get());
+            let _ = e.graph().write(node, n, WriteKind::Initial);
+        }
+    })));
+    let st = Rc::downgrade(st);
+    engine.effect_in(owner, move |e| {
+        e.graph().get(node);
+        let Some(st) = st.upgrade() else {
+            return;
+        };
+        for view in views_of_rows(e, &st) {
+            // Tracked: a view moves with any item it is in.
+            let mut at = Some(view);
+            while let Some(item) = at {
+                at = e.visual_parent(item);
+            }
+        }
+        e.untrack(|| views_changed(k, e, owner, &st));
+    })?;
+    Ok(())
+}
+
+/// Other views may show `delegateModel` in the popup now: the control
+/// makes no rows beside one that came, and shows them itself when the last
+/// one went.
+fn views_changed(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
+    let lists = lists_inside(k, engine, owner, st);
+    if lists == *st.inner_lists.borrow() {
+        return;
+    }
+    if !lists.is_empty() {
+        resource(k, engine, owner, st);
+        return;
+    }
+    // One list handing over to another has the model last, or first. The
+    // rows are made for the content item only when none came by the next
+    // turn, and none for a popup that is closed: opening it looks again.
+    if !is_open(k, engine, owner) || st.lists_went.replace(true) {
+        return;
+    }
+    engine.call_at(engine.now(), move |e| {
+        let Some(st) = (k.state)(e, owner) else {
+            return;
+        };
+        st.lists_went.set(false);
+        if is_open(k, e, owner) && look_for_lists(k, e, owner, &st) {
+            resource(k, e, owner, &st);
+        }
+    });
 }
 
 /// Whether a list shows the rows: the popup's content item, or one in it.
@@ -789,6 +885,10 @@ pub(crate) fn place_of_row(engine: &Engine, delegate: ObjectId) -> Option<RowPla
         return None;
     }
     depend_on_rows(k, engine, owner);
+    // Another list may show the row.
+    if let Some(n) = (k.state)(engine, owner).and_then(|s| s.views.get()) {
+        engine.graph().get(n);
+    }
     let of = engine.read(owner, k.count).to_number() as usize;
     let current = engine.read(owner, k.current_index).to_number() as i32;
     let row = row_of(k, engine, owner, delegate)?;
@@ -800,17 +900,18 @@ pub(crate) fn place_of_row(engine: &Engine, delegate: ObjectId) -> Option<RowPla
 }
 
 fn row_of(k: &ListKind, engine: &Engine, owner: ObjectId, delegate: ObjectId) -> Option<i32> {
-    if let Some(view) = list_of(k, engine, owner) {
-        // Tracked: a delegate the view's pool gives another row tells that
-        // row's place.
-        return view_row_of(engine, view, delegate).map(|at| at as i32);
-    }
     let st = (k.state)(engine, owner)?;
-    let lists = st.inner_lists.borrow().clone();
-    if !lists.is_empty() {
-        let at = lists
-            .iter()
-            .find_map(|v| view_row_of(engine, *v, delegate))?;
+    let rows = st.list_rows.borrow().clone();
+    // The view that shows the row, wherever it is. A row being made has
+    // none yet: one of the popup's lists makes it.
+    let shower = rows.and_then(|r| r.delegate_shower(engine, delegate));
+    let views = shower.filter(|v| is_a::<ItemView>(engine, *v));
+    let lists = list_of(k, engine, owner);
+    let inner = st.inner_lists.borrow().clone();
+    // Tracked: a delegate the view's pool gives another row tells that
+    // row's place.
+    let mut views = views.into_iter().chain(lists).chain(inner);
+    if let Some(at) = views.find_map(|v| view_row_of(engine, v, delegate)) {
         return Some(at as i32);
     }
     let delegates = st.delegates()?;
@@ -839,6 +940,8 @@ fn ensure_delegates(k: &'static ListKind, engine: &Engine, owner: ObjectId) {
         check(engine, "popup", popup::set_role(engine, p, Role::List));
     }
     resource(k, engine, owner, &st);
+    let followed = follow_views(k, engine, owner, &st);
+    check(engine, "delegateModel", followed);
 }
 
 /// Makes the delegates again, of the delegate and the rows there are now:
