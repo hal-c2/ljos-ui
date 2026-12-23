@@ -1109,7 +1109,10 @@ impl Engine {
     /// Takes the dead out of the native list properties of `holder`
     /// (`Item.children`, `resources`, `data`), as Qt's own lists drop a
     /// deleted object. A `property list<T>` written in QML keeps its
-    /// length and reads `null` there, so it is left alone.
+    /// length and reads `null` there, so it is left alone. So is a fixed
+    /// list: its type says what is in it, and to read one that is worked
+    /// out on a read (`Item.visibleChildren`) would have it worked out, and
+    /// followed from then on, for nobody.
     fn forget_in_lists(&self, holder: ObjectId) {
         // An item has more than four (`children`, `resources`, `data`,
         // `states`, ...), which spilled out of a smaller array each time.
@@ -1122,7 +1125,9 @@ impl Engine {
                 .properties
                 .iter()
                 .enumerate()
-                .filter(|(_, p)| p.is_list() && matches!(p.access, PropertyAccess::Field { .. }))
+                .filter(|(_, p)| {
+                    p.is_list() && !p.is_fixed() && matches!(p.access, PropertyAccess::Field { .. })
+                })
                 .map(|(i, _)| PropIndex(i as u32))
                 .collect()
         };

@@ -56,9 +56,28 @@ impl Default for LjosList {
     }
 }
 
+ljos_runtime::local! {
+    /// See [`LjosList::nothing`].
+    static NOTHING: Arc<Vec<Value>> = Arc::new(Vec::new());
+}
+
+/// Whether `list` is the one [`LjosList::nothing`] gives.
+pub(crate) fn is_nothing(list: &Arc<Vec<Value>>) -> bool {
+    NOTHING.with(|nothing| Arc::ptr_eq(nothing, list))
+}
+
 impl LjosList {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The empty list of a property whose list is worked out and not given
+    /// (`Item.visibleChildren`): it begins with this one and reads it
+    /// whenever there is nothing in it. An empty list given over another
+    /// is a change ([`Value::change_equals`]); working out again that there
+    /// is nothing is none, and this list, equal to itself, says so.
+    pub fn nothing() -> Self {
+        LjosList(NOTHING.with(Arc::clone))
     }
 
     pub fn iter(&self) -> impl Iterator<Item = ObjectId> + '_ {
@@ -688,6 +707,16 @@ fn list_slot(h: &mut ObjectHeader, prop: PropIndex) -> Option<ListSlot<'_>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_empty_list_is_a_change_over_another_but_nothing_is_none_over_nothing() {
+        let (given, nothing) = (LjosList::new().to_value(), LjosList::nothing().to_value());
+        assert!(!given.change_equals(&given));
+        assert!(!given.change_equals(&nothing) && !nothing.change_equals(&given));
+        assert!(nothing.change_equals(&nothing));
+        let read = LjosList::from_value(&nothing).expect("a list");
+        assert!(read.to_value().change_equals(&nothing));
+    }
 
     /// An item's half-dozen list properties start empty without a list
     /// made for each.

@@ -426,7 +426,7 @@ fn ten_listview_delegates() {
                 atoms: 0,
             },
             allocations: 1198,
-            bytes: 127336,
+            bytes: 127016,
         }
     );
 }
@@ -488,7 +488,7 @@ fn ten_wrapped_listview_delegates() {
                 atoms: 0,
             },
             allocations: 1251,
-            bytes: 185489,
+            bytes: 185169,
         }
     );
 }
@@ -550,7 +550,7 @@ fn ten_plain_items() {
                 atoms: 0,
             },
             allocations: 665,
-            bytes: 108072,
+            bytes: 107752,
         }
     );
 }
@@ -582,7 +582,7 @@ fn ten_plain_items_torn_down() {
             scopes: 20,
             nodes: 30,
             allocations: 53,
-            freed: 55214,
+            freed: 54894,
         }
     );
 }
@@ -647,13 +647,14 @@ fn bytes_a_thousand_instances_keep() {
     // bytes, in both copies a text keeps of its inputs (16 bytes a text).
     // An object keeps the nodes its properties have, where it kept a place
     // for one for every property, 8 bytes each (21.2, 23.3 and 11.2 kB
-    // before, #1585).
+    // before, #1585). An item's own anchor lines hold the item alone, 28
+    // bytes less an item, and `visibleChildren` is 8 of them (#1662).
     assert_eq!(
         kept,
         Kept {
-            one_line: 18607,
-            wrapped: 20839,
-            plain: 9863,
+            one_line: 18575,
+            wrapped: 20807,
+            plain: 9831,
         }
     );
 }

@@ -838,6 +838,13 @@ impl HostObjects for EngineHost {
                 .property(p)
                 .map_or((TypeTag::Var, false), |i| (i.ty.clone(), i.is_alias()))
         };
+        // An alias to a list nothing can be given to refuses what the list
+        // refuses, in its words.
+        let ty = if alias && engine.list_kept(id, p) == Some(ListKept::Fixed) {
+            TypeTag::List(None)
+        } else {
+            ty
+        };
         // `x.palette = y.palette`: a copy of the group the proxy stands for.
         if let JsValue::Handle(r) = &value
             && let Ok(JsValue::Object(src)) = scope.get_field(r, "__ljosGroupOf")
