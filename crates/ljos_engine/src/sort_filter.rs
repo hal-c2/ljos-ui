@@ -776,6 +776,10 @@ impl ItemModel for ProxyState {
             .is_none_or(|m| m.shows_delegate(engine, object, holder))
     }
 
+    fn delegate_shower(&self, engine: &Engine, object: ObjectId) -> Option<ObjectId> {
+        self.holding(object)?.delegate_shower(engine, object)
+    }
+
     fn keeps_delegate_data(&self) -> bool {
         self.model().is_some_and(|m| m.keeps_delegate_data())
     }

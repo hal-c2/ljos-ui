@@ -188,6 +188,8 @@ pub(crate) struct Inner {
     pub(crate) traces: crate::trace::Traces,
     /// The model each view was given, for an inspector (model.rs).
     pub(crate) shown: crate::model::Shown,
+    /// The items a control replaced (in_use.rs).
+    pub(crate) out_of_use: crate::in_use::OutOfUseItems,
     /// What a frame timeline counts (timing.rs); one flag while off.
     pub(crate) timing: crate::timing::Timing,
     /// Hot bindings and the binding loops seen (`profile.rs`).
@@ -392,6 +394,7 @@ impl Engine {
             delayed: Default::default(),
             traces: Default::default(),
             shown: Default::default(),
+            out_of_use: Default::default(),
             timing: Default::default(),
             profile: Default::default(),
             journal: Default::default(),
@@ -1064,6 +1067,7 @@ impl Engine {
         crate::qtqml::forget_timers(self, &order);
         self.inner.hooks.forget(&order);
         self.inner.shown.forget(&order);
+        self.inner.out_of_use.forget(&order);
         if self.inner.reload.tracking.get() {
             self.reload_forget(&order);
         }
@@ -1364,7 +1368,11 @@ impl Engine {
                 self.parent_changed(obj, parent);
             }
             Ok(())
-        })
+        })?;
+        if old != parent && parent.is_some() {
+            self.placed_again(obj);
+        }
+        Ok(())
     }
 
     /// Undoes what [`Engine::set_visual_parent_at`] did to the tree: `obj`,

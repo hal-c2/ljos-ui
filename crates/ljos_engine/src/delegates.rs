@@ -25,7 +25,7 @@
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
-use alloc::rc::Rc;
+use alloc::rc::{Rc, Weak};
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::sync::Arc;
@@ -42,6 +42,7 @@ use crate::atom::Atom;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{ContextId, ObjectId, PropIndex};
+use crate::in_use::RowsView;
 use crate::incubator::initial::Mode;
 use crate::incubator::request::Request;
 use crate::incubator::{CreationHandle, SharedCreation};
@@ -118,6 +119,25 @@ struct Row {
     /// This view placed the object: another view's object for the row,
     /// shown there, is held and not shown.
     shown: bool,
+    /// Left empty because the view was not in use when it was to get its
+    /// delegate ([`Engine::put_out_of_use`]).
+    refused: bool,
+}
+
+impl Row {
+    /// A row with no delegate yet.
+    fn empty(id: u64) -> Self {
+        Row {
+            id,
+            data: None,
+            object: None,
+            pending: None,
+            again: Again::default(),
+            own: false,
+            shown: false,
+            refused: false,
+        }
+    }
 }
 
 /// A delegate a fault that was not its own stopped (a full heap, an
@@ -306,19 +326,19 @@ impl State {
         self.next_id += count as u64;
         let at = at.min(self.rows.len());
         self.later.set(None);
-        self.rows.splice(
-            at..at,
-            ids.iter().map(|id| Row {
-                id: *id,
-                data: None,
-                object: None,
-                pending: None,
-                again: Again::default(),
-                own: false,
-                shown: false,
-            }),
-        );
+        self.rows
+            .splice(at..at, ids.iter().map(|id| Row::empty(*id)));
         ids
+    }
+
+    /// Takes the row at `index` out and leaves one with no delegate in its
+    /// place, whose id is the result's second.
+    fn empty(&mut self, index: usize) -> (Row, u64) {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.later.set(None);
+        let old = core::mem::replace(&mut self.rows[index], Row::empty(id));
+        (old, id)
     }
 }
 
@@ -345,6 +365,50 @@ impl Drop for Shared {
             // Whatever `takes_freed` says now: it is for the next source.
             m.take_freed_delegates(self.owner, None);
         }
+    }
+}
+
+impl RowsView for Shared {
+    /// The rows stay, each with no delegate: how many there are is the
+    /// model's to say.
+    fn let_go_all(self: Rc<Self>, engine: &Engine) {
+        engine.batch(|| {
+            let n = self.state.borrow().rows.len();
+            for i in 0..n {
+                let old = {
+                    let mut st = self.state.borrow_mut();
+                    match st.rows.get(i) {
+                        Some(r) if r.object.is_some() || r.pending.is_some() => {
+                            let (old, _) = st.empty(i);
+                            st.rows[i].refused = true;
+                            old
+                        }
+                        // Empty as it is, or gone meanwhile.
+                        _ => continue,
+                    }
+                };
+                self.placed_changed(engine);
+                self.dispose(engine, i, old);
+            }
+        });
+    }
+
+    fn back_in_use(self: Rc<Self>, engine: &Engine) {
+        let ids: Vec<u64> = {
+            let mut st = self.state.borrow_mut();
+            let refused = st.rows.iter_mut().filter(|r| r.refused);
+            refused
+                .map(|r| {
+                    r.refused = false;
+                    r.id
+                })
+                .collect()
+        };
+        engine.batch(|| {
+            for id in ids {
+                Shared::create_row(&self, engine, id);
+            }
+        });
     }
 }
 
@@ -398,7 +462,8 @@ impl Delegates {
         component: Option<ObjectId>,
     ) {
         let s = &self.shared;
-        engine.note_shown_model(s.owner, model.as_ref());
+        let rows: Weak<dyn RowsView> = Rc::<Shared>::downgrade(s);
+        engine.note_shown_model(s.owner, model.as_ref(), rows);
         // A model that brings its delegates needs no component.
         let model =
             model.filter(|m| component.is_some() || m.delegate_source() != DelegateSource::View);
@@ -432,9 +497,9 @@ impl Delegates {
                     let weak = Rc::downgrade(s);
                     m.take_freed_delegates(
                         s.owner,
-                        Some(Rc::new(move |e: &Engine, object| {
+                        Some(Rc::new(move |e: &Engine, object, gone| {
                             if let Some(s) = weak.upgrade() {
-                                s.show_freed(e, object);
+                                s.show_freed(e, object, gone);
                             }
                         })),
                     );
@@ -698,6 +763,17 @@ impl Shared {
         let (Some(index), Some(model)) = (index, model) else {
             return;
         };
+        // Its model's rows are for the views in use, but for the view that
+        // shows them wherever they are.
+        if !s.takes_freed.get()
+            && model.delegate_source() != DelegateSource::View
+            && !engine.in_use(s.owner)
+        {
+            if let Some(r) = s.state.borrow_mut().rows.get_mut(index) {
+                r.refused = true;
+            }
+            return;
+        }
         let component = match model.delegate_source() {
             DelegateSource::View => component,
             // As Qt: what the view itself was given comes first.
@@ -792,13 +868,21 @@ impl Shared {
 
     /// Shows `object`, which a row here held while another view showed
     /// it ([`Delegates::set_takes_freed`]).
-    fn show_freed(&self, engine: &Engine, object: ObjectId) {
+    ///
+    /// A row that was placed here before a list took it still says
+    /// `shown`. It is placed again only when that list is `gone`: one that
+    /// scrolled the row out of sight will want it back.
+    fn show_freed(&self, engine: &Engine, object: ObjectId, gone: bool) {
+        // Everything here goes with its view.
+        if engine.is_going(self.owner) {
+            return;
+        }
         let found = {
             let mut st = self.state.borrow_mut();
             let i = st
                 .rows
                 .iter()
-                .position(|r| r.object == Some(object) && !r.shown && !r.own);
+                .position(|r| r.object == Some(object) && (gone || !r.shown) && !r.own);
             i.map(|i| {
                 st.rows[i].shown = true;
                 (i, st.object_from(i + 1))
@@ -1114,22 +1198,7 @@ impl Shared {
                     if i >= st.rows.len() {
                         break;
                     }
-                    let id = st.next_id;
-                    st.next_id += 1;
-                    st.later.set(None);
-                    let old = core::mem::replace(
-                        &mut st.rows[i],
-                        Row {
-                            id,
-                            data: None,
-                            object: None,
-                            pending: None,
-                            again: Again::default(),
-                            own: false,
-                            shown: false,
-                        },
-                    );
-                    (old, id)
+                    st.empty(i)
                 };
                 if old.object.is_some() {
                     s.placed_changed(engine);
@@ -1806,6 +1875,16 @@ impl Drop for ViewShared {
     }
 }
 
+impl RowsView for ViewShared {
+    fn let_go_all(self: Rc<Self>, engine: &Engine) {
+        engine.batch(|| self.destroy_all(engine));
+    }
+
+    fn back_in_use(self: Rc<Self>, engine: &Engine) {
+        self.host.again(engine, 0);
+    }
+}
+
 /// The delegates of a view that has them only for the rows it shows
 /// (ARCHITECTURE.md §8.4). The view asks for a row's delegate and gives
 /// it back when the row is out of sight; this keeps every delegate's row
@@ -1848,7 +1927,8 @@ impl ViewDelegates {
         component: Option<ObjectId>,
     ) {
         let s = &self.shared;
-        engine.note_shown_model(s.owner, model.as_ref());
+        let rows: Weak<dyn RowsView> = Rc::<ViewShared>::downgrade(s);
+        engine.note_shown_model(s.owner, model.as_ref(), rows);
         let model =
             model.filter(|m| component.is_some() || m.delegate_source() != DelegateSource::View);
         // Unparenting a delegate flushes the graph; a layout the same
@@ -2015,9 +2095,12 @@ impl ViewDelegates {
         let mut again = Again::default();
         match have {
             // Another view shows it now (took it): not placed here.
-            Have::Object(o) if !model.shows_delegate(engine, o, s.owner) => return None,
+            Have::Object(o) if !model.shows_delegate(engine, o, s.owner) => {
+                return s.take_back(engine, &model, index, o);
+            }
             Have::Object(o) => return Some((o, Made::Existing)),
             Have::Failed => return None,
+            Have::Again(_) | Have::Nothing if s.refused(engine, &model) => return None,
             Have::Again(id) => {
                 let mut st = s.state.borrow_mut();
                 if let Some(i) = st.live.iter().position(|h| h.id == id) {
@@ -2351,6 +2434,41 @@ impl ViewShared {
         Some((object, Made::Created))
     }
 
+    /// Whether the rows of `model` are not for this view now: they are
+    /// one object each, for the views in use ([`Engine::put_out_of_use`]).
+    fn refused(&self, engine: &Engine, model: &Rc<dyn ItemModel>) -> bool {
+        model.delegate_source() != DelegateSource::View && !engine.in_use(self.owner)
+    }
+
+    /// Shows `object` of row `index` again, which this view held while
+    /// another took it, if that one was put out of use since: two lists a
+    /// control is given in turn each show the rows in theirs.
+    fn take_back(
+        &self,
+        engine: &Engine,
+        model: &Rc<dyn ItemModel>,
+        index: usize,
+        object: ObjectId,
+    ) -> Option<(ObjectId, Made)> {
+        let shower = model.delegate_shower(engine, object)?;
+        if !engine.is_out_of_use(shower) || !engine.in_use(self.owner) {
+            return None;
+        }
+        // One hold, which now shows it.
+        model.let_go_delegate(engine, object, self.owner);
+        model.hold_delegate(engine, index, object, self.owner, true);
+        let data = {
+            let st = self.state.borrow();
+            let held = st.live.iter().find(|h| h.object == Some(object));
+            held.and_then(|h| h.data.clone())
+        };
+        if let Some(d) = data {
+            d.set_index(engine, index as i32);
+        }
+        self.host.allocated(engine, index, object);
+        Some((object, Made::Created))
+    }
+
     /// Lets go of what `held` holds of a model that shares its rows'
     /// objects among views.
     fn let_go(&self, engine: &Engine, held: &Held) -> LetGo {
@@ -2454,6 +2572,26 @@ impl ViewShared {
         Some(other)
     }
 
+    /// The view was replaced while `obj` was being made for the entry
+    /// `id`: both go, and the view that is used has the row.
+    fn made_out_of_use(&self, engine: &Engine, id: u64, obj: ObjectId) -> bool {
+        let model = self.state.borrow().model.clone();
+        if !model.is_some_and(|m| self.refused(engine, &m)) {
+            return false;
+        }
+        {
+            let mut st = self.state.borrow_mut();
+            let Some(i) = st.live.iter().position(|h| h.id == id) else {
+                return false;
+            };
+            st.live.swap_remove(i);
+        }
+        engine.tell_destruction(obj, false);
+        self.discarded(engine, obj);
+        engine.destroy(obj);
+        true
+    }
+
     /// The root that setup gave the entry `id`, made or half made.
     fn held_root(&self, id: u64) -> Option<ObjectId> {
         let st = self.state.borrow();
@@ -2523,6 +2661,11 @@ impl ViewShared {
         made: Result<ObjectId, EngineError>,
         tell: bool,
     ) -> Option<ObjectId> {
+        if let Ok(obj) = made
+            && s.made_out_of_use(engine, id, obj)
+        {
+            return None;
+        }
         if let Ok(obj) = made
             && let Some(other) = ViewShared::made_twice(s, engine, id, obj)
         {

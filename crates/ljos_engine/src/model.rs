@@ -34,6 +34,7 @@ use crate::difference::Difference;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
+use crate::in_use::{RowsView, ShownBy};
 use crate::meta::{MetaBuilder, MetaRef, PropertyAccess, PropertyFlags};
 use crate::object::{LjosType, ObjectFlags, WriteHook};
 use crate::types::TypeTag;
@@ -257,6 +258,12 @@ pub trait ItemModel {
         true
     }
 
+    /// The view that shows `object`, a row's object the model shares.
+    fn delegate_shower(&self, engine: &Engine, object: ObjectId) -> Option<ObjectId> {
+        let _ = (engine, object);
+        None
+    }
+
     /// Whether the model keeps what [`ItemModel::keep_delegate_data`] is
     /// given, so a view that shares nothing makes nothing to give it.
     fn keeps_delegate_data(&self) -> bool {
@@ -283,10 +290,11 @@ pub trait ItemModel {
     }
 }
 
-/// Which model each view shows (`Engine::shown_models`). Weak, so that
-/// it keeps no model alive; an entry goes with its view.
+/// Which model each view shows (`Engine::shown_models`), and the view's
+/// delegates (in_use.rs). Weak, so that it keeps neither alive; an entry
+/// goes with its view.
 #[derive(Default)]
-pub(crate) struct Shown(RefCell<HashMap<ObjectId, Weak<dyn ItemModel>>>);
+pub(crate) struct Shown(pub(crate) RefCell<HashMap<ObjectId, ShownBy>>);
 
 impl Shown {
     pub(crate) fn forget(&self, gone: &[ObjectId]) {
@@ -665,6 +673,16 @@ impl ObjectRows {
         self.edits.set(self.edits.get() + 1);
     }
 
+    /// Has every view that is not in use ([`Engine::put_out_of_use`]) let
+    /// go of the objects it holds: it moves them no more.
+    pub fn recall(&self, engine: &Engine) {
+        let views = {
+            let holds = self.holds.borrow();
+            holds.values().flat_map(|h| h.holders.clone()).collect()
+        };
+        engine.recall_rows(views);
+    }
+
     /// Puts `object` in as row `row`, or as the last one when there are
     /// fewer rows.
     pub fn insert(&self, engine: &Engine, row: usize, object: ObjectId) {
@@ -919,6 +937,11 @@ impl ItemModel for ObjectRows {
             h.shower == Some(holder)
         })
     }
+
+    fn delegate_shower(&self, engine: &Engine, object: ObjectId) -> Option<ObjectId> {
+        let holds = self.holds.borrow();
+        holds.get(&object)?.shower.filter(|s| engine.is_alive(*s))
+    }
 }
 
 /// Called with the row and the delegate a view made for it.
@@ -927,8 +950,8 @@ pub type DelegateMade = Rc<dyn Fn(&Engine, usize, ObjectId)>;
 pub type DelegateGone = Rc<dyn Fn(&Engine, ObjectId)>;
 
 /// Told of an object a view now shows because the view that showed it
-/// let go ([`ItemModel::take_freed_delegates`]).
-pub type DelegateFreed = Rc<dyn Fn(&Engine, ObjectId)>;
+/// let go, or, with true, went ([`ItemModel::take_freed_delegates`]).
+pub type DelegateFreed = Rc<dyn Fn(&Engine, ObjectId, bool)>;
 
 /// A model together with the component of its rows' delegates: what Qt's
 /// `DelegateModel` is to a view. Every view of it is told to start over
@@ -1176,13 +1199,14 @@ fn shower_gone(engine: &Engine, holds: &Rc<RefCell<Holds>>, shower: ObjectId) {
     };
     for object in freed {
         keep(engine, holds, object);
-        pass_on(engine, holds, object);
+        pass_on(engine, holds, object, true);
     }
 }
 
 /// Gives `object`, which nobody shows, to a view that holds it and takes
-/// freed objects, when only such views hold it.
-fn pass_on(engine: &Engine, holds: &Rc<RefCell<Holds>>, object: ObjectId) {
+/// freed objects, when only such views hold it. `gone` says that the view
+/// that showed it went.
+fn pass_on(engine: &Engine, holds: &Rc<RefCell<Holds>>, object: ObjectId, gone: bool) {
     let taker = {
         let mut h = holds.borrow_mut();
         if !h.prune(engine, object) {
@@ -1211,7 +1235,7 @@ fn pass_on(engine: &Engine, holds: &Rc<RefCell<Holds>>, object: ObjectId) {
         take
     };
     keep(engine, holds, object);
-    taker(engine, object);
+    taker(engine, object, gone);
 }
 
 impl core::fmt::Debug for DelegateRows {
@@ -1274,6 +1298,21 @@ impl DelegateRows {
         if self.component.replace(component) != component {
             self.reset(engine);
         }
+    }
+
+    /// Has every view that is not in use ([`Engine::put_out_of_use`]) let
+    /// go of the rows it holds: what holds them too and takes freed rows
+    /// shows them now.
+    pub fn recall(&self, engine: &Engine) {
+        let views = {
+            let holds = self.holds.borrow();
+            let all = holds.by_object.values().flat_map(|h| h.holders.iter());
+            // One that takes freed rows is who they are called back for.
+            all.filter(|v| !holds.takers.contains_key(*v))
+                .copied()
+                .collect()
+        };
+        engine.recall_rows(views);
     }
 
     /// What is told of every delegate a view makes of the component, and
@@ -1423,7 +1462,7 @@ impl ItemModel for DelegateRows {
     }
 
     fn pass_on_delegate(&self, engine: &Engine, object: ObjectId) {
-        pass_on(engine, &self.holds, object);
+        pass_on(engine, &self.holds, object, false);
     }
 
     fn shows_delegate(&self, engine: &Engine, object: ObjectId, holder: ObjectId) -> bool {
@@ -1435,6 +1474,12 @@ impl ItemModel for DelegateRows {
             .by_object
             .get(&object)
             .is_none_or(|h| h.shower == Some(holder))
+    }
+
+    fn delegate_shower(&self, engine: &Engine, object: ObjectId) -> Option<ObjectId> {
+        let holds = self.holds.borrow();
+        let hold = holds.by_object.get(&object)?;
+        hold.shower.filter(|s| engine.is_alive(*s))
     }
 
     fn keeps_delegate_data(&self) -> bool {
@@ -1923,19 +1968,30 @@ impl Engine {
         shown
             .iter()
             .filter(|(o, _)| self.is_alive(**o))
-            .filter_map(|(o, m)| Some((*o, m.upgrade()?)))
+            .filter_map(|(o, m)| Some((*o, m.model.upgrade()?)))
             .collect()
     }
 
     /// The model `view` was last given ([`Engine::shown_models`]).
     pub fn shown_model(&self, view: ObjectId) -> Option<Rc<dyn ItemModel>> {
-        self.inner.shown.0.borrow().get(&view)?.upgrade()
+        self.inner.shown.0.borrow().get(&view)?.model.upgrade()
     }
 
-    pub(crate) fn note_shown_model(&self, view: ObjectId, model: Option<&Rc<dyn ItemModel>>) {
+    pub(crate) fn note_shown_model(
+        &self,
+        view: ObjectId,
+        model: Option<&Rc<dyn ItemModel>>,
+        rows: Weak<dyn RowsView>,
+    ) {
         let mut shown = self.inner.shown.0.borrow_mut();
         match model {
-            Some(m) => shown.insert(view, Rc::downgrade(m)),
+            Some(m) => shown.insert(
+                view,
+                ShownBy {
+                    model: Rc::downgrade(m),
+                    rows,
+                },
+            ),
             None => shown.remove(&view),
         };
     }
