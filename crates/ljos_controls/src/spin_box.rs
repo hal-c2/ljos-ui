@@ -1269,6 +1269,8 @@ fn describe(engine: &Engine, obj: ObjectId, node: &mut NodeData) {
         max: hi,
         step: num(engine, obj, p.step_size).abs(),
     });
+    // "$12.50" or "Medium", where the application writes its numbers so.
+    node.value_text = engine.read(obj, p.display_text).to_js_string().to_string();
     // AccessKit makes a spin button editable text; only an editable box is.
     node.read_only |= !flag(engine, obj, p.editable);
 }

@@ -236,9 +236,11 @@ pub struct NodeData {
     pub modal: bool,
     /// The number the node stands for, when it stands for one.
     pub range: Option<Range>,
-    /// What to say of [`NodeData::range`]'s value when the number alone
-    /// says too little ("3 to 7", "Medium"): ARIA's `aria-valuetext`.
-    /// Empty when the number is what to say.
+    /// The value in words: what the node holds when that is no number (the
+    /// choice of a combo box), and what to say of [`NodeData::range`]'s
+    /// when the number alone says too little ("3 to 7", "Medium"), as
+    /// ARIA's `aria-valuetext` does. Empty when there is nothing to say
+    /// but the number.
     pub value_text: String,
     /// Where the node's content is scrolled to, when it scrolls.
     pub scroll: Option<Scroll>,
@@ -376,10 +378,10 @@ impl NodeData {
         if self.modal {
             node.set_modal();
         }
+        if !self.value_text.is_empty() {
+            node.set_value(self.value_text.clone());
+        }
         if let Some(r) = self.range {
-            if !self.value_text.is_empty() {
-                node.set_value(self.value_text.clone());
-            }
             node.set_numeric_value(r.value);
             node.set_min_numeric_value(r.min);
             node.set_max_numeric_value(r.max);
@@ -1614,6 +1616,29 @@ mod tests {
         assert_eq!(node.numeric_value(), Some(0.25));
         assert_eq!(node.numeric_value_step(), None);
         assert!(!node.supports_action(Action::Increment));
+    }
+
+    #[test]
+    fn a_node_says_its_value_in_words_with_or_without_a_number() {
+        let mut choice = NodeData::new(AkRole::ComboBox);
+        choice.name = "Size".into();
+        choice.value_text = "Medium".into();
+        let mut node = Node::new(AkRole::Unknown);
+        choice.apply(&mut node);
+        assert_eq!(node.label(), Some("Size"));
+        assert_eq!(node.value(), Some("Medium"));
+        assert_eq!(node.numeric_value(), None);
+
+        choice.range = Some(Range {
+            value: 1.0,
+            min: 0.0,
+            max: 2.0,
+            step: 1.0,
+        });
+        let mut node = Node::new(AkRole::Unknown);
+        choice.apply(&mut node);
+        assert_eq!(node.value(), Some("Medium"));
+        assert_eq!(node.numeric_value(), Some(1.0));
     }
 
     #[test]

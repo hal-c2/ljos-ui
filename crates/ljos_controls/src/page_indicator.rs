@@ -13,16 +13,18 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use ljos_a11y::{NodeData, Range};
 use ljos_engine::{
     Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, PropertyFlags, Value,
     WriteKind, ljos_impl,
 };
 use ljos_quick::{
-    Item, PointerEvent, PointerItem, flickable, register_pointer_item, set_parent_item,
+    AccessibleItem, Item, PointerEvent, PointerItem, flickable, register_accessible_item,
+    register_pointer_item, set_parent_item,
 };
 use ljos_render::kurbo;
 
-use crate::control::{Control, hover, is_left, takes_input};
+use crate::control::{Control, hover, is_left, no_action, takes_input};
 use crate::util::{check, flag, num, object};
 
 /// What a dot's delegate finds in its context: its `index` and whether it
@@ -261,16 +263,41 @@ fn cancel(e: &Engine, obj: ObjectId) {
     }
 }
 
+/// Which page is shown, counted from 1 as a person counts them. It has no
+/// step: a click on a dot is all that moves it. Without a current dot there
+/// is nothing to tell.
+fn describe(e: &Engine, obj: ObjectId, data: &mut NodeData) {
+    let pages = num(e, obj, PageIndicator::COUNT.index);
+    let page = num(e, obj, PageIndicator::CURRENT_INDEX.index) + 1.0;
+    if page >= 1.0 && page <= pages {
+        data.range = Some(Range {
+            value: page,
+            min: 1.0,
+            max: pages,
+            step: 0.0,
+        });
+    }
+}
+
 pub(crate) fn register(engine: &Engine) {
+    let meta = || MetaRef::Static(PageIndicator::static_meta());
     register_pointer_item(
         engine,
-        MetaRef::Static(PageIndicator::static_meta()),
+        meta(),
         PointerItem {
             press,
             moved,
             release,
             cancel,
             hover,
+        },
+    );
+    register_accessible_item(
+        engine,
+        meta(),
+        AccessibleItem {
+            describe,
+            act: no_action,
         },
     );
 }
