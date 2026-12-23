@@ -21,17 +21,21 @@ struct Demo(ToolRegistry);
 
 impl Demo {
     fn new() -> Arc<Self> {
-        Arc::new(Self(
-            ToolRegistry::new()
-                .with(
-                    ToolDef::new::<Say>("echo", "Says it back."),
-                    typed(|_, a: Say| Ok(json!({ "said": a.say }))),
-                )
-                .with(
-                    ToolDef::new::<NoArgs>("who", "Names the connection the call came in on."),
-                    typed(|ctx, _: NoArgs| Ok(json!({ "connection": ctx.connection.get() }))),
-                ),
-        ))
+        let tools = ToolRegistry::new()
+            .with(
+                ToolDef::new::<Say>("echo", "Says it back."),
+                typed(|_, a: Say| Ok(json!({ "said": a.say }))),
+            )
+            .with(
+                ToolDef::new::<NoArgs>("who", "Names the connection the call came in on."),
+                typed(|ctx, _: NoArgs| Ok(json!({ "connection": ctx.connection.get() }))),
+            );
+        #[cfg(target_os = "linux")]
+        let tools = tools.with(
+            ToolDef::new::<NoArgs>("thread", "Names the thread the server runs on."),
+            typed(|_, _: NoArgs| Ok(json!({ "thread": super::asleep::this_thread() }))),
+        );
+        Arc::new(Self(tools))
     }
 }
 
@@ -143,7 +147,10 @@ struct Rig {
 
 impl Rig {
     fn start(config: HttpConfig) -> Rig {
-        let server = HttpServer::start(Demo::new(), config).unwrap();
+        Rig::of(HttpServer::start(Demo::new(), config).unwrap())
+    }
+
+    fn of(server: HttpServer) -> Rig {
         let addr = server.addr().unwrap();
         Rig {
             host: addr.to_string(),
@@ -261,6 +268,126 @@ fn ids_on_one_connection(rig: &Rig, calls: usize) -> Vec<String> {
         .skip(1)
         .map(|rest| rest.split('}').next().unwrap().to_owned())
         .collect()
+}
+
+/// A client that keeps its connection between calls.
+struct Kept {
+    stream: std::io::BufReader<std::net::TcpStream>,
+    headers: String,
+}
+
+impl Kept {
+    fn connect(rig: &Rig) -> Kept {
+        let stream = std::net::TcpStream::connect(rig.server.addr().unwrap()).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(8)))
+            .unwrap();
+        Kept {
+            stream: std::io::BufReader::new(stream),
+            headers: mcp_headers(&rig.host, &rig.bearer)
+                .iter()
+                .map(|(k, v)| format!("{k}: {v}\r\n"))
+                .collect(),
+        }
+    }
+
+    fn ask(&mut self, body: &str) {
+        let request = format!(
+            "POST /mcp HTTP/1.1\r\n{}Content-Length: {}\r\n\r\n{body}",
+            self.headers,
+            body.len()
+        );
+        self.stream.get_mut().write_all(request.as_bytes()).unwrap();
+    }
+
+    /// The answer to what was asked, or `None` when the server closed the
+    /// connection instead.
+    fn answer(&mut self) -> Option<Value> {
+        use std::io::BufRead as _;
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            match self.stream.read_line(&mut line) {
+                Ok(0) => return None,
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => return None,
+                read => read.expect("neither an answer nor a close"),
+            };
+            let line = line.trim_end().to_ascii_lowercase();
+            if line.is_empty() {
+                break;
+            }
+            if let Some(n) = line.strip_prefix("content-length:") {
+                length = n.trim().parse().unwrap();
+            }
+        }
+        let mut body = vec![0; length];
+        self.stream.read_exact(&mut body).unwrap();
+        Some(serde_json::from_slice(&body).unwrap())
+    }
+
+    /// What tool `name`, which takes nothing, answers.
+    fn call(&mut self, name: &str) -> Option<Value> {
+        let call = json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+            "params": { "name": name, "arguments": {} } });
+        self.ask(&call.to_string());
+        Some(self.answer()?["result"]["structuredContent"].take())
+    }
+}
+
+/// Longer than a request may take to come in, so that a server that times a
+/// connection at rest is seen to.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_client_that_stays_connected_and_asks_nothing_wakes_nothing() {
+    let rig = Rig::start(config());
+    let mut client = Kept::connect(&rig);
+    let who = client.call("who").unwrap();
+    let thread = client.call("thread").unwrap();
+    let thread = thread["thread"].as_str().unwrap();
+    let before = super::asleep::sleeps(thread);
+    std::thread::sleep(std::time::Duration::from_secs(6));
+    let woke = super::asleep::sleeps(thread) - before;
+    assert_eq!(woke, 0, "the server was woken with nothing asked of it");
+    assert_eq!(client.call("who"), Some(who), "the connection is another");
+}
+
+#[test]
+fn a_connection_at_rest_gives_its_place_to_a_client_that_comes() {
+    let mut cfg = config();
+    cfg.max_connections = 2;
+    let rig = Rig::start(cfg);
+    let (mut first, mut second) = (Kept::connect(&rig), Kept::connect(&rig));
+    assert!(first.call("who").is_some());
+    let kept = second.call("who").unwrap();
+    // The first has asked since, so the second has rested longer.
+    assert!(first.call("who").is_some());
+    let mut third = Kept::connect(&rig);
+    assert!(
+        third.call("who").is_some(),
+        "the client that came is let in"
+    );
+    assert_eq!(second.answer(), None, "{kept} was not closed for it");
+    assert!(first.call("who").is_some(), "one place was needed, not two");
+}
+
+#[test]
+fn a_connection_whose_call_is_not_answered_yet_keeps_its_place() {
+    let mut cfg = config();
+    cfg.max_connections = 1;
+    let (rig, [came, dropped]) = Waits::serve(cfg);
+    let mut client = Kept::connect(&rig);
+    // It was at rest once, and is no longer.
+    client.ask(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#);
+    assert!(client.answer().is_some());
+    client.ask(CALL);
+    came.recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the call came");
+    assert_eq!(Kept::connect(&rig).answer(), None, "there was no place");
+    assert!(dropped.try_recv().is_err(), "the call was cut");
+    let stream = client.stream.get_ref();
+    stream.set_nonblocking(true).unwrap();
+    let open = stream.peek(&mut [0]).unwrap_err();
+    assert_eq!(open.kind(), std::io::ErrorKind::WouldBlock);
 }
 
 #[test]
@@ -624,10 +751,31 @@ fn sigint_removes_the_token_file_and_the_socket() {
     assert!(!socket, "the socket was left");
 }
 
-/// Answers nothing until its call is dropped, and says when it was.
+/// Answers nothing until its call is dropped, and says when it came and
+/// when it was dropped.
 struct Waits {
     tools: ToolRegistry,
+    came: std::sync::mpsc::SyncSender<()>,
     dropped: std::sync::mpsc::SyncSender<()>,
+}
+
+impl Waits {
+    /// A server of one, what hears that a call came, and what hears that it
+    /// was dropped.
+    fn serve(config: HttpConfig) -> (Rig, [std::sync::mpsc::Receiver<()>; 2]) {
+        let (came, hears_it_came) = std::sync::mpsc::sync_channel(1);
+        let (dropped, hears_it_dropped) = std::sync::mpsc::sync_channel(1);
+        let surface = Arc::new(Waits {
+            tools: ToolRegistry::new().with(
+                ToolDef::new::<Say>("echo", "Waits for ever."),
+                typed(|_, a: Say| Ok(json!({ "said": a.say }))),
+            ),
+            came,
+            dropped,
+        });
+        let rig = Rig::of(HttpServer::start(surface, config).unwrap());
+        (rig, [hears_it_came, hears_it_dropped])
+    }
 }
 
 struct Tell(std::sync::mpsc::SyncSender<()>);
@@ -655,6 +803,7 @@ impl McpSurface for Waits {
         _ctx: &'a ljos_mcp_core::CallCtx,
         _args: Value,
     ) -> ljos_mcp_core::ToolFuture<'a> {
+        let _ = self.came.try_send(());
         let tell = Tell(self.dropped.clone());
         Box::pin(async move {
             std::future::pending::<()>().await;
@@ -666,34 +815,16 @@ impl McpSurface for Waits {
 
 #[test]
 fn a_call_whose_client_went_away_is_dropped() {
-    let (dropped, told) = std::sync::mpsc::sync_channel(1);
-    let surface = Arc::new(Waits {
-        tools: ToolRegistry::new().with(
-            ToolDef::new::<Say>("echo", "Waits for ever."),
-            typed(|_, a: Say| Ok(json!({ "said": a.say }))),
-        ),
-        dropped,
-    });
-    let server = HttpServer::start(surface, config()).unwrap();
-    let addr = server.addr().unwrap();
-    let (host, bearer) = (
-        addr.to_string(),
-        format!("Bearer {}", server.token().as_str()),
-    );
-    let mut stream = std::net::TcpStream::connect(addr).unwrap();
-    let mut request = String::from("POST /mcp HTTP/1.1\r\n");
-    for (k, v) in mcp_headers(&host, &bearer) {
-        request.push_str(&format!("{k}: {v}\r\n"));
-    }
-    request.push_str(&format!("Content-Length: {}\r\n\r\n{CALL}", CALL.len()));
-    stream.write_all(request.as_bytes()).unwrap();
+    let (rig, [_, told]) = Waits::serve(config());
+    let mut client = Kept::connect(&rig);
+    client.ask(CALL);
     // Not answered: the call is waiting.
     let wait = std::time::Duration::from_secs(5);
     assert!(
         told.recv_timeout(std::time::Duration::from_secs(6))
             .is_err()
     );
-    drop(stream);
+    drop(client);
     // A watch dropped is what lets go of what its client held.
     told.recv_timeout(wait)
         .expect("the call outlived its client");
