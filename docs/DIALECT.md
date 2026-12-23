@@ -4768,10 +4768,13 @@ is offered as taking
 ```
 
 - A record is an object whose optional fields are left out of
-  `required`, an argument's closed with `additionalProperties: false`; an array is
-  `items`, a literal is a `const`, a union of strings is an `enum` and another union is
-  `anyOf`. `undefined` in a union is dropped: a field that may be left
-  out is optional instead.
+  `required`, an argument is closed with `additionalProperties: false`;
+  an array is `items`, a literal is a `const`, a union of strings is an
+  `enum` and another union is `anyOf`. `undefined` in a union is dropped:
+  a field that may be left out is optional instead. An intersection of
+  object types is one object with the members of all of them; any other
+  (`` `a${string}` & `${string}b` ``) is `allOf` its types, without the
+  members a string or an array cannot carry in JSON.
 - An index signature says what the keys it reads take. A string one is
   the `additionalProperties`; a number one and a template one
   (`` [key: `data-${string}`]: string ``) are `patternProperties`, each
@@ -4780,11 +4783,14 @@ is offered as taking
   alone is a string with that `pattern`. A regular expression cannot find
   every such key (a number name of more than 15 significant digits, or
   whose size is under 1e-307 or 1e308 and over, a `${number}` of more than
-  200 digits): one it leaves out is held to the
-  string index, or with none refused, as a key near one is (`-0`,
-  `row-1e400`). A number's key is the text JavaScript writes of it, so
-  `1e21` is the key `1e+21`, never `1000000000000000000000`. The server reads a pattern with ECMA-262's `u` flag, as
-  JSON Schema has it. It refuses a string held to a pattern it cannot
+  200 digits, a letter outside ASCII in an `Uppercase<string>`): one it
+  leaves out is held to the string index, or with none refused, as a key
+  near one is (`-0`, `row-1e400`). A `${number}` in a case
+  (`` `N${Uppercase<`${number}`>}` ``) is any number that case leaves as
+  it is: `N1.5` and `N1E3`, not `N1e3`. A number's key is the text
+  JavaScript writes of it, so `1e21` is the key `1e+21`, never
+  `1000000000000000000000`. The server reads a pattern with ECMA-262's
+  `u` flag, as JSON Schema has it. It refuses a string held to a pattern it cannot
   read, and takes a key of an object only if the key fits both ways such
   a pattern could go: held to its schema, and, when no pattern it reads
   matches, to `additionalProperties`.
@@ -5011,10 +5017,36 @@ returns:real`), and gives `unknown` for any other; Qt's table never says. It let
 role, a member only the running program knows, and an alias (whose type is
 its target's).
 
+An intersection, `A & B`, takes what each of its types takes, and has the
+members of all of them. A member of more than one of them is of each of
+theirs, and so is what a key that several index signatures cover reads:
+of `` { [k: `a${string}`]: X; [k: `${string}b`]: Y } ``, `"ab"` reads
+`X & Y`. It is written as TypeScript writes it, by its types or by its
+alias. Two types no value is both of leave `never`: `string & number`, and
+object types that a literal member tells apart (`{ on: "a" } &
+{ on: "b" }`). Where that member is no literal (`{ on: string } &
+{ on: number }`), the object type stays and only the member is `never`. An
+intersection of several functions is not resolved as TypeScript's
+overloads are: a call of one is let by.
+
+An index signature's key is `string`, `number`, `symbol`, a template
+literal type, or a union of them. One keyed by a literal or a type
+parameter is an error at the key, TypeScript's TS1337, which names the
+`Record<K, T>` to write instead.
+
+A member keyed by a well-known symbol (`[Symbol.iterator]`,
+`[Symbol.toStringTag]`) is held to what TypeScript's library declares of
+an array, a string, a `Map`, a generator, a `Promise` and the other
+values the checker knows. `Iterator<T>` and `AsyncIterator<T>` are types;
+what their `next` gives is not compared. `Iterable<T>` and `Set<T>` are
+let by.
+
 How it holds the other rules:
 
 - `ts-no-cast`: `as T`, `<T>x` and `x!` are errors, at the `as`, the
-  `<T>` or the `!`. `as const` asserts nothing and is allowed. A
+  `<T>` or the `!`. `as const` asserts nothing and is allowed, and a
+  template it follows is of the strings it can make: `` `row-${n}` as
+  const `` is `` `row-${number}` `` of a number `n`. A
   decoder's result is no exception: a decoder narrows, and nothing
   casts (§4.4).
 - `ts-switch-exhaustive`: a `switch` with no `default` on a union of
