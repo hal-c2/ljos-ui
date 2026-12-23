@@ -3910,15 +3910,8 @@ impl Engine {
     /// lets it run again: an object that is not complete yet goes without
     /// a word. What it owns is not affected.
     pub(crate) fn hush_destruction(&self, obj: ObjectId, hushed: bool) {
-        let key = MetaRef::Static(<crate::qtqml::Component as LjosType>::static_meta()).type_id();
-        let mut store = self.inner.store.borrow_mut();
-        let attached = store
-            .objects
-            .get(obj)
-            .and_then(|h| h.attached.iter().find(|(k, _)| *k == key))
-            .map(|(_, a)| *a);
-        if let Some(h) = attached.and_then(|a| store.objects.get_mut(a)) {
-            h.flags.set(ObjectFlags::DESTRUCTION_TOLD, hushed);
+        if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(obj) {
+            h.flags.set(ObjectFlags::DESTRUCTION_HUSHED, hushed);
         }
     }
 

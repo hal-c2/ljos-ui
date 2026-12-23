@@ -855,6 +855,150 @@ fn a_job_called_off_tells_only_what_was_complete() {
     assert!(ends.iter().all(Result::is_err), "{ends:?}");
 }
 
+/// A slice's `check` that says stop when it is asked for the `n`th time.
+fn on_the(n: usize) -> impl Fn() -> bool {
+    let asked = Cell::new(0);
+    move || {
+        asked.set(asked.get() + 1);
+        asked.get() >= n
+    }
+}
+
+/// Frames' slices, unlike `|| true`, do not stop at each place they can:
+/// here the first ends among the objects, and the second goes past the
+/// bindings and the native hooks to a handler.
+#[test]
+fn a_job_let_go_among_the_handlers_tells_only_what_was_complete() {
+    let mut applying = 0;
+    let mut among_handlers = 0;
+    for first in 1.. {
+        let mut paused_applying = false;
+        for second in 1.. {
+            let h = engine();
+            let root = h.load(LATE);
+            let page = h.get(root, "page").as_object().unwrap();
+            let stays = h.get(root, "stays").as_object().unwrap();
+            let (mut job, handle) = half_made(&h, root, page, 0);
+            let _ = job.step(&on_the(first));
+            // 0 before the first object is applied, 1 once the job is done.
+            paused_applying = handle.progress() > 0.0 && handle.progress() < 1.0;
+            if !paused_applying {
+                break;
+            }
+            let _ = job.step(&on_the(second));
+            if handle.result().is_some() {
+                break;
+            }
+            let made = h.num(root, "made");
+            among_handlers += usize::from(made > 0.0 && made < 3.0);
+            if second % 2 == 0 {
+                handle.cancel();
+            } else {
+                h.engine.destroy_now(stays);
+            }
+            let _ = job.step(&|| true);
+            assert!(handle.result().unwrap().is_err());
+            assert_eq!(
+                h.get(root, "told"),
+                h.get(root, "made"),
+                "slices of {first} and {second}"
+            );
+        }
+        applying += usize::from(paused_applying);
+        // The first slice went past the objects.
+        if applying > 0 && !paused_applying {
+            break;
+        }
+    }
+    assert!(applying > 2, "{applying}");
+    assert!(among_handlers > 0);
+}
+
+/// The attached object is made by a binding, after the pause that hushed
+/// what it is attached to.
+#[test]
+fn a_job_called_off_does_not_tell_what_attached_itself_late() {
+    let mut attached = 0;
+    for steps in 0.. {
+        let h = engine();
+        // As an application runs them: each binding is a step of its own.
+        h.engine.set_eager_bindings(true);
+        let root = h.load(
+            r#"import QtQuick
+Item {
+  id: root
+  property int made: 0
+  property int told: 0
+  Component.onDestruction: console.log("gone")
+  property Item page: Item {
+    property Component own: Component {
+      Item {
+        property int a: {
+          console.log("listens");
+          Component.completed.connect(() => root.made++);
+          Component.destruction.connect(() => root.told++);
+          return 1;
+        }
+        Item {
+          property int b: {
+            console.log("listens");
+            Component.completed.connect(() => root.made++);
+            Component.destruction.connect(() => root.told++);
+            return 1;
+          }
+        }
+      }
+    }
+  }
+  property Item stays: Item {}
+}
+"#,
+        );
+        let page = h.get(root, "page").as_object().unwrap();
+        let stays = h.get(root, "stays").as_object().unwrap();
+        let (mut job, handle) = half_made(&h, root, page, steps);
+        if handle.result().is_some() {
+            assert_eq!(h.get(root, "made"), Value::from(2));
+            break;
+        }
+        attached += usize::from(!h.log().is_empty());
+        handle.cancel();
+        let _ = job.step(&|| true);
+        h.engine.destroy_now(stays);
+        assert_eq!(h.get(root, "told"), h.get(root, "made"), "{steps}");
+    }
+    assert!(attached > 0);
+}
+
+/// As in Qt: what has yet to hear that it is complete when a handler lets
+/// go of the tree hears neither that nor that it goes.
+#[test]
+fn a_handler_that_lets_go_of_its_tree_is_the_last_to_run() {
+    let h = engine();
+    let root = h.load(LATE);
+    let page = h.get(root, "page").as_object().unwrap();
+    let (mut job, handle) = half_made(&h, root, page, 0);
+    while handle.progress() == 0.0 {
+        let _ = job.step(&|| true);
+    }
+    assert!(handle.result().is_none());
+    let made = h.engine.property_index(root, "made").unwrap();
+    let making = handle.clone();
+    h.engine
+        .watch(root, made, move |e, _| {
+            if let Some(o) = making.half_made() {
+                e.announce_destruction(o);
+            }
+        })
+        .unwrap();
+    while matches!(job.step(&|| false), ljos_runtime::JobPoll::Yield) {}
+    if let Some(Ok(o)) = handle.result() {
+        h.engine.destroy_now(o);
+    }
+    assert_eq!(h.get(root, "made"), Value::from(1));
+    assert_eq!(h.get(root, "told"), Value::from(1));
+}
+
 #[test]
 fn a_job_goes_on_without_its_component_while_the_tree_stands() {
     let h = engine();

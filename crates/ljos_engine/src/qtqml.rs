@@ -482,7 +482,9 @@ impl Engine {
                 };
                 let contexts = h.ext.as_ref().map_or(&[][..], |e| &e.contexts[..]);
                 if expanded {
-                    if let Some((_, a)) = h.attached.iter().find(|(k, _)| *k == key) {
+                    if !h.flags.contains(ObjectFlags::DESTRUCTION_HUSHED)
+                        && let Some((_, a)) = h.attached.iter().find(|(k, _)| *k == key)
+                    {
                         told.push((contexts.first().copied().unwrap_or(h.context), *a));
                     }
                     continue;
