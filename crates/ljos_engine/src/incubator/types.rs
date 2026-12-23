@@ -51,12 +51,16 @@ pub(crate) struct TypeFaces {
 /// `Qt.createComponent` does. A file of Qt's QML has `Qt`, and none of them.
 /// `__ljos_as` is what the compiler writes for a cast (`value as Type`).
 pub(crate) const TYPE_FACES: &str = r#"
+// A proxy's trap may throw, and one taken back does: neither is a group.
+globalThis.__ljos_isGroup = (v) => {
+  if (v === null || typeof v !== "object") return false;
+  try { return Object.hasOwn(v, "__ljosGroupOf") } catch { return false }
+};
 globalThis.__ljos_typeFace = (enums, index, root) =>
   Object.defineProperty(enums, Symbol.hasInstance, {
     // A group (`rect.border`) is an object of its own to a script, though the
     // engine keeps its members with the object that has it.
-    value: (v) => __ljos_instanceOf(v, index) ||
-      (root && v !== null && typeof v === "object" && Object.hasOwn(v, "__ljosGroupOf")),
+    value: (v) => __ljos_instanceOf(v, index) || (root && __ljos_isGroup(v)),
   });
 globalThis.__ljos_typeFaceAt = (enums, index, root, name, url) => {
   const face = __ljos_typeFace(enums, index, root);

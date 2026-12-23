@@ -183,3 +183,21 @@ Feature: A QML type on the right of instanceof
       """
     Then the property "rectIsItem" of "root" is true
     And the property "timerIsItem" of "root" is false
+
+  Scenario: What throws when it is looked into is no object
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        objectName: "root"
+        property string is
+        Component.onCompleted: {
+          const gone = Proxy.revocable({}, {}); gone.revoke()
+          const no = () => { throw new Error("no") }
+          const shut = new Proxy({}, { get: no, has: no, getOwnPropertyDescriptor: no, getPrototypeOf: no })
+          is = [gone.proxy, shut].map(it =>
+            [it instanceof QtObject, it instanceof Item, it as QtObject, it as Item].join()).join(" ")
+        }
+      }
+      """
+    Then the property "is" of "root" is "false,false,, false,false,,"
