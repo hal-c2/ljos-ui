@@ -137,6 +137,43 @@ Feature: A checker message names the types as TypeScript writes them, where Type
       ljos: 2 errors
       """
 
+  # TypeScript: TS18048 at 14:50; TS2322 at 17:3 and 21:3.
+  Scenario: An assignment that reads its target first reads what the target holds there
+    Given the file "messages.ts" without its indentation:
+      """ts
+      export function unset(k: "a" | "b" | undefined): "b" {
+        if (k === "a") return "b"
+        k ??= "b"
+        return k
+      }
+      export function count(n: number | undefined): number {
+        if (n === undefined) return 0
+        n += 1
+        return n
+      }
+      export const given = (k: "a" | "b"): "b" => (k &&= "b")
+      export const truth = (b: boolean): true => (b ||= true)
+      export const twice = (n: number | undefined) => (n &&= n * 2)
+      export const first = (n: number | undefined) => (n += 1)
+      export function kept(n: number | undefined): number {
+        n &&= 1
+        return n
+      }
+      export function other(k: "a" | "b"): "a" {
+        k &&= "b"
+        return k
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      messages.ts:14:50: error: `+` needs numbers or a string, and this is a number or undefined [ts-assign-type]
+      messages.ts:17:3: error: this function returns a number; this gives it a number or undefined [ts-assign-type]
+      messages.ts:21:3: error: this function returns `"a"`; this gives it `"b"` [ts-assign-type]
+      2 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
+
   # TypeScript: TS2322 at 1:50, 2:43, 3:49, 4:52, 5:49 and 5:57.
   Scenario: Each member and element that does not fit is said at its key, its element or an arrow's body
     Given the file "messages.ts" without its indentation:
