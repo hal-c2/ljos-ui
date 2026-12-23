@@ -137,7 +137,7 @@ impl LjosFrontEnd {
     /// root use (`ljos check --port`). Whether Ljós has them is for
     /// [`api::status`](crate::api::status) to say.
     pub fn api_uses(&self) -> Usage {
-        usage::collect(&self.root)
+        usage::collect(self)
     }
 
     /// What the front end alone finds in `files`, with the lints when

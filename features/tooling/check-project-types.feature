@@ -13,7 +13,8 @@ Feature: Checking a project whose types are described by its ljostypes.json
   types are checked as the build checks them, so a program that uses them
   checks clean, and a name none of them has is still a mistake. A file
   that is absent is nothing to say; one that was found or named and cannot
-  be read stops the check.
+  be read stops the check. `ljos check --port` reads it the same way, and
+  the import path: what the program has of its own is not Ljós's to lack.
 
   Background:
     Given the file "ljostypes.json":
@@ -275,3 +276,95 @@ Feature: Checking a project whose types are described by its ljostypes.json
         | text                         | says                               |
         | not json                     | expected                           |
         | {"format": 1, "modules": []} | type dump format 1 where 2 is read |
+
+  Rule: `ljos check --port` leaves out what the program registers itself
+
+    # A module Ljós does not build has its types stand in as an empty Item, for any name nothing
+    # else the file imports has: a program's own type beside one was listed as QtQuick's.
+    # https://github.com/hal-c2/ljos-ui/issues/1656
+    Scenario: A type ljostypes.json describes is not missing
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import App.Gauges
+        import QtWebEngine
+
+        Item {
+            Gauge { value: 3; onTapped: value = 0 }
+        }
+        """
+      When the author runs "ljos check --port --deny-missing ."
+      Then the command exits with status 0
+      And the command's output does not mention "Gauge"
+
+    Scenario: A type of a module Ljós does not build is missing from that module
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import App.Gauges
+        import QtWebEngine
+
+        Item {
+            Gauge { value: 3 }
+            WebEngineView { }
+        }
+        """
+      When the author runs "ljos check --port --json ."
+      Then the command exits with status 0
+      And the command's output mentions ""module": "QtWebEngine""
+      And the command's output mentions ""type": "WebEngineView""
+      And the command's output does not mention "Gauge"
+
+    # Nothing says which of the two modules has the type, so nothing says Ljós lacks it.
+    Scenario: A name that may be of either of two modules is unknown, not missing
+      Given the file "apps/Main.qml":
+        """qml
+        import QtQuick
+        import App.Gauges
+        import QtWebEngine
+
+        Item {
+            Gauge { value: 3; onTapped: value = 0 }
+        }
+        """
+      When the author runs "ljos check --port --deny-missing apps"
+      Then the command exits with status 0
+      And the command's output mentions "Gauge"
+      And the command's output mentions "cannot place 1"
+
+    Scenario: The file named with --types is read for the report too
+      Given the file "ui/Main.qml":
+        """qml
+        import QtQuick
+        import App.Gauges
+
+        Gauge { }
+        """
+      When the author runs "ljos check --port --types ljostypes.json ui"
+      Then the command exits with status 0
+      And the command's output does not mention "Gauge"
+
+    Scenario: A module on the import path is the program's too
+      Given the file "shared/Parts/qmldir":
+        """
+        module Parts
+        Badge 1.0 Badge.qml
+        """
+      And the file "shared/Parts/Badge.qml":
+        """qml
+        import QtQuick
+        Rectangle { width: 40; height: 20 }
+        """
+      And the file "ui/Main.qml":
+        """qml
+        import QtQuick
+        import Parts
+
+        Item {
+            Badge { radius: 3 }
+        }
+        """
+      When the author runs "ljos check --port ui -I shared"
+      Then the command exits with status 0
+      And the command's output mentions "1 files"
+      And the command's output does not mention "Badge"

@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ljos_mcp_author::{Diagnostic, FrontEnd, LjosFrontEnd, Severity};
+use ljos_mcp_author::{Diagnostic, FrontEnd, LjosFrontEnd, Resolution, Severity};
 use ljos_mcp_core::{ErrorCode, SurfaceError};
 
 fn fixtures() -> PathBuf {
@@ -722,6 +722,126 @@ fn a_type_given_as_a_component_is_a_use_of_it() {
         .map(|u| u.type_name.as_str())
         .collect();
     assert_eq!(types, ["Item", "Loader", "Rectangle"], "{usage:?}");
+}
+
+/// The types `names` of `App.Gauges`, which the program registers.
+fn gauges(names: &[&str]) -> Vec<(String, String)> {
+    names
+        .iter()
+        .map(|&name| ("App.Gauges".to_owned(), name.to_owned()))
+        .collect()
+}
+
+/// `Module:Type` and `Module:Type.member` of each use in `Main.qml`, with a
+/// `?` before one the front end could not place.
+fn uses(
+    files: &[(&str, &str)],
+    types: &[(String, String)],
+    import_path: &[PathBuf],
+) -> Vec<String> {
+    let dir = project(files);
+    let usage = LjosFrontEnd::new(dir.path())
+        .with_types(types.iter().cloned())
+        .with_import_path(import_path.iter().cloned())
+        .api_uses();
+    usage
+        .uses
+        .iter()
+        .filter(|used| used.file == "Main.qml")
+        .map(|used| {
+            let unsure = match used.resolution {
+                Resolution::Resolved => "",
+                Resolution::Unresolved(_) => "?",
+            };
+            let member = used
+                .member
+                .as_ref()
+                .map_or_else(String::new, |member| format!(".{member}"));
+            format!("{unsure}{}:{}{member}", used.module, used.type_name)
+        })
+        .collect()
+}
+
+#[test]
+fn a_type_the_program_registers_is_a_use_of_nothing() {
+    let main = "import QtQuick\nimport App.Gauges\nimport QtWebEngine\n\
+        Item {\n    Gauge { value: 3; onTapped: value = 0 }\n    Gauge.level: 2\n}\n";
+    assert_eq!(
+        uses(&[("Main.qml", main)], &gauges(&["Gauge"]), &[]),
+        ["QtQuick:Item"]
+    );
+    // Nor is what is built on it, but for the name it has not.
+    let built =
+        "import QtQuick\nimport App.Gauges\nItem {\n    Dial { value: 3 }\n    Needle { }\n}\n";
+    assert_eq!(
+        uses(
+            &[
+                ("Main.qml", built),
+                ("Dial.qml", "import App.Gauges\nGauge { }\n")
+            ],
+            &gauges(&["Gauge"]),
+            &[]
+        ),
+        ["QtQuick:Item", "?:Needle"]
+    );
+}
+
+/// The last import that gives a name is the one meant.
+#[test]
+fn a_described_type_is_the_program_s_only_where_the_file_means_it() {
+    let types = gauges(&["Rectangle"]);
+    let after = "import QtQuick\nimport App.Gauges\nRectangle { }\n";
+    assert!(uses(&[("Main.qml", after)], &types, &[]).is_empty());
+    let before = "import App.Gauges\nimport QtQuick\nRectangle { }\n";
+    assert_eq!(
+        uses(&[("Main.qml", before)], &types, &[]),
+        ["QtQuick:Rectangle"]
+    );
+    let qualified = "import App.Gauges as G\nimport QtQuick\nG.Rectangle { Rectangle { } }\n";
+    assert_eq!(
+        uses(&[("Main.qml", qualified)], &types, &[]),
+        ["QtQuick:Rectangle"]
+    );
+}
+
+/// What stands in for a type is an `Item`; the file named the type.
+#[test]
+fn a_type_that_stands_in_is_a_use_of_its_own_module() {
+    let main = "import QtQuick\nimport QtWebEngine\nItem {\n    WebEngineView { }\n}\n";
+    assert_eq!(
+        uses(&[("Main.qml", main)], &[], &[]),
+        ["QtQuick:Item", "QtWebEngine:WebEngineView"]
+    );
+}
+
+/// `App.Gauges` may have the name as well as `QtWebEngine`, unless a table
+/// says what the second has.
+#[test]
+fn a_name_of_one_of_two_modules_no_table_describes_is_not_placed() {
+    let main = "import QtQuick\nimport App.Gauges\nimport QtWebEngine\nItem {\n    Gauge { value: 3 }\n}\n";
+    let found = uses(&[("Main.qml", main)], &[], &[]);
+    let gauge = if qt_types::module("QtWebEngine").is_some() {
+        "?App.Gauges:Gauge"
+    } else {
+        "?:Gauge"
+    };
+    assert_eq!(found, ["QtQuick:Item", gauge]);
+}
+
+/// A type of the import path is known by its name, so what is written on it
+/// is a use of nothing.
+#[test]
+fn a_type_of_the_import_path_is_a_use_of_nothing() {
+    let shared = project(&[
+        ("Parts/qmldir", "module Parts\nBadge 1.0 Badge.qml\n"),
+        (
+            "Parts/Badge.qml",
+            "import QtQuick\nRectangle { Text { } }\n",
+        ),
+    ]);
+    let main = "import QtQuick\nimport Parts\nItem {\n    Badge { radius: 3 }\n}\n";
+    let path = shared.path().canonicalize().unwrap();
+    assert_eq!(uses(&[("Main.qml", main)], &[], &[path]), ["QtQuick:Item"]);
 }
 
 #[test]
