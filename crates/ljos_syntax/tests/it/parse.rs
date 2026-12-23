@@ -70,6 +70,22 @@ fn header() {
         pragmas,
         [("Singleton", None), ("ComponentBehavior", Some("Bound"))]
     );
+    // A list, which may go on to the next line.
+    for list in [
+        "Addressable, Assertable",
+        "Addressable,Assertable;",
+        "Addressable\n  , Assertable",
+    ] {
+        let source = format!("pragma ValueTypeBehavior: {list}\nimport QtQuick\nItem {{}}\n");
+        let document = parse(&allocator, &source);
+        let pragmas: Vec<_> = document.pragmas.iter().map(|p| (p.name, p.value)).collect();
+        assert_eq!(
+            pragmas,
+            [("ValueTypeBehavior", Some("Addressable, Assertable"))],
+            "{list}"
+        );
+        assert_eq!(document.imports.len(), 1, "{list}");
+    }
 
     let imports: Vec<_> = document
         .imports

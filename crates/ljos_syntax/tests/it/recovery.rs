@@ -310,6 +310,22 @@ Item { a: 1 }
 }
 
 #[test]
+fn a_pragma_list_that_ends_in_a_comma_loses_only_itself() {
+    let source = "\
+pragma Singleton
+pragma ValueTypeBehavior: Addressable,
+import QtQuick
+Item { a: 1 }
+";
+    let r = recover(source);
+    assert_eq!(r.pragmas, vec!["Singleton"]);
+    assert_eq!(r.imports, vec!["import QtQuick"]);
+    assert_eq!(r.root, "Item");
+    assert_eq!(r.positions.len(), 1);
+    assert!(!r.panicked);
+}
+
+#[test]
 fn a_root_without_a_brace_keeps_its_members() {
     let r = recover("import QtQuick\nItem\n    a: 1\n    b: 2\n}\n");
     assert_eq!(r.root, "Item");

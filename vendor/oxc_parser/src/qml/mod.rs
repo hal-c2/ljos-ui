@@ -16,6 +16,7 @@ use oxc_ast::ast::{
 };
 use oxc_diagnostics::Diagnostics;
 use oxc_span::{GetSpan, Span};
+use oxc_str::Str;
 
 use crate::{
     ParserImpl,
@@ -138,13 +139,28 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         let start = self.cur_start();
         self.bump_any();
         let name = self.parse_identifier_name().name.as_str();
-        let value = if self.eat(Kind::Colon) {
-            Some(self.parse_identifier_name().name.as_str())
-        } else {
-            None
-        };
+        let value = self.eat(Kind::Colon).then(|| self.parse_qml_pragma_value());
         self.bump(Kind::Semicolon);
         LjosPragma { span: self.end_span(start), name, value }
+    }
+
+    /// `Bound`, or a list: `Addressable, Assertable`.
+    fn parse_qml_pragma_value(&mut self) -> &'a str {
+        let first = self.parse_identifier_name().name.as_str();
+        if !self.at(Kind::Comma) {
+            return first;
+        }
+        let mut list = String::from(first);
+        while self.eat(Kind::Comma) {
+            // `import` would pass for a name, and the next line be lost.
+            if self.at(Kind::Import) {
+                self.set_unexpected();
+                break;
+            }
+            list.push_str(", ");
+            list.push_str(self.parse_identifier_name().name.as_str());
+        }
+        Str::from_str_in(&list, self).as_str()
     }
 
     fn parse_qml_import(&mut self) -> LjosImport<'a> {

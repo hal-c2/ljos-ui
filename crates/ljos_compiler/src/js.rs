@@ -51,9 +51,9 @@ pub(crate) enum As {
     /// Qt's QML: the value where it is of the type, else null, so the
     /// running program asks ([`Analysis::casts`]).
     Cast,
-    /// [`As::Cast`] in a file whose `pragma ValueTypeBehavior` lets it cast
-    /// to value types (`5 as int`), which are the types of a small letter:
-    /// those casts leave the value as it is.
+    /// [`As::Cast`] in a file whose `pragma ValueTypeBehavior: Addressable`
+    /// lets it name value types (`5 as int`), which are the types of a small
+    /// letter: those casts leave the value as it is.
     CastToObjects,
 }
 
@@ -62,7 +62,9 @@ impl As {
     /// is `behavior`.
     pub fn in_file(behavior: Option<&str>) -> As {
         match behavior {
-            Some(b) if b.contains("Addressable") || b.contains("Assertable") => As::CastToObjects,
+            // Qt 6.11: `Assertable` alone names none: `5 as int` is a
+            // ReferenceError there, as with no pragma.
+            Some(b) if b.contains("Addressable") => As::CastToObjects,
             _ => As::Cast,
         }
     }
@@ -1825,6 +1827,12 @@ mod tests {
             LinkKind::Call(None)
         );
         // A file that casts to value types, which are left as they are.
+        for behavior in [None, Some("Copy"), Some("Reference"), Some("Assertable")] {
+            assert_eq!(As::in_file(behavior), As::Cast, "{behavior:?}");
+        }
+        for behavior in ["Addressable", "Addressable, Assertable"] {
+            assert_eq!(As::in_file(Some(behavior)), As::CastToObjects);
+        }
         let mode = As::in_file(Some("Addressable"));
         let analysis =
             analyze_with("[5 as int, a as Item]", Form::Expression, &[], &[], mode).unwrap();

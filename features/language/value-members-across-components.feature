@@ -201,10 +201,13 @@ Feature: Members of a value given by a component and by its use
         property font whole: Qt.font({ pixelSize: 9 })
         Plain { id: label; size: root.size; font: root.whole }
         readonly property int is: label.font.pixelSize
+        Plain { id: other; size: root.size; font.bold: true }
+        readonly property string beside: [other.font.pixelSize, other.font.bold].join()
       }
       """
     When the property "size" of "root" is set to 24
     Then the property "is" of "root" is 9
+    And the property "beside" of "root" is "24,true"
 
   @qt-parity
   Scenario: A control's font size follows beside a member its use gives

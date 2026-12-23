@@ -65,10 +65,10 @@ fn an_empty_line_follows_the_imports_and_none_is_added_between_them() {
 
 #[test]
 fn pragmas_and_imports_are_spaced_and_not_sorted() {
-    let source = "pragma ComponentBehavior:Bound;\nimport  QtQuick.Controls   as   C ;\nimport QtQuick  2.15\nimport 'parts'  as  P\nimport \"a b/c.js\" as Lib\nItem {}\n";
+    let source = "pragma ComponentBehavior:Bound;\npragma ValueTypeBehavior:Addressable ,Assertable\nimport  QtQuick.Controls   as   C ;\nimport QtQuick  2.15\nimport 'parts'  as  P\nimport \"a b/c.js\" as Lib\nItem {}\n";
     assert_eq!(
         fmt(source),
-        "pragma ComponentBehavior: Bound\nimport QtQuick.Controls as C\nimport QtQuick 2.15\nimport 'parts' as P\nimport \"a b/c.js\" as Lib\n\nItem {}\n"
+        "pragma ComponentBehavior: Bound\npragma ValueTypeBehavior: Addressable, Assertable\nimport QtQuick.Controls as C\nimport QtQuick 2.15\nimport 'parts' as P\nimport \"a b/c.js\" as Lib\n\nItem {}\n"
     );
 }
 
