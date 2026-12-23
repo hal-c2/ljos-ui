@@ -1857,7 +1857,7 @@ impl Engine {
                     Some((_, leaf))
                         if whole.is_none()
                             && (members.bindings.is_empty()
-                                || self.members_bound(at.obj, at.prop).is_some()) =>
+                                || self.own_members_bound(at.obj, at.prop).is_some()) =>
                     {
                         Cow::Owned(only(&members, leaf))
                     }

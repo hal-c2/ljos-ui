@@ -588,6 +588,37 @@ fn override_stack_restore_modes() {
 }
 
 #[test]
+fn a_write_goes_to_the_override_the_graph_names() {
+    let g = Graph::new();
+    let r = g.root();
+    let x = g.property(r, 0).unwrap();
+    assert_eq!(g.written_override(x), None);
+    let c = g.push_cover(x, OverrideValue::Value(1)).unwrap();
+    assert_eq!(g.written_override(x), None, "a cover takes no write");
+    g.remove_override(x, c, RestoreMode::BindingOrValue)
+        .unwrap();
+
+    let a = g.push_override(x, OverrideValue::Value(2)).unwrap();
+    assert_eq!(g.written_override(x), Some(a));
+    let b = g.push_override(x, OverrideValue::Value(3)).unwrap();
+    assert_eq!(g.written_override(x), Some(b));
+    let c = g.push_cover(x, OverrideValue::Value(1)).unwrap();
+    assert_eq!(g.written_override(x), Some(b), "the one under the cover");
+    g.set(x, 7);
+    g.remove_override(x, c, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert_eq!(g.get(x), 7, "the write went there");
+    g.remove_override(x, b, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert_eq!(g.written_override(x), Some(a));
+    g.remove_override(x, a, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert_eq!(g.written_override(x), None);
+    let run = g.effect(r, |_| {}).unwrap();
+    assert_eq!(g.written_override(run), None);
+}
+
+#[test]
 fn an_override_as_a_write_leaves_what_was_only_followed_a_value() {
     let g = Graph::new();
     let r = g.root();

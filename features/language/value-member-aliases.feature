@@ -4,7 +4,7 @@
 #   https://doc.qt.io/qt-6/qml-geocoordinate.html
 #   https://doc.qt.io/qt-6/qml-georectangle.html
 #   https://doc.qt.io/qt-6/qml-geocircle.html
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.11.2 (qml6, offscreen), and what the bindings of single members keep on 6.12.1.
 
 @qt-parity
 Feature: An alias of a member of a value property
@@ -169,6 +169,116 @@ Feature: An alias of a member of a value property
       When the property "size" of "root" is set to 15
       Then the property "font.pixelSize" of "label" is 30
       And the property "font.italic" of "label" is true
+
+    Scenario: A member whose new binding fails stays what it was
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int size: 24
+          property var nothing
+          property string is
+          Pill {
+            id: pill
+            Component.onCompleted: {
+              px = Qt.binding(() => root.size); const all = [px]
+              px = Qt.binding(() => root.nothing.x); all.push(px)
+              px = 30; px = Qt.binding(() => root.nothing.x); all.push(px)
+              root.is = all.join()
+            }
+          }
+        }
+        """
+      Then the property "is" of "root" is "24,24,30"
+
+    Scenario: A member whose binding fails only while the file loads is not told of
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          property var o
+          Text { objectName: "text"; font.pixelSize: root.o.x; font.bold: true }
+          Component.onCompleted: o = { x: 13 }
+        }
+        """
+      Then the property "font.pixelSize" of "text" is 13
+      And the property "font.bold" of "text" is true
+      And the log has no warnings
+
+  Rule: The other members keep their bindings while a member is written
+
+    Background:
+      Given the file "Tag.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: tag
+          property int size: 20
+          property bool flag: true
+          property var change: null
+          property alias px: named.font.pixelSize
+          property alias bold: named.font.bold
+          readonly property string is: [px, bold].join()
+          Text {
+            id: named
+            font.pixelSize: 10
+            font.bold: tag.flag
+            onFontChanged: { const f = tag.change; tag.change = null; if (f) f(named) }
+          }
+          states: State { name: "on"; PropertyChanges { named.font.italic: true } }
+        }
+        """
+
+    Scenario: A member bound while a state is on keeps its binding, and so do the others
+      Given the QML:
+        """qml
+        import QtQuick
+        Tag {
+          id: tag
+          objectName: "tag"
+          property string did
+          Component.onCompleted: {
+            state = "on"; px = Qt.binding(() => tag.size); const all = [is]
+            size = 21; all.push(is)
+            state = ""; px = 40; all.push(is)
+            flag = false; all.push(is)
+            size = 22; all.push(is)
+            px = Qt.binding(() => tag.size); all.push(is)
+            flag = true; all.push(is)
+            did = all.join(" ")
+          }
+        }
+        """
+      Then the property "did" of "tag" is "20,true 21,true 40,true 40,false 40,false 22,false 22,true"
+
+    Scenario Outline: What a handler of the change gives <what> stays
+      Given the QML:
+        """qml
+        import QtQuick
+        Tag {
+          id: tag
+          objectName: "tag"
+          property string did
+          Component.onCompleted: {
+            change = named => { <given> }
+            px = 30; const all = [is]
+            size = 21; all.push(is)
+            flag = false; all.push(is)
+            did = all.join(" ")
+          }
+        }
+        """
+      Then the property "did" of "tag" is "<is>"
+
+      Examples:
+        | what                      | given                                                           | is                         |
+        | the whole value           | named.font = Qt.font({ pixelSize: 50 })                         | 50,false 50,false 50,false |
+        | the whole value to follow | named.font = Qt.binding(() => Qt.font({ pixelSize: tag.size })) | 20,false 21,false 21,false |
+        | the member to follow      | tag.px = Qt.binding(() => tag.size)                             | 20,true 21,true 21,false   |
+        | another member to follow  | tag.bold = Qt.binding(() => !tag.flag)                          | 30,false 30,false 30,true  |
 
   Rule: The value may be of a type a module brings
 

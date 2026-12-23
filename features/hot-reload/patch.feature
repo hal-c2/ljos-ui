@@ -80,6 +80,42 @@ Feature: What a reload changes
       And a reload happens
       Then the property "width" of "root" is 0
 
+  Rule: A member of a value whose changed binding fails stays what it was
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          property var nothing
+          Text { objectName: "label"; font.pixelSize: root.n; font.bold: root.strong }
+        }
+        """
+
+    Scenario: The member keeps its value and the others go on
+      When the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          property var nothing
+          Text { objectName: "label"; font.pixelSize: root.nothing.x; font.bold: root.strong }
+        }
+        """
+      And a reload happens
+      Then the property "font.pixelSize" of "label" is 24
+      And the log has a warning matching "Scenario.qml:8:.*TypeError"
+      When the property "strong" of "root" is set to false
+      Then the property "font.pixelSize" of "label" is 24
+      And the property "font.bold" of "label" is false
+
   Rule: A changed handler or function runs its new body
 
     Background:
