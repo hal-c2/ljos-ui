@@ -5824,7 +5824,7 @@ bindings and states without a rule.
 - DECISION: `Qt.createQmlObject` is `Component.createFromText`; its text is
   compiled as written until M5 lowers it at the call.
 - DECISION: phase 1 exposes compat on `ljos render --compat keep|lower` and
-  `ljos migrate`. `ljos run --compat` is M1 (built without `--watch`). The
+  `ljos migrate`. `ljos run --compat` is M1 (built, `--watch` too). The
   default is `keep`.
 - DECISION: no Qt corpus file is copied into the repository. Tests read the
   corpus at run time and skip when it is absent. Features use fixtures
@@ -6056,7 +6056,7 @@ bindings and states without a rule.
 M1, in this order, from §6.4's evidence:
 
 1. `ljos run --compat`, so a lowered app can be driven, not only rendered
-   (built, without `--watch`);
+   (built, with `--watch` too);
 2. `Ljos.Layout`. `QtQuick.Layouts` keeps 46 example files, and `Row` and
    `Column` keep more by group;
 3. the `Ljos.Ui` types the corpus keeps for: `Image`, `Behavior` and the
