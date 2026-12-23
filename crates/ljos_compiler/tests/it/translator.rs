@@ -64,6 +64,30 @@ Item {
 }
 
 #[test]
+fn pragma_translator_names_a_context_with_a_string() {
+    let file = compile(
+        "Page",
+        r#"
+pragma Translator: "My \"Own\" Context"
+import QtQuick
+Item {
+    property int count: 2
+    Text { text: qsTr("Open") }
+    function label() { return qsTr("%n file(s)", "", count) }
+}
+"#,
+    );
+    assert_eq!(file.translations[0].context, "My \"Own\" Context");
+    assert!(
+        file.js
+            .source
+            .contains(r#"const qsTr = __ljos_qsTr("My \"Own\" Context");"#),
+        "{}",
+        file.js.source
+    );
+}
+
+#[test]
 fn a_file_whose_scripts_do_not_translate_binds_nothing() {
     let file = compile(
         "Page",

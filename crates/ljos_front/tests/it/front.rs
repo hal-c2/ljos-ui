@@ -1213,7 +1213,12 @@ fn a_pragma_is_kept_in_the_summary() {
             "Unbound",
             "pragma ComponentBehavior: Unbound\nimport QtQuick\nItem {}",
         ),
+        (
+            "Quoted",
+            "pragma ComponentBehavior: \"Bound\"\nimport QtQuick\nItem {}",
+        ),
     ]);
+    assert!(project.summary("Quoted").unwrap().is_bound);
     assert!(project.summary("Bound").unwrap().is_bound);
     assert!(!project.summary("Unbound").unwrap().is_bound);
 }

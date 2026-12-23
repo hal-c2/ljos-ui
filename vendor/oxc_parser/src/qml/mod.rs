@@ -139,31 +139,37 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         let start = self.cur_start();
         self.bump_any();
         let name = self.parse_identifier_name().name.as_str();
-        let value = self.eat(Kind::Colon).then(|| self.parse_qml_pragma_value());
+        let mut values = ArenaVec::new_in(&self.ast);
+        if self.eat(Kind::Colon) {
+            values.push(self.parse_qml_pragma_value());
+            while self.eat(Kind::Comma) {
+                values.push(self.parse_qml_pragma_value());
+            }
+        }
+        let value = match values.as_slice() {
+            [] => None,
+            [value] => Some(value.text),
+            list => {
+                let texts: Vec<_> = list.iter().map(|value| value.text).collect();
+                Some(Str::from_str_in(&texts.join(", "), self).as_str())
+            }
+        };
         self.bump(Kind::Semicolon);
-        LjosPragma { span: self.end_span(start), name, value }
+        LjosPragma { span: self.end_span(start), name, value, values }
     }
 
-    /// `Bound`, or a list: `Addressable, Assertable`.
-    fn parse_qml_pragma_value(&mut self) -> &'a str {
-        let first = self.parse_qml_pragma_name();
-        if !self.at(Kind::Comma) {
-            return first;
-        }
-        let mut list = String::from(first);
-        while self.eat(Kind::Comma) {
-            list.push_str(", ");
-            list.push_str(self.parse_qml_pragma_name());
-        }
-        Str::from_str_in(&list, self).as_str()
-    }
-
-    fn parse_qml_pragma_name(&mut self) -> &'a str {
-        if self.qml_at_header_end() {
+    /// `Bound` or `"My Context"`, one of a list or the only one.
+    fn parse_qml_pragma_value(&mut self) -> LjosPragmaValue<'a> {
+        let start = self.cur_start();
+        let text = if self.at(Kind::Str) {
+            self.parse_literal_string().value.as_str()
+        } else if self.qml_at_header_end() {
             self.set_unexpected();
-            return "";
-        }
-        self.parse_identifier_name().name.as_str()
+            ""
+        } else {
+            self.parse_identifier_name().name.as_str()
+        };
+        LjosPragmaValue { span: self.end_span(start), text }
     }
 
     /// Where a pragma's value is due: at the import, pragma or object that

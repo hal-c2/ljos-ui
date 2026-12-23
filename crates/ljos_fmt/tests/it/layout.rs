@@ -73,6 +73,21 @@ fn pragmas_and_imports_are_spaced_and_not_sorted() {
 }
 
 #[test]
+fn a_pragmas_strings_keep_their_quotes_and_escapes() {
+    let source = "pragma Translator:\"My  Context\";\npragma Translator :  'a\\u0020;b' ,C\npragma Translator:\n  \"D\"\nItem {}\n";
+    assert_eq!(
+        fmt(source),
+        "pragma Translator: \"My  Context\"\npragma Translator: 'a\\u0020;b', C\npragma Translator: \"D\"\n\nItem {}\n"
+    );
+    // A comment inside keeps the line as it was written.
+    let commented = "pragma Translator:  \"A\", /* b */  \"C\"\n\nItem {}\n";
+    assert_eq!(fmt(commented), commented);
+    // The break is part of the string.
+    let broken = "pragma Translator: \"My\n  Context\"\n\nItem {}\n";
+    assert_eq!(fmt(broken), broken);
+}
+
+#[test]
 fn comments_keep_their_place() {
     let source = "// A box.\nimport QtQuick // the module\n// The root.\nItem {\n  // how wide\n  width: 10   // in pixels\n  /* and\n     how tall */\n  height: 20\n} // done\n// bye\n";
     assert_eq!(

@@ -119,6 +119,9 @@ pub(crate) fn remap(parsed: &mut Parsed<'_>, map: &SpanMap) {
     document.span = map.span(document.span);
     for pragma in &mut document.pragmas {
         pragma.span = map.span(pragma.span);
+        for value in &mut pragma.values {
+            value.span = map.span(value.span);
+        }
     }
     for import in &mut document.imports {
         remap.import(import);

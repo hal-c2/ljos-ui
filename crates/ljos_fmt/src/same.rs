@@ -46,7 +46,8 @@ pub(crate) fn documents(sa: &str, a: &Parsed<'_>, sb: &str, b: &Parsed<'_>) -> S
 fn header_lines(doc: &LjosDocument<'_>) -> Vec<(u32, String)> {
     let mut lines: Vec<(u32, String)> = Vec::new();
     for p in &doc.pragmas {
-        lines.push((p.span.start, format!("pragma {} {:?}", p.name, p.value)));
+        let values: Vec<_> = p.values.iter().map(|value| value.text).collect();
+        lines.push((p.span.start, format!("pragma {} {values:?}", p.name)));
     }
     for i in &doc.imports {
         let source = match &i.source {

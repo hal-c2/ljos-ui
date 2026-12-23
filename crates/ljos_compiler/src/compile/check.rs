@@ -74,10 +74,7 @@ pub(crate) const LAYOUT: &str = "Ljos.Layout";
 /// Whether `document` says its scripts are Qt's JavaScript, not yet the
 /// subset: `pragma Scripts: JavaScript`.
 pub(crate) fn scripts_are_javascript(document: &LjosDocument<'_>) -> bool {
-    document
-        .pragmas
-        .iter()
-        .any(|pragma| pragma.name == "Scripts" && pragma.value == Some("JavaScript"))
+    ljos_syntax::pragma_says(document, "Scripts", "JavaScript")
 }
 
 /// Holds the scripts of a dialect file, and the modules it reaches, to

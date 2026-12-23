@@ -5,8 +5,9 @@
 #   https://doc.qt.io/qt-6/qml-qtqml-qt.html#qsTranslate-method
 #   https://doc.qt.io/qt-6/qml-qtqml-qt.html#qsTrId-method
 #   https://doc.qt.io/qt-6/qtqml-documents-structure.html
+#   https://doc.qt.io/qt-6/qtqml-documents-structure.html#translator
 #   https://doc.qt.io/qt-6/linguist-ts-file-format.html
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.11.2 (qml6, offscreen); a context written as a string on Qt 6.12.1.
 
 @qt-parity
 Feature: Translations come from a catalogue
@@ -33,6 +34,9 @@ Feature: Translations come from a catalogue
       </context>
       <context><name>Dialog</name>
         <message><source>Open</source><translation>Opna glugga</translation></message>
+      </context>
+      <context><name>My Dialog</name>
+        <message><source>Open</source><translation>Opna gluggann minn</translation></message>
       </context>
       <context><name></name>
         <message id="app-title"><source>Reader</source><translation>Lesari</translation></message>
@@ -201,3 +205,39 @@ Feature: Translations come from a catalogue
       And the method "make" of "root" is called
       Then the property "shown" of "root" is "Opna glugga"
       And the property "made" of "root" is "Opna glugga"
+
+    Scenario Outline: <pragmas> gives the context <context>
+      Given the QML:
+        """qml
+        <pragmas>
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string shown: qsTr("Open")
+          property string made
+          function make() { made = qsTr("Open") }
+        }
+        """
+      When the UI language is set to "is_IS"
+      And the method "make" of "root" is called
+      Then the property "shown" of "root" is "<shown>"
+      And the property "made" of "root" is "<shown>"
+
+      Examples: A context with a space in it is written as a string
+        | pragmas                              | context   | shown              |
+        | pragma Translator: "My Dialog"       | My Dialog | Opna gluggann minn |
+        | pragma Translator: 'My Dialog'       | My Dialog | Opna gluggann minn |
+        | pragma Translator: "My\\u0020Dialog" | My Dialog | Opna gluggann minn |
+        | pragma Translator: "Dialog"          | Dialog    | Opna glugga        |
+
+      Examples: Of a list the first counts, and of two pragmas the last
+        | pragmas                                                   | context   | shown              |
+        | pragma Translator: "My Dialog", Dialog                    | My Dialog | Opna gluggann minn |
+        | pragma Translator: Dialog, "My Dialog"                    | Dialog    | Opna glugga        |
+        | pragma Translator: Dialog; pragma Translator: "My Dialog" | My Dialog | Opna gluggann minn |
+
+      Examples: An empty string leaves the file its own
+        | pragmas                                          | context  | shown |
+        | pragma Translator: ""                            | Scenario | Opna  |
+        | pragma Translator: "", Dialog                    | Scenario | Opna  |
+        | pragma Translator: Dialog; pragma Translator: "" | Scenario | Opna  |

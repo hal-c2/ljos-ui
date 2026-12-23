@@ -351,7 +351,7 @@ fn compile_alone<O: TypeOracle>(
         let behavior = pragmas.iter().find(|p| p.name == "ValueTypeBehavior");
         compiler.casts = js::As::in_file(behavior.and_then(|p| p.value));
     }
-    if let Some(context) = translator(&parsed.document) {
+    if let Some(context) = ljos_syntax::translator(&parsed.document) {
         compiler.context = context.to_string();
     }
     compiler.collect_enums(&parsed.document.root, None);
@@ -3618,22 +3618,6 @@ fn why_unread<O: TypeOracle>(project: &Project<O>, key: &str) -> Option<String> 
 /// `Main` of `app/Main`: `qsTr`'s context and the file component's name.
 fn stem(key: &str) -> &str {
     key.rsplit('/').next().unwrap_or(key)
-}
-
-/// `pragma Translator: Name`: the context of the file's `qsTr` calls,
-/// instead of its name. Written as a name or as a string.
-pub(crate) fn translator<'a>(document: &LjosDocument<'a>) -> Option<&'a str> {
-    let value = document
-        .pragmas
-        .iter()
-        .find(|pragma| pragma.name == "Translator")?
-        .value?;
-    let value = value.trim();
-    let unquoted = value
-        .strip_prefix('"')
-        .and_then(|v| v.strip_suffix('"'))
-        .unwrap_or(value);
-    (!unquoted.is_empty()).then_some(unquoted)
 }
 
 fn segment_text(segment: &KeySeg) -> String {

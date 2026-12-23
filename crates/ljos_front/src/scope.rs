@@ -15,6 +15,7 @@ use ljos_syntax::{
         AssignmentExpression, AssignmentTarget, Expression, SimpleAssignmentTarget,
         StaticMemberExpression, UpdateExpression,
     },
+    pragma_says,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::scope::ScopeFlags;
@@ -131,10 +132,7 @@ impl<'a, T: Copy + Eq> Tree<'a, T> {
     ) -> Self {
         let mut assigned = Assigned::default();
         walk_leaves(&document.root, &mut assigned);
-        let is_bound = document
-            .pragmas
-            .iter()
-            .any(|pragma| pragma.name == "ComponentBehavior" && pragma.value == Some("Bound"));
+        let is_bound = pragma_says(document, "ComponentBehavior", "Bound");
         let mut analysis = Analysis {
             tree: Tree {
                 objects: Vec::new(),
