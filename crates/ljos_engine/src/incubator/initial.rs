@@ -201,10 +201,11 @@ pub(crate) fn decide(mode: Mode<'_>, target: Result<&Facts, Missing>, v: &Value)
             });
         }
     };
-    // A member a value does not have, as a member a group does not.
+    // A member a value does not have, or one only read, as a member a
+    // group does not have.
     if !incubated
         && let (Some(member), Some(ty)) = (&f.member, &f.ty)
-        && Value::Undefined.with_member(ty, member, v).is_none()
+        && !Value::has_member(ty, member)
     {
         return Outcome::Not(Verdict::Quiet);
     }
@@ -669,7 +670,12 @@ impl Engine {
             .and_then(|m| m.property(target_prop).map(|i| i.ty.clone()))
             .unwrap_or(TypeTag::Var);
         let this = JsValue::Object(obj_to_u64(target));
-        self.bind_fallible_checked(target, target_prop, move |e| {
+        // Through an alias of a member it is the member's.
+        let (on, at) = match self.alias_member(obj, prop) {
+            Some(_) => (obj, prop),
+            None => (target, target_prop),
+        };
+        self.bind_fallible_checked(on, at, move |e| {
             e.run_js("Qt.binding", |s| {
                 let out = s.call_ref(&f, &this, &[])?;
                 Ok(e.js_to_value(s, out, &hint))

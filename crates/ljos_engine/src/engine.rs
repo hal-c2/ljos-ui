@@ -1823,7 +1823,7 @@ impl Engine {
                 member: Some(m),
             })) => {
                 let whole = self.try_read(object, p)?;
-                crate::incubator::tier1::member_of(&whole, &m).unwrap_or_default()
+                whole.member(&m).unwrap_or_default()
             }
             Got::Alias(Some(AliasTarget {
                 object, prop: None, ..
@@ -2279,7 +2279,9 @@ impl Engine {
                     return Err(EngineError::ReadOnly(name));
                 }
                 if let Some(target) = self.alias_member(obj, prop) {
-                    return self.write_member(target, &v, how, internal);
+                    return self
+                        .write_member(target, &v, how, internal)
+                        .map_err(|e| self.told_of_alias(obj, prop, e));
                 }
                 let (obj, prop) = self.redirect(obj, prop);
                 self.drop_maker_to_write(obj, prop, internal)?;
@@ -3025,7 +3027,9 @@ impl Engine {
         F: FnMut(&Engine) -> Option<Value> + 'static,
     {
         if let Some(target) = self.alias_member(obj, prop) {
-            return self.bind_member(target, Box::new(f), internal, free);
+            return self
+                .bind_member(target, Box::new(f), internal, free)
+                .map_err(|e| self.told_of_alias(obj, prop, e));
         }
         let (obj, prop) = to;
         let (n, ty, last) = self.binding_target(obj, prop, internal)?;

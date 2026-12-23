@@ -112,6 +112,12 @@ pub trait CustomType: Send + Sync + 'static {
         fields[i] = ty.coerce(to).ok()?;
         Some(CustomValue { ty: v.ty, fields })
     }
+    /// Whether a value has a member `name` that can be written: one
+    /// [`CustomType::with`] knows, whatever it makes of the value given.
+    /// A type with a `with` of its own answers for that.
+    fn settable(&self, name: &str) -> bool {
+        stored_index(self.members(), name).is_some()
+    }
     /// The method `method` of `v`, called with `args`; an error is thrown
     /// to the script.
     fn call(&self, _v: &CustomValue, method: &str, _args: &[Value]) -> Result<Value, String> {
@@ -270,6 +276,16 @@ pub(crate) fn register(ty: &'static dyn CustomType) -> bool {
 /// The type a property names, when a module has registered one.
 pub(crate) fn find(name: &str) -> Option<&'static dyn CustomType> {
     TYPES.with(|types| types.borrow().iter().find(|t| t.name() == name).copied())
+}
+
+/// The type of the member `member` of the module's value type `ty`; `None`
+/// where `ty` is not one, or has no such member.
+pub(crate) fn member_type(ty: &TypeTag, member: &str) -> Option<TypeTag> {
+    let TypeTag::Custom(n) = ty else {
+        return None;
+    };
+    let m = find(n)?.members().iter().find(|m| m.name == member)?;
+    Some(TypeTag::parse(m.ty))
 }
 
 /// The value a property of the type `name` starts with.
@@ -561,6 +577,27 @@ mod tests {
                 _ => Err(format!("{method} is not a function")),
             }
         }
+    }
+
+    #[test]
+    fn a_type_says_which_members_it_has_whatever_they_are_given() {
+        let engine = Engine::new();
+        engine.register_value_type(&PAIR);
+        let ty = TypeTag::parse("testPair");
+        // A number takes no `undefined`, and has the member all the same.
+        assert!(
+            Value::Undefined
+                .with_member(&ty, "a", &Value::Undefined)
+                .is_none()
+        );
+        assert!(Value::has_member(&ty, "a") && Value::has_member(&ty, "b"));
+        assert!(!Value::has_member(&ty, "sum") && !Value::has_member(&ty, "nope"));
+        assert!(Value::shows_member(&ty, "a") && Value::shows_member(&ty, "sum"));
+        assert!(!Value::shows_member(&ty, "nope"));
+        assert_eq!(
+            ty.default_value().member("sum").map(|v| v.to_number()),
+            Some(3.0)
+        );
     }
 
     fn pair(engine: &Engine, script: &str) -> Value {

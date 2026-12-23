@@ -1169,10 +1169,7 @@ impl Group {
                     && let Ok(whole) = engine.property_index(target, head)
                 {
                     let ty = type_of(engine, target, whole);
-                    if Value::Undefined
-                        .with_member(&ty, member, &Value::Undefined)
-                        .is_some()
-                    {
+                    if Value::has_member(&ty, member) {
                         let slot = match parts
                             .iter()
                             .position(|p| p.target == target && p.prop == whole)

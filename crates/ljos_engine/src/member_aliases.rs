@@ -21,8 +21,17 @@ use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::incubator::value_members::{Give, ValueMembers};
 use crate::object::AliasTarget;
-use crate::types::TypeTag;
+use crate::types::{ConvertError, TypeTag, describe};
 use crate::value::Value;
+
+/// Why a value of the type `ty` does not take `v` as its member `member`.
+pub(crate) fn member_refusal(ty: &TypeTag, member: &str, v: &Value) -> ConvertError {
+    let of = crate::value_custom::member_type(ty, member);
+    let of = of.as_ref().unwrap_or(ty);
+    of.coerce(v)
+        .err()
+        .unwrap_or_else(|| ConvertError::new(describe(v), of.qt_name()))
+}
 
 impl Engine {
     /// The property and member an alias of a member leads to, through any
@@ -76,7 +85,11 @@ impl Engine {
             .property(prop)
             .ok_or_else(|| unknown(member.to_owned()))?;
         if !Value::has_member(&p.ty, member) {
-            return Err(unknown(format!("{}.{member}", p.name)));
+            return Err(if Value::shows_member(&p.ty, member) {
+                EngineError::ReadOnly(member.to_owned())
+            } else {
+                unknown(format!("{}.{member}", p.name))
+            });
         }
         Ok(p.ty.clone())
     }
@@ -92,8 +105,26 @@ impl Engine {
     ) -> Result<Value, EngineError> {
         let ty = self.check_member(obj, prop, member)?;
         let whole = self.untrack(|| self.read(obj, prop));
-        let with = whole.with_member(&ty, member, &self.plain(v));
-        Ok(with.unwrap_or(whole))
+        let v = self.plain(v);
+        whole
+            .with_member(&ty, member, &v)
+            .ok_or_else(|| member_refusal(&ty, member, &v).into())
+    }
+
+    /// `e`, from a write or a binding through the alias `prop` of `obj`:
+    /// what cannot be written is called what the alias calls it, as on Qt.
+    pub(crate) fn told_of_alias(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        e: EngineError,
+    ) -> EngineError {
+        match e {
+            EngineError::ReadOnly(_) => {
+                EngineError::ReadOnly(self.describe(obj, prop).1.to_string())
+            }
+            e => e,
+        }
     }
 
     /// A write of `to`'s `tp`'s `member` alone, through an alias of it.
@@ -119,8 +150,12 @@ impl Engine {
         let free = if how == WriteKind::Initial {
             // As its object is made, when the others may not have run yet:
             // they are not read.
-            self.check_member(to, tp, &member)?;
-            members.borrow_mut().fix(&member, self.plain(v));
+            let ty = self.check_member(to, tp, &member)?;
+            let v = self.plain(v);
+            if Value::Undefined.with_member(&ty, &member, &v).is_none() {
+                return Err(member_refusal(&ty, &member, &v).into());
+            }
+            members.borrow_mut().fix(&member, v);
             let settled = members.borrow().settled();
             if let Some(whole) = settled {
                 return self.write_impl(to, tp, whole, how, internal);

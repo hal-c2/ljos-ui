@@ -863,8 +863,13 @@ impl HostObjects for EngineHost {
             let (target, target_prop) = engine.redirect(id, p);
             let this = JsValue::Object(obj_to_u64(target));
             let hint = ty.clone();
+            // Through an alias of a member it is the member's.
+            let (on, at) = match alias && engine.alias_member(id, p).is_some() {
+                true => (id, p),
+                false => (target, target_prop),
+            };
             return engine
-                .bind_fallible_checked(target, target_prop, move |e| {
+                .bind_fallible_checked(on, at, move |e| {
                     e.run_js("Qt.binding", |s| {
                         let out = s.call_ref(&f, &this, &[])?;
                         Ok(e.js_to_value_kept(s, out, &hint))
@@ -914,6 +919,10 @@ impl HostObjects for EngineHost {
             }
             (done, _) => done,
         };
+        let written = written.map_err(|e| match alias {
+            true => engine.told_of_alias(id, p, e),
+            false => e,
+        });
         written.map_err(|e| match e {
             // What a script catches, as Qt's engine throws it.
             EngineError::ReadOnly(name) => read_only(&name),
@@ -931,6 +940,8 @@ impl HostObjects for EngineHost {
                     // Its type says what a native list holds, which the
                     // property's own does not.
                     TypeTag::List(None) if engine.list_kept(id, p) == Some(ListKept::Fixed) => c.to,
+                    // An alias of a member has the type of the whole value.
+                    _ if alias && engine.alias_member(id, p).is_some() => c.to,
                     _ => engine.qt_type(&ty),
                 }
             )),

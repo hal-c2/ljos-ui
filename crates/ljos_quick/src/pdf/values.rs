@@ -236,6 +236,9 @@ impl CustomType for LinkType {
         // Read-only, as Qt's is.
         None
     }
+    fn settable(&self, _: &str) -> bool {
+        false
+    }
     fn call(&self, v: &CustomValue, method: &str, _: &[Value]) -> Result<Value, String> {
         match method {
             "toString" => Ok(text(&link_text(v))),
@@ -317,10 +320,30 @@ impl CustomType for SelectionType {
     fn with(&self, _: &CustomValue, _: &str, _: &Value) -> Option<CustomValue> {
         None
     }
+    fn settable(&self, _: &str) -> bool {
+        false
+    }
     fn call(&self, v: &CustomValue, method: &str, _: &[Value]) -> Result<Value, String> {
         match method {
             "copyToClipboard" => copy(&v.field(3).to_js_string()),
             _ => Err(format!("{method} is not a function")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_member_of_a_link_or_a_selection_can_be_given() {
+        let types: [&'static dyn CustomType; 2] = [&LINK, &SELECTION];
+        for ty in types {
+            let v = CustomValue::default_of(ty);
+            for m in ty.members() {
+                let now = v.member(m.name).unwrap();
+                assert!(ty.with(&v, m.name, &now).is_none() && !ty.settable(m.name));
+            }
         }
     }
 }
