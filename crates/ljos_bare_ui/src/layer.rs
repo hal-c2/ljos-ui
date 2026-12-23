@@ -50,19 +50,20 @@ use crate::item::{Item, LayerProps};
 #[derive(Debug, Default)]
 pub struct Layers {
     pictures: RefCell<FxHashMap<ObjectId, Picture>>,
-    /// By reader: a picture no reader samples any more is let go, though its
-    /// layer stays enabled.
-    readers: RefCell<FxHashMap<ObjectId, Read>>,
+    /// By `Shape`, the paths it draws that sample a layer, and which: a
+    /// picture no reader samples any more is let go, though its layer stays
+    /// enabled. A path that more than one Shape draws reads for each, as
+    /// the picture is drawn in every one of them.
+    readers: RefCell<FxHashMap<ObjectId, Vec<Read>>>,
     /// The frame being made, counted by [`Self::next_frame`].
     frame: Cell<u64>,
 }
 
-/// What a reader, a `ShapePath`, samples.
+/// What a reader, a `ShapePath`, samples in one `Shape`.
 #[derive(Clone, Copy, Debug)]
 struct Read {
+    reader: ObjectId,
     item: ObjectId,
-    /// The `Shape` that draws the reader: where the picture is drawn.
-    shape: ObjectId,
 }
 
 /// A wanted layer's picture.
@@ -98,7 +99,9 @@ impl Layers {
     /// The layers read, each with a `Shape` its picture is drawn by.
     pub(crate) fn drawn(&self) -> Vec<(ObjectId, ObjectId)> {
         let readers = self.readers.borrow();
-        readers.values().map(|r| (r.item, r.shape)).collect()
+        (readers.iter())
+            .flat_map(|(shape, reads)| reads.iter().map(|r| (r.item, *shape)))
+            .collect()
     }
 
     /// Another frame starts: a layer that is not live and has a picture
@@ -256,29 +259,79 @@ impl Layers {
         budget.release(Owner::Layer(item));
     }
 
-    /// `obj` is destroyed: as an item, its picture goes; as a reader, what
-    /// it sampled goes with it if nothing else samples that.
+    /// `obj` is destroyed: as an item, its picture goes; as a reader or a
+    /// `Shape`, what it sampled goes with it if nothing else samples that.
     pub(crate) fn gone(&self, obj: ObjectId, budget: &PictureBudget) {
-        self.read_by(obj, None, budget);
-        self.readers.borrow_mut().retain(|_, read| read.item != obj);
+        let mut dropped = Vec::new();
+        {
+            let mut readers = self.readers.borrow_mut();
+            dropped.extend(readers.remove(&obj).into_iter().flatten().map(|r| r.item));
+            readers.retain(|_, reads| {
+                reads.retain(|r| {
+                    if r.reader == obj {
+                        dropped.push(r.item);
+                    }
+                    r.reader != obj && r.item != obj
+                });
+                !reads.is_empty()
+            });
+        }
+        for item in dropped {
+            self.forget_unread(item, budget);
+        }
         self.forget(obj, budget);
     }
 
-    /// `reader` samples what `read` says now, or nothing. The picture it
-    /// sampled before goes when no other reader samples it.
-    fn read_by(&self, reader: ObjectId, read: Option<Read>, budget: &PictureBudget) {
+    /// `reader` samples `item` in `shape` now, or nothing. The picture it
+    /// sampled there before goes when nothing else samples it.
+    fn read_by(
+        &self,
+        shape: ObjectId,
+        reader: ObjectId,
+        item: Option<ObjectId>,
+        budget: &PictureBudget,
+    ) {
         let before = {
             let mut readers = self.readers.borrow_mut();
-            match read {
-                Some(read) => readers.insert(reader, read),
-                None => readers.remove(&reader),
+            let mut before = None;
+            if let Some(reads) = readers.get_mut(&shape)
+                && let Some(at) = reads.iter().position(|r| r.reader == reader)
+            {
+                before = Some(reads.swap_remove(at).item);
+                if reads.is_empty() && item.is_none() {
+                    readers.remove(&shape);
+                }
             }
+            if let Some(item) = item {
+                let reads = readers.entry(shape).or_default();
+                reads.push(Read { reader, item });
+            }
+            before
         };
-        let item = read.map(|r| r.item);
-        if let Some(old) = before.map(|r| r.item).filter(|old| Some(*old) != item)
-            && !self.readers.borrow().values().any(|r| r.item == old)
-        {
-            self.forget(old, budget);
+        if let Some(old) = before.filter(|old| Some(*old) != item) {
+            self.forget_unread(old, budget);
+        }
+    }
+
+    /// `shape` draws `paths` and no other: what one it drew before sampled
+    /// there goes when nothing else samples it.
+    pub(crate) fn drawn_by(&self, shape: ObjectId, paths: &[ObjectId], budget: &PictureBudget) {
+        let left: Vec<ObjectId> = match self.readers.borrow().get(&shape) {
+            Some(reads) => (reads.iter().map(|r| r.reader))
+                .filter(|reader| !paths.contains(reader))
+                .collect(),
+            None => return,
+        };
+        for reader in left {
+            self.read_by(shape, reader, None, budget);
+        }
+    }
+
+    /// Lets `item`'s picture go when no reader samples it.
+    fn forget_unread(&self, item: ObjectId, budget: &PictureBudget) {
+        let read = (self.readers.borrow().values().flatten()).any(|r| r.item == item);
+        if !read {
+            self.forget(item, budget);
         }
     }
 
@@ -506,8 +559,8 @@ pub(crate) enum Texture {
     },
 }
 
-/// What `item` gives `reader`, which `shape` draws and which samples it
-/// (tracked), asking the scene for its picture when its layer is enabled.
+/// What `item` gives `reader`, which samples it in `shape` (tracked), asking
+/// the scene for its picture when its layer is enabled.
 pub(crate) fn texture(
     engine: &Engine,
     shape: ObjectId,
@@ -517,14 +570,14 @@ pub(crate) fn texture(
     let layers = engine.extension::<Layers>();
     let budget = engine.extension::<PictureBudget>();
     if !engine.is_alive(item) || !engine.untrack(|| engine.inherits(item, Item::static_meta())) {
-        layers.read_by(reader, None, &budget);
+        layers.read_by(shape, reader, None, &budget);
         return Texture::None;
     }
     if !engine.read(item, LayerProps::get().enabled).to_boolean() {
-        layers.read_by(reader, None, &budget);
+        layers.read_by(shape, reader, None, &budget);
         return Texture::None;
     }
-    layers.read_by(reader, Some(Read { item, shape }), &budget);
+    layers.read_by(shape, reader, Some(item), &budget);
     // Followed, though the picture does not depend on it: a layer made
     // live again paints what sampled it again, and so the scene takes the
     // picture the item paints by now.
@@ -560,11 +613,19 @@ pub(crate) fn texture(
     }
 }
 
-/// `reader` samples no layer now: one whose fill is a colour or a
-/// gradient, or that is gone.
-pub(crate) fn unread(engine: &Engine, reader: ObjectId) {
+/// `reader` samples no layer in `shape` now: its fill is a colour or a
+/// gradient.
+pub(crate) fn unread(engine: &Engine, shape: ObjectId, reader: ObjectId) {
     let budget = engine.extension::<PictureBudget>();
-    engine.extension::<Layers>().read_by(reader, None, &budget);
+    let layers = engine.extension::<Layers>();
+    layers.read_by(shape, reader, None, &budget);
+}
+
+/// `shape` draws `paths` now, and what it drew before samples nothing in it.
+pub(crate) fn drawn_by(engine: &Engine, shape: ObjectId, paths: &[ObjectId]) {
+    let budget = engine.extension::<PictureBudget>();
+    let layers = engine.extension::<Layers>();
+    layers.drawn_by(shape, paths, &budget);
 }
 
 /// Whether `item`'s layer is enabled, read without following it.

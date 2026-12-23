@@ -292,7 +292,7 @@ fn fill_of(engine: &Engine, shape: ObjectId, obj: ObjectId) -> Option<(FillRule,
         .filter(|g| engine.is_alive(*g))
         .and_then(|g| super::gradient::brush(engine, g));
     if let Some(brush) = gradient {
-        crate::layer::unread(engine, obj);
+        crate::layer::unread(engine, shape, obj);
         let transform = fill_transform(engine, obj);
         let brush = match brush {
             Brush::Gradient(g) if transform != Affine::IDENTITY => {
@@ -303,7 +303,7 @@ fn fill_of(engine: &Engine, shape: ObjectId, obj: ObjectId) -> Option<(FillRule,
         return Some((rule, brush));
     }
     let Some(item) = engine.read(obj, ShapePath::FILL_ITEM.index).as_object() else {
-        crate::layer::unread(engine, obj);
+        crate::layer::unread(engine, shape, obj);
         return colour_fill(engine, obj, rule);
     };
     match crate::layer::texture(engine, shape, obj, item) {

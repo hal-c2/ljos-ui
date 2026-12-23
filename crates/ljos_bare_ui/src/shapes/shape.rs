@@ -247,7 +247,9 @@ fn fill_holds(engine: &Engine, shape: ObjectId, p: kurbo::Point) -> bool {
 /// cut off at its size. The outlines are the `Arc`s the paths keep, so a
 /// path that did not change is not built again.
 pub fn paint(engine: &Engine, obj: ObjectId, _size: Size, out: &mut DisplayListBuilder) {
-    for path in shape_paths(engine, obj) {
+    let paths = shape_paths(engine, obj);
+    crate::layer::drawn_by(engine, obj, &paths);
+    for path in paths {
         let Some(p) = PathPaint::read(engine, obj, path) else {
             continue;
         };
