@@ -385,3 +385,118 @@ Feature: Checking a project whose types are described by its ljostypes.json
       Then the command exits with status 0
       And the command's output mentions "1 files"
       And the command's output does not mention "Badge"
+
+    # A module Ljós does not build has no table to say what it has, and without a table of Qt's
+    # types neither has QtQuick: the name was given to the module that is not built.
+    # https://github.com/hal-c2/ljos-ui/issues/1733
+    Scenario: A type Ljós lacks is not given to a module Ljós does not build
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtWebEngine
+
+        Item {
+            BorderImageMesh { }
+        }
+        """
+      When the author runs "ljos check --port --json ."
+      Then the command exits with status 0
+      And the command's output mentions ""type": "BorderImageMesh""
+      And the command's output does not mention ""module": "QtWebEngine""
+
+    Scenario: A type Ljós lacks is missing from the one Qt module that can have it
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            BorderImageMesh { }
+        }
+        """
+      When the author runs "ljos check --port --deny-missing ."
+      Then the command exits with status 1
+      And the command's output mentions "BorderImageMesh"
+      And the command's output mentions "1 types or members Ljós lacks"
+
+    Scenario: A type Ljós builds in another module is not missing from the one it is imported from
+      Given the file "Main.qml":
+        """qml
+        import QtQuick3D.AssetUtils as Assets
+
+        Assets.RuntimeLoader { source: "chair.glb" }
+        """
+      When the author runs "ljos check --port --deny-missing ."
+      Then the command exits with status 0
+      And the command's output mentions "QtQuick3D.AssetUtils"
+      And the command's output mentions "Ljós has 2, lacks 0, cannot place 0"
+
+    Scenario: A member Ljós lacks is reported where a component of the import path is given it
+      Given the file "shared/Parts/qmldir":
+        """
+        module Parts
+        Badge 1.0 Badge.qml
+        """
+      And the file "shared/Parts/Badge.qml":
+        """qml
+        import QtQuick
+        Area { property string title; drag.smoothed: true }
+        """
+      And the file "shared/Parts/Area.qml":
+        """qml
+        import QtQuick
+        MouseArea { hoverEnabled: true }
+        """
+      And the file "ui/Main.qml":
+        """qml
+        import QtQuick
+        import Parts
+
+        Item {
+            Badge { title: "New"; scrollGestureEnabled: false }
+        }
+        """
+      When the author runs "ljos check --port --deny-missing ui -I shared"
+      Then the command exits with status 1
+      And the command's output mentions "1 files"
+      And the command's output mentions "MouseArea.scrollGestureEnabled"
+      And the command's output mentions "1 types or members Ljós lacks"
+      And the command's output does not mention "title"
+
+    # What a component declares is the program's, whatever Qt's type has of the same name.
+    Scenario: A member a component declares itself is not missing
+      Given the file "Badge.qml":
+        """qml
+        import QtQuick
+        MouseArea { property bool scrollGestureEnabled: false }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Badge {
+            id: badge
+            scrollGestureEnabled: true
+            onScrollGestureEnabledChanged: badge.scrollGestureEnabled = false
+        }
+        """
+      When the author runs "ljos check --port --deny-missing ."
+      Then the command exits with status 0
+      And the command's output does not mention "crollGestureEnabled"
+
+    # `ScrollBar.vertical` is a value the attached type holds, not a type `vertical` of a
+    # module imported as `ScrollBar`.
+    Scenario: A member of what an attached property holds is a use of the type that attaches it
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+
+        ScrollView {
+            ScrollBar.vertical.policy: ScrollBar.AlwaysOn
+            Rectangle { Drag.hotSpot.x: 3 }
+        }
+        """
+      When the author runs "ljos check --port ."
+      Then the command exits with status 0
+      And the command's output mentions "Ljós has 6, lacks 0, cannot place 0"
+      And the command's output does not mention "(unplaced)"

@@ -124,9 +124,11 @@ impl LjosFrontEnd {
     }
 
     /// With the modules below each of `roots`, which the program imports
-    /// from outside the project (`ljos check -I`). Their types are known
-    /// by name, as those of [`with_types`](Self::with_types) are, but to
-    /// the compiler, which reads their files with the project's.
+    /// from outside the project (`ljos check -I`). To a check their types
+    /// are known by name, as those of [`with_types`](Self::with_types) are,
+    /// but to the compiler, which reads their files with the project's.
+    /// [`api_uses`](Self::api_uses) reads those files too, for what the
+    /// types are built on.
     #[must_use]
     pub fn with_import_path(mut self, roots: impl IntoIterator<Item = PathBuf>) -> Self {
         self.import_path.extend(roots);
