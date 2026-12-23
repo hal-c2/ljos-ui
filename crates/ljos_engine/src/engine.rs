@@ -1127,6 +1127,7 @@ impl Engine {
         let mut headers = Vec::with_capacity(order.len());
         // Survivors whose visual parent died, to tell listeners.
         let mut orphans = Vec::new();
+        let unused = self.out_of_use_among(&order);
         // Survivors that may still list the dead: the owner and the
         // visual parent of the object destroyed, and the visual parent of
         // anything it owns that was put in another item (a popup's item in
@@ -1172,7 +1173,7 @@ impl Engine {
                 for c in &h.visual_children {
                     if let Some(ch) = s.objects.get_mut(*c) {
                         ch.visual_parent = None;
-                        orphans.push(*c);
+                        orphans.push((*c, *id));
                     }
                 }
             }
@@ -1185,8 +1186,13 @@ impl Engine {
         }
         crate::qtqml::forget_timers(self, &order);
         self.inner.hooks.forget(&order);
-        self.inner.shown.forget(&order);
+        let unshown = self.inner.shown.forget(&order);
         self.inner.out_of_use.forget(&order);
+        for (item, parent) in &orphans {
+            if unused.contains(parent) {
+                self.moved_out_of_use(*item, None);
+            }
+        }
         if self.inner.reload.tracking.get() {
             self.reload_forget(&order);
         }
@@ -1211,8 +1217,11 @@ impl Engine {
                     self.inner.graph.readers_lost(r.all());
                 }
             }
-            for c in &orphans {
+            for (c, _) in &orphans {
                 self.parent_changed(*c, None);
+            }
+            for (view, model) in &unshown {
+                model.views_changed(self, *view);
             }
             // In a pass of deferred deletes a holder of many of the dead is
             // cleaned once, not once for each.
@@ -1442,6 +1451,7 @@ impl Engine {
         anchor: Option<ObjectId>,
         lists: impl FnOnce(&Engine) -> Result<(), EngineError>,
     ) -> Result<(), EngineError> {
+        let was_out_of_use = self.is_out_of_use(obj);
         let (old, place) = {
             let mut store = self.inner.store.borrow_mut();
             if !store.objects.contains_key(obj) {
@@ -1491,8 +1501,10 @@ impl Engine {
             }
             Ok(())
         })?;
-        if old != parent && parent.is_some() {
-            self.placed_again(obj);
+        if old != parent && was_out_of_use && self.is_alive(obj) {
+            // Whoever was told may have moved it on.
+            let parent = self.untrack(|| self.visual_parent(obj));
+            self.moved_out_of_use(obj, parent);
         }
         Ok(())
     }

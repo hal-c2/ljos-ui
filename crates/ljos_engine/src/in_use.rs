@@ -74,9 +74,14 @@ impl Engine {
     /// `item` is used again: the views in it ask for the rows they were
     /// refused. Nothing for an item that was in use.
     pub fn put_in_use(&self, item: ObjectId) {
-        if self.inner.out_of_use.0.borrow_mut().remove(&item).is_none() {
-            return;
+        if self.inner.out_of_use.0.borrow_mut().remove(&item).is_some() {
+            self.back_in_use(item);
         }
+    }
+
+    /// Has the views in `item` that are in use ask for the rows they were
+    /// refused.
+    fn back_in_use(&self, item: ObjectId) {
         let mut views: Vec<ObjectId> = {
             let shown = self.inner.shown.0.borrow();
             let inside = |v: &ObjectId| self.is_inside(*v, item);
@@ -93,14 +98,17 @@ impl Engine {
         }
     }
 
-    /// An item that was out of use until placed has a place.
-    pub(crate) fn placed_again(&self, item: ObjectId) {
-        let waited = {
-            let items = self.inner.out_of_use.0.borrow();
-            !items.is_empty() && items.get(&item) == Some(&OutOfUse::UntilPlaced)
-        };
-        if waited {
-            self.put_in_use(item);
+    /// `item`, which was out of use itself or in an item that is, got
+    /// another visual parent, or none.
+    pub(crate) fn moved_out_of_use(&self, item: ObjectId, parent: Option<ObjectId>) {
+        let own = self.inner.out_of_use.0.borrow().get(&item).copied();
+        match (own, parent) {
+            (Some(OutOfUse::UntilPlaced), Some(_)) => self.put_in_use(item),
+            (Some(_), _) => {}
+            // Taken out of what was replaced, it is in use as little as
+            // before, until it is put somewhere that is.
+            (None, None) => self.put_out_of_use(item, OutOfUse::UntilPlaced),
+            (None, Some(_)) => self.back_in_use(item),
         }
     }
 
@@ -119,6 +127,15 @@ impl Engine {
             at = store.objects.get(o).and_then(|h| h.visual_parent);
         }
         false
+    }
+
+    /// Those of `items` that are out of use.
+    pub(crate) fn out_of_use_among(&self, items: &[ObjectId]) -> Vec<ObjectId> {
+        if self.inner.out_of_use.0.borrow().is_empty() {
+            return Vec::new();
+        }
+        let items = items.iter().copied();
+        items.filter(|i| self.is_out_of_use(*i)).collect()
     }
 
     /// Whether `view` may have rows a model shares among its views: not

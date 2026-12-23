@@ -765,9 +765,15 @@ impl ItemModel for ProxyState {
         }
     }
 
-    fn pass_on_delegate(&self, engine: &Engine, object: ObjectId) {
+    fn pass_on_delegate(&self, engine: &Engine, object: ObjectId, wants_back: Option<ObjectId>) {
         if let Some(m) = self.holding(object) {
-            m.pass_on_delegate(engine, object);
+            m.pass_on_delegate(engine, object, wants_back);
+        }
+    }
+
+    fn wants_none_back(&self, engine: &Engine, holder: ObjectId) {
+        if let Some(m) = self.model() {
+            m.wants_none_back(engine, holder);
         }
     }
 
