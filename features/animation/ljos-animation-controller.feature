@@ -1,6 +1,7 @@
 # Sources:
 #   docs/DIALECT.md §4.9 and §4.14 (the animations are Ljos.Ui's as they are)
 #   https://github.com/hal-c2/ljos-ui/issues/1688
+#   https://github.com/hal-c2/ljos-ui/issues/1727
 #   https://doc.qt.io/qt-6/qml-qtquick-animationcontroller.html
 # `Ljos.Ui` is Ljós's own module, so nothing here runs on Qt. What each of these files does as it is
 # written, on Qt too, is features/animation/controller.feature. A file the pass kept would still have
@@ -58,6 +59,22 @@ Feature: AnimationController in Ljós's API
       Then the property "fill" of "box" is "#204060"
       And the property "x" of "box" is 200
 
+    Scenario Outline: Lowered, <method>() runs the animation on from where it is
+      When the property "progress" of "ctl" is set to 0.5
+      And the method "<method>" of "ctl" is called
+      And 250 milliseconds pass
+      Then the property "fill" of "box" is "#204060"
+      And the property "x" of "box" is within 10 of <on the way>
+      When 1 second passes
+      Then the property "x" of "box" is <there>
+      And the property "progress" of "ctl" is <end>
+      And the property "ended" of "root" is 0
+
+      Examples:
+        | method              | on the way | there | end |
+        | completeToEnd       | 175        | 200   | 1   |
+        | completeToBeginning | 125        | 100   | 0   |
+
   Rule: A lowered controller follows what its progress is bound to
 
     Scenario Outline: Lowered, a group written in the controller is where the bound value puts it at <pulled>
@@ -111,3 +128,67 @@ Feature: AnimationController in Ljós's API
       When the property "progress" of "ctl" is set to 0.5
       Then the property "x" of "box" is 150
       And the log has no warnings
+
+    Scenario: A finger that lets go of a drawer lets it run on open
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          id: drawer; objectName: "drawer"; width: 50; height: 50
+          function letGo(): void {
+            if (hand.progress > 0.3) hand.completeToEnd()
+            else hand.completeToBeginning()
+          }
+          AnimationController {
+            id: hand; objectName: "hand"
+            animation: NumberAnimation { target: drawer; property: "x"; from: -50; to: 0; duration: 200 }
+          }
+        }
+        """
+      When the property "progress" of "hand" is set to 0.4
+      And the method "letGo" of "drawer" is called
+      And 500 milliseconds pass
+      Then the property "x" of "drawer" is 0
+      When the property "progress" of "hand" is set to 0.2
+      And the method "letGo" of "drawer" is called
+      And 500 milliseconds pass
+      Then the property "x" of "drawer" is -50
+      And the log has no warnings
+
+  @a11y
+  Rule: Running on to an end follows reduced motion as the other animations do
+
+    Background:
+      Given the system setting "reduced motion" is true
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          id: box; objectName: "box"; width: 50; height: 50
+          AnimationController {
+            objectName: "slide"
+            animation: NumberAnimation { target: box; property: "x"; from: 0; to: 100; duration: 1000 }
+          }
+          AnimationController {
+            objectName: "fade"
+            animation: NumberAnimation { target: box; property: "opacity"; from: 1; to: 0; duration: 1000 }
+          }
+        }
+        """
+
+    Scenario: With reduced motion what slides is at the end in a frame
+      When the method "completeToEnd" of "slide" is called
+      And 50 milliseconds pass
+      Then the property "x" of "box" is 100
+      And the property "progress" of "slide" is 1
+
+    Scenario: With reduced motion a fade takes at most 150 milliseconds
+      When the method "completeToEnd" of "fade" is called
+      And 75 milliseconds pass
+      Then the property "opacity" of "box" is within 0.2 of 0.5
+      When 100 milliseconds pass
+      Then the property "opacity" of "box" is 0
+
+    Scenario: With reduced motion a hand still moves it as far as it goes
+      When the property "progress" of "slide" is set to 0.5
+      Then the property "x" of "box" is 50

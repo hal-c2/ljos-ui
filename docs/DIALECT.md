@@ -1428,7 +1428,16 @@ DECISION: `AnimationController` is in `Ljos.Ui` as it is too. It puts an
 animation at a point of its run by hand, or where its `progress` is bound
 to (a finger's way along a drawer), and no animation has a member that does
 that; a new form would be a second name for the same thing
-(features/animation/ljos-animation-controller.feature).
+(features/animation/ljos-animation-controller.feature). `completeToEnd()`
+and `completeToBeginning()` run it on from where it is, at its own pace.
+Three things are not as in Qt. An animation with an endless one inside has
+no end, so `completeToEnd()` does nothing there. Where a
+`SmoothedAnimation` or a `SpringAnimation` runs on, `progress` grows from 0
+to 1 over the time it is reckoned to take, where Qt's goes below 0. And a
+script of the animation that moves `progress` each time it runs is followed
+a thousand times, then the controller stays where it is and warns. Under
+reduced motion what slides is at its end at once and a fade takes at most
+150 ms, as when an animation runs by itself.
 
 DECISION: a target that is not an id (a property, `parent`, a path) stays
 a target. The id form has no spelling for it, and `Ljos.Ui`'s

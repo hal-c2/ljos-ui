@@ -62,8 +62,9 @@ pub(crate) struct Driver {
     pub(crate) registered: Cell<bool>,
     /// What [`later`] was given, until the next frame.
     later: RefCell<Vec<Deferred>>,
-    /// The `FrameAnimation`s that run and are not paused, in the order
-    /// they started: each wants every frame, unless it is in `wants`.
+    /// The `FrameAnimation`s that run and are not paused, and the
+    /// `AnimationController`s that run on to an end, in the order they
+    /// started: each wants every frame, unless it is in `wants`.
     frames: RefCell<Vec<ObjectId>>,
     /// What says, for the `FrameAnimation`s given to
     /// [`frames_only_while`], whether they want the next frame.
@@ -219,8 +220,9 @@ impl Run {
         let cx = Ctx {
             engine,
             cancelled: &self.cancelled,
-            scripts: true,
+            by_hand: false,
             quiet,
+            calm: None,
         };
         // A start that came while something else had the timeline.
         if let Some(at) = self.again.take() {
@@ -1024,7 +1026,10 @@ pub(crate) fn tick(engine: &Engine, now: Time) {
                 if !engine.is_alive(f) {
                     remove_frames(engine, f);
                     d.wants.borrow_mut().remove(&f);
-                } else if !engine.is_frozen(f) && has_frames(engine, f) {
+                } else if !engine.is_frozen(f)
+                    && has_frames(engine, f)
+                    && !super::controller::advance(engine, f, now)
+                {
                     super::frame::advance(engine, f, now);
                 }
             }

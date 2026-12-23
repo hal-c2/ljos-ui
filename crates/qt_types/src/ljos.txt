@@ -7752,6 +7752,8 @@ module QtQuick
 		signal animationChanged
 		signal progressChanged
 		method reload
+		method completeToBeginning
+		method completeToEnd
 	type QtQuick.Animator Animator
 		prototype QtQuick.Animation named
 		is uncreatable
