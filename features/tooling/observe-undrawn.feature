@@ -77,28 +77,34 @@ Feature: The observer shows what an application did in a frame that drew nothing
         """
       Then the observer has "name~=\"^frame [0-9]+ of the main window\""
 
-    # The main window has nothing to draw. The second is told by its
-    # handle, where the main one is "the main window".
+    # The main window draws nothing, so only its frames tell that the
+    # second one changed. That window is told by its handle, where the main
+    # one is "the main window".
     Scenario: A frame of a second window is listed
       Given the QML:
         """qml
         import QtQuick
         import QtQuick.Window
         Item {
+          id: root
+          objectName: "root"
           width: 200; height: 100
+          function arm() { later.start() }
           Window {
             id: second
-            objectName: "second"
             visible: true
             width: 100; height: 100
-            Timer {
-              interval: 500; running: true; repeat: true
-              onTriggered: second.color = Qt.rgba(Math.random(), 0, 0, 1)
-            }
+            Timer { id: later; interval: 300; onTriggered: second.color = "red" }
           }
         }
         """
       When the application is observed
       And the observer's "role=tab[name=\"Frames\"]" is clicked
       And the observer's "role=button[name=\"Record\"]" is clicked
+      Then the observer shows "No frame since recording began"
+      When 2000 milliseconds pass
+      And the agent calls the tool "app_invoke" with:
+        """json
+        {"target": "#root", "name": "arm"}
+        """
       Then the observer has "name~=\"^frame [0-9]+ of [^t]\""
