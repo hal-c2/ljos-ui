@@ -987,15 +987,15 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         Pat::Object { span: self.end_span(start), props }
     }
 
-    fn src(&self, span: Span) -> &'a str {
-        &self.source_text[span.start as usize..span.end as usize]
-    }
-
     /// `path` with `key` read off it.
     fn sugar_member(&self, path: &[Piece], key: &Key) -> Vec<Piece> {
         let mut out = path.to_vec();
         match key {
-            Key::Name(span) => out.push(text(format!(".{}", self.src(*span)), *span)),
+            // The name is the author's, so a rule against it is said there.
+            Key::Name(span) => {
+                out.push(text(".", *span));
+                out.push(Piece::Copy(*span));
+            }
             Key::Literal(span) | Key::Computed(span) => {
                 out.push(text("[", *span));
                 out.push(Piece::Copy(*span));
@@ -1009,7 +1009,12 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
     fn sugar_has(&self, path: &[Piece], key: &Key) -> Vec<Piece> {
         let mut out = Vec::new();
         match key {
-            Key::Name(span) => out.push(text(format!("\"{}\"", self.src(*span)), *span)),
+            // The author's name, as in `sugar_member`; the quotes are not.
+            Key::Name(span) => {
+                out.push(text("\"", *span));
+                out.push(Piece::Copy(*span));
+                out.push(text("\"", *span));
+            }
             Key::Literal(span) => out.push(Piece::Copy(*span)),
             Key::Computed(span) => {
                 out.push(text("(", *span));

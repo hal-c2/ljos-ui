@@ -1675,6 +1675,16 @@ or a call, and by its bare name, and says to have a view's model or a
 does not name it. A `destroy` a file declares is that file's own, and Qt's
 QML and a file with `pragma Scripts: JavaScript` call QML's.
 
+DECISION: a member a script may not name is refused however it is named, with
+the error `object.name` has: `object["destroy"]`, a key whose type says the
+name (`const key = "destroy"`), a pattern (`const { destroy: end } = object`,
+and a `match`'s or an `is`'s), a test (`"destroy" in object`) and a write. For
+`destroy`, `prototype` and `__proto__` that error is `ts-forbidden`: the API
+leaves them out. For `constructor`, `valueOf` and what else every object has
+that the API gives no type, it is `ts-no-any`, as for a member the object does
+not have. A key that is any string is let by: which name it is, only the
+running program knows.
+
 **Creation order.** An object's initial properties, aliases and bindings
 are settled together, and only then do its change handlers run, in height
 order, before `Component.onCompleted`. A handler sees every binding of the
