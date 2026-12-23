@@ -343,7 +343,7 @@ Feature: Members of a value given by a component and by its use
     When the property "face" of "root" is set to 7
     And the property "on" of "root" is set to true
     Then the property "is" of "root" is "31,true"
-    And the log has 1 warning matching "Styled.qml:2:27: Unable to assign int to QFont"
+    And the log has 1 warning matching "Styled.qml:2:33: Unable to assign int to QFont"
     When the property "on" of "root" is set to false
     Then the property "is" of "root" is "31,false"
-    And the log has 1 warning matching "Styled.qml:2:27: Unable to assign int to QFont"
+    And the log has 1 warning matching "Styled.qml:2:33: Unable to assign int to QFont"
