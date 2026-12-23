@@ -9,7 +9,14 @@
 //! type or member the project provides itself (a QML file, a module of its
 //! own `qmldir`, a property a component declares) is not a use of anything
 //! but what it is built on: `MyButton { checked: true }` uses
-//! `Button.checked`.
+//! `Button.checked`. Nor is a type the program registers from Rust, or one of
+//! a module on its import path ([`LjosFrontEnd::with_types`]): it is known
+//! by its name alone, so what is written on it is not looked at.
+//!
+//! A type of a module Ljós does not build stands in as an empty `Item` when
+//! the program runs. It is a use of the module that has it, never of `Item`:
+//! what stands in is what the runtime makes of it and not what the file
+//! wrote.
 //!
 //! Members are attributed to the type the object is (or, for a component, the
 //! builtin type its chain ends in), not to the base that declares them, so a
@@ -20,13 +27,16 @@
 //! `id.name(...)` where `id` is an object of the file: the front end does not
 //! infer the type of any other expression, and a guess would only add noise.
 
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 use ljos_front::{
     QtType, QtTypeOracle, TypeOracle,
-    project::{Project, Source, summarize},
+    project::{Key, Source, summarize},
     scope::{Tree, handled, is_group},
-    types::{Kind, Lookup, Types},
+    types::{Kind, Lookup, Origin, Types},
 };
 use ljos_syntax::{
     Allocator, GetSpan,
@@ -37,6 +47,7 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::scope::ScopeFlags;
 
 use super::{
+    LjosFrontEnd,
     check::{Shape, shape},
     last_part,
     load::Loader,
@@ -82,7 +93,7 @@ pub struct Usage {
 
 /// Directories are walked without following links, and without the places
 /// tools keep their output.
-fn qml_files(root: &Path) -> Vec<std::path::PathBuf> {
+fn qml_files(root: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut stack = vec![root.to_owned()];
     while let Some(dir) = stack.pop() {
@@ -106,7 +117,8 @@ fn qml_files(root: &Path) -> Vec<std::path::PathBuf> {
     found
 }
 
-pub(super) fn collect(root: &Path) -> Usage {
+pub(super) fn collect(front: &LjosFrontEnd) -> Usage {
+    let root = front.root.as_path();
     let mut loader = Loader::new(root);
     let mut usage = Usage::default();
     let mut parsed_ok: Vec<(String, String, String)> = Vec::new();
@@ -137,6 +149,7 @@ pub(super) fn collect(root: &Path) -> Usage {
     }
     loader.settle();
     loader.discover_modules();
+    loader.name_types(&front.types, &front.import_path);
     loader.settle();
 
     usage.files = parsed_ok.len();
@@ -179,8 +192,8 @@ fn file(loader: &Loader<'_>, key: &str, shown: &str, source: &str, out: &mut Vec
         let base = walk.base_of(object);
         walk.bases.push(base);
     }
-    for (index, object) in tree.objects.iter().enumerate() {
-        walk.type_use(index, &object.name, object.kind.as_ref());
+    for object in &tree.objects {
+        walk.type_use(&object.name);
     }
     walk.child(&parsed.document.root);
 }
@@ -205,30 +218,86 @@ struct Walk<'w, 'a> {
     out: &'w mut Vec<ApiUse>,
 }
 
+/// What a name written for a type is a use of.
+enum Named {
+    /// Nothing itself: a component of the project's, or a type of the
+    /// program's, whose component has a root of no name.
+    Component(Key),
+    /// A type a table describes, of the module the file has the name from.
+    Type { ty: QtType, module: String },
+    /// Something no table has.
+    Unknown,
+}
+
+fn named(types: &Types<'_, QtTypeOracle>, parts: &[&str]) -> Named {
+    let Some(found) = types.find(parts) else {
+        return Named::Unknown;
+    };
+    match found.kind {
+        Kind::Component(key) => Named::Component(key),
+        // The type found is the `Item` that stands in, for any name.
+        Kind::Builtin(_) if matches!(found.origin, Origin::StandIn(_)) => {
+            match stood_in_for(types, parts) {
+                Some((ty, module)) => Named::Type { ty, module },
+                None => Named::Unknown,
+            }
+        }
+        Kind::Builtin(ty) => Named::Type {
+            ty,
+            module: module_of(types, parts, ty),
+        },
+    }
+}
+
+/// The qualifier and the name `parts` are, as an import's alias is matched.
+fn qualified<'n>(parts: &[&'n str]) -> Option<(Option<&'n str>, &'n str)> {
+    match parts {
+        [name] => Some((None, *name)),
+        [qualifier, name] => Some((Some(*qualifier), *name)),
+        _ => None,
+    }
+}
+
+/// The type `parts` is in the table of a module Ljós does not build, and
+/// that module, where the file has the name from no other: the last import
+/// whose table has it. None when no such table does, or this build has none.
+fn stood_in_for(types: &Types<'_, QtTypeOracle>, parts: &[&str]) -> Option<(QtType, String)> {
+    let (qualifier, name) = qualified(parts)?;
+    let summary = types.project.summary(types.file)?;
+    summary
+        .imports
+        .iter()
+        .rev()
+        .filter(|import| import.alias.as_deref() == qualifier)
+        .find_map(|import| match &import.source {
+            Source::Module(uri)
+                if types.oracle.stands_in(uri) && !types.project.has_module(uri) =>
+            {
+                Some((types.oracle.module_type(uri, name)?, uri.clone()))
+            }
+            _ => None,
+        })
+}
+
 /// The builtin type `parts` ends in, however many components down, with the
-/// module and name it is written by where it stops being a component.
+/// module and name it is written by where it stops being a component. None
+/// where that is a type no table describes, the program's among them.
 fn resolve(
-    project: &Project,
-    oracle: &QtTypeOracle,
-    file: &str,
+    types: &Types<'_, QtTypeOracle>,
     parts: &[&str],
     depth: usize,
 ) -> Option<(QtType, String, String)> {
     if depth > 64 {
         return None;
     }
-    let types = Types::new(project, oracle, file);
-    let found = types.find(parts)?;
-    match found.kind {
-        Kind::Builtin(ty) => Some((
-            ty,
-            module_of(&types, parts, ty),
-            (*parts.last()?).to_owned(),
-        )),
-        Kind::Component(key) => {
-            let shape = project.shape(&key)?;
+    match named(types, parts) {
+        Named::Unknown => None,
+        Named::Type { ty, module } => Some((ty, module, (*parts.last()?).to_owned())),
+        Named::Component(key) => {
+            let shape = types.project.shape(&key)?;
             let root: Vec<&str> = shape.root.iter().map(String::as_str).collect();
-            resolve(project, oracle, &key.file, &root, depth + 1)
+            let there = Types::new(types.project, types.oracle, &key.file);
+            resolve(&there, &root, depth + 1)
         }
     }
 }
@@ -237,10 +306,8 @@ fn resolve(
 /// that gives the name, not the module the table happens to file the type in
 /// (Controls' `Button` is described under `QtQuick.Controls.Basic`).
 fn module_of(types: &Types<'_, QtTypeOracle>, parts: &[&str], ty: QtType) -> String {
-    let (qualifier, name) = match parts {
-        [name] => (None, *name),
-        [qualifier, name] => (Some(*qualifier), *name),
-        _ => return ty.0.module.to_owned(),
+    let Some((qualifier, name)) = qualified(parts) else {
+        return ty.0.module.to_owned();
     };
     if let Some(summary) = types.project.summary(types.file) {
         for import in summary.imports.iter().rev() {
@@ -290,7 +357,7 @@ impl<'a> Walk<'_, 'a> {
         let kind = object.kind.as_ref()?;
         // Complete: every member of the chain is known, and the body is the
         // type's own to read (`Connections` and `ListElement` are not).
-        let Shape::Complete(ty) = shape(&self.types, Some(kind)) else {
+        let Shape::Complete(_) = shape(&self.types, Some(kind)) else {
             return None;
         };
         // A QML file that shares its name with a type some C++ registers may
@@ -299,19 +366,13 @@ impl<'a> Walk<'_, 'a> {
             return None;
         }
         let parts: Vec<&str> = object.name.split('.').collect();
-        let (found, module, name) = resolve(
-            &self.loader.project,
-            &QtTypeOracle,
-            self.types.file,
-            &parts,
-            0,
-        )?;
-        debug_assert!(found == ty || matches!(kind, Kind::Component(_)));
-        Some(Base {
-            module,
-            name,
-            ty: found,
-        })
+        let (found, module, name) = resolve(&self.types, &parts, 0)?;
+        // Asked again of the type the chain ends in, which is another than
+        // the object's own where that one stands in for it.
+        let Shape::Complete(ty) = shape(&self.types, Some(&Kind::Builtin(found))) else {
+            return None;
+        };
+        Some(Base { module, name, ty })
     }
 
     fn push(
@@ -343,23 +404,18 @@ impl<'a> Walk<'_, 'a> {
         }
     }
 
-    fn type_use(&mut self, index: usize, name: &str, kind: Option<&Kind<QtType>>) {
-        let _ = index;
+    fn type_use(&mut self, name: &str) {
         let parts: Vec<&str> = name.split('.').collect();
-        match kind {
-            Some(Kind::Component(_)) => {}
-            Some(Kind::Builtin(ty)) => {
-                let module = module_of(&self.types, &parts, *ty);
-                let type_name = last_part(name).to_owned();
-                self.push(
-                    &module,
-                    &type_name,
-                    None,
-                    MemberKind::Type,
-                    Resolution::Resolved,
-                );
-            }
-            None => self.unresolved_type(name),
+        match named(&self.types, &parts) {
+            Named::Component(_) => {}
+            Named::Type { module, .. } => self.push(
+                &module,
+                last_part(name),
+                None,
+                MemberKind::Type,
+                Resolution::Resolved,
+            ),
+            Named::Unknown => self.unresolved_type(name),
         }
     }
 
@@ -370,29 +426,51 @@ impl<'a> Walk<'_, 'a> {
             return;
         }
         let qualifier = name.split_once('.').map(|(q, _)| q);
-        let mut hints = Vec::new();
+        let mut hints: Vec<String> = Vec::new();
         if let Some(summary) = self.loader.project.summary(self.types.file) {
             for import in &summary.imports {
                 if let Source::Module(uri) = &import.source
                     && import.alias.as_deref() == qualifier
-                    && !self.types.oracle.has_module(uri)
-                    && !self.loader.project.has_module(uri)
+                    && self.is_undescribed(uri)
+                    && !hints.contains(uri)
                 {
                     hints.push(uri.clone());
                 }
             }
         }
-        let module = if hints.len() == 1 {
-            hints.remove(0)
-        } else {
-            String::new()
-        };
-        let why = if module.is_empty() {
-            "not provided by any module the file imports".to_owned()
-        } else {
-            format!(
-                "not provided by any module the file imports; `{module}` is described by no table"
-            )
+        let (module, why) = match hints.as_slice() {
+            [] => (
+                String::new(),
+                "not provided by any module the file imports".to_owned(),
+            ),
+            // The one module that can have it is one Ljós does not build, so
+            // whatever it is, Ljós lacks it.
+            [module] if self.types.oracle.stands_in(module) => {
+                return self.push(
+                    module,
+                    last_part(name),
+                    None,
+                    MemberKind::Type,
+                    Resolution::Resolved,
+                );
+            }
+            [module] => (
+                module.clone(),
+                format!(
+                    "not provided by any module the file imports; `{module}` is described by no table"
+                ),
+            ),
+            several => (
+                String::new(),
+                format!(
+                    "of one of {}, none of which a table describes",
+                    several
+                        .iter()
+                        .map(|module| format!("`{module}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ),
         };
         self.push(
             &module,
@@ -401,6 +479,15 @@ impl<'a> Walk<'_, 'a> {
             MemberKind::Type,
             Resolution::Unresolved(why),
         );
+    }
+
+    /// Whether the module `uri` may have types nothing here says it has. The
+    /// part Ljós builds of a module that stands in is not all it has, and
+    /// without Qt's table that part is what is known of it.
+    fn is_undescribed(&self, uri: &str) -> bool {
+        let oracle = self.types.oracle;
+        let in_part = oracle.stands_in(uri) && !qt_types::has_qt_table();
+        (in_part || !oracle.has_module(uri)) && !self.loader.project.has_module(uri)
     }
 
     fn child(&mut self, object: &LjosObject<'a>) {
@@ -551,13 +638,11 @@ impl<'a> Walk<'_, 'a> {
             (&path[..1], &path[1..])
         };
         let written = type_parts.join(".");
-        let Some(found) = self.types.find(type_parts) else {
-            return self.unresolved_type(&written);
+        let (ty, module) = match named(&self.types, type_parts) {
+            Named::Component(_) => return,
+            Named::Unknown => return self.unresolved_type(&written),
+            Named::Type { ty, module } => (ty, module),
         };
-        let Kind::Builtin(ty) = found.kind else {
-            return;
-        };
-        let module = module_of(&self.types, type_parts, ty);
         let type_name = last_part(&written).to_owned();
         self.push(
             &module,

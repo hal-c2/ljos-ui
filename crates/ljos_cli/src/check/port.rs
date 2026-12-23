@@ -11,6 +11,10 @@
 //! every use of the type itself (a row names one type or one member exactly;
 //! it says nothing about the other). The tables of types are the default
 //! source of truth.
+//!
+//! What the program registers from Rust is not Ljós's to have: the types
+//! `--types` or the project's `ljostypes.json` describes are left out, and so
+//! are those of a module on the import path.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -23,7 +27,7 @@ use ljos_compiler::baseline;
 use ljos_mcp_author::{ApiStatus, Ledger, LjosFrontEnd, MemberKind, Resolution, api};
 use serde_json::{Value, json};
 
-use super::Check;
+use super::{Check, front_end, project_types, read_oracle};
 use crate::stdout::{out, outln};
 
 /// The module column of a use the front end could not place.
@@ -62,6 +66,20 @@ pub(super) fn run(check: &Check) -> anyhow::Result<()> {
         Some(path) => Some(Ledger::load(path).context("reading the ledger")?),
         None => None,
     };
+    // Read once, before any project, as the check itself does.
+    let named = check
+        .types
+        .as_deref()
+        .map(|named| read_oracle(crate::run::types_file(Some(named), Path::new("."))))
+        .transpose()?
+        .flatten();
+    let front = |dir: &Path| -> anyhow::Result<LjosFrontEnd> {
+        let types = project_types(named.as_ref(), dir)?;
+        let dir = dir
+            .canonicalize()
+            .with_context(|| format!("reading {}", dir.display()))?;
+        Ok(front_end(&dir, types.as_ref(), &check.import_path))
+    };
     let mut report = Report::default();
     for dir in &check.dirs {
         if !dir.is_dir() {
@@ -70,7 +88,7 @@ pub(super) fn run(check: &Check) -> anyhow::Result<()> {
         if check.tree {
             for project in baseline::project_dirs(dir) {
                 let label = project.strip_prefix(dir).unwrap_or(&project);
-                report.project(&project, &label.to_string_lossy(), ledger.as_ref())?;
+                report.project(&front(&project)?, &label.to_string_lossy(), ledger.as_ref());
             }
         } else {
             let label = if check.dirs.len() > 1 {
@@ -78,7 +96,7 @@ pub(super) fn run(check: &Check) -> anyhow::Result<()> {
             } else {
                 String::new()
             };
-            report.project(dir, &label, ledger.as_ref())?;
+            report.project(&front(dir)?, &label, ledger.as_ref());
         }
     }
     if check.json {
@@ -95,11 +113,8 @@ pub(super) fn run(check: &Check) -> anyhow::Result<()> {
 }
 
 impl Report {
-    fn project(&mut self, dir: &Path, label: &str, ledger: Option<&Ledger>) -> anyhow::Result<()> {
-        let root = dir
-            .canonicalize()
-            .with_context(|| format!("reading {}", dir.display()))?;
-        let usage = LjosFrontEnd::new(root).api_uses();
+    fn project(&mut self, front: &LjosFrontEnd, label: &str, ledger: Option<&Ledger>) {
+        let usage = front.api_uses();
         let named = |file: &str| {
             if label.is_empty() {
                 file.to_owned()
@@ -137,7 +152,6 @@ impl Report {
             item.uses += 1;
             item.files.insert(named(&used.file));
         }
-        Ok(())
     }
 
     fn count(&self, pick: impl Fn(&Verdict) -> bool) -> usize {
@@ -358,6 +372,11 @@ fn verdict(
                 Verdict::Missing(row.reason.unwrap_or_else(|| row.status.as_str().to_owned()))
             }
         },
+        // The file means a module Ljós does not build, and no table has its
+        // types: nothing of it is had, whatever it is called.
+        None if api::is_not_built(module) => {
+            Verdict::Missing(format!("Ljós does not build `{module}`"))
+        }
         // Qt's table would have said: a name in neither is a slip or the
         // app's own. Without it, a name Ljós lacks is all that is known.
         None if api::has_qt_table() => Verdict::Unknown(
@@ -435,7 +454,7 @@ mod tests {
         )
         .unwrap();
         let mut report = Report::default();
-        report.project(dir.path(), "", None).unwrap();
+        report.project(&front_end(dir.path(), None, &[]), "", None);
         for member in ["onOpened", "onPressed"] {
             assert!(
                 report
@@ -510,6 +529,16 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A module that stands in and that no table describes: all of it is
+    /// missing, with or without Qt's table.
+    #[test]
+    fn no_ledger_name_of_a_module_ljos_does_not_build_is_missing() {
+        assert_eq!(
+            verdict(None, "QtQuick.Studio.Components.Zz", "ArcItem", None),
+            Verdict::Missing("Ljós does not build `QtQuick.Studio.Components.Zz`".to_owned())
+        );
     }
 
     #[test]

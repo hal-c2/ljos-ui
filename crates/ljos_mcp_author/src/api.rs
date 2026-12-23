@@ -115,6 +115,12 @@ pub fn has_module(module: &str) -> bool {
     own().modules.contains_key(module)
 }
 
+/// Whether the module is one of Qt's that Ljós does not build and no table
+/// describes: all that can be said of a type of it is that Ljós lacks it.
+pub fn is_not_built(module: &str) -> bool {
+    qt_types::stands_in(module) && qt_types::module(module).is_none()
+}
+
 fn qt_type(module: &str, name: &str) -> Option<&'static qt_types::Type> {
     if !qt_types::has_qt_table() {
         return None;

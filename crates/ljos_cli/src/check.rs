@@ -96,7 +96,7 @@ pub struct Check {
     /// `ljostypes.json` (in the directory checked, or with `--tree` in each
     /// project's), if it has one; nowhere else is looked in. A file that is
     /// named or found and cannot be read stops the check.
-    #[arg(long, value_name = "FILE", conflicts_with_all = ["port", "reaches"])]
+    #[arg(long, value_name = "FILE", conflicts_with = "reaches")]
     types: Option<PathBuf>,
     /// A directory of the program's import path, as the program is run
     /// with: the modules and files below it are the ones its files import,
@@ -106,13 +106,14 @@ pub struct Check {
         short = 'I',
         long = "import-path",
         value_name = "DIR",
-        conflicts_with_all = ["port", "reaches"]
+        conflicts_with = "reaches"
     )]
     import_path: Vec<PathBuf>,
     /// With `--port`: print JSON rather than text.
     #[arg(long, requires = "port")]
     json: bool,
-    /// With `--port`: exit with an error if anything is missing.
+    /// With `--port`: exit with an error if anything is missing. A type
+    /// `ljostypes.json` describes is the program's own and never missing.
     #[arg(long, requires = "port")]
     deny_missing: bool,
     /// With `--port`: weigh against this API ledger's rows first (the tables
@@ -392,6 +393,20 @@ fn project_types(named: Option<&EngineOracle>, dir: &Path) -> anyhow::Result<Opt
     read_oracle(found)
 }
 
+/// The authoring server's front end over the project in `dir`, told by name
+/// of the types the program registers and of the import path's: Ljós's table
+/// has neither.
+fn front_end(dir: &Path, types: Option<&EngineOracle>, import_path: &[PathBuf]) -> LjosFrontEnd {
+    LjosFrontEnd::new(dir)
+        .with_types(
+            types
+                .into_iter()
+                .flat_map(EngineOracle::named_types)
+                .map(|(uri, name)| (uri.to_owned(), name.to_owned())),
+        )
+        .with_import_path(import_path.iter().cloned())
+}
+
 /// The name a report gives the file `key` of a project put under `label`.
 fn shown_name(label: &str, key: &str) -> String {
     if label.is_empty() {
@@ -431,16 +446,7 @@ impl Checked {
         import_path: &[PathBuf],
     ) -> anyhow::Result<()> {
         let mut keys = Vec::new();
-        // The checks after the compiler go by the table of types, which has
-        // neither the program's own types nor the import path's modules.
-        let front = LjosFrontEnd::new(dir)
-            .with_types(
-                types
-                    .iter()
-                    .flat_map(EngineOracle::named_types)
-                    .map(|(uri, name)| (uri.to_owned(), name.to_owned())),
-            )
-            .with_import_path(import_path.iter().cloned());
+        let front = front_end(dir, types.as_ref(), import_path);
         // This project's lines, the stand-in notes among them, which no
         // finding is the same as.
         let start = self.diagnostics.len();
