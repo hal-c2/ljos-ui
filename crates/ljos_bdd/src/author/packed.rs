@@ -15,7 +15,7 @@ use std::{
 
 use ljos_child::Reaped;
 
-use super::{App, Rig, lock, thread_wakes};
+use super::{App, Rig, lock};
 use crate::backend::testrun;
 
 /// How long a packed application may run before it is taken as stalled.
@@ -458,6 +458,7 @@ impl Rig {
             wakes_counted_at: None,
             token_file: PathBuf::new(),
             burst: None,
+            kept: None,
         });
         Ok(())
     }
@@ -519,9 +520,7 @@ fn options(packing: &Packing) -> ljos::build::Options {
 
 /// Whether the started application has a thread that writes its errors.
 pub(super) fn has_writer(app: &App) -> Result<bool, String> {
-    Ok(thread_wakes(app.child.id())?
-        .values()
-        .any(|(name, _)| name == WRITER))
+    Ok(app.wakes()?.values().any(|(name, _)| name == WRITER))
 }
 
 /// Reads `from` to its end on a thread of its own, after `wait`.

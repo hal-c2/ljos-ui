@@ -14,6 +14,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -535,6 +536,86 @@ pub fn asleep_in(pid: u32, tid: u32) -> String {
     format!("asleep in {what}, `{wchan}`")
 }
 
+/// Each thread of process `pid` by its id: its name, and how many times it
+/// was woken. The process has to be one this one started: the kernel says
+/// whether a thread sleeps only to who may trace it.
+///
+/// # Errors
+/// The process is gone, or the kernel does not say whether one of its
+/// threads sleeps.
+pub fn thread_wakes(pid: u32) -> std::io::Result<BTreeMap<u32, (String, u64)>> {
+    let mut threads = BTreeMap::new();
+    for task in std::fs::read_dir(format!("/proc/{pid}/task"))? {
+        let task = task?;
+        let Some(tid) = task.file_name().to_str().and_then(|t| t.parse().ok()) else {
+            continue;
+        };
+        if let Some(thread) = woken(&task.path())? {
+            threads.insert(tid, thread);
+        }
+    }
+    Ok(threads)
+}
+
+/// How often a thread is read again when it went to sleep during the
+/// reading: a thread that goes on doing so is a busy one, of which one
+/// wake more or less says nothing.
+const READINGS: usize = 100;
+
+/// The name of the thread `task` of `/proc`, and how many times it was
+/// woken: the times it went to sleep, and once more while it is awake. The
+/// kernel counts only the sleeps. A thread that is still finishing its work
+/// when a count begins goes to sleep after it with nothing having woken it,
+/// and one woken just before the count ends has not gone to sleep again.
+/// `None` when the thread has ended.
+fn woken(task: &Path) -> std::io::Result<Option<(String, u64)>> {
+    let Some((mut name, mut sleeps)) = slept(task) else {
+        return Ok(None);
+    };
+    let mut awake = false;
+    for _ in 0..READINGS {
+        // `running` is what it says of a thread that does not sleep. Of one
+        // that does it answers once the thread is off its processor and
+        // its sleep is counted. `wchan` does not wait for that: under load
+        // it says nothing of a thread whose sleep is counted already.
+        let syscall = std::fs::read_to_string(task.join("syscall"));
+        let Some(again) = slept(task) else {
+            return Ok(None);
+        };
+        awake = syscall
+            .map_err(|e| {
+                let (name, task) = (&again.0, task.display());
+                let why = format!("whether thread {name} sleeps is not in {task}/syscall: {e}");
+                std::io::Error::new(e.kind(), why)
+            })?
+            .trim_end()
+            == "running";
+        let settled = again.1 == sleeps;
+        (name, sleeps) = again;
+        if settled {
+            break;
+        }
+    }
+    Ok(Some((name, sleeps + u64::from(awake))))
+}
+
+/// The name of the thread `task` of `/proc`, and how many times it went to
+/// sleep; `None` when it has ended. The times the scheduler made it give way
+/// are left out: it was awake already, and how often that is depends on the
+/// machine's load, not on the application (the inspector leaves them out of
+/// its wakeups too; `ljos bench` adds them to its count).
+fn slept(task: &Path) -> Option<(String, u64)> {
+    let status = std::fs::read_to_string(task.join("status")).ok()?;
+    let field = |key: &str| {
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix(key))
+            .map(str::trim)
+    };
+    let sleeps = field("voluntary_ctxt_switches:")?.parse().ok()?;
+    Some((field("Name:").unwrap_or("?").to_owned(), sleeps))
+}
+
 /// Each thread that woke between two readings of a process's threads
 /// (thread id to name and wakes), other than those `skip` names, said
 /// with how often and what it sleeps in now.
@@ -581,8 +662,68 @@ pub fn said_sent_on(bus: &str, sent: &Result<Vec<Sent>, String>) -> String {
 mod tests {
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     use super::*;
+
+    /// Lets other threads run until `seen` is.
+    fn until(what: &str, mut seen: impl FnMut() -> bool) {
+        let by = Instant::now() + Duration::from_secs(10);
+        while !seen() {
+            assert!(Instant::now() < by, "{what}");
+            std::thread::yield_now();
+        }
+    }
+
+    /// The thread is held awake while the count begins, as an inspector's
+    /// is that has sent its answer and is not done with it.
+    #[test]
+    fn a_thread_is_woken_when_something_wakes_it_not_when_it_goes_to_sleep() {
+        let held = Arc::new(AtomicBool::new(true));
+        let (tid, woke) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+        let thread = std::thread::spawn({
+            let (held, tid, woke) = (held.clone(), tid.clone(), woke.clone());
+            move || {
+                let me = std::fs::read_link("/proc/thread-self").unwrap();
+                let me = me.file_name().unwrap().to_str().unwrap().parse().unwrap();
+                tid.store(me, Ordering::SeqCst);
+                while held.load(Ordering::SeqCst) {
+                    std::hint::spin_loop();
+                }
+                while woke.load(Ordering::SeqCst) < 2 {
+                    std::thread::park();
+                    woke.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        });
+        until("the thread runs", || tid.load(Ordering::SeqCst) != 0);
+        let tid = tid.load(Ordering::SeqCst);
+        let count = || thread_wakes(std::process::id()).unwrap()[&tid].1;
+
+        let before = count();
+        held.store(false, Ordering::SeqCst);
+        until("the thread goes to sleep", || {
+            let syscall = format!("/proc/self/task/{tid}/syscall");
+            std::fs::read_to_string(syscall).unwrap().trim_end() != "running"
+        });
+        assert_eq!(count() - before, 0, "it only went to sleep");
+
+        thread.thread().unpark();
+        until("the thread is woken", || woke.load(Ordering::SeqCst) == 1);
+        // Asleep again by now or not yet, it was woken once.
+        assert_eq!(count() - before, 1);
+
+        thread.thread().unpark();
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn a_process_that_is_gone_has_no_threads_to_count() {
+        let mut child = Command::new("true").spawn().unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        assert!(thread_wakes(pid).is_err());
+    }
 
     struct Daemon(std::process::Child, String);
 
