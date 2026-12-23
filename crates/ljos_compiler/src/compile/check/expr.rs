@@ -5387,24 +5387,41 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         given
                     }
                     operator => {
+                        // It reads what the target holds there, which a test
+                        // or an assignment before it may have narrowed.
+                        let now = place
+                            .key
+                            .and_then(|(key, local)| self.fact(key, local))
+                            .unwrap_or(place.ty);
                         let mark = self.facts.len();
                         let assigned = self.assigned.len();
-                        let right = self.expr(&assignment.right, Some(place.ty));
-                        // `??=`, `||=` and `&&=` may leave the value unread.
-                        if operator.is_logical() {
-                            let ran = self.facts.split_off(mark);
-                            self.meet_branches(assigned, [ran, Vec::new()]);
+                        // What the target keeps where a logical one leaves
+                        // the value unread, and what it holds where it is
+                        // read.
+                        let (kept, reads) = match operator {
+                            AssignmentOperator::LogicalAnd => {
+                                (self.falsy(now), Some(self.truthy(now)))
+                            }
+                            AssignmentOperator::LogicalOr => {
+                                (self.truthy(now), Some(self.falsy(now)))
+                            }
+                            _ => (self.arena.without_undefined(now), None),
+                        };
+                        if let (Some(reads), Some((key, local))) = (reads, place.key) {
+                            self.push_fact(key, local, reads, place.ty);
                         }
+                        let right = self.expr(&assignment.right, Some(place.ty));
                         if let Some(binary) = operator.to_binary_operator() {
                             self.binary(
                                 binary,
-                                (place.ty, assignment.left.span()),
+                                (now, assignment.left.span()),
                                 (right, assignment.right.span()),
                                 assignment.span,
                             )
                         } else {
-                            let ty = self.arena.without_undefined(place.ty);
-                            self.arena.or(ty, right)
+                            let ran = self.facts.split_off(mark);
+                            self.meet_branches(assigned, [ran, Vec::new()]);
+                            self.arena.or(kept, right)
                         }
                     }
                 };

@@ -3952,7 +3952,7 @@ mod tests {
     #[test]
     fn a_member_written_twice_is_said_where_typescript_says_it() {
         type Said = &'static [(usize, u16)];
-        const LITERALS: [(&str, Said); 46] = [
+        const LITERALS: [(&str, Said); 51] = [
             ("{ a() { }, [key]: 1 }", &[(3, 2300), (12, 1119)]),
             ("{ [key]: 1, a() { } }", &[(3, 2300), (13, 1119)]),
             ("{ a: 1, [key]() { } }", &[(3, 2300), (9, 1119)]),
@@ -4016,6 +4016,26 @@ mod tests {
                 &[(33, 1117)],
             ),
             ("{ a: 1, c: () => (either = \"a\"), [either]: 2 }", &[]),
+            (
+                "{ b: 1, c: (either &&= \"b\"), [either]: 2 }",
+                &[(30, 1117)],
+            ),
+            (
+                "{ a: (either = \"a\"), c: (either ||= \"b\"), [either]: 2 }",
+                &[],
+            ),
+            (
+                "{ a: (either = \"a\"), c: (text ||= (either = \"b\")), [either]: 2 }",
+                &[],
+            ),
+            (
+                "{ a: (either = \"a\"), c: (text &&= (either = \"b\")), [either]: 2 }",
+                &[],
+            ),
+            (
+                "{ b: (either = \"b\"), c: (text ??= (either = \"b\")), [either]: 2 }",
+                &[(52, 1117)],
+            ),
             ("{ [text]: 1, a: 1, a: 2 }", &[(20, 1117)]),
         ];
         for (literal, said) in LITERALS {
