@@ -282,7 +282,7 @@ Feature: Binding loops
     Then the property "font.pixelSize" of "label" is 12
     And the log has a warning matching "Binding loop detected for property .font.pixelSize."
 
-  # The coordinate stays the one the member read.
+  # The longitude changes the coordinate; the latitude, which read it, does not.
   Scenario Outline: A member that reads its value and gives what it does not take is not a loop
     Given the QML:
       """qml
@@ -292,12 +292,15 @@ Feature: Binding loops
         id: root
         objectName: "root"
         property var none
+        property real east: 1
         property geoCoordinate at
-        property bool known: at.isValid
+        property real reached: at.longitude
+        at.longitude: east
         at.latitude: { at.<read>; return root.none }
       }
       """
-    Then the property "known" of "root" is false
+    When the property "east" of "root" is set to 2
+    Then the property "reached" of "root" is 2
     And the log has a warning matching "Unable to assign \[undefined\] to double"
     And the log has no warning matching "Binding loop"
 
