@@ -48,11 +48,11 @@ fn a_file_lowered_whole_is_compiled_as_lowered_and_written_as_it_was() {
 fn a_file_kept_keeps_the_files_it_names() {
     let mut project = Project::new(Runtime::new());
     project.add("Button", BUTTON);
-    // An AnimationController is not of Ljós's API yet: Main is kept, and so is the
+    // Ljós's API has no name for a WorkerScript: Main is kept, and so is the
     // Button it sets a `color` on, which Ljós calls `fill`.
     project.add(
         "Main",
-        "import QtQuick\nRectangle { AnimationController { } Button { color: \"blue\" } }\n",
+        "import QtQuick\nRectangle { WorkerScript { } Button { color: \"blue\" } }\n",
     );
     project.add("other/Lone", BUTTON);
     project.set_compat(true);
@@ -82,7 +82,7 @@ fn a_file_changed_while_lowering_is_lowered_with_its_group_again() {
 
     project.add(
         "Main",
-        "import QtQuick\nItem { AnimationController { } Button { color: \"blue\" } }\n",
+        "import QtQuick\nItem { WorkerScript { } Button { color: \"blue\" } }\n",
     );
     assert!(matches!(project.lowering("Button"), Some(Outcome::Kept(_))));
     assert_eq!(project.source("Button"), Some(BUTTON));
@@ -100,10 +100,7 @@ fn a_file_removed_leaves_the_files_that_used_it_lowered_again() {
         "Main",
         "import QtQuick\nItem { Button { color: \"blue\" } }\n",
     );
-    project.add(
-        "Kept",
-        "import QtQuick\nRectangle { AnimationController { } }\n",
-    );
+    project.add("Kept", "import QtQuick\nRectangle { WorkerScript { } }\n");
     const OTHER: &str = "import QtQuick\nItem { Kept { color: \"blue\" } }\n";
     project.add("Other", OTHER);
     project.set_compat(true);

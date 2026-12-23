@@ -43,6 +43,12 @@ pub enum Cause {
     ModuleNotLowered {
         uri: String,
     },
+    /// An import of a module of Qt's that Ljós's API names nothing of, for
+    /// the reason `why`: the file is kept by design, not for a gap.
+    ModuleUnnamed {
+        uri: String,
+        why: &'static str,
+    },
     /// An import of `QtTest`: a test stays `.qml`, as `ljos test` runs it
     /// as written, so the file is kept by design, not for a gap (#1293).
     TestStaysQml,
@@ -108,6 +114,12 @@ pub enum Cause {
     NotInModule {
         name: String,
         module: &'static str,
+    },
+    /// A Qt type Ljós's API has no name for, for the reason `why`: the file
+    /// is kept by design, not for a gap.
+    Unnamed {
+        name: String,
+        why: &'static str,
     },
     /// A layout's attached properties, which `Ljos.Layout` lacks.
     AttachedNotInLayout {
@@ -694,6 +706,10 @@ impl fmt::Display for Cause {
             Cause::ModuleNotLowered { uri } => {
                 write!(f, "it imports `{uri}`, which is not lowered yet")
             }
+            Cause::ModuleUnnamed { uri, why } => write!(
+                f,
+                "it imports `{uri}`, which has no name in Ljós's API: {why}"
+            ),
             Cause::TestStaysQml => f.write_str(
                 "it is a test (it imports `QtTest`): tests stay `.qml`, and `ljos test` runs \
                  them as written",
@@ -742,6 +758,9 @@ impl fmt::Display for Cause {
                 "it imports `{uri}` beside Qt's modules, which lower to it"
             ),
             Cause::NotInModule { name, module } => write!(f, "`{name}` is not in {module} yet"),
+            Cause::Unnamed { name, why } => {
+                write!(f, "`{name}` has no name in Ljós's API: {why}")
+            }
             Cause::AttachedNotInLayout { name } => {
                 write!(f, "`{name}`'s attached properties are not in {LAYOUT} yet")
             }
@@ -1503,6 +1522,13 @@ pub enum Aliased {
     /// A file in Ljós's API names `Q.Name`, a type no module of Ljós's API
     /// has: its `.ljos` file could import neither (`ljos-qt-import`).
     Missing { qualifier: String, name: String },
+    /// As [`Aliased::Missing`], of a type Ljós's API has no name for, for
+    /// the reason `why`.
+    Unnamed {
+        qualifier: String,
+        name: String,
+        why: &'static str,
+    },
     /// A file in Ljós's API names `Q.Name` where `ljos`, which it imports,
     /// has a type of that name that is not Qt's.
     OwnType {
@@ -1552,6 +1578,15 @@ impl std::fmt::Display for Aliased {
                 f,
                 "it names `{qualifier}.{name}`, which is not lowered yet: Ljós's API has no {name} yet; \
                  until it is, a `.qml` file of Qt's API of its own can hold it, for this file to name"
+            ),
+            Aliased::Unnamed {
+                qualifier,
+                name,
+                why,
+            } => write!(
+                f,
+                "it names `{qualifier}.{name}`, which has no name in Ljós's API: {why}; \
+                 a `.qml` file of Qt's API of its own can hold it, for this file to name"
             ),
             Aliased::OwnType {
                 qualifier,

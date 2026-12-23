@@ -43,6 +43,7 @@ mod rules;
 mod scope;
 mod tables;
 mod unalias;
+mod unnamed;
 mod words;
 
 use std::{
@@ -177,6 +178,11 @@ pub const PARTICLES: &str = "Ljos.Particles";
 /// `NotificationPermission`.
 pub const PLATFORM: &str = "Ljos.Platform";
 
+/// The module a lowered file imports for `Qt.labs.platform`'s menus, which
+/// it has under their own names. They are not [`PLATFORM`]'s: a `Menu` is a
+/// control's name too (docs/DIALECT.md §4.1).
+pub const PLATFORM_MENUS: &str = "Ljos.Platform.Menus";
+
 /// The module a lowered file imports for `QtSensors`' types, which it has
 /// under their own names.
 pub const SENSORS: &str = "Ljos.Sensors";
@@ -186,12 +192,13 @@ pub const SENSORS: &str = "Ljos.Sensors";
 pub const PDF: &str = "Ljos.Pdf";
 
 /// The modules a lowered file imports for the types of `QtQuick3D`,
-/// `QtQuick3D.Helpers`, `QtQuick3D.Particles3D` and `QtQuick3D.Physics`,
-/// which they have under their own names (docs/DIALECT.md §4.1).
+/// `QtQuick3D.Helpers`, `QtQuick3D.Particles3D`, `QtQuick3D.Physics` and
+/// `QtQuick3D.Effects`, which they have under their own names (docs/DIALECT.md §4.1).
 pub const SCENE3D: &str = "Ljos.Scene3D";
 pub const SCENE3D_HELPERS: &str = "Ljos.Scene3D.Helpers";
 pub const SCENE3D_PARTICLES: &str = "Ljos.Scene3D.Particles";
 pub const SCENE3D_PHYSICS: &str = "Ljos.Scene3D.Physics";
+pub const SCENE3D_EFFECTS: &str = "Ljos.Scene3D.Effects";
 
 /// What a lowered file says of its scripts: they are Qt's JavaScript, which
 /// the checker of Ljós's API does not hold to its rules. A file is typed by
@@ -2923,11 +2930,13 @@ enum Rename {
     Unknown,
 }
 
-/// A Qt type its Ljós module does not have yet.
-fn not_in(name: &str, module: &'static str) -> Cause {
-    Cause::NotInModule {
-        name: name.to_owned(),
-        module,
+/// A Qt type its Ljós module does not have: for good, where Ljós's API gives
+/// a reason to have no name for it, or yet.
+fn not_in(name: &str, ty: &'static Type, module: &'static str) -> Cause {
+    let name = name.to_owned();
+    match unnamed::why(&name, ty) {
+        Some(why) => Cause::Unnamed { name, why },
+        None => Cause::NotInModule { name, module },
     }
 }
 

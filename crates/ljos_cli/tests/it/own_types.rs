@@ -181,9 +181,16 @@ impl<'a> Types<'a> {
                     Id::File(key) => key.rsplit_once('/').map(|(dir, _)| dir.replace('/', ".")),
                     Id::Native(_) => registered.meta.module.as_ref().map(ToString::to_string),
                 };
+                // A type no module claims (`Palette`, whose struct is a group
+                // too) is at home in Qt's module before Ljós's: `Ljos.Ui`
+                // then exports the type Qt's table has, which is the one a
+                // control's `palette` is.
                 let module = claimed
                     .filter(|claimed| exporters.contains(&claimed.as_str()))
-                    .unwrap_or_else(|| exporters[0].to_owned());
+                    .unwrap_or_else(|| {
+                        let qt_s = exporters.iter().find(|uri| uri.starts_with("Qt"));
+                        (*qt_s.unwrap_or(&exporters[0])).to_owned()
+                    });
                 let class = match &registered.id {
                     Id::File(key) => format!("{key}.qml"),
                     Id::Native(_) => format!("{module}.{name}"),

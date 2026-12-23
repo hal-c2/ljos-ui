@@ -242,7 +242,13 @@ fn register_natives(engine: &Engine) {
     combobox::register(engine);
     menu_bar::register(engine);
     // Qt.labs.platform's menus: the system's menu bar, for any window.
+    // Ljós's API has them in a module of their own: a `Menu` is a control
+    // too, and a file that imports `Ljos.Platform` for its settings must
+    // not get this one in its place (docs/DIALECT.md §4.1).
     engine.register_module(ljos_engine::module!("Qt.labs.platform" 1.0 => [
+        PlatformMenuBar, PlatformMenu, PlatformMenuItem, PlatformMenuSeparator,
+    ]));
+    engine.register_module(ljos_engine::module!("Ljos.Platform.Menus" 1.0 => [
         PlatformMenuBar, PlatformMenu, PlatformMenuItem, PlatformMenuSeparator,
     ]));
     system_menu::register(engine);

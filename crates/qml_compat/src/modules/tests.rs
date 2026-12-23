@@ -177,10 +177,22 @@ fn no_two_qt_modules_have_a_name_for_two_types() {
     // group of LOOKED_UP too, so the file names the type of the one it
     // imports last, and the lowered file, whose imports keep that order,
     // names the same.
+    // DECISION: `Qt.labs.platform`'s `Menu` is the system's, where the
+    // controls' is drawn, and Qt's description gives the module dialogs and
+    // `StandardPaths` too, as `QtQuick.Dialogs` and `QtCore` have them. A
+    // file that imports two of them names the one it imports last; the
+    // pass finds `Ljos.Platform.Menus` no `StandardPaths`, and keeps the
+    // file.
+    let labs = |c: &str| {
+        crate::QT_CONTROLS.contains(&c)
+            || by_name.contains(&c)
+            || [crate::QT_DIALOGS, "QtCore"].contains(&c)
+    };
     let one_group = |a: &str, b: &str| {
         [(a, b), (b, a)].into_iter().any(|(m, c)| {
             (by_name.contains(&m) && (crate::QT_CONTROLS.contains(&c) || by_name.contains(&c)))
                 || (m == "QtQuick3D" && [crate::QT_MATERIAL, "QtMultimedia"].contains(&c))
+                || (m == "Qt.labs.platform" && labs(c))
         })
     };
     for (i, (a, of_a)) in described.iter().enumerate() {

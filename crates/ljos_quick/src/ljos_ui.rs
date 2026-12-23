@@ -20,8 +20,8 @@ use ljos_engine::{
 };
 
 use crate::animation::{
-    Animator, OpacityAnimator, RotationAnimator, ScaleAnimator, UniformAnimator, XAnimator,
-    YAnimator,
+    AnimationController, Animator, OpacityAnimator, RotationAnimator, ScaleAnimator,
+    UniformAnimator, XAnimator, YAnimator,
 };
 use crate::backdrop::{BackdropEffect, BackdropGroup};
 use crate::canvas::Canvas;
@@ -38,19 +38,20 @@ use crate::shapes::{
 };
 use crate::sprites::{Sprite, SpriteSequence};
 use crate::text_input::{TextDocument, TextSelection};
-use crate::transform::{PlanarTransform, Rotation, Scale, Shear, Translate};
+use crate::transform::{Matrix4x4, PlanarTransform, Rotation, Scale, Shear, Translate};
 use crate::{
     Accessible, AnchorAnimation, AnchorChanges, AnimatedImage, Animation, Behavior, BorderImage,
-    ColorAnimation, DoubleValidator, Drag, DragHandler, DropArea, Easing, Flickable, FontInfo,
-    FontLoader, FontMetrics, FrameAnimation, GestureEvent, Gradient, GradientStop, GridView,
-    HoverHandler, Image, IntValidator, Item, ItemGrabResult, LayoutMirroring, ListView, Loader,
-    MouseArea, MultiPointTouchArea, NumberAnimation, ParallelAnimation, ParentAnimation,
-    ParentChange, PathView, PauseAnimation, PinchArea, PinchHandler, PointHandler, PropertyAction,
-    PropertyAnimation, PropertyChanges, Rectangle, RegularExpressionValidator, Repeater,
-    RotationAnimation, SafeArea, ScriptAction, SequentialAnimation, SmoothedAnimation,
-    SpringAnimation, State, StateChangeScript, StateGroup, SystemPalette, TableView, TapHandler,
-    Text, TextEdit, TextInput, TextMetrics, TouchPoint, Transition, TreeView, Vector3dAnimation,
-    ViewSection, ViewTransition, WheelHandler, focus, keys,
+    ColorAnimation, DoubleValidator, Drag, DragEvent, DragHandler, DropArea, Easing, Flickable,
+    FontInfo, FontLoader, FontMetrics, FrameAnimation, GestureEvent, Gradient, GradientStop,
+    GridView, HoverHandler, Image, IntValidator, Item, ItemGrabResult, LayoutMirroring, ListView,
+    Loader, MouseArea, MouseEvent, MultiPointTouchArea, NumberAnimation, PaintedItem, Palette,
+    ParallelAnimation, ParentAnimation, ParentChange, PathView, PauseAnimation, PinchArea,
+    PinchHandler, PointHandler, PropertyAction, PropertyAnimation, PropertyChanges, Rectangle,
+    RegularExpressionValidator, Repeater, RotationAnimation, SafeArea, ScriptAction,
+    SequentialAnimation, SmoothedAnimation, SpringAnimation, State, StateChangeScript, StateGroup,
+    SystemPalette, TableView, TapHandler, Text, TextEdit, TextInput, TextMetrics, TouchPoint,
+    Transition, TreeView, Vector3dAnimation, ViewSection, ViewTransition, WheelEventObject,
+    WheelHandler, focus, keys,
 };
 
 /// The module's name, as a file imports it.
@@ -317,12 +318,18 @@ pub(crate) fn register(engine: &Engine) {
     // the same name (docs/DIALECT.md §4.14): the attached `SafeArea`, which
     // says how far an item reaches into what the window's edges cover;
     // the images that are framed or animated; what `fontInfo` gives; an
-    // item's `Shear` and the `PlanarTransform` that makes the matrices of
-    // the planar ones; the `Vector3dAnimation`; and what `grabToImage`
-    // gives.
+    // item's `Shear`, its `Matrix4x4` and the `PlanarTransform` that makes
+    // the matrices of the planar ones; the `Vector3dAnimation`; and what
+    // `grabToImage` gives.
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
-        SafeArea, BorderImage, AnimatedImage, FontInfo, Shear, Vector3dAnimation,
+        SafeArea, BorderImage, AnimatedImage, FontInfo, Shear, Matrix4x4, Vector3dAnimation,
         ItemGrabResult,
+    ]));
+    // What nothing makes and a file names all the same: a handler's
+    // parameter (`function press(mouse: MouseEvent)`), and the base a
+    // program's own painted type has, for a property that takes any.
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
+        MouseEvent, WheelEventObject, PaintedItem,
     ]));
     engine.register_singleton::<PlanarTransform>(MODULE, Version::new(1, 0));
     // Qt's animations, as they are (docs/DIALECT.md §4.9, M1): a `Behavior`,
@@ -333,14 +340,16 @@ pub(crate) fn register(engine: &Engine) {
     // `AnchorAnimation` and `ParentAnimation` move what an `AnchorChanges`
     // and a `ParentChange` change. The Animators are here too, rather than
     // rewritten to a `NumberAnimation`: they move the picture and write the
-    // property once, at the end, which a script reads. `AnimationController`
-    // and the 3D ones stay `QtQuick`'s.
+    // property once, at the end, which a script reads. An
+    // `AnimationController` is the only way to put an animation at a point
+    // of its run by hand, which no animation says of itself.
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
         Animation, PropertyAnimation, NumberAnimation, ColorAnimation, RotationAnimation,
         SmoothedAnimation, SpringAnimation, SequentialAnimation, ParallelAnimation,
         PauseAnimation, ScriptAction, PropertyAction, Behavior, Transition, ViewTransition,
         Easing, FrameAnimation, AnchorAnimation, ParentAnimation, Animator, OpacityAnimator,
         XAnimator, YAnimator, ScaleAnimator, RotationAnimator, UniformAnimator,
+        AnimationController,
     ]));
     // Qt's `PinchArea`, as it is, beside the `Pinch` gesture
     // (docs/DIALECT.md §4.14). Its grouped `pinch` is a member, not a
@@ -440,13 +449,17 @@ pub(crate) fn register_handlers(engine: &Engine) {
 }
 
 /// A `FontLoader` is kept as it is: it adds a font a file names by its
-/// family, as Qt's does. So is a `SystemPalette`, the platform's colours.
+/// family, as Qt's does. So is a `SystemPalette`, the platform's colours,
+/// and a `Palette`, the colours a file gives an item whole.
 pub(crate) fn register_fonts(engine: &Engine) {
-    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [FontLoader, SystemPalette]));
+    engine.register_module(
+        ljos_engine::module!("Ljos.Ui" 1.0 => [FontLoader, SystemPalette, Palette]),
+    );
 }
 
+/// A `DropArea`, and the `DragEvent` its signals give.
 pub(crate) fn register_drop_area(engine: &Engine) {
-    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [DropArea]));
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [DropArea, DragEvent]));
 }
 
 fn faces(engine: &Engine, faces: &[fn() -> &'static MetaObject]) {
@@ -755,12 +768,12 @@ mod tests {
             ("ScaleAnimator", ScaleAnimator::static_meta()),
             ("RotationAnimator", RotationAnimator::static_meta()),
             ("UniformAnimator", UniformAnimator::static_meta()),
+            // What drives an animation by hand.
+            ("AnimationController", AnimationController::static_meta()),
         ] {
             let ty = engine.lookup_type(MODULE, name).expect(name);
             assert!(MetaRef::ptr_eq(&ty, &MetaRef::Static(native)), "{name}");
         }
-        // What drives an animation by hand is not Ljos.Ui's yet.
-        assert!(engine.lookup_type(MODULE, "AnimationController").is_none());
     }
 
     #[test]
@@ -790,6 +803,12 @@ mod tests {
             ("Rotation", Rotation::static_meta()),
             ("Scale", Scale::static_meta()),
             ("Translate", Translate::static_meta()),
+            ("Matrix4x4", Matrix4x4::static_meta()),
+            ("MouseEvent", MouseEvent::static_meta()),
+            ("WheelEvent", WheelEventObject::static_meta()),
+            ("DragEvent", DragEvent::static_meta()),
+            ("PaintedItem", PaintedItem::static_meta()),
+            ("Palette", Palette::static_meta()),
             ("LayoutMirroring", LayoutMirroring::static_meta()),
             ("FrameAnimation", FrameAnimation::static_meta()),
             ("FocusScope", focus::FocusScope::static_meta()),

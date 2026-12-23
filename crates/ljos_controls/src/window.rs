@@ -1181,22 +1181,16 @@ pub(crate) fn register(engine: &Engine) {
         }
         true
     });
-    engine.register_type(
-        "QtQuick",
-        ljos_engine::Version::new(2, 15),
-        MetaRef::Static(CloseEvent::static_meta()),
-    );
-    // Ljós's API shows another window in its layout as Qt Quick does
+    // Ljós's API shows another window in its layout as Qt Quick does, and
+    // names what `closing` gives for a handler's parameter
     // (docs/DIALECT.md §4.14).
     for (uri, version) in [
         ("QtQuick", ljos_engine::Version::new(2, 15)),
         (ljos_quick::ljos_ui::MODULE, ljos_engine::Version::new(1, 0)),
     ] {
-        engine.register_type(
-            uri,
-            version,
-            MetaRef::Static(WindowContainer::static_meta()),
-        );
+        for meta in [WindowContainer::static_meta(), CloseEvent::static_meta()] {
+            engine.register_type(uri, version, MetaRef::Static(meta));
+        }
     }
     ljos_quick::register_window_position(engine, |e, item| {
         let w = window_above(e, item)?;

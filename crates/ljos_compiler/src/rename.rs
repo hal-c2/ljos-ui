@@ -1584,8 +1584,9 @@ mod tests {
     }
 
     /// The socket, the sensors, the timeline, the storage, the Lottie
-    /// player, the position source, the particles, QtCore's types and the PDF
-    /// document are Ljós's own modules', as the player is `Ljos.Media`'s.
+    /// player, the position source, the particles, QtCore's types, the PDF
+    /// document and the system's menus are Ljós's own modules', as the player
+    /// is `Ljos.Media`'s.
     #[test]
     fn an_import_of_a_module_ljos_has_under_its_own_name_is_that_module() {
         for (qt, ljos, ty) in [
@@ -1598,6 +1599,7 @@ mod tests {
             ("QtQuick.Particles", "Ljos.Particles", "ParticleSystem"),
             ("QtCore", "Ljos.Platform", "Settings"),
             ("QtQuick.Pdf", "Ljos.Pdf", "PdfDocument"),
+            ("Qt.labs.platform", "Ljos.Platform.Menus", "MenuBar"),
         ] {
             assert_eq!(
                 qt_imports(
@@ -1627,6 +1629,7 @@ mod tests {
             ),
             ("QtQuick3D.Physics", "Ljos.Scene3D.Physics", "PhysicsWorld"),
             ("QtQuick3D.AssetUtils", "Ljos.Scene3D", "RuntimeLoader"),
+            ("QtQuick3D.Effects", "Ljos.Scene3D.Effects", "ColorMaster"),
         ] {
             assert_eq!(
                 qt_imports(
@@ -1674,15 +1677,16 @@ mod tests {
                 edits: 2
             }
         );
-        let wave = "import Ljos.Ui\nimport QtQuick as Q\nItem { Q.AnimationController { } }\n";
+        let wave =
+            "import Ljos.Ui\nimport QtQuick as Q\nItem { property var mesh: Q.GridMesh { } }\n";
         assert_eq!(
             qt_imports(wave, &qml_compat::no_locals),
             QtImports::Aliased {
-                why: "it names `Q.AnimationController`, which is not lowered yet: Ljós's API \
-                      has no AnimationController yet; until it is, a `.qml` file of Qt's API \
+                why: "it names `Q.GridMesh`, which has no name in Ljós's API: a `ShaderItem`'s \
+                      `grid` takes its place (`grid: size(4, 2)`); a `.qml` file of Qt's API \
                       of its own can hold it, for this file to name"
                     .to_owned(),
-                at: wave.find("Q.AnimationController").unwrap()
+                at: wave.find("Q.GridMesh").unwrap()
             }
         );
     }
