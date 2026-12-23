@@ -57,6 +57,36 @@ fn every_layout_runs_once_for_a_new_scene() {
     assert_eq!(num(&e, find(&e, root, "rest"), "width"), 365.0);
 }
 
+/// A layout waits for the one it is in to be made and to give it a size. A
+/// hidden one is given none, and places its children all the same.
+#[test]
+fn a_hidden_layout_in_a_layout_places_its_children_when_it_is_made() {
+    let e = engine();
+    let root = load(
+        &e,
+        r#"
+import QtQuick
+import QtQuick.Layouts
+Item {
+    ColumnLayout {
+        RowLayout {
+            visible: false; spacing: 5
+            Item { implicitWidth: 30; implicitHeight: 10 }
+            RowLayout {
+                visible: false; spacing: 5
+                Item { implicitWidth: 40; implicitHeight: 10 }
+                Item { objectName: "deep"; implicitWidth: 30; implicitHeight: 10 }
+            }
+            Item { objectName: "second"; implicitWidth: 30; implicitHeight: 10 }
+        }
+    }
+}
+"#,
+    );
+    assert_eq!(num(&e, find(&e, root, "second"), "x"), 35.0);
+    assert_eq!(num(&e, find(&e, root, "deep"), "x"), 45.0);
+}
+
 #[test]
 fn an_idle_scene_runs_no_layout() {
     let e = engine();
