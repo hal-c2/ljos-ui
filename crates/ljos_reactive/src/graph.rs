@@ -205,21 +205,34 @@ impl<V> Prop<V> {
     /// holds the property leaves with the State, as it does uncovered;
     /// otherwise the top layer.
     fn written_mut(&mut self) -> (&mut Layer<V>, bool) {
-        if !self
-            .overrides
+        let covered = self.is_covered();
+        match self.written_at() {
+            Some(idx) => (&mut self.overrides[idx], covered),
+            None => (&mut self.base, covered),
+        }
+    }
+
+    /// The layer [`Prop::written_mut`] gives.
+    fn written(&self) -> &Layer<V> {
+        match self.written_at() {
+            Some(idx) => &self.overrides[idx],
+            None => &self.base,
+        }
+    }
+
+    /// Which override [`Prop::written_mut`] gives; `None` for the base.
+    fn written_at(&self) -> Option<usize> {
+        let own = |layer: &Layer<V>| !layer.cover && !layer.hold;
+        match self.is_covered() {
+            true => self.overrides.iter().rposition(own),
+            false => self.overrides.len().checked_sub(1),
+        }
+    }
+
+    fn is_covered(&self) -> bool {
+        self.overrides
             .last()
             .is_some_and(|layer| layer.cover || layer.hold)
-        {
-            return (self.top_mut(), false);
-        }
-        match self
-            .overrides
-            .iter()
-            .rposition(|layer| !layer.cover && !layer.hold)
-        {
-            Some(idx) => (&mut self.overrides[idx], true),
-            None => (&mut self.base, true),
-        }
     }
 
     fn is_bound(&self) -> bool {
@@ -3069,19 +3082,28 @@ impl<V: Clone + 'static> Graph<V> {
         let Kind::Property(p) = &g.nodes.get(n)?.kind else {
             return None;
         };
-        let covered = p
-            .overrides
-            .last()
-            .is_some_and(|layer| layer.cover || layer.hold);
-        // The same layer `Prop::written_mut` gives a write.
-        let idx = match covered {
-            true => p
-                .overrides
-                .iter()
-                .rposition(|layer| !layer.cover && !layer.hold)?,
-            false => p.overrides.len().checked_sub(1)?,
+        p.overrides.0.as_ref()?.ids.get(p.written_at()?).copied()
+    }
+
+    /// Whether the layer an imperative write or [`Graph::bind`] goes to
+    /// ([`Graph::written_override`]) is a binding: under a cover or a hold,
+    /// one that does not run until that is gone.
+    pub fn written_is_bound(&self, n: NodeId) -> bool {
+        let g = self.inner.borrow();
+        let Some(Kind::Property(p)) = g.nodes.get(n).map(|n| &n.kind) else {
+            return false;
         };
-        p.overrides.0.as_ref()?.ids.get(idx).copied()
+        matches!(p.written().content, Content::Binding(_))
+    }
+
+    /// Whether a cover ([`Graph::push_cover`]) or a hold
+    /// ([`Graph::push_hold`]) is what the property shows, over the layer an
+    /// imperative write goes to.
+    pub fn is_covered(&self, n: NodeId) -> bool {
+        matches!(
+            self.inner.borrow().nodes.get(n).map(|n| &n.kind),
+            Some(Kind::Property(p)) if p.is_covered()
+        )
     }
 
     /// Number of active overrides on a property.
@@ -3149,16 +3171,10 @@ impl<V: Clone + 'static> Graph<V> {
         let Kind::Property(p) = &g.nodes.get(n)?.kind else {
             return None;
         };
-        let covering = |layer: &Layer<V>| layer.cover || layer.hold;
-        if !p.overrides.last().is_some_and(covering) {
+        if !p.is_covered() {
             return None;
         }
-        // The same layer `Prop::written_mut` gives a write.
-        let own = match p.overrides.iter().rposition(|layer| !covering(layer)) {
-            Some(idx) => &p.overrides[idx],
-            None => &p.base,
-        };
-        match &own.content {
+        match &p.written().content {
             Content::Value(v) => v.clone(),
             Content::Binding(_) => None,
         }

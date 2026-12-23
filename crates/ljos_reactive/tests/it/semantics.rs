@@ -619,6 +619,34 @@ fn a_write_goes_to_the_override_the_graph_names() {
 }
 
 #[test]
+fn whether_a_write_ends_a_binding_is_told_of_the_layer_it_goes_to() {
+    let g = Graph::new();
+    let r = g.root();
+    let src = g.property(r, 1).unwrap();
+    let x = g.binding(r, 0, move |g| g.get(src)).unwrap();
+    let told = |g: &Graph<i32>| (g.is_bound(x), g.written_is_bound(x), g.is_covered(x));
+    assert_eq!(told(&g), (true, true, false));
+
+    let c = g.push_cover(x, OverrideValue::Value(5)).unwrap();
+    assert_eq!(told(&g), (false, true, true), "a cover over a binding");
+    g.set(x, 7);
+    assert_eq!(told(&g), (false, false, true), "the write ended it");
+    g.remove_override(x, c, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert_eq!(told(&g), (false, false, false));
+
+    let o = g.push_override(x, OverrideValue::binding(|_| 2)).unwrap();
+    let h = g.push_hold(x, OverrideValue::Value(5)).unwrap();
+    assert_eq!(told(&g), (false, true, true), "a hold over an override");
+    g.remove_override(x, h, RestoreMode::None).unwrap();
+    g.remove_override(x, o, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert_eq!(told(&g), (false, false, false));
+    let run = g.effect(r, |_| {}).unwrap();
+    assert!(!g.written_is_bound(run) && !g.is_covered(run));
+}
+
+#[test]
 fn an_override_as_a_write_leaves_what_was_only_followed_a_value() {
     let g = Graph::new();
     let r = g.root();
