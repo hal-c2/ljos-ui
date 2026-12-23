@@ -277,6 +277,155 @@ Feature: A view is asked before its page goes somewhere
     Then the property "stayed" of "view" is true
     And the property "title" of "view" is "Fixture Page"
 
+  # Its load never ran: the view says it began and that it was stopped, and
+  # by then is back where it was.
+  @api-QtWebEngine.WebEngineNavigationRequest.reject @api-QtWebEngine.WebEngineView.loadingChanged @api-QtWebEngine.WebEngineView.loadProgress
+  Scenario Outline: A navigation <what> that is rejected says so once the view is back
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string at: ""
+        function look() { at = where() }
+        function where() { return url.toString().split("/").pop().replace(".html", "") }
+        function say(what) { seen += (seen ? " " : "") + what }
+        function link(to) { runJavaScript("location.href = '" + to + "'") }
+        url: Qt.resolvedUrl("page.html")
+        property int loads: 0
+        onNavigationRequested: request => { if (loads > 0) { say("ask"); request.reject() } }
+        onUrlChanged: if (loads > 0) say(where())
+        onLoadingChanged: info => {
+          if (loads > 0) say(info.status + ":" + loading + ":" + where() + ":" + info.url.toString().split("/").pop())
+          if (info.status === WebEngineView.LoadSucceededStatus) loads++ }
+        function go() { <go> }
+      }
+      """
+    Then the property "loads" of "view" becomes 1 within 10000 milliseconds
+    When 1 second passes
+    And the method "go" of "view" is called
+    Then the property "seen" of "view" becomes "<seen>" within 10000 milliseconds
+    When 1 second passes
+    Then the property "seen" of "view" is "<seen>"
+    When the method "look" of "view" is called
+    Then the property "at" of "view" is "page"
+    And the property "title" of "view" is "Fixture Page"
+    And the property "loading" of "view" is false
+    And the property "loadProgress" of "view" is 100
+
+    Examples:
+      | what           | go                                  | seen                                                                |
+      | to a URL given | url = Qt.resolvedUrl("second.html") | second ask 0:false:second:second.html page 1:false:page:second.html |
+      | by a link      | link("second.html")                 | ask 0:false:page:second.html 1:false:page:second.html               |
+
+  @api-QtWebEngine.WebEngineNavigationRequest.reject @api-QtWebEngine.WebEngineView.url
+  Scenario: A redirect that is rejected leaves the view at the page before
+    Given the web server serves the text file "a.html":
+      """
+      <!doctype html><html><head><title>A</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string at: ""
+        function look() { at = where() }
+        function where() { return url.toString().replace("$SERVER/", "").replace(".html", "") }
+        function say(what) { seen += (seen ? " " : "") + what }
+        url: "$SERVER/a.html"
+        onNavigationRequested: request => { if (request.navigationType === WebEngineNavigationRequest.RedirectNavigation) request.reject() }
+        onLoadingChanged: info => { say(info.status + ":" + loading + ":" + where())
+          if (info.status === WebEngineView.LoadSucceededStatus) url = "$SERVER/refused" }
+      }
+      """
+    Then the property "seen" of "view" becomes "0:true:a 2:false:a 0:true:refused 1:false:a" within 10000 milliseconds
+    When the method "look" of "view" is called
+    Then the property "at" of "view" is "a"
+    And the property "title" of "view" is "A"
+    And the property "loading" of "view" is false
+    And the property "loadProgress" of "view" is 100
+
+  # There is no page to go back to, so the URL is what a reload asks for.
+  @api-QtWebEngine.WebEngineNavigationRequest.reject @api-QtWebEngine.WebEngineView.reload
+  Scenario: A view whose first URL is rejected keeps it, and loads it when reloaded
+    Given the web server serves the text file "a.html":
+      """
+      <!doctype html><html><head><title>A</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string at: ""
+        function look() { at = where() }
+        function where() { return url.toString().replace("$SERVER/", "").replace(".html", "") }
+        function say(what) { seen += (seen ? " " : "") + what }
+        url: "$SERVER/a.html"
+        property bool may: false
+        onNavigationRequested: request => { say("ask:" + request.navigationType); if (!may) request.reject() }
+        onLoadingChanged: info => say(info.status)
+      }
+      """
+    Then the property "seen" of "view" becomes "ask:1 0 1" within 10000 milliseconds
+    When the method "look" of "view" is called
+    Then the property "at" of "view" is "a"
+    And the property "title" of "view" is ""
+    When the property "may" of "view" is set to true
+    And the method "reload" of "view" is called
+    Then the property "seen" of "view" becomes "ask:1 0 1 ask:4 0 2" within 10000 milliseconds
+    And the property "title" of "view" is "A"
+    When the method "look" of "view" is called
+    Then the property "at" of "view" is "a"
+
+  # The view had left for the page on its way; it stays with the one it shows.
+  @api-QtWebEngine.WebEngineNavigationRequest.reject @api-QtWebEngine.WebEngineView.url
+  Scenario: A URL that is rejected while another load waits ends that one
+    Given the web server serves the text file "a.html":
+      """
+      <!doctype html><html><head><title>A</title></head><body></body></html>
+      """
+    And the web server serves the text file "b.html":
+      """
+      <!doctype html><html><head><title>B</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string at: ""
+        function look() { at = where() }
+        function where() { return url.toString().replace("$SERVER/", "").replace(".html", "") }
+        function say(what) { seen += (seen ? " " : "") + what }
+        url: "$SERVER/a.html"
+        onNavigationRequested: request => { if (request.url.toString().endsWith("/b.html")) { say("ask"); request.reject() } }
+        onLoadingChanged: info => { say(info.status + ":" + info.url.toString().split("/").pop())
+          if (info.status === WebEngineView.LoadSucceededStatus) url = "$SERVER/held"
+          else if (where() === "held") url = "$SERVER/b.html" }
+      }
+      """
+    Then the property "seen" of "view" becomes "0:a.html 2:a.html 0:held ask 1:b.html" within 10000 milliseconds
+    When 1 second passes
+    Then the property "seen" of "view" is "0:a.html 2:a.html 0:held ask 1:b.html"
+    When the method "look" of "view" is called
+    Then the property "at" of "view" is "a"
+    And the property "title" of "view" is "A"
+    And the property "loading" of "view" is false
+
   @api-QtWebEngine.WebEngineNavigationRequest.action @api-QtWebEngine.WebEngineNavigationRequest.accept
   Scenario: A request nobody answers is accepted
     Given the QML:

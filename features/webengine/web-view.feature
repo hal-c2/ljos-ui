@@ -245,8 +245,9 @@ Feature: A web page in a WebEngineView
     Then the property "seen" of "view" is "0:0 3:-2 0:0 3:-2 0:0 2:200"
     And the property "title" of "view" is "Second Page"
 
-  # A browser made already would run it on its blank page, and hand back 1.
-  @api-QtWebEngine.WebEngineView.runJavaScript
+  # Qt runs it on the blank page its view starts with, and hands back 1. A
+  # view of Ljós's has no page yet, and says so.
+  @qt-diverges @api-QtWebEngine.WebEngineView.runJavaScript
   Scenario: A script asked of a view while its new profile is made has no page to run in
     Given the QML:
       """qml
@@ -497,8 +498,9 @@ Feature: A web page in a WebEngineView
   # later is, so it shows the page on its own. Neither page reaches the
   # other: the one that asked gets no window to name, and the one opened
   # has no opener, however the browser orders the first one's going and
-  # the second one's first script.
-  @api-QtWebEngine.WebEngineView.newWindowRequested @api-QtWebEngine.WebEngineNewWindowRequest.openIn
+  # the second one's first script. On Qt that order decides: the window
+  # may have its name, its opener, or neither.
+  @qt-diverges @api-QtWebEngine.WebEngineView.newWindowRequested @api-QtWebEngine.WebEngineNewWindowRequest.openIn
   Scenario: A page opened in another view shows even when the page that opened it goes at once
     Given the text file "opener.html":
       """
@@ -575,11 +577,10 @@ Feature: A web page in a WebEngineView
 
   # A view that is a row of a ListView or a Repeater goes with its row,
   # and the row can go in the handler. A Repeater destroys the row there
-  # and then. A ListView keeps it until its next layout, while
-  # `ListView.delayRemove` is true, or to the end of a remove transition.
-  # Either way the page's own view is going as it asks, so it gets no
-  # window.
-  @api-QtWebEngine.WebEngineView.newWindowRequested @api-QtWebEngine.WebEngineNewWindowRequest.openIn
+  # and then, a ListView at its next layout. Either way the page's own view
+  # is going as it asks, so it gets no window. On Qt, as above, the order
+  # the browser does it in decides.
+  @qt-diverges @api-QtWebEngine.WebEngineView.newWindowRequested @api-QtWebEngine.WebEngineNewWindowRequest.openIn
   Scenario: A page whose ListView row goes as it opens a window gets none
     Given the text file "opener.html":
       """
@@ -620,8 +621,7 @@ Feature: A web page in a WebEngineView
     And 2 seconds pass
     Then the property "seen" of "root" is "0 no opener, not named"
 
-
-  @api-QtWebEngine.WebEngineView.newWindowRequested @api-QtWebEngine.WebEngineNewWindowRequest.openIn
+  @qt-diverges @api-QtWebEngine.WebEngineView.newWindowRequested @api-QtWebEngine.WebEngineNewWindowRequest.openIn
   Scenario: A page whose Repeater row goes as it opens a window gets none
     Given the text file "opener.html":
       """
@@ -662,8 +662,11 @@ Feature: A web page in a WebEngineView
     And 2 seconds pass
     Then the property "seen" of "root" is "0 no opener, not named"
 
+  # A row can be out of the model long before its delegate goes: while
+  # `ListView.delayRemove` is true, and to the end of a remove transition.
+  # Its page is there all that time, and opens windows as any other.
   @api-QtWebEngine.WebEngineView.newWindowRequested @api-QtWebEngine.WebEngineNewWindowRequest.openIn @api-QtQuick.ListView.remove
-  Scenario: A page whose ListView row is still animating out as it opens a window gets none
+  Scenario: A page whose ListView row is still animating out opens a window as any other
     Given the text file "opener.html":
       """
       <!doctype html><html><head><title>waiting</title></head>
@@ -703,10 +706,10 @@ Feature: A web page in a WebEngineView
     And the user presses the pointer at 100, 50
     And the user releases the pointer at 100, 50
     And 2 seconds pass
-    Then the property "seen" of "root" is "0 no opener, not named"
+    Then the property "seen" of "root" is "0 opener, named"
 
   @api-QtWebEngine.WebEngineView.newWindowRequested @api-QtWebEngine.WebEngineNewWindowRequest.openIn @api-QtQuick.ListView.delayRemove
-  Scenario: A page whose ListView row is held by delayRemove as it opens a window gets none
+  Scenario: A page whose ListView row is held by delayRemove opens a window as any other
     Given the text file "opener.html":
       """
       <!doctype html><html><head><title>waiting</title></head>
@@ -746,7 +749,7 @@ Feature: A web page in a WebEngineView
     And the user presses the pointer at 100, 50
     And the user releases the pointer at 100, 50
     And 2 seconds pass
-    Then the property "seen" of "root" is "0 no opener, not named"
+    Then the property "seen" of "root" is "0 opener, named"
 
   # Going as it asks changes nothing of that: the view of another profile
   # is not given the page's address either.
@@ -1351,7 +1354,7 @@ Feature: A web page in a WebEngineView
       }
       """
     Then the property "loads" of "view" becomes 2 within 10000 milliseconds
-    And the property "title" of "view" is "Fixture Page"
+    And the property "title" of "view" becomes "Fixture Page" within 5000 milliseconds
     And the property "at" of "view" is "page.html"
     And the property "loading" of "view" becomes false within 10000 milliseconds
 
@@ -1388,6 +1391,355 @@ Feature: A web page in a WebEngineView
     And the property "at" of "view" is "/from.html"
     And the property "title" of "view" is "From"
     And the property "loading" of "view" becomes false within 10000 milliseconds
+
+  # A page that answers at once is done by the time the event loop turns: the
+  # handler is in time only when it runs as the address changes. On Qt all of
+  # the page may have come before the stop gets there, and the view then says
+  # that it loaded.
+  @qt-diverges @api-QtWebEngine.WebEngineView.stop @api-QtWebEngine.WebEngineView.url
+  Scenario Outline: A load reached by <what> is stopped as its address changes
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        function where() { return url.toString().split("/").pop().replace(".html", "") }
+        function say(what) { seen += (seen ? " " : "") + what }
+        function link(to) { runJavaScript("location.href = '" + to + "'") }
+        url: Qt.resolvedUrl("page.html")
+        property int loads: 0
+        onUrlChanged: if (loads === <loads> && where() === "<to>") { say("stop"); stop() }
+        onLoadingChanged: info => { say(info.status)
+          if (info.status === WebEngineView.LoadSucceededStatus) { loads++
+            if (loads === 1) <first>
+            else if (loads === 2) goBack() } }
+      }
+      """
+    Then the property "seen" of "view" becomes "<seen>" within 10000 milliseconds
+    When 1 second passes
+    Then the property "seen" of "view" is "<seen>"
+    And the property "loading" of "view" is false
+
+    Examples:
+      | what       | loads | to     | first                               | seen             |
+      | a link     | 1     | second | link("second.html")                 | 0 2 0 stop 1     |
+      | going back | 2     | page   | url = Qt.resolvedUrl("second.html") | 0 2 0 2 0 stop 1 |
+
+  # What a script writes is gone to once the script is done.
+  @api-QtWebEngine.WebEngineView.stop @api-QtWebEngine.WebEngineView.reload @api-QtWebEngine.WebEngineView.url
+  Scenario Outline: A URL written and <what> in the same breath is not gone to
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string at: ""
+        function look() { at = where() }
+        function where() { return url.toString().split("/").pop().replace(".html", "") }
+        function say(what) { seen += (seen ? " " : "") + what }
+        url: Qt.resolvedUrl("page.html")
+        property int loads: 0
+        onNavigationRequested: request => say("ask:" + request.navigationType)
+        onLoadingChanged: info => { say(info.status)
+          if (info.status === WebEngineView.LoadSucceededStatus && ++loads === 1) go.start() }
+        Timer { id: go; interval: 0; onTriggered: { view.say("/"); view.url = Qt.resolvedUrl("second.html"); <then> } }
+      }
+      """
+    Then the property "seen" of "view" becomes "<seen>" within 10000 milliseconds
+    When 1 second passes
+    Then the property "seen" of "view" is "<seen>"
+    And the property "title" of "view" is "Fixture Page"
+    When the method "look" of "view" is called
+    Then the property "at" of "view" is "page"
+    And the property "loading" of "view" is false
+
+    Examples:
+      | what     | then          | seen                  |
+      | stopped  | view.stop()   | ask:1 0 2 /           |
+      | reloaded | view.reload() | ask:1 0 2 / ask:4 0 2 |
+
+  @api-QtWebEngine.WebEngineView.stop @api-QtWebEngine.WebEngineView.loadProgress
+  Scenario: A load that is stopped is over when the view is back at its page
+    Given the web server serves the text file "a.html":
+      """
+      <!doctype html><html><head><title>A</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        function where() { return url.toString().replace("$SERVER/", "").replace(".html", "") }
+        function say(what) { seen += (seen ? " " : "") + what }
+        url: "$SERVER/a.html"
+        onUrlChanged: say(where() + ":" + loading)
+        onLoadingChanged: info => { say(info.status + ":" + loading + ":" + where() + ":" + loadProgress)
+          if (info.status === WebEngineView.LoadSucceededStatus) { seen = ""; url = "$SERVER/held" }
+          else if (seen.startsWith("held:false 0:")) stop() }
+      }
+      """
+    Then the property "seen" of "view" becomes "held:false 0:true:held:0 a:false 1:false:a:100" within 10000 milliseconds
+    And the property "loading" of "view" becomes false within 5000 milliseconds
+    And the property "title" of "view" is "A"
+
+  # `$SERVER/refused` sends the view to a port nothing listens on.
+  @api-QtWebEngine.WebEngineSettings.errorPageEnabled @api-QtWebEngine.WebEngineView.url
+  Scenario: With error pages off, a failed load of a URL given leaves the view at the page it shows
+    Given the web server serves the text file "a.html":
+      """
+      <!doctype html><html><head><title>A</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string at: ""
+        function look() { at = where() }
+        function where() { return url.toString().replace("$SERVER/", "").replace(".html", "") }
+        function say(what) { seen += (seen ? " " : "") + what }
+        url: "$SERVER/a.html"
+        settings.errorPageEnabled: false
+        property int loads: 0
+        property string page: ""
+        function ask() { runJavaScript("location.pathname + ' ' + document.title", r => page = r) }
+        onLoadingChanged: info => { say(info.status)
+          if (info.status === WebEngineView.LoadSucceededStatus && ++loads === 1) url = "$SERVER/refused"
+          if (info.status === WebEngineView.LoadFailedStatus) say(info.errorCode + ":" + where()) }
+      }
+      """
+    Then the property "seen" of "view" becomes "0 2 0 3 -102:a" within 10000 milliseconds
+    When the method "ask" of "view" is called
+    Then the property "page" of "view" becomes "/a.html A" within 10000 milliseconds
+    When the method "look" of "view" is called
+    Then the property "at" of "view" is "a"
+    And the property "title" of "view" is "A"
+    And the property "loading" of "view" becomes false within 5000 milliseconds
+    When the method "reload" of "view" is called
+    Then the property "seen" of "view" becomes "0 2 0 3 -102:a 0 2" within 10000 milliseconds
+    When the method "look" of "view" is called
+    Then the property "at" of "view" is "a"
+
+  @api-QtWebEngine.WebEngineSettings.errorPageEnabled @api-QtWebEngine.WebEngineView.url
+  Scenario: With error pages off, a failed load of a link leaves the view at the page it shows
+    Given the web server serves the text file "a.html":
+      """
+      <!doctype html><html><head><title>A</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string at: ""
+        function look() { at = where() }
+        function where() { return url.toString().replace("$SERVER/", "").replace(".html", "") }
+        function say(what) { seen += (seen ? " " : "") + what }
+        function link(to) { runJavaScript("location.href = '" + to + "'") }
+        url: "$SERVER/a.html"
+        settings.errorPageEnabled: false
+        property int loads: 0
+        property string page: ""
+        function ask() { runJavaScript("location.pathname + ' ' + document.title", r => page = r) }
+        onLoadingChanged: info => { say(info.status)
+          if (info.status === WebEngineView.LoadSucceededStatus && ++loads === 1) link("refused")
+          if (info.status === WebEngineView.LoadFailedStatus) say(info.errorCode + ":" + where()) }
+      }
+      """
+    Then the property "seen" of "view" becomes "0 2 0 3 -102:a" within 10000 milliseconds
+    When the method "ask" of "view" is called
+    Then the property "page" of "view" becomes "/a.html A" within 10000 milliseconds
+    When the method "look" of "view" is called
+    Then the property "at" of "view" is "a"
+    And the property "title" of "view" is "A"
+    And the property "loading" of "view" becomes false within 5000 milliseconds
+    When the method "reload" of "view" is called
+    Then the property "seen" of "view" becomes "0 2 0 3 -102:a 0 2" within 10000 milliseconds
+    When the method "look" of "view" is called
+    Then the property "at" of "view" is "a"
+
+  @api-QtWebEngine.WebEngineSettings.errorPageEnabled @api-QtWebEngine.WebEngineView.goBack
+  Scenario: With error pages off, going back after a failed load goes to the page before the one shown
+    Given the web server serves the text file "a.html":
+      """
+      <!doctype html><html><head><title>A</title></head><body></body></html>
+      """
+    And the web server serves the text file "b.html":
+      """
+      <!doctype html><html><head><title>B</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string at: ""
+        function look() { at = where() }
+        function where() { return url.toString().replace("$SERVER/", "").replace(".html", "") }
+        function say(what) { seen += (seen ? " " : "") + what }
+        url: "$SERVER/a.html"
+        settings.errorPageEnabled: false
+        property int loads: 0
+        onLoadingChanged: info => {
+          if (info.status === WebEngineView.LoadSucceededStatus) { loads++
+            if (loads === 1) url = "$SERVER/b.html"
+            else if (loads === 2) url = "$SERVER/refused" }
+          if (info.status === WebEngineView.LoadFailedStatus) { say(title); goBack() } }
+      }
+      """
+    Then the property "loads" of "view" becomes 3 within 10000 milliseconds
+    And the property "title" of "view" becomes "A" within 5000 milliseconds
+    And the property "seen" of "view" is "B"
+    When the method "look" of "view" is called
+    Then the property "at" of "view" is "a"
+    And the property "canGoBack" of "view" is false
+
+  # The setting is the view's from the moment it is written, a page of
+  # another kind that fails later or not.
+  @api-QtWebEngine.WebEngineSettings.errorPageEnabled
+  Scenario: Error pages turned off once a page is shown keep the next failed load from taking it away
+    Given the web server serves the text file "a.html":
+      """
+      <!doctype html><html><head><title>A</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string at: ""
+        function look() { at = where() }
+        function where() { return url.toString().replace("$SERVER/", "").replace(".html", "") }
+        function say(what) { seen += (seen ? " " : "") + what }
+        url: "$SERVER/a.html"
+        onLoadingChanged: info => { say(info.status)
+          if (info.status === WebEngineView.LoadSucceededStatus) { settings.errorPageEnabled = false; url = "$SERVER/refused" } }
+      }
+      """
+    Then the property "seen" of "view" becomes "0 2 0 3" within 10000 milliseconds
+    When 1 second passes
+    Then the property "title" of "view" is "A"
+    When the method "look" of "view" is called
+    Then the property "at" of "view" is "a"
+
+  @api-QtWebEngine.WebEngineView.loadingChanged @api-QtWebEngine.WebEngineView.url
+  Scenario: A link to a page the server has nothing to show for makes its address the view's
+    Given the web server serves the text file "a.html":
+      """
+      <!doctype html><html><head><title>A</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string at: ""
+        function look() { at = where() }
+        function where() { return url.toString().replace("$SERVER/", "").replace(".html", "") }
+        function say(what) { seen += (seen ? " " : "") + what }
+        function link(to) { runJavaScript("location.href = '" + to + "'") }
+        url: "$SERVER/a.html"
+        onLoadingChanged: info => { say(info.status + ":" + info.errorCode)
+          if (info.status === WebEngineView.LoadSucceededStatus) link("status/404/Gone") }
+      }
+      """
+    Then the property "seen" of "view" becomes "0:0 2:200 0:0 3:404" within 10000 milliseconds
+    When 1 second passes
+    When the method "look" of "view" is called
+    Then the property "at" of "view" is "status/404/Gone"
+    And the property "loading" of "view" is false
+
+  # Only the page scrolls. Nobody is asked, and nothing loads.
+  @api-QtWebEngine.WebEngineView.url @api-QtWebEngine.WebEngineView.navigationRequested
+  Scenario: A URL that adds a fragment to the page shown is no load
+    Given the web server serves the text file "a.html":
+      """
+      <!doctype html><html><head><title>A</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        function where() { return url.toString().replace("$SERVER/", "").replace(".html", "") }
+        function say(what) { seen += (seen ? " " : "") + what }
+        url: "$SERVER/a.html"
+        property int loads: 0
+        onNavigationRequested: request => say("ask")
+        onUrlChanged: if (loads > 0) say(where())
+        onLoadingChanged: info => { say(info.status)
+          if (info.status === WebEngineView.LoadSucceededStatus && ++loads === 1) go() }
+        function go() { url = "$SERVER/a.html#x" }
+      }
+      """
+    Then the property "seen" of "view" becomes "ask 0 2 a#x" within 10000 milliseconds
+    When 1 second passes
+    Then the property "seen" of "view" is "ask 0 2 a#x"
+    And the property "loading" of "view" is false
+    When the method "go" of "view" is called
+    And 1 second passes
+    Then the property "seen" of "view" is "ask 0 2 a#x"
+
+  @api-QtWebEngine.WebEngineView.url @api-QtWebEngine.WebEngineView.loadingChanged
+  Scenario: A URL that adds a fragment to the page shown stops the load on its way
+    Given the web server serves the text file "a.html":
+      """
+      <!doctype html><html><head><title>A</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string at: ""
+        function look() { at = where() }
+        function where() { return url.toString().replace("$SERVER/", "").replace(".html", "") }
+        function say(what) { seen += (seen ? " " : "") + what }
+        url: "$SERVER/a.html"
+        property int loads: 0
+        onNavigationRequested: request => say("ask")
+        onLoadingChanged: info => { say(info.status)
+          if (info.status === WebEngineView.LoadSucceededStatus) url = "$SERVER/held"
+          else if (where() === "held") url = "$SERVER/a.html#x" }
+      }
+      """
+    Then the property "seen" of "view" becomes "ask 0 2 ask 0 1" within 10000 milliseconds
+    When 1 second passes
+    Then the property "seen" of "view" is "ask 0 2 ask 0 1"
+    When the method "look" of "view" is called
+    Then the property "at" of "view" is "a#x"
+    And the property "title" of "view" is "A"
+    And the property "loading" of "view" is false
 
   @api-QtWebEngine.WebEngineView.reload @api-QtWebEngine.WebEngineView.stop
   Scenario: Reloading a first page that was stopped loads it
@@ -1810,6 +2162,7 @@ Feature: A web page in a WebEngineView
     When 2 seconds pass
     Then the application has nothing scheduled
 
+  @ljos-only
   Scenario: A moving page in a view nobody can see leaves the application idle
     Given the text file "moving.html":
       """
