@@ -262,7 +262,30 @@ Feature: The rows of a popup list whose content item was replaced
   Rule: A list that comes, moves or goes while the popup is open
 
     Background:
-      Given the QML:
+      Given the file "RowList.qml":
+        """qml
+        import QtQuick
+        ListView { width: 90; height: 60; cacheBuffer: 0 }
+        """
+      And the file "NameRow.qml":
+        """qml
+        import QtQuick.Controls.Basic
+        ItemDelegate { required property string modelData; width: 90; height: 20; text: modelData }
+        """
+      And the file "ListsPopup.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Popup {
+          id: popup; property Item of; implicitWidth: 90; implicitHeight: 180
+          contentItem: Item {
+            RowList {}
+            RowList { y: 60 }
+            Loader { y: 120; active: false; sourceComponent: RowList { model: popup.of.delegateModel } }
+          }
+        }
+        """
+      And the QML:
         """qml
         import QtQuick
         import QtQuick.Controls.Basic
@@ -270,15 +293,9 @@ Feature: The rows of a popup list whose content item was replaced
           id: root; objectName: "root"
           property Item box; property int beside: -1; property string seen: ""; property int picked: -1
           readonly property var names: Array.from({ length: 30 }, (_, i) => "r" + i)
-          component Rows: ListView { width: 90; height: 60; cacheBuffer: 0 }
-          component Row: ItemDelegate { required property string modelData; width: 90; height: 20; text: modelData }
-          component Lists: Popup {
-            id: popup; property Item of; implicitWidth: 90; implicitHeight: 180
-            contentItem: Item { Rows {} Rows { y: 60 } Loader { y: 120; active: false; sourceComponent: Rows { model: popup.of.delegateModel } } }
-          }
-          ComboBox { id: combo; model: root.names; delegate: Row {} popup: Lists { of: combo } onActivated: index => root.picked = index }
-          SearchField { id: search; suggestionModel: root.names; delegate: Row {} popup: Lists { of: search } onActivated: index => root.picked = index }
-          Rows { id: outside; x: 300 }
+          ComboBox { id: combo; model: root.names; delegate: NameRow {} popup: ListsPopup { of: combo } onActivated: index => root.picked = index }
+          SearchField { id: search; suggestionModel: root.names; delegate: NameRow {} popup: ListsPopup { of: search } onActivated: index => root.picked = index }
+          RowList { id: outside; x: 300 }
           function part(at) { return box.popup.contentItem.children[at] }
           function rowsIn(item) { return Array.from(item.children).filter(k => k.text !== undefined && k.visible).sort((a, b) => a.y - b.y) }
           function open(kind) { box = kind === "combo" ? combo : search; box.popup.open() }
