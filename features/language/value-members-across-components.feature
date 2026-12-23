@@ -288,3 +288,62 @@ Feature: Members of a value given by a component and by its use
       | given         |
       | true          |
       | root.size > 0 |
+
+  @qt-parity
+  Scenario Outline: A member a use gives is there while the component's whole font is <refused>
+    Given the file "Styled.qml":
+      """qml
+      import QtQuick
+      Text { property var face; function fail() { throw new Error("no face") } font: <whole> }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property bool on: false
+        Styled { id: label; font.italic: true; font.bold: root.on }
+        readonly property string is: [label.font.italic, label.font.bold].join()
+      }
+      """
+    Then the property "is" of "root" is "true,false"
+    When the property "on" of "root" is set to true
+    Then the property "is" of "root" is "true,true"
+    When the property "on" of "root" is set to false
+    Then the property "is" of "root" is "true,false"
+
+    Examples:
+      | refused         | whole     |
+      | one that throws | fail()    |
+      | undefined       | face      |
+      | no font at all  | face ?? 7 |
+
+  # Qt has nothing to say here: the use's member took the component's binding away.
+  @qt-diverges
+  Scenario: A whole font that is refused is told of once and leaves the font as it was
+    Given the file "Styled.qml":
+      """qml
+      import QtQuick
+      Text { property var face; font: face }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property bool on: false
+        property var face: Qt.font({ pixelSize: 31 })
+        Styled { id: label; face: root.face; font.bold: root.on }
+        readonly property string is: [label.font.pixelSize, label.font.bold].join()
+      }
+      """
+    Then the property "is" of "root" is "31,false"
+    When the property "face" of "root" is set to 7
+    And the property "on" of "root" is set to true
+    Then the property "is" of "root" is "31,true"
+    And the log has 1 warning matching "Styled.qml:2:27: Unable to assign int to QFont"
+    When the property "on" of "root" is set to false
+    Then the property "is" of "root" is "31,false"
+    And the log has 1 warning matching "Styled.qml:2:27: Unable to assign int to QFont"

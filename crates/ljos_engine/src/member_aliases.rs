@@ -113,9 +113,25 @@ impl Engine {
         v: &Value,
     ) -> Result<Value, EngineError> {
         let ty = self.check_member(obj, prop, member)?;
-        let whole = self.untrack(|| self.read(obj, prop));
         let v = self.plain(v);
+        let whole = self.value_written_on(obj, prop);
         Ok(whole.given_member(&ty, member, &v)?)
+    }
+
+    /// The value of `obj`'s `prop` that a write of one member changes:
+    /// under a cover ([`Engine::push_cover`]) not the one that shows.
+    fn value_written_on(&self, obj: ObjectId, prop: PropIndex) -> Value {
+        let node = self.node_if_any(obj, prop);
+        let covered = node.is_some_and(|n| self.inner.graph.is_covered(n));
+        let under = covered.then(|| {
+            // A covered binding does not run.
+            let bound = self.members_bound(obj, prop);
+            let stands = bound.and_then(|members| members.borrow().stands());
+            stands.or_else(|| self.covered_value(obj, prop))
+        });
+        under
+            .flatten()
+            .unwrap_or_else(|| self.untrack(|| self.read(obj, prop)))
     }
 
     /// `e`, from a write or a binding through the alias `prop` of `obj`:
@@ -193,7 +209,7 @@ impl Engine {
     ) -> Result<(), EngineError> {
         let ty = self.check_member(to, tp, &member)?;
         let members = self.members_bound(to, tp).unwrap_or_else(|| {
-            let now = self.untrack(|| self.read(to, tp));
+            let now = self.value_written_on(to, tp);
             Rc::new(RefCell::new(ValueMembers::on_value(ty, now)))
         });
         members

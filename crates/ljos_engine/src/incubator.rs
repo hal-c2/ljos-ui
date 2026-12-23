@@ -1420,7 +1420,7 @@ impl Engine {
             // finds out whether it is need not be asked each time.
             let own = gp.is_some_and(|gp| self.own_group(id, &g.path, &gp.head));
             let whole = whole_binding(&od.members, &g.path);
-            if own || !self.apply_value_members(inst, id, &g.members, &g.path, whole) {
+            if own || !self.apply_value_members(inst, id, &g.members, &g.path, whole, None) {
                 let gp = gp.map(|g| &g.members);
                 self.apply_members(inst, id, &g.members, &g.path, id, gp, None);
             }
@@ -1705,7 +1705,7 @@ impl Engine {
                 let fields = self.value_fields_of(att, &at.members);
                 self.apply_members(inst, att, &at.members, &[], id, None, Some(&fields));
                 for (path, m) in &fields.by_path {
-                    self.apply_value_members(inst, att, m, path, None);
+                    self.apply_value_members(inst, att, m, path, None, None);
                 }
             }
             Err(e) => self.warn(format!(
