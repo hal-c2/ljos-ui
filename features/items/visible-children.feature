@@ -55,6 +55,46 @@ Feature: The children of an item that are visible
       And the method "list" of "root" is called
       Then the property "names" of "root" is "plain clear row0 rows"
 
+    Scenario: The items of a window that is not shown are visible in it
+      Given the QML:
+        """qml
+        import QtQuick
+        Window {
+          visible: true; width: 200; height: 100
+          Component { id: item; Item {} }
+          Window {
+            id: win
+            objectName: "win"; width: 80; height: 60
+            property int count: win.contentItem.visibleChildren.length
+            property int counts
+            onCountChanged: ++counts
+            function add() { item.createObject(win.contentItem) }
+            Item {}
+            Item { visible: false }
+            Item { property int seen: win.contentItem.visibleChildren.length }
+          }
+        }
+        """
+      Then the property "visible" of "win" is false
+      And the property "count" of "win" is 2
+      When the property "counts" of "win" is set to 0
+      And the method "add" of "win" is called
+      Then the property "count" of "win" is 3
+      And the property "counts" of "win" is 1
+
+    Scenario: A window declared in an item is not one of its children
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "holder"
+          property int count: visibleChildren.length
+          Window { visible: true; width: 50; height: 50 }
+          Item {}
+        }
+        """
+      Then the property "count" of "holder" is 1
+
   Rule: What follows the list is told when it changes, and only then
 
     Background:
