@@ -9280,7 +9280,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// A default of a pattern or a parameter, which runs only where the
     /// value it stands in for, of type `given`, is `undefined`: after it, a
     /// name it assigns is what it was before or what the default gave it.
-    /// What the default gives, where `want` is wanted.
+    /// What the default gives, where `want` is wanted. A `void` may hold a
+    /// value (a `() => void` may return one), so only `undefined` is sure
+    /// to run it.
     fn default_value(&mut self, init: &Expression<'a>, given: Ty, want: Option<Ty>) -> Ty {
         if given == Ty::UNDEFINED {
             return self.expr(init, want);

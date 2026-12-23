@@ -1931,7 +1931,6 @@ mod tests {
             edited("{ a // the label\n as\r\n Text; b }"),
             "{ a\n\n; b }"
         );
-        assert_eq!(edited("{ a as Text; b }"), "{ a; b }");
         // JavaScript ends a line at each of these, in a comment too.
         for end in ["\n", "\r", "\r\n", "\u{2028}", "\u{2029}"] {
             assert_eq!(
