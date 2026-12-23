@@ -133,6 +133,53 @@ fn the_system_s_menu_and_the_controls_keep_the_order_of_their_imports() {
     }
 }
 
+/// Two imports of the controls, or one of theirs and the dialogs', are one
+/// line of the lowered file: where the system's menus are between them, the
+/// `Menu` the lowered file would name is not always Qt's, and the file is
+/// kept then. `QtQuick.Controls` with no style named comes before every
+/// other import of Qt's, wherever it is written.
+#[test]
+fn a_menu_the_lowered_file_would_find_elsewhere_keeps_the_file() {
+    const PLAIN: &str = "QtQuick.Controls";
+    const BASIC: &str = "QtQuick.Controls.Basic";
+    const SYSTEM: &str = "Qt.labs.platform";
+    let the_controls = |qt: &str| {
+        Some(format!(
+            "`Menu` is `{qt}`'s, but {PLATFORM_MENUS}, which the lowered file imports later, has a `Menu` that would be found first"
+        ))
+    };
+    let the_system_s = Some(format!(
+        "`Menu` is `{SYSTEM}`'s, but {CONTROLS}, which the lowered file imports later, has a `Menu` that would be found first"
+    ));
+    for (imports, kept) in [
+        (vec![PLAIN, SYSTEM], None),
+        (vec![SYSTEM, PLAIN], the_system_s),
+        (vec![PLAIN, SYSTEM, BASIC], the_controls(PLAIN)),
+        (vec![BASIC, SYSTEM, BASIC], the_controls(PLAIN)),
+        (vec![BASIC, SYSTEM, PLAIN], None),
+        (vec![PLAIN, SYSTEM, PLAIN], None),
+        (vec![BASIC, SYSTEM, QT_DIALOGS], None),
+        (vec![SYSTEM, BASIC, SYSTEM], None),
+    ] {
+        let written: String = imports.iter().map(|i| format!("import {i}\n")).collect();
+        let source = format!("import QtQuick\n{written}Item {{ Menu {{ }} }}\n");
+        match (in_style(&source, "Basic"), kept) {
+            (Outcome::Lowered(done), None) => {
+                let at = |uri: &str| done.text.find(&format!("import {uri}\n"));
+                assert!(at(CONTROLS) < at(PLATFORM_MENUS), "{}", done.text);
+            }
+            (Outcome::Kept(why), Some(kept)) => assert_eq!(why.to_string(), kept, "{source}"),
+            (other, kept) => panic!("{source}: {other:?}, not {kept:?}"),
+        }
+        // What only one of them has is that one's in any order.
+        let source = source.replace("Menu {", "Button {");
+        assert!(
+            matches!(in_style(&source, "Basic"), Outcome::Lowered(_)),
+            "{source}"
+        );
+    }
+}
+
 /// The checker's error for a `.ljos` file that imports `Qt.labs.platform`
 /// names the module that takes its place.
 #[test]

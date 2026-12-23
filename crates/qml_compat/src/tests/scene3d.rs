@@ -245,6 +245,28 @@ fn lowering_keeps_the_order_of_a_scene_s_and_media_s_imports() {
     );
 }
 
+/// `QtQuick3D.AssetUtils` takes `Ljos.Scene3D`'s line from `QtQuick3D`: a
+/// `Camera` that is `QtMultimedia`'s, imported between them, would be the
+/// scene's, and keeps the file.
+#[test]
+fn a_camera_the_lowered_file_would_find_in_the_scene_keeps_the_file() {
+    let source = |imports: &str| format!("import QtQuick\n{imports}Item {{ Camera {{ }} }}\n");
+    assert_eq!(
+        kept_for(&source(
+            "import QtQuick3D\nimport QtMultimedia\nimport QtQuick3D.AssetUtils\n"
+        )),
+        format!(
+            "`Camera` is `QtMultimedia`'s, but {SCENE3D}, which the lowered file imports later, has a `Camera` that would be found first"
+        )
+    );
+    assert_eq!(
+        lowered(&source(
+            "import QtQuick3D\nimport QtQuick3D.AssetUtils\nimport QtMultimedia\n"
+        )),
+        "pragma Scripts: JavaScript; import Ljos.Ui\n\nimport Ljos.Scene3D\nimport Ljos.Media\nItem { Camera { } }\n"
+    );
+}
+
 /// `QtQuick3D.AssetUtils` has one type, `RuntimeLoader`, which
 /// `Ljos.Scene3D` has as it is, with its `status`, its `errorString` and its
 /// `Status` enum read through the type's name: the import becomes

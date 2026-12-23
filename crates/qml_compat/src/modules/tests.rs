@@ -175,12 +175,13 @@ fn no_two_qt_modules_have_a_name_for_two_types() {
     // DECISION: Qt's 3D scenes have a `Camera` of their own, as its media
     // do, and a `Material`, as Material's style does. Those modules are one
     // group of LOOKED_UP too, so the file names the type of the one it
-    // imports last, and the lowered file, whose imports keep that order,
-    // names the same.
+    // imports last, and the lowered file names the same or is not written
+    // (`Cause::AnotherIsLater`).
     // DECISION: `Qt.labs.platform`'s `Menu` is the system's, where the
     // controls' is drawn, and Qt's description gives the module dialogs and
     // `StandardPaths` too, as `QtQuick.Dialogs` and `QtCore` have them. A
-    // file that imports two of them names the one it imports last; the
+    // file that imports two of them names the one it imports last, or is
+    // kept where the lowered one would not (`Cause::AnotherIsLater`); the
     // pass finds `Ljos.Platform.Menus` no `StandardPaths`, and keeps the
     // file.
     let labs = |c: &str| {

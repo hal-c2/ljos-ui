@@ -144,6 +144,13 @@ pub enum Cause {
         by: Owner,
         module: &'static str,
     },
+    /// A type of the Qt module `qt`, whose name `module` has too, on a later
+    /// line of the lowered file than the Ljós module `qt` lowers to.
+    AnotherIsLater {
+        name: String,
+        qt: &'static str,
+        module: &'static str,
+    },
     /// A name that is neither a file beside the file nor a type of the
     /// program's modules.
     NotBesideNorNative {
@@ -779,6 +786,10 @@ impl fmt::Display for Cause {
                 f,
                 "`{name}` is Qt's, but in the lowered file {} `{name}`, imported after the line {module} takes, would be found first",
                 by.whose()
+            ),
+            Cause::AnotherIsLater { name, qt, module } => write!(
+                f,
+                "`{name}` is `{qt}`'s, but {module}, which the lowered file imports later, has a `{name}` that would be found first"
             ),
             Cause::NotBesideNorNative { name, modules } => write!(
                 f,

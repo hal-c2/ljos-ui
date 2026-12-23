@@ -219,6 +219,37 @@ Feature: Types Ljós has under Qt's names have a name in its own API
       When the user chooses "File > New" in the system's menu bar
       Then the property "made" of "window" is 1
 
+    @qt-parity
+    Scenario: The menu is the one of the last import that has it
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        import Qt.labs.platform
+        import QtQuick.Controls.Basic
+        Item {
+          id: root; objectName: "root"
+          property bool drawn: "popupType" in menu
+          Menu { id: menu }
+        }
+        """
+      Then the property "drawn" of "root" is true
+
+    @ljos-only @headless
+    Scenario: A file whose menu would be the system's once migrated is kept
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        import Qt.labs.platform
+        import QtQuick.Controls.Basic
+        Item { Menu { } }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output mentions "kept ./Main.qml:5:8"
+      And the command's output mentions "Ljos.Platform.Menus, which the lowered file imports later, has a `Menu` that would be found first"
+      And the file "Main.qml" mentions "import Qt.labs.platform"
+
     @ljos-only
     Scenario: A file of Ljós's API has the settings and the controls' menu beside the system's
       Given the QML:

@@ -74,6 +74,10 @@ pub(crate) struct Scope<'s> {
     /// The imports that name types, in the order written: the last that
     /// has a name is the one it is.
     imports: Vec<Import>,
+    /// Which of [`imports`](Self::imports) are `QtQuick.Controls` with no
+    /// style named, whose names every other import of Qt's comes before
+    /// ([`qt_found`](Self::qt_found)).
+    unstyled: Vec<usize>,
     /// What [`imported_root`](Self::imported_root) found, by name.
     imported: RefCell<HashMap<String, Option<(usize, Root)>>>,
     pub(crate) natives: Option<&'s dyn Natives>,
@@ -137,6 +141,7 @@ impl<'s> Scope<'s> {
             modules,
             locals,
             imports: Vec::new(),
+            unstyled: Vec::new(),
             imported: RefCell::default(),
             // Where the program's types are not described, Ljós's own
             // modules still are: they are in the table the pass reads.
@@ -269,6 +274,9 @@ impl<'s> Scope<'s> {
                 if row.names_types {
                     if row.takes_the_line {
                         self.modules.imported(row.lowers_to, self.imports.len());
+                    }
+                    if row.uri == "QtQuick.Controls" {
+                        self.unstyled.push(self.imports.len());
                     }
                     self.imports.push(Import::Qt(row.qt));
                 }
@@ -585,6 +593,16 @@ impl<'s> Scope<'s> {
             }
             if !has {
                 return Err(no(not_in(name, ty, ljos.uri()), at));
+            }
+            if let Some(later) = self.another_is_later(ljos, name) {
+                return Err(no(
+                    Cause::AnotherIsLater {
+                        name: name.to_owned(),
+                        qt: qt.uri(),
+                        module: later.uri(),
+                    },
+                    at,
+                ));
             }
             // `Qt` is a global of every file, as it is in Qt's QML: naming
             // it imports nothing.
@@ -974,6 +992,10 @@ impl<'s> Scope<'s> {
     /// ([`modules::LOOKED_UP`]), with which module's type it is and the
     /// last import that brings it: of the imports of the group, the last
     /// that has it.
+    // Qt 6.11: `import QtQuick.Controls` gives way to any other import that
+    // has the name, wherever it is written: its types are those of the style
+    // it imports in turn (measured on 6.12.1). A style imported by name takes
+    // its place in the order.
     fn qt_found(&self, group: &[Qt], name: &str) -> Option<(Qt, &'static Type, Option<usize>)> {
         if group == [Qt::Quick] {
             // `QtQuick`'s types are known whether it is imported or not.
@@ -987,23 +1009,47 @@ impl<'s> Scope<'s> {
             };
             return Some((qt, ty, self.last(qt.brought_by())));
         }
-        self.imports
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(line, import)| match import {
-                Import::Qt(qt) if group.contains(qt) => {
-                    let ty = self.modules.qt(*qt)?.type_named(name)?;
-                    // Described by the module Ljós builds it in: only what
-                    // it builds there is the module's.
-                    let uri = modules::ROWS.iter().find(|row| row.qt == *qt)?.uri;
-                    if qt_types::module(uri).is_none() && qt_types::built_in(uri, name).is_none() {
-                        return None;
+        let found = |unstyled: bool| {
+            self.imports
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(line, _)| self.unstyled.contains(line) == unstyled)
+                .find_map(|(line, import)| match import {
+                    Import::Qt(qt) if group.contains(qt) => {
+                        let ty = self.modules.qt(*qt)?.type_named(name)?;
+                        // Described by the module Ljós builds it in: only
+                        // what it builds there is the module's.
+                        let uri = qt.uri();
+                        if qt_types::module(uri).is_none()
+                            && qt_types::built_in(uri, name).is_none()
+                        {
+                            return None;
+                        }
+                        Some((*qt, ty, Some(line)))
                     }
-                    Some((*qt, ty, Some(line)))
-                }
-                _ => None,
-            })
+                    _ => None,
+                })
+        };
+        found(false).or_else(|| found(true))
+    }
+
+    /// The Ljós module on a later line of the lowered file than `ljos`'s
+    /// that has another type `name`, which the lowered file would find in
+    /// place of `ljos`'s. Two Qt imports may lower to one Ljós module, which
+    /// has one line, so the order of Qt's imports is not always the lowered
+    /// file's.
+    fn another_is_later(&self, ljos: Ljos, name: &str) -> Option<Ljos> {
+        let ty = self.modules.ljos(ljos)?.type_named(name)?;
+        let line = self.ljos_line(ljos)?;
+        Ljos::ALL.into_iter().find(|other| {
+            self.ljos_line(*other).is_some_and(|at| at > line)
+                && self
+                    .modules
+                    .ljos(*other)
+                    .and_then(|module| module.type_named(name))
+                    .is_some_and(|another| !std::ptr::eq(another, ty))
+        })
     }
 
     /// The Ljós module the type `name` of `qt`'s lowers to, and whether
