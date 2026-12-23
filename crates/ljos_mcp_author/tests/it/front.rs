@@ -1035,7 +1035,8 @@ fn the_compiler_is_held_back_where_only_the_name_of_a_type_is_known() {
 }
 
 /// A script goes by the same: of two with one mistake, the one that names a
-/// type of which only the name is known is held back.
+/// type of which only the name is known is held back. That one does not
+/// parse is said whatever it names.
 #[test]
 fn a_script_that_names_a_type_known_by_name_alone_is_held_back() {
     let dir = project(&[
@@ -1047,11 +1048,82 @@ fn a_script_that_names_a_type_known_by_name_alone_is_held_back() {
              export const gap = [1].length\n",
         ),
         ("size.lts", "export const gap = [1].length\n"),
+        (
+            "broken.lts",
+            "import type { Dial } from \"App.Gauges\"\n\
+             export function level(dial: Dial): number { return dial.level }\n\
+             export const = 2\n",
+        ),
     ]);
-    let files = ["level.lts", "size.lts"].map(|file| dir.path().join(file));
+    let files = ["level.lts", "size.lts", "broken.lts"].map(|file| dir.path().join(file));
     let front =
         LjosFrontEnd::new(dir.path()).with_types([("App.Gauges".to_owned(), "Dial".to_owned())]);
     let found = front.check(&files).unwrap();
-    assert_eq!(brief(&found), ["1:14 lts-export-type"], "{found:?}");
-    assert!(found[0].file.ends_with("size.lts"), "{found:?}");
+    assert_eq!(
+        brief(&found),
+        ["3:14 syntax", "1:14 lts-export-type"],
+        "{found:?}"
+    );
+    assert!(found[0].file.ends_with("broken.lts"), "{found:?}");
+    assert!(found[1].file.ends_with("size.lts"), "{found:?}");
+}
+
+/// A file names a type in its code. One whose comments and strings alone
+/// spell the name has none, and what the compiler finds in it is said.
+#[test]
+fn a_type_that_only_a_comment_or_a_string_spells_holds_nothing_back() {
+    let dir = project(&[
+        // The module is known, and one of its types by its name alone.
+        (
+            "gauges/qmldir",
+            "module App.Gauges\nNeedle 1.0 Needle.qml\n",
+        ),
+        (
+            "gauges/Needle.qml",
+            "import QtQuick\nItem { property int turns }\n",
+        ),
+        (
+            "Words.qml",
+            "import QtQuick\nimport App.Gauges\nItem {\n// A Dial beside it.\n\
+             Text { text: \"Dial reading\"; horizontalAlignment: \"left\" }\n\
+             Needle { turns: 1 }\n}\n",
+        ),
+        (
+            "Reads.qml",
+            "import QtQuick\nimport App.Gauges\nItem {\n\
+             Text { text: `at ${Dial.Full}`; horizontalAlignment: \"left\" }\n}\n",
+        ),
+        (
+            "words.lts",
+            "import type { Needle } from \"App.Gauges\"\n// A Dial has none.\n\
+             export function turns(needle: Needle): number { return needle.turns }\n\
+             export const label: string = \"Dial\"\nexport const gap = [1].length\n",
+        ),
+        // A type of its own, and the module's name as a text.
+        (
+            "own.lts",
+            "type Dial = { level: number }\nconst uri: string = \"App.Gauges\"\n\
+             export function level(dial: Dial): number { return dial.level + uri.length }\n\
+             export const gap = [1].length\n",
+        ),
+    ]);
+    let files = ["Words.qml", "Reads.qml", "words.lts", "own.lts"].map(|f| dir.path().join(f));
+    let front =
+        LjosFrontEnd::new(dir.path()).with_types([("App.Gauges".to_owned(), "Dial".to_owned())]);
+    let found: Vec<(String, String)> = front
+        .check(&files)
+        .unwrap()
+        .iter()
+        .map(|d| {
+            let file = d.file.rsplit('/').next().unwrap().to_owned();
+            (file, format!("{}:{} {}", d.line, d.column, d.code))
+        })
+        .collect();
+    let expected = [
+        ("Words.qml", "5:51 invalid-assignment"),
+        ("words.lts", "5:14 lts-export-type"),
+        ("own.lts", "4:14 lts-export-type"),
+    ]
+    .map(|(file, said)| (file.to_owned(), said.to_owned()));
+    assert_eq!(found, expected);
 }
