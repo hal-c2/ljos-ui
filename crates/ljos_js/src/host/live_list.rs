@@ -60,13 +60,23 @@ static EXOTIC: qjs::JSClassExoticMethods = qjs::JSClassExoticMethods {
 /// object of its prototype has, and makes one only when none is alive,
 /// as none would be when every list is let go before the next is read.
 /// Sorting is refused before it starts, as on Qt: `Array.prototype.sort`
-/// would only fail if an entry had to move.
+/// would only fail if an entry had to move. `push` puts each item at the
+/// length there is by then: a list may refuse one, and
+/// `Array.prototype.push`, which counts from the length it began with,
+/// would lose every item after it.
 const PROTO: &str = r#"
 (function () {
   const p = Object.create(Array.prototype);
   Object.defineProperty(p, Symbol.toStringTag, { value: "QML List" });
   Object.defineProperty(p, "sort", {
     value: function sort() { throw new TypeError(REPLACE); },
+    writable: true, configurable: true,
+  });
+  Object.defineProperty(p, "push", {
+    value: function push(item) {
+      for (let i = 0; i < arguments.length; i++) this[this.length] = arguments[i];
+      return this.length;
+    },
     writable: true, configurable: true,
   });
   return [p, Object.create(p)];

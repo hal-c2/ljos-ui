@@ -979,7 +979,7 @@ impl HostObjects for EngineHost {
             return Ok(());
         };
         engine
-            .list_append(id, p, u64_to_obj(item))
+            .list_give(id, p, u64_to_obj(item))
             .map_err(host_err)?;
         if engine.inner.reload.tracking.get() {
             engine.reload_note_assigned(id, p);

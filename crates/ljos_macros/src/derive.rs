@@ -45,6 +45,8 @@ pub(crate) struct FieldAttrs {
     /// No subtype may declare a member of the field's name (QML's
     /// `final`).
     pub(crate) sealed: bool,
+    /// With `list`: only objects whose visual parent the owner is.
+    pub(crate) placed: bool,
     pub(crate) group: bool,
     /// With `group`: an `Option<Box<T>>` made on the first write.
     pub(crate) lazy: bool,
@@ -180,6 +182,8 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
                 f.constant = true;
             } else if p.is_ident("sealed") {
                 f.sealed = true;
+            } else if p.is_ident("placed") {
+                f.placed = true;
             } else if p.is_ident("group") {
                 f.group = true;
             } else if p.is_ident("lazy") {
@@ -229,7 +233,7 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
                 });
             } else {
                 return Err(m.error(
-                    "expected one of: base, notify, readonly, required, constant, sealed, group, lazy, unset, list, fixed, append, insert, remove, skip, rename, enumeration, flags, reset, object, holds, write, not_nan, given, change",
+                    "expected one of: base, notify, readonly, required, constant, sealed, group, lazy, unset, list, fixed, placed, append, insert, remove, skip, rename, enumeration, flags, reset, object, holds, write, not_nan, given, change",
                 ));
             }
             Ok(())
@@ -359,6 +363,15 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
                 ));
             }
             flags.push(quote!(#e::PropertyFlags::READONLY.union(#e::PropertyFlags::FIXED)));
+        }
+        if a.placed {
+            if !a.list {
+                return Err(Error::new(
+                    ident.span(),
+                    "`placed` needs `list`: it says what the list holds",
+                ));
+            }
+            flags.push(quote!(#e::PropertyFlags::PLACED));
         }
         if a.append.is_some() && !a.list {
             return Err(Error::new(

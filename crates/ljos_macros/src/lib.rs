@@ -65,7 +65,9 @@
 //! `fn(&Cx, ObjectId, ObjectId) -> Result<(), EngineError>` that puts an
 //! item before another), `remove = path` (with `append`: a
 //! `fn(&Cx, ObjectId) -> Result<(), EngineError>` that takes an item out
-//! when a script shortens the list), `skip`, `rename = "name"`, `enumeration = "Name"` (on an `i32`
+//! when a script shortens the list), `placed` (with `list`: it lists the
+//! objects whose visual parent the owner is, and a raw write of it takes no
+//! other), `skip`, `rename = "name"`, `enumeration = "Name"` (on an `i32`
 //! field: the property holds a key of that enum of the type, one of those
 //! `enums` lists or an inherited one; QML may then give the key by name, and
 //! what is neither a key's name nor a number is refused; `"Qt.Name"` is an

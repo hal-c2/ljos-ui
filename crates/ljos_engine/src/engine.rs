@@ -95,6 +95,15 @@ pub(crate) struct Store {
     pub(crate) deferred: Vec<ObjectId>,
 }
 
+impl Store {
+    /// Whether `obj` is alive and `parent` is its visual parent.
+    pub(crate) fn is_child(&self, parent: ObjectId, obj: ObjectId) -> bool {
+        self.objects
+            .get(obj)
+            .is_some_and(|h| h.visual_parent == Some(parent))
+    }
+}
+
 pub(crate) struct Inner {
     pub(crate) graph: Graph<Value>,
     pub(crate) store: RefCell<Store>,
@@ -1267,7 +1276,7 @@ impl Engine {
         obj: ObjectId,
         parent: Option<ObjectId>,
     ) -> Result<(), EngineError> {
-        self.set_visual_parent_at(obj, parent, None)
+        self.set_visual_parent_at(obj, parent, None, |_| Ok(()))
     }
 
     /// [`Engine::set_visual_parent`], `obj` going right before `anchor`
@@ -1281,7 +1290,23 @@ impl Engine {
         parent: ObjectId,
         anchor: ObjectId,
     ) -> Result<(), EngineError> {
-        self.set_visual_parent_at(obj, Some(parent), Some(anchor))
+        self.set_visual_parent_at(obj, Some(parent), Some(anchor), |_| Ok(()))
+    }
+
+    /// [`Engine::set_visual_parent_before`] for a type with lists of its
+    /// children (`Item.children`): `lists` writes them, `obj` at its place,
+    /// once it has the parent and before anybody hears of it. A refused
+    /// parent leaves them as they were. If `lists` fails, `obj` is back where
+    /// it was and nobody hears of it; what `lists` had written by then is for
+    /// it to take back.
+    pub fn set_visual_parent_listed(
+        &self,
+        obj: ObjectId,
+        parent: ObjectId,
+        anchor: ObjectId,
+        lists: impl FnOnce(&Engine) -> Result<(), EngineError>,
+    ) -> Result<(), EngineError> {
+        self.set_visual_parent_at(obj, Some(parent), Some(anchor), lists)
     }
 
     fn set_visual_parent_at(
@@ -1289,8 +1314,9 @@ impl Engine {
         obj: ObjectId,
         parent: Option<ObjectId>,
         anchor: Option<ObjectId>,
+        lists: impl FnOnce(&Engine) -> Result<(), EngineError>,
     ) -> Result<(), EngineError> {
-        {
+        let (old, place) = {
             let mut store = self.inner.store.borrow_mut();
             if !store.objects.contains_key(obj) {
                 return Err(EngineError::DeadObject(obj));
@@ -1305,10 +1331,7 @@ impl Engine {
             let mut above = parent;
             while let Some(c) = above {
                 if c == obj {
-                    return Err(EngineError::WrongType {
-                        ty: "Item".into(),
-                        expected: "parent outside the item's own subtree".into(),
-                    });
+                    return Err(EngineError::InsideItself);
                 }
                 if store.objects[obj].visual_children.is_empty() {
                     break;
@@ -1319,9 +1342,9 @@ impl Engine {
             if old == parent && anchor.is_none() {
                 return Ok(());
             }
-            if let Some(h) = old.and_then(|o| store.objects.get_mut(o)) {
-                h.visual_children.retain(|c| *c != obj);
-            }
+            let place = old
+                .and_then(|o| store.objects.get_mut(o))
+                .and_then(|h| take_out(&mut h.visual_children, obj));
             if let Some(p) = parent {
                 let kids = &mut store.objects[p].visual_children;
                 match anchor.and_then(|a| kids.iter().rposition(|c| *c == a)) {
@@ -1329,13 +1352,45 @@ impl Engine {
                     None => room::push(kids, obj),
                 }
             }
-            // Only its place among its siblings changed.
-            if old == parent {
-                return Ok(());
+            (old, place)
+        };
+        self.inner.graph.batch(|| {
+            if let Err(err) = lists(self) {
+                self.back_to_parent(obj, parent, old, place);
+                return Err(err);
             }
+            // Of its place among its siblings nobody hears.
+            if old != parent {
+                self.parent_changed(obj, parent);
+            }
+            Ok(())
+        })
+    }
+
+    /// Undoes what [`Engine::set_visual_parent_at`] did to the tree: `obj`,
+    /// given `parent`, is the child of `old` at `place` again.
+    #[cold]
+    fn back_to_parent(
+        &self,
+        obj: ObjectId,
+        parent: Option<ObjectId>,
+        old: Option<ObjectId>,
+        place: Option<usize>,
+    ) {
+        let mut store = self.inner.store.borrow_mut();
+        let old = old.filter(|o| store.objects.contains_key(*o));
+        // `lists` may have moved it on, or ended it.
+        match store.objects.get_mut(obj) {
+            Some(h) if h.visual_parent == parent => h.visual_parent = old,
+            _ => return,
         }
-        self.inner.graph.batch(|| self.parent_changed(obj, parent));
-        Ok(())
+        if let Some(h) = parent.and_then(|p| store.objects.get_mut(p)) {
+            take_out(&mut h.visual_children, obj);
+        }
+        if let Some(h) = old.and_then(|o| store.objects.get_mut(o)) {
+            let kids = &mut h.visual_children;
+            kids.insert(place.map_or(kids.len(), |at| at.min(kids.len())), obj);
+        }
     }
 
     /// Calls `f` after every visual-parent change, with the object and its
@@ -2125,7 +2180,10 @@ impl Engine {
                 .objects
                 .get_mut(obj)
                 .ok_or_else(|| EngineError::dead(obj))?;
-            if h.node(prop).is_none() && !h.read_without_node(prop) {
+            if h.node(prop).is_none()
+                && !h.read_without_node(prop)
+                && !crate::list::is_placed(h, prop, &v)
+            {
                 // Nobody observes it: the field is the only copy, and it
                 // is not marked assigned.
                 match filter_in(h, prop, v)? {
@@ -2330,7 +2388,10 @@ impl Engine {
                     WriteKind::Imperative | WriteKind::Initial | WriteKind::Override(_)
                 )
             });
-            let v = coerce_for(&store, Some(obj), ty, &v)?;
+            let mut v = coerce_for(&store, Some(obj), ty, &v)?;
+            if crate::list::is_placed(h, prop, &v) {
+                v = crate::list::only_placed(&store, obj, v);
+            }
             // The type's own say comes before anything hears of it, as a
             // setter's does in Qt.
             (filter_in(h, prop, v)?, node, hook, given)
@@ -3033,6 +3094,9 @@ impl Engine {
         }
         let (obj, prop) = to;
         let (n, ty, last) = self.binding_target(obj, prop, internal)?;
+        if matches!(ty, TypeTag::List(_)) && self.list_appends_through_hook(obj, prop) {
+            return self.bind_list(obj, prop, f);
+        }
         let wrapper = self.binding_wrapper(obj, prop, ty, last, f, free);
         self.inner.graph.bind(n, wrapper)?;
         self.binding_installed(n, obj, prop)?;
@@ -3530,10 +3594,13 @@ impl Engine {
             let ty = self.check_writable(h, prop, true)?;
             // What never changes after creation is read without keeping
             // the read (try_read): a layer on it would go unseen.
-            if let Some(p) = h.meta.property(prop)
-                && p.flags.contains(PropertyFlags::CONSTANT)
-            {
-                return Err(EngineError::ReadOnly(p.name.to_string()));
+            if let Some(p) = h.meta.property(prop) {
+                if p.flags.contains(PropertyFlags::CONSTANT) {
+                    return Err(EngineError::ReadOnly(p.name.to_string()));
+                }
+                if p.is_list() && p.list_append.is_some() {
+                    return Err(EngineError::HeldList(p.name.to_string()));
+                }
             }
             ty.clone()
         };
@@ -4756,11 +4823,12 @@ fn wrong_type(have: &Atom, expected: &MetaObject) -> EngineError {
     }
 }
 
-/// Takes the one `id` out of `list`, keeping the order of the rest.
-fn take_out(list: &mut Vec<ObjectId>, id: ObjectId) {
-    if let Some(i) = list.iter().position(|c| *c == id) {
-        list.remove(i);
-    }
+/// Takes the one `id` out of `list`, keeping the order of the rest: where
+/// it was.
+fn take_out(list: &mut Vec<ObjectId>, id: ObjectId) -> Option<usize> {
+    let at = list.iter().position(|c| *c == id)?;
+    list.remove(at);
+    Some(at)
 }
 
 /// What a script reads of a property as it is held: no list, record or

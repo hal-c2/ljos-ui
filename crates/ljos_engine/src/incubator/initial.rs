@@ -459,6 +459,11 @@ impl Engine {
                 };
                 return self.bind_qt(r.obj, r.prop, f).map_err(Some);
             }
+            // `{ data: [item] }` gives the made object an item as
+            // assigning the list does, not a list that names it.
+            Write::Value(v, _) if self.list_appends_through_hook(r.obj, r.prop) => {
+                return self.assign_hooked_list(r.obj, r.prop, &v).map_err(Some);
+            }
             Write::Value(v, kind) => {
                 return self.write_internal(r.obj, r.prop, v, kind).map_err(Some);
             }

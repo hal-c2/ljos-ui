@@ -16,14 +16,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
-use ljos_reactive::{NodeId, WriteKind};
+use ljos_reactive::{NodeId, RestoreMode, WriteKind};
 use ljos_runtime::room;
 
 use crate::cx::Cx;
-use crate::engine::Engine;
+use crate::engine::{Engine, OverrideContent, Store};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
-use crate::meta::PropertyAccess;
+use crate::meta::{PropertyAccess, PropertyFlags};
 use crate::object::{ObjectHeader, find_native_mut};
 use crate::types::{ConvertError, LjosValue, TypeTag};
 use crate::value::Value;
@@ -33,9 +33,54 @@ use crate::value::Value;
 /// it. The switch covers a run already under way when that happens.
 type Live = (Rc<Cell<bool>>, NodeId);
 
+/// What gives one list its entries: its own binding, and over it what
+/// covers it ([`Engine::cover_list`]), the last of which is in force. The
+/// bindings under that one are switched off and stay.
+#[derive(Default)]
+struct Givers {
+    own: Option<Live>,
+    covers: Vec<Cover>,
+}
+
+struct Cover {
+    id: u32,
+    live: Option<Live>,
+    /// The list was assigned or bound since: `live` is what it was bound to.
+    overruled: bool,
+    /// The entries the list had when it was covered.
+    had: Value,
+}
+
+impl Givers {
+    fn in_force(&mut self) -> &mut Option<Live> {
+        match self.covers.last_mut() {
+            Some(c) => &mut c.live,
+            None => &mut self.own,
+        }
+    }
+
+    /// Notes that the list was given something that is not the cover's.
+    fn overrule(&mut self) {
+        if let Some(c) = self.covers.last_mut() {
+            c.overruled = true;
+        }
+    }
+}
+
 /// The bindings [`Engine::bind_list`] keeps.
 #[derive(Default)]
-struct ListBindings(RefCell<HashMap<(ObjectId, PropIndex), Live>>);
+struct ListBindings {
+    of: RefCell<HashMap<(ObjectId, PropIndex), Givers>>,
+    covers_made: Cell<u32>,
+}
+
+/// A list given other entries for a while ([`Engine::cover_list`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CoveredList {
+    obj: ObjectId,
+    prop: PropIndex,
+    id: u32,
+}
 
 /// The field type of a native list property: the objects, in order.
 ///
@@ -278,6 +323,13 @@ impl Engine {
         })
     }
 
+    /// Whether the list property `prop` of `obj` has an append hook: what
+    /// it holds is what the hook makes of each entry, so a value given it
+    /// whole goes in through [`Engine::list_assign`].
+    pub fn list_appends_through_hook(&self, obj: ObjectId, prop: PropIndex) -> bool {
+        self.list_kept(obj, prop) == Some(ListKept::Hooked)
+    }
+
     /// Who says what is in the list property `prop` of `obj`, when that is
     /// not whoever gives it a value.
     pub(crate) fn list_kept(&self, obj: ObjectId, prop: PropIndex) -> Option<ListKept> {
@@ -301,12 +353,31 @@ impl Engine {
         &self,
         obj: ObjectId,
         prop: PropIndex,
+        given: impl FnMut(&Engine) -> Option<Value> + 'static,
+    ) -> Result<(), EngineError> {
+        self.bind_list_from(obj, prop, given, None)
+    }
+
+    /// [`Engine::bind_list`], or the binding of the cover `cover`, which
+    /// gives the list its first entries before this returns, in a batch too.
+    fn bind_list_from(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
         mut given: impl FnMut(&Engine) -> Option<Value> + 'static,
+        cover: Option<u32>,
     ) -> Result<(), EngineError> {
         let (obj, prop) = self.redirect(obj, prop);
-        let live = Rc::new(Cell::new(true));
+        let bound = self.extension::<ListBindings>();
+        // A cover under another gives nothing until that one is gone.
+        let shows = cover.is_none_or(|id| {
+            let of = bound.of.borrow();
+            let top = of.get(&(obj, prop)).and_then(|g| g.covers.last());
+            top.is_some_and(|c| c.id == id)
+        });
+        let live = Rc::new(Cell::new(shows));
         let on = live.clone();
-        let effect = self.effect_in(obj, move |e| {
+        let run = move |e: &Engine| {
             if !on.get() {
                 return;
             }
@@ -315,23 +386,192 @@ impl Engine {
             {
                 e.warn(format!("{}{err}", e.declared_at(obj).unwrap_or_default()));
             }
-        })?;
-        let bound = self.extension::<ListBindings>();
-        let mut bound = bound.0.borrow_mut();
-        bound.retain(|(o, _), _| self.is_alive(*o));
-        let old = bound.insert((obj, prop), (live, effect));
-        drop(bound);
+        };
+        let effect = if cover.is_some() {
+            self.effect_now_in(obj, run)?
+        } else {
+            self.effect_in(obj, run)?
+        };
+        let mut of = bound.of.borrow_mut();
+        of.retain(|(o, _), _| self.is_alive(*o));
+        let givers = of.entry((obj, prop)).or_default();
+        let old = match cover.map(|id| givers.covers.iter_mut().find(|c| c.id == id)) {
+            None => {
+                givers.overrule();
+                givers.in_force().replace((live, effect))
+            }
+            Some(Some(c)) => {
+                c.overruled = false;
+                c.live.replace((live, effect))
+            }
+            // Taken off by what its first entries set going.
+            Some(None) => Some((live, effect)),
+        };
+        drop(of);
         if let Some(old) = old {
             self.stop_list_binding(old);
         }
         Ok(())
     }
 
-    /// Stops what [`Engine::bind_list`] keeps given; whether there was one.
-    fn unbind_list(&self, obj: ObjectId, prop: PropIndex) -> bool {
+    /// Stops what [`Engine::bind_list`] keeps given.
+    fn unbind_list(&self, obj: ObjectId, prop: PropIndex) {
         let bound = self.extension::<ListBindings>();
-        let old = bound.0.borrow_mut().remove(&(obj, prop));
-        old.map(|old| self.stop_list_binding(old)).is_some()
+        let old = bound
+            .of
+            .borrow_mut()
+            .get_mut(&(obj, prop))
+            .and_then(|givers| {
+                givers.overrule();
+                givers.in_force().take()
+            });
+        if let Some(old) = old {
+            self.stop_list_binding(old);
+        }
+    }
+
+    /// Gives the list property `prop` of `obj`, one with an append hook,
+    /// the entries of `content` in place of its own binding's until
+    /// [`Engine::uncover_list`] or [`Engine::let_go_list`]: what a layer is
+    /// to a property that holds one value. A list like that holds what its
+    /// hook makes of each entry, so there is no value under the cover to
+    /// show again.
+    pub fn cover_list(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        content: OverrideContent,
+    ) -> Result<CoveredList, EngineError> {
+        let (obj, prop) = self.redirect(obj, prop);
+        let had = self.untrack(|| self.read(obj, prop));
+        let bound = self.extension::<ListBindings>();
+        let id = bound.covers_made.get().wrapping_add(1);
+        bound.covers_made.set(id);
+        {
+            let mut of = bound.of.borrow_mut();
+            of.retain(|(o, _), _| self.is_alive(*o));
+            let givers = of.entry((obj, prop)).or_default();
+            if let Some((live, _)) = givers.in_force() {
+                live.set(false);
+            }
+            givers.covers.push(Cover {
+                id,
+                live: None,
+                overruled: false,
+                had,
+            });
+        }
+        let covered = CoveredList { obj, prop, id };
+        let given = match content {
+            OverrideContent::Value(v) => self.write_cover(covered, v),
+            OverrideContent::Binding(mut f) => {
+                self.bind_list_from(obj, prop, move |e| Some(f(e)), Some(id))
+            }
+            OverrideContent::FallibleBinding(f) => self.bind_list_from(obj, prop, f, Some(id)),
+        };
+        if let Err(err) = given {
+            let _ = self.uncover_list(covered, RestoreMode::Binding);
+            return Err(err);
+        }
+        Ok(covered)
+    }
+
+    /// Gives the cover the entries of `value` from now on. They show if no
+    /// other cover is over it, also where the list was assigned since.
+    pub fn write_cover(&self, covered: CoveredList, value: Value) -> Result<(), EngineError> {
+        let CoveredList { obj, prop, id } = covered;
+        self.bind_list_from(obj, prop, move |_| Some(value.clone()), Some(id))
+    }
+
+    /// Takes a cover off, as a state that is left does. The binding under
+    /// it gives the list its entries again when `mode` restores bindings,
+    /// and is stopped when it does not; a list that has none keeps the
+    /// entries it has.
+    pub fn uncover_list(&self, covered: CoveredList, mode: RestoreMode) -> Result<(), EngineError> {
+        self.take_cover_off(covered, mode, false)
+    }
+
+    /// Takes a cover off as a `Binding` that lets go does, which is what
+    /// [`Engine::let_go_override`] is to a layer: what was assigned or
+    /// bound to the list since stays, and one that had no binding gets the
+    /// entries it had when `mode` restores values.
+    pub fn let_go_list(&self, covered: CoveredList, mode: RestoreMode) -> Result<(), EngineError> {
+        self.take_cover_off(covered, mode, true)
+    }
+
+    fn take_cover_off(
+        &self,
+        CoveredList { obj, prop, id }: CoveredList,
+        mode: RestoreMode,
+        gives_way: bool,
+    ) -> Result<(), EngineError> {
+        let bindings = matches!(mode, RestoreMode::Binding | RestoreMode::BindingOrValue);
+        let values = matches!(mode, RestoreMode::Value | RestoreMode::BindingOrValue);
+        let bound = self.extension::<ListBindings>();
+        let (mut stopped, mut again, mut had) = (None, None, None);
+        let gone = {
+            let mut of = bound.of.borrow_mut();
+            let Some(givers) = of.get_mut(&(obj, prop)) else {
+                return Ok(());
+            };
+            let Some(at) = givers.covers.iter().position(|c| c.id == id) else {
+                return Ok(());
+            };
+            let on_top = at + 1 == givers.covers.len();
+            let mut cover = givers.covers.remove(at);
+            let under = givers.in_force();
+            if on_top && gives_way && cover.overruled {
+                stopped = core::mem::replace(under, cover.live.take());
+            } else if on_top && under.is_none() {
+                had = Some(cover.had).filter(|_| gives_way && values);
+            } else if on_top && bindings {
+                again = under.clone();
+            } else if on_top {
+                // Qt 6.11: `RestoreValue` puts back only what a list with no
+                // binding had; one that was bound keeps what it was given.
+                stopped = under.take();
+            }
+            if on_top
+                && again.is_none()
+                && let Some(c) = givers.covers.last_mut()
+            {
+                c.overruled = true;
+            }
+            cover.live
+        };
+        for live in gone.into_iter().chain(stopped) {
+            self.stop_list_binding(live);
+        }
+        if !self.is_alive(obj) {
+            return Ok(());
+        }
+        if let Some((live, effect)) = again {
+            live.set(true);
+            self.inner.graph.run_effect_now(effect);
+        }
+        match had {
+            Some(had) => self.list_assign(obj, prop, &had),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether `item` may be put straight in the list property `prop` of
+    /// `obj`: in a list of placed children only when it is one.
+    fn check_placed(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        item: ObjectId,
+    ) -> Result<(), EngineError> {
+        let (obj, prop) = self.redirect(obj, prop);
+        let store = self.inner.store.borrow();
+        let p = store.objects.get(obj).and_then(|h| h.meta.property(prop));
+        match p {
+            Some(p) if p.flags.contains(PropertyFlags::PLACED) && !store.is_child(obj, item) => {
+                Err(EngineError::NotPlaced(p.name.to_string()))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn stop_list_binding(&self, (live, effect): Live) {
@@ -355,25 +595,61 @@ impl Engine {
     /// Gives the list property `prop` of `obj` the objects of `given` (a
     /// list, or one object), as assigning to a list property does in Qt:
     /// the list is emptied, through the remove hook when it has one, and
-    /// each object appended through the append hook.
+    /// each object appended through the append hook, as
+    /// [`Engine::list_give`] does.
     pub fn list_assign(
         &self,
         obj: ObjectId,
         prop: PropIndex,
         given: &Value,
     ) -> Result<(), EngineError> {
-        let objects: Vec<ObjectId> = match given {
+        let (obj, prop) = self.redirect(obj, prop);
+        let objects: Vec<ObjectId> = match self.for_slot(obj, prop, given.clone()) {
             Value::List(l) => l.iter().filter_map(Value::as_object).collect(),
-            Value::Object(o) => vec![*o],
+            Value::Object(o) => vec![o],
             _ => Vec::new(),
         };
         self.batch(|| {
             self.list_truncate(obj, prop, 0)?;
-            for o in objects {
-                self.list_append(obj, prop, o)?;
+            for o in objects.into_iter().filter(|o| self.is_alive(*o)) {
+                self.list_give(obj, prop, o)?;
             }
             Ok(())
         })
+    }
+
+    /// [`Engine::list_append`] for what a script or a declaration gives: an
+    /// item that would go inside itself is warned about and left where it
+    /// is, and whoever gave it goes on.
+    // Qt 6.11: a refused `setParentItem` is a warning, not an exception,
+    // and the entries after it still go in.
+    pub fn list_give(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        item: ObjectId,
+    ) -> Result<(), EngineError> {
+        self.warn_if_inside(item, self.list_append(obj, prop, item))
+    }
+
+    /// `placed`, what came of giving `item` a parent, with a refusal because
+    /// that is the item or inside it warned about, for one who has more to
+    /// place.
+    pub fn warn_if_inside(
+        &self,
+        item: ObjectId,
+        placed: Result<(), EngineError>,
+    ) -> Result<(), EngineError> {
+        match placed {
+            Err(err @ EngineError::InsideItself) => {
+                self.warn(format!(
+                    "{}Cannot set parent: {err}",
+                    self.declared_at(item).unwrap_or_default()
+                ));
+                Ok(())
+            }
+            r => r,
+        }
     }
 
     /// Whether [`Engine::list_insert`] can put an item of the list property
@@ -392,20 +668,24 @@ impl Engine {
 
     /// Appends without the hook: what a hook calls to store the item in
     /// the list it routes to. The list is changed where it is, so the cost
-    /// does not grow with its length.
+    /// does not grow with its length. A list of placed children
+    /// ([`PropertyFlags::PLACED`]) takes only an object whose visual parent
+    /// `obj` already is.
     pub fn list_push(
         &self,
         obj: ObjectId,
         prop: PropIndex,
         item: ObjectId,
     ) -> Result<(), EngineError> {
+        self.check_placed(obj, prop, item)?;
         self.list_edit(obj, prop, &|items| {
             room::push(items, Value::Object(item));
         })
     }
 
     /// Puts `item` right before `anchor`, which is looked for from the end
-    /// of the list. `false`, and no change, when `anchor` is not in it.
+    /// of the list. `false`, and no change, when `anchor` is not in it. It
+    /// takes the objects [`Engine::list_push`] takes.
     pub fn list_insert_before(
         &self,
         obj: ObjectId,
@@ -413,6 +693,7 @@ impl Engine {
         item: ObjectId,
         anchor: ObjectId,
     ) -> Result<bool, EngineError> {
+        self.check_placed(obj, prop, item)?;
         // The clone of the list is gone before the edit, which would
         // otherwise have to copy what the clone still shares.
         let at = match self.untrack(|| self.read(obj, prop)) {
@@ -685,6 +966,26 @@ pub(crate) fn held_entries(h: &mut ObjectHeader, prop: PropIndex) -> Option<&[Va
         ListSlot::Field(list) => Some(list.0.as_slice()),
         ListSlot::Dynamic(Value::List(items)) => Some(items.as_slice()),
         ListSlot::Dynamic(_) => None,
+    }
+}
+
+/// Whether `v` is written whole to a list of placed children.
+pub(crate) fn is_placed(h: &ObjectHeader, prop: PropIndex, v: &Value) -> bool {
+    matches!(v, Value::List(_))
+        && h.meta
+            .property(prop)
+            .is_some_and(|p| p.flags.contains(PropertyFlags::PLACED))
+}
+
+/// `v` without the entries that are not visual children of `obj`, as Qt
+/// drops what a list property cannot hold. The usual list has none.
+pub(crate) fn only_placed(store: &Store, obj: ObjectId, v: Value) -> Value {
+    let placed = |v: &Value| v.as_object().is_some_and(|o| store.is_child(obj, o));
+    match v {
+        Value::List(l) if !l.iter().all(placed) => {
+            Value::list(l.iter().filter(|v| placed(v)).cloned().collect())
+        }
+        v => v,
     }
 }
 
