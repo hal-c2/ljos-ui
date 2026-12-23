@@ -19,14 +19,10 @@ fn line_of(source: &str) -> Option<u32> {
     source.rsplit(':').nth(1)?.parse().ok()
 }
 
-/// Whether `source` is on `line` of the file named `file`.
+/// Whether `source` is on `line` of `file`: its name, or as much of the
+/// end of its path as tells it from another of that name.
 fn is_at(source: &str, file: &str, line: u32) -> bool {
-    line_of(source) == Some(line)
-        && source
-            .rsplitn(3, ':')
-            .nth(2)
-            .and_then(|path| path.rsplit('/').next())
-            == Some(file)
+    ljos_audit::names_place(&format!("{file}:{line}"), source)
 }
 
 /// The places a finding's component is used at, the nearest first.
@@ -137,6 +133,8 @@ mod tests {
         assert!(super::is_at("file:///a/Main.qml:8:5", "Main.qml", 8));
         assert!(!super::is_at("file:///a/Main.qml:8:5", "Main.qml", 5));
         assert!(!super::is_at("file:///a/NotMain.qml:8:5", "Main.qml", 8));
+        assert!(super::is_at("file:///a/Main.qml:8:5", "a/Main.qml", 8));
+        assert!(!super::is_at("file:///a/Main.qml:8:5", "b/Main.qml", 8));
     }
 
     #[test]

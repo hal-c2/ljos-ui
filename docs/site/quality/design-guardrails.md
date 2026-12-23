@@ -130,7 +130,7 @@ A finding of `ljos audit` that is inside a component also says where your files 
 Field.ljos:6:3, used at Address.ljos:4:3, Main.ljos:9:5: the textinput with no name has no accessible name
 ```
 
-In a Rust test, `Report::without` leaves out the findings you allow: every one of a rule (`"a11y-target-size"`), those in one file (`"a11y-target-size at Settings.ljos"`), or those of what one line makes (`"a11y-target-size at Settings.ljos:14"`).
+In a Rust test, `Report::without` leaves out the findings you allow: every one of a rule (`"a11y-target-size"`), those in one file (`"a11y-target-size at Settings.ljos"`), or those of what one line makes (`"a11y-target-size at Settings.ljos:14"`). When two directories have a file of that name, write more of the path (`pages/Settings.ljos`): an entry that fits both allows nothing, and the report says which files it can mean.
 
 Consider a component with three common issues: a literal grey text colour that fails contrast (`color-text-contrast` and `color-literal`), an icon-only button without an accessible name or tooltip (`a11y-unnamed-icon-button` and `a11y-icon-button-no-tooltip`), and a dynamic label inside a bounded row with no elide mode (`text-unbounded-dynamic`):
 

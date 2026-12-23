@@ -42,7 +42,7 @@ use ljos_engine::{Engine, ObjectId};
 use ljos_quick::QuickScene;
 use ljos_runtime::Time;
 
-pub use finding::{Bounds, Finding, Report, severity_word};
+pub use finding::{Bounds, Finding, Report, names_place, severity_word};
 pub use ljos_design::{Area, Rule, Severity};
 pub use matrix::{Matrix, MatrixPoint, PointError, PointSize};
 pub use shift::Placement;
@@ -388,6 +388,7 @@ pub fn audit(engine: &Engine, scene: &mut QuickScene, now: Time, options: &Optio
         until: at,
         not_checked,
         why_not_checked: why_not,
+        ambiguous: Vec::new(),
     }
 }
 

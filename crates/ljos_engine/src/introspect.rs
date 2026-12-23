@@ -137,12 +137,17 @@ impl Engine {
     /// says `Form {}`. What a component's file declares has one place
     /// however often the component is used; these tell its uses apart.
     ///
-    /// A `Loader` that loads another file counts as using it. Empty for an
-    /// object of the file the application starts with, for one made in
-    /// Rust and for a dead one.
+    /// A `Loader` that loads another file counts as using it. A component
+    /// that script makes (`createObject`) or a view pushes by its URL is
+    /// used at no line, and has none here. Empty for an object of the file
+    /// the application starts with, for one made in Rust, wherever it was
+    /// put, and for a dead one.
     pub fn used_at(&self, obj: ObjectId) -> Vec<SourcePlace> {
         let mut out: Vec<SourcePlace> = Vec::new();
-        let mut file = self.place_of(obj).map(|p| p.file);
+        let Some(place) = self.place_of(obj) else {
+            return out;
+        };
+        let mut file = place.file;
         let mut next = self.context_of(obj);
         while let Some(ctx) = next {
             let Some((root, instance, parent)) = self.context_use(ctx) else {
@@ -160,10 +165,10 @@ impl Engine {
             };
             // The scope a Loader makes its item in is no instance: what it
             // makes of the file it is in itself is at its own place there.
-            if !instance && file.as_ref() == Some(&place.file) {
+            if !instance && file == place.file {
                 continue;
             }
-            file = Some(place.file.clone());
+            file.clone_from(&place.file);
             // A component whose root is another component is one object, at
             // the one place that uses the outer.
             if out.last() != Some(&place) {

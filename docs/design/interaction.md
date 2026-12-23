@@ -113,7 +113,7 @@ FocusScope { anchors.fill: parent; focus: true
     Button { text: qsTr("Close"); onClicked: overlay.visible = false } }
 ```
 
-Checked by: the runtime audit, for popups that can be closed some other way (pressing outside, a standard button, a button that says close, cancel or done) and whose `closePolicy` leaves Escape out: it gives the popup focus, presses Escape, and reports it when the popup is still open. A popup that closed is opened again.
+Checked by: the runtime audit, for popups that can be closed some other way (pressing outside, where the popup leaves room to, a standard button, a button that says close, cancel or done) and whose `closePolicy` leaves Escape out: it gives the popup focus, presses Escape, and reports it when the popup is still open. A popup that closed is opened again.
 
 Sources: https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/ , https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus.html
 

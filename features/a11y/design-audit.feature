@@ -136,6 +136,60 @@ Feature: The design audit looks at what the window shows
       Then the design audit reports "a11y-unnamed-interactive" at line 8 of "Main.qml", used at line 11 of "Main.qml"
       And the design audit does not report "a11y-unnamed-interactive" used at line 10 of "Main.qml"
 
+    Scenario: A component that a Loader loads is used at the Loader
+      Given the file "Field.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Column {
+          TextField {}
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+          width: 400; height: 300
+          color: "white"
+          Loader { x: 20; y: 20; source: "Field.qml" }
+        }
+        """
+      When "Main.qml" is loaded
+      Then the design audit reports "a11y-unnamed-interactive" at line 4 of "Field.qml", used at line 5 of "Main.qml"
+
+    Scenario: Two directories with a file of one name
+      Given the file "admin/Field.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Column {
+          TextField { Accessible.name: "Street" }
+        }
+        """
+      And the file "pages/Field.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Column {
+          TextField {}
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "admin" as Admin
+        import "pages" as Pages
+        Rectangle {
+          width: 400; height: 300
+          color: "white"
+          Admin.Field { x: 20; y: 20 }
+          Pages.Field { x: 20; y: 120 }
+        }
+        """
+      When "Main.qml" is loaded
+      Then the design audit reports "a11y-unnamed-interactive" at line 4 of "pages/Field.qml", used at line 8 of "Main.qml"
+      And the design audit does not report "a11y-unnamed-interactive" used at line 7 of "Main.qml"
+
   Rule: Larger text in a smaller window
 
     Background:

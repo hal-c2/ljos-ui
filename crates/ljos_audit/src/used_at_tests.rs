@@ -178,3 +178,95 @@ Rectangle {
         "\n{report}"
     );
 }
+
+/// Two directories can have a file of one name. An entry that fits both
+/// would let one through in the name of the other.
+#[test]
+fn an_allow_entry_that_can_mean_two_files_allows_nothing_and_says_so() {
+    let mut report = page();
+    report.findings[0].used_at = vec!["file:///app/admin/Settings.qml:14:9".into()];
+    report.findings[1].used_at = vec!["file:///app/pages/Settings.qml:14:9".into()];
+    let without = |entry: &str| report.clone().without(&[entry]);
+
+    let left = without("a11y-unnamed-interactive at Settings.qml:14");
+    assert_eq!(left.findings.len(), 2, "\n{left}");
+    for text in [left.to_string(), left.by_rule("")] {
+        assert!(
+            text.contains(
+                "\"a11y-unnamed-interactive at Settings.qml:14\" allows nothing: it can mean \
+                 file:///app/admin/Settings.qml and file:///app/pages/Settings.qml"
+            ),
+            "{text}"
+        );
+    }
+
+    let left = without("a11y-unnamed-interactive at pages/Settings.qml:14");
+    assert_eq!(uses(&left), [["file:///app/admin/Settings.qml:14:9"]]);
+    // Both are in the one file that declares the field.
+    assert!(without("a11y-unnamed-interactive at Field.qml").is_clean());
+}
+
+/// A Loader's line uses the file it loads, as `Field {}` would.
+#[test]
+fn a_component_a_loader_loads_is_used_at_the_loader() {
+    let report = run(&[
+        ("Field", FIELD),
+        (
+            "Main",
+            r#"import QtQuick
+Rectangle {
+    width: 640; height: 480
+    Column {
+        spacing: 20
+        Loader { source: "Field.qml" }
+        Loader { sourceComponent: Component { Field {} } }
+    }
+}
+"#,
+        ),
+    ]);
+    assert_eq!(
+        uses(&report),
+        [["file:///Main.qml:6:9"], ["file:///Main.qml:7:47"]],
+        "\n{report}"
+    );
+    for f in &report.findings {
+        assert_eq!(f.place.as_deref(), Some("file:///Field.qml:5:5"), "{f}");
+    }
+}
+
+/// A Loader that fails inside a component says which use of it failed.
+#[test]
+fn a_loader_that_fails_inside_a_component_is_found_at_each_use() {
+    let report = run_for(
+        "health-loader-failed",
+        &[
+            (
+                "Page",
+                r#"import QtQuick
+Item {
+    property url page
+    Loader { source: parent.page }
+}
+"#,
+            ),
+            ("Blank", "import QtQuick\nItem {}\n"),
+            (
+                "Main",
+                r#"import QtQuick
+Item {
+    width: 640; height: 480
+    Page { page: "Missing.qml" }
+    Page { page: "Blank.qml" }
+    Page { page: "Missing.qml" }
+}
+"#,
+            ),
+        ],
+    );
+    assert_eq!(
+        uses(&report),
+        [["file:///Main.qml:4:5"], ["file:///Main.qml:6:5"]],
+        "\n{report}"
+    );
+}

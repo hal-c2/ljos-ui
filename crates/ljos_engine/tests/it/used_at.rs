@@ -104,3 +104,27 @@ Item {
     assert_eq!(uses(&h, root, "in-a"), ["Main.qml:7"]);
     assert_eq!(uses(&h, root, "in-b"), ["Main.qml:8"]);
 }
+
+/// Rust can put an object among a component's, and it then lives in the
+/// component's scope; no line declares it, so none uses it.
+#[test]
+fn what_rust_made_inside_a_component_is_used_nowhere() {
+    let h = engine();
+    let root = main_of(
+        &h,
+        &[
+            ("Entry", ENTRY),
+            (
+                "Main",
+                "import QtQuick\nItem {\n    Entry { tag: \"a\" }\n}",
+            ),
+        ],
+    );
+    let inside = h.find(root, "in-a");
+    let made = h
+        .engine
+        .create_by_name("QtQuick", "Item", Some(inside))
+        .expect("an Item is made");
+    assert!(h.engine.used_at(made).is_empty());
+    assert_eq!(uses(&h, root, "in-a"), ["Main.qml:3"]);
+}

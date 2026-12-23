@@ -1,5 +1,6 @@
 //! What the audit found, and the report of it.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::fmt::Write as _;
 
@@ -67,10 +68,16 @@ impl Finding {
     /// `pages/Settings.qml`), with a line or a line and column when it
     /// means one use (`Settings.qml:14`).
     pub fn is_at(&self, at: &str) -> bool {
+        self.places_at(at).next().is_some()
+    }
+
+    /// Those of the finding's places that `at` names.
+    fn places_at<'a>(&'a self, at: &'a str) -> impl Iterator<Item = &'a str> {
         self.place
             .iter()
             .chain(&self.used_at)
-            .any(|p| names_place(at, p))
+            .map(String::as_str)
+            .filter(move |p| names_place(at, p))
     }
 
     /// The finding for a tool or a UI to list and highlight.
@@ -130,26 +137,27 @@ pub(crate) fn place_words(place: &str, used_at: &[String], strip: &str) -> Strin
     out
 }
 
+/// A place's file, and the line and column after it, those it has.
+fn file_and_numbers(place: &str) -> (&str, Vec<&str>) {
+    let mut file = place;
+    let mut numbers = Vec::new();
+    while let Some((rest, n)) = file.rsplit_once(':')
+        && numbers.len() < 2
+        && !n.is_empty()
+        && n.bytes().all(|b| b.is_ascii_digit())
+    {
+        numbers.insert(0, n);
+        file = rest;
+    }
+    (file, numbers)
+}
+
 /// Whether `at` (`Settings.qml`, `pages/Settings.qml:14`) names `place`
 /// (`file:///app/pages/Settings.qml:14:9`): whole names of the path from
 /// its end, then as much of the line and column as `at` says.
-fn names_place(at: &str, place: &str) -> bool {
-    /// The file, and the numbers after it.
-    fn parts(p: &str) -> (&str, Vec<&str>) {
-        let mut file = p;
-        let mut numbers = Vec::new();
-        while let Some((rest, n)) = file.rsplit_once(':')
-            && numbers.len() < 2
-            && !n.is_empty()
-            && n.bytes().all(|b| b.is_ascii_digit())
-        {
-            numbers.insert(0, n);
-            file = rest;
-        }
-        (file, numbers)
-    }
-    let (at, said) = parts(at);
-    let (file, numbers) = parts(place);
+pub fn names_place(at: &str, place: &str) -> bool {
+    let (at, said) = file_and_numbers(at);
+    let (file, numbers) = file_and_numbers(place);
     !at.is_empty()
         && file
             .strip_suffix(at)
@@ -194,6 +202,10 @@ pub struct Report {
     /// Each code of [`Report::not_checked`] with why it was not checked,
     /// in a sentence.
     pub why_not_checked: Vec<(&'static str, &'static str)>,
+    /// The allow entries of [`Report::without`] whose place is in more
+    /// than one file, each in a sentence that names the files. They
+    /// allowed nothing.
+    pub ambiguous: Vec<String>,
 }
 
 impl Report {
@@ -219,12 +231,36 @@ impl Report {
     /// ([`Finding::is_at`]) for those there:
     /// `a11y-target-size at Settings.qml:14` is what the component that
     /// line of the application makes has, and no other use of it.
+    ///
+    /// A place that is in the files of two directories
+    /// (`pages/Settings.qml`, `admin/Settings.qml`) does not say which is
+    /// meant: its entry allows nothing, and the report says so
+    /// ([`Report::ambiguous`]).
     pub fn without(mut self, allowed: &[&str]) -> Report {
+        let mut entries = Vec::new();
+        for entry in allowed {
+            let Some((code, at)) = entry.split_once(" at ") else {
+                entries.push((*entry, None));
+                continue;
+            };
+            let files: BTreeSet<&str> = self
+                .of(code)
+                .flat_map(|f| f.places_at(at))
+                .map(|p| file_and_numbers(p).0)
+                .collect();
+            if files.len() > 1 {
+                let files = files.into_iter().collect::<Vec<_>>().join(" and ");
+                self.ambiguous.push(format!(
+                    "\"{entry}\" allows nothing: it can mean {files}; write more of the path"
+                ));
+            } else {
+                entries.push((code, Some(at)));
+            }
+        }
         self.findings.retain(|f| {
-            !allowed.iter().any(|a| match a.split_once(" at ") {
-                Some((code, at)) => code == f.code && f.is_at(at),
-                None => *a == f.code,
-            })
+            !entries
+                .iter()
+                .any(|(code, at)| *code == f.code && at.is_none_or(|at| f.is_at(at)))
         });
         self
     }
@@ -368,6 +404,9 @@ impl Report {
                 .collect();
             let _ = writeln!(out, "Not checked: {}; {why}.", codes.join(", "));
         }
+        for entry in &self.ambiguous {
+            let _ = writeln!(out, "Allow entry {entry}.");
+        }
         if self.left_out > 0 {
             let _ = writeln!(out, "({} more not shown)", self.left_out);
         }
@@ -379,6 +418,9 @@ impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for finding in &self.findings {
             writeln!(f, "{finding}")?;
+        }
+        for entry in &self.ambiguous {
+            writeln!(f, "Allow entry {entry}.")?;
         }
         Ok(())
     }
