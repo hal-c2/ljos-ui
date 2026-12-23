@@ -311,7 +311,9 @@ impl Engine {
     }
 
     /// The override `id` let go of `at`: members bound over its value are
-    /// now on the layer `to`, if they stay.
+    /// now on the layer `to`, if they stay. The binding that was on `to` is
+    /// gone by then, and the members only it held with it: as in Qt, what
+    /// was given over the override's value takes the place of all of them.
     pub(crate) fn members_let_go(
         &self,
         at: (ObjectId, PropIndex),
