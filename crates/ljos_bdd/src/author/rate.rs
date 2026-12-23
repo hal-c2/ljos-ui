@@ -501,15 +501,21 @@ pub(crate) fn target(token_file: &Path) -> Result<(SocketAddr, String), String> 
     Ok((addr, token))
 }
 
-/// One `ping`, answered or refused.
-pub(crate) fn call(addr: SocketAddr, token: &str, id: usize) -> Result<Called, String> {
+/// A `ping` as it goes over the wire, with what the client says of the
+/// `connection` it is sent on.
+fn ping(addr: SocketAddr, token: &str, id: usize, connection: &str) -> String {
     let body = format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"ping"}}"#);
-    let request = format!(
-        "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\
+    format!(
+        "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nConnection: {connection}\r\n\
          Accept: application/json, text/event-stream\r\nContent-Type: application/json\r\n\
          Authorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
-    );
+    )
+}
+
+/// One `ping`, answered or refused.
+pub(crate) fn call(addr: SocketAddr, token: &str, id: usize) -> Result<Called, String> {
+    let request = ping(addr, token, id, "close");
     let mut stream = TcpStream::connect(addr).map_err(|e| format!("call {id}: {e}"))?;
     stream
         .set_read_timeout(Some(super::ANSWER))
@@ -533,6 +539,60 @@ pub(crate) fn call(addr: SocketAddr, token: &str, id: usize) -> Result<Called, S
         head: head.to_ascii_lowercase(),
         body: body.to_owned(),
     })
+}
+
+/// A client that keeps its connection from one call to the next, as an MCP
+/// client with a pool of connections does.
+pub(super) struct Kept {
+    stream: BufReader<TcpStream>,
+    addr: SocketAddr,
+    token: String,
+    calls: usize,
+}
+
+impl Kept {
+    pub(super) fn connect(token_file: &Path) -> Result<Self, String> {
+        let (addr, token) = target(token_file)?;
+        let stream = TcpStream::connect(addr)
+            .and_then(|s| s.set_read_timeout(Some(super::ANSWER)).map(|()| s))
+            .map_err(|e| format!("cannot connect to the inspector at {addr}: {e}"))?;
+        Ok(Self {
+            stream: BufReader::new(stream),
+            addr,
+            token,
+            calls: 0,
+        })
+    }
+
+    /// One `ping`, which the inspector has to answer on this connection.
+    pub(super) fn ping(&mut self) -> Result<(), String> {
+        self.calls += 1;
+        let nth = self.calls;
+        let request = ping(self.addr, &self.token, nth, "keep-alive");
+        let failed = |e: std::io::Error| format!("call {nth} on the kept connection: {e}");
+        let stream = self.stream.get_mut();
+        stream.write_all(request.as_bytes()).map_err(failed)?;
+        let (mut head, mut length) = (String::new(), 0);
+        while !head.ends_with("\r\n\r\n") {
+            let start = head.len();
+            if self.stream.read_line(&mut head).map_err(failed)? == 0 {
+                return Err(format!(
+                    "the inspector closed the kept connection before it answered call {nth}"
+                ));
+            }
+            let line = head[start..].to_ascii_lowercase();
+            if let Some(n) = line.strip_prefix("content-length:") {
+                length = n.trim().parse().unwrap_or(0);
+            }
+        }
+        let mut body = vec![0; length];
+        self.stream.read_exact(&mut body).map_err(failed)?;
+        if head.split_whitespace().nth(1) == Some("200") {
+            Ok(())
+        } else {
+            Err(format!("call {nth} on the kept connection had:\n{head}"))
+        }
+    }
 }
 
 /// Makes `count` calls one after the other with the right token. The

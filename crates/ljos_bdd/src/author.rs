@@ -505,11 +505,19 @@ struct App {
     token_file: PathBuf,
     /// What the last burst of calls to its inspector came to.
     burst: Option<rate::Burst>,
+    /// The client that keeps its connection to its inspector.
+    kept: Option<rate::Kept>,
 }
 
 impl App {
     fn errors(&self) -> String {
         lock(&self.errors).join("\n")
+    }
+
+    /// [`wake_cause::thread_wakes`] of the application.
+    fn wakes(&self) -> Result<BTreeMap<u32, (String, u64)>, String> {
+        wake_cause::thread_wakes(self.child.id())
+            .map_err(|e| format!("cannot count the wakes of the application's threads: {e}"))
     }
 }
 
@@ -1009,6 +1017,7 @@ impl Rig {
             bus_from: None,
             token_file: PathBuf::new(),
             burst: None,
+            kept: None,
         };
         let token_file = loop {
             match lines.recv_timeout(ANSWER) {
@@ -1210,39 +1219,6 @@ fn inspector_token_file(line: &str) -> Option<PathBuf> {
     let rest = line.strip_prefix("ljos: inspector (")?;
     let (_, file) = rest.split_once(", token in ")?;
     Some(PathBuf::from(file.trim()))
-}
-
-/// Each thread of process `pid` by its id: its name, and how many times
-/// it went to sleep and was woken.
-fn thread_wakes(pid: u32) -> Result<BTreeMap<u32, (String, u64)>, String> {
-    let failed = |e: std::io::Error| format!("cannot read the threads of process {pid}: {e}");
-    let mut threads = BTreeMap::new();
-    for task in fs::read_dir(format!("/proc/{pid}/task")).map_err(failed)? {
-        let task = task.map_err(failed)?;
-        let Some(tid) = task.file_name().to_str().and_then(|t| t.parse().ok()) else {
-            continue;
-        };
-        // A thread that ended between the listing and the read is gone.
-        let Ok(status) = fs::read_to_string(task.path().join("status")) else {
-            continue;
-        };
-        let field = |key: &str| {
-            status
-                .lines()
-                .find_map(|l| l.strip_prefix(key))
-                .map(str::trim)
-        };
-        let name = field("Name:").unwrap_or("?").to_owned();
-        let n = |key| field(key).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-        // A wake is the thread going to sleep and being woken: a thread
-        // the scheduler made give way was awake already, and how often
-        // it is depends on the machine's load, not on the application
-        // (the wakeups the inspector counts too; `ljos bench` adds the
-        // preemptions to its count).
-        let woke = n("voluntary_ctxt_switches:");
-        threads.insert(tid, (name, woke));
-    }
-    Ok(threads)
 }
 
 /// The authoring side of a scenario: nothing until a step asks for it.
@@ -1568,6 +1544,31 @@ impl Slot {
         let app = self.app()?;
         app.burst = Some(rate::burst(&app.token_file, count)?);
         Ok(())
+    }
+
+    /// Calls the started application's inspector as a client that keeps its
+    /// connection for the next call.
+    ///
+    /// # Errors
+    /// No application was started, or the call was not answered.
+    pub fn call_inspector_and_stay(&mut self) -> Result<(), String> {
+        let app = self.app()?;
+        let mut client = rate::Kept::connect(&app.token_file)?;
+        client.ping()?;
+        app.kept = Some(client);
+        Ok(())
+    }
+
+    /// Whether the client that kept its connection is answered on it again.
+    ///
+    /// # Errors
+    /// No client did, or its connection was closed or its call refused.
+    pub fn answered_again(&mut self) -> Result<(), String> {
+        let client = self.app()?.kept.as_mut().ok_or(
+            "no client stayed connected; use `When a client calls the started application's \
+             inspector on a connection it keeps open`",
+        )?;
+        client.ping()
     }
 
     /// Whether the first `first` calls of the burst were answered.
@@ -1981,7 +1982,7 @@ impl Slot {
         let app = self.app()?;
         app.bus_from = app.desktop.as_ref().map(|d| d.watch.mark());
         let began = Instant::now();
-        app.wakes_from = Some(thread_wakes(app.child.id())?);
+        app.wakes_from = Some(app.wakes()?);
         app.wakes_counted_at = Some(Counting {
             began,
             ended: Instant::now(),
@@ -2016,7 +2017,7 @@ impl Slot {
             let app = self.app()?;
             let pid = app.child.id();
             let from = app.wakes_from.as_ref().ok_or(NOT_COUNTED)?;
-            let now = thread_wakes(pid)?;
+            let now = app.wakes()?;
             let mut said =
                 wake_cause::threads_woke(pid, from, &now, |tid, name| tid == pid || skip(name));
             said.push(match (&app.desktop, app.bus_from) {
@@ -2083,7 +2084,8 @@ impl Slot {
         let app = self.app()?;
         let pid = app.child.id();
         let from = app.wakes_from.as_ref().ok_or(NOT_COUNTED)?;
-        Ok(thread_wakes(pid)?
+        Ok(app
+            .wakes()?
             .into_iter()
             .filter(|(tid, _)| *tid != pid)
             .filter_map(|(tid, (name, n))| {
@@ -2104,7 +2106,7 @@ impl Slot {
         let pid = app.child.id();
         let from = app.wakes_from.as_ref().ok_or(NOT_COUNTED)?;
         let was = from.get(&pid).map_or(0, |(_, w)| *w);
-        let now = thread_wakes(pid)?.get(&pid).map_or(0, |(_, w)| *w);
+        let now = app.wakes()?.get(&pid).map_or(0, |(_, w)| *w);
         Ok(now.saturating_sub(was))
     }
 

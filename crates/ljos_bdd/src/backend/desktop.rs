@@ -36,7 +36,7 @@ use super::{
     A11yNode, Backend, BackendError, Files, Input, LogEntry, LogLevel, Platform, PointerStep,
     Probes, QmlFile, Reload, Result, Tooling,
 };
-use crate::wake_cause::{self, BusWatch, Mark};
+use crate::wake_cause::{self, BusWatch, Mark, thread_wakes};
 
 /// Names the file with the sandbox's sockets; set when one runs.
 pub const ENV: &str = "LJOS_BDD_DESKTOP";
@@ -227,38 +227,6 @@ fn sandbox_keyboard(sandbox: &Sandbox, on: bool) -> Result<()> {
             String::from_utf8_lossy(&told.stderr).trim_end()
         )))
     }
-}
-
-/// Each thread of process `pid` by id: its name, and how many times the
-/// kernel switched to it, as the times it was woken.
-fn thread_wakes(pid: u32) -> Result<BTreeMap<u32, (String, u64)>> {
-    let mut threads = BTreeMap::new();
-    for task in std::fs::read_dir(format!("/proc/{pid}/task"))? {
-        let task = task?;
-        let Some(tid) = task.file_name().to_str().and_then(|t| t.parse().ok()) else {
-            continue;
-        };
-        // A thread that ended between the listing and the read is gone.
-        let Ok(status) = std::fs::read_to_string(task.path().join("status")) else {
-            continue;
-        };
-        let field = |key: &str| {
-            status
-                .lines()
-                .find_map(|l| l.strip_prefix(key))
-                .map(str::trim)
-        };
-        let name = field("Name:").unwrap_or("?").to_owned();
-        let n = |key| field(key).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-        // A wake is the thread going to sleep and being woken: a thread
-        // the scheduler made give way was awake already, and how often
-        // it is depends on the machine's load, not on the application
-        // (the wakeups the inspector counts too; `ljos bench` adds the
-        // preemptions to its count).
-        let woke = n("voluntary_ctxt_switches:");
-        threads.insert(tid, (name, woke));
-    }
-    Ok(threads)
 }
 
 /// Work read when counting began, and the work one reading does.

@@ -267,6 +267,18 @@ fn client_makes_calls(w: &mut LjosWorld, count: usize) -> StepResult {
     w.author().0.call_inspector(count)
 }
 
+// A client with a pool of connections, as an agent's is, keeps one between
+// calls (ARCHITECTURE.md §19.7).
+#[when("a client calls the started application's inspector on a connection it keeps open")]
+fn client_calls_and_stays(w: &mut LjosWorld) -> StepResult {
+    w.author().0.call_inspector_and_stay()
+}
+
+#[then("the client is answered again on that connection")]
+fn client_answered_again(w: &mut LjosWorld) -> StepResult {
+    w.author().0.answered_again()
+}
+
 #[then(regex = r"^the first (\d+) calls are answered$")]
 fn calls_answered(w: &mut LjosWorld, first: usize) -> StepResult {
     w.author().0.calls_answered(first)
