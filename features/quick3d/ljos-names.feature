@@ -7,9 +7,10 @@
 @ljos-only
 Feature: Ljós's names for Qt's 3D scenes
   `Ljos.Scene3D` has every type of `QtQuick3D` under its own name, and
-  `Ljos.Scene3D.Helpers`, `Ljos.Scene3D.Particles` and
-  `Ljos.Scene3D.Physics` have those of `QtQuick3D.Helpers`,
-  `QtQuick3D.Particles3D` and `QtQuick3D.Physics`. A file in Ljós's API
+  `Ljos.Scene3D.Helpers`, `Ljos.Scene3D.Particles`,
+  `Ljos.Scene3D.Physics` and `Ljos.Scene3D.Effects` have those of
+  `QtQuick3D.Helpers`, `QtQuick3D.Particles3D`, `QtQuick3D.Physics` and
+  `QtQuick3D.Effects`. A file in Ljós's API
   imports them beside `Ljos.Ui`, and they are the same types as Qt's
   modules make.
 
