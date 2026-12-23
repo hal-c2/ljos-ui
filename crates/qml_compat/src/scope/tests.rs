@@ -12,6 +12,7 @@ fn built_on_item() -> Root {
         type_name: "Item".to_owned(),
         bindings: Vec::new(),
         values: Vec::new(),
+        animated: Vec::new(),
         imports: vec!["QtQuick".to_owned()],
         imports_a_dir: false,
         properties: Vec::new(),

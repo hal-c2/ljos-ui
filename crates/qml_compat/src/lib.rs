@@ -262,6 +262,9 @@ pub struct Root {
     /// it (`40`, `2.5`, `true`): what a layout that holds the type can read of how it
     /// is sized.
     pub values: Vec<(String, String)>,
+    /// The members a value source or a `Behavior` is written on (`x` for
+    /// `NumberAnimation on x`).
+    pub animated: Vec<String>,
     /// The modules its file imports without a name (`QtQuick.Controls`),
     /// in which the type it is written as is looked up; none for the root
     /// of an inline component, which is in sight of the file's imports.
@@ -853,6 +856,7 @@ impl Root {
             type_name: object.type_name.to_string(),
             bindings: arrange::binding_names(object),
             values: arrange::literal_values(object),
+            animated: arrange::animated_names(object),
             imports: Vec::new(),
             imports_a_dir: false,
             properties: object
@@ -2848,7 +2852,7 @@ impl rules::File for Pass<'_> {
                         break;
                     }
                     None => match self.scope.local_root_home(&name) {
-                        Some((root, home)) => Base::File(root, home),
+                        Some((root, home)) => Base::File(Box::new(root), home),
                         None => Base::Stop,
                     },
                 },
@@ -2863,9 +2867,10 @@ impl rules::File for Pass<'_> {
                 }
                 Base::Native(_) | Base::AsWritten(_) | Base::Stop => break,
                 Base::File(..) if step == 16 => break,
-                Base::File(root, home) => (root, home),
+                Base::File(root, home) => (*root, home),
             };
             let found = found.get_or_insert_default();
+            found.animated.extend(root.animated.iter().cloned());
             for bound in &root.bindings {
                 if found.said(bound).is_none() {
                     let value = root

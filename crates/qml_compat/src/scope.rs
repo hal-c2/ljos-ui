@@ -969,7 +969,7 @@ impl<'s> Scope<'s> {
                 Home::Here if root.type_name != name => self.local_root_home(&root.type_name),
                 Home::Here => None,
                 home => match self.step_in(&home, &root, &root.type_name) {
-                    Base::File(next, home) => Some((next, home)),
+                    Base::File(next, home) => Some((*next, home)),
                     _ => None,
                 },
             };
@@ -996,7 +996,7 @@ impl<'s> Scope<'s> {
                     Ty::Native(ty, _) => return self.toolkit_base(ty),
                     Ty::Kept => {
                         let (next, next_home) = self.local_root_home(&root.type_name)?;
-                        Base::File(next, next_home)
+                        Base::File(Box::new(next), next_home)
                     }
                     _ => return None,
                 },
@@ -1006,7 +1006,7 @@ impl<'s> Scope<'s> {
                 Base::Qt(_, ty) => return Some(ty),
                 Base::Native(ty) => return self.toolkit_base(ty),
                 Base::File(next, next_home) => {
-                    name = std::mem::replace(&mut root, next).type_name;
+                    name = std::mem::replace(&mut root, *next).type_name;
                     home = next_home;
                 }
                 Base::AsWritten(_) | Base::Stop => return None,
@@ -1207,7 +1207,7 @@ pub(crate) enum Base {
     Native(Native),
     /// A type of a module whose import stays as written.
     AsWritten(&'static Type),
-    File(Root, Home),
+    File(Box<Root>, Home),
     /// Nothing the pass can tell.
     Stop,
 }
@@ -1331,7 +1331,7 @@ impl Scope<'_> {
             (None, None, Some(ty), 0) => return Base::AsWritten(ty),
             (None, None, None, 1) => {
                 let (root, home) = files.remove(0);
-                return Base::File(root, home);
+                return Base::File(Box::new(root), home);
             }
             (None, None, None, 0) => {}
             _ => return Base::Stop,
@@ -1349,7 +1349,7 @@ impl Scope<'_> {
             },
             Home::Dir(path) => locals.imported(Imported::Dir(path), name),
         };
-        beside.map_or(Base::Stop, |root| Base::File(root, home.clone()))
+        beside.map_or(Base::Stop, |root| Base::File(Box::new(root), home.clone()))
     }
 }
 
@@ -1374,7 +1374,7 @@ impl Scope<'_> {
             let from = Imported::Module(uri);
             match self.locals.module(uri) {
                 Some(ProjectModule::Files) => match self.locals.imported(from, name) {
-                    Some(found) => return Base::File(found, Home::Module(uri.clone())),
+                    Some(found) => return Base::File(Box::new(found), Home::Module(uri.clone())),
                     None if self.locals.imports_type(from, name) != Some(false) => {
                         return Base::Stop;
                     }

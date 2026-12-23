@@ -572,6 +572,44 @@ fn a_positioner_is_lowered_as_it_is_written() {
     );
 }
 
+/// What a value source or a `Behavior` of a file's root moves is that
+/// file's own to place, as what the root binds is.
+#[test]
+fn a_positioner_child_is_checked_by_what_its_files_root_animates() {
+    let locals = |name: &str| match name {
+        "Slide" => Some(Root {
+            animated: vec!["y".into()],
+            ..root_of("Item", &["width"])
+        }),
+        "Deck" => Some(root_of("Slide", &[])),
+        _ => None,
+    };
+    for (body, why) in [
+        ("Row { Slide { } }", "`Slide`'s root sets `y`"),
+        ("Row { Deck { } }", "`Deck`'s root sets `y`"),
+        (
+            "Item { component Drop: Item { Behavior on y { NumberAnimation {} } } Row { Drop { } } }",
+            "`Drop`'s root sets `y`",
+        ),
+    ] {
+        let Outcome::Kept(kept) = lower(&format!("import QtQuick\n{body}\n"), &locals) else {
+            panic!("{body}: lowered");
+        };
+        assert!(kept.to_string().contains(why), "{body}: {kept}");
+    }
+    // Along the row it is the row's to place, in Qt's and in Ljós's.
+    for body in [
+        "Column { Slide { } }",
+        "Row { Item { NumberAnimation on opacity { to: 1 } } }",
+    ] {
+        let source = format!("import QtQuick\n{body}\n");
+        assert!(
+            matches!(lower(&source, &locals), Outcome::Lowered(_)),
+            "{body}: kept"
+        );
+    }
+}
+
 /// A child that is a file of the project is placed by what its root binds
 /// too: Qt's `Row` ignores a `Layout` and a `y` there, Ljós's would not.
 #[test]
@@ -876,6 +914,14 @@ fn where_a_positioner_and_the_arrangement_disagree_the_file_is_kept() {
         ),
         ("Row { Item { y: 4 } }", "leaves a child's `y` to it"),
         ("Column { Item { x: 4 } }", "leaves a child's `x` to it"),
+        (
+            "Column { Item { NumberAnimation on x { to: 4 } } }",
+            "leaves a child's `x` to it",
+        ),
+        (
+            "Row { Item { Behavior on y { NumberAnimation {} } } }",
+            "leaves a child's `y` to it",
+        ),
         (
             "Row { Item { anchors.fill: parent } }",
             "`anchors.fill` on a child",

@@ -53,7 +53,8 @@
 //!
 //! A `Row` positioner is lowered unless a child says something through
 //! `Layout.` (Qt's ignores it, Ljós's would not), a child sets its own
-//! position across the row (Qt's leaves it, Ljós's sets it), a child is
+//! position across the row or animates it (Qt's leaves it, Ljós's sets
+//! it), a child is
 //! anchored, or the file uses what only a positioner has
 //! (`positioningComplete`, `Positioner`, `effectiveLayoutDirection`); its
 //! `add`, `move`, `populate` and `forceLayout()` are the arrangement's. A
@@ -395,13 +396,19 @@ impl Arrange<'_, '_> {
             for (name, binding) in bindings(child) {
                 self.placed(&name, None, binding.span.start as usize)?;
             }
+            // `NumberAnimation on x` gives the child its place as a binding
+            // does, and a `Behavior` is there for what gives it one.
+            for (name, at) in animated(child) {
+                self.placed(&name, None, at)?;
+            }
             // What a file's root binds places it as much as what the child
             // binds; Qt's positioner ignores both alike.
             let ty = child.type_name.to_string();
             if let Some(root) = self.file_root(child) {
                 let at = child.type_name.span.start as usize;
-                for (name, _) in root.bindings {
-                    self.placed(&name, Some(&ty), at)?;
+                let bound = root.bindings.iter().map(|(name, _)| name);
+                for name in bound.chain(&root.animated) {
+                    self.placed(name, Some(&ty), at)?;
                 }
             }
         }
@@ -1647,6 +1654,27 @@ fn bindings<'o, 'a>(object: &'o LjosObject<'a>) -> Vec<(String, &'o LjosBinding<
 /// The names `object` binds, as [`bindings`] has them.
 pub(crate) fn binding_names(object: &LjosObject<'_>) -> Vec<String> {
     bindings(object).into_iter().map(|(n, _)| n).collect()
+}
+
+/// The members of `object` a value source or a `Behavior` is written `on`,
+/// and where.
+fn animated(object: &LjosObject<'_>) -> Vec<(String, usize)> {
+    object
+        .members
+        .iter()
+        .filter_map(|member| match member {
+            LjosMember::Object(source) => {
+                let on = source.on.as_ref()?;
+                Some((on.to_string(), source.span.start as usize))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The names of what [`animated`] finds.
+pub(crate) fn animated_names(object: &LjosObject<'_>) -> Vec<String> {
+    animated(object).into_iter().map(|(n, _)| n).collect()
 }
 
 /// The bindings of `object` whose value is a number, `Infinity` or a
