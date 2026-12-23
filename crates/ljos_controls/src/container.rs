@@ -702,7 +702,7 @@ fn rehome(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
 /// Registers the templates of this wave's navigation controls. A
 /// `SplitHandle` is only what a handle reads, so it is also what
 /// `QtQuick.Controls` names; a `Container` there takes a size from its
-/// parts, which each style's file says.
+/// parts, which Basic's `Container.qml` says for every style.
 pub(crate) fn register(engine: &Engine) {
     use ljos_engine::{LjosType, MetaRef, Version};
     for meta in [
