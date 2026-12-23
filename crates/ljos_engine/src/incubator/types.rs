@@ -55,7 +55,12 @@ globalThis.__ljos_typeFace = (enums, index, root) =>
   Object.defineProperty(enums, Symbol.hasInstance, {
     // A group (`rect.border`) is an object of its own to a script, though the
     // engine keeps its members with the object that has it (js.rs).
-    value: (v) => __ljos_instanceOf(v, index) || (root && __ljos_isGroup(v)),
+    value: (v) => {
+      // An array is no object of the engine's, and it would go there as a
+      // copy of all it holds, however often it holds the same array.
+      try { if (Array.isArray(v)) return false; } catch { return false; }
+      return __ljos_instanceOf(v, index) || (root && __ljos_isGroup(v));
+    },
   });
 globalThis.__ljos_typeFaceAt = (enums, index, root, name, url) => {
   const face = __ljos_typeFace(enums, index, root);

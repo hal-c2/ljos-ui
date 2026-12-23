@@ -201,3 +201,23 @@ Feature: A QML type on the right of instanceof
       }
       """
     Then the property "is" of "root" is "false,false,, false,false,,"
+
+  @qt-parity
+  Scenario: An array is no object of a type, however much it holds
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        objectName: "root"
+        component Tag: Item {}
+        property string is
+        Component.onCompleted: {
+          let deep = [], twice = []
+          for (let i = 0; i < 40; i++) { deep = [deep]; twice = [twice, twice] }
+          const loop = []; loop.push(loop)
+          is = [deep, twice, loop].map(it =>
+            [it instanceof Tag, it instanceof Item, it as Tag, it as Item].join()).join(" ")
+        }
+      }
+      """
+    Then the property "is" of "root" is "false,false,, false,false,, false,false,,"
