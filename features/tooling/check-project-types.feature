@@ -315,6 +315,23 @@ Feature: Checking a project whose types are described by its ljostypes.json
       And the command's output mentions ""type": "WebEngineView""
       And the command's output does not mention "Gauge"
 
+    # A build that denies what Ljós lacks fails on it, though no table lists the module's types.
+    Scenario: A type of a module Ljós does not build fails a check that denies missing ones
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtWebEngine
+
+        Item {
+            WebEngineView { }
+        }
+        """
+      When the author runs "ljos check --port --deny-missing ."
+      Then the command exits with status 1
+      And the command's output mentions "WebEngineView"
+      And the command's output mentions "QtWebEngine"
+      And the command's output mentions "1 types or members Ljós lacks"
+
     # Nothing says which of the two modules has the type, so nothing says Ljós lacks it.
     Scenario: A name that may be of either of two modules is unknown, not missing
       Given the file "apps/Main.qml":
