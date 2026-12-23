@@ -2019,6 +2019,182 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 7 errors
         """
 
+    # TypeScript: TS2322 at 3, 6, 9, 12, 15, 21 and 25; 18 is accepted, as no value is of `K1 & K2`. DECISION:
+    # what a type says of itself inside itself is not yet its own to Ljós (#1626), so 21 alone is not said.
+    Scenario: An intersection of types that name themselves is worked out to its end
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface A { self: A; a: number }
+        interface B { self: B; b: string }
+        export const both = (c: A & B): boolean => c.a
+        interface P { q: Q; a: number }
+        interface Q { p: P; b: string }
+        export const mutual = (c: P & Q): boolean => c.b
+        interface L { all: L[]; a: number }
+        interface M { all: M[]; b: string }
+        export const list = (c: L & M): boolean => c.a
+        interface F { of: (f: F) => F; a: number }
+        interface G { of: (g: G) => G; b: string }
+        export const call = (c: F & G): boolean => c.a
+        interface D { self: D; c: boolean }
+        type Three = A & B & D
+        export const three = (c: Three): string => c.c
+        interface K1 { k: "a"; next: K1 }
+        interface K2 { k: "b"; next: K2 }
+        export const none = (c: K1 & K2): number => c
+        interface T1<T> { self: T1<T>; v: T }
+        interface T2<T> { self: T2<T>; w: T }
+        export const inner = (c: T1<number> & T2<string>): boolean => c.self.self.w
+        type R1 = { self: R1; a: number }
+        type R2 = { self: R2; b: string }
+        type R = R1 & R2
+        export const alias = (c: R): boolean => c.b
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:44: error: this function returns a boolean; this gives it a number [ts-assign-type]
+        objects.ts:6:46: error: this function returns a boolean; this gives it a string [ts-assign-type]
+        objects.ts:9:44: error: this function returns a boolean; this gives it a number [ts-assign-type]
+        objects.ts:12:44: error: this function returns a boolean; this gives it a number [ts-assign-type]
+        objects.ts:15:44: error: this function returns a string; this gives it a boolean [ts-assign-type]
+        objects.ts:25:41: error: this function returns a boolean; this gives it a string [ts-assign-type]
+        2 files, 6 errors, 0 warnings
+        ljos: 6 errors
+        """
+
+    # TypeScript: TS2322 at 4, 5 and 12; 3 and 6 to 11 are accepted. The two orders are two types to it, written
+    # as they are, and hold the same values.
+    Scenario: The types of an intersection in another order hold the same values
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface A { a: number }
+        interface B { b: string }
+        export const back = (x: A & B): B & A => x
+        export const first = (x: A & B): number => x
+        export const last = (x: B & A): number => x
+        export const map = (m: Map<string, A & B>): Map<string, B & A> => m
+        export const keyed = (m: Map<A & B, number>): Map<B & A, number> => m
+        export const list = (m: (A & B)[]): (B & A)[] => m
+        export const later = (m: Promise<A & B>): Promise<B & A> => m
+        export const held = (m: Map<string, { v: (A & B)[] }>): Map<string, { v: (B & A)[] }> => m
+        export const call = (m: (v: A & B) => A & B): ((v: B & A) => B & A) => m
+        export const wider = (m: Map<string, A>): Map<string, A & B> => m
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:44: error: this function returns a number; this gives it `A & B` [ts-assign-type]
+        objects.ts:5:43: error: this function returns a number; this gives it `B & A` [ts-assign-type]
+        objects.ts:12:65: error: this function returns `Map<string, A & B>`; this gives it `Map<string, A>` [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
+    # TypeScript: TS2322 at 5, 7, 9, 11, 13, 15 and 17, TS2741 at 6; the rest are accepted.
+    Scenario: A value of the library's with members of its own goes where the members of both are wanted
+      Given the file "objects.ts" without its indentation:
+        """ts
+        function* counts(n: number) { yield n }
+        type Tag = { tag: string }
+        type Tagged<T> = { [Symbol.toStringTag]: T; tag: string }
+        export const size = (m: Map<string, number> & Tag): { size: number; tag: string } => m
+        export const text = (m: Map<string, number> & Tag): { size: string; tag: string } => m
+        export const none = (m: Map<string, number> & Tag): { nope: number; tag: string } => m
+        export const maybe = (m: Map<string, number> & Tag): { size?: string; tag: string } => m
+        export const map = (m: Map<string, number> & Tag): Tagged<string> => m
+        export const mapped = (m: Map<string, number> & Tag): Tagged<number> => m
+        export const later = (m: Promise<number> & Tag): Tagged<string> => m
+        export const promised = (m: Promise<number> & Tag): Tagged<number> => m
+        export const bytes = (m: Uint8Array & Tag): Tagged<string> => m
+        export const byte = (m: Uint8Array & Tag): Tagged<number> => m
+        export const maths = (m: typeof Math & Tag): Tagged<string> => m
+        export const math = (m: typeof Math & Tag): Tagged<number> => m
+        export const made = (m: ReturnType<typeof counts> & Tag): { [Symbol.iterator]: () => Iterator<number>; tag: string } => m
+        export const wrong = (m: ReturnType<typeof counts> & Tag): { [Symbol.iterator]: () => Iterator<string>; tag: string } => m
+        export const inside = (m: { v: Map<string, number> & Tag }): { v: { size: number; tag: string } } => m
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:5:86: error: this function returns `{ size: string; tag: string }`; this gives it `Map<string, number> & { tag: string }` [ts-assign-type]
+        objects.ts:6:86: error: this function returns `{ nope: number; tag: string }`; this gives it `Map<string, number> & { tag: string }` [ts-assign-type]
+        objects.ts:7:88: error: this function returns `{ size?: string; tag: string }`; this gives it `Map<string, number> & { tag: string }` [ts-assign-type]
+        objects.ts:9:73: error: this function returns `{ [Symbol.toStringTag]: number; tag: string }`; this gives it `Map<string, number> & { tag: string }` [ts-assign-type]
+        objects.ts:11:71: error: this function returns `{ [Symbol.toStringTag]: number; tag: string }`; this gives it `Promise<number> & { tag: string }` [ts-assign-type]
+        objects.ts:13:62: error: this function returns `{ [Symbol.toStringTag]: number; tag: string }`; this gives it `Uint8Array & { tag: string }` [ts-assign-type]
+        objects.ts:15:63: error: this function returns `{ [Symbol.toStringTag]: number; tag: string }`; this gives it `Math & { tag: string }` [ts-assign-type]
+        objects.ts:17:122: error: this function returns `{ [Symbol.iterator]: () => Iterator<string>; tag: string }`; this gives it `Generator<number, void, unknown> & { tag: string }` [ts-assign-type]
+        2 files, 8 errors, 0 warnings
+        ljos: 8 errors
+        """
+
+    # TypeScript: TS2322 at 3, 4, 6, 8, 10, 11 and 13; the rest are accepted.
+    Scenario: A type parameter in an intersection is each of the types it extends
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Tag = { tag: string }
+        export const each = <T extends { a: 1 } | { a: 2 }>(m: T & Tag): { a: number; tag: string } => m
+        export const lacks = <T extends { a: 1 } | { b: 2 }>(m: T & Tag): { a: number; tag: string } => m
+        export const maybe = <T extends { a: "x" } | { b: 1 }>(m: T & Tag): { a?: number; tag: string } => m
+        export const unit = <T extends string & { u: 1 }>(m: T & Tag): { u: number; length: number; tag: string } => m
+        export const text = <T extends string & { u: 1 }>(m: T & Tag): { u: string; tag: string } => m
+        export const size = <T extends Map<string, number> | { size: number }>(m: T & Tag): { size: number; tag: string } => m
+        export const sized = <T extends Map<string, number> | { size: string }>(m: T & Tag): { size: number; tag: string } => m
+        export const further = <T extends { a: 1 }, U extends T>(m: U & Tag): { a: number; tag: string } => m
+        export const other = <T extends { a: 1 }, U extends T>(m: U & Tag): { a: string; tag: string } => m
+        export const open = <T>(m: T & Tag): { a: number; tag: string } => m
+        export const some = <T extends { a: 1 } | undefined>(m: T & Tag): { a: number; tag: string } => m
+        export const long = <T extends string | number>(m: T & Tag): { length: number; tag: string } => m
+        export const either = <T extends { a: 1 } | { b: 2 }>(m: T & Tag): { a: number; tag: string } | { b: number; tag: string } => m
+        export const two = <T extends { a: 1 } | { a: 2 }, U extends { b: 1 } | { b: 2 }>(m: T & U): { a: number; b: number } => m
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:97: error: this function returns `{ a: number; tag: string }`; this gives it `T & { tag: string }` [ts-assign-type]
+        objects.ts:4:100: error: this function returns `{ a?: number; tag: string }`; this gives it `T & { tag: string }` [ts-assign-type]
+        objects.ts:6:94: error: this function returns `{ u: string; tag: string }`; this gives it `T & { tag: string }` [ts-assign-type]
+        objects.ts:8:119: error: this function returns `{ size: number; tag: string }`; this gives it `T & { tag: string }` [ts-assign-type]
+        objects.ts:10:99: error: this function returns `{ a: string; tag: string }`; this gives it `U & { tag: string }` [ts-assign-type]
+        objects.ts:11:68: error: this function returns `{ a: number; tag: string }`; this gives it `T & { tag: string }` [ts-assign-type]
+        objects.ts:13:97: error: this function returns `{ length: number; tag: string }`; this gives it `T & { tag: string }` [ts-assign-type]
+        2 files, 7 errors, 0 warnings
+        ljos: 7 errors
+        """
+
+    # TypeScript: TS2375 at 3, 5 and 6, TS2322 at 4 and 9; the rest are accepted.
+    Scenario: A member that may be missing is held to what any type of an intersection has of it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Maybe = { unit?: number }
+        export const same = (m: number[] & Maybe): { unit?: number; length: number } => m
+        export const other = (m: number[] & Maybe): { unit?: string; length: number } => m
+        export const there = (m: number[] & Maybe): { unit: number; length: number } => m
+        export const text = (m: string & Maybe): { unit?: string } => m
+        export const map = (m: Map<string, number> & Maybe): { unit?: string; size: number } => m
+        export const shared = (m: Map<string, number> & { tag: string }): { none?: string; tag?: string } => m
+        type Want = { t: number; s?: string }
+        export const objects = (m: { t: number } & { s: number }): Want => m
+        export const itself = (m: Want & { s: number }): Want => m
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:82: error: this function returns `{ unit?: string; length: number }`; this gives it `number[] & { unit?: number }` [ts-assign-type]
+        objects.ts:4:81: error: this function returns `{ unit: number; length: number }`; this gives it `number[] & { unit?: number }` [ts-assign-type]
+        objects.ts:5:63: error: this function returns `{ unit?: string }`; this gives it `string & { unit?: number }` [ts-assign-type]
+        objects.ts:6:89: error: this function returns `{ unit?: string; size: number }`; this gives it `Map<string, number> & { unit?: number }` [ts-assign-type]
+        objects.ts:9:68: error: this function returns `{ t: number; s?: string }`; this gives it `{ t: number } & { s: number }`, whose `s` is a number, not a string [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
     # TypeScript: TS2322 at 2, 4, 6 and 7, TS2345 at 9; 3, 5 and 8 are accepted.
     Scenario: An intersection of a type parameter is of what the call puts in its place
       Given the file "objects.ts" without its indentation:
