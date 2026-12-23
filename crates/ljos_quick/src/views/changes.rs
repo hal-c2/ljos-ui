@@ -36,15 +36,19 @@ struct Incubating {
     due: RefCell<Vec<ObjectId>>,
 }
 
-/// The delegates of every view whose rows left the model and that wait
-/// to go: a remove transition, `delayRemove` or the next layout. A row
-/// that left is never pooled, so each of them goes.
+/// The delegates of every view whose rows left the model and that go at
+/// the view's next layout. One that a `remove` transition shows out or
+/// `delayRemove` holds is not here. A row that left is never pooled, so
+/// each of them goes.
 #[derive(Default)]
 struct Leaving(RefCell<rustc_hash::FxHashSet<ObjectId>>);
 
 /// Whether `object` is the delegate of a row that left its view's model
-/// and waits to go. Code that would tie something to it now, past its
-/// going, can ask.
+/// and goes at the view's next layout. Code that would tie something to it
+/// now, past its going, can ask.
+///
+/// One that `delayRemove` holds or a `remove` transition shows out stays
+/// for as long as that takes: it is not going yet.
 pub fn view_delegate_leaving(e: &Engine, object: ObjectId) -> bool {
     e.extension::<Leaving>().0.borrow().contains(&object)
 }
@@ -591,7 +595,6 @@ fn leave(e: &Engine, view: ObjectId, st: &ViewState, object: ObjectId, index: i3
         return;
     }
     st.leaving.borrow_mut().push(object);
-    e.extension::<Leaving>().0.borrow_mut().insert(object);
     let held = att
         .filter(|a| e.is_alive(*a))
         .filter(|a| e.untrack(|| e.read(*a, ViewAttached::DELAY_REMOVE.index).to_boolean()));
@@ -610,7 +613,13 @@ fn leave(e: &Engine, view: ObjectId, st: &ViewState, object: ObjectId, index: i3
         }
         // In the layout pass, once for every row that left with it, as
         // qml6 runs it ([`run_removals`]).
-        None => st.removing.borrow_mut().push((object, index)),
+        None => {
+            let shown_out = e.untrack(|| e.get(view, ItemView::REMOVE)).ok().flatten();
+            if shown_out.is_none() {
+                e.extension::<Leaving>().0.borrow_mut().insert(object);
+            }
+            st.removing.borrow_mut().push((object, index));
+        }
     }
 }
 
