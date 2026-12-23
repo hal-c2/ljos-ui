@@ -2,7 +2,7 @@
 //! formatter promises of all its output: the same document, and nothing
 //! left to do on a second pass.
 
-use ljos_fmt::{Error, format, same_tree};
+use ljos_fmt::{Error, Kind, format, format_as, same_tree};
 
 #[track_caller]
 fn fmt(source: &str) -> String {
@@ -342,4 +342,22 @@ fn a_description_that_moved_is_not_the_same_document() {
     let moved = "Item {\n    /// How full.\n\n    property real level: 0\n}\n";
     let said = same_tree(source, moved).expect_err("the description moved");
     assert!(said.contains("`///`"), "{said}");
+}
+
+/// The mode says what a line that starts with `as` is, to the layout as to
+/// the compiler: QML's cast, or a statement of a typed file.
+#[test]
+fn a_line_that_starts_with_as_is_read_as_its_file_is() {
+    let body = "Item {\n    function f() {\n        count()\n        as(value)\n    }\n}\n";
+    for (kind, head) in [
+        (Kind::Ljos, "import Ljos.Ui\n\n"),
+        (Kind::Ljos, "pragma Scripts: JavaScript\nimport Ljos.Ui\n\n"),
+        (Kind::Qml, "import QtQuick\n\n"),
+    ] {
+        let source = format!("{head}{body}");
+        assert_eq!(format_as(kind, &source).as_deref(), Ok(source.as_str()));
+    }
+    let cast = "import Ljos.Ui\n\nItem {\n    function f() {\n        return held\n            as Item\n    }\n}\n";
+    assert!(matches!(format_as(Kind::Ljos, cast), Err(Error::Syntax(_))));
+    assert_eq!(fmt(cast), cast);
 }

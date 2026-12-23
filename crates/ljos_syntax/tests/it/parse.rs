@@ -608,6 +608,165 @@ fn a_break_in_a_string_is_one_line_feed() {
     assert_eq!(value(3), "pq");
 }
 
+/// The statements of the function in `Item { function f() { … } }`, as the
+/// source has them.
+fn statements(body: &str) -> Vec<String> {
+    statements_as("", body, ljos_syntax::Scripts::Qml)
+}
+
+/// [`statements`] of a document that starts with `head`, its scripts read as
+/// `scripts`.
+fn statements_as(head: &str, body: &str, scripts: ljos_syntax::Scripts) -> Vec<String> {
+    let source = format!("{head}Item {{ function f() {{ {body} }} }}");
+    let allocator = Allocator::default();
+    let parsed = ljos_syntax::parse_as(&allocator, &source, scripts);
+    assert!(parsed.is_ok(), "{source}: {:?}", parsed.diagnostics);
+    let document = parsed.document;
+    let LjosMember::Function(function) = &document.root.members[0] else {
+        panic!()
+    };
+    let body = function.body.as_ref().unwrap();
+    body.statements
+        .iter()
+        .map(|statement| text(&source, statement.span()).to_owned())
+        .collect()
+}
+
+// Each measured on Qt 6.12.1 (qml6), which casts.
+#[test]
+fn a_line_may_start_with_the_as_of_a_cast() {
+    for cast in [
+        "label\nas Text",
+        "label // the held one\n/* so\n*/ as Text",
+        "label\r\nas Text",
+        "label\nas\nText",
+        "label\nas QQ.Text",
+        "label\nas (QQ.Text)",
+        "f()\nas Item\nas Text",
+        "return label\nas Text",
+        "!label\nas Text",
+    ] {
+        assert_eq!(statements(cast), [cast], "{cast}");
+    }
+    assert_eq!(
+        statements("var a = b\nas Text, c = 2\nc += 1"),
+        ["var a = b\nas Text, c = 2", "c += 1"]
+    );
+    let allocator = Allocator::default();
+    let source = "Item {\n    held: label\n        as Text\n    width: 3\n}";
+    let document = parse(&allocator, source);
+    assert_eq!(members(&document.root), ["binding held", "binding width"]);
+}
+
+#[test]
+fn a_line_that_starts_with_a_name_as_is_a_statement() {
+    for own in [
+        "as = 2",
+        "as;",
+        "as(4)",
+        "as(1, 2)",
+        "as()",
+        "as.a = 5",
+        "as[0] = 2",
+        "as++",
+        "as + 2",
+        "as(a).b",
+        "as(a)?.b",
+        "as(a)(b)",
+        "as(a)[0]",
+        "as(a) + 2",
+        "as(a)\n  .b",
+        "as(a) // so\n  ?.b",
+        "as(a)\n(b)",
+        "as(a)\n[0]",
+        "as(a)\n  + 2",
+        "as\n",
+    ] {
+        let body = format!("var y = 3\n{own}");
+        let own = own.trim_end();
+        assert_eq!(statements(&body), ["var y = 3", own], "{own}");
+    }
+    assert_eq!(statements("var as = 1\nas = 2").len(), 2);
+}
+
+#[test]
+fn a_typed_document_ends_the_statement_before_a_line_that_starts_with_as() {
+    use ljos_syntax::Scripts::{Qml, Typed};
+    let body = "count()\nas(value)";
+    assert_eq!(statements_as("", body, Qml), [body]);
+    assert_eq!(statements_as("", body, Typed), ["count()", "as(value)"]);
+    // What its scripts are is the pragma's to say, by the last of a list.
+    for says in ["JavaScript", "\"JavaScript\"", "TypeScript, JavaScript"] {
+        let head = format!("pragma Scripts: {says}\n");
+        assert_eq!(statements_as(&head, body, Typed), [body], "{says}");
+    }
+    assert_eq!(
+        statements_as("pragma Scripts: JavaScript, TypeScript\n", body, Typed),
+        ["count()", "as(value)"]
+    );
+    for body in [
+        "count() // so\n  as(value)",
+        "x = -a.b\nas(value)",
+        "let v = a + b * c\nas(value)",
+        "const f = () => a\nas(value)",
+        "count()\nas(value)\n  .trim()",
+    ] {
+        assert_eq!(statements_as("", body, Typed).len(), 2, "{body}");
+    }
+    // The lowered text has the `;`, so a script cut out of it reads the same.
+    let source = "Item { function f() { count()\nas(value) } }";
+    let allocator = Allocator::default();
+    let lowered = ljos_syntax::parse_lowered_as(&allocator, source, Typed);
+    assert!(lowered.parsed.is_ok());
+    assert!(lowered.text.contains("count()"), "{}", lowered.text);
+    let rest = lowered.text.split_once("count()").unwrap().1;
+    assert_eq!(rest.split_whitespace().collect::<String>(), ";as(value)}}");
+    // A cast is no statement there: TypeScript has a name with no `;`.
+    let source = "Item { function f() { return held\nas Text } }";
+    let parsed = ljos_syntax::parse_as(&allocator, source, Typed);
+    assert_eq!(parsed.diagnostics.len(), 1);
+}
+
+#[test]
+fn an_expression_alone_is_read_as_in_a_function() {
+    let allocator = Allocator::default();
+    for text in [
+        "new.target",
+        "await size()",
+        "yield size",
+        "n\n  as int",
+        "a // so",
+    ] {
+        let alone = ljos_syntax::parse_alone(&allocator, text).unwrap();
+        let span = alone.expression.span();
+        let written = &alone.source[span.start as usize..span.end as usize];
+        assert_eq!(written, text.trim_end_matches(" // so"));
+        assert_eq!(span.start, alone.at, "{text}");
+    }
+    for text in [
+        "",
+        "a; b",
+        "a\nb",
+        "a } { b",
+        "a } function g() { b",
+        "let a = 1",
+        "a +",
+    ] {
+        assert!(
+            ljos_syntax::parse_alone(&allocator, text).is_none(),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn an_error_after_a_cast_over_lines_is_where_it_is() {
+    let source = "Item {\n    held: label\n        as Text\n    width: \n}";
+    let allocator = Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, source);
+    assert_eq!(parsed.diagnostics[0].position(source).0, 5);
+}
+
 #[test]
 fn diagnostics_point_into_the_source() {
     let source = "Item {\n    width: \n}";

@@ -107,7 +107,7 @@ mod sugar;
 pub use globals::JS_GLOBALS;
 pub use literals::multiline_literals;
 pub use pragmas::{pragma_says, translator};
-pub use sugar::{Desugared, Lowered, SpanMap, desugar, parse_lowered};
+pub use sugar::{Desugared, Lowered, SpanMap, desugar, parse_lowered, parse_lowered_as};
 
 /// What [`parse`] gives back.
 #[derive(Debug)]
@@ -137,10 +137,65 @@ impl Parsed<'_> {
 ///
 /// Where the document uses `match` or `is`, the tree is of the desugared
 /// text, with every span mapped back to `source` (see the crate docs).
+///
+/// Its scripts are read as Qt reads QML's: see [`parse_as`] for a `.ljos`
+/// file's.
 pub fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> Parsed<'a> {
+    parse_as(allocator, source, Scripts::Qml)
+}
+
+/// What the scripts of a document are, which says where a statement with no
+/// `;` ends (docs/DIALECT.md §4.24).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scripts {
+    /// Qt's QML: a line may start with the `as` of a cast.
+    Qml,
+    /// TypeScript, in a file in Ljós's API: such a line starts a statement.
+    /// A document that says `pragma Scripts: JavaScript` is QML all the same.
+    Typed,
+}
+
+/// An expression written on its own, which [`parse_alone`] read.
+#[derive(Debug)]
+pub struct Alone<'a> {
+    /// The text the spans are in, which holds the expression's from `at` on.
+    pub source: &'a str,
+    pub at: u32,
+    pub expression: &'a js::Expression<'a>,
+}
+
+/// Parses `text`, one expression copied out of a QML document's script; None
+/// where it is anything else. It is read as in a function, which may have
+/// been around it, so `new.target`, `await` and `yield` are what they were.
+pub fn parse_alone<'a>(allocator: &'a Allocator, text: &str) -> Option<Alone<'a>> {
+    const HEAD: &str = "async function* $() {";
+    let source = allocator.alloc_str(&format!("{HEAD}{text}\n}}"));
+    let parsed = Parser::new(allocator, source, SourceType::ts()).parse_qml_script();
+    if parsed.panicked || !parsed.diagnostics.is_empty() {
+        return None;
+    }
+    let program: &js::Program<'_> = allocator.alloc(parsed.program);
+    let [js::Statement::FunctionDeclaration(function)] = program.body.as_slice() else {
+        return None;
+    };
+    match function.body.as_ref()?.statements.as_slice() {
+        [js::Statement::ExpressionStatement(statement)] => Some(Alone {
+            source,
+            at: HEAD.len() as u32,
+            expression: &statement.expression,
+        }),
+        _ => None,
+    }
+}
+
+/// [`parse`] for a document whose scripts are `scripts`. What reads a
+/// `.ljos` file has to say [`Scripts::Typed`]: read as QML's, a line that
+/// calls a function named `as` may be a cast, or no script at all, and then
+/// the member it is in is left out.
+pub fn parse_as<'a>(allocator: &'a Allocator, source: &'a str, scripts: Scripts) -> Parsed<'a> {
     let Lowered {
         mut parsed, map, ..
-    } = parse_lowered(allocator, source);
+    } = parse_lowered_as(allocator, source, scripts);
     if !map.is_identity() {
         sugar::remap(&mut parsed, &map);
     }
@@ -152,8 +207,13 @@ pub fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> Parsed<'a> {
 fn parse_first<'a>(
     allocator: &'a Allocator,
     source: &'a str,
+    scripts: Scripts,
 ) -> (Parsed<'a>, Vec<oxc_parser::qml::sugar::Edit>) {
-    let mut parsed = Parser::new(allocator, source, SourceType::ts()).parse_qml();
+    let parser = Parser::new(allocator, source, SourceType::ts());
+    let mut parsed = match scripts {
+        Scripts::Qml => parser.parse_qml(),
+        Scripts::Typed => parser.parse_typed_qml(),
+    };
     imports::lower(&mut parsed.document);
     (
         Parsed {

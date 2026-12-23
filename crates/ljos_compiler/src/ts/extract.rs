@@ -168,7 +168,7 @@ pub fn extract(
     let allocator = Allocator::default();
     // TypeScript reads the file with `match` and `is` written away, at the
     // desugared text's spans; what it says is moved back at the end.
-    let lowered = ljos_syntax::parse_lowered(&allocator, written);
+    let lowered = ljos_syntax::parse_lowered_as(&allocator, written, project.scripts_read_as(key));
     let back = Back::new(written, lowered.text, lowered.map);
     let source = lowered.text;
     let mut parsed = lowered.parsed;

@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use ljos_ir::{Script, ScriptImport};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{BindingPattern, Statement};
-use oxc_parser::Parser;
+use oxc_parser::{Parser, ParserReturn};
 use oxc_span::{SourceType, Span};
 
 use crate::attached::{Attached, attached_edits};
@@ -616,15 +616,18 @@ pub(crate) fn syntax_error(source: &str, key: &str) -> Option<(u32, u32, String)
         return Some((line as u32, column as u32, error.message.clone()));
     }
     let allocator = Allocator::default();
-    let (text, kind) = if is_module(key) {
-        (without_directives(source), module::source_type())
+    let (text, module) = if is_module(key) {
+        (without_directives(source), Some(module::source_type()))
     } else if module::is_javascript_module(key, source) {
         // A module has no directives: one is the error it is.
-        (source.to_string(), SourceType::mjs())
+        (source.to_string(), Some(SourceType::mjs()))
     } else {
-        (without_directives(source), SourceType::script())
+        (without_directives(source), None)
     };
-    let parsed = Parser::new(&allocator, &text, kind).parse();
+    let parsed = match module {
+        Some(kind) => Parser::new(&allocator, &text, kind).parse(),
+        None => parse_script(&allocator, &text),
+    };
     let error = parsed.diagnostics.first()?;
     let offset = error.labels.first().map_or(0, |label| label.offset());
     let (line, column) = ljos_syntax::position(&text, offset);
@@ -635,10 +638,18 @@ pub(crate) fn syntax_error(source: &str, key: &str) -> Option<(u32, u32, String)
     ))
 }
 
+/// `text`, a JavaScript file a document imports, its directives taken out,
+/// in the grammar it is loaded with: QML's, where a value may be cast.
+/// Everything that reads such a file reads it here, so that none refuses
+/// what runs. A file with a module's syntax is not one.
+pub(crate) fn parse_script<'a>(allocator: &'a Allocator, text: &'a str) -> ParserReturn<'a> {
+    Parser::new(allocator, text, SourceType::script()).parse_qml_script()
+}
+
 /// The names a script declares at its top level, in order.
 fn declared(text: &str) -> Vec<String> {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, text, SourceType::script()).parse();
+    let parsed = parse_script(&allocator, text);
     let mut names: Vec<String> = Vec::new();
     let mut add = |name: &str| {
         if !names.iter().any(|n| n == name) {
@@ -943,5 +954,25 @@ mod tests {
             ),
             None
         );
+    }
+
+    // What a load runs, a save takes; the rest of TypeScript is refused, as
+    // Qt refuses it.
+    #[test]
+    fn a_script_may_cast_and_write_no_other_typescript() {
+        for cast in [
+            "function f(a) { return a as Text }\n",
+            "function f(a) { return a\n  as Text }\n",
+            ".pragma library\nfunction f(a) { return (a as Text).text }\n",
+        ] {
+            assert_eq!(syntax_error(cast, "a.js"), None, "{cast}");
+        }
+        for typed in [
+            "function f(a: Text) {}\n",
+            "interface Held { text: string }\n",
+            "function f(a) { return a satisfies Text }\n",
+        ] {
+            assert!(syntax_error(typed, "a.js").is_some(), "{typed}");
+        }
     }
 }

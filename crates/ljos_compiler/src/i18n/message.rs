@@ -243,10 +243,15 @@ pub fn message_of_in(
 #[must_use]
 pub fn message_in(text: &str) -> Option<Result<MessageCall, MessageError>> {
     let allocator = oxc_allocator::Allocator::default();
-    let expression = oxc_parser::Parser::new(&allocator, text, oxc_span::SourceType::mjs())
-        .parse_expression()
-        .ok()?;
-    message_of(&expression)
+    let alone = ljos_syntax::parse_alone(&allocator, text)?;
+    let at = |span: Span| Span::new(span.start - alone.at, span.end - alone.at);
+    Some(match message_of(alone.expression)? {
+        Ok(message) => Ok(message.map_spans(at)),
+        Err(error) => Err(MessageError {
+            span: at(error.span),
+            ..error
+        }),
+    })
 }
 
 /// [`message_of`] a tagged template.
@@ -811,6 +816,21 @@ mod tests {
             "{0} has {n} of {1}"
         );
         assert_eq!(names("t`${user.name} has ${n} of ${f()}`"), ["0", "n", "1"]);
+    }
+
+    #[test]
+    fn a_message_written_alone_may_cast_its_values() {
+        let said = |text: &str| message_in(text).unwrap().unwrap().message;
+        assert_eq!(said("t`Close ${n as int}`"), said("t`Close ${n + 1}`"));
+        assert_eq!(said("t`Close ${n\n  as int}`"), said("t`Close ${n + 1}`"));
+        for value in ["new.target", "await size()", "yield size"] {
+            let text = format!("t`Close ${{{value}}}`");
+            let read = message_in(&text).unwrap().unwrap();
+            let span = read.placeholders[0].span;
+            assert_eq!(&text[span.start as usize..span.end as usize], value);
+        }
+        assert!(message_in("t`Open`; open()").is_none());
+        assert!(message_in("t`Open").is_none());
     }
 
     #[test]

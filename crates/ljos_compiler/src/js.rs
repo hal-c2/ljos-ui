@@ -32,6 +32,14 @@ use oxc_syntax::operator::{BinaryOperator, UnaryOperator};
 use oxc_syntax::scope::{ScopeFlags, ScopeId};
 use oxc_syntax::symbol::SymbolId;
 
+/// What ends a line of JavaScript.
+pub(crate) const LINE_ENDS: [char; 4] = ['\n', '\r', '\u{2028}', '\u{2029}'];
+
+/// How many lines end in `text`, where CR LF ends one.
+fn line_ends(text: &str) -> usize {
+    text.matches(LINE_ENDS).count() - text.matches("\r\n").count()
+}
+
 /// How a script is written in QML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Form {
@@ -289,8 +297,7 @@ impl Cast {
 /// The ends of lines in a part of the script an edit writes over, so that
 /// what comes after it keeps its line.
 fn breaks(text: &str, start: u32, end: u32) -> String {
-    let lines = text[start as usize..end as usize].matches('\n').count();
-    "\n".repeat(lines)
+    "\n".repeat(line_ends(&text[start as usize..end as usize]))
 }
 
 /// The type of a cast, as [`Reader::cast_to`] reads it: a name, and the
@@ -1678,7 +1685,12 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
 
     fn visit_ts_as_expression(&mut self, it: &TSAsExpression<'a>) {
         let Some(to) = self.cast_to(it) else {
-            self.delete(it.expression.span().end, it.span.end);
+            let (start, end) = (it.expression.span().end, it.span.end);
+            if start >= self.offset {
+                let span = self.local(Span::new(start, end));
+                let text = breaks(self.source, start, end);
+                self.analysis.edits.push(Edit { span, text });
+            }
             self.visit_expression(&it.expression);
             return;
         };
@@ -1904,6 +1916,39 @@ mod tests {
             "function f(a, b, c) { a = Number(a) | 0; b = String(b); return (a) + b }"
         );
         assert_eq!(analysis.function_params, ["a", "b", "c"]);
+    }
+
+    // What an exception is told at is a line of the text as written.
+    #[test]
+    fn a_cast_over_lines_leaves_its_lines() {
+        let edited = |text: &str| {
+            let analysis = analyze(text, Form::Statement, &[]).unwrap();
+            apply(text, &analysis.edits)
+        };
+        assert_eq!(edited("{ a\n as Text\n b }"), "{ a\n\n b }");
+        assert_eq!(edited("{ a as\n Text\n b }"), "{ a\n\n b }");
+        assert_eq!(
+            edited("{ a // the label\n as\r\n Text; b }"),
+            "{ a\n\n; b }"
+        );
+        assert_eq!(edited("{ a as Text; b }"), "{ a; b }");
+        // JavaScript ends a line at each of these, in a comment too.
+        for end in ["\n", "\r", "\r\n", "\u{2028}", "\u{2029}"] {
+            assert_eq!(
+                edited(&format!("{{ a{end} as Text; b }}")),
+                "{ a\n; b }",
+                "{end:?}"
+            );
+            let text = format!("{{ a /*{end}*/ as{end} Text; b }}");
+            assert_eq!(edited(&text), "{ a\n\n; b }", "{end:?}");
+            // A cast the running program makes leaves them too.
+            let analysis = analyze_with(&text, Form::Statement, &[], &[], As::Cast).unwrap();
+            assert_eq!(
+                apply(&text, &analysis.casts[0].edits(&text)),
+                "{ __ljos_as(a, \n\nText); b }",
+                "{end:?}"
+            );
+        }
     }
 
     #[test]

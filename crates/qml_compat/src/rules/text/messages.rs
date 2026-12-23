@@ -280,10 +280,8 @@ pub fn rewrite_message(
     let not = || Message::NotWrittenOut {
         name: "qsTr".to_owned(),
     };
-    let expression = oxc_parser::Parser::new(&allocator, call, oxc_span::SourceType::cjs())
-        .parse_expression()
-        .map_err(|_| not())?;
-    let Expression::CallExpression(outer) = expression.without_parentheses() else {
+    let alone = ljos_syntax::parse_alone(&allocator, call).ok_or_else(not)?;
+    let Expression::CallExpression(outer) = alone.expression.without_parentheses() else {
         return Err(not());
     };
     let chain = Chain::of(outer).ok_or_else(not)?;
@@ -292,16 +290,17 @@ pub fn rewrite_message(
         forms: (!forms.is_empty()).then_some(forms),
         context: &named,
     };
-    // The call is the whole source, from 0. Its migration already decided
-    // which values are counts and which may be copied.
+    // The call is all there is, so its copies are numbered from 0. Its
+    // migration already decided which values are counts and which may be
+    // copied.
     let any = |_: &Expression<'_>| true;
-    let written = chain.write(call, 0, &any, &any, &rewrite)?;
+    let written = chain.write(alone.source, 0, &any, &any, &rewrite)?;
     let mut changes = written.changes;
     let filled = Filled {
         written: changes.iter().map(|c| c.range.clone()).collect(),
         copies: written.copies,
     };
-    fill(call, &mut changes, &filled);
+    fill(alone.source, &mut changes, &filled);
     let start = range(outer.span).start;
     let end = range(outer.span).end;
     let changes: Vec<Change> = changes
@@ -311,7 +310,7 @@ pub fn rewrite_message(
             replacement: c.replacement,
         })
         .collect();
-    Ok(ljos_edit::splice(&call[start..end], &changes))
+    Ok(ljos_edit::splice(&alone.source[start..end], &changes))
 }
 
 /// A call of one of Qt's functions and the `.arg`s of what it gives.
@@ -983,7 +982,25 @@ mod tests {
             rewrite_message(r#"qsTr("Open")"#, &[("other", "Opna")], Some("Door")).unwrap(),
             r#"t({ message: "Opna", context: "Door" })"#
         );
+        // Its document may cast a value, and break the line there.
+        assert_eq!(
+            rewrite_message(r#"qsTr("Close %1").arg(n as int)"#, &[], None).unwrap(),
+            "t`Close ${n as int}`"
+        );
+        assert_eq!(
+            rewrite_message("qsTr(\"Close %1\").arg(n\n  as int)", &[], None).unwrap(),
+            "t`Close ${n\n  as int}`"
+        );
+        // And a value may be what only a function around the call has.
+        for value in ["new.target", "await size()", "yield size"] {
+            assert_eq!(
+                rewrite_message(&format!("qsTr(\"%1\").arg({value})"), &[], None).unwrap(),
+                format!("t`${{{value}}}`")
+            );
+        }
         assert!(rewrite_message("open()", &[], None).is_err());
+        assert!(rewrite_message(r#"qsTr("Open"); open()"#, &[], None).is_err());
+        assert!(rewrite_message(r#"qsTr("Open") } { open()"#, &[], None).is_err());
     }
 
     #[test]

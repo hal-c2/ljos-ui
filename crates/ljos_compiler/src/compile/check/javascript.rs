@@ -137,15 +137,17 @@ type LeftOut = (Option<(Span, String)>, Vec<Span>, Vec<String>);
 fn left_out(key: &str, source: &str) -> LeftOut {
     let allocator = Allocator::default();
     // A module has no directives: one is the error it is.
-    let (text, kind) = if erase::is_javascript_module(key, source) {
-        (source.to_string(), SourceType::mjs())
+    let module = erase::is_javascript_module(key, source);
+    let text = if module {
+        source.to_string()
     } else {
-        (
-            crate::script::without_directives(source),
-            SourceType::script(),
-        )
+        crate::script::without_directives(source)
     };
-    let parsed = oxc_parser::Parser::new(&allocator, &text, kind).parse();
+    let parsed = if module {
+        oxc_parser::Parser::new(&allocator, &text, SourceType::mjs()).parse()
+    } else {
+        crate::script::parse_script(&allocator, &text)
+    };
     let fault = parsed.diagnostics.first().map(|error| {
         let at = error.labels.first().map_or(0, |label| label.offset());
         (
@@ -187,10 +189,13 @@ struct Finder<'s> {
 
 impl<'a> Visit<'a> for Finder<'_> {
     fn visit_identifier_reference(&mut self, it: &IdentifierReference<'a>) {
-        let free = it
-            .reference_id
-            .get()
-            .is_some_and(|id| self.scoping.get_reference(id).symbol_id().is_none());
+        // By its name: a cast's type is read where the script runs, but as a
+        // type it does not refer to a function or a variable of the script's.
+        let free = it.reference_id.get().is_some_and(|id| {
+            let scope = self.scoping.get_reference(id).scope_id();
+            let name = it.name.as_str().into();
+            self.scoping.find_binding(scope, name).is_none()
+        });
         if free && it.name == "XMLHttpRequest" {
             self.found.push(it.span);
         }

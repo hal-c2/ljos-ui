@@ -269,7 +269,7 @@ fn compile_alone<O: TypeOracle>(
         mut parsed,
         map,
         uses,
-    } = ljos_syntax::parse_lowered(&allocator, source);
+    } = ljos_syntax::parse_lowered_as(&allocator, source, project.scripts_read_as(key));
     let lines = Lines::lowered(source, map);
     // The parser's own findings are at the file's offsets already.
     let mut diagnostics: Vec<Diagnostic> = parsed
@@ -3870,7 +3870,9 @@ fn past_comments(mut text: &str) -> &str {
         if let Some(rest) = text.strip_prefix("/*") {
             text = rest.split_once("*/").map_or("", |(_, after)| after);
         } else if let Some(rest) = text.strip_prefix("//") {
-            text = rest.split_once('\n').map_or("", |(_, after)| after);
+            text = rest
+                .split_once(crate::js::LINE_ENDS)
+                .map_or("", |(_, after)| after);
         } else {
             return text;
         }

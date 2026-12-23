@@ -18,7 +18,7 @@ use oxc_span::{SourceType, Span};
 
 pub use oxc_parser::qml::sugar::SpanMap;
 
-use crate::{Diagnostic, Parsed};
+use crate::{Diagnostic, Parsed, Scripts};
 
 /// A script's text with `match`, `is` and `|>` written away.
 #[derive(Debug, Clone)]
@@ -87,7 +87,18 @@ pub struct Lowered<'a> {
 /// Parses the QML document `source`, and parses it again desugared when it
 /// uses `match` or `is`.
 pub fn parse_lowered<'a>(allocator: &'a Allocator, source: &'a str) -> Lowered<'a> {
-    let (first, edits) = crate::parse_first(allocator, source);
+    parse_lowered_as(allocator, source, Scripts::Qml)
+}
+
+/// [`parse_lowered`] for a document whose scripts are `scripts`. A typed
+/// one is written with a `;` before a line that starts with `as` where QML
+/// has a cast, so that its scripts read the same on their own.
+pub fn parse_lowered_as<'a>(
+    allocator: &'a Allocator,
+    source: &'a str,
+    scripts: Scripts,
+) -> Lowered<'a> {
+    let (first, edits) = crate::parse_first(allocator, source, scripts);
     if edits.is_empty() || first.panicked {
         return Lowered {
             text: source,
@@ -98,8 +109,11 @@ pub fn parse_lowered<'a>(allocator: &'a Allocator, source: &'a str) -> Lowered<'
     }
     let (text, map) = sugar::lower(source, &edits);
     let text: &'a str = allocator.alloc_str(&text);
-    let (mut parsed, more) = crate::parse_first(allocator, text);
-    debug_assert!(more.is_empty(), "the desugared text has no `match` or `is`");
+    let (mut parsed, more) = crate::parse_first(allocator, text, scripts);
+    debug_assert!(
+        more.is_empty(),
+        "the desugared text has nothing to write away"
+    );
     // What the source has wrong is said at its own spans; the desugared
     // text is wrong where the source is, or in no other place.
     parsed.diagnostics = first.diagnostics;

@@ -397,6 +397,55 @@ Feature: fetch of a file: URL reads and writes the application's files
         ljos: 1 errors
         """
 
+    # The cast looks the type up as the script runs, so it names what `new` does.
+    Scenario: A cast to XMLHttpRequest in a JavaScript file is an error at the type's name
+      Given the file "read.js" without its indentation:
+        """js
+        function reply(held) { return (held as XMLHttpRequest).responseText }
+        function kept(held) {
+          const http = held
+            as XMLHttpRequest
+          return http
+        }
+        """
+      And the file "Main.ljos" without its indentation:
+        """ljos
+        import Ljos.Ui
+        import "read.js" as Read
+        Item {}
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:2:8: warning: `read.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `read.ts`, which it holds as it holds this file [js-script]
+        read.js:1:40: error: `XMLHttpRequest` is not in Ljós's API: use `fetch` [ts-forbidden]
+        read.js:4:8: error: `XMLHttpRequest` is not in Ljós's API: use `fetch` [ts-forbidden]
+        2 files, 2 errors, 1 warnings
+        ljos: 2 errors
+        """
+
+    Scenario: A cast to an XMLHttpRequest the JavaScript file declares is its own
+      Given the file "read.js" without its indentation:
+        """js
+        function declared(held) {
+          const XMLHttpRequest = function () { this.sent = false }
+          return held as XMLHttpRequest
+        }
+        function passed(held, XMLHttpRequest) { return held as XMLHttpRequest }
+        """
+      And the file "Main.ljos" without its indentation:
+        """ljos
+        import Ljos.Ui
+        import "read.js" as Read
+        Item {}
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:2:8: warning: `read.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `read.ts`, which it holds as it holds this file [js-script]
+        1 files, 0 errors, 1 warnings
+        """
+
     Scenario: A JavaScript file reached through another's .import is held too
       Given the file "read.js" without its indentation:
         """js
