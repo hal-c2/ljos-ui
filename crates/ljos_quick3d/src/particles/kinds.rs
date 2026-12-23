@@ -1,5 +1,7 @@
 //! The kinds of particle: what each one looks like and how it is drawn.
 
+use std::collections::HashSet;
+
 use ljos::item::Vector4d;
 use ljos::item::ljos_3d::instancing::Instance;
 use ljos::item::ljos_3d::math::{Mat4, Quat, Vec3};
@@ -543,6 +545,14 @@ fn made_models(e: &Engine, delegate: ObjectId, system: ObjectId, table: ObjectId
 
 /// Every model in what a delegate made shows the table.
 fn show_table(e: &Engine, node: ObjectId, table: ObjectId) {
+    show_table_in(e, node, table, &mut HashSet::new());
+}
+
+/// `seen`: a list Rust code wrote itself may hold a node that is above it.
+fn show_table_in(e: &Engine, node: ObjectId, table: ObjectId, seen: &mut HashSet<ObjectId>) {
+    if !seen.insert(node) {
+        return;
+    }
     if e.is::<Model>(node) {
         let _ = e.write(
             node,
@@ -553,7 +563,7 @@ fn show_table(e: &Engine, node: ObjectId, table: ObjectId) {
     }
     if let Value::List(l) = e.read(node, Object3D::DATA.index) {
         for child in l.iter().filter_map(Value::as_object) {
-            show_table(e, child, table);
+            show_table_in(e, child, table, seen);
         }
     }
 }
