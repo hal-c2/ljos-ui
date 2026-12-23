@@ -83,6 +83,22 @@ TestCase {
         }
     }
 
+    Component {
+        id: outer
+        Leaf {}
+    }
+    Component {
+        id: loading
+        Item {
+            property alias inner: inner
+            Loader {
+                id: inner
+                asynchronous: true
+                sourceComponent: outer
+            }
+        }
+    }
+
     function init() {
         feed.clear();
         made = 0;
@@ -123,6 +139,7 @@ TestCase {
     // What is still being made of a component goes with the tree that is
     // written in.
     function test_incubated_as_the_tree_goes() {
+        failOnWarning(/.?/);
         const loader = createTemporaryObject(holder, testCase, { sourceComponent: owning });
         const incubator = loader.item.own.incubateObject(testCase);
         compare(incubator.status, Component.Loading);
@@ -130,9 +147,11 @@ TestCase {
         tryVerify(() => incubator.status === Component.Error);
         compare(incubator.object, null);
         compare(made, 0);
+        compare(told, 0);
     }
 
     function test_loaded_as_the_tree_goes() {
+        failOnWarning(/.?/);
         const loader = createTemporaryObject(holder, testCase, { sourceComponent: owning });
         const other = createTemporaryObject(holder, testCase, { asynchronous: true });
         other.sourceComponent = loader.item.own;
@@ -142,5 +161,21 @@ TestCase {
         compare(other.item, null);
         compare(other.progress, 0);
         compare(made, 0);
+        compare(told, 0);
+    }
+
+    // The Loader goes itself, and says nothing of what it was making.
+    function test_loading_as_its_own_tree_goes() {
+        failOnWarning(/.?/);
+        const loader = createTemporaryObject(holder, testCase, { sourceComponent: loading });
+        const inner = loader.item.inner;
+        compare(inner.status, Loader.Loading);
+        const seen = [];
+        inner.statusChanged.connect(() => seen.push("status"));
+        inner.itemChanged.connect(() => seen.push("item"));
+        loader.active = false;
+        wait(50);
+        compare(seen, []);
+        compare(made, told);
     }
 }
