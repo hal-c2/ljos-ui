@@ -31,3 +31,30 @@ Feature: An observer of an application at rest costs nothing
     And the work of the application and its observer is counted
     And 40000 milliseconds pass
     Then the application and its observer did no work since it was counted
+
+  # These pages ask the application again whenever it ran a frame. Were
+  # their own asking to run one, each answer would bring the next, about
+  # once a second.
+  Scenario Outline: An observer that shows the <page> page does not wake itself
+    When the application is observed
+    And the observer's "role=tab[name=\"<page>\"]" is clicked
+    And 3000 milliseconds pass
+    And the work of the application and its observer is counted
+    And 5000 milliseconds pass
+    Then the application and its observer did no work since it was counted
+
+    Examples:
+      | page       |
+      | Objects    |
+      | Memory     |
+      | Components |
+      | Routes     |
+
+  Scenario: An observer that records frames does not wake itself
+    When the application is observed
+    And the observer's "role=tab[name=\"Frames\"]" is clicked
+    And the observer's "role=button[name=\"Record\"]" is clicked
+    And 3000 milliseconds pass
+    And the work of the application and its observer is counted
+    And 5000 milliseconds pass
+    Then the application and its observer did no work since it was counted
