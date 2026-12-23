@@ -12,6 +12,16 @@ The rest is in `git log`.
   animation of an object that is no item, that ran by an item's `visible`
   runs on in a hidden window; ask `Window.visibility` too. A Rust item asks
   `ljos_quick::on_screen`.
+- A `Window` that belongs to a hidden one waits for it, as on Qt: declared
+  or told `visible: true` meanwhile, or given a `visibility`, it reads
+  `visible: false` and is shown a turn after the window it belongs to. That
+  also holds when both are declared visible: in `Component.onCompleted` the
+  inner one is not shown yet. `show()` still shows it at once, and
+  `transientParent: null` makes it wait for none. A window in a
+  `WindowContainer` is shown and hidden with the container.
+- Without a window host, only the scene's own root `Window` is drawn while
+  it is not shown. A hidden `Window` declared in an `Item`, or made by a
+  `Loader`, is no longer drawn there: show it.
 - `section.property`, a DelegateChooser's `role` and a ComboBox's `textRole`
   and `valueRole` read a row the same way, whatever the row is: a JavaScript
   object's own fields, a value type's members, `modelData`. Sections now

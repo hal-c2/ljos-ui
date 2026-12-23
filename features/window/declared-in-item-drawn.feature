@@ -17,7 +17,8 @@ Feature: A window with no screen is drawn as a window of its own
   it. Hidden, see-through or clipping, the item leaves the window drawn
   as it is, and what the window paints there is drawn too. A window shown
   in a WindowContainer is part of the container's window instead, and
-  goes as the container goes.
+  goes as the container goes. A window that is not shown is not drawn,
+  unless it is itself what the scene was given to show.
 
   Rule: The item a window is declared in does not reach it
 
@@ -127,3 +128,79 @@ Feature: A window with no screen is drawn as a window of its own
       And the property "visible" of "box" is set to false
       And 50 milliseconds pass
       Then the pixel at 5, 5 of the window is "#ff0000"
+
+  Rule: Only the scene's own root is drawn without being shown
+
+    @api-QtQuick.Window.visible
+    Scenario: A hidden window declared in an item is not drawn
+      Given the QML:
+        """qml
+        import QtQuick
+        Rectangle {
+          width: 120; height: 40; color: "#00ff00"
+          Item {
+            Window {
+              objectName: "win"; width: 20; height: 10
+              Rectangle { width: 20; height: 10; color: "#ff0000" }
+            }
+          }
+        }
+        """
+      When 50 milliseconds pass
+      Then the pixel at 5, 5 of the window is "#00ff00"
+      When the method "show" of "win" is called
+      And 50 milliseconds pass
+      Then the pixel at 5, 5 of the window is "#ff0000"
+      When the method "hide" of "win" is called
+      And 50 milliseconds pass
+      Then the pixel at 5, 5 of the window is "#00ff00"
+
+    @api-QtQuick.Window.visible @api-QtQuick.Loader.sourceComponent
+    Scenario: A hidden window made by a Loader is not drawn
+      Given the QML:
+        """qml
+        import QtQuick
+        Rectangle {
+          width: 120; height: 40; color: "#00ff00"
+          Loader {
+            sourceComponent: Window {
+              width: 20; height: 10
+              Rectangle { width: 20; height: 10; color: "#ff0000" }
+            }
+          }
+        }
+        """
+      When 50 milliseconds pass
+      Then the pixel at 5, 5 of the window is "#00ff00"
+
+    @api-QtQuick.Window.visible
+    Scenario: A Window that is the scene's root is drawn, and a hidden window in it is not
+      Given the QML:
+        """qml
+        import QtQuick
+        Window {
+          width: 120; height: 40; color: "#00ff00"
+          Item {
+            Window {
+              width: 20; height: 10
+              Rectangle { width: 20; height: 10; color: "#ff0000" }
+            }
+          }
+        }
+        """
+      When 50 milliseconds pass
+      Then the pixel at 5, 5 of the window is "#00ff00"
+
+    @api-QtQuick.Window.visible @api-QtQuick.Item.activeFocus
+    Scenario: A hidden window declared in an item does not take the keys
+      Given the QML:
+        """qml
+        import QtQuick
+        Rectangle {
+          width: 120; height: 40
+          Item { objectName: "field"; focus: true }
+          Item { Window { width: 20; height: 10 } }
+        }
+        """
+      When 50 milliseconds pass
+      Then the property "activeFocus" of "field" is true

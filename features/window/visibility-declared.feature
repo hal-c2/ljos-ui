@@ -46,3 +46,21 @@ Feature: Declaring how a window is shown
     Then the property "visibility" of "shown" is 2
     And the property "width" of "shown" is 300
     And the property "height" of "shown" is 200
+
+  @api-QtQuick.Window.visibility @api-QtQuick.Window.visible
+  Scenario Outline: A window declared hidden stays hidden, whatever its visible says <where>
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        Window { objectName: "hidden"; <declared> }
+      }
+      """
+    When 50 milliseconds pass
+    Then the property "visible" of "hidden" is false
+    And the property "visibility" of "hidden" is 0
+
+    Examples:
+      | where  | declared                                  |
+      | before | visible: true; visibility: Window.Hidden  |
+      | after  | visibility: Window.Hidden; visible: true  |

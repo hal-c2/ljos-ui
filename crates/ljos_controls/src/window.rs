@@ -28,8 +28,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, Font, LjosList, LjosObject, LjosType, MetaRef, ObjectId,
-    QtObject, Value, WriteKind, ljos_impl,
+    Atom, Cx, Engine, EngineError, Font, LjosList, LjosObject, LjosType, MetaRef, ObjectFlags,
+    ObjectId, QtObject, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::focus::{
     FocusReason, WindowAttached, active_focus_item, force_active_focus, window_roots,
@@ -94,15 +94,24 @@ pub(crate) struct WinState {
     normal: Cell<Option<[f64; 4]>>,
     /// Whether the window was ever shown: only then does closing it ask.
     surfaced: Cell<bool>,
+    /// Whether the window is shown. Its `visible` says so too, but before
+    /// the window is complete only what it was declared to be.
+    showing: Cell<bool>,
+    /// The `Window.Visibility` the window was told to have while the one
+    /// it belongs to is hidden: it has it once that one is shown. `HIDDEN`
+    /// for one that is declared hidden, whatever its `visible` says.
+    waiting: Cell<Option<i32>>,
     /// The `WindowContainer` that shows it as part of its own window:
     /// then it is an item there, with or without a host.
     container: Cell<Option<ObjectId>>,
     /// Counts the writes of this module under way, which its own
     /// watchers let pass.
     busy: Cell<u32>,
-    /// In no other window: the root of what was loaded.
+    /// The root of what was loaded, which a scene with no host draws
+    /// shown or not.
     root: Cell<bool>,
-    /// Whether the root was put under something since.
+    /// Whether the root, or a window in a root that is none, was put under
+    /// something since.
     adopted: Cell<bool>,
     /// Whether the application gave the window a place.
     pub(crate) placed: Cell<bool>,
@@ -127,6 +136,8 @@ impl Default for WinState {
             wanted: Cell::new(WINDOWED),
             normal: Cell::new(None),
             surfaced: Cell::new(false),
+            showing: Cell::new(false),
+            waiting: Cell::new(None),
             container: Cell::new(None),
             busy: Cell::new(0),
             root: Cell::new(false),
@@ -153,6 +164,12 @@ impl WinState {
     fn is_own(&self) -> bool {
         self.busy.get() > 0
     }
+
+    /// Whether what is written to it is the application's say, and not
+    /// this module's or for its container to have the last word on.
+    fn goes_by_its_own_say(&self) -> bool {
+        !self.is_own() && self.container.get().is_none()
+    }
 }
 
 /// `Window`.
@@ -174,7 +191,9 @@ pub struct Window {
     pub rect: Rectangle,
     #[ljos(notify)]
     pub title: Atom,
-    #[ljos(notify)]
+    /// Whether the window is shown. One told to be while the window it
+    /// belongs to is hidden stays hidden until that one is shown.
+    #[ljos(notify, write = visible_written)]
     pub visible: bool,
     /// Where the window is on the desktop.
     #[ljos(notify)]
@@ -195,7 +214,7 @@ pub struct Window {
     pub flags: i32,
     #[ljos(notify, enumeration = "Qt.WindowModality")]
     pub modality: i32,
-    #[ljos(notify, enumeration = "Visibility")]
+    #[ljos(notify, enumeration = "Visibility", write = visibility_written)]
     pub visibility: i32,
     /// What the window system draws behind the window (Ljós's own; Qt
     /// has no such property). Reads what was asked for, whether or not
@@ -473,6 +492,114 @@ pub(crate) fn enclosing_window(engine: &Engine, obj: ObjectId) -> Option<ObjectI
     })
 }
 
+fn is_complete(engine: &Engine, win: ObjectId) -> bool {
+    engine
+        .flags(win)
+        .is_some_and(|f| f.contains(ObjectFlags::COMPLETED))
+}
+
+/// Whether `win` belongs to a window that is not shown: then it is not
+/// shown either, until that one is. Before it is complete it belongs to
+/// the one it is declared in.
+fn belongs_to_hidden(engine: &Engine, win: ObjectId) -> bool {
+    let of = if is_complete(engine, win) {
+        engine.untrack(|| object(engine, win, Window::TRANSIENT_PARENT.index))
+    } else {
+        enclosing_window(engine, win)
+    };
+    of.filter(|p| *p != win)
+        .and_then(|p| state_of(engine, p))
+        .is_some_and(|p| !p.showing.get())
+}
+
+/// What `visible` holds of `v`, told to a window by anyone but this
+/// module: a window that belongs to a hidden one waits for it, and reads
+/// hidden meanwhile.
+fn visible_written(cx: &Cx, v: bool) -> Option<bool> {
+    let (e, win) = (cx.engine, cx.this);
+    let Some(st) = state_of(e, win).filter(|st| st.goes_by_its_own_say()) else {
+        return Some(v);
+    };
+    if !v {
+        // One declared `visible: false` with a `visibility` has that.
+        if is_complete(e, win) || st.waiting.get() == Some(AUTOMATIC) {
+            st.waiting.set(None);
+        }
+        return Some(false);
+    }
+    if st.showing.get() || !belongs_to_hidden(e, win) {
+        return Some(true);
+    }
+    st.waiting.set(st.waiting.get().or(Some(AUTOMATIC)));
+    Some(false)
+}
+
+/// The same of `visibility`.
+fn visibility_written(cx: &Cx, v: i32) -> Option<i32> {
+    let (e, win) = (cx.engine, cx.this);
+    let Some(st) = state_of(e, win).filter(|st| st.goes_by_its_own_say()) else {
+        return Some(v);
+    };
+    let complete = is_complete(e, win);
+    let waits = st.waiting.get().is_some();
+    match v {
+        HIDDEN => {
+            // Declared so, it stays so whatever its `visible` says.
+            st.waiting.set((!complete).then_some(HIDDEN));
+            Some(HIDDEN)
+        }
+        AUTOMATIC if waits => {
+            if complete {
+                st.waiting.set(Some(WINDOWED));
+            }
+            Some(HIDDEN)
+        }
+        v if v >= WINDOWED && !st.showing.get() && belongs_to_hidden(e, win) => {
+            st.waiting.set(Some(v.min(FULL_SCREEN)));
+            Some(HIDDEN)
+        }
+        v => Some(v),
+    }
+}
+
+/// Shows `win` as it was `told` to be shown.
+fn present_as_told(engine: &Engine, win: ObjectId, st: &WinState, told: i32) {
+    let show = if told == AUTOMATIC {
+        st.wanted.get()
+    } else {
+        told
+    };
+    present(engine, win, Some(show));
+}
+
+/// `of` is shown: the windows that wait for it are, a turn later, unless
+/// it is hidden again by then.
+fn show_waiting(engine: &Engine, of: ObjectId) {
+    let waiting = move |e: &Engine| -> Vec<ObjectId> {
+        let mut all = WindowSystem::of(e).windows(e);
+        all.retain(|w| {
+            *w != of
+                && state_of(e, *w).is_some_and(|s| s.waiting.get().is_some())
+                && e.untrack(|| object(e, *w, Window::TRANSIENT_PARENT.index)) == Some(of)
+        });
+        all
+    };
+    if waiting(engine).is_empty() {
+        return;
+    }
+    engine.call_at(engine.now(), move |e| {
+        for win in waiting(e) {
+            // What the ones before it ran may have changed any of it.
+            let shown = state_of(e, of).is_some_and(|s| s.showing.get());
+            if let Some(st) = state_of(e, win).filter(|_| shown)
+                && let Some(told) = st.waiting.get()
+            {
+                present_as_told(e, win, &st, told);
+            }
+        }
+    });
+}
+
 /// The windows `win` belongs to, the nearest first.
 pub(crate) fn transient_chain(engine: &Engine, win: ObjectId) -> Vec<ObjectId> {
     engine.untrack(|| {
@@ -540,13 +667,18 @@ fn present(engine: &Engine, win: ObjectId, show: Option<i32>) {
             Some(v) => {
                 st.wanted.set(v);
                 st.surfaced.set(true);
+                st.showing.set(true);
+                st.waiting.set(None);
                 put(engine, win, Window::VISIBLE.index, Value::Bool(true));
                 put(engine, win, Window::VISIBILITY.index, Value::Int(v));
                 if !hosted {
                     place(engine, win, &st, v);
                 }
             }
+            // One that waits to be shown waits on: hiding is for what is
+            // shown.
             None => {
+                st.showing.set(false);
                 put(engine, win, Window::VISIBLE.index, Value::Bool(false));
                 put(engine, win, Window::VISIBILITY.index, Value::Int(HIDDEN));
             }
@@ -560,6 +692,9 @@ fn present(engine: &Engine, win: ObjectId, show: Option<i32>) {
         }
     }
     sys.notify();
+    if show.is_some() {
+        show_waiting(engine, win);
+    }
 }
 
 /// Without a host: a window over the screen has the screen's size, and
@@ -791,6 +926,7 @@ fn stand_in(engine: &Engine, root: ObjectId) -> Option<ObjectId> {
     let st = state_of(e, win)?;
     st.wanted.set(WINDOWED);
     st.surfaced.set(true);
+    st.showing.set(true);
     st.root.set(true);
     st.own(|| {
         put(e, win, Window::VISIBLE.index, Value::Bool(true));
@@ -847,8 +983,15 @@ fn init_window(engine: &Engine, win: ObjectId) -> Result<(), EngineError> {
     let hosted = sys.is_hosted();
     let parent = e.untrack(|| e.visual_parent(win));
     // Whether an item is above it says nothing: who loads a file may put
-    // its root under an item of its own before the root is complete.
-    st.root.set(enclosing_window(e, win).is_none());
+    // its root under an item of its own before the root is complete. So
+    // the root is what was loaded, or what nobody has.
+    let alone = st.container.get().is_none() && enclosing_window(e, win).is_none();
+    let loaded = e
+        .flags(win)
+        .is_some_and(|f| f.contains(ObjectFlags::LOADED));
+    st.root
+        .set(alone && (loaded || (parent.is_none() && e.owner(win).is_none())));
+    let in_plain = alone && !st.root.get();
     sys.add(win);
 
     if is_unset(e, win, Window::TRANSIENT_PARENT.index) && st.container.get().is_none() {
@@ -883,21 +1026,51 @@ fn init_window(engine: &Engine, win: ObjectId) -> Result<(), EngineError> {
         e.call_at(e.now(), move |e| adopt_loose(e, win, &st));
     }
 
-    let restored = restore::restore(e, win, &st)?;
+    restore::restore(e, win, &st)?;
     watch_showing(e, win, &st)?;
+    {
+        let st = st.clone();
+        e.watch(win, Window::TRANSIENT_PARENT.index, move |e, _| {
+            if let Some(told) = st.waiting.get()
+                && st.goes_by_its_own_say()
+                && !belongs_to_hidden(e, win)
+            {
+                present_as_told(e, win, &st, told);
+            }
+        })?;
+    }
     let (visible, visibility) = e.untrack(|| {
         (
             flag(e, win, Window::VISIBLE.index),
             num(e, win, Window::VISIBILITY.index) as i32,
         )
     });
-    if visibility >= WINDOWED {
-        present(e, win, Some(visibility.min(FULL_SCREEN)));
-    } else if visible {
-        present(e, win, Some(restored.unwrap_or(WINDOWED)));
+    if st.container.get().is_some() {
+        // Its container shows it, or not.
+        if visibility >= WINDOWED {
+            st.wanted.set(visibility.min(FULL_SCREEN));
+        }
+        let shown = if visible { st.wanted.get() } else { HIDDEN };
+        st.own(|| put(e, win, Window::VISIBILITY.index, Value::Int(shown)));
     } else {
-        // `AutomaticVisibility` on a window nothing shows reads as hidden.
-        st.own(|| put(e, win, Window::VISIBILITY.index, Value::Int(HIDDEN)));
+        let told = if visibility >= WINDOWED {
+            Some(visibility.min(FULL_SCREEN))
+        } else {
+            let told = st.waiting.get().or(visible.then_some(AUTOMATIC));
+            told.filter(|v| *v != HIDDEN)
+        };
+        st.waiting.set(told);
+        match told {
+            Some(told) if st.showing.get() || !belongs_to_hidden(e, win) => {
+                present_as_told(e, win, &st, told);
+            }
+            // `AutomaticVisibility` on a window nothing shows reads as
+            // hidden.
+            _ => st.own(|| {
+                put(e, win, Window::VISIBLE.index, Value::Bool(false));
+                put(e, win, Window::VISIBILITY.index, Value::Int(HIDDEN));
+            }),
+        }
     }
 
     for prop in [
@@ -938,7 +1111,11 @@ fn init_window(engine: &Engine, win: ObjectId) -> Result<(), EngineError> {
                     e.untrack(|| force_active_focus(e, win, FocusReason::Other));
                     return;
                 }
-                if st.root.get() && !st.adopted.replace(true) {
+                if !contained
+                    && (st.root.get() || in_plain)
+                    && !st.adopted.replace(true)
+                    && (st.root.get() || e.untrack(|| flag(e, win, Window::VISIBLE.index)))
+                {
                     // Loaded into a scene that shows other things too:
                     // the newest window is the active one.
                     e.untrack(|| force_active_focus(e, win, FocusReason::ActiveWindow));
