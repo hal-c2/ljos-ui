@@ -1805,3 +1805,40 @@ fn a_table_says_the_qt_it_describes() {
     assert_eq!(version_of(""), None);
     assert_eq!(version_of("module QtQuick\n"), None);
 }
+
+/// Qt's table lists `destroy` and `toString`, which every object has, and
+/// Ljós's own does not: neither is a member of a type in either build, so
+/// what reads the table answers alike in both.
+#[test]
+fn what_every_object_has_is_no_member_of_a_type() {
+    let table = read(
+        "\
+module Shared
+\tThing QThing
+\ttype QObject QtObject
+\t\tmethod toString
+\t\tmethod destroy
+\t\tmethod grow
+\ttype QThing Thing
+\t\tprototype QObject
+\t\tmethod toString returns:string
+\ttype QPointValue
+\t\tis value
+\t\tmethod toString
+\t\tmethod valueOf
+",
+        "",
+    );
+    let methods = |class: &str| &table.types[table.classes[class]].methods;
+    assert_eq!(*methods("QObject"), ["grow"]);
+    // One that says what it gives is the type's own.
+    assert_eq!(*methods("QThing"), ["toString"]);
+    assert!(methods("QPointValue").is_empty());
+
+    for name in ON_EVERY_OBJECT {
+        assert!(!ty("QtQuick", "Item").has_method(name), "Item.{name}");
+        assert!(!is_member_name(name), "{name}");
+        let font = property("QtQuick", "Text", "font").value_type().unwrap();
+        assert!(!font.has_method(name), "font.{name}");
+    }
+}

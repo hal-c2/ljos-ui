@@ -83,6 +83,10 @@
 //!         method points returns:real    what it gives, when the table says
 //! ```
 //!
+//! A `method` line that names what every object has (`destroy`, `toString`)
+//! and does not say what it gives is passed over, in either table: it is no
+//! member of the type, and only Qt's table has such lines.
+//!
 //! A class is what a type is registered from: in Qt's table the C++ class, in
 //! Ljós's own the module and the name (`QtQuick.Item`; no class of Qt's has a
 //! dot before its last word). A type that is a QML file (Controls'
@@ -1525,6 +1529,24 @@ fn new_type(class: &'static str, name: &'static str, is_own: bool, module: &'sta
     }
 }
 
+/// The methods every object has, whatever its type: QML's `destroy`, and what
+/// JavaScript's `Object.prototype` gives. The compiler knows them by name.
+///
+/// Qt's table lists `destroy` and `toString` on `QObject`, and `toString` on
+/// its value types, without what they give; Ljós's own table lists none. A
+/// member found here hides what the compiler knows of the name, so reading
+/// those lines made a file check one way beside Qt's table and another
+/// without it (#1724).
+const ON_EVERY_OBJECT: &[&str] = &[
+    "destroy",
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "toLocaleString",
+    "toString",
+    "valueOf",
+];
+
 /// Reads a member of a type, the `enum`, `flags`, `prop`, `signal` or
 /// `method` line `member` begins and `words` goes on with, into `ty`. True
 /// for a property whose type is `named`, which only the exports can turn
@@ -1592,8 +1614,12 @@ fn read_member(
         }
         "method" => {
             let name = word();
+            let returns = words.find_map(|w| w.strip_prefix("returns:"));
+            if returns.is_none() && ON_EVERY_OBJECT.contains(&name) {
+                return false;
+            }
             ty.methods.push(name);
-            if let Some(returns) = words.find_map(|w| w.strip_prefix("returns:")) {
+            if let Some(returns) = returns {
                 ty.method_returns.push((name, returns));
             }
         }
