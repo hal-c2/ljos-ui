@@ -44,7 +44,7 @@ pub(super) const NOT_TEXT: &[u8] = b"Item { \xff\xfe }";
 
 #[given(regex = r#"^the file "([^"]+)" with bytes that are not text$"#)]
 fn the_file_not_text(w: &mut LjosWorld, name: String) -> StepResult {
-    w.resource(&name, NOT_TEXT)
+    w.stage_bytes(&name, NOT_TEXT)
 }
 
 // What `ljos design export` writes: the module Ljos.Design as a directory

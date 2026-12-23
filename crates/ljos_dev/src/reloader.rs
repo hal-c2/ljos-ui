@@ -212,8 +212,13 @@ impl<O: TypeOracle + Clone> Reloader<O> {
     /// The files that are not read because another of their layer is
     /// ([`ReloadSession::left_out`]), all of them, when they are others
     /// than the last time this was asked. A save of one changes nothing
-    /// that runs, so no build tells of it.
+    /// that runs, so no build tells of it. None after a
+    /// [`Build::Unsettled`]: what a file that may be half written brings
+    /// is told by the build after it, as its error is.
     pub fn take_left_out(&mut self) -> Option<Vec<CompileFault>> {
+        if self.held.is_some() {
+            return None;
+        }
         let now = self.session.left_out();
         (now != self.left_out).then(|| {
             self.left_out.clone_from(&now);

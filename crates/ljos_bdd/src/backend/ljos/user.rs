@@ -504,7 +504,12 @@ impl Live {
             let user = self.user.as_ref().expect("written above");
             // A session that stopped watching told why, and brings no more.
             let watching = user.session.as_ref().is_some_and(UserSession::is_watching);
-            if !reports.is_empty() || !watching {
+            // Which files are left out is told before the reload or the
+            // fault of the same save, and may be taken alone.
+            let told = reports
+                .iter()
+                .any(|report| !matches!(report, ljos_dev::Report::Warnings(_)));
+            if told || !watching {
                 break;
             }
         }

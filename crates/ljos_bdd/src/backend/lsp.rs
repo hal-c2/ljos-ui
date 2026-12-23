@@ -68,7 +68,7 @@ pub fn run(files: &[QmlFile], session: &Session) -> Result<TestReport> {
             source: crate::author::text_of(&f.source),
         })
         .collect();
-    let staged = Staged::new(&flush)?;
+    let staged = Staged::new(&flush, &BTreeMap::new())?;
     let opened = flush
         .iter()
         .find(|f| f.name == session.file)

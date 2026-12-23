@@ -214,8 +214,8 @@ impl Live {
                 roots: &mut self.roots,
             };
             let reports = disk.session.pump(&self.engine, &*self.clock, &mut host);
-            // A warning may be of the save before: which files are left out
-            // is told after the reload that save brought.
+            // Which files are left out is told before the reload or the
+            // fault of the same save, and may be taken alone.
             if !left_out
                 && reports
                     .iter()
