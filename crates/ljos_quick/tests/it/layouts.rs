@@ -90,6 +90,46 @@ Item {
     assert_eq!(num(&e, find(&e, root, "deep"), "x"), 45.0);
 }
 
+/// A row 40 high whose highest child is 46 gives one that fills it 46, and a
+/// column as much of its width: Qt's layouts do, and so do `Ljos.Layout`'s,
+/// which are arranged by code of their own (#1657).
+#[test]
+fn a_child_that_fills_a_short_layout_is_as_large_as_the_largest_beside_it() {
+    const ROW: [&str; 3] = ["width: 70; height: 40", "Height", "height"];
+    const COLUMN: [&str; 3] = ["width: 40; height: 70", "Width", "width"];
+    let layouts: [(Rows, [&str; 3]); 4] = [
+        (ROWS[0], ROW),
+        ((ROWS[0].0, ROWS[0].1, "ColumnLayout"), COLUMN),
+        (ROWS[1], ROW),
+        ((ROWS[1].0, ROWS[1].1, "Column"), COLUMN),
+    ];
+    for ((load, import, layout), [size, across, read]) in layouts {
+        let e = engine();
+        let root = load(
+            &e,
+            &format!(
+                r#"
+import {import}
+Item {{
+    {layout} {{
+        {size}
+        Item {{ objectName: "large"; implicitWidth: 46; implicitHeight: 46 }}
+        Item {{
+            objectName: "filler"; implicitWidth: 10; implicitHeight: 10
+            Layout.fill{across}: true
+        }}
+    }}
+}}
+"#
+            ),
+        );
+        let mut s = scene(&e, root, 100.0, 100.0);
+        frame(&mut s, &e);
+        assert_eq!(num(&e, find(&e, root, "large"), read), 46.0, "{layout}");
+        assert_eq!(num(&e, find(&e, root, "filler"), read), 46.0, "{layout}");
+    }
+}
+
 #[test]
 fn an_idle_scene_runs_no_layout() {
     let e = engine();
