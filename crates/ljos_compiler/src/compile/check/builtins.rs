@@ -434,10 +434,19 @@ pub(super) const STRING_UNTYPED: &[&str] = &[
 /// [`OBJECT_UNTYPED`], of a number's.
 pub(super) const NUMBER_UNTYPED: &[&str] = &["toExponential"];
 
-/// [`OBJECT_UNTYPED`], of a function's: its `length` and `name` the
-/// checker types.
+/// [`OBJECT_UNTYPED`], of a function's: the rest are [`function_member`]'s.
 pub(super) const FUNCTION_UNTYPED: &[&str] =
     &["apply", "arguments", "bind", "call", "caller", "prototype"];
+
+/// What `f.name` is of a function.
+pub(super) fn function_member(arena: &mut Arena, name: &str) -> Option<Ty> {
+    match name {
+        "length" => Some(Ty::NUMBER),
+        "name" => Some(Ty::STRING),
+        "toString" | "toLocaleString" => Some(to_string(arena)),
+        _ => None,
+    }
+}
 
 /// What `toString` and `toLocaleString` are on any object that has no
 /// other: `() => string`.
@@ -518,6 +527,12 @@ pub(super) fn array_member_value(
     let sig = value_sig(arena, receiver, Method::Array(name))?;
     Some(arena.function(sig))
 }
+
+/// A `Map`'s members the checker gives no type.
+pub(super) const MAP_UNTYPED: &[&str] = &["entries", "forEach", "keys", "values"];
+
+/// A generator's members, none of which the checker gives a type.
+pub(super) const GENERATOR_UNTYPED: &[&str] = &["next", "return", "throw"];
 
 const MAP_METHODS: &[&str] = &["clear", "delete", "get", "has", "set"];
 

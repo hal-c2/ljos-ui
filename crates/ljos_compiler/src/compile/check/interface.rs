@@ -63,7 +63,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 continue;
             };
             let differs: Vec<Ty> = given
-                .filter(|(_, other)| !identical(declared, other))
+                .filter(|(_, other)| !self.identical(declared, other))
                 .map(|(ty, _)| ty)
                 .collect();
             for other in differs {
@@ -142,10 +142,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             ))
         })
     }
-}
 
-/// Whether two bases declare a member alike, as tsc's TS2320 holds them
-/// to: of one type, both optional or neither, both readonly or neither.
-fn identical(one: &Field, other: &Field) -> bool {
-    one.ty == other.ty && one.optional == other.optional && one.readonly == other.readonly
+    /// Whether two bases declare a member alike, as tsc's TS2320 holds them
+    /// to: of one type, both optional or neither, both readonly or neither.
+    fn identical(&self, one: &Field, other: &Field) -> bool {
+        self.arena.same(one.ty, other.ty)
+            && one.optional == other.optional
+            && one.readonly == other.readonly
+    }
 }

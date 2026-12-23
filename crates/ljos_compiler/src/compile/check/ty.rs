@@ -5,6 +5,10 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 
+use ljos_ir::number::number_to_string;
+
+use super::members::{Member, Members};
+
 /// A type, by its place in the [`Arena`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub(crate) struct Ty(u32);
@@ -443,9 +447,9 @@ impl Pattern {
                         .collect();
                     class(&one, None).expect("digits")
                 }
-                Piece::Number => number_regex(avoid, sure),
+                Piece::Number => number_regex(avoid, sure, &[]),
                 Piece::BigInt if !last && after.is_empty() => "[0-9]".to_string(),
-                Piece::BigInt => bigint_regex(avoid),
+                Piece::BigInt => bigint_regex(avoid, &[]),
                 Piece::Text(_) => unreachable!("a hole is no text"),
             };
             regex.push_str(&hole);
@@ -839,9 +843,10 @@ impl Re {
 /// but that it lets by a number too big to be finite, unless `finite`
 /// bounds its digits so that each is. Each class leaves `avoid` out and
 /// each form that writes it is dropped, which leaves exactly the texts
-/// without it.
-fn number_regex(avoid: Option<char>, finite: bool) -> String {
-    let of = |ranges: &[(char, char)]| class(ranges, avoid);
+/// without it. Of those, only the ones `cases` leave as they are: `1E3` and
+/// not `1e3` of `Uppercase`.
+fn number_regex(avoid: Option<char>, finite: bool, cases: &[Case]) -> String {
+    let of = |ranges: &[(char, char)]| class(&kept(ranges, cases), avoid);
     let space = of(SPACE).expect("more than one space");
     let digit = of(&[('0', '9')]).expect("more than one digit");
     let [int, exp, hex, oct, bin] = if finite {
@@ -861,14 +866,14 @@ fn number_regex(avoid: Option<char>, finite: bool) -> String {
         .map(|e| format!("(?:{e}{sign}{digit}{exp})?"))
         .unwrap_or_default();
     let mut forms = vec![format!("{sign}(?:{mantissa}){exponent}")];
-    forms.extend(radix_forms(avoid, [hex, oct, bin]));
+    forms.extend(radix_forms(avoid, [hex, oct, bin], cases));
     format!("(?:{space}*(?:{}){space}*|{space}+)", forms.join("|"))
 }
 
 /// A regular expression of exactly `is_bigint_text`'s texts that hold no
-/// `avoid`.
-fn bigint_regex(avoid: Option<char>) -> String {
-    let mut forms = radix_forms(avoid, ["+"; 3]);
+/// `avoid` and that `cases` leave as they are.
+fn bigint_regex(avoid: Option<char>, cases: &[Case]) -> String {
+    let mut forms = radix_forms(avoid, ["+"; 3], cases);
     if avoid != Some('0') {
         forms.push("0".to_string());
     }
@@ -879,26 +884,33 @@ fn bigint_regex(avoid: Option<char>) -> String {
     format!("{sign}(?:{})", forms.join("|"))
 }
 
+/// The `ranges` that `cases` leave as they are after a text's first
+/// character, which in a number or a bigint is no letter: each range is of
+/// letters of one case, or of none.
+fn kept(ranges: &[(char, char)], cases: &[Case]) -> Vec<(char, char)> {
+    let cases: Vec<Case> = cases.iter().copied().filter(|case| case.whole()).collect();
+    ranges
+        .iter()
+        .copied()
+        .filter(|(from, _)| {
+            let text = from.to_string();
+            mapped(&cases, &text) == text
+        })
+        .collect()
+}
+
 /// A regular expression of texts of a cased `hole` that hold no `avoid`,
-/// one character where `one`: of ASCII the cases leave as it is, and of a
-/// number or bigint, decimal digits, which no case changes. It leaves out
-/// the other keys of the hole, which a schema holds to its other rules.
+/// one character where `one`: of a number or bigint, every text the cases
+/// leave as it is, a number's digits bounded as `number_regex` bounds them;
+/// of any other string, those of ASCII. The rest of a string's keys it
+/// leaves out, which a schema holds to its other rules.
 fn cased_regex(hole: &Piece, avoid: Option<char>, one: bool) -> String {
     let (cases, inner) = cases_of(hole);
     let digit = class(&[('0', '9')], avoid).expect("more than one digit");
     match inner {
-        Piece::Number if one => digit,
-        Piece::Number => format!("{digit}{{1,200}}"),
-        Piece::BigInt if one => digit,
-        Piece::BigInt => {
-            let mut forms: Vec<String> = Vec::new();
-            if avoid != Some('0') {
-                forms.push("0".to_string());
-            }
-            let lead = class(&[('1', '9')], avoid).expect("more than one digit");
-            forms.push(format!("{lead}{digit}*"));
-            format!("(?:{})", forms.join("|"))
-        }
+        Piece::Number | Piece::BigInt if one => digit,
+        Piece::Number => number_regex(avoid, true, &cases),
+        Piece::BigInt => bigint_regex(avoid, &cases),
         _ => {
             // The ASCII characters the cases, mapped one on another, leave
             // as they are, first or after it: a case maps each of them to
@@ -933,8 +945,8 @@ fn cased_regex(hole: &Piece, avoid: Option<char>, one: bool) -> String {
 }
 
 /// `0x1f`, `0o7` and `0b1` as regular expressions of texts holding no
-/// `avoid`, each with its digits' count.
-fn radix_forms(avoid: Option<char>, counts: [&str; 3]) -> Vec<String> {
+/// `avoid` that `cases` leave as they are, each with its digits' count.
+fn radix_forms(avoid: Option<char>, counts: [&str; 3], cases: &[Case]) -> Vec<String> {
     if avoid == Some('0') {
         return Vec::new();
     }
@@ -953,8 +965,8 @@ fn radix_forms(avoid: Option<char>, counts: [&str; 3]) -> Vec<String> {
         .filter_map(|((letter, digits), count)| {
             Some(format!(
                 "0{}{}{count}",
-                class(letter, avoid)?,
-                class(digits, avoid)?
+                class(&kept(letter, cases), avoid)?,
+                class(&kept(digits, cases), avoid)?
             ))
         })
         .collect()
@@ -1382,17 +1394,10 @@ pub(crate) fn is_number_name(name: &str) -> bool {
         .is_ok_and(|value| number_key(value) == name)
 }
 
-/// The key a number names in an object: `0x10` is `16`, `1.0` is `1`.
+/// The key a number names in an object, as the engine names it: `0x10` is
+/// `16`, `1.0` is `1`.
 pub(crate) fn number_key(value: f64) -> String {
-    if value.is_nan() {
-        "NaN".into()
-    } else if value.is_infinite() {
-        if value > 0.0 { "Infinity" } else { "-Infinity" }.into()
-    } else if value == 0.0 {
-        "0".into()
-    } else {
-        number_text(value)
-    }
+    number_to_string(value)
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -1580,6 +1585,12 @@ pub(crate) enum Kind {
     Template(Pattern),
     /// Two or more, flat, without duplicates, in order of [`Ty`].
     Union(Box<[Ty]>),
+    /// An intersection of two or more types that are not all object types
+    /// (`string & { unit: "px" }`, `` `a${string}` & `${string}b` ``,
+    /// `T & { id: number }`), flat, in the order written: a value of it is
+    /// of each. One of object types alone is an object type of all their
+    /// members (`Arena::meet`).
+    Meet(Box<[Ty]>),
     /// An object of a QML type, by its place in the checker's objects.
     Object(u32),
     /// A QML type as a value: `Text` of `Text.AlignLeft`.
@@ -1616,6 +1627,12 @@ pub(crate) enum Kind {
     Generator {
         yields: Ty,
         returns: Ty,
+        asynchronous: bool,
+    },
+    /// `Iterator<Y>`, `AsyncIterator<Y>` where `asynchronous`: what goes
+    /// over a value, giving `yields` one by one.
+    Iterator {
+        yields: Ty,
         asynchronous: bool,
     },
     /// An object of a class of the web's: a `Response`, a `Headers`.
@@ -1753,6 +1770,17 @@ pub(crate) struct Arena {
     /// The places of the fields of each object type of more than `FEW`, in
     /// order by key.
     by_name: HashMap<Ty, std::rc::Rc<[u32]>>,
+    /// The library's `ArrayLike`, once a type names it (see `array_like`).
+    array_like: Option<Ty>,
+    /// What each intersection of object types is made of: like an
+    /// interface's, a type of its own, apart from the one written
+    /// `{ … }` with all their members (see `meet`).
+    meets: HashMap<Ty, Met>,
+    /// Each intersection by its parts, one of object types alone or not.
+    met: HashMap<Box<[Ty]>, Ty>,
+    /// The object type of the object types in each `Kind::Meet` that has
+    /// any: their intersection, or the one there is.
+    joint: HashMap<Ty, Ty>,
 }
 
 /// An interface by the object type of its members, its name and the
@@ -1766,6 +1794,23 @@ struct Generic {
     params: Box<[Ty]>,
     defaults: Box<[Option<Ty>]>,
 }
+
+/// An intersection of object types.
+struct Met {
+    /// In the order written; no union and no intersection among them.
+    parts: Box<[Ty]>,
+    /// Whether no value is of it: a member a literal type tells it by has
+    /// no type left (`{ kind: "a" } & { kind: "b" }`), where tsc makes it
+    /// `never`.
+    never: bool,
+    /// Whether one of them is an interface, which has no index signature
+    /// it was not given.
+    interface: bool,
+}
+
+/// The most terms an intersection of unions may be a union of: tsc's own
+/// limit, past which it says the type is too complex.
+const MEET_MOST: usize = 100_000;
 
 impl Arena {
     pub(crate) fn new() -> Self {
@@ -1787,6 +1832,10 @@ impl Arena {
             generic_declared: HashMap::new(),
             instances: HashMap::new(),
             by_name: HashMap::new(),
+            array_like: None,
+            meets: HashMap::new(),
+            met: HashMap::new(),
+            joint: HashMap::new(),
         };
         for kind in [
             Kind::Error,
@@ -1853,6 +1902,15 @@ impl Arena {
         self.by_name.insert(ty, order.into());
     }
 
+    /// Keeps the fields of `like`, a type of its own of `ty`'s members, in
+    /// the order `ty`'s are.
+    fn keep_order(&mut self, ty: Ty, like: Ty) {
+        if let Some(order) = self.by_name.get(&ty) {
+            let order = order.clone();
+            self.by_name.insert(like, order);
+        }
+    }
+
     /// The place among the fields of `ty` of the one of the key `name`, a
     /// symbol's where `symbol` is: none of what is no object type.
     pub(crate) fn position(&self, ty: Ty, name: &str, symbol: bool) -> Option<usize> {
@@ -1869,7 +1927,13 @@ impl Arena {
 
     /// The field of the object type `ty` of the key of `field`.
     pub(crate) fn same_field(&self, ty: Ty, field: &Field) -> Option<&Field> {
-        let at = self.position(ty, &field.name, field.symbol)?;
+        self.field(ty, &field.name, field.symbol)
+    }
+
+    /// The field of the object type `ty` of the key `name`, a symbol's
+    /// where `symbol` is.
+    pub(crate) fn field(&self, ty: Ty, name: &str, symbol: bool) -> Option<&Field> {
+        let at = self.position(ty, name, symbol)?;
         self.kind(ty).shape().map(|(fields, ..)| &fields[at])
     }
 
@@ -1965,7 +2029,7 @@ impl Arena {
         let of = |ty: &Ty| self.generic[ty.0 as usize];
         match kind {
             Kind::Param { .. } | Kind::NoInfer(_) => true,
-            Kind::Union(parts) => parts.iter().any(of),
+            Kind::Union(parts) | Kind::Meet(parts) => parts.iter().any(of),
             Kind::Record(fields) => fields.iter().any(|f| of(&f.ty)),
             Kind::Indexed(indexed) => {
                 indexed.fields.iter().any(|f| of(&f.ty))
@@ -1978,6 +2042,7 @@ impl Arena {
             Kind::Generator {
                 yields, returns, ..
             } => of(yields) || of(returns),
+            Kind::Iterator { yields, .. } => of(yields),
             Kind::Function(sig) => {
                 sig.params.iter().any(|p| of(&p.ty))
                     || sig.rest.as_ref().is_some_and(of)
@@ -2014,10 +2079,7 @@ impl Arena {
         // where no member reads it, so that what stands in for it names
         // the interface with what it is.
         let generic = self.generic[ty.0 as usize] || arguments.iter().any(|a| self.is_generic(*a));
-        if let Some(order) = self.by_name.get(&ty) {
-            let order = order.clone();
-            self.by_name.insert(interface, order);
-        }
+        self.keep_order(ty, interface);
         self.kinds.push(kind);
         self.alone.push(interface);
         self.generic.push(generic);
@@ -2133,9 +2195,390 @@ impl Arena {
         interface
     }
 
+    /// lib's `interface ArrayLike<T> { readonly length: number;
+    /// readonly [n: number]: T }`, of `elem`: an interface as a module's own
+    /// generic one is, so that it keeps its name where a generic function
+    /// or alias that reads it is given its arguments.
+    pub(crate) fn array_like(&mut self, elem: Ty) -> Ty {
+        let declared = match self.array_like {
+            Some(declared) => declared,
+            None => {
+                let param = self.param("T", 0, Ty::UNKNOWN);
+                let members = self.object(Indexed {
+                    fields: Box::new([Field {
+                        name: "length".into(),
+                        ty: Ty::NUMBER,
+                        optional: false,
+                        readonly: true,
+                        symbol: false,
+                        numeric: false,
+                    }]),
+                    number: Some(Index {
+                        value: param,
+                        readonly: true,
+                    }),
+                    ..Indexed::default()
+                });
+                let declared =
+                    self.generic_interface(members, "ArrayLike", vec![param], vec![None]);
+                self.array_like = Some(declared);
+                declared
+            }
+        };
+        self.instantiate(declared, &[elem])
+    }
+
     /// The name of the interface `ty` is, if it is one.
     pub(crate) fn interface_name(&self, ty: Ty) -> Option<&str> {
         self.interfaces.get(&ty).map(|name| &**name)
+    }
+
+    /// `types[0] & types[1] & …` as tsc makes an intersection. Unions among
+    /// them are met part by part; `never` takes it all, `unknown` is
+    /// nothing, and so is `{}` beside a type that is neither `null` nor
+    /// `undefined`; two primitives are the narrower one or `never`. What is
+    /// left stays as it was written, each type once.
+    ///
+    /// Object types make an object type of all their members, a member of
+    /// more than one the intersection of its types, optional and readonly
+    /// where it is so in each, and so for index signatures of the same
+    /// keys. Everything that reads an object type reads that one; what it
+    /// was made of (`met_parts`) is what writes it and what a value given to
+    /// it is held to, one by one.
+    // DECISION: past tsc's limit of terms (TS2590) the type is let by, as an
+    // error is.
+    pub(crate) fn meet(&mut self, types: impl IntoIterator<Item = Ty>) -> Ty {
+        let types: Vec<Ty> = types.into_iter().collect();
+        if types.contains(&Ty::ERROR) {
+            return Ty::ERROR;
+        }
+        let mut terms: Vec<Vec<Ty>> = vec![Vec::new()];
+        for ty in types {
+            let mut next: Vec<Vec<Ty>> = Vec::new();
+            for term in &terms {
+                for &part in self.parts(ty) {
+                    let mut parts = term.clone();
+                    let more = self.met_parts(part).unwrap_or(std::slice::from_ref(&part));
+                    for more in more {
+                        if !parts.contains(more) {
+                            parts.push(*more);
+                        }
+                    }
+                    if let Some(parts) = self.reduced(parts) {
+                        next.push(parts);
+                    }
+                    if next.len() > MEET_MOST {
+                        return Ty::ERROR;
+                    }
+                }
+            }
+            terms = next;
+        }
+        let many = terms.len() > 1;
+        let mut met: Vec<Ty> = Vec::with_capacity(terms.len());
+        for term in terms {
+            let ty = self.meet_term(term);
+            if !many || !self.is_never(ty) {
+                met.push(ty);
+            }
+        }
+        self.union(met)
+    }
+
+    /// The types of one term of an intersection without those another of
+    /// them makes needless, or None where no value is of them all.
+    fn reduced(&self, mut parts: Vec<Ty>) -> Option<Vec<Ty>> {
+        parts.retain(|ty| *ty != Ty::UNKNOWN);
+        if parts.contains(&Ty::NEVER) {
+            return None;
+        }
+        // What a type parameter stands for is not known yet, so it is held
+        // against nothing here; a call meets what it puts in its place.
+        let open = |ty: Ty| {
+            matches!(
+                self.kind(ty),
+                Kind::Param { .. } | Kind::NoInfer(_) | Kind::Mapped { .. }
+            )
+        };
+        let known: Vec<Ty> = parts.iter().copied().filter(|ty| !open(*ty)).collect();
+        if known.len() < 2 {
+            return Some(parts);
+        }
+        let missing = |ty: &Ty| matches!(*ty, Ty::UNDEFINED | Ty::VOID);
+        if known.iter().all(missing) {
+            parts.retain(|ty| *ty != Ty::VOID);
+            return Some(parts);
+        }
+        if known.iter().any(|ty| missing(ty) || *ty == Ty::NULL) {
+            return None;
+        }
+        // The primitive each is of: a value is of one.
+        let family = |ty: Ty| match self.kind(ty) {
+            Kind::String | Kind::Color | Kind::Str(_) | Kind::Template(_) => Some(Ty::STRING),
+            Kind::Number | Kind::Num(_) | Kind::Enum { .. } | Kind::Key { .. } => Some(Ty::NUMBER),
+            Kind::Boolean | Kind::Bool(_) => Some(Ty::BOOLEAN),
+            Kind::Symbol => Some(Ty::SYMBOL),
+            _ => None,
+        };
+        let mut primitives = known.iter().filter_map(|ty| family(*ty));
+        if let Some(first) = primitives.next() {
+            if primitives.any(|other| other != first) || known.contains(&Ty::OBJECT) {
+                return None;
+            }
+            let literals: Vec<Ty> = known
+                .iter()
+                .copied()
+                .filter(|ty| matches!(self.kind(*ty), Kind::Str(_) | Kind::Num(_) | Kind::Bool(_)))
+                .collect();
+            if literals.len() > 1 {
+                return None;
+            }
+            let text = literals.iter().find_map(|ty| match self.kind(*ty) {
+                Kind::Str(text) => Some(text),
+                _ => None,
+            });
+            if let Some(text) = text {
+                let of_each = known.iter().all(|ty| match self.kind(*ty) {
+                    Kind::Template(pattern) => pattern.matches(text),
+                    _ => true,
+                });
+                if !of_each {
+                    return None;
+                }
+                parts.retain(|ty| !matches!(self.kind(*ty), Kind::Template(_)));
+            }
+            // `string`, and then a `color`, beside a narrower one.
+            for wide in [first, Ty::COLOR] {
+                let narrower = |ty: &Ty| *ty != wide && family(*ty) == Some(first);
+                if parts.iter().any(narrower) {
+                    parts.retain(|ty| *ty != wide);
+                }
+            }
+        }
+        // DECISION: `string & {}`, which tsc writes so, is `string`: a value
+        // is of both or of neither.
+        let empty = |ty: &Ty| {
+            *ty == Ty::NON_NULLISH
+                || (matches!(self.kind(*ty), Kind::Record(fields) if fields.is_empty())
+                    && self.interface_name(*ty).is_none())
+        };
+        if known.iter().any(|ty| !empty(ty)) {
+            parts.retain(|ty| !empty(ty));
+        }
+        Some(parts)
+    }
+
+    /// The type of one term of an intersection, as `reduced` leaves it.
+    fn meet_term(&mut self, parts: Vec<Ty>) -> Ty {
+        match parts[..] {
+            [] => return Ty::UNKNOWN,
+            [one] => return one,
+            _ => {}
+        }
+        if let Some(found) = self.met.get(&*parts) {
+            return *found;
+        }
+        let objects: Vec<Ty> = parts
+            .iter()
+            .copied()
+            .filter(|ty| self.kind(*ty).shape().is_some())
+            .collect();
+        let only_objects = parts
+            .iter()
+            .all(|ty| *ty == Ty::OBJECT || objects.contains(ty));
+        let key = parts.clone().into_boxed_slice();
+        if objects.is_empty() || !only_objects {
+            let met = self.intern(Kind::Meet(key.clone()));
+            if !objects.is_empty() {
+                let joint = self.meet_term(objects);
+                self.joint.insert(met, joint);
+            }
+            self.met.insert(key, met);
+            return met;
+        }
+        let (members, never) = self.joined(&objects);
+        let alike = self.object(members);
+        let kind = self.kind(alike).clone();
+        let met = Ty(self.kinds.len() as u32);
+        let generic = parts.iter().any(|ty| self.is_generic(*ty));
+        let interface = parts.iter().any(|ty| self.interface_name(*ty).is_some());
+        self.keep_order(alike, met);
+        self.kinds.push(kind);
+        self.alone.push(met);
+        self.generic.push(generic);
+        self.meets.insert(
+            met,
+            Met {
+                parts: key.clone(),
+                never,
+                interface,
+            },
+        );
+        self.met.insert(key, met);
+        met
+    }
+
+    /// The members of all of `objects`, and whether one of them leaves the
+    /// whole with no value: one that must be there, that a literal type
+    /// tells an object by, and that no type is left of.
+    fn joined(&mut self, objects: &[Ty]) -> (Indexed, bool) {
+        let mut all = Indexed::default();
+        // By name, as either may be a table of thousands.
+        let mut fields: Members<()> = Members::default();
+        for &object in objects {
+            let Some(members) = self.indexed(object) else {
+                continue;
+            };
+            for field in members.fields {
+                match fields.get(&field.name, field.symbol) {
+                    Some(Member { field: was, .. }) => {
+                        was.ty = self.meet([was.ty, field.ty]);
+                        was.optional &= field.optional;
+                        was.readonly &= field.readonly;
+                    }
+                    None => fields.push(Member {
+                        field,
+                        written: None,
+                        nested: None,
+                    }),
+                }
+            }
+            all.string = self.meet_index(all.string, members.string);
+            all.number = self.meet_index(all.number, members.number);
+            all.symbol = self.meet_index(all.symbol, members.symbol);
+            let mut patterns = all.patterns.into_vec();
+            for (pattern, index) in members.patterns {
+                match patterns.iter().position(|(p, _)| *p == pattern) {
+                    Some(at) => {
+                        let was = patterns[at].1;
+                        patterns[at].1 = self.meet_index(Some(was), Some(index)).unwrap_or(index);
+                    }
+                    None => patterns.push((pattern, index)),
+                }
+            }
+            all.patterns = patterns.into_boxed_slice();
+        }
+        let fields: Box<[Field]> = fields.into_members().map(|member| member.field).collect();
+        let literal = |ty: Ty| {
+            self.parts(ty).iter().all(|part| {
+                self.is_literal(*part)
+                    || matches!(
+                        self.kind(*part),
+                        Kind::Boolean | Kind::Null | Kind::Template(_)
+                    )
+            })
+        };
+        let never = fields.iter().any(|field| {
+            field.ty == Ty::NEVER && !field.optional && {
+                let of: Vec<Ty> = objects
+                    .iter()
+                    .filter_map(|object| self.same_field(*object, field))
+                    .map(|f| f.ty)
+                    .collect();
+                !of.contains(&Ty::NEVER) && of.iter().any(|ty| literal(*ty))
+            }
+        });
+        all.fields = fields;
+        (all, never)
+    }
+
+    fn meet_index(&mut self, a: Option<Index>, b: Option<Index>) -> Option<Index> {
+        match (a, b) {
+            (Some(a), Some(b)) => Some(Index {
+                value: self.meet([a.value, b.value]),
+                readonly: a.readonly && b.readonly,
+            }),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// The types the intersection `ty` is of, in the order written: none of
+    /// what is no intersection.
+    pub(crate) fn met_parts(&self, ty: Ty) -> Option<&[Ty]> {
+        match self.kind(ty) {
+            Kind::Meet(parts) => Some(parts),
+            _ => self.meets.get(&ty).map(|met| &*met.parts),
+        }
+    }
+
+    /// Whether `a` and `b` are one type to tsc: the same one, or two
+    /// intersections of the same types in another order.
+    pub(crate) fn same(&self, a: Ty, b: Ty) -> bool {
+        a == b
+            || match (self.met_parts(a), self.met_parts(b)) {
+                (Some(a), Some(b)) => a.len() == b.len() && a.iter().all(|part| b.contains(part)),
+                _ => false,
+            }
+    }
+
+    /// Whether no value is of `ty`: `never`, or an intersection tsc makes
+    /// `never` of. It stays the object type of its members, so that an
+    /// object literal given to it is refused at the member at fault.
+    pub(crate) fn is_never(&self, ty: Ty) -> bool {
+        ty == Ty::NEVER || self.meets.get(&ty).is_some_and(|met| met.never)
+    }
+
+    /// Whether `ty` is an interface, or an intersection with one in it: an
+    /// object type with no index signature but those written.
+    pub(crate) fn is_declared(&self, ty: Ty) -> bool {
+        self.interfaces.contains_key(&ty) || self.meets.get(&ty).is_some_and(|met| met.interface)
+    }
+
+    /// What `ty` is to what runs it: of an intersection, the part that is
+    /// not only members (the `string` of `string & { unit: "px" }`, the
+    /// function of `(() => void) & { tag: string }`); any other type itself.
+    pub(crate) fn base(&self, ty: Ty) -> Ty {
+        let Kind::Meet(parts) = self.kind(ty) else {
+            return ty;
+        };
+        let members_only = |part: &Ty| {
+            self.kind(*part).shape().is_some()
+                || matches!(
+                    self.kind(*part),
+                    Kind::NonPrimitive
+                        | Kind::NonNullish
+                        | Kind::Param { .. }
+                        | Kind::NoInfer(_)
+                        | Kind::Mapped { .. }
+                )
+        };
+        parts
+            .iter()
+            .copied()
+            .find(|part| !members_only(part))
+            // What a type parameter stands for may be anything.
+            .or_else(|| {
+                let shaped = |part: &Ty| self.kind(*part).shape().is_some();
+                parts.iter().copied().find(|part| !shaped(part))
+            })
+            .unwrap_or(parts[0])
+    }
+
+    /// What a call of `ty` calls: of an intersection, the function in it.
+    // DECISION: several functions are overloads, which the checker does not
+    // choose between: a call of them is let by.
+    pub(crate) fn called(&self, ty: Ty) -> Ty {
+        let Kind::Meet(parts) = self.kind(ty) else {
+            return ty;
+        };
+        let mut functions = parts
+            .iter()
+            .filter(|part| matches!(self.kind(**part), Kind::Function(_) | Kind::Method(..)));
+        match (functions.next(), functions.next()) {
+            (Some(one), None) => *one,
+            (Some(_), Some(_)) => Ty::ERROR,
+            (None, _) => self.base(ty),
+        }
+    }
+
+    /// The object type `ty` has the members of: itself, or of an
+    /// intersection with other types in it, that of its object types.
+    pub(crate) fn object_part(&self, ty: Ty) -> Option<Ty> {
+        match self.kind(ty) {
+            Kind::Record(_) | Kind::Indexed(_) => Some(ty),
+            Kind::Meet(_) => self.joint.get(&ty).copied(),
+            _ => None,
+        }
     }
 
     /// A type parameter not made before: `name`, at `index` of the list it
@@ -2274,6 +2717,13 @@ impl Arena {
                 .collect();
             return self.instantiate(declared, &arguments);
         }
+        if let Some(parts) = self.met_parts(ty) {
+            let mut parts = parts.to_vec();
+            for part in &mut parts {
+                *part = self.substitute_under(*part, with, bound);
+            }
+            return self.meet(parts);
+        }
         match self.kind(ty).clone() {
             Kind::Param { .. } if bound.contains(&ty) => ty,
             Kind::Param { .. } => with(ty).unwrap_or(ty),
@@ -2344,6 +2794,16 @@ impl Arena {
                 self.intern(Kind::Generator {
                     yields,
                     returns,
+                    asynchronous,
+                })
+            }
+            Kind::Iterator {
+                yields,
+                asynchronous,
+            } => {
+                let yields = self.substitute_under(yields, with, bound);
+                self.intern(Kind::Iterator {
+                    yields,
                     asynchronous,
                 })
             }
@@ -2561,6 +3021,9 @@ impl Arena {
     /// `(readonly number[])[]` or `...(readonly [string])[]`, where
     /// `readonly` unwrapped would read as the outer array's or the place's.
     fn wrapped_before_suffix(&self, ty: Ty) -> bool {
+        if self.met_parts(ty).is_some() {
+            return true;
+        }
         match self.kind(ty) {
             Kind::Union(_) | Kind::Function(_) => true,
             _ => self.elem_of(ty).is_some_and(|(_, readonly)| readonly),
@@ -2572,6 +3035,7 @@ impl Arena {
         match self.kind(ty) {
             Kind::Array { elem, readonly } => Some((*elem, *readonly)),
             Kind::Tuple(tuple) => Some((tuple.elem, tuple.readonly)),
+            Kind::Meet(parts) => parts.iter().find_map(|part| self.elem_of(*part)),
             _ => None,
         }
     }
@@ -2836,6 +3300,11 @@ impl Arena {
             return Ty::UNKNOWN;
         }
         flat.retain(|ty| *ty != Ty::NEVER);
+        // An intersection no value is of is nothing beside another type; alone
+        // it is what an object literal is held to.
+        if flat.len() > 1 {
+            flat.retain(|ty| !self.is_never(*ty));
+        }
         // `{}` holds every value but `null` and `undefined`, and with both
         // of them it is `unknown` again.
         if flat.contains(&Ty::NON_NULLISH) {
@@ -2899,8 +3368,9 @@ impl Arena {
     /// inferred return, a field of an object literal.
     pub(crate) fn widen(&mut self, ty: Ty) -> Ty {
         // An interface's members are declared, never a literal's, and
-        // its name is what keeps it from an index signature.
-        if self.interface_name(ty).is_some() {
+        // its name is what keeps it from an index signature. So are an
+        // intersection's.
+        if self.interface_name(ty).is_some() || self.met_parts(ty).is_some() {
             return ty;
         }
         match self.kind(ty) {
@@ -2971,7 +3441,7 @@ impl Arena {
     pub(crate) fn is_primitive(&self, ty: Ty) -> bool {
         self.parts(ty).iter().all(|p| {
             matches!(
-                self.kind(*p),
+                self.kind(self.base(*p)),
                 Kind::Boolean
                     | Kind::Number
                     | Kind::String
@@ -2987,7 +3457,7 @@ impl Arena {
     pub(crate) fn is_number(&self, ty: Ty) -> bool {
         self.parts(ty).iter().all(|p| {
             matches!(
-                self.kind(*p),
+                self.kind(self.base(*p)),
                 Kind::Number | Kind::Num(_) | Kind::Enum { .. } | Kind::Key { .. }
             )
         })
@@ -2996,7 +3466,7 @@ impl Arena {
     pub(crate) fn is_string(&self, ty: Ty) -> bool {
         self.parts(ty).iter().all(|p| {
             matches!(
-                self.kind(*p),
+                self.kind(self.base(*p)),
                 Kind::String | Kind::Color | Kind::Str(_) | Kind::Template(_)
             )
         })
@@ -3005,12 +3475,12 @@ impl Arena {
     pub(crate) fn is_boolean(&self, ty: Ty) -> bool {
         self.parts(ty)
             .iter()
-            .all(|p| matches!(self.kind(*p), Kind::Boolean | Kind::Bool(_)))
+            .all(|p| matches!(self.kind(self.base(*p)), Kind::Boolean | Kind::Bool(_)))
     }
 
     /// What `typeof` says of a member of a union, where it can tell.
     pub(crate) fn type_of(&self, ty: Ty) -> Option<&'static str> {
-        Some(match self.kind(ty) {
+        Some(match self.kind(self.base(ty)) {
             Kind::Undefined | Kind::Void => "undefined",
             Kind::Boolean | Kind::Bool(_) => "boolean",
             Kind::Number | Kind::Num(_) | Kind::Enum { .. } | Kind::Key { .. } => "number",
@@ -3025,6 +3495,7 @@ impl Arena {
             | Kind::Map { .. }
             | Kind::Promise(_)
             | Kind::Generator { .. }
+            | Kind::Iterator { .. }
             | Kind::Web(_)
             | Kind::NonPrimitive
             | Kind::Null => "object",
@@ -3061,6 +3532,9 @@ impl Arena {
                     .all(|argument| self.written_within(*argument, budget))
             });
         }
+        if let Some(parts) = self.met_parts(ty) {
+            return parts.iter().all(|&part| self.written_within(part, budget));
+        }
         match self.kind(ty) {
             Kind::Union(parts) => parts.iter().all(|&part| self.written_within(part, budget)),
             Kind::Record(fields) => fields
@@ -3085,6 +3559,7 @@ impl Arena {
             Kind::Generator {
                 yields, returns, ..
             } => self.written_within(*yields, budget) && self.written_within(*returns, budget),
+            Kind::Iterator { yields, .. } => self.written_within(*yields, budget),
             Kind::Map { key, value } => {
                 self.written_within(*key, budget) && self.written_within(*value, budget)
             }
@@ -3117,6 +3592,16 @@ impl Arena {
                 None => name.to_string(),
             };
         }
+        if let Some(parts) = self.met_parts(ty) {
+            return parts
+                .iter()
+                .map(|part| match self.kind(*part) {
+                    Kind::Function(_) => format!("({})", self.display(*part, object)),
+                    _ => self.display(*part, object),
+                })
+                .collect::<Vec<_>>()
+                .join(" & ");
+        }
         match self.kind(ty) {
             Kind::Error => "error".into(),
             Kind::Unknown => "unknown".into(),
@@ -3132,16 +3617,20 @@ impl Arena {
             Kind::Null => "null".into(),
             Kind::NonNullish => "{}".into(),
             Kind::Symbol => "symbol".into(),
-            Kind::Num(bits) => number_text(f64::from_bits(*bits)),
+            Kind::Num(bits) => number_to_string(f64::from_bits(*bits)),
             Kind::Str(s) => format!("\"{s}\""),
             Kind::Template(pattern) => pattern.written(),
+            Kind::Meet(_) => unreachable!("written by its parts"),
             // `string | (() => number)`: unwrapped, the union would be the
-            // function's result.
+            // function's result. tsc wraps an intersection too.
             Kind::Union(parts) => self
                 .written_order(parts, object)
                 .iter()
                 .map(|p| match self.kind(*p) {
                     Kind::Function(_) => format!("({})", self.display(*p, object)),
+                    _ if self.met_parts(*p).is_some() => {
+                        format!("({})", self.display(*p, object))
+                    }
                     _ => self.display(*p, object),
                 })
                 .collect::<Vec<_>>()
@@ -3256,6 +3745,18 @@ impl Arena {
                 format!("({}) => {ret}", params.join(", "))
             }
             Kind::Promise(value) => format!("Promise<{}>", self.display(*value, object)),
+            Kind::Iterator {
+                yields,
+                asynchronous,
+            } => format!(
+                "{}<{}>",
+                if *asynchronous {
+                    "AsyncIterator"
+                } else {
+                    "Iterator"
+                },
+                self.display(*yields, object)
+            ),
             Kind::Generator {
                 yields,
                 returns,
@@ -3327,7 +3828,8 @@ impl Arena {
     /// declared, the named object types by name and then by their type
     /// arguments, the object types written out as they came, templates by
     /// their text and then their holes, a cased string alone
-    /// (`Uppercase<string>`) after them, and `null` and `undefined` last.
+    /// (`Uppercase<string>`) after them, then intersections as they came,
+    /// and `null` and `undefined` last.
     pub(crate) fn written_order(&self, parts: &[Ty], object: &dyn Fn(u32) -> String) -> Vec<Ty> {
         let mut parts = parts.to_vec();
         parts.sort_by(|a, b| self.written_cmp(*a, *b, object));
@@ -3339,6 +3841,9 @@ impl Arena {
         let rank = |ty: Ty| -> u8 {
             if self.interface_name(ty).is_some() {
                 return 10;
+            }
+            if self.met_parts(ty).is_some() {
+                return 15;
             }
             match self.kind(ty) {
                 Kind::Void => 0,
@@ -3370,6 +3875,7 @@ impl Arena {
             return ra.cmp(&rb);
         }
         match (self.kind(a), self.kind(b)) {
+            _ if ra == 15 => Ordering::Equal,
             // By UTF-16 code unit, as TypeScript compares strings.
             (Kind::Str(x), Kind::Str(y)) => x.encode_utf16().cmp(y.encode_utf16()),
             (Kind::Num(x), Kind::Num(y)) => f64::from_bits(*x).total_cmp(&f64::from_bits(*y)),
@@ -3465,7 +3971,9 @@ impl Arena {
                 Kind::Record(_) | Kind::Indexed(_) => self.object_word(*part, object),
                 Kind::Array { .. } | Kind::Tuple(_) => article(&self.display(*part, object)),
                 Kind::Map { .. } => "a Map".into(),
-                Kind::Promise(_) | Kind::Generator { .. } => article(&self.display(*part, object)),
+                Kind::Promise(_) | Kind::Generator { .. } | Kind::Iterator { .. } => {
+                    article(&self.display(*part, object))
+                }
                 Kind::Web(web) => article(web.name()),
                 Kind::Function(_)
                 | Kind::Method(..)
@@ -3479,6 +3987,14 @@ impl Arena {
                 Kind::Param { name, .. } => format!("a `{name}`"),
                 Kind::NoInfer(param) => format!("a `NoInfer<{}>`", self.display(*param, object)),
                 Kind::Mapped { .. } => format!("a `{}`", self.display(*part, object)),
+                Kind::Meet(parts)
+                    if parts
+                        .iter()
+                        .all(|part| matches!(self.kind(*part), Kind::Template(_))) =>
+                {
+                    format!("a string of {}", self.display(*part, object))
+                }
+                Kind::Meet(_) => self.object_word(*part, object),
                 Kind::Union(_) => unreachable!("a union's parts are not unions"),
             };
             if !words.contains(&word) {
@@ -3513,39 +4029,6 @@ pub(crate) fn article(word: &str) -> String {
         format!("an {word}")
     } else {
         format!("a {word}")
-    }
-}
-
-/// The text JavaScript writes of a finite, nonzero number
-/// (Number::toString, ECMA-262 §6.1.6.1.20): Rust's `{:e}` has the shortest
-/// digits that read back, laid out as the spec does, with an exponent from
-/// 22 digits before the point or 6 zeros after it (`1e+21`, `1e-7`). A
-/// key a number index covers is this text, so `{ "1e+21": 1 }` fits one and
-/// `{ "1000000000000000000000": 1 }` does not.
-// DECISION: the shortest digits are Rust's, which round a tie up where the
-// spec takes the even one (ljos_engine's `number_to_string` does that); a
-// number of 17 digits exactly halfway between two may differ in its last.
-fn number_text(value: f64) -> String {
-    if value < 0.0 {
-        return format!("-{}", number_text(-value));
-    }
-    let sci = format!("{value:e}");
-    let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let k = digits.len() as i32;
-    let n = exp.parse::<i32>().unwrap_or(0) + 1;
-    if k <= n && n <= 21 {
-        format!("{digits}{}", "0".repeat((n - k) as usize))
-    } else if 0 < n && n <= 21 {
-        let (whole, part) = digits.split_at(n as usize);
-        format!("{whole}.{part}")
-    } else if -6 < n && n <= 0 {
-        format!("0.{}{digits}", "0".repeat((-n) as usize))
-    } else {
-        let (lead, rest) = digits.split_at(1);
-        let point = if rest.is_empty() { "" } else { "." };
-        let sign = if n > 0 { "+" } else { "-" };
-        format!("{lead}{point}{rest}e{sign}{}", (n - 1).unsigned_abs())
     }
 }
 
@@ -3588,6 +4071,9 @@ mod tests {
             (123456789012345680000.0, "123456789012345680000"),
             (1.7976931348623157e308, "1.7976931348623157e+308"),
             (5e-324, "5e-324"),
+            // Two shortest texts read as this number, as near to it: the one
+            // whose last digit is even.
+            (0.5 + 2f64.powi(-17), "0.5000076293945312"),
             (0.0, "0"),
             (-0.0, "0"),
         ] {
@@ -3953,6 +4439,94 @@ mod tests {
                 assert!(of || !sure.is_match(key), "{pattern} does not read {key:?}");
             }
         }
+    }
+
+    /// The expression a tool's argument is held to finds the numbers a cased
+    /// `${number}` holds, a point, an exponent and another base among them,
+    /// each only as its case writes it (checked against tsc 7.0.2).
+    #[test]
+    fn a_cased_number_is_found_as_its_case_writes_it() {
+        let upper = pattern(&[text("N"), Case::Upper.hole(Piece::Number)]);
+        let lower = pattern(&[text("N"), Case::Lower.hole(Piece::Number)]);
+        for (pattern, of, not) in [
+            (
+                &upper,
+                ["N1.5", "N12", "N-0.25", "N1E3", "N1E-7", "N0X1F"],
+                ["N1e3", "N0x1f", "N0x1F", "N1.5.2", "N", "N1E999"],
+            ),
+            (
+                &lower,
+                ["N1.5", "N12", "N-0.25", "N1e3", "N1e-7", "N0x1f"],
+                ["N1E3", "N0X1F", "N0x1F", "N1.5.2", "N", "N1e999"],
+            ),
+        ] {
+            let sure = regex::Regex::new(&pattern.sure_regex()).expect("a regular expression");
+            for key in of {
+                assert!(pattern.matches(key), "{pattern} reads {key:?}");
+                assert!(sure.is_match(key), "{pattern} finds {key:?}");
+            }
+            for key in not {
+                assert!(!pattern.matches(key), "{pattern} does not read {key:?}");
+                assert!(!sure.is_match(key), "{pattern} does not find {key:?}");
+            }
+        }
+    }
+
+    /// What two types meet in is tsc's intersection of them (checked against
+    /// tsc 7.0.2).
+    #[test]
+    fn types_meet_as_tsc_reduces_an_intersection() {
+        let mut arena = Arena::new();
+        let record = |arena: &mut Arena, name: &str, ty: Ty| {
+            let field = Field {
+                name: name.into(),
+                ty,
+                optional: false,
+                readonly: false,
+                symbol: false,
+                numeric: false,
+            };
+            arena.intern(Kind::Record(Box::new([field])))
+        };
+        let a = record(&mut arena, "a", Ty::NUMBER);
+        let b = record(&mut arena, "b", Ty::STRING);
+        let starts = pattern(&[text("a"), Piece::String]);
+        let starts = arena.intern(Kind::Template(starts));
+        let ends = pattern(&[Piece::String, text("b")]);
+        let ends = arena.intern(Kind::Template(ends));
+        let ab = arena.intern(Kind::Str("ab".into()));
+        let bb = arena.intern(Kind::Str("bb".into()));
+        for (types, met) in [
+            ([Ty::STRING, Ty::NUMBER], Ty::NEVER),
+            ([Ty::OBJECT, Ty::STRING], Ty::NEVER),
+            ([Ty::UNDEFINED, a], Ty::NEVER),
+            ([Ty::STRING, ab], ab),
+            ([starts, ab], ab),
+            ([starts, bb], Ty::NEVER),
+            ([starts, Ty::STRING], starts),
+            ([Ty::UNKNOWN, a], a),
+            ([Ty::NON_NULLISH, a], a),
+            ([Ty::ERROR, a], Ty::ERROR),
+            ([a, a], a),
+        ] {
+            assert_eq!(arena.meet(types), met, "{types:?}");
+            let [one, other] = types;
+            assert_eq!(arena.meet([other, one]), met, "{types:?}, the other way");
+        }
+        // Two object types are one of the members of both, two templates
+        // and an object type beside a string stay.
+        let both = arena.meet([a, b]);
+        assert_eq!(arena.met_parts(both), Some(&[a, b][..]));
+        assert_eq!(arena.object_part(both), Some(both));
+        assert_eq!(arena.meet([both, a]), both);
+        let two = arena.meet([starts, ends]);
+        assert_eq!(arena.met_parts(two), Some(&[starts, ends][..]));
+        let tagged = arena.meet([Ty::STRING, a]);
+        assert_eq!(arena.base(tagged), Ty::STRING);
+        assert_eq!(arena.object_part(tagged), Some(a));
+        // One of a union is that of each of its parts.
+        let either = arena.union([a, Ty::NULL]);
+        assert_eq!(arena.meet([either, b]), both);
     }
 
     /// Case mappings one inside another map a text one after another, the
