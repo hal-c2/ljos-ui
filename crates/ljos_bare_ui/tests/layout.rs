@@ -988,6 +988,29 @@ fn boxes_put_in_each_other_are_laid_out() {
     }
 }
 
+/// Asked again with nothing changed, a `Flow` leaves what a script moved
+/// (#1648); asked after a change it places it.
+#[test]
+fn a_flow_forced_with_nothing_changed_leaves_a_moved_child() {
+    let (e, root) = load(&forced_source(
+        "Flow",
+        r#"width: 100
+        Item { objectName: "first"; implicitWidth: 30; implicitHeight: 10 }"#,
+    ));
+    let box_ = find(&e, root, "box");
+    let force = || e.invoke_by_name(box_, "forceLayout", &[]).unwrap();
+    force();
+    let placed = num(&e, root, "second", "x");
+    set(&e, root, "second", "x", Value::Real(99.0));
+    force();
+    assert_eq!(num(&e, root, "second", "x"), 99.0, "nothing changed");
+    e.batch(|| {
+        set(&e, root, "first", "implicitWidth", Value::Real(40.0));
+        force();
+        assert_eq!(num(&e, root, "second", "x"), placed + 10.0, "changed");
+    });
+}
+
 /// Being frozen follows who owns what, and a box may sit in one of another
 /// owner: a frozen box waits for the thaw when something in it that is not
 /// frozen changes its size, or only how small it can be.
