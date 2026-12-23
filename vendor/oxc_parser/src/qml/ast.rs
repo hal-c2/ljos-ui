@@ -34,6 +34,8 @@ pub struct LjosDocument<'a> {
 pub struct LjosPragma<'a> {
     pub span: Span,
     pub name: &'a str,
+    /// The names of a list are a comma and a space apart, however they were
+    /// written: `Addressable, Assertable`.
     pub value: Option<&'a str>,
 }
 

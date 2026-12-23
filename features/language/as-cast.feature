@@ -212,13 +212,13 @@ Feature: A value cast to a QML type with as
         id: root
         objectName: "root"
         property int asked: 0
-        property bool is: false
+        property string is
         function next() { asked++; return root }
-        Component.onCompleted: { const it = next() as Item; is = it === root }
+        Component.onCompleted: { const it = next() as Text; is = String(it) }
       }
       """
     Then the property "asked" of "root" is 1
-    And the property "is" of "root" is true
+    And the property "is" of "root" is "null"
 
   @qt-parity
   Scenario: A binding that casts follows what it reads
@@ -313,3 +313,46 @@ Feature: A value cast to a QML type with as
       }
       """
     Then the property "is" of "root" is "a"
+
+  @qt-parity
+  Scenario Outline: A value type is no name to cast to <where>
+    Given the QML:
+      """qml
+      <pragma>
+      import QtQuick
+      Item {
+        objectName: "root"
+        property string is
+        property string text
+        function tried(f) { try { return String(f()) } catch (e) { return String(e) } }
+        Component.onCompleted: { is = tried(() => 5 as int); text = tried(() => "x" as string) }
+      }
+      """
+    Then the property "is" of "root" is "ReferenceError: int is not defined"
+    And the property "text" of "root" is "ReferenceError: string is not defined"
+
+    Examples:
+      | where                              | pragma                               |
+      | in a file with no pragma           |                                      |
+      | in a file whose values are asserted | pragma ValueTypeBehavior: Assertable |
+
+  @qt-parity
+  Scenario Outline: Under ValueTypeBehavior <behavior> a value is cast to its type
+    Given the QML:
+      """qml
+      pragma ValueTypeBehavior: <behavior>
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property string is
+        Component.onCompleted: is = [5 as int, 1.5 as real, "x" as string, true as bool,
+          root as Text, (root as Item) === root].join()
+      }
+      """
+    Then the property "is" of "root" is "5,1.5,x,true,,true"
+
+    Examples:
+      | behavior                |
+      | Addressable             |
+      | Addressable, Assertable |
