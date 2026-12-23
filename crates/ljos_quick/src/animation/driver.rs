@@ -102,9 +102,8 @@ struct Run {
     /// count from what the first start gave it.
     cut: Cell<i64>,
     /// Started again while its timeline was out of reach (taken out by
-    /// the step one of its scripts or a handler of what it wrote runs
-    /// in): the time the start came at, for [`Timed::loops_again`] once
-    /// the step has it back.
+    /// the step one of its scripts runs in): the time the start came at,
+    /// for [`Timed::loops_again`] once the step has it back.
     again: Cell<Option<i64>>,
     /// `complete()` came from one of its own scripts.
     want_complete: Cell<bool>,
@@ -303,7 +302,16 @@ pub(crate) fn start(engine: &Engine, anim: ObjectId) {
         );
         return;
     }
-    if let Some(run) = d.find(anim) {
+    let mut found = d.find(anim);
+    if let Some(run) = found.take_if(|run| run.want_complete.get()) {
+        // Completed by one of its own scripts: Qt's is over by the time
+        // `complete()` returns, so this is a new run.
+        finish(engine, &d, &run);
+        if d.find(anim).is_some() {
+            return;
+        }
+    }
+    if let Some(run) = found {
         if !run.finishing.get() {
             return;
         }
@@ -851,7 +859,9 @@ fn catch_up(engine: &Engine, d: &Rc<Driver>, run: &Rc<Run>) {
         .saturating_add(micros(now.saturating_since(last)));
     run.elapsed.set(t);
     run.last.set(Some(now));
-    run.step(engine, t);
+    // As in a frame, a handler of what the step writes runs once the
+    // timeline is let go: it may start, stop or complete the run.
+    engine.batch(|| run.step(engine, t));
     settle(engine, d, run);
 }
 
@@ -861,11 +871,17 @@ pub(crate) fn stop(engine: &Engine, anim: ObjectId) {
     let Some(run) = d.find(anim) else {
         return;
     };
-    if run.driven || run.finishing.get() {
+    // One completed by its own script ends when the step that runs it does.
+    if run.driven || run.finishing.get() || run.want_complete.get() {
         return;
     }
     catch_up(engine, &d, &run);
     if run.cancelled.get() {
+        // It ended in the catch-up. A run that a handler of that started in
+        // its place is the one to stop, begun now and so caught up.
+        if d.find(anim).is_some() {
+            stop(engine, anim);
+        }
         return;
     }
     if run.paused.replace(false) {
@@ -928,6 +944,10 @@ pub(crate) fn set_paused(engine: &Engine, anim: ObjectId, want: bool) {
     if want {
         catch_up(engine, &d, &run);
         if run.cancelled.get() {
+            // As in [`stop`]: what a handler started in its place pauses.
+            if d.find(anim).is_some() {
+                set_paused(engine, anim, true);
+            }
             return;
         }
         run.paused.set(true);
@@ -961,7 +981,7 @@ fn complete_run(engine: &Engine, d: &Rc<Driver>, run: &Rc<Run>) {
         }
     };
     run.elapsed.set(end);
-    run.step(engine, end);
+    engine.batch(|| run.step(engine, end));
     if !run.cancelled.get() {
         finish(engine, d, run);
     }

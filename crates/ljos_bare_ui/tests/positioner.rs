@@ -268,6 +268,60 @@ Flow {
     assert_eq!(app.number("late", "opacity"), 1.0, "late faded in");
 }
 
+/// What a file may not assign, a transition that names it leaves and
+/// warns of, once a run, and moves the rest; without a `to` to take it to,
+/// it says nothing.
+#[test]
+fn a_transition_that_names_a_read_only_property_moves_the_rest() {
+    for (to, warnings) in [("to: 1; ", 1), ("", 0)] {
+        for (kind, when) in [
+            ("Row", "add"),
+            ("Row", "populate"),
+            ("Column", "add"),
+            ("Flow", "populate"),
+        ] {
+            let app = load(
+                "Main.qml",
+                &format!(
+                    r#"
+import QtQuick
+{kind} {{
+  {when}: Transition {{
+    NumberAnimation {{ properties: "shut,opacity"; from: 0; {to}duration: 200 }}
+  }}
+  Item {{
+    objectName: "a"; width: 20; height: 20; visible: {}
+    readonly property real shut: 5
+  }}
+}}
+"#,
+                    when == "populate"
+                ),
+            );
+            if when == "add" {
+                app.run_to(0);
+                app.set("a", "visible", Value::Bool(true));
+            }
+            app.run_to(100);
+            let half = app.number("a", "opacity");
+            assert!(half > 0.4 && half < 0.6, "{kind} {when}: opacity {half}");
+            assert_eq!(app.number("a", "shut"), 5.0, "{kind} {when}, midway");
+            app.run_to(400);
+            assert_eq!(app.number("a", "opacity"), 1.0, "{kind} {when}");
+            assert_eq!(app.number("a", "shut"), 5.0, "{kind} {when}");
+            let log = app.engine.take_log();
+            let said = log
+                .iter()
+                .filter(|l| {
+                    l.message
+                        .contains("Cannot animate read-only property \"shut\"")
+                })
+                .count();
+            assert_eq!(said, warnings, "{kind} {when} {to}: {log:?}");
+        }
+    }
+}
+
 #[test]
 fn a_flow_given_a_move_later_moves_what_it_placed_before() {
     let app = load(
