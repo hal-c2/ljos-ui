@@ -43,6 +43,7 @@ pub mod aot;
 pub mod color;
 pub mod docs;
 pub mod files;
+pub mod number;
 pub mod placed;
 pub mod script;
 
