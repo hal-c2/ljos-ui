@@ -1,7 +1,7 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qml-geocoordinate.html
 #   https://doc.qt.io/qt-6/qml-qtpositioning-qtpositioning.html
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.11.2 (qml6, offscreen), and members given one by one on 6.12.1.
 
 @qt-parity
 Feature: A coordinate on the Earth
@@ -223,6 +223,26 @@ Feature: A coordinate on the Earth
     Then the property "is" of "root" is "true,6"
     And the log has a warning matching ":9:.*Unable to assign \[undefined\] to double"
 
+  Scenario: A member bound to nothing only while the file loads is not told of
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtPositioning
+      Item {
+        id: root
+        objectName: "root"
+        property var north
+        property real east: 1
+        property geoCoordinate c
+        c.latitude: root.north
+        c.longitude: root.east
+        property string is: [c.latitude, c.longitude].join()
+        Component.onCompleted: { east = 2; east = 3; north = 5 }
+      }
+      """
+    Then the property "is" of "root" is "5,3"
+    And the log has no warnings
+
   Scenario Outline: <what> of a coordinate is refused
     Given the QML:
       """qml
@@ -303,6 +323,80 @@ Feature: A coordinate on the Earth
     Then the property "is" of "root" is "6,40"
     When the property "state" of "root" is set to ""
     Then the property "is" of "root" is "1,2"
+
+  Scenario: What a state gives a member that does not take it leaves the member as it was
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtPositioning
+      Item {
+        id: root
+        objectName: "root"
+        property var north: 3
+        property real east: 4
+        property geoCoordinate c: QtPositioning.coordinate(1, 2)
+        property string is: [c.latitude, c.longitude].join()
+        states: State {
+          name: "away"
+          PropertyChanges { root.c.latitude: root.north; root.c.longitude: root.east }
+        }
+        function lose() { north = undefined }
+      }
+      """
+    When the property "state" of "root" is set to "away"
+    And the method "lose" of "root" is called
+    Then the property "is" of "root" is "3,4"
+    And the log has a warning matching ":12:.*Unable to assign \[undefined\] to double"
+    When the property "east" of "root" is set to 6
+    Then the property "is" of "root" is "3,6"
+    When the property "north" of "root" is set to 7
+    Then the property "is" of "root" is "7,6"
+    When the property "state" of "root" is set to ""
+    Then the property "is" of "root" is "1,2"
+
+  Scenario: A state that is on as the file loads tells only of what stays refused
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtPositioning
+      Item {
+        id: root
+        objectName: "root"
+        property var north
+        property real east: 1
+        property geoCoordinate c
+        property string is: [c.latitude, c.longitude].join()
+        state: "away"
+        states: State {
+          name: "away"
+          PropertyChanges { root.c.latitude: root.north; root.c.longitude: root.east }
+        }
+        Component.onCompleted: { east = 2; east = 3; north = 5 }
+      }
+      """
+    Then the property "is" of "root" is "5,3"
+    And the log has no warnings
+
+  Scenario: An explicit change that gives a member what it does not take says nothing
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtPositioning
+      Item {
+        id: root
+        objectName: "root"
+        property var north
+        property geoCoordinate c: QtPositioning.coordinate(1, 2)
+        property string is: [c.latitude, c.longitude].join()
+        states: State {
+          name: "away"
+          PropertyChanges { explicit: true; root.c.latitude: root.north; root.c.longitude: 5 }
+        }
+      }
+      """
+    When the property "state" of "root" is set to "away"
+    Then the property "is" of "root" is "1,5"
+    And the log has no warnings
 
   Scenario: An animation runs on a member of a coordinate
     Given the QML:

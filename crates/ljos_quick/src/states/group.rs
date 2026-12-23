@@ -455,7 +455,71 @@ struct Part {
     target: ObjectId,
     prop: PropIndex,
     ty: TypeTag,
-    members: Vec<(String, ForeignValue)>,
+    members: Vec<PartMember>,
+}
+
+struct PartMember {
+    name: String,
+    value: ForeignValue,
+    /// Where it is written: `url:line:column`.
+    at: String,
+    /// What it last gave that the member takes: it stays that when a run
+    /// fails, as each member has a binding of its own in Qt.
+    last: Option<Value>,
+    /// What it gave since that the member does not take, told of once.
+    refused: Option<Value>,
+}
+
+/// Which values that a member does not take are told of.
+#[derive(Clone, Copy, PartialEq)]
+enum Tell {
+    // Qt 6.12: an `explicit` change leaves such a member as it is and says
+    // nothing.
+    None,
+    /// Those that are not told of yet.
+    New,
+    /// All: what is said takes the place of what the run before said.
+    All,
+}
+
+/// `value`, of the type `ty`, with what each of `members` gives now.
+fn with_members(
+    engine: &Engine,
+    ty: &TypeTag,
+    mut value: Value,
+    members: &mut [PartMember],
+    tell: Tell,
+) -> Value {
+    for m in members {
+        let given = match &m.value {
+            ForeignValue::Value(v) => Some(v.clone()),
+            ForeignValue::Binding(f) => f(engine, &TypeTag::Var),
+            ForeignValue::Handler(_) => None,
+        };
+        // A member reads an array a script holds as the list it is.
+        let given = given.map(|v| engine.plain(&v));
+        match given.as_ref().map(|v| value.given_member(ty, &m.name, v)) {
+            Some(Ok(with)) => {
+                value = with;
+                m.last = given;
+                m.refused = None;
+                continue;
+            }
+            Some(Err(why)) if tell == Tell::All || m.refused != given => {
+                if tell != Tell::None {
+                    engine.warn(format!("{}: {why}", m.at));
+                }
+                m.refused = given;
+            }
+            _ => {}
+        }
+        if let Some(last) = &m.last
+            && let Some(with) = value.with_member(ty, &m.name, last)
+        {
+            value = with;
+        }
+    }
+    value
 }
 
 /// What one change of state gathers on its way.
@@ -1185,7 +1249,13 @@ impl Group {
                                 parts.len() - 1
                             }
                         };
-                        parts[slot].members.push((member.to_owned(), value));
+                        parts[slot].members.push(PartMember {
+                            name: member.to_owned(),
+                            value,
+                            at,
+                            last: None,
+                            refused: None,
+                        });
                         continue;
                     }
                 }
@@ -1269,44 +1339,36 @@ impl Group {
             target,
             prop,
             ty,
-            members,
+            mut members,
         } in parts
         {
             if is_item(engine, target) {
                 let _ = init_item(engine, target);
             }
             let base = engine.untrack(|| engine.read(target, prop));
-            let given = move |e: &Engine, value: &ForeignValue| match value {
-                ForeignValue::Value(v) => Some(v.clone()),
-                ForeignValue::Binding(f) => f(e, &TypeTag::Var),
-                ForeignValue::Handler(_) => None,
-            };
+            let mut held = BindingLayer::OWN;
             let content = if explicit
                 || members
                     .iter()
-                    .all(|(_, v)| matches!(v, ForeignValue::Value(_)))
+                    .all(|m| matches!(m.value, ForeignValue::Value(_)))
             {
-                let mut now = base;
-                for (member, value) in &members {
-                    let v = engine.untrack(|| given(engine, value));
-                    if let Some(n) = v.and_then(|v| now.with_member(&ty, member, &v)) {
-                        now = n;
-                    }
-                }
-                OverrideContent::Value(now)
+                let tell = if explicit { Tell::None } else { Tell::New };
+                OverrideContent::Value(
+                    engine.untrack(|| with_members(engine, &ty, base, &mut members, tell)),
+                )
             } else {
                 // One layer for the whole value: what the members read
                 // is followed, and the other members are what they were.
+                let layer = engine.new_binding_layer();
+                held = layer;
                 OverrideContent::Binding(Box::new(move |e| {
-                    let mut now = base.clone();
-                    for (member, value) in &members {
-                        if let Some(v) = given(e, value)
-                            && let Some(n) = now.with_member(&ty, member, &v)
-                        {
-                            now = n;
-                        }
-                    }
-                    now
+                    let tell = match e.holds_binding_warnings(target, prop, layer) {
+                        true => Tell::All,
+                        false => Tell::New,
+                    };
+                    e.run_layer_binding(target, prop, layer, || {
+                        with_members(e, &ty, base.clone(), &mut members, tell)
+                    })
                 }))
             };
             round.pending.push(Pending {
@@ -1314,7 +1376,7 @@ impl Group {
                 prop,
                 content,
                 restore,
-                held: BindingLayer::OWN,
+                held,
             });
         }
     }
