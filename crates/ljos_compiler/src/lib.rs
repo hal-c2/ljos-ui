@@ -47,7 +47,7 @@ pub use dump::dump;
 pub use natives::OracleNatives;
 pub use project::{
     CONTEXT_DECLARATIONS, Project, RootFiles, declared_beside, described_in, files_below,
-    files_below_naming, resource_dirs, resources, root_files, skipped_dir,
+    files_below_naming, resource_dirs, resources, root_files, skipped_dir, why_unread,
 };
 pub use reload::{CompileFault, FileSet, ReloadSession, diff, diff_file};
 pub use roots::Roots;
@@ -286,8 +286,9 @@ pub enum Code {
     QtTr,
     /// The checker: a translated text joined to another value with `+`.
     I18nConcat,
-    /// A QML file of the project the compile did not read: not UTF-8,
-    /// unreadable, or a link ([`Project::left_out`]).
+    /// A file of the project the compile did not read, a script or a
+    /// shader too: not UTF-8, unreadable, or a link
+    /// ([`Project::left_out`]).
     LeftOut,
     /// A `Link`'s `to` or a `navigate` call's location, written out, that
     /// no `Route` of the project matches.
@@ -528,28 +529,34 @@ pub enum Error {
     },
 }
 
-/// One file of a project compiled, or why it was not.
+/// One file of a project compiled, or why it was not. A script, a shader
+/// and the declarations of a script are compiled with what imports them,
+/// and have a result of their own only where they cannot be read.
 #[derive(Debug)]
 pub struct FileResult {
     pub key: String,
-    /// The extension the file has: its name is `key` with it.
+    /// The extension the file has: its name is `key` with it. Not said of a
+    /// file that is no component, whose key has its extension.
     pub dialect: ljos_ir::Dialect,
     /// The file it was read from.
     pub path: Option<PathBuf>,
     /// Whether the key is another file's: that of a `.qml` file beside the
     /// `.ljos` one of its name, and of a file that cannot be read where a
-    /// later root has one. There is nothing of this one to run, only its
-    /// diagnostics to say.
+    /// later root has one; and whether the file is no component. There is
+    /// nothing of this one to run, only its diagnostics to say.
     pub replaced: bool,
     pub result: Result<Compiled, Vec<Diagnostic>>,
 }
 
 impl FileResult {
     /// The file's name from its root, with its extension:
-    /// `parts/Gauge.ljos`.
+    /// `parts/Gauge.ljos`, `parts/calc.js`.
     #[must_use]
     pub fn name(&self) -> String {
-        self.dialect.file_name(&self.key)
+        match &self.path {
+            Some(path) if !project::is_component_path(path) => self.key.clone(),
+            _ => self.dialect.file_name(&self.key),
+        }
     }
 
     /// The file as a program can run it, or why it cannot
@@ -857,7 +864,18 @@ fn compile_project_files<O: TypeOracle>(
         });
     }
     for (key, path, why) in project.left_out() {
-        let dialect = ljos_ir::Dialect::of(&path.to_string_lossy()).unwrap_or_default();
+        let Some(dialect) = ljos_ir::Dialect::of(&path.to_string_lossy()) else {
+            // A script, a shader or declarations: what imports one says
+            // what it is without, and this says why.
+            results.push(FileResult {
+                key: key.to_owned(),
+                dialect: ljos_ir::Dialect::default(),
+                path: Some(path.to_owned()),
+                replaced: true,
+                result: Err(vec![left_out_of(why)]),
+            });
+            continue;
+        };
         let clashes = clashes.iter().any(|k| k == key);
         // Told above.
         if clashes && dialect == ljos_ir::Dialect::Qml {
@@ -865,8 +883,8 @@ fn compile_project_files<O: TypeOracle>(
         }
         let read_elsewhere = project.path(key).is_some();
         let unread = project.unreadable(key).is_some_and(|(d, _)| d == dialect);
-        // A link left out of one root that another has the file of is that
-        // one's. A file that cannot be read is told, whatever is read for it.
+        // One a later root has gives way in silence. A file that cannot be
+        // read is told, whatever is read for it.
         if read_elsewhere && !unread {
             continue;
         }

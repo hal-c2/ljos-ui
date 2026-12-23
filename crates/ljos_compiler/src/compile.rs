@@ -2932,11 +2932,12 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             let Some(text) = self.project.script(&key) else {
                 // The project's directory is the boundary of what is read:
                 // a script past it is never loaded, so every use of it
-                // would go unchecked and fail only when it runs.
-                if outside_project(&key) {
+                // would go unchecked and fail only when it runs. So would
+                // one that is there and cannot be read.
+                if let Some(why) = why_not_read(self.project, &key) {
                     self.diagnostics.push(Diagnostic::error(
                         Code::ScriptUnavailable,
-                        format!("the script \"{path}\" is unavailable: {OUTSIDE_PROJECT}"),
+                        format!("the script \"{path}\" is unavailable: {why}"),
                         self.span(import.span),
                     ));
                 }
@@ -3006,12 +3007,12 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 return Some(format!("its imports go round: {}", cycle.join(" -> ")));
             }
             let Some(text) = self.project.script(&import.key) else {
-                if outside_project(&import.key) {
+                if let Some(why) = why_not_read(self.project, &import.key) {
                     return Some(format!(
                         "\"{}\" imports \"{}\", which {}",
                         script.key,
                         import.path,
-                        OUTSIDE_PROJECT.trim_start_matches("it ")
+                        why.trim_start_matches("it ")
                     ));
                 }
                 return Some(format!(
@@ -3538,7 +3539,7 @@ fn is_key_name(name: &str) -> bool {
 }
 
 /// Why a file past the project's directory cannot be used, and what to
-/// do: said of a script, a module a module imports and a worker's module.
+/// do ([`why_not_read`]).
 const OUTSIDE_PROJECT: &str = "it is outside the project's directory, and only the files below \
                                that directory are read; move it in, or check and run the \
                                directory that holds both";
@@ -3547,6 +3548,24 @@ const OUTSIDE_PROJECT: &str = "it is outside the project's directory, and only t
 /// directory: one that climbs out of it, or one on the disk outside it.
 fn outside_project(key: &str) -> bool {
     key == ".." || key.starts_with("../") || key.starts_with('/')
+}
+
+/// Why the project does not have the script `key` though it may be there:
+/// it is [`outside_project`], or it cannot be read. Said of a script, a
+/// module a module imports and a worker's module.
+fn why_not_read<O>(project: &Project<O>, key: &str) -> Option<String>
+where
+    O: TypeOracle,
+{
+    if outside_project(key) {
+        return Some(OUTSIDE_PROJECT.to_owned());
+    }
+    let why = project.unread_import(key)?;
+    Some(if why.starts_with("cannot ") {
+        format!("it {why}")
+    } else {
+        format!("it is {why}")
+    })
 }
 
 /// `Main` of `app/Main`: `qsTr`'s context and the file component's name.

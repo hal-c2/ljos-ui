@@ -10,8 +10,9 @@
 //! of texts. Within one, `Name.ljos` is read and `Name.qml` is left out,
 //! which the run says ([`gives_way_to`], [`Dialect::READ_ORDER`],
 //! [`read_in_place`]). A `Name.ljos` that is there and cannot be read (it
-//! is not UTF-8, say) has the name all the same: that is said, and
-//! `Name.qml` is not read for it ([`give_way`], [`unread_in_place`]).
+//! is not UTF-8, say, or is a link, which would lead out of the layer:
+//! [`LINK`]) has the name all the same: that is said, and `Name.qml` is
+//! not read for it ([`give_way`], [`left_for`]).
 //! Between two layers, the one on top has the name whichever
 //! extension its file has ([`lay_over`]), as a user's file over the
 //! application's: what is under it is no clash, and is read again once the
@@ -128,6 +129,28 @@ pub fn unread_in_place(read: &str) -> String {
     format!("`{name}` has its name, and cannot be read")
 }
 
+/// Why a file that is a link is not read: what it leads to may be outside
+/// the directory its layer is.
+pub const LINK: &str = "a link, which the compile does not follow";
+
+/// As [`unread_in_place`], where the file `read` is a link.
+#[must_use]
+pub fn link_in_place(read: &str) -> String {
+    let name = read.rsplit(['/', '\\']).next().unwrap_or(read);
+    format!("`{name}` has its name, and is a link, which is not followed")
+}
+
+/// Why a file is left out for `first`, the file of its layer that has its
+/// name, where `unread` is why `first` was not read, if it was not.
+#[must_use]
+pub fn left_for(first: &str, unread: Option<&str>) -> String {
+    match unread {
+        None => read_in_place(first),
+        Some(LINK) => link_in_place(first),
+        Some(_) => unread_in_place(first),
+    }
+}
+
 /// Takes out of the layer `files` what gives way to `unread`, a file of the
 /// layer that is there and cannot be read: whether there was anything.
 pub fn give_way<T>(files: &mut BTreeMap<String, T>, unread: &str) -> bool {
@@ -194,6 +217,17 @@ mod tests {
         assert_eq!(
             unread_in_place("a/Card.ljos"),
             "`Card.ljos` has its name, and cannot be read"
+        );
+    }
+
+    #[test]
+    fn a_file_is_said_to_be_left_out_for_what_became_of_the_one_with_its_name() {
+        let left = |unread| left_for("a/Card.ljos", unread);
+        assert_eq!(left(None), read_in_place("Card.ljos"));
+        assert_eq!(left(Some("not UTF-8")), unread_in_place("Card.ljos"));
+        assert_eq!(
+            left(Some(LINK)),
+            "`Card.ljos` has its name, and is a link, which is not followed"
         );
     }
 

@@ -497,7 +497,10 @@ impl Checked {
                 }
             }
             self.files += 1;
-            keys.push(file.name());
+            // A script that cannot be read is no member of the project's.
+            if ljos_ir::files::is_component_file(&file.name()) {
+                keys.push(file.name());
+            }
             let name = shown_name(label, &file.name());
             let diagnostics = match &file.result {
                 Ok(compiled) => {

@@ -90,12 +90,15 @@ pub struct Project<O> {
     displaced: BTreeMap<String, String>,
     /// Where each file read from disk is ([`Self::load_roots`]).
     paths: BTreeMap<String, PathBuf>,
-    /// The QML files under the roots that were not read, by key and where
+    /// The files under the roots that were not read, by key and where
     /// each is, with why ([`Self::left_out`]).
     left_out: BTreeMap<(String, PathBuf), String>,
     /// The keys of a component file that is there and cannot be read, with
     /// its extension and why ([`Self::unreadable`]).
     unreadable: BTreeMap<String, (Dialect, String)>,
+    /// The scripts, shaders and declarations that are there and cannot be
+    /// read, by key, with why ([`Self::unread_import`]).
+    unread_imports: BTreeMap<String, String>,
     /// The keys whose file is `.ljos`, of Ljós's API whatever it imports
     /// (docs/DIALECT.md §4.23); every other file is `.qml`.
     ljos: BTreeSet<String>,
@@ -166,9 +169,27 @@ struct Tree {
     resource_dirs: Vec<(String, PathBuf)>,
 }
 
-/// Why a component file that is there was not read.
-pub(crate) fn why_unread(e: &std::io::Error) -> String {
-    if e.kind() == std::io::ErrorKind::InvalidData {
+/// The error of a link, which [`read_source`] does not follow.
+#[derive(Debug, thiserror::Error)]
+#[error("{}", file_names::LINK)]
+struct NotFollowed;
+
+/// The text of a project's file. A link is a file that cannot be read: what
+/// it leads to may be outside the project's directory.
+pub(crate) fn read_source(path: &Path) -> std::io::Result<String> {
+    if path.is_symlink() {
+        return Err(std::io::Error::other(NotFollowed));
+    }
+    std::fs::read_to_string(path)
+}
+
+/// Why a project's file that is there was not read, by the error of
+/// reading it.
+#[must_use]
+pub fn why_unread(e: &std::io::Error) -> String {
+    if e.get_ref().is_some_and(|e| e.is::<NotFollowed>()) {
+        file_names::LINK.to_owned()
+    } else if e.kind() == std::io::ErrorKind::InvalidData {
         "not UTF-8".to_owned()
     } else {
         format!("cannot be read: {e}")
@@ -186,6 +207,7 @@ impl<O: TypeOracle> Project<O> {
             paths: BTreeMap::new(),
             left_out: BTreeMap::new(),
             unreadable: BTreeMap::new(),
+            unread_imports: BTreeMap::new(),
             ljos: BTreeSet::new(),
             clashes: BTreeSet::new(),
             scripts: BTreeMap::new(),
@@ -347,6 +369,56 @@ impl<O: TypeOracle> Project<O> {
             Some(unreadable) => self.unreadable.insert(key.to_owned(), unreadable),
             None => self.unreadable.remove(key),
         };
+    }
+
+    /// Why the script, the shader or the declarations at `path` (from the
+    /// root, with the suffix) are there and were not read. None once one is
+    /// in, a later root's too.
+    pub fn unread_import(&self, path: &str) -> Option<&str> {
+        self.unread_imports.get(path).map(String::as_str)
+    }
+
+    /// Every [`unread_import`](Self::unread_import): the paths, in order,
+    /// each with why.
+    pub fn unread_imports(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.unread_imports
+            .iter()
+            .map(|(path, why)| (path.as_str(), why.as_str()))
+    }
+
+    /// Says what [`unread_import`](Self::unread_import) of `path` is now
+    /// ([`why_unread`]), for a project whose files are read elsewhere or
+    /// change after they were read.
+    pub fn set_unread_import(&mut self, path: &str, why: Option<String>) {
+        match why {
+            Some(why) => self.unread_imports.insert(path.to_owned(), why),
+            None => self.unread_imports.remove(path),
+        };
+    }
+
+    /// The file of `key`, a component file's or an import's, that is there
+    /// and cannot be read: its name, and why.
+    pub(crate) fn unread_file(&self, key: &str) -> Option<(String, &str)> {
+        self.unreadable(key)
+            .map(|(dialect, why)| (dialect.file_name(key), why))
+            .or_else(|| self.unread_import(key).map(|why| (key.to_owned(), why)))
+    }
+
+    /// The text of the script, the shader or the declarations at `path`, to
+    /// be added as `key`. One that is there and cannot be read is
+    /// [`left_out`](Self::left_out), of the first root that has it.
+    fn read_imported(&mut self, path: &Path, key: &str) -> Option<String> {
+        match read_source(path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) if self.unread_imports.contains_key(key) => None,
+            Err(e) => {
+                let why = why_unread(&e);
+                self.unread_imports.insert(key.to_owned(), why.clone());
+                self.left_out.insert((key.to_owned(), path.to_owned()), why);
+                None
+            }
+        }
     }
 
     /// Lowers each file written against Qt's API to Ljós's as it comes in,
@@ -621,6 +693,7 @@ impl<O: TypeOracle> Project<O> {
     /// A script of the path of a lowered file's rows module takes that
     /// module's place, and the file's tables stay ListModels.
     pub fn add_script(&mut self, path: &str, source: impl Into<String>) {
+        self.unread_imports.remove(path);
         self.disown(path);
         self.put_script(path, source.into());
         if self.compat_changed(qml_compat::Changed::Script(path)) {
@@ -660,6 +733,7 @@ impl<O: TypeOracle> Project<O> {
     /// type a file names by an import of it (`import "ripple.wgsl" as
     /// Ripple`), whose properties are its uniforms ([`crate::shader`]).
     pub fn add_shader(&mut self, path: &str, source: impl Into<String>) {
+        self.unread_imports.remove(path);
         let source = source.into();
         let made = crate::shader::files(path, &source);
         self.shaders.insert(path.to_string(), source);
@@ -701,6 +775,7 @@ impl<O: TypeOracle> Project<O> {
     /// Adds the declarations at `path` (`calc.d.ts`) of the JavaScript
     /// file beside them.
     pub fn add_declarations(&mut self, path: &str, source: impl Into<String>) {
+        self.unread_imports.remove(path);
         self.declarations.insert(path.to_string(), source.into());
     }
 
@@ -768,6 +843,7 @@ impl<O: TypeOracle> Project<O> {
     /// Forgets the JavaScript file at `path`. A lowered file whose rows
     /// module is at that path is lowered again, and given it.
     pub fn remove_script(&mut self, path: &str) {
+        self.unread_imports.remove(path);
         self.disown(path);
         self.drop_script(path);
         if self.compat_changed(qml_compat::Changed::Script(path)) {
@@ -1090,8 +1166,7 @@ impl<O: TypeOracle> Project<O> {
         prefix: &str,
         found: &mut Vec<(String, PathBuf, Module)>,
     ) -> Result<(), Error> {
-        let mut links = Vec::new();
-        let dirs = scan_noting_links(root, &mut links).map_err(|source| Error::Io {
+        let dirs = scan(root).map_err(|source| Error::Io {
             path: root.to_owned(),
             source,
         })?;
@@ -1106,19 +1181,10 @@ impl<O: TypeOracle> Project<O> {
             .collect();
         let earlier_scripts: HashSet<String> = self.scripts.keys().cloned().collect();
         let mut left_out = Vec::new();
-        for path in links.into_iter().filter(|path| is_component_path(path)) {
-            if let Some(key) = key(&path) {
-                left_out.push((
-                    key,
-                    path,
-                    "a link, which the compile does not follow".to_owned(),
-                ));
-            }
-        }
         // What this root gave, so a `.qml` file beside the `.ljos` one of
         // its name is told apart from one an earlier root has.
-        // One that cannot be read has its name too: false for it.
-        let mut read_here: HashMap<String, (PathBuf, bool)> = HashMap::new();
+        // One that cannot be read has its name too: with why, for it.
+        let mut read_here: HashMap<String, (PathBuf, Option<String>)> = HashMap::new();
         for (dir, names) in &dirs {
             // Of two files of one name, the first is the one read.
             let component_files = file_names::Dialect::READ_ORDER
@@ -1133,18 +1199,13 @@ impl<O: TypeOracle> Project<O> {
                 let Some(key) = key(&path) else {
                     continue;
                 };
-                if let Some((first, read)) = read_here.get(&key) {
-                    let first = first.to_string_lossy();
-                    let why = if *read {
-                        file_names::read_in_place(&first)
-                    } else {
-                        file_names::unread_in_place(&first)
-                    };
+                if let Some((first, unread)) = read_here.get(&key) {
+                    let why = file_names::left_for(&first.to_string_lossy(), unread.as_deref());
                     left_out.push((key.clone(), path, why));
                     self.clashes.insert(key);
                     continue;
                 }
-                let text = match std::fs::read_to_string(&path) {
+                let text = match read_source(&path) {
                     Ok(text) => text,
                     Err(e) => {
                         let why = why_unread(&e);
@@ -1153,7 +1214,7 @@ impl<O: TypeOracle> Project<O> {
                             self.unreadable
                                 .entry(key.clone())
                                 .or_insert((dialect, why.clone()));
-                            read_here.insert(key.clone(), (path.clone(), false));
+                            read_here.insert(key.clone(), (path.clone(), Some(why.clone())));
                         }
                         left_out.push((key, path, why));
                         continue;
@@ -1165,25 +1226,29 @@ impl<O: TypeOracle> Project<O> {
                     } else {
                         self.add(&key, text);
                     }
-                    read_here.insert(key.clone(), (path.clone(), true));
+                    read_here.insert(key.clone(), (path.clone(), None));
                     self.paths.insert(key, path);
                 }
             }
             for name in names.iter().filter(|name| is_script(name)) {
                 let path = dir.join(name);
-                let (Some(key), Ok(text)) = (key(&path), std::fs::read_to_string(&path)) else {
+                let Some(key) = key(&path) else {
                     continue;
                 };
-                if !earlier_scripts.contains(&key) {
+                if !earlier_scripts.contains(&key)
+                    && let Some(text) = self.read_imported(&path, &key)
+                {
                     self.add_script(&key, text);
                 }
             }
             for name in names.iter().filter(|name| is_shader(name)) {
                 let path = dir.join(name);
-                let (Some(key), Ok(text)) = (key(&path), std::fs::read_to_string(&path)) else {
+                let Some(key) = key(&path) else {
                     continue;
                 };
-                if !self.shaders.contains_key(&key) {
+                if !self.shaders.contains_key(&key)
+                    && let Some(text) = self.read_imported(&path, &key)
+                {
                     self.add_shader(&key, text);
                 }
             }
@@ -1191,10 +1256,12 @@ impl<O: TypeOracle> Project<O> {
             let at_root = key(dir).is_some_and(|k| k.is_empty());
             for name in declared_beside(names, at_root) {
                 let path = dir.join(name);
-                let (Some(key), Ok(text)) = (key(&path), std::fs::read_to_string(&path)) else {
+                let Some(key) = key(&path) else {
                     continue;
                 };
-                if !self.declarations.contains_key(&key) {
+                if !self.declarations.contains_key(&key)
+                    && let Some(text) = self.read_imported(&path, &key)
+                {
                     self.add_declarations(&key, text);
                 }
             }
@@ -1260,10 +1327,9 @@ impl<O: TypeOracle> Project<O> {
                 };
                 for name in names.iter().filter(|name| is_script(name)) {
                     let path = dir.join(name);
-                    if let (Some(key), Ok(text)) = (
-                        key_under(base, prefix, &path),
-                        std::fs::read_to_string(&path),
-                    ) {
+                    if let Some(key) = key_under(base, prefix, &path)
+                        && let Some(text) = project.read_imported(&path, &key)
+                    {
                         project.add_script(&key, text);
                     }
                 }
@@ -1271,19 +1337,17 @@ impl<O: TypeOracle> Project<O> {
                 // each is read as scripts are, whether reached or not.
                 for name in names.iter().filter(|name| is_shader(name)) {
                     let path = dir.join(name);
-                    if let (Some(key), Ok(text)) = (
-                        key_under(base, prefix, &path),
-                        std::fs::read_to_string(&path),
-                    ) {
+                    if let Some(key) = key_under(base, prefix, &path)
+                        && let Some(text) = project.read_imported(&path, &key)
+                    {
                         project.add_shader(&key, text);
                     }
                 }
                 for name in declared_beside(names, dir_key.is_empty()) {
                     let path = dir.join(name);
-                    if let (Some(key), Ok(text)) = (
-                        key_under(base, prefix, &path),
-                        std::fs::read_to_string(&path),
-                    ) {
+                    if let Some(key) = key_under(base, prefix, &path)
+                        && let Some(text) = project.read_imported(&path, &key)
+                    {
                         project.add_declarations(&key, text);
                     }
                 }
@@ -1491,7 +1555,7 @@ impl<O: TypeOracle> Project<O> {
         };
         let mut paths: Vec<PathBuf> = entries
             .flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file() || t.is_symlink()))
             .map(|e| e.path())
             .filter(|p| is_component_path(p))
             .collect();
@@ -1502,13 +1566,13 @@ impl<O: TypeOracle> Project<O> {
             (order.iter().position(|d| Some(*d) == dialect), p.clone())
         });
         let mut added = Vec::new();
-        let mut unread: HashMap<String, PathBuf> = HashMap::new();
+        let mut unread: HashMap<String, (PathBuf, String)> = HashMap::new();
         for path in paths {
             let Some(key) = key_under(base, prefix, &path) else {
                 continue;
             };
-            if let Some(first) = unread.get(&key) {
-                let why = file_names::unread_in_place(&first.to_string_lossy());
+            if let Some((first, why)) = unread.get(&key) {
+                let why = file_names::left_for(&first.to_string_lossy(), Some(why));
                 self.clashes.insert(key.clone());
                 self.left_out.insert((key, path), why);
                 continue;
@@ -1525,15 +1589,16 @@ impl<O: TypeOracle> Project<O> {
                 }
                 continue;
             }
-            let text = match std::fs::read_to_string(&path) {
+            let text = match read_source(&path) {
                 Ok(text) => text,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(e) => {
                     let why = why_unread(&e);
                     let dialect = Dialect::of(&path.to_string_lossy()).unwrap_or_default();
                     self.unreadable.insert(key.clone(), (dialect, why.clone()));
-                    self.left_out.insert((key.clone(), path.clone()), why);
-                    unread.insert(key, path);
+                    self.left_out
+                        .insert((key.clone(), path.clone()), why.clone());
+                    unread.insert(key, (path, why));
                     continue;
                 }
             };
@@ -1576,11 +1641,13 @@ impl<O: TypeOracle> Project<O> {
         self.sources.keys().map(String::as_str)
     }
 
-    /// The QML files under the roots [`load_roots`](Self::load_roots)
-    /// did not read, in key order, each with where it is and why: one that
-    /// is not UTF-8 or cannot be read, the one of the other extension beside
-    /// the file that has the name, and a link, which the walk does not
-    /// follow so that it stays in the project.
+    /// The files under the roots [`load_roots`](Self::load_roots) did not
+    /// read, in key order, each with where it is and why: one that is not
+    /// UTF-8 or cannot be read, a link, which is not followed so that the
+    /// project stays in its directory, and the component file of the other
+    /// extension beside the one that has the name. A script, a shader and
+    /// the declarations of a script are among them, by their paths from the
+    /// root with the suffix.
     pub fn left_out(&self) -> impl Iterator<Item = (&str, &Path, &str)> {
         self.left_out
             .iter()
@@ -1902,7 +1969,7 @@ impl<'p, O: TypeOracle> Around<'p, O> {
             (None, Some(tree)) => on_disk(&tree.root.join(file))?,
             (None, None) => return None,
         };
-        qml_compat::root(&std::fs::read_to_string(path).ok()?)
+        qml_compat::root(&read_source(&path).ok()?)
     }
 
     /// The root object of the file `name` beside the file `key`, held, else
@@ -1927,8 +1994,7 @@ impl<'p, O: TypeOracle> Around<'p, O> {
             (None, Some(tree)) => on_disk(&tree.root.join(&sibling))?,
             (None, None) => return None,
         };
-        let text = std::fs::read_to_string(path).ok()?;
-        qml_compat::root(&text)
+        qml_compat::root(&read_source(&path).ok()?)
     }
 }
 
@@ -2184,12 +2250,6 @@ pub fn files_below_naming(
     Ok(())
 }
 
-/// Every directory under the root worth reading, with its file names, in
-/// order.
-fn scan(root: &Path) -> std::io::Result<Vec<(PathBuf, Vec<String>)>> {
-    scan_noting_links(root, &mut Vec::new())
-}
-
 fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension().is_some_and(|x| x == extension)
 }
@@ -2207,17 +2267,26 @@ pub fn is_component_path(path: &Path) -> bool {
 fn on_disk(stem: &Path) -> Option<PathBuf> {
     let name = stem.file_name()?.to_string_lossy().into_owned();
     let ljos = stem.with_file_name(Dialect::Ljos.file_name(&name));
-    if ljos.is_file() {
+    if ljos.is_file() || ljos.is_symlink() {
         return Some(ljos);
     }
     Some(stem.with_file_name(Dialect::Qml.file_name(&name)))
 }
 
-/// [`scan`], putting each link it does not follow in `links`.
-fn scan_noting_links(
-    root: &Path,
-    links: &mut Vec<PathBuf>,
-) -> std::io::Result<Vec<(PathBuf, Vec<String>)>> {
+/// Whether the compile reads `name` as a source: a component file, a
+/// script, a shader or declarations.
+fn is_source(name: &str) -> bool {
+    file_names::is_component_file(name)
+        || is_script(name)
+        || is_shader(name)
+        || name.ends_with(".d.ts")
+        || name.ends_with(".d.mts")
+}
+
+/// Every directory under the root worth reading, with its file names, in
+/// order. A source that is a link is among them, for [`read_source`] to say
+/// that it is not followed; no other link is.
+fn scan(root: &Path) -> std::io::Result<Vec<(PathBuf, Vec<String>)>> {
     // The root itself has to be there; what is below is read as it can be.
     std::fs::read_dir(root)?;
     let mut out = Vec::new();
@@ -2237,7 +2306,7 @@ fn scan_noting_links(
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() && !skipped_dir(&name) => stack.push(entry.path()),
                 Ok(kind) if kind.is_file() => names.push(name),
-                Ok(kind) if kind.is_symlink() => links.push(entry.path()),
+                Ok(kind) if kind.is_symlink() && is_source(&name) => names.push(name),
                 _ => {}
             }
         }

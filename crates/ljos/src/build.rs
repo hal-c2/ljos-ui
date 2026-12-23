@@ -2269,7 +2269,8 @@ fn merge(into: &mut Reach, from: Reach) {
 /// [`ljos_ir::files::lay_over`]), with `style`, the one the
 /// compile chose.
 fn sources_of(dirs: &[&Path], style: Option<ControlsStyle>) -> PackSources {
-    /// `unread` takes the component files that are there and cannot be read.
+    /// `unread` takes the files that are there and are not read: the
+    /// compile follows no link, so the text of one is not carried.
     fn walk(
         root: &Path,
         dir: &Path,
@@ -2284,7 +2285,11 @@ fn sources_of(dirs: &[&Path], style: Option<ControlsStyle>) -> PackSources {
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
                 continue;
             };
-            if path.is_dir() {
+            // `file_type` does not follow a link.
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
                 if !ljos_compiler::skipped_dir(name) {
                     walk(root, &path, files, unread);
                 }
@@ -2297,6 +2302,10 @@ fn sources_of(dirs: &[&Path], style: Option<ControlsStyle>) -> PackSources {
                 continue;
             };
             let key: Vec<&str> = relative.iter().filter_map(|p| p.to_str()).collect();
+            if kind.is_symlink() {
+                unread.push(key.join("/"));
+                continue;
+            }
             match std::fs::read_to_string(&path) {
                 Ok(text) => {
                     files.insert(key.join("/"), text);

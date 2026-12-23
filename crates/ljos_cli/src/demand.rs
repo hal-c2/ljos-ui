@@ -93,6 +93,8 @@ impl<O: TypeOracle> OnDemand<O> {
             left_out: RefCell::new(HashSet::new()),
             say,
         };
+        // Every one was read above, whatever the entry reaches.
+        source.tell_left_out(|_, path| ljos_ir::Dialect::of(&path.to_string_lossy()).is_none());
         source.reach(entry).map_err(|first| {
             let name = source.project.borrow().file_name(entry);
             anyhow::anyhow!("{name}:{first}")
@@ -110,14 +112,14 @@ impl<O: TypeOracle> OnDemand<O> {
         let Some(result) = ahead.or_else(|| self.compile(key)) else {
             // One that is there and cannot be read is no file of the
             // project, and is not the same as none.
-            self.tell_left_out(ljos_front::project::directory(key));
+            self.tell_left_out_beside(key);
             if let Some((dialect, why)) = self.project.borrow().unreadable(key) {
                 let mut done = self.done.borrow_mut();
                 done.insert_failure_as(key, dialect, why.to_owned());
             }
             return Ok(());
         };
-        self.tell_left_out(ljos_front::project::directory(key));
+        self.tell_left_out_beside(key);
         let mut done = self.done.borrow_mut();
         match result {
             Ok(c) if !c.has_errors() => {
@@ -149,14 +151,19 @@ impl<O: TypeOracle> OnDemand<O> {
         }
     }
 
-    /// Tells which files of the directory `dir` are not read, now that one
-    /// of it runs.
-    fn tell_left_out(&self, dir: &str) {
+    /// Tells which files of the directory of `key` are not read, now that
+    /// `key` runs.
+    fn tell_left_out_beside(&self, key: &str) {
+        let dir = ljos_front::project::directory(key);
+        self.tell_left_out(|key, _| ljos_front::project::directory(key) == dir);
+    }
+
+    /// Tells which files are not read, of those `of` says by their key and
+    /// where they are, each once.
+    fn tell_left_out(&self, of: impl Fn(&str, &Path) -> bool) {
         let project = self.project.borrow();
         for (key, path, why) in project.left_out() {
-            if ljos_front::project::directory(key) != dir
-                || !self.left_out.borrow_mut().insert(path.to_owned())
-            {
+            if !of(key, path) || !self.left_out.borrow_mut().insert(path.to_owned()) {
                 continue;
             }
             let name = ljos_ir::Dialect::of(&path.to_string_lossy())

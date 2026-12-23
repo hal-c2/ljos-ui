@@ -721,10 +721,7 @@ fn a_module_that_imports_one_that_cannot_be_read_is_told_so() {
 #[test]
 fn a_shader_and_declarations_that_cannot_be_read_are_said_to_be() {
     let dir = tempfile::tempdir().unwrap();
-    write_tree(
-        dir.path(),
-        &[("calc.js", "function side() { return 1 }\n")],
-    );
+    write_tree(dir.path(), &[("calc.js", "function side() { return 1 }\n")]);
     for name in ["glow.frag", "calc.d.ts", "alone.d.ts"] {
         std::fs::write(dir.path().join(name), NOT_TEXT).unwrap();
     }

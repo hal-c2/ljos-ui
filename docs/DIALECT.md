@@ -3844,14 +3844,22 @@ cannot read says so in its name, and so does a component that Qt cannot.
   it. A `.ljos` file that is there and cannot be read (it is not UTF-8, or
   the system refuses it) has the name all the same: `ljos check`, a run and
   a reload say that it cannot be read, and none reads the `.qml` in its
-  place. Where a save leaves it so, that is a fault as one that does not
-  compile is, and what ran stays until the file is mended or removed.
-  `qml-ljos-syntax`'s
-  rename never lands on an existing file; where the `.ljos` is there,
-  the fix is not offered and the message names the file in the way.
+  place. A file that is a link is such a file: a project stays in its
+  directory, so the link is not followed, and that is said. Where a save
+  leaves a file so, that is a fault as one that does not compile is, and
+  what ran stays until the file is mended or removed. (A user's directory
+  follows a link that stays in it, and refuses one that leads out.)
+  `qml-ljos-syntax`'s rename never lands on an existing file; where the
+  `.ljos` is there, the fix is not offered and the message names the file in
+  the way.
   `ljos migrate` keeps such a `.qml` file as it is, neither lowered nor
   renamed, says which file is in the way, and exits with status 2: lowered
   in place it would be Ljós's API in a `.qml` file, which does not run.
+- **Scripts that cannot be read.** A script, a shader and the declarations
+  of a script are said the same way where they are there and cannot be
+  read: `left-out`, a warning of a run and a build, and a finding that
+  `ljos check` fails for. What imports such a script does not compile
+  (`script-unavailable`), and says which script and why.
 - **One name in two places.** Files laid over others are another matter:
   a user's file over the application's (`App::user_qml`), and a file of an
   earlier directory over a later one's (`-I`, `App::qml_dirs`). The

@@ -499,6 +499,9 @@ fn project(root: &Path, imports: &[PathBuf]) -> anyhow::Result<Project<QtTypeOra
     for (path, text) in found.shaders() {
         project.add_shader(path, text);
     }
+    for (path, why) in found.unread_imports() {
+        project.set_unread_import(path, Some(why.to_owned()));
+    }
     for dir in imports {
         add_import(&mut project, root, dir);
     }
@@ -525,9 +528,11 @@ fn add_scripts_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
             return;
         }
         for key in unread {
-            // One that is not there is the compiler's to report.
-            if let Ok(text) = std::fs::read_to_string(dir_of(root, &key)) {
-                project.add_script(&key, text);
+            match std::fs::read_to_string(dir_of(root, &key)) {
+                Ok(text) => project.add_script(&key, text),
+                // One that is not there is the compiler's to report.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => project.set_unread_import(&key, Some(ljos_compiler::why_unread(&e))),
             }
             read.insert(key);
         }
@@ -539,9 +544,11 @@ fn add_scripts_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
 /// nothing, so one pass reads them all.
 fn add_shaders_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
     for key in project.unread_shaders() {
-        // One that is not there is the compiler's to report.
-        if let Ok(text) = std::fs::read_to_string(dir_of(root, &key)) {
-            project.add_shader(&key, text);
+        match std::fs::read_to_string(dir_of(root, &key)) {
+            Ok(text) => project.add_shader(&key, text),
+            // One that is not there is the compiler's to report.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => project.set_unread_import(&key, Some(ljos_compiler::why_unread(&e))),
         }
     }
 }

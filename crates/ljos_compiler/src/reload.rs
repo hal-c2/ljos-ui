@@ -167,9 +167,9 @@ pub struct ReloadSession<O> {
     /// The scripts saved since the start that do not parse: no build is
     /// offered while one is.
     broken_scripts: BTreeMap<String, CompileFault>,
-    /// The component files a save since the start left unreadable
-    /// ([`Project::unreadable`]): no build is offered while one is, and
-    /// what ran of it stays.
+    /// The component files and the scripts a save since the start left
+    /// unreadable ([`Project::unread_file`]): no build is offered while one
+    /// is, and what ran of it stays.
     unread: BTreeSet<String>,
     /// For a session [`open_reaching`](Self::open_reaching): the files
     /// the program was found to reach, which a rescan reaches again. None:
@@ -398,6 +398,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         let mut clashes = Vec::new();
         let mut unreadable = Vec::new();
         let mut unread = Vec::new();
+        let mut unread_scripts = Vec::new();
         if users {
             let (mut user, refused) = layer.dir.list(Self::users_file);
             let mut users: BTreeSet<String> = user.keys().cloned().collect();
@@ -411,6 +412,12 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             }
             not_read.retain(|(name, why)| {
                 let Some((key, dialect)) = ljos_ir::files::split(name) else {
+                    if is_script(name) {
+                        unread_scripts.push(((*name).clone(), why.fault().message));
+                        if matches!(why, Refusal::Unread(..)) {
+                            unread.push((*name).clone());
+                        }
+                    }
                     return true;
                 };
                 if ljos_ir::files::gives_way_to(name, |other| users.contains(other)).is_some() {
@@ -433,20 +440,16 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             // compile does. At the start there is none, and the
             // application's file is used.
             for (name, _) in not_read {
-                let key = if is_script(name) {
-                    Some(name.as_str())
+                let ran = if is_script(name) {
+                    let text = self.project.own_script(name);
+                    text.map(|text| (name.clone(), text.to_owned()))
                 } else {
-                    ljos_ir::files::split(name).map(|(key, _)| key)
-                };
-                if let Some((key, text)) = key.and_then(|key| self.sources.get_key_value(key)) {
                     // What ran may have the other extension.
-                    let ran = if is_script(key) {
-                        key.clone()
-                    } else {
-                        self.project.file_name(key)
-                    };
-                    ljos_ir::files::lay_over(&mut texts, [(ran, text.clone())]);
-                }
+                    let key = ljos_ir::files::stem(name);
+                    let text = self.sources.get(key);
+                    text.map(|text| (self.project.file_name(key), text.clone()))
+                };
+                ljos_ir::files::lay_over(&mut texts, ran);
             }
             // The build tells of those that cannot be read, as of any save
             // that does not compile.
@@ -482,6 +485,9 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         }
         for (key, dialect, why) in unreadable {
             self.project.set_unreadable(&key, Some((dialect, why)));
+        }
+        for (key, why) in unread_scripts {
+            self.project.set_unread_import(&key, Some(why));
         }
         self.note_unread(&ran, unread);
         let sources: BTreeMap<String, String> = self
@@ -653,14 +659,15 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// cannot be: the ones `ran` does not say it of are a save's.
     fn note_unread(&mut self, ran: &Project<O>, found: Vec<String>) {
         let project = &self.project;
-        self.unread.retain(|key| project.unreadable(key).is_some());
+        self.unread.retain(|key| project.unread_file(key).is_some());
         let new = found
             .into_iter()
-            .filter(|key| ran.unreadable(key) != project.unreadable(key));
+            .filter(|key| ran.unread_file(key) != project.unread_file(key));
         self.unread.extend(new);
     }
 
-    /// The component files a save since the start left unreadable, by key.
+    /// The component files and the scripts a save since the start left
+    /// unreadable, by key.
     pub fn unread(&self) -> &BTreeSet<String> {
         &self.unread
     }
@@ -671,31 +678,39 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     }
 
     fn unread_fault(&self, key: &str) -> Option<CompileFault> {
-        let (dialect, why) = self.project.unreadable(key)?;
+        let (file, why) = self.project.unread_file(key)?;
         Some(CompileFault {
-            file: dialect.file_name(key),
+            file,
             line: 0,
             column: 0,
             message: why.to_owned(),
         })
     }
 
-    /// The file `path`, a component file which has the name `key`, is there
-    /// and cannot be read, because of `e`: whether that is news, which the
-    /// next build tells. What runs of the key stays, and the file of the
-    /// other extension beside it is not read for it.
+    /// The file `path`, a component file which has the name `key` or the
+    /// script `key`, is there and cannot be read, because of `e`: whether
+    /// that is news, which the next build tells. What runs of the key stays,
+    /// and the file of the other extension beside a component file is not
+    /// read for it.
     pub fn set_unread(&mut self, key: &str, path: &Path, e: &std::io::Error) -> bool {
-        let Some(dialect) = ljos_ir::Dialect::of(&path.to_string_lossy()) else {
-            return false;
-        };
-        let plain = crate::project::plain_of(key);
-        let dir = ljos_front::project::directory(plain.as_deref().unwrap_or(key));
-        if !self.project.has_read(dir) {
-            return false;
-        }
         let why = crate::project::why_unread(e);
-        let known = self.project.unreadable(key) == Some((dialect, why.as_str()));
-        self.project.set_unreadable(key, Some((dialect, why)));
+        let known = if is_script(key) {
+            let known = self.project.unread_import(key) == Some(why.as_str());
+            self.project.set_unread_import(key, Some(why));
+            known
+        } else {
+            let Some(dialect) = ljos_ir::Dialect::of(&path.to_string_lossy()) else {
+                return false;
+            };
+            let plain = crate::project::plain_of(key);
+            let dir = ljos_front::project::directory(plain.as_deref().unwrap_or(key));
+            if !self.project.has_read(dir) {
+                return false;
+            }
+            let known = self.project.unreadable(key) == Some((dialect, why.as_str()));
+            self.project.set_unreadable(key, Some((dialect, why)));
+            known
+        };
         // A refusal is told by `take_refused`.
         let refused =
             e.kind() == std::io::ErrorKind::PermissionDenied && e.raw_os_error().is_none();
@@ -706,6 +721,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// was held for it.
     pub fn read_again(&mut self, key: &str) -> bool {
         self.project.set_unreadable(key, None);
+        self.project.set_unread_import(key, None);
         self.unread.remove(key)
     }
 
@@ -727,10 +743,17 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// [`PermissionDenied`](std::io::ErrorKind::PermissionDenied). A
     /// refused save is a fault as a broken one is: what runs is kept, and
     /// only a file that is gone ([`NotFound`](std::io::ErrorKind::NotFound))
-    /// gives way to the application's own.
+    /// gives way to the application's own. Any other session follows no
+    /// link of a component file or a script, as its first reading did not;
+    /// a theme, which is no part of the compile, may be one.
     pub fn read_file(&mut self, path: &Path) -> std::io::Result<String> {
         let Some(layer) = &mut self.layer else {
-            return std::fs::read_to_string(path);
+            return if crate::project::is_component_path(path) || is_script(&path.to_string_lossy())
+            {
+                crate::project::read_source(path)
+            } else {
+                std::fs::read_to_string(path)
+            };
         };
         match layer.dir.read(path) {
             Ok(text) => Ok(text),
@@ -1032,7 +1055,15 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         };
         let ran = std::mem::replace(&mut self.project, project);
         self.project.set_compat(self.lower);
-        let unread = self.project.unreadable_keys().map(str::to_owned).collect();
+        // A shader or declarations that cannot be read are said and hold
+        // no build: no save of one is watched for, to say it is mended.
+        let scripts = self.project.unread_imports().map(|(key, _)| key);
+        let unread = self
+            .project
+            .unreadable_keys()
+            .chain(scripts.filter(|key| is_script(key)))
+            .map(str::to_owned)
+            .collect();
         self.note_unread(&ran, unread);
         // A broken script stays refused until it is mended or gone.
         let project = &self.project;
@@ -1135,20 +1166,27 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// where it would be.
     fn path_named(&self, name: &str) -> Option<PathBuf> {
         let mut paths = self.paths_named(name);
-        let there = paths.iter().position(|p| p.exists()).unwrap_or(0);
+        let links = self.layer.is_none();
+        let there = paths
+            .iter()
+            .position(|p| p.exists() || (links && p.is_symlink()))
+            .unwrap_or(0);
         (there < paths.len()).then(|| paths.swap_remove(there))
     }
 
     /// The component file `key` as it is on the disk now: the first place
-    /// that has a file of either extension says which.
+    /// that has a file of either extension says which. A link has its name
+    /// wherever it leads, as it is not followed; a user's is, within their
+    /// directory, so one that leads nowhere is no file.
     fn on_disk(&self, key: &str) -> Option<OnDisk> {
+        let links = self.layer.is_none();
         let named = ljos_ir::Dialect::READ_ORDER
             .map(|dialect| (dialect, self.paths_named(&dialect.file_name(key))));
         (0..named[0].1.len()).find_map(|place| {
             let mut here = named
                 .iter()
                 .map(|(dialect, paths)| (*dialect, &paths[place]))
-                .filter(|(_, path)| path.is_file());
+                .filter(|(_, path)| path.is_file() || (links && path.is_symlink()));
             let (dialect, path) = here.next()?;
             Some(OnDisk {
                 path: path.clone(),
@@ -1206,16 +1244,16 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
                 file: ljos_ir::Dialect::Qml.file_name(key),
                 line: 0,
                 column: 0,
-                message: if self.project.unreadable(key).is_some() {
-                    ljos_ir::files::unread_in_place(&read)
-                } else {
-                    ljos_ir::files::read_in_place(&read)
-                },
+                message: ljos_ir::files::left_for(
+                    &read,
+                    self.project.unreadable(key).map(|(_, why)| why),
+                ),
             }
         });
         let unread = self
             .project
             .unreadable_keys()
+            .chain(self.project.unread_imports().map(|(key, _)| key))
             .filter(|key| self.layer.is_none() && !self.unread.contains(*key))
             .filter_map(|key| self.unread_fault(key));
         beside.chain(unread).collect()

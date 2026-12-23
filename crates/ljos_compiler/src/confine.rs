@@ -37,8 +37,8 @@ pub enum Refusal {
     /// A name that is not text.
     #[error("{0}: a file name that is not text")]
     Unnamed(String),
-    /// A component file that is there and cannot be read, with why: it is
-    /// not UTF-8, say.
+    /// A component file or a script that is there and cannot be read, with
+    /// why: it is not UTF-8, say.
     #[error("{0}: {1}")]
     Unread(String, String),
 }
@@ -332,12 +332,13 @@ impl UserDir {
                     Err(ReadError::Refused(why)) => refused.push(why),
                     // It has its name, read or not, so it is not passed over.
                     Err(ReadError::Io(e))
-                        if path.is_file() && ljos_ir::files::is_component_file(&relative) =>
+                        if path.is_file()
+                            && (ljos_ir::files::is_component_file(&relative)
+                                || ljos_front::project::is_script(&relative)) =>
                     {
                         refused.push(Refusal::Unread(relative, why_unread(&e)));
                     }
-                    // Gone, or a script being written or not text: its next
-                    // save brings it.
+                    // Gone, or a file nothing imports by its name.
                     Err(ReadError::Io(_)) => {}
                 }
             }
