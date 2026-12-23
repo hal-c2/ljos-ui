@@ -462,12 +462,13 @@ impl Delegates {
         component: Option<ObjectId>,
     ) {
         let s = &self.shared;
-        let rows: Weak<dyn RowsView> = Rc::<Shared>::downgrade(s);
-        engine.note_shown_model(s.owner, model.as_ref(), rows);
-        // A model that brings its delegates needs no component.
-        let model =
-            model.filter(|m| component.is_some() || m.delegate_source() != DelegateSource::View);
         engine.batch(|| {
+            // What hears of it runs once the new model is in.
+            let rows: Weak<dyn RowsView> = Rc::<Shared>::downgrade(s);
+            engine.note_shown_model(s.owner, model.as_ref(), rows);
+            // A model that brings its delegates needs no component.
+            let model = model
+                .filter(|m| component.is_some() || m.delegate_source() != DelegateSource::View);
             // Measured on Qt 6.11: a new delegate takes the old objects
             // away as clearing the model would; a new model leaves them
             // their index and goes in the view's order.
@@ -497,10 +498,9 @@ impl Delegates {
                     let weak = Rc::downgrade(s);
                     m.take_freed_delegates(
                         s.owner,
-                        Some(Rc::new(move |e: &Engine, object, gone| {
-                            if let Some(s) = weak.upgrade() {
-                                s.show_freed(e, object, gone);
-                            }
+                        Some(Rc::new(move |e: &Engine, object, for_good| {
+                            let s = weak.upgrade();
+                            s.is_some_and(|s| s.show_freed(e, object, for_good))
                         })),
                     );
                 }
@@ -688,7 +688,7 @@ impl Shared {
             // that holds it may take it now.
             LetGo::Held => {
                 if let Some(m) = &model {
-                    m.pass_on_delegate(engine, obj);
+                    m.pass_on_delegate(engine, obj, None);
                 }
                 return;
             }
@@ -697,7 +697,7 @@ impl Shared {
                 self.host.removed(engine, index, obj);
                 self.host.released(engine, obj);
                 if let Some(m) = &model {
-                    m.pass_on_delegate(engine, obj);
+                    m.pass_on_delegate(engine, obj, None);
                 }
                 return;
             }
@@ -867,34 +867,36 @@ impl Shared {
     }
 
     /// Shows `object`, which a row here held while another view showed
-    /// it ([`Delegates::set_takes_freed`]).
+    /// it ([`Delegates::set_takes_freed`]), and says whether it did.
     ///
     /// A row that was placed here before a list took it still says
-    /// `shown`. It is placed again only when that list is `gone`: one that
-    /// scrolled the row out of sight will want it back.
-    fn show_freed(&self, engine: &Engine, object: ObjectId, gone: bool) {
+    /// `shown`. It is placed again only once the list let go of it
+    /// `for_good`: one that scrolled the row out of sight will want it
+    /// back.
+    fn show_freed(&self, engine: &Engine, object: ObjectId, for_good: bool) -> bool {
         // Everything here goes with its view.
         if engine.is_going(self.owner) {
-            return;
+            return false;
         }
         let found = {
             let mut st = self.state.borrow_mut();
             let i = st
                 .rows
                 .iter()
-                .position(|r| r.object == Some(object) && (gone || !r.shown) && !r.own);
+                .position(|r| r.object == Some(object) && (for_good || !r.shown) && !r.own);
             i.map(|i| {
                 st.rows[i].shown = true;
                 (i, st.object_from(i + 1))
             })
         };
         let Some((index, before)) = found else {
-            return;
+            return false;
         };
         self.adopt_data(engine, object, index);
         self.placed_changed(engine);
         self.host.allocated(engine, index, object, before);
         self.host.added(engine, index, object);
+        true
     }
 
     /// Holds the object another view has for row `index` (`id` here),
@@ -1928,14 +1930,14 @@ impl ViewDelegates {
     ) {
         let s = &self.shared;
         let rows: Weak<dyn RowsView> = Rc::<ViewShared>::downgrade(s);
-        engine.note_shown_model(s.owner, model.as_ref(), rows);
-        let model =
-            model.filter(|m| component.is_some() || m.delegate_source() != DelegateSource::View);
         // Unparenting a delegate flushes the graph; a layout the same
         // change dirtied (the view's height) would run in the middle and
         // build rows of the model on its way out. It runs once the new
         // model is in.
         engine.batch(|| {
+            engine.note_shown_model(s.owner, model.as_ref(), rows);
+            let model = model
+                .filter(|m| component.is_some() || m.delegate_source() != DelegateSource::View);
             s.destroy_all(engine);
             let old = {
                 let mut st = s.state.borrow_mut();
@@ -2494,7 +2496,7 @@ impl ViewShared {
                 self.host.destroying(engine, obj);
                 let model = self.state.borrow().model.clone();
                 if let Some(m) = model {
-                    m.pass_on_delegate(engine, obj);
+                    m.pass_on_delegate(engine, obj, Some(self.owner));
                 }
                 return;
             }
@@ -2503,7 +2505,7 @@ impl ViewShared {
             (LetGo::Held, Some(obj)) => {
                 let model = self.state.borrow().model.clone();
                 if let Some(m) = model {
-                    m.pass_on_delegate(engine, obj);
+                    m.pass_on_delegate(engine, obj, Some(self.owner));
                 }
                 return;
             }
@@ -2608,6 +2610,8 @@ impl ViewShared {
         }
     }
 
+    /// Ends every delegate, and leaves the rows the view had out of sight
+    /// to whoever holds them.
     fn destroy_all(&self, engine: &Engine) {
         let all: Vec<Held> = {
             let mut st = self.state.borrow_mut();
@@ -2617,6 +2621,10 @@ impl ViewShared {
         };
         for h in all {
             self.destroy(engine, h);
+        }
+        let model = self.state.borrow().model.clone();
+        if let Some(m) = model {
+            m.wants_none_back(engine, self.owner);
         }
     }
 

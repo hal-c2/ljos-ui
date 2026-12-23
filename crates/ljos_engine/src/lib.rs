@@ -263,7 +263,7 @@ pub use meta::{
 };
 pub use model::{
     DelegateFreed, DelegateGone, DelegateMade, DelegateRows, DelegateSource, LetGo, ObjectRows,
-    RowObjects, RowsEdit,
+    RowObjects, RowsEdit, ViewsChanged,
 };
 pub use model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey};
 pub use model::{LjosListModel, ModelSeen, ModelSignals, list_model};

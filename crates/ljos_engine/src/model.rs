@@ -243,11 +243,26 @@ pub trait ItemModel {
         let _ = (holder, take);
     }
 
-    /// The view that let go of `object` with [`LetGo::Shown`] took it out
-    /// of its place: a view that holds it and takes freed objects shows
-    /// it now.
-    fn pass_on_delegate(&self, engine: &Engine, object: ObjectId) {
-        let _ = (engine, object);
+    /// A view let go of `object`, and took it out of its place if it was
+    /// there: a view that holds it and takes freed objects shows it now.
+    /// `wants_back` is the view that let go, when it did only because the
+    /// row is out of its sight: a taker that had placed the object before
+    /// that view took it leaves it to that view, until
+    /// [`ItemModel::wants_none_back`].
+    fn pass_on_delegate(&self, engine: &Engine, object: ObjectId, wants_back: Option<ObjectId>) {
+        let _ = (engine, object, wants_back);
+    }
+
+    /// The view `holder` let go of every row and will not ask for the ones
+    /// it had out of sight: views that take freed objects show those too.
+    fn wants_none_back(&self, engine: &Engine, holder: ObjectId) {
+        let _ = (engine, holder);
+    }
+
+    /// `view` was given this model, or has it no more: it was given
+    /// another, or went ([`Engine::shown_models`]).
+    fn views_changed(&self, engine: &Engine, view: ObjectId) {
+        let _ = (engine, view);
     }
 
     /// Whether the view `holder` is where `object` is shown: false once
@@ -297,14 +312,15 @@ pub trait ItemModel {
 pub(crate) struct Shown(pub(crate) RefCell<HashMap<ObjectId, ShownBy>>);
 
 impl Shown {
-    pub(crate) fn forget(&self, gone: &[ObjectId]) {
+    /// Takes the views among `gone` out, and says which model each had.
+    pub(crate) fn forget(&self, gone: &[ObjectId]) -> Vec<(ObjectId, Rc<dyn ItemModel>)> {
         let mut shown = self.0.borrow_mut();
         if shown.is_empty() {
-            return;
+            return Vec::new();
         }
-        for o in gone {
-            shown.remove(o);
-        }
+        gone.iter()
+            .filter_map(|o| Some((*o, shown.remove(o)?.model.upgrade()?)))
+            .collect()
     }
 }
 
@@ -949,9 +965,14 @@ pub type DelegateMade = Rc<dyn Fn(&Engine, usize, ObjectId)>;
 /// Called with a delegate that is about to be destroyed.
 pub type DelegateGone = Rc<dyn Fn(&Engine, ObjectId)>;
 
-/// Told of an object a view now shows because the view that showed it
-/// let go, or, with true, went ([`ItemModel::take_freed_delegates`]).
-pub type DelegateFreed = Rc<dyn Fn(&Engine, ObjectId, bool)>;
+/// Told of an object the view that showed it let go of
+/// ([`ItemModel::take_freed_delegates`]), and says whether it placed it.
+/// With true nobody wants it back; with false the view that let go may, and
+/// an object that was placed before that view took it is left to it.
+pub type DelegateFreed = Rc<dyn Fn(&Engine, ObjectId, bool) -> bool>;
+
+/// Called with a view that was given the model or has it no more.
+pub type ViewsChanged = Rc<dyn Fn(&Engine, ObjectId)>;
 
 /// A model together with the component of its rows' delegates: what Qt's
 /// `DelegateModel` is to a view. Every view of it is told to start over
@@ -969,6 +990,7 @@ pub struct DelegateRows {
     allocated: RefCell<Option<DelegateMade>>,
     made: RefCell<Option<DelegateMade>>,
     gone: RefCell<Option<DelegateGone>>,
+    views: RefCell<Option<ViewsChanged>>,
     holds: Rc<RefCell<Holds>>,
 }
 
@@ -988,8 +1010,12 @@ struct Holds {
 struct Hold {
     /// One entry per hold: a view may hold an object twice.
     holders: Vec<ObjectId>,
-    /// The view that placed it, while it is there.
+    /// The view that placed it, while it is there; the one that took it
+    /// over while it is [`Hold::away`].
     shower: Option<ObjectId>,
+    /// The view that let go of it because its row is out of sight, and
+    /// will ask for it again: nobody shows it meanwhile.
+    away: Option<ObjectId>,
     /// Its row's place in [`Holds::at`], while it is there.
     row: Option<usize>,
     /// What the view that made it gave it of its row.
@@ -1001,6 +1027,7 @@ impl Hold {
         Hold {
             holders: Vec::new(),
             shower: None,
+            away: None,
             row: None,
             data: None,
         }
@@ -1180,34 +1207,59 @@ fn keep(engine: &Engine, holds: &Rc<RefCell<Holds>>, object: ObjectId) {
     }
 }
 
-/// `shower` goes, still alive, with what it showed: each of those passes
-/// to a view that still holds it, which owns it from now on and, if it
-/// takes freed objects, shows it. What no other view holds goes with it.
+/// `shower` goes, still alive, with what it showed: each of those, and
+/// each it had out of sight, passes to a view that still holds it, which
+/// owns it from now on and, if it takes freed objects, shows it. What no
+/// other view holds goes with it.
 fn shower_gone(engine: &Engine, holds: &Rc<RefCell<Holds>>, shower: ObjectId) {
-    let freed: Vec<ObjectId> = {
-        let mut h = holds.borrow_mut();
-        h.watched.remove(&shower);
-        let mut freed = Vec::new();
-        for (object, hold) in h.by_object.iter_mut() {
-            if hold.shower == Some(shower) {
-                hold.shower = None;
-                hold.holders.retain(|v| *v != shower);
-                freed.push(*object);
-            }
+    holds.borrow_mut().watched.remove(&shower);
+    let freed = freed_by(holds, shower, |hold| {
+        let showed = hold.shower == Some(shower);
+        if showed {
+            hold.shower = None;
+            hold.holders.retain(|v| *v != shower);
         }
-        freed
-    };
+        showed
+    });
     for object in freed {
         keep(engine, holds, object);
-        pass_on(engine, holds, object, true);
+        pass_on(engine, holds, object, None);
     }
 }
 
+/// The objects `view` had out of sight, which are nobody's to show now, and
+/// those `also` says, in the order of their rows.
+fn freed_by(
+    holds: &Rc<RefCell<Holds>>,
+    view: ObjectId,
+    also: impl Fn(&mut Hold) -> bool,
+) -> Vec<ObjectId> {
+    let mut h = holds.borrow_mut();
+    let mut freed: Vec<(Option<usize>, ObjectId)> = Vec::new();
+    for (object, hold) in h.by_object.iter_mut() {
+        let away = hold.away == Some(view);
+        if away {
+            hold.away = None;
+            hold.shower = None;
+        }
+        if also(hold) || away {
+            freed.push((hold.row, *object));
+        }
+    }
+    freed.sort_unstable();
+    freed.into_iter().map(|(_, o)| o).collect()
+}
+
 /// Gives `object`, which nobody shows, to a view that holds it and takes
-/// freed objects, when only such views hold it. `gone` says that the view
-/// that showed it went.
-fn pass_on(engine: &Engine, holds: &Rc<RefCell<Holds>>, object: ObjectId, gone: bool) {
-    let taker = {
+/// freed objects, when only such views hold it. `wants_back` is as for
+/// [`ItemModel::pass_on_delegate`].
+fn pass_on(
+    engine: &Engine,
+    holds: &Rc<RefCell<Holds>>,
+    object: ObjectId,
+    wants_back: Option<ObjectId>,
+) {
+    let (taker, for_good) = {
         let mut h = holds.borrow_mut();
         if !h.prune(engine, object) {
             return;
@@ -1215,15 +1267,20 @@ fn pass_on(engine: &Engine, holds: &Rc<RefCell<Holds>>, object: ObjectId, gone: 
         let Holds {
             by_object, takers, ..
         } = &mut *h;
-        // A view that holds it and takes nothing (a Repeater) keeps it out
-        // of sight, as Qt 6.12 does: only a row nobody else holds is
-        // taken.
+        // One whose row left the model is on its way out in every view.
         let Some(hold) = by_object
             .get_mut(&object)
-            .filter(|h| h.shower.is_none() && h.holders.iter().all(|v| takers.contains_key(v)))
+            .filter(|h| h.shower.is_none() && h.row.is_some())
         else {
             return;
         };
+        hold.away = hold.away.or(wants_back);
+        // A view that holds it and takes nothing (a Repeater) keeps it out
+        // of sight, as Qt 6.12 does: only a row nobody else holds is
+        // taken.
+        if !hold.holders.iter().all(|v| takers.contains_key(v)) {
+            return;
+        }
         let Some((holder, take)) = hold
             .holders
             .iter()
@@ -1232,10 +1289,14 @@ fn pass_on(engine: &Engine, holds: &Rc<RefCell<Holds>>, object: ObjectId, gone: 
             return;
         };
         hold.shower = Some(holder);
-        take
+        (take, hold.away.is_none())
     };
     keep(engine, holds, object);
-    taker(engine, object, gone);
+    if taker(engine, object, for_good)
+        && let Some(hold) = holds.borrow_mut().by_object.get_mut(&object)
+    {
+        hold.away = None;
+    }
 }
 
 impl core::fmt::Debug for DelegateRows {
@@ -1306,7 +1367,8 @@ impl DelegateRows {
     pub fn recall(&self, engine: &Engine) {
         let views = {
             let holds = self.holds.borrow();
-            let all = holds.by_object.values().flat_map(|h| h.holders.iter());
+            let all = holds.by_object.values();
+            let all = all.flat_map(|h| h.holders.iter().chain(&h.away));
             // One that takes freed rows is who they are called back for.
             all.filter(|v| !holds.takers.contains_key(*v))
                 .copied()
@@ -1326,6 +1388,12 @@ impl DelegateRows {
     /// for what the delegate itself asks about its place.
     pub fn on_allocated(&self, allocated: Option<DelegateMade>) {
         *self.allocated.borrow_mut() = allocated;
+    }
+
+    /// What is told of every view that is given the rows or has them no
+    /// more ([`ItemModel::views_changed`]).
+    pub fn on_views(&self, changed: Option<ViewsChanged>) {
+        *self.views.borrow_mut() = changed;
     }
 }
 
@@ -1430,6 +1498,7 @@ impl ItemModel for DelegateRows {
             hold.holders.push(holder);
             if shows {
                 hold.shower = Some(holder);
+                hold.away = None;
             }
             holds.forget(object, old);
         }
@@ -1461,8 +1530,21 @@ impl ItemModel for DelegateRows {
         };
     }
 
-    fn pass_on_delegate(&self, engine: &Engine, object: ObjectId) {
-        pass_on(engine, &self.holds, object, false);
+    fn pass_on_delegate(&self, engine: &Engine, object: ObjectId, wants_back: Option<ObjectId>) {
+        pass_on(engine, &self.holds, object, wants_back);
+    }
+
+    fn wants_none_back(&self, engine: &Engine, holder: ObjectId) {
+        for object in freed_by(&self.holds, holder, |_| false) {
+            pass_on(engine, &self.holds, object, None);
+        }
+    }
+
+    fn views_changed(&self, engine: &Engine, view: ObjectId) {
+        let changed = self.views.borrow().clone();
+        if let Some(changed) = changed {
+            changed(engine, view);
+        }
     }
 
     fn shows_delegate(&self, engine: &Engine, object: ObjectId, holder: ObjectId) -> bool {
@@ -1983,17 +2065,31 @@ impl Engine {
         model: Option<&Rc<dyn ItemModel>>,
         rows: Weak<dyn RowsView>,
     ) {
-        let mut shown = self.inner.shown.0.borrow_mut();
-        match model {
-            Some(m) => shown.insert(
-                view,
-                ShownBy {
-                    model: Rc::downgrade(m),
-                    rows,
-                },
-            ),
-            None => shown.remove(&view),
+        let before = {
+            let mut shown = self.inner.shown.0.borrow_mut();
+            match model {
+                Some(m) => shown.insert(
+                    view,
+                    ShownBy {
+                        model: Rc::downgrade(m),
+                        rows,
+                    },
+                ),
+                None => shown.remove(&view),
+            }
         };
+        let before = before.and_then(|b| b.model.upgrade());
+        let same = match (&before, model) {
+            (Some(a), Some(b)) => core::ptr::addr_eq(Rc::as_ptr(a), Rc::as_ptr(b)),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        for m in before.iter().chain(model) {
+            m.views_changed(self, view);
+        }
     }
 
     /// The model `obj` is, when it is one.

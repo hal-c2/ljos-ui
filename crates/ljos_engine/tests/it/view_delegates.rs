@@ -1122,6 +1122,124 @@ fn delegates_show_again_a_row_a_list_took_from_them_once_the_list_goes() {
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 
+/// Delegates that take freed rows and had placed every one, and a list
+/// that took row 1 from them.
+struct Taken {
+    rows: Rc<DelegateRows>,
+    list_owner: ObjectId,
+    list: ViewDelegates,
+    /// Kept, or the delegates go.
+    _taker: Delegates,
+    placed: Rc<Placed>,
+    one: ObjectId,
+}
+
+fn a_row_taken_from_delegates(h: &Harness, root: ObjectId) -> Taken {
+    let e = &h.engine;
+    let rows = shared_rows(h, root, None);
+    let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
+    let placed = Rc::new(Placed::default());
+    let taker = Delegates::new(owner, placed.clone(), RemovalOrder::FirstToLast);
+    taker.set_takes_freed(true);
+    taker.set_source(e, Some(rows.clone()), None);
+    let (list_owner, list) = view_of(h, root, &rows);
+    let (one, _) = list.request(e, 1, Urgency::Now).expect("row 1");
+    placed.log.borrow_mut().clear();
+    Taken {
+        rows,
+        list_owner,
+        list,
+        _taker: taker,
+        placed,
+        one,
+    }
+}
+
+/// Ends the list of a [`Taken`] in one way, after the row was scrolled out
+/// of its sight or while it shows it: the delegates place it again, once.
+fn the_row_comes_back(end: impl Fn(&Engine, &Taken)) {
+    for scrolled in [false, true] {
+        let h = engine();
+        let root = h.load(SHARED);
+        let e = &h.engine;
+        let taken = a_row_taken_from_delegates(&h, root);
+        if scrolled {
+            assert!(!taken.list.release(e, taken.one, false));
+            assert!(taken.placed.log.borrow().is_empty(), "it is the list's");
+        }
+        end(e, &taken);
+        assert_eq!(*taken.placed.log.borrow(), ["added1"], "{scrolled}");
+        assert_eq!(taken.rows.shared_delegate(e, 1), Some((taken.one, true)));
+        assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+    }
+}
+
+#[test]
+fn delegates_show_again_a_row_a_list_took_from_them_once_it_is_called_back() {
+    the_row_comes_back(|e, t| {
+        e.put_out_of_use(t.list_owner, OutOfUse::UntilPlaced);
+        t.rows.recall(e);
+        t.rows.recall(e);
+    });
+}
+
+#[test]
+fn delegates_show_again_a_row_a_list_took_from_them_once_it_has_another_model() {
+    the_row_comes_back(|e, t| {
+        t.list.set_source(e, None, None);
+        t.list.set_source(e, None, None);
+    });
+}
+
+#[test]
+fn delegates_show_again_a_row_a_list_took_from_them_once_it_is_destroyed() {
+    the_row_comes_back(|e, t| {
+        e.destroy_now(t.list_owner);
+    });
+}
+
+#[test]
+fn a_list_that_shows_a_row_again_has_it_until_it_lets_go_again() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let t = a_row_taken_from_delegates(&h, root);
+    assert!(!t.list.release(e, t.one, false));
+    let (_, other) = view_of(&h, root, &t.rows);
+    assert_eq!(
+        other.request(e, 1, Urgency::Now).map(|r| r.0),
+        Some(t.one),
+        "another list has it now"
+    );
+    t.list.set_source(e, None, None);
+    assert!(t.placed.log.borrow().is_empty(), "the other list shows it");
+    other.set_source(e, None, None);
+    assert_eq!(*t.placed.log.borrow(), ["added1"]);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_model_is_told_of_the_views_that_come_and_go() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let rows = shared_rows(&h, root, None);
+    let told: Rc<RefCell<Vec<ObjectId>>> = Rc::default();
+    let log = told.clone();
+    rows.on_views(Some(Rc::new(move |_: &Engine, view| {
+        log.borrow_mut().push(view);
+    })));
+    let (first, list) = view_of(&h, root, &rows);
+    let (second, _other) = view_of(&h, root, &rows);
+    assert_eq!(*told.borrow(), [first, second]);
+    list.set_source(e, Some(rows.clone()), None);
+    assert_eq!(*told.borrow(), [first, second], "the same model");
+    list.set_source(e, None, None);
+    e.destroy_now(second);
+    assert_eq!(*told.borrow(), [first, second, first, second]);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
 #[test]
 fn a_replaced_list_lets_go_of_its_rows_and_gets_no_more() {
     let h = engine();
@@ -1256,6 +1374,52 @@ fn a_replaced_repeater_gets_the_rows_that_came_meanwhile_when_it_is_put_back() {
     e.put_in_use(owner);
     assert_eq!(*placed.log.borrow(), ["added2"]);
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// A repeater in an item of its own inside one that was replaced: `leave`
+/// takes the item it is in (the second) out of the replaced one (the
+/// first), and the repeater gets the row that came meanwhile once that item
+/// is in one in use, no sooner.
+fn a_repeater_leaves_what_was_replaced(leave: impl Fn(&Engine, ObjectId, ObjectId)) {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let labels = Labels::of(2);
+    let holder = model_object(&h, root, &labels);
+    let rows = shared_rows(&h, root, e.object_model(holder));
+    let item = || e.create_native(QtObject::default(), Some(root)).unwrap();
+    let (replaced, wrapper, owner, used) = (item(), item(), item(), item());
+    e.set_visual_parent(wrapper, Some(replaced)).unwrap();
+    e.set_visual_parent(owner, Some(wrapper)).unwrap();
+    let placed = Rc::new(Placed::default());
+    let repeater = Delegates::new(owner, placed.clone(), RemovalOrder::FirstToLast);
+    repeater.set_source(e, Some(rows), None);
+    e.put_out_of_use(replaced, OutOfUse::UntilPutBack);
+    labels.insert(e, 2, 9);
+    placed.log.borrow_mut().clear();
+
+    leave(e, replaced, wrapper);
+    assert!(placed.log.borrow().is_empty(), "it has no place yet");
+    labels.insert(e, 3, 10);
+    assert!(placed.log.borrow().is_empty(), "it has no place yet");
+    e.set_visual_parent(wrapper, Some(used)).unwrap();
+    assert_eq!(*placed.log.borrow(), ["added2", "added3"]);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_repeater_moved_out_of_what_was_replaced_gets_the_rows_that_came_meanwhile() {
+    a_repeater_leaves_what_was_replaced(|_, _, _| {});
+    a_repeater_leaves_what_was_replaced(|e, _, wrapper| {
+        e.set_visual_parent(wrapper, None).unwrap();
+    });
+}
+
+#[test]
+fn a_repeater_that_outlives_what_was_replaced_gets_the_rows_that_came_meanwhile() {
+    a_repeater_leaves_what_was_replaced(|e, replaced, _| {
+        e.destroy_now(replaced);
+    });
 }
 
 #[test]
