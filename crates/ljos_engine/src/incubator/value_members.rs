@@ -116,6 +116,27 @@ pub(super) struct Given {
     members: Vec<(Atom, Value)>,
 }
 
+impl Given {
+    /// The member `name` of a `ty` starts again, as a new object's does.
+    pub(super) fn forget(&mut self, ty: &TypeTag, name: &str) {
+        let name = own_name(ty, name);
+        self.members.retain(|(n, _)| *n != name);
+    }
+
+    /// The whole value is given no more; its members may be.
+    pub(super) fn forget_whole(&mut self) {
+        self.whole = None;
+    }
+}
+
+/// `font.size` is Ljós's name for `font.pixelSize`.
+fn own_name<'n>(ty: &TypeTag, name: &'n str) -> &'n str {
+    match name {
+        "size" if *ty == TypeTag::Font => "pixelSize",
+        name => name,
+    }
+}
+
 pub(crate) type SharedMembers = Rc<RefCell<ValueMembers>>;
 type WeakMembers = Weak<RefCell<ValueMembers>>;
 
@@ -135,7 +156,7 @@ impl ValueMembers {
 
     /// The member `name` is `v` from now on, whatever it was bound to.
     pub(crate) fn fix(&mut self, name: &str, v: Value) {
-        let name = self.own_name(name);
+        let name = own_name(&self.ty, name);
         self.bound.retain(|b| b.name != name);
         match &mut self.start {
             Start::Value(on) => {
@@ -153,7 +174,7 @@ impl ValueMembers {
     /// The member `name` follows `give` from now on. Until that gives a
     /// value the member takes, it stays what it is.
     pub(crate) fn follow(&mut self, name: &str, give: Give) {
-        let name = self.own_name(name);
+        let name = own_name(&self.ty, name);
         // On a value, a member given as it is is part of the value.
         let fixed = self.fixed.iter().position(|(n, _)| *n == name);
         let mut last = fixed.map(|at| self.fixed.remove(at).1);
@@ -222,14 +243,6 @@ impl ValueMembers {
         match &self.start {
             Start::Value(v) if self.bound.is_empty() => Some(v.clone()),
             _ => None,
-        }
-    }
-
-    /// `font.size` is Ljós's name for `font.pixelSize`.
-    fn own_name<'n>(&self, name: &'n str) -> &'n str {
-        match name {
-            "size" if self.ty == TypeTag::Font => "pixelSize",
-            name => name,
         }
     }
 

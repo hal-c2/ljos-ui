@@ -44,15 +44,16 @@ use core::cell::RefCell;
 
 use crate::collections::FxHashMap as HashMap;
 use ljos_ir::{
-    CompIdx, CompiledFile, ComponentDef, ComponentKind, ComponentSignature, ExprId, Literal,
-    Members, ObjIdx, ObjRef, ObjectDef, ObjectKey, ObjectValue, PropertyDecl, ReloadOp,
-    ReloadPatch, Resolved, SourceSpan, TypeRef,
+    CompIdx, CompiledFile, ComponentDef, ComponentKind, ComponentSignature, ExprId, Group, Literal,
+    Members, ObjIdx, ObjRef, ObjectDef, ObjectKey, ObjectValue, PropertyBinding, PropertyDecl,
+    ReloadOp, ReloadPatch, Resolved, SourceSpan, TypeRef,
 };
 use ljos_reactive::NodeId;
 
 use super::{Phases, ReloadOutcome, resets};
 use crate::engine::Engine;
 use crate::ids::ObjectId;
+use crate::incubator::value_members::Given;
 use crate::incubator::{AllocFrame, Allocation, Creation, Instance, RootSpec, Target, Template};
 use crate::loader::LoadedFile;
 use crate::meta::{MetaRef, PropertyAccess};
@@ -1839,6 +1840,19 @@ impl Engine {
 
     /// Gives `obj` the member `name` as the new file writes it.
     fn in_place_set(&self, inst: &Rc<Instance>, obj: ObjectId, od: &ObjectDef, name: &str) {
+        self.in_place_give(inst, obj, od, name, None);
+    }
+
+    /// [`Engine::in_place_set`], where the members of the value that is or
+    /// holds `name` last gave `before`: what they give now, unless said.
+    fn in_place_give(
+        &self,
+        inst: &Rc<Instance>,
+        obj: ObjectId,
+        od: &ObjectDef,
+        name: &str,
+        before: Option<Given>,
+    ) {
         let Some(placed) = self.untrack(|| self.in_place_placed(inst, obj, od, name)) else {
             return;
         };
@@ -1863,16 +1877,46 @@ impl Engine {
                     }
                     _ => members,
                 };
-                let before = self.members_given(at.obj, at.prop);
+                let before = before.unwrap_or_else(|| self.members_given(at.obj, at.prop));
                 self.apply_value_members(inst, on, &members, &path, whole, Some(before));
                 at
             }
             Placed::Member { at, members, leaf } => {
-                self.in_place_member(inst, &at, &members, &leaf);
+                let before = before.unwrap_or_else(|| self.members_given(at.obj, at.prop));
+                let whole = super::super::whole_binding(&od.members, &[name.into()])
+                    .filter(|_| self.beside_whole(obj, od, name).is_some());
+                if whole.is_none() {
+                    self.in_place_member(inst, &at, &members, &leaf);
+                }
+                self.in_place_beside(inst, obj, od, name, whole, before);
                 at
             }
         };
         self.reload_forget_assigned(&t);
+    }
+
+    /// The members `od` writes beside the whole value `name` of `obj`:
+    /// `font.bold` beside `font`.
+    fn beside_whole<'d>(&self, obj: ObjectId, od: &'d ObjectDef, name: &str) -> Option<&'d Group> {
+        let g = od.grouped.iter().find(|g| g.path.join(".") == name)?;
+        self.is_value(obj, name).then_some(g)
+    }
+
+    /// Puts the members `od` writes beside the whole value `name` on what
+    /// an edit made of that: on `whole`, the binding it has now, or on the
+    /// value as it is.
+    fn in_place_beside(
+        &self,
+        inst: &Rc<Instance>,
+        obj: ObjectId,
+        od: &ObjectDef,
+        name: &str,
+        whole: Option<&PropertyBinding>,
+        before: Given,
+    ) {
+        if let Some(g) = self.beside_whole(obj, od, name) {
+            self.apply_value_members(inst, obj, &g.members, &g.path, whole, Some(before));
+        }
     }
 
     /// Whether `path` from `obj` leads to a value with members (`font`).
@@ -2133,19 +2177,20 @@ impl Engine {
         }
         // A value (`font`) goes back whole, and what the file still gives
         // of it is put on it again.
-        if let Some((path, _)) = name.rsplit_once('.') {
+        if let Some((path, leaf)) = name.rsplit_once('.') {
             let p: Vec<ljos_ir::Text> = path.split('.').map(ljos_ir::Text::from).collect();
-            if let Some((at, _)) = self.value_target(obj, &p) {
+            if let Some((at, ty)) = self.value_target(obj, &p) {
                 if self.in_place_inner_sets(inst, j, path) {
                     return Err("the component an object is made from gives the value");
                 }
                 if apply {
-                    let before = self.members_given(at.obj, at.prop);
+                    let mut before = self.members_given(at.obj, at.prop);
+                    before.forget(&ty, leaf);
                     self.in_place_reset_to_new(&at);
-                    if let Some(g) = new.grouped.iter().find(|g| g.path[..] == p[..]) {
-                        let whole = super::super::whole_binding(&new.members, &g.path);
-                        let members = &g.members;
-                        self.apply_value_members(inst, obj, members, &g.path, whole, Some(before));
+                    if given_names(new).any(|n| n == path) {
+                        self.in_place_give(inst, obj, new, path, Some(before));
+                    } else {
+                        self.in_place_beside(inst, obj, new, path, None, before);
                     }
                     self.reload_forget_assigned(&at);
                 }
@@ -2159,7 +2204,9 @@ impl Engine {
                 let root = &inner.file.ir.component(inner.comp).objects[0];
                 if gives(root, name) {
                     if apply {
+                        let before = self.whole_let_go(obj, name);
                         self.in_place_set(&inner, obj, root, name);
+                        self.in_place_beside(inst, obj, new, name, None, before);
                     }
                     return Ok(());
                 }
@@ -2215,13 +2262,27 @@ impl Engine {
                 .then(|| self.untrack(|| self.read(at.obj, at.prop)).as_object())
                 .flatten()
                 .filter(|c| self.inner.reload.templates.borrow().contains(c));
+            let before = self.whole_let_go(obj, name);
             self.in_place_reset_to_new(&at);
+            self.in_place_beside(inst, obj, new, name, None, before);
             self.reload_forget_assigned(&at);
             if let Some(c) = template.filter(|c| self.is_alive(*c)) {
                 self.destroy_now(c);
             }
         }
         Ok(())
+    }
+
+    /// What the members of the value `name` of `obj` last gave, once the
+    /// file no longer gives the whole of it.
+    fn whole_let_go(&self, obj: ObjectId, name: &str) -> Given {
+        let path: Vec<ljos_ir::Text> = name.split('.').map(ljos_ir::Text::from).collect();
+        let at = self.untrack(|| self.value_target(obj, &path));
+        let mut before = at
+            .map(|(at, _)| self.members_given(at.obj, at.prop))
+            .unwrap_or_default();
+        before.forget_whole();
+        before
     }
 
     /// Whether a component object `j` of `inst` is made from, or one that
