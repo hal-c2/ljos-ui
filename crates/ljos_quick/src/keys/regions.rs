@@ -39,6 +39,10 @@ pub(super) fn cycle(
     item: Option<ObjectId>,
     forward: bool,
 ) -> bool {
+    // Of the window the keyboard is in, which may be drawn in another's.
+    let root = item.map_or(root, |f| {
+        engine.untrack(|| crate::layer::layer_top(engine, f))
+    });
     let regions = crate::layer::regions(engine, root);
     if regions.len() < 2 {
         return false;

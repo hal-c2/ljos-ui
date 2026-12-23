@@ -848,14 +848,20 @@ fn window_scene(e: &Engine, root: ObjectId) -> QuickScene {
 
 /// Opens each of `popups` in turn, and closes them all again: each of the
 /// `centred` ones is in the middle of the window when it opens.
-fn opens_centred(s: &mut QuickScene, e: &Engine, root: ObjectId, popups: &[&str]) {
+fn opens_centred(
+    s: &mut QuickScene,
+    e: &Engine,
+    root: ObjectId,
+    popups: &[&str],
+    (x, y): (&str, &str),
+) {
     for name in popups {
         let p = find(e, root, name);
         e.invoke_by_name(p, "open", &[]).unwrap();
         settle(s, e, Time::ZERO);
         if text(e, p, "modal") == "true" {
             let at = (text(e, p, "x"), text(e, p, "y"));
-            assert_eq!(at, ("220".into(), "190".into()), "{name}");
+            assert_eq!(at, (x.into(), y.into()), "{name}");
         }
     }
     for name in popups.iter().rev() {
@@ -896,9 +902,9 @@ import QtQuick.Window
         );
         assert_eq!(warnings(&e), Vec::<String>::new(), "{window}");
         let mut s = window_scene(&e, root);
-        opens_centred(&mut s, &e, root, &["top"]);
-        opens_centred(&mut s, &e, root, &["deep"]);
-        opens_centred(&mut s, &e, root, &["outer", "inner"]);
+        opens_centred(&mut s, &e, root, &["top"], ("220", "190"));
+        opens_centred(&mut s, &e, root, &["deep"], ("220", "190"));
+        opens_centred(&mut s, &e, root, &["outer", "inner"], ("220", "190"));
     }
 }
 
@@ -940,10 +946,10 @@ Window {{
         .unwrap();
     assert_eq!(warnings(&e), Vec::<String>::new(), "after the Loader");
     // Without a host a window declared in another one's tree is shown in
-    // that tree, and so are its popups.
+    // that tree, and its popups are in the middle of it, not of the other.
     settle(&mut s, &e, Time::ZERO);
-    opens_centred(&mut s, &e, root, &["made"]);
-    opens_centred(&mut s, &e, root, &["loaded"]);
+    opens_centred(&mut s, &e, root, &["made"], ("50", "50"));
+    opens_centred(&mut s, &e, root, &["loaded"], ("50", "50"));
 }
 
 #[test]
@@ -980,7 +986,7 @@ Window {{
 }
 
 #[test]
-fn a_loose_window_takes_the_overlay_of_the_tree_it_is_put_in() {
+fn a_loose_window_keeps_its_overlay_in_the_tree_it_is_put_in() {
     // A timer is due at a whole step of the clock after it is asked for:
     // on the wall clock a frame in the same step would not run it.
     let clock = Arc::new(VirtualClock::new());
@@ -1026,12 +1032,13 @@ Item {{
         "the window was not put in"
     );
     assert_eq!(warnings(&e), Vec::<String>::new(), "once put in");
-    opens_centred(&mut s, &e, made, &["loose", "outer", "inner"]);
+    let middle = ("50", "50");
+    opens_centred(&mut s, &e, made, &["loose", "outer", "inner"], middle);
 }
 
-/// An item moved into the overlay of a tree nothing shows yet stays
-/// there: from the overlay, its way up no longer passes the `Window` that
-/// gave the tree that overlay (hal-c2/ljos-ui#751).
+/// An item moved into the overlay of a `Window` in a tree nothing shows
+/// yet stays there: that the item is no longer under the window's content
+/// doesn't make it look for another overlay (hal-c2/ljos-ui#751).
 #[test]
 fn an_item_in_the_overlay_of_an_unshown_tree_stays_there() {
     let e = engine();
@@ -1044,6 +1051,7 @@ import QtQuick.Window
 Item {
     width: 640; height: 480
     Window {
+        objectName: "window"
         Rectangle { objectName: "moved"; parent: Overlay.overlay; width: 10; height: 10 }
     }
 }
@@ -1054,9 +1062,11 @@ Item {
         .read_by_name(moved, "parent")
         .as_object()
         .expect("the item has no parent");
-    // The overlay is the top item's, not the window's own item.
-    assert_ne!(overlay, root);
-    assert_eq!(e.read_by_name(overlay, "parent").as_object(), Some(root));
+    // The overlay is the window's, not the top item's.
+    let window = find(&e, root, "window");
+    assert_ne!(overlay, window);
+    assert_eq!(e.read_by_name(overlay, "parent").as_object(), Some(window));
+    assert_eq!(ljos_quick::layer_of(&e, root), None);
     assert_eq!(warnings(&e), Vec::<String>::new(), "while made");
     let _s = window_scene(&e, root);
     assert_eq!(e.read_by_name(moved, "parent").as_object(), Some(overlay));

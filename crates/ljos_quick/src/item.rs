@@ -1157,7 +1157,7 @@ pub fn scene_transform(engine: &Engine, obj: ObjectId) -> Affine {
     for _ in 0..4096 {
         let Some(o) = cur else { break };
         t = local_transform(engine, o) * t;
-        cur = engine.visual_parent(o);
+        cur = crate::layer::drawn_in(engine, o);
     }
     t
 }
@@ -1313,6 +1313,7 @@ pub fn register_window_contained(engine: &Engine, contained: WindowContained) {
 /// it takes again whether the item it is in is shown: a container may take
 /// a window that is already its child, and no parent changes then.
 pub fn window_contained_changed(engine: &Engine, win: ObjectId) {
+    crate::layer::containment_changed(engine);
     crate::scene::contained_changed(engine, win);
 }
 
@@ -1390,7 +1391,7 @@ pub fn on_screen(engine: &Engine, item: ObjectId) -> bool {
                 return true;
             }
         }
-        at = engine.visual_parent(o);
+        at = crate::layer::drawn_in(engine, o);
     }
     true
 }
@@ -1412,7 +1413,7 @@ pub(crate) fn on_screen_now(engine: &Engine, item: ObjectId) -> bool {
                 // A window of its own on the way may be shown all the same.
                 return on_screen(engine, item);
             }
-            at = engine.visual_parent(o);
+            at = crate::layer::drawn_in(engine, o);
         }
         true
     })

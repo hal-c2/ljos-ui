@@ -284,7 +284,8 @@ fn in_shown_window(engine: &Engine, item: ObjectId) -> Result<(), GrabRefused> {
                 }
                 break;
             }
-            at = engine.visual_parent(obj);
+            // A popup is in the window whose layer it is in.
+            at = crate::layer::above(engine, obj);
         }
         Ok(())
     })

@@ -7,8 +7,9 @@
 # overlay is always there, so these scenarios run on Ljós only.
 #
 # Ljós's driver has one view, 400 × 400. A window opened on its own is
-# put in the tree that view shows, as a window made without a host is, so
-# its popups end in that overlay: a 200 × 100 dialog is centred at 100, 150.
+# put in the tree that view shows, as a window made without a host is, and
+# is a window of its own there: a 200 × 100 dialog is centred in its
+# 640 × 480, at 220, 190.
 
 @ljos-only
 Feature: The overlay of a window, while the window is made
@@ -121,16 +122,16 @@ Feature: The overlay of a window, while the window is made
   Scenario: The dialog opens in the middle of the window
     When the file "Dialogs.qml" is opened in a window of its own
     And the method "open" of "dialog" is called
-    Then the property "x" of "dialog" is 100
-    And the property "y" of "dialog" is 150
+    Then the property "x" of "dialog" is 220
+    And the property "y" of "dialog" is 190
     And the log has no warnings
 
   Scenario: A popup in a popup that is not open has the window's overlay
     When the file "Nested.qml" is opened in a window of its own
     And the method "open" of "outer" is called
     And the method "open" of "inner" is called
-    Then the property "x" of "inner" is 100
-    And the property "y" of "inner" is 150
+    Then the property "x" of "inner" is 220
+    And the property "y" of "inner" is 190
     And the log has no warnings
 
   Scenario: A window made later has its overlay while it is made
@@ -141,6 +142,6 @@ Feature: The overlay of a window, while the window is made
   Scenario: A dialog in an application window opens in its middle
     When the file "Application.qml" is opened in a window of its own
     And the method "open" of "appDialog" is called
-    Then the property "x" of "appDialog" is 100
-    And the property "y" of "appDialog" is 150
+    Then the property "x" of "appDialog" is 220
+    And the property "y" of "appDialog" is 190
     And the log has no warnings

@@ -1223,8 +1223,8 @@ fn adopt_loose(engine: &Engine, win: ObjectId, st: &WinState) {
 
 /// The window an item is in: the nearest one above it. What a popup shows
 /// is in the window of the popup's parent, as in Qt, where the popup's
-/// item is in that window's overlay; without a host a window declared in
-/// an item has no overlay of its own, so the layer would lead elsewhere.
+/// item is in that window's overlay. A window in a `WindowContainer` has
+/// no overlay of its own, so there the layer would lead elsewhere.
 fn window_above(engine: &Engine, item: ObjectId) -> Option<ObjectId> {
     let mut cur = item;
     for _ in 0..DEPTH {

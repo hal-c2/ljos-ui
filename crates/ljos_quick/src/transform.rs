@@ -559,7 +559,7 @@ pub(crate) fn scene_map(e: &Engine, obj: ObjectId) -> Projective {
     for _ in 0..4096 {
         let Some(o) = cur else { break };
         t = local_map(e, o).then_after(&t);
-        cur = e.visual_parent(o);
+        cur = crate::layer::drawn_in(e, o);
     }
     t
 }

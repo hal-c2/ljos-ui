@@ -3,10 +3,12 @@
 //!
 //! There is one per window, made when the first popup or the first
 //! `Overlay.overlay` needs it: for a `Window`, that can be while its tree
-//! is still made, before a scene shows it. It is
-//! the layer of its scene (`ljos_quick::set_layer`): drawn over the root
-//! item, asked first by the pointer, and not among the root's children,
-//! as the root may be a positioner; its `parent` reads the root, as in Qt.
+//! is still made, before a scene shows it. It is the layer of the window
+//! (`ljos_quick::set_layer`): drawn over the root item, asked first by the
+//! pointer, and not among the root's children, as the root may be a
+//! positioner; its `parent` reads the root, as in Qt. A `Window` that no
+//! host shows, drawn in the tree it was put in, is such a root too: its
+//! overlay is over it and under the windows drawn after it.
 //! Its children are the items of the popups in the
 //! order they were opened, each shade right before the popup it is for.
 //!
@@ -66,7 +68,7 @@ pub struct OverlayAttached {
 pub struct OverlayItem {
     #[ljos(base)]
     pub item: Item,
-    /// Where the pointer was last pressed or released, in the window.
+    /// Where the pointer was last pressed or released, in the scene.
     #[ljos(skip)]
     pointer: Cell<Option<(f64, f64)>>,
     /// Who gets the keyboard when a popup that has it goes.
@@ -96,8 +98,8 @@ fn remember_pointer(engine: &Engine, overlay: ObjectId, at: kurbo::Point) {
     let _ = engine.with::<OverlayItem, _>(overlay, |o| o.pointer.set(Some((at.x, at.y))));
 }
 
-/// Where the pointer was last pressed or released in the window `popup`
-/// is in: what a menu that is asked to open "here" goes by.
+/// Where the pointer was last pressed or released in the scene `popup` is
+/// in: what a menu that is asked to open "here" goes by.
 pub(crate) fn last_pointer(engine: &Engine, popup: ObjectId) -> Option<kurbo::Point> {
     let overlay = engine.visual_parent(super::item_of(engine, popup)?)?;
     engine
@@ -134,7 +136,7 @@ pub(super) fn ensure(engine: &Engine, top: ObjectId) -> Result<ObjectId, EngineE
         for (prop, v) in [
             (Item::Z.index, Value::Real(OVERLAY_Z)),
             (Item::VISIBLE.index, Value::Bool(false)),
-            // The scene keeps it as large as the view; until its first
+            // The scene keeps it as large as the window; until its first
             // frame the window's own size is the best guess.
             (
                 Item::WIDTH.index,
@@ -169,7 +171,8 @@ pub(super) fn ensure(engine: &Engine, top: ObjectId) -> Result<ObjectId, EngineE
         // takes it: the keyboard also enters a popup that did not ask
         // for it, when an item in it is given focus.
         engine.effect_in(o, move |e| {
-            let now = ljos_quick::focus::watch_active_focus_item(e, top);
+            let window = ljos_quick::window_item(e, top);
+            let now = ljos_quick::focus::watch_active_focus_item(e, window);
             e.untrack(|| {
                 if let Some(now) = now.filter(|n| !is_inside(e, *n, o)) {
                     let _ =
@@ -242,7 +245,8 @@ pub(super) fn take_keyboard(engine: &Engine, overlay: ObjectId, popup: ObjectId)
     // opens in the same one has taken it, and never for a popup shown
     // before its window, whose content has not had the keyboard yet.
     let content = ljos_quick::layer_host(engine, overlay)
-        .and_then(|top| ljos_quick::focus::tree_focus_item(engine, top))
+        .map(|top| engine.untrack(|| ljos_quick::window_item(engine, top)))
+        .and_then(|window| ljos_quick::focus::tree_focus_item(engine, window))
         .filter(|c| !is_inside(engine, *c, overlay));
     engine
         .with::<OverlayItem, _>(overlay, |o| {
@@ -698,7 +702,6 @@ fn beside(engine: &Engine, overlay: ObjectId, at: kurbo::Point, mut f: impl FnMu
 
 fn press(engine: &Engine, overlay: ObjectId, ev: &PointerEvent) {
     let at = ev.pos;
-    remember_pointer(engine, overlay, at);
     beside(engine, overlay, at, |popup| {
         if let Some(s) = state_of(engine, popup) {
             s.pressed_outside.set(true);
@@ -712,7 +715,6 @@ fn press(engine: &Engine, overlay: ObjectId, ev: &PointerEvent) {
 
 fn release(engine: &Engine, overlay: ObjectId, ev: &PointerEvent) {
     let at = ev.pos;
-    remember_pointer(engine, overlay, at);
     super::drawer_drag::let_go(engine);
     beside(engine, overlay, at, |popup| {
         // Only what was pressed beside is released beside: a drag that
@@ -734,10 +736,10 @@ fn release(engine: &Engine, overlay: ObjectId, ev: &PointerEvent) {
 /// so its overlay is there before their bindings first run; here a scene
 /// or a host takes the window only once its tree is made. Where nothing
 /// hosts the windows, a `Window` is an item of the tree it was put in (a
-/// `ShellLoader`'s shell, say), and that tree's top is where a scene will
-/// show it: its overlay is the one the window has then, so it is the one
-/// it has now. An item tree with no `Window` above it has no window until
-/// a scene shows it, as in Qt.
+/// `ShellLoader`'s shell, say) and drawn there as a window of its own, so
+/// it is the top item itself; one in a `WindowContainer` is part of the
+/// window that has the container. An item tree with no `Window` above it
+/// has no window until a scene shows it, as in Qt.
 ///
 /// An item in a popup, open or not, is in the window of the popup's
 /// parent. The walk goes there rather than up from the popup's item: that
@@ -749,6 +751,9 @@ fn window_top(engine: &Engine, item: ObjectId) -> Option<ObjectId> {
     let mut cur = item;
     let mut in_window = false;
     for _ in 0..1024 {
+        if ljos_quick::is_nested_window(engine, cur) {
+            return Some(cur);
+        }
         in_window |= is_a::<crate::Window>(engine, cur);
         if let Some(popup) = popup_of(engine, cur) {
             cur = object(engine, popup, Popup::PARENT.index)
@@ -783,8 +788,9 @@ fn window_top(engine: &Engine, item: ObjectId) -> Option<ObjectId> {
 /// content item, so the window passes its mirroring on to every popup in
 /// it, and nothing between the window and the popup's parent does. A
 /// popup of an item tree with no `Window` inherits nothing: there the
-/// overlay is the root item's sibling. A window put in another tree keeps
-/// its popups in that tree's overlay, but they are still the window's.
+/// overlay is the root item's sibling. The popups of a window in a
+/// `WindowContainer` are in the overlay of the window around it, but they
+/// are still its own.
 fn inherit(engine: &Engine, _overlay: ObjectId, item: ObjectId) -> Option<ObjectId> {
     let popup = popup_of(engine, item)?;
     let mut cur = popup_parent(engine, popup)?;
@@ -814,6 +820,9 @@ pub(super) fn register(engine: &Engine) {
         engine,
         LayerHooks {
             filter,
+            // Of every window: a menu opened "here" may be in another one
+            // than what was clicked.
+            pointer: remember_pointer,
             press,
             release,
         },

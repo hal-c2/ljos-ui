@@ -31,6 +31,7 @@ use slotmap::{Key, KeyData};
 
 use crate::input::PointerEvent;
 use crate::item::{Item, is_a, is_unset_tracked, is_window, num, on_screen, on_screen_now};
+use crate::layer::drawn_in;
 use crate::loader::shown_children;
 use crate::repeater::Repeater;
 use crate::scene::{QuickScene, SCENE_CATEGORY};
@@ -753,6 +754,9 @@ pub(crate) struct A11yPass {
     fresh: Vec<ObjectId>,
     /// The layer above the root item: a second child of the scene.
     layer: Option<ObjectId>,
+    /// The nested windows that have a layer, each with it: what is in the
+    /// layer is read after what is in the window, inside it.
+    nested: Vec<(ObjectId, ObjectId)>,
     /// The scene's own child list is to be made again.
     top_dirty: bool,
     /// The item behind the node of a part, and the point of the scene a
@@ -777,6 +781,7 @@ impl A11yPass {
             restructure: FxHashSet::default(),
             fresh: Vec::new(),
             layer: None,
+            nested: Vec::new(),
             top_dirty: false,
             part_owner: FxHashMap::default(),
             next_part: 0,
@@ -788,6 +793,23 @@ impl A11yPass {
     pub(crate) fn set_layer(&mut self, layer: Option<ObjectId>) {
         self.layer = layer;
         self.top_dirty = true;
+    }
+
+    /// The nested windows that have a layer are these now.
+    pub(crate) fn set_nested_layers(&mut self, nested: &[(ObjectId, ObjectId)]) {
+        if self.nested == nested {
+            return;
+        }
+        let old = std::mem::replace(&mut self.nested, nested.to_vec());
+        let changed = old.iter().chain(nested).map(|n| n.0);
+        self.restructure.extend(changed);
+    }
+
+    /// The items read inside `obj`, in order.
+    fn read_inside(&self, engine: &Engine, obj: ObjectId) -> Vec<ObjectId> {
+        let mut kids = engine.untrack(|| described_children(engine, obj));
+        kids.extend(self.nested.iter().filter(|n| n.0 == obj).map(|n| n.1));
+        kids
     }
 
     fn active(&self) -> bool {
@@ -1301,12 +1323,12 @@ impl A11yPass {
                 continue;
             }
             targets.insert(Some(obj));
-            let above = engine.untrack(|| engine.visual_parent(obj));
+            let above = engine.untrack(|| drawn_in(engine, obj));
             targets.insert(self.exposed_from(engine, above));
         }
         for t in targets {
             let start = match t {
-                Some(obj) => engine.untrack(|| described_children(engine, obj)),
+                Some(obj) => self.read_inside(engine, obj),
                 None => root.into_iter().chain(self.layer).collect(),
             };
             let mut kids = self.exposed_below(engine, start);
@@ -1328,7 +1350,7 @@ impl A11yPass {
             if self.tree.contains(key_of(o)) {
                 return Some(o);
             }
-            cur = engine.untrack(|| engine.visual_parent(o));
+            cur = engine.untrack(|| drawn_in(engine, o));
         }
         None
     }
@@ -1354,7 +1376,7 @@ impl A11yPass {
             if !visible.to_boolean() && is_window(engine, o) {
                 continue;
             }
-            let mut kids = engine.untrack(|| described_children(engine, o));
+            let mut kids = self.read_inside(engine, o);
             kids.reverse();
             stack.extend(kids);
         }
@@ -1640,7 +1662,7 @@ fn transform_to_space(e: &Engine, obj: ObjectId) -> (Option<ObjectId>, kurbo::Af
             )
         };
         t = local * t;
-        cur = e.visual_parent(o);
+        cur = drawn_in(e, o);
     }
     (None, t)
 }

@@ -186,7 +186,7 @@ fn in_context(engine: &Engine, shortcut: ObjectId, root: ObjectId) -> bool {
         match cur {
             Some(o) if is_item(engine, o) => {
                 return focus::top_of(engine, o) == root
-                    && crate::layer::shortcut_acts(engine, root, shortcut);
+                    && crate::layer::shortcut_acts(engine, o, shortcut);
             }
             Some(o) => cur = engine.owner(o),
             None => break,

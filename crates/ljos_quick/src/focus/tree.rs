@@ -132,14 +132,17 @@ fn scope_from(engine: &Engine, parent: Option<ObjectId>, item: ObjectId) -> Scop
         let mut top = item;
         let mut cur = parent;
         for _ in 0..DEPTH {
-            let Some(p) = cur else { break };
+            // What is in the layer of a window is in that window: one in
+            // another's tree is a scope there.
+            let Some(p) = cur.or_else(|| crate::layer::nested_host(engine, top)) else {
+                break;
+            };
             if is_focus_scope(engine, p) {
                 return ScopeKey::Item(p);
             }
             top = p;
             cur = engine.visual_parent(p);
         }
-        // What is in the layer above a window is in that window.
         ScopeKey::Top(crate::layer::layer_host(engine, top).unwrap_or(top))
     })
 }
@@ -153,14 +156,7 @@ pub(crate) fn scope_of(engine: &Engine, item: ObjectId) -> ScopeKey {
 /// The item the tree `item` is in hangs from. Tracks the parents when
 /// asked inside a binding or an effect.
 pub(crate) fn top_of(engine: &Engine, item: ObjectId) -> ObjectId {
-    let mut top = item;
-    for _ in 0..DEPTH {
-        match engine.visual_parent(top) {
-            Some(p) => top = p,
-            None => break,
-        }
-    }
-    crate::layer::layer_host(engine, top).unwrap_or(top)
+    crate::layer::window_item(engine, item)
 }
 
 /// Whether `ancestor` is `item` or above it.
@@ -305,8 +301,8 @@ fn initial_claim(engine: &Engine, obj: ObjectId) {
     if !takes {
         // A popup that took the keyboard while its window was being made
         // holds the scope the content's own `focus: true` asks for later.
-        if let (Some(h), ScopeKey::Top(top)) = (holder, key) {
-            crate::layer::focus_refused(engine, top, h, obj);
+        if let Some(h) = holder {
+            crate::layer::focus_refused(engine, h, obj);
         }
         write_flag(engine, obj, Item::FOCUS.index, false);
         return;
