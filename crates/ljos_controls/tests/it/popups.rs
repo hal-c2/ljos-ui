@@ -468,16 +468,18 @@ Item {
     settle(&mut s, &e, Time::ZERO);
     let column = e.invoke_by_name(root, "rowsIn", &[]).unwrap();
     let column = column.as_object().unwrap();
+    let listed = |p| -> Vec<(ObjectId, String)> {
+        let Value::List(l) = e.read(column, p) else {
+            panic!("no list");
+        };
+        l.iter()
+            .filter_map(Value::as_object)
+            .map(|o| (o, text(&e, o, "objectName")))
+            .collect()
+    };
     let said = |want: &str| {
         for p in [Item::CHILDREN.index, Item::DATA.index] {
-            let Value::List(l) = e.read(column, p) else {
-                panic!("no list");
-            };
-            let names: Vec<String> = l
-                .iter()
-                .filter_map(Value::as_object)
-                .map(|o| text(&e, o, "objectName"))
-                .collect();
+            let names: Vec<String> = listed(p).into_iter().map(|(_, n)| n).collect();
             assert_eq!(names.join(" "), want);
         }
     };
@@ -486,8 +488,15 @@ Item {
         settle(s, &e, Time::ZERO);
     };
     let among = |name: &str, before: &str| {
-        let (child, row) = (find(&e, root, name), find(&e, column, before));
-        assert!(e.list_insert(column, Item::DATA.index, child, row).unwrap());
+        // The combo box owns its rows, not the column they are in, so
+        // `find` does not see them below it.
+        let rows = listed(Item::CHILDREN.index);
+        let (row, _) = rows.iter().find(|(_, n)| n == before).expect(before);
+        let child = find(&e, root, name);
+        assert!(
+            e.list_insert(column, Item::DATA.index, child, *row)
+                .unwrap()
+        );
     };
     said("b d");
     among("x", "d");

@@ -24,7 +24,13 @@ fn field(h: &Harness, parent: ObjectId) -> Vec<ObjectId> {
 }
 
 fn read(h: &Harness, parent: ObjectId) -> Vec<ObjectId> {
-    match h.engine.read(parent, Item::CHILDREN.index) {
+    ids(&h.engine.read(parent, Item::CHILDREN.index))
+}
+
+/// The objects in a list. Two lists are equal as values only when they are
+/// one allocation, as arrays are in JS: what is in them is compared by this.
+fn ids(list: &Value) -> Vec<ObjectId> {
+    match list {
         Value::List(l) => l.iter().filter_map(Value::as_object).collect(),
         other => panic!("children is {other:?}"),
     }
@@ -121,7 +127,6 @@ fn a_journaled_list_keeps_each_change_old_and_new() {
     let e = &h.engine;
     let p = Item::CHILDREN.index;
     let [a, b, c] = [item(&h), item(&h), item(&h)];
-    let list = |items: &[ObjectId]| Value::list(items.iter().copied().map(Value::Object).collect());
     for watched in [false, true] {
         let parent = item(&h);
         if watched {
@@ -141,13 +146,13 @@ fn a_journaled_list_keeps_each_change_old_and_new() {
             .entries
             .into_iter()
             .filter(|j| j.kind == JournalKind::Changed && j.object == parent)
-            .map(|j| (j.name, j.old.unwrap(), j.new.unwrap()))
+            .map(|j| (j.name, ids(&j.old.unwrap()), ids(&j.new.unwrap())))
             .collect();
         e.set_journaled(false);
         let steps: [&[ObjectId]; 6] = [&[], &[a], &[a, c], &[a, b, c], &[b, c], &[b]];
         let want: Vec<_> = steps
             .windows(2)
-            .map(|w| ("children".to_string(), list(w[0]), list(w[1])))
+            .map(|w| ("children".to_string(), w[0].to_vec(), w[1].to_vec()))
             .collect();
         assert_eq!(kept, want, "watched {watched}");
         assert_eq!(field(&h, parent), [b], "watched {watched}");
