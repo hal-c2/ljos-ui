@@ -37,6 +37,13 @@ Feature: A StackView page that cannot be made
         function tags() { seen = ""; for (var i = 0; i < stack.depth; ++i) seen += stack.get(i).tag + " " }
         function missing() { var r = stack.replace("Missing.qml", { tag: "m" }, StackView.Immediate); seen = r.tag + " " + stack.depth + " " + stack.currentItem.tag + " " + stack.currentItem.visible }
         function pushMissing() { stack.push("Missing.qml", {}, StackView.Immediate); seen = stack.currentItem.tag + " " + stack.currentItem.visible }
+        function pushSeveral() { stack.push(["Note.qml", { tag: "c" }, "Missing.qml"], StackView.Immediate); tags() }
+        function popToMissing() {
+          stack.push(["Missing.qml", "Note.qml", { tag: "c" }], StackView.Immediate); log = ""
+          const top = stack.currentItem; const popped = stack.pop(StackView.Immediate)
+          seen = popped + " " + (stack.currentItem === top) + " " + top.tag
+        }
+        function depthNow() { seen = "" + stack.depth }
         function next() { stack.replace("Note.qml", { tag: "c" }, StackView.Immediate) }
       }
       """
@@ -54,6 +61,29 @@ Feature: A StackView page that cannot be made
     Then the property "seen" of "root" is "b true"
     And the property "log" of "root" is ""
     And the log has a warning matching "QML StackView: push: .*Missing\.qml"
+
+  # qml6 keeps the pages under the one it could not make: the stack counts
+  # pages that nobody was shown.
+  @qt-diverges @api-QtQuick.Controls.StackView.push
+  Scenario: Several pages pushed under a missing one are not kept
+    When the method "pushSeveral" of "root" is called
+    Then the property "seen" of "root" is "a b "
+    And the property "currentItem.tag" of "stack" is "b"
+    And the property "log" of "root" is ""
+
+  @api-QtQuick.Controls.StackView.pop
+  Scenario: A pop to a page that cannot be made leaves the shown page current
+    When the method "popToMissing" of "root" is called
+    Then the property "seen" of "root" is "null true c"
+    And the property "log" of "root" is ""
+    And the log has a warning matching "QML StackView: pop: .*Missing\.qml"
+
+  # qml6 counts one page less, though it still shows the one on top.
+  @qt-diverges @api-QtQuick.Controls.StackView.pop
+  Scenario: The page a failed pop left in place is still in the stack
+    When the method "popToMissing" of "root" is called
+    And the method "depthNow" of "root" is called
+    Then the property "seen" of "root" is "4"
 
   # qml6 takes the shown page out of its stack (get(1) reads null) yet
   # keeps it, shown, outside it until the application quits: a menu that
