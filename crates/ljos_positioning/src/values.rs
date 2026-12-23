@@ -1095,6 +1095,10 @@ mod tests {
 
     #[test]
     fn a_type_can_be_given_the_members_it_says_it_can() {
+        // A circle's `center` is a type of the module's too, which a value
+        // finds among those its engine has.
+        let engine = ljos::Engine::new();
+        crate::register(&engine);
         for ty in all() {
             let v = CustomValue::default_of(ty);
             for m in ty.members() {
