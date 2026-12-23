@@ -23,6 +23,8 @@
 //!   implement `Default`, which is how the engine creates it.
 //! - `plain_object`: scripts see a plain object, not a QObject: it prints
 //!   as `[object Object]`, as what Qt makes in script (an incubator) does.
+//!   A group marked so is one Qt has a value for (`button.icon`): it is no
+//!   `QtObject`, and has no `destroy()`.
 //! - `block`: a functional block (ADR 0003): its own members are its
 //!   contract, and the type dump marks it so that a block registry lists it.
 //!   `category = "Media"` and `summary = "Plays one source"` (only with

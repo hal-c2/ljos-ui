@@ -49,7 +49,7 @@ pub(crate) mod check_state {
 
 /// The `icon` group of a button and of an action.
 #[derive(Clone, Debug, LjosObject)]
-#[ljos(name = "ButtonIcon", uncreatable)]
+#[ljos(name = "ButtonIcon", uncreatable, plain_object)]
 pub struct Icon {
     #[ljos(notify)]
     pub name: Atom,

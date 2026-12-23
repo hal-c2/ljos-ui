@@ -135,11 +135,50 @@ Feature: A value cast to a QML type with as
       | rect.border  |
       | rect.anchors |
       | rect.layer   |
+      | rect.palette |
 
     Examples: what a type attaches
       | value       |
       | rect.Layout |
       | rect.Keys   |
+
+  # What has members of its own is not always an object: a button's icon is a value, as a font is.
+  @qt-parity
+  Scenario Outline: <value>, a value that has members, is no QtObject
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick.Controls
+      Item {
+        id: root
+        objectName: "root"
+        property string is
+        Button { id: button }
+        Action { id: action }
+        NumberAnimation { id: move }
+        Behavior on opacity { id: fade; NumberAnimation { } }
+        TapHandler { id: tap }
+        DragHandler { id: drag }
+        PinchHandler { id: pinch }
+        Component.onCompleted: is = [<value> instanceof QtObject, (<value> as QtObject) === null,
+          typeof <value>.destroy].join()
+      }
+      """
+    Then the property "is" of "root" is "false,true,undefined"
+    And the log has no warnings
+
+    Examples:
+      | value                           |
+      | button.icon                     |
+      | action.icon                     |
+      | button.font                     |
+      | move.easing                     |
+      | fade.targetProperty             |
+      | tap.point                       |
+      | drag.centroid                   |
+      | pinch.centroid                  |
+      | root.SafeArea.margins           |
+      | root.SafeArea.additionalMargins |
 
   @qt-parity
   Scenario Outline: What a cast that fails gives is read as null: <expression>

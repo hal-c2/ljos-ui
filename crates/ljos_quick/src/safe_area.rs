@@ -42,7 +42,7 @@ pub struct SafeAreaAttached {
 
 /// `SafeArea.margins`, read-only.
 #[derive(Debug, Default, LjosObject)]
-#[ljos(name = "SafeMargins", uncreatable)]
+#[ljos(name = "SafeMargins", uncreatable, plain_object)]
 pub struct SafeMargins {
     #[ljos(notify, readonly)]
     pub left: f64,
@@ -56,7 +56,7 @@ pub struct SafeMargins {
 
 /// `SafeArea.additionalMargins`, written by the application.
 #[derive(Debug, Default, LjosObject)]
-#[ljos(name = "SafeAdditionalMargins", uncreatable)]
+#[ljos(name = "SafeAdditionalMargins", uncreatable, plain_object)]
 pub struct SafeAdditionalMargins {
     #[ljos(notify)]
     pub left: f64,

@@ -491,7 +491,8 @@ pub struct MetaObject {
     /// Where this type's own `required property` declarations are
     /// written: `url:line:column: `, by property index.
     pub required_at: Vec<(PropIndex, Atom)>,
-    /// Scripts see a plain object, not a QObject: it prints as one.
+    /// Scripts see a plain object, not a QObject: it prints as one. A group
+    /// of such a type is a value: no `QtObject`, with no `destroy()`.
     pub plain_object: bool,
     /// The base's `final` properties are not final here
     /// ([`MetaBuilder::unseal_base`]).
