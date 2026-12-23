@@ -196,6 +196,180 @@ Feature: What a reload changes
       Then the property "font.pixelSize" of "label" is 24
       And the property "font.bold" of "label" is false
 
+    Scenario: A member that reads an id no longer there starts as a new one does
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          Item { id: gone; property int n: 30 }
+          Text { objectName: "label"; font.letterSpacing: root.n; font.bold: root.strong }
+        }
+        """
+      When the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          Text { objectName: "label"; font.letterSpacing: gone.n; font.bold: root.strong }
+        }
+        """
+      And a reload happens
+      Then the property "font.letterSpacing" of "label" is 0
+      And the property "font.bold" of "label" is true
+
+  Rule: Members written beside a whole value stay on it when the whole is changed
+
+    Scenario Outline: <edit>, with members that are <members>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          Text { id: other; font.italic: root.strong; font.underline: true }
+          Text { id: third; font.italic: root.strong }
+          Text { objectName: "label"; <before> }
+        }
+        """
+      When the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          Text { id: other; font.italic: root.strong; font.underline: true }
+          Text { id: third; font.italic: root.strong }
+          Text { objectName: "label"; <after> }
+        }
+        """
+      And a reload happens
+      Then the property "font.pixelSize" of "label" is 24
+      And the property "font.bold" of "label" is true
+      And the property "font.underline" of "label" is <underline>
+      And the property "font.italic" of "label" is <italic>
+      When the property "n" of "root" is set to 30
+      Then the property "font.pixelSize" of "label" is <later>
+      And the property "font.bold" of "label" is true
+      And the property "font.underline" of "label" is <underline>
+
+      Examples:
+        | edit                   | members  | before                                                           | after                                                            | underline | italic | later |
+        | The whole is added     | bound    | font.pixelSize: root.n; font.bold: root.strong                   | font: other.font; font.pixelSize: root.n; font.bold: root.strong | true      | true   | 30    |
+        | The whole is changed   | bound    | font: other.font; font.pixelSize: root.n; font.bold: root.strong | font: third.font; font.pixelSize: root.n; font.bold: root.strong | false     | true   | 30    |
+        | The whole is taken out | bound    | font: other.font; font.pixelSize: root.n; font.bold: root.strong | font.pixelSize: root.n; font.bold: root.strong                   | false     | false  | 30    |
+        | The whole is added     | literals | font.pixelSize: 24; font.bold: true                              | font: other.font; font.pixelSize: 24; font.bold: true            | true      | true   | 24    |
+        | The whole is changed   | literals | font: other.font; font.pixelSize: 24; font.bold: true            | font: third.font; font.pixelSize: 24; font.bold: true            | false     | true   | 24    |
+        | The whole is taken out | literals | font: other.font; font.pixelSize: 24; font.bold: true            | font.pixelSize: 24; font.bold: true                              | false     | false  | 24    |
+
+    Scenario: The whole stays when the only member beside it is taken out
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          Text { id: other; font.italic: root.strong; font.underline: true }
+          Text { objectName: "label"; font: other.font; font.bold: root.strong }
+        }
+        """
+      When the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          Text { id: other; font.italic: root.strong; font.underline: true }
+          Text { objectName: "label"; font: other.font }
+        }
+        """
+      And a reload happens
+      Then the property "font.bold" of "label" is false
+      And the property "font.italic" of "label" is true
+      When the property "strong" of "root" is set to false
+      Then the property "font.italic" of "label" is false
+
+    Scenario: A whole that is a literal is changed beside a bound member
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          Item { objectName: "label"; property point p: "1,2"; p.x: root.n }
+        }
+        """
+      When the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          Item { objectName: "label"; property point p: "3,4"; p.x: root.n }
+        }
+        """
+      And a reload happens
+      Then the property "p.x" of "label" is 24
+      And the property "p.y" of "label" is 4
+      When the property "n" of "root" is set to 30
+      Then the property "p.x" of "label" is 30
+      And the property "p.y" of "label" is 4
+
+    Scenario: A member stands on the component's whole when the use takes its own out
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          Text { id: other; font.italic: root.strong; font.underline: true }
+          component Heading: Text { font: other.font }
+          Text { id: third; font.strikeout: true }
+          Heading { objectName: "label"; font: third.font; font.bold: root.strong }
+        }
+        """
+      When the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          Text { id: other; font.italic: root.strong; font.underline: true }
+          component Heading: Text { font: other.font }
+          Text { id: third; font.strikeout: true }
+          Heading { objectName: "label"; font.bold: root.strong }
+        }
+        """
+      And a reload happens
+      Then the property "font.bold" of "label" is true
+      And the property "font.underline" of "label" is true
+      And the property "font.strikeout" of "label" is false
+      When the property "strong" of "root" is set to false
+      Then the property "font.bold" of "label" is false
+      And the property "font.italic" of "label" is false
+
   Rule: A changed handler or function runs its new body
 
     Background:
