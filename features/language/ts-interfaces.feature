@@ -122,6 +122,27 @@ Feature: Interfaces in a TypeScript module, as TypeScript checks them
         ljos: 3 errors
         """
 
+    # TypeScript: TS2320 at 7; 6 is accepted, the order of an intersection's types being no difference.
+    Scenario: Two bases declare a member alike whichever order its intersection is written in
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type A = { a: number }
+        type B = { b: number }
+        interface One { x: A & B }
+        interface Two { x: B & A }
+        interface Three { x: { a: number; b: number } }
+        export interface Alike extends One, Two { c: number }
+        export interface Apart extends One, Three { c: number }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:7:18: error: `Apart` extends `One` and `Three`, which declare `x` differently: declare it in `Apart` [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     # TypeScript: TS2320 at each: twice at 5, 6 and 8, once at 7, though `B` is written twice there,
     # four times at 10 (each two bases for `v` and for `w`) and three times at 14. Ljós says one
     # thing at a place, so it names each two bases that differ, with what they declare
