@@ -3551,6 +3551,17 @@ impl Engine {
         self.push_layer(obj, prop, content, Push::Write)
     }
 
+    /// [`Engine::push_override_as_write`] for what lets go of the property
+    /// with [`Engine::let_go_override`], as a `Binding` does.
+    pub fn push_override_to_let_go(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        content: OverrideContent,
+    ) -> Result<OverrideId, EngineError> {
+        self.push_layer(obj, prop, content, Push::LetGo)
+    }
+
     /// Pushes a cover: the property reads what `content` gives, and a write
     /// from QML or JS while it is on top is the property's own value, which
     /// nothing reads until the cover is removed (see
@@ -3634,6 +3645,7 @@ impl Engine {
             let id = match how {
                 Push::Override => g.push_override(n, value)?,
                 Push::Write => g.push_override_as_write(n, value)?,
+                Push::LetGo => g.push_override_to_let_go(n, value)?,
                 Push::Cover => g.push_cover(n, value)?,
                 Push::Hold => g.push_hold(n, value)?,
             };
@@ -3678,8 +3690,9 @@ impl Engine {
         })
     }
 
-    /// [`Engine::remove_override`] for what lets go of the property it gave
-    /// a value, as a `Binding` does
+    /// [`Engine::remove_override`] for what lets go of the property it took
+    /// with [`Engine::push_override_to_let_go`]: something else given over
+    /// its value since stays
     /// ([`Graph::let_go_override`](ljos_reactive::Graph::let_go_override)).
     pub fn let_go_override(
         &self,
@@ -3692,8 +3705,8 @@ impl Engine {
         let n = self.ensure_node(obj, prop)?;
         let g = &self.inner.graph;
         g.batch(|| {
-            g.let_go_override(n, id, mode)?;
-            self.members_let_go((obj, prop), id, g.written_override(n));
+            let under = g.let_go_override(n, id, mode)?;
+            self.members_let_go((obj, prop), id, under);
             self.sync_field(obj, prop, n);
             Ok(())
         })
@@ -4610,6 +4623,7 @@ pub(crate) fn read_access(
 enum Push {
     Override,
     Write,
+    LetGo,
     Cover,
     Hold,
 }

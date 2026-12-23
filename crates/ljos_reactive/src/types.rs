@@ -132,6 +132,18 @@ pub enum RestoreMode {
     BindingOrValue,
 }
 
+impl RestoreMode {
+    /// Whether a layer comes back that is a binding (`bound`) or a value.
+    pub(crate) fn restores(self, bound: bool) -> bool {
+        match self {
+            RestoreMode::BindingOrValue => true,
+            RestoreMode::Binding => bound,
+            RestoreMode::Value => !bound,
+            RestoreMode::None => false,
+        }
+    }
+}
+
 /// A binding expression: reads other nodes through the graph and returns the
 /// property's new value.
 pub type BindingFn<V> = Box<dyn FnMut(&Graph<V>) -> V>;
