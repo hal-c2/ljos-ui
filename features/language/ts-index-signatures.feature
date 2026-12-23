@@ -277,9 +277,9 @@ Feature: Index signatures and number keys in a TypeScript module's object types
     When the files are checked
     Then the check reports:
       """
-      keys.ts:5:3: error: `both["ab"]` is a string of `${string}y`; this gives it a string [ts-assign-type]
-      keys.ts:7:3: error: `both[key]` is a string of `x${string}`; this gives it a string [ts-assign-type]
-      keys.ts:8:3: error: `apart["ab"]` is a string of `y${string}`; this gives it a string [ts-assign-type]
+      keys.ts:5:3: error: `both["ab"]` is a string of `x${string}` & `${string}y`; this gives it a string [ts-assign-type]
+      keys.ts:7:3: error: `both[key]` is a string of `x${string}` & `${string}y`; this gives it a string [ts-assign-type]
+      keys.ts:8:3: error: `apart["ab"]` is a string of `x${string}` & `y${string}`; this gives it a string [ts-assign-type]
       2 files, 3 errors, 0 warnings
       ljos: 3 errors
       """
@@ -301,7 +301,7 @@ Feature: Index signatures and number keys in a TypeScript module's object types
     When the files are checked
     Then the check reports:
       """
-      keys.ts:4:3: error: `ab` is a string of `${string}y`; this gives it a string [ts-assign-type]
+      keys.ts:4:3: error: `ab` is a string of `x${string}` & `${string}y`; this gives it a string [ts-assign-type]
       2 files, 1 errors, 0 warnings
       ljos: 1 errors
       """

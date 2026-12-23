@@ -354,6 +354,29 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         ljos: 2 errors
         """
 
+    # TypeScript: TS2322 at 1, 3 and 5; 2 and 6 are accepted. Its type is written `ArrayLike<…>` with
+    # what stands in it there, a type parameter or what a call or an alias gives it.
+    Scenario: ArrayLike in a generic is named by its type argument
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function whole<T>(xs: ArrayLike<T>): number { return xs }
+        export function same<T>(xs: ArrayLike<T>, x: T): ArrayLike<T> { return xs }
+        export const other = (xs: ArrayLike<number>): ArrayLike<string> => same(xs, 1)
+        type Holder<T> = { list: ArrayLike<T> }
+        export const held = (h: Holder<number>): string => h.list
+        export const fits = (h: Holder<number>): ArrayLike<number> => h.list
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:54: error: this function returns a number; this gives it `ArrayLike<T>` [ts-assign-type]
+        objects.ts:3:68: error: this function returns `ArrayLike<string>`; this gives it `ArrayLike<number>` [ts-assign-type]
+        objects.ts:5:52: error: this function returns a string; this gives it `ArrayLike<number>` [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
     # TypeScript: TS2345 at 3, TS2322 at 5 and 9, TS2559 at 8; 2, 4, 6, 7 and 10 are accepted.
     Scenario: A string, number or boolean has the members TypeScript gives it
       Given the file "objects.ts" without its indentation:

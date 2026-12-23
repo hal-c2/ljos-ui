@@ -2,7 +2,9 @@
 #   docs/DIALECT.md (§4.4: TypeScript modules)
 #   https://www.typescriptlang.org/docs/handbook/2/objects.html#index-signatures
 #   https://www.typescriptlang.org/docs/handbook/2/objects.html#excess-property-checks
+#   https://www.typescriptlang.org/docs/handbook/2/objects.html#intersection-types
 #   https://www.typescriptlang.org/docs/handbook/utility-types.html
+#   https://www.typescriptlang.org/docs/handbook/symbols.html#well-known-symbols
 #   https://www.typescriptlang.org/docs/handbook/2/template-literal-types.html
 #   https://www.typescriptlang.org/tsconfig/#exactOptionalPropertyTypes
 # Qt imports only JavaScript: a `.ts` module is Ljós's own, so there is nothing to compare it with.
@@ -18,7 +20,11 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
   `Record`, `Partial`, `Required`, `Readonly`, `Pick`, `Omit`, `Exclude`,
   `Extract` and `NonNullable` make the types TypeScript's library says, and
   `keyof` names an object type's keys. An index signature's key may be a
-  template literal type, `symbol`, or a union of keys.
+  template literal type, `symbol`, or a union of keys, and no literal. A
+  value of an intersection, `A & B`, is of each of its types, and a template
+  written `as const` is of the strings it can make. What JavaScript itself
+  keeps under a well-known symbol, as an array its iterator, is a member
+  like any other.
 
   Background:
     Given the file "Use.ljos":
@@ -1636,6 +1642,486 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 5 errors
         """
 
+    # TypeScript: TS2322 at 4, 5 and 9, TS2741 at 8; 2, 3 and 7 are accepted.
+    Scenario: A key two template indexes cover reads as an intersection of what they give
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Both = { [key: `a${string}`]: `x${string}`; [key: `${string}b`]: `${string}y` }
+        export function ends(both: Both): `${string}y` { return both["ab"] ?? "y" }
+        export function starts(both: Both): `x${string}` { return both["ab"] ?? "x" }
+        export function other(both: Both): `z${string}` { return both["ab"] ?? "z" }
+        export function one(both: Both): `${string}y` { return both["ac"] ?? "y" }
+        type Named = { [key: `a${string}`]: { x: number }; [key: `${string}b`]: { y: string } }
+        export function named(of: Named): string { return of["ab"]?.y ?? "" }
+        export function lone(of: Named): { y: string } | undefined { return of["ac"] }
+        export const half: Named = { ab: { x: 1 } }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:51: error: this function returns a string of `z${string}`; this gives it a string or a string of `x${string}` & `${string}y` [ts-assign-type]
+        objects.ts:5:49: error: this function returns a string of `${string}y`; this gives it a string or a string of `x${string}` [ts-assign-type]
+        objects.ts:8:62: error: this function returns `{ y: string }` or undefined; this gives it `{ x: number }` or undefined [ts-assign-type]
+        objects.ts:9:30: error: `half.ab.y` is a string, and this leaves it out [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+    # TypeScript: TS1337 at 1, 2, 6, 9, 10 and 11, TS2322 at 3, 4 and 7; 5 is accepted. The object type
+    # keeps its other members.
+    Scenario: An index signature's key is no literal and no type parameter
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const marks: { [k: "a" | "b"]: number } = { a: 1 }
+        type One = { [k: "a" | "c"]: number; b: string }
+        export const one: One = 5
+        export const two: One = { b: 1 }
+        export const three: One = { b: "x" }
+        type Mixed = { [k: number | "b"]: number }
+        export const mixed: Mixed = { 1: "x" }
+        type Lit = "a" | "b"
+        interface Named { [k: Lit]: number }
+        export function of<T extends string>(v: { [k: T]: number }): void {}
+        type Shut = { readonly [k: "a" | 1]: number }
+        export type All = Named | Shut
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:24: error: an index signature's key is no literal and no type parameter: write `Record<"a" | "b", number>`, which has a member for each [ts-forbidden]
+        objects.ts:2:15: error: an index signature's key is no literal and no type parameter: write `Record<"a" | "c", number>`, which has a member for each [ts-forbidden]
+        objects.ts:3:14: error: `one` is `{ b: string }`; this gives it a number [ts-assign-type]
+        objects.ts:4:27: error: `two.b` is a string; this gives it a number [ts-assign-type]
+        objects.ts:6:17: error: an index signature's key is no literal and no type parameter: write `Record<number | "b", number>`, which has a member for each [ts-forbidden]
+        objects.ts:7:31: error: `mixed.1` is a number; this gives it a string [ts-assign-type]
+        objects.ts:9:20: error: an index signature's key is no literal and no type parameter: write `Record<Lit, number>`, which has a member for each [ts-forbidden]
+        objects.ts:10:44: error: an index signature's key is no literal and no type parameter: write `Record<T, number>`, which has a member for each [ts-forbidden]
+        objects.ts:11:25: error: an index signature's key is no literal and no type parameter: write `Readonly<Record<"a" | 1, number>>`, which has a member for each [ts-forbidden]
+        2 files, 9 errors, 0 warnings
+        ljos: 9 errors
+        """
+
+    # TypeScript: TS1337 at 1, 2, 3, 5, 6 and 7, TS2322 at 7, 9 and 10; 4 and 8 are accepted. The object
+    # type keeps its other members.
+    Scenario: An index signature's key waits for no type parameter
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function bare<T extends string>(at: T, x: { [k: T]: number }) { return x }
+        export function holed<T extends string>(at: T, x: { [k: `x${T}`]: number; b: string }) { return x.b }
+        export function cased<T extends string>(at: T, x: { [k: Uppercase<T>]: number }) { return x }
+        export function either<T extends string>(at: T, x: { [k: string | `x${T}`]: number }) { return x }
+        export function inner<T extends string>(at: T, x: { readonly [k: `x${Lowercase<T>}`]: number }) { return x }
+        export function keys<T extends object>(at: T, x: { [k: keyof T]: number }) { return x }
+        export function open<T>(at: T, x: { [k: `x${T}`]: number }) { return x }
+        export function value<T extends string>(at: T, x: { [k: `x${string}`]: T }) { return x }
+        const b: number = holed("a", { b: "b" })
+        holed("a", { b: 1 })
+        export const count = 1
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:53: error: an index signature's key is no literal and no type parameter: write `Record<T, number>`, which has a member for each [ts-forbidden]
+        objects.ts:2:54: error: an index signature's key is no literal and no type parameter: write `Record<`x${T}`, number>`, which has a member for each [ts-forbidden]
+        objects.ts:3:54: error: an index signature's key is no literal and no type parameter: write `Record<Uppercase<T>, number>`, which has a member for each [ts-forbidden]
+        objects.ts:5:63: error: an index signature's key is no literal and no type parameter: write `Readonly<Record<`x${Lowercase<T>}`, number>>`, which has a member for each [ts-forbidden]
+        objects.ts:6:53: error: an index signature's key is no literal and no type parameter: write `Record<keyof T, number>`, which has a member for each [ts-forbidden]
+        objects.ts:7:38: error: an index signature's key is no literal and no type parameter: write `Record<`x${T}`, number>`, which has a member for each [ts-forbidden]
+        objects.ts:7:45: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is a `T` [ts-assign-type]
+        objects.ts:9:7: error: `b` is a number; this gives it a string [ts-assign-type]
+        objects.ts:10:14: error: `x.b` is a string; this gives it a number [ts-assign-type]
+        2 files, 9 errors, 0 warnings
+        ljos: 9 errors
+        """
+
+    # TypeScript: TS1337 at 1, 2 and 3, TS2322 at 4. The type keeps its other members.
+    Scenario: The type parameter of a generic alias or interface is no index signature's key
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export type Bare<T extends string> = { [k: T]: number }
+        export type Holed<T extends string> = { [k: `x${T}`]: number; b: string }
+        export interface Face<T extends string> { [k: T]: number; a: number }
+        export const holed: Holed<"a"> = { b: 1 }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:41: error: an index signature's key is no literal and no type parameter: write `Record<T, number>`, which has a member for each [ts-forbidden]
+        objects.ts:2:42: error: an index signature's key is no literal and no type parameter: write `Record<`x${T}`, number>`, which has a member for each [ts-forbidden]
+        objects.ts:3:44: error: an index signature's key is no literal and no type parameter: write `Record<T, number>`, which has a member for each [ts-forbidden]
+        objects.ts:4:36: error: `holed.b` is a string; this gives it a number [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+    # TypeScript: TS1268 at 1 and 2; 3 is accepted.
+    Scenario: An index signature's key is a string, a number, a symbol or a template
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Flag = { [k: string | boolean]: number }
+        type Either = { [k: string | undefined]: number }
+        type Wide = { [k: string | number]: number }
+        export type All = Flag | Either | Wide
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:16: error: an index signature's key is `string`, `number`, `symbol` or a template literal type; this is a string or a boolean [ts-forbidden]
+        objects.ts:2:18: error: an index signature's key is `string`, `number`, `symbol` or a template literal type; this is a string or undefined [ts-forbidden]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+  Rule: A value of an intersection is of each of its types
+
+    # TypeScript: TS2322 at 4, 5, 7, 9, 12 and 13, TS2353 at 8 and TS2345 at 11; 6, 10
+    # and 14 are accepted.
+    Scenario: A value given to an intersection has what each of its types wants
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type A = { a: number }
+        type B = { b: string }
+        type Both = A & B
+        export const half: Both = { a: 1 }
+        export const wrong: Both = { a: 1, b: 2 }
+        export const whole: Both = { a: 1, b: "x" }
+        export const bare: A & B = 5
+        export const more: A & B = { a: 1, b: "x", c: 2 }
+        export const shapes: { x: number } & { y: string } = { x: 1 }
+        export function take(both: Both): string { return both.b }
+        take({ b: "x" })
+        export function give(a: A): Both { return a }
+        export const list: Both[] = [{ a: 1, b: "x" }, { b: "y" }]
+        export const back: A = whole
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:14: error: `half.b` is a string, and this leaves it out [ts-assign-type]
+        objects.ts:5:36: error: `wrong.b` is a string; this gives it a number [ts-assign-type]
+        objects.ts:7:14: error: `bare` is `{ a: number } & { b: string }`; this gives it a number [ts-assign-type]
+        objects.ts:8:44: error: `more` is `{ a: number } & { b: string }`, which has no `c` [ts-assign-type]
+        objects.ts:9:14: error: `shapes.y` is a string, and this leaves it out [ts-assign-type]
+        objects.ts:11:6: error: `both.a` is a number, and this leaves it out [ts-assign-type]
+        objects.ts:12:36: error: this function returns `{ a: number } & { b: string }`; this gives it `{ a: number }`, which has no `b` [ts-assign-type]
+        objects.ts:13:48: error: `list[1].a` is a number, and this leaves it out [ts-assign-type]
+        2 files, 8 errors, 0 warnings
+        ljos: 8 errors
+        """
+
+    # TypeScript: TS2322 at 5, 6, 9 and 14, TS2339 at 7, TS2540 at 12; 4, 8 and 10 are accepted. A member is
+    # readonly, or may be missing, only where it is so in each. No value is of both types of `Off`.
+    Scenario: A member of more than one type of an intersection is of each of theirs
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface I { readonly i: number; both: string | number }
+        interface J { i: number; both: number | boolean; maybe?: string }
+        type Met = I & J
+        export const met = (m: Met): number => m.both
+        export const wrong = (m: Met): string => m.both
+        export const maybe = (m: Met): string => m.maybe
+        export const none = (m: Met): number => m.other
+        export const set = (m: Met): void => { m.i = 2 }
+        export const key: keyof Met = "c"
+        export const named: keyof Met = "maybe"
+        type Kept = { readonly r: number } & { readonly r: number; s: 1 }
+        export const held = (k: Kept): void => { k.r = 2 }
+        type Off = { on: "a" } & { on: "b" }
+        export const off: Off = { on: "a" }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:5:42: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:6:42: error: this function returns a string; this gives it a string or undefined [ts-assign-type]
+        objects.ts:7:43: error: `other` has no type: `I & J` has no member of that name [ts-no-any]
+        objects.ts:9:14: error: `key` is `"both" | "i" | "maybe"`; this gives it `"c"` [ts-assign-type]
+        objects.ts:12:44: error: `r` is readonly: build a new object with the value it should have [ts-readonly]
+        objects.ts:14:27: error: `off.on` is never; this gives it a string [ts-assign-type]
+        2 files, 6 errors, 0 warnings
+        ljos: 6 errors
+        """
+
+    # TypeScript: TS2322 at 4; 3 and 5 are accepted. A member that is a literal in both tells the types
+    # apart, so no value is of the two; one that is not only holds no value itself.
+    Scenario: An intersection is never where a literal member tells its types apart
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Off = { on: "a" } & { on: "b" }
+        type Both = { on: string } & { on: number }
+        export const never = (x: Off): never => x
+        export const still = (x: Both): never => x
+        export const member = (x: Both): never => x.on
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:42: error: this function returns never; this gives it `{ on: string } & { on: number }` [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    # TypeScript: TS2322 at 4, 5, 6, 9 and 12; 3 and 8 are accepted.
+    Scenario: An intersection with a union is the union of what each of its types makes
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Shape = { kind: "a"; a: number } | { kind: "b"; b: string }
+        type Named = Shape & { id: number }
+        export const one: Named = { kind: "a", a: 1, id: 1 }
+        export const two: Named = { kind: "b", b: "x" }
+        export const three: Named = { kind: "a", a: "x", id: 1 }
+        export const five: Named = 5
+        export function read(named: Named): number {
+          if (named.kind === "a") return named.a
+          return named.b
+        }
+        type Maybe = (Shape | undefined) & { id: number }
+        export const none: Maybe = undefined
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:14: error: `two` is `{ kind: "a"; a: number } & { id: number }` or `{ kind: "b"; b: string } & { id: number }`; this gives it `{ kind: "b"; b: "x" }` [ts-assign-type]
+        objects.ts:5:42: error: `three.a` is a number; this gives it a string [ts-assign-type]
+        objects.ts:6:14: error: `five` is `{ kind: "a"; a: number } & { id: number }` or `{ kind: "b"; b: string } & { id: number }`; this gives it a number [ts-assign-type]
+        objects.ts:9:3: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:12:14: error: `none` is `{ kind: "a"; a: number } & { id: number }` or `{ kind: "b"; b: string } & { id: number }`; this gives it undefined [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    # TypeScript: TS2322 at 1, 2, 5, 7 and 9; 3, 4, 8 and 10 are accepted.
+    Scenario: A string that is an object type's too, and types that no value is of both of
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const never: string & number = "x"
+        export const literal: string & "a" = "b"
+        export const same: string & "a" = "a"
+        export const ends: `a${string}` & `${string}b` = "ab"
+        export const start: `a${string}` & `${string}b` = "ac"
+        type Px = string & { unit: "px" }
+        export const plain: Px = "1px"
+        export const text = (px: Px): string => px
+        export const unit = (px: Px): number => px.unit
+        export const long = (px: Px): number => px.length
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:14: error: `never` is never; this gives it a string [ts-assign-type]
+        objects.ts:2:14: error: `literal` is `"a"`; this gives it `"b"` [ts-assign-type]
+        objects.ts:5:14: error: `start` is a string of `a${string}` & `${string}b`; this gives it a string [ts-assign-type]
+        objects.ts:7:14: error: `plain` is `string & { unit: "px" }`; this gives it a string [ts-assign-type]
+        objects.ts:9:41: error: this function returns a number; this gives it a string [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    # TypeScript: TS2322 at 2, 3, 7 and 8, TS2345 at 4; 5 and 9 are accepted.
+    Scenario: A function or an array with members of its own is called and gone over as one without
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Tagged = ((n: number) => string) & { tag: string }
+        export const bare: Tagged = (n) => `${n}`
+        export const call = (f: Tagged): number => f(1)
+        export const wrong = (f: Tagged): string => f("x")
+        export const goes = (f: Tagged): ((n: number) => string) => f
+        type Listed = number[] & { total: number }
+        export const listed: Listed = [1]
+        export const first = (l: Listed): string => l.map((n) => n)[0] ?? ""
+        export const total = (l: Listed): number => l.total + l.length
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:14: error: `bare` is `((n: number) => string) & { tag: string }`; this gives it a function [ts-assign-type]
+        objects.ts:3:44: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:4:47: error: `n` is a number; this gives it a string [ts-assign-type]
+        objects.ts:7:14: error: `listed` is `number[] & { total: number }`; this gives it a number[] [ts-assign-type]
+        objects.ts:8:45: error: this function returns a string; this gives it a number or a string [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    # TypeScript: TS2322 at 2, 3 and 9, TS7053 at 4, 5, 6, 7 and 10, TS7015 at 12; 13 is accepted.
+    Scenario: A key none of an intersection's types has is refused, a function's and a Map's too
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Named = (() => void) & { a: number }
+        export const has = (x: Named): string => x["a"]
+        export const own = (x: Named): string => x["length"]
+        export const text = (x: Named): unknown => x["c"]
+        export const digit = (x: Named): unknown => x[1]
+        export const either = (x: Named, k: "a" | "c"): unknown => x[k]
+        export const any = (x: Named, k: string): unknown => x[k]
+        type Mapped = Map<string, number> & { a: number }
+        export const size = (x: Mapped): string => x["size"]
+        export const none = (x: Mapped): unknown => x["c"]
+        type Listed = string[] & { a: number }
+        export const listed = (x: Listed): unknown => x["c"]
+        export const first = (x: Listed): string | undefined => x[0]
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:42: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:3:42: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:4:44: error: `x["c"]` has no type: `(() => void) & { a: number }` has no member `c`, nor an index signature of its keys [ts-no-any]
+        objects.ts:5:45: error: `x[1]` has no type: `(() => void) & { a: number }` has no member `1`, nor an index signature of its keys [ts-no-any]
+        objects.ts:6:60: error: `x[k]` has no type: `(() => void) & { a: number }` has no member `c`, nor an index signature of its keys [ts-no-any]
+        objects.ts:7:54: error: `x[k]` has no type: `(() => void) & { a: number }` has no index signature of string keys [ts-no-any]
+        objects.ts:9:44: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:10:45: error: `x["c"]` has no type: `Map<string, number> & { a: number }` has no member `c`, nor an index signature of its keys [ts-no-any]
+        objects.ts:12:49: error: `x["c"]` has no type: `string[]` has no member `c`; index it by a number [ts-no-any]
+        2 files, 9 errors, 0 warnings
+        ljos: 9 errors
+        """
+
+    # TypeScript: TS2322 at 2, 3, 4, 8 and 9, TS2339 at 7 and 11; 5, 6 and 10 are accepted.
+    Scenario: A function has the members the language gives it, in an intersection too
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Named = (() => void) & { a: number }
+        export const counted = (x: () => void): string => x.length
+        export const named = (x: () => void): number => x.name
+        export const text = (x: () => void): number => x.toString()
+        export const bound = (x: () => void): unknown => x.bind({})
+        export const owns = (x: () => void): unknown => x.hasOwnProperty("a")
+        export const none = (x: () => void): unknown => x.c
+        export const met = (x: Named): string => x.length
+        export const keyed = (x: Named): number => x["name"]
+        export const called = (x: Named): unknown => x["call"]
+        export const lacks = (x: Named): unknown => x.c
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:51: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:3:49: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:4:48: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:7:51: error: `c` has no type: a function has no member of that name [ts-no-any]
+        objects.ts:8:42: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:9:44: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:11:47: error: `c` has no type: `(() => void) & { a: number }` has no member of that name [ts-no-any]
+        2 files, 7 errors, 0 warnings
+        ljos: 7 errors
+        """
+
+    # TypeScript: TS2322 at 2, 4, 6 and 7, TS2345 at 9; 3, 5 and 8 are accepted.
+    Scenario: An intersection of a type parameter is of what the call puts in its place
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function first<T>(boxed: T & { page: number }): number { return boxed.page }
+        export function named<T>(boxed: T & { page: number }): string { return boxed.page }
+        export function unwrap<T>(boxed: T & { page: number }): T { return boxed }
+        export function wrap<T>(value: T): T & { page: number } { return value }
+        export function same<T>(boxed: T & { page: number }): T & { page: number } { return boxed }
+        export const kept: { name: number } = unwrap({ name: "a", page: 1 })
+        export const paged: { name: string; page: string } = same({ name: "a", page: 1 })
+        export const whole: { name: string; page: number } = same({ name: "a", page: 1 })
+        first({ name: "a" })
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:65: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:4:59: error: this function returns `T & { page: number }`; this gives it a `T` [ts-assign-type]
+        objects.ts:6:14: error: `kept.name` is a number; this gives it a string [ts-assign-type]
+        objects.ts:7:14: error: `paged.page` is a string; this gives it a number [ts-assign-type]
+        objects.ts:9:7: error: `boxed.page` is a number, and this leaves it out [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    # TypeScript: TS2322 at 3, 4, 7 and 8; 2 is accepted.
+    Scenario: A generic alias of an intersection is held to each part with its type arguments
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Page<T> = { a: T } & { b: number }
+        export const good: Page<string> = { a: "x", b: 1 }
+        export const wrongA: Page<string> = { a: 1, b: 2 }
+        export const wrongB: Page<string> = { a: "x", b: "y" }
+        interface Box<T> { v: T }
+        type Tagged<T> = Box<T> & { tag: string }
+        export const read = (t: Tagged<number>): string => t.v
+        export const whole = (t: Tagged<number>): string => t
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:39: error: `wrongA.a` is a string; this gives it a number [ts-assign-type]
+        objects.ts:4:47: error: `wrongB.b` is a number; this gives it a string [ts-assign-type]
+        objects.ts:7:52: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:8:53: error: this function returns a string; this gives it `Box<number> & { tag: string }` [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+    # TypeScript: TS2741 at 3 and 6, TS2322 at 4 and 5, TS1360 at 7.
+    Scenario: An interface that extends an intersection, and a utility type of one, have all its members
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type A = { a: number } & { b: string }
+        interface Wide extends A { c: boolean }
+        export const wide: Wide = { a: 1, c: true }
+        export const some: Partial<A> = { b: 1 }
+        export const only: Pick<A, "b"> = { b: 1 }
+        export const less: Omit<A, "a"> = {}
+        export const checked = { a: 1 } satisfies A
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:14: error: `wide.b` is a string, and this leaves it out [ts-assign-type]
+        objects.ts:4:35: error: `some.b` is a string or undefined; this gives it a number [ts-assign-type]
+        objects.ts:5:37: error: `only.b` is a string; this gives it a number [ts-assign-type]
+        objects.ts:6:14: error: `less.b` is a string, and this leaves it out [ts-assign-type]
+        objects.ts:7:33: error: this is to satisfy `{ a: number } & { b: string }`; it has no `b` [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    # TypeScript: TS2353 at 2, TS2322 at 3 and 4, TS2741 at 9; 6, 7 and 8 are accepted.
+    Scenario: A value written at a key that two types of an intersection index is held to each of theirs
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Parted = { [key: string]: { x: number } } & { [key: `a${string}`]: { y: string } }
+        export const both: Parted = { ab: { x: 1, y: "a" } }
+        export const only: Parted = { ab: { y: "a" } }
+        export const five: Parted = { ab: 5 }
+        const given = { x: 1, y: "a" }
+        export const from: Parted = { ab: given, b: { x: 1 } }
+        export function read(of: Parted): string { return of["ab"]?.y ?? "" }
+        export function wide(of: Parted): number { return of["b"]?.x ?? 0 }
+        export function lone(of: Parted): { y: string } | undefined { return of["b"] }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:37: error: `both.ab` is `{ y: string }`, which has no `x` [ts-assign-type]
+        objects.ts:3:14: error: `only` is `{ [key: string]: { x: number } } & { [key: `a${string}`]: { y: string } }`; this gives it `{ ab: { y: "a" } }` [ts-assign-type]
+        objects.ts:4:31: error: `five.ab` is `{ y: string }`; this gives it a number [ts-assign-type]
+        objects.ts:9:63: error: this function returns `{ y: string }` or undefined; this gives it `{ x: number }` or undefined [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
   Rule: A template literal type is the strings its pattern holds
 
     # TypeScript: TS2322 at 4, 7, 8, 10 and 13, TS2353 at 12 and 16; 5, 6, 9, 11, 14 and 15 are
@@ -1857,6 +2343,96 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 2 errors
         """
 
+    # TypeScript: TS2322 at 4, 6, 8, 10 and 15; the rest is accepted.
+    Scenario: A template written `as const` is of the strings it can make
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function row(n: number, s: string, b: boolean): void {
+          const id = `row-${n}` as const
+          const same: `row-${number}` = id
+          const other: `col-${number}` = id
+          const wrapped: `row-${string}` = (`row-${s}`) as const
+          const flag: "row-true" = `row-${b}` as const
+          const plain = `row-${n}`
+          const bare: `row-${number}` = plain
+          const kept = { id: `row-${n}` } as const
+          const held: { id: `col-${number}` } = kept
+          const all = [`row-${n}`] as const
+          const first: `row-${number}` | undefined = all[0]
+          const nested: `ab${number}` = `a${`b${n}`}` as const
+          let later = `row-${n}` as const
+          later = "other"
+        }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:9: error: `other` is a string of `col-${number}`; this gives it a string of `row-${number}` [ts-assign-type]
+        objects.ts:6:9: error: `flag` is `"row-true"`; this gives it `"row-false" | "row-true"` [ts-assign-type]
+        objects.ts:8:9: error: `bare` is a string of `row-${number}`; this gives it a string [ts-assign-type]
+        objects.ts:10:9: error: `held.id` is a string of `col-${number}`; this gives it a string of `row-${number}` [ts-assign-type]
+        objects.ts:15:3: error: `later` is a string of `row-${number}`; this gives it a string [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    # TypeScript: TS2322 at 4, 6 and 8; the rest is accepted.
+    Scenario: A template whose text TypeScript works out is that string
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const half = "ab"
+        export const two: "row-2" = `row-${1 + 1}` as const
+        export const named: "ab-3" = `${half}-${3}` as const
+        export const wrong: "row-3" = `row-${1 + 1}` as const
+        export const wanted: "row-2" = `row-${1 + 1}`
+        export const refused: "row-3" = `row-${1 + 1}`
+        const kept = { id: `row-${1 + 1}` } as const
+        export const id: "row-4" = kept.id
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:14: error: `wrong` is `"row-3"`; this gives it `"row-2"` [ts-assign-type]
+        objects.ts:6:14: error: `refused` is `"row-3"`; this gives it `"row-2"` [ts-assign-type]
+        objects.ts:8:14: error: `id` is `"row-4"`; this gives it `"row-2"` [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
+    # TypeScript: TS2322 at 1, 2, 3, 5, 6, 9, 10 and 11; 7 and 8 are accepted.
+    Scenario: A value outside a template, a case or an object type's keys is refused
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const start: `a${string}` = "b"
+        export const upper: Uppercase<string> = "abc"
+        export const member: keyof string[] = "nope"
+        type T = { [k: `d-${string}`]: number; b: string }
+        export const three: keyof T = 3
+        export const other: keyof T = "x"
+        export const dashed: keyof T = "d-x"
+        export const named: keyof T = "b"
+        export const mark: keyof { [k: symbol]: number } = 3
+        export const each: keyof ({ [k: `d-${string}`]: number } | { "d-a": 1 }) = "d-b"
+        export const made: Record<keyof T, number> = { b: 1, "d-a": "x" }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:14: error: `start` is a string of `a${string}`; this gives it a string [ts-assign-type]
+        objects.ts:2:14: error: `upper` is a string of `Uppercase<string>`; this gives it a string [ts-assign-type]
+        objects.ts:3:14: error: `member` is `number | "at" | "concat" | "copyWithin" | "entries" | "every" | "fill" | "filter" | "find" | "findIndex" | "findLast" | "findLastIndex" | "flat" | "flatMap" | "forEach" | "includes" | "indexOf" | "join" | "keys" | "lastIndexOf" | "length" | "map" | "pop" | "push" | "reduce" | "reduceRight" | "reverse" | "shift" | "slice" | "some" | "sort" | "splice" | "toLocaleString" | "toReversed" | "toSorted" | "toSpliced" | "toString" | "unshift" | "values" | "with"`; this gives it `"nope"` [ts-assign-type]
+        objects.ts:5:14: error: `three` is `"b" | `d-${string}``; this gives it `3` [ts-assign-type]
+        objects.ts:6:14: error: `other` is `"b" | `d-${string}``; this gives it `"x"` [ts-assign-type]
+        objects.ts:9:14: error: `mark` is a symbol; this gives it a number [ts-assign-type]
+        objects.ts:10:14: error: `each` is `"d-a"`; this gives it `"d-b"` [ts-assign-type]
+        objects.ts:11:54: error: `made.d-a` is a number; this gives it a string [ts-assign-type]
+        2 files, 8 errors, 0 warnings
+        ljos: 8 errors
+        """
+
   Rule: An index signature is held to each wider one whose keys hold its own
 
     # TypeScript: TS2413 at 1, 2, 3 and 4, twice at the `k${number}` index of 5 and once at its
@@ -2059,6 +2635,33 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 2 errors
         """
 
+    # TypeScript: TS2413 at 3:11, twice at 3:28 and twice at 6:28, TS2411 and TS2413 at 8. The checker says
+    # one finding at a place, the first of TypeScript's: by code, then by its text.
+    Scenario: Two indexes that do not fit at one place are said as TypeScript orders them
+      Given the file "objects.ts" without its indentation:
+        """ts
+        interface X { [k: number]: number }
+        interface W { [k: `${number}`]: string }
+        interface Z extends X, W { [k: string]: boolean }
+        interface P { [k: `a${string}`]: number }
+        interface Q { [k: `b${string}`]: number }
+        interface R extends Q, P { [k: string]: boolean }
+        interface S { a: number; [k: `z${string}`]: number }
+        interface T extends S { [k: string]: boolean }
+        export type All = Z | R | T
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:11: error: a `${number}` key of this object type is a string, and every number key is a number: a `${number}` key is a number key too [ts-assign-type]
+        objects.ts:3:28: error: a `${number}` key of this object type is a string, and every string key is a boolean: a `${number}` key is a string key too [ts-assign-type]
+        objects.ts:6:28: error: a `a${string}` key of this object type is a number, and every string key is a boolean: a `a${string}` key is a string key too [ts-assign-type]
+        objects.ts:8:25: error: `a` is a number, and every string key of this object type is a boolean [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
   Rule: A member of an object type may be keyed by a well-known symbol
 
     # TypeScript: TS2322 at 2, TS2741 at 3, 5 and 9, TS2418 at 7:36; 6, 10 and 12 are accepted. The
@@ -2109,6 +2712,83 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
       Then the check reports:
         """
         objects.ts:2:60: error: `[Symbol.dispose]` is a function, and every symbol key of this object type is a number [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    # TypeScript: TS2322 at 2, 4, 7, 8 and 9, TS2741 at 5 and 6.
+    Scenario: What has no member of a well-known symbol does not go where one is wanted
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type It = { [Symbol.iterator](): number }
+        export const number: It = 5
+        interface Instance { [Symbol.hasInstance]: boolean }
+        export const instance: Instance = 5
+        export const untagged: { [Symbol.toStringTag]: string } = [1]
+        export const nothing: { [Symbol.iterator](): Iterator<number> } = {}
+        export const word: { [Symbol.toStringTag]: string } = "a"
+        export const matched: { [Symbol.match]: string } = "a"
+        export const key: keyof It = 3
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:14: error: `number` is `{ [Symbol.iterator]: () => number }`; this gives it a number [ts-assign-type]
+        objects.ts:4:14: error: `instance` is `Instance`; this gives it a number [ts-assign-type]
+        objects.ts:5:14: error: `untagged` is `{ [Symbol.toStringTag]: string }`; this gives it a number[] [ts-assign-type]
+        objects.ts:6:14: error: `nothing.[Symbol.iterator]` is a function, and this leaves it out [ts-assign-type]
+        objects.ts:7:14: error: `word` is `{ [Symbol.toStringTag]: string }`; this gives it a string [ts-assign-type]
+        objects.ts:8:14: error: `matched` is `{ [Symbol.match]: string }`; this gives it a string [ts-assign-type]
+        objects.ts:9:14: error: `key` is a symbol; this gives it a number [ts-assign-type]
+        2 files, 7 errors, 0 warnings
+        ljos: 7 errors
+        """
+
+    # TypeScript: TS2322 at 6 to 10; 2 to 5 are accepted.
+    Scenario: What goes over a value of the library's gives what the value holds
+      Given the file "objects.ts" without its indentation:
+        """ts
+        function* counts() { yield 1 }
+        export const list: { [Symbol.iterator](): Iterator<number> } = [1, 2]
+        export const text: { [Symbol.iterator](): Iterator<string> } = "ab"
+        export const pairs: { [Symbol.iterator](): Iterator<[string, number]> } = new Map<string, number>()
+        export const from: { [Symbol.iterator](): Iterator<number> } = counts()
+        export const listed: { [Symbol.iterator](): Iterator<string> } = [1, 2]
+        export const letters: { [Symbol.iterator](): Iterator<number> } = "ab"
+        export const values: { [Symbol.iterator](): Iterator<string> } = new Map<string, number>()
+        export const wrong: { [Symbol.iterator](): Iterator<string> } = counts()
+        export const maybe: { [Symbol.iterator]?: number } = "a"
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:6:14: error: `listed` is `{ [Symbol.iterator]: () => Iterator<string> }`; this gives it a number[] [ts-assign-type]
+        objects.ts:7:14: error: `letters` is `{ [Symbol.iterator]: () => Iterator<number> }`; this gives it a string [ts-assign-type]
+        objects.ts:8:14: error: `values` is `{ [Symbol.iterator]: () => Iterator<string> }`; this gives it a Map [ts-assign-type]
+        objects.ts:9:14: error: `wrong` is `{ [Symbol.iterator]: () => Iterator<string> }`; this gives it a Generator<number, void, unknown> [ts-assign-type]
+        objects.ts:10:14: error: `maybe` is `{ [Symbol.iterator]?: number }`; this gives it a string [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    # TypeScript: TS2322 at 6; 1 to 5 are accepted.
+    Scenario: A value of the library's has the members of well-known symbols its type declares
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const map: { [Symbol.toStringTag]: string } = new Map<string, number>()
+        export const maths: { [Symbol.toStringTag]: string } = Math
+        export const later: { [Symbol.toStringTag]: string } = Promise.resolve(1)
+        export const bytes: { [Symbol.toStringTag]: string } = new Uint8Array(2)
+        export const call: { [Symbol.hasInstance](value: unknown): boolean } = () => 1
+        export const tagged: { [Symbol.toStringTag]: number } = new Map<string, number>()
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:6:14: error: `tagged` is `{ [Symbol.toStringTag]: number }`; this gives it a Map [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """

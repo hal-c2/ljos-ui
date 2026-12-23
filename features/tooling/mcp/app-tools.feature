@@ -241,6 +241,56 @@ Feature: An application offers its own tools and resources to agents
         """
       Then the answer's "/value" is null
 
+    # TypeScript 7.0.2 takes each key here: a number in upper case is one that no upper case changes.
+    Scenario: A number's key in one case is any number written in it
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "pick"
+            description: "Picks the rows."
+            call: (args: { [key: `N${Uppercase<`${number}`>}`]: number }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "pick" with:
+        """json
+        {"N1.5": 1, "N12": 2, "N-3": 3, "N1E3": 4}
+        """
+      Then the answer's "/value" is null
+
+    # tsc: TS2353 at each.
+    Scenario Outline: A key that is no number, or one in the other case, is no key of a cased number
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "pick"
+            description: "Picks the rows."
+            call: (args: { [key: `N${<cased>}`]: number }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "pick" with:
+        """json
+        {"<key>": 1}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "<key>"
+
+      Examples:
+        | cased                  | key  |
+        | Uppercase<`${number}`> | N1e3 |
+        | Lowercase<`${number}`> | N1E3 |
+        | Uppercase<`${number}`> | Nx   |
+        | Uppercase<`${number}`> | n12  |
+
     Scenario Outline: A key whose holes the checker does not read as a template's is no key of it
       Given the QML:
         """ljos
@@ -266,6 +316,53 @@ Feature: An application offers its own tools and resources to agents
         | key   | value |
         | row-x | true  |
         | 1.5n  | "a"   |
+
+    Scenario: An argument of an intersection is taken where it is of each type
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "pick"
+            description: "Picks the rows."
+            call: (args: { row: { id: string } & { at: number } }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "pick" with:
+        """json
+        {"row": {"id": "a", "at": 1}}
+        """
+      Then the answer's "/value" is null
+
+    Scenario Outline: An argument of an intersection that one of its types does not take is refused
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "pick"
+            description: "Picks the rows."
+            call: (args: { row: { id: string } & { at: number } }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "pick" with:
+        """json
+        {"row": <row>}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "<mentions>"
+
+      Examples:
+        | row                    | mentions |
+        | {"id": "a"}            | at       |
+        | {"at": 1}              | id       |
+        | {"id": "a", "at": "b"} | /row/at  |
 
     # A pattern is a regular expression, and some keys of a template are past what one says
     # exactly: "1e400" is no number, and ".1.2" is no `${number}.${number}`, as its first hole reads
