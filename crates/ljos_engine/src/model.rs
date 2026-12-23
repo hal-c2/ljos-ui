@@ -281,6 +281,25 @@ pub trait ItemModel {
         None
     }
 
+    /// Has every view that is not in use ([`Engine::put_out_of_use`]) let
+    /// go of the rows' objects it holds.
+    fn recall_delegates(&self, engine: &Engine) {
+        let _ = engine;
+    }
+
+    /// Calls `listener` with what becomes of the objects that show the
+    /// rows of a model that brings them ([`DelegateSource`]), and of the
+    /// views that show it; the result is for
+    /// [`ItemModel::unlisten_to_delegates`].
+    fn listen_to_delegates(&self, listener: DelegateListener) -> u64 {
+        let _ = listener;
+        0
+    }
+
+    fn unlisten_to_delegates(&self, id: u64) {
+        let _ = id;
+    }
+
     /// Whether the view `holder` is where `object` is shown: false once
     /// another view shows an object the models shares, or took it. True
     /// for an object the model does not share.
@@ -342,23 +361,36 @@ impl Shown {
     }
 }
 
-/// The subscription list of a model that changes.
-#[derive(Default)]
-pub struct ModelListeners {
+/// What is told of something, each `T` in turn.
+pub struct Listeners<T> {
     next: Cell<u64>,
-    all: RefCell<Vec<(u64, ModelListener)>>,
+    all: RefCell<Vec<(u64, Listener<T>)>>,
 }
 
-impl core::fmt::Debug for ModelListeners {
+type Listener<T> = Rc<dyn Fn(&Engine, &T)>;
+
+/// The subscription list of a model that changes.
+pub type ModelListeners = Listeners<ModelChange>;
+
+impl<T> Default for Listeners<T> {
+    fn default() -> Self {
+        Listeners {
+            next: Cell::new(0),
+            all: RefCell::default(),
+        }
+    }
+}
+
+impl<T> core::fmt::Debug for Listeners<T> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("ModelListeners")
+        f.debug_struct("Listeners")
             .field("len", &self.all.borrow().len())
             .finish()
     }
 }
 
-impl ModelListeners {
-    pub fn add(&self, listener: ModelListener) -> u64 {
+impl<T> Listeners<T> {
+    pub fn add(&self, listener: Listener<T>) -> u64 {
         let id = self.next.get() + 1;
         self.next.set(id);
         self.all.borrow_mut().push((id, listener));
@@ -374,9 +406,9 @@ impl ModelListeners {
     }
 
     /// Tells every listener. A listener may subscribe or unsubscribe.
-    pub fn emit(&self, engine: &Engine, change: &ModelChange) {
+    pub fn emit(&self, engine: &Engine, change: &T) {
         // Most models have one view, or none.
-        let all: smallvec::SmallVec<[ModelListener; 2]> = {
+        let all: smallvec::SmallVec<[Listener<T>; 2]> = {
             let all = self.all.borrow();
             if all.is_empty() {
                 return;
@@ -658,6 +690,7 @@ pub struct ObjectRows {
     /// Which views hold each object, and which shows it: an object is in
     /// one place at a time (Qt 6.12).
     holds: RefCell<HashMap<ObjectId, Hold>>,
+    heard: Listeners<DelegateNews>,
 }
 
 impl core::fmt::Debug for ObjectRows {
@@ -732,6 +765,19 @@ impl ObjectRows {
         let (first, count) = (row, 1);
         self.listeners
             .emit(engine, &ModelChange::RowsInserted { first, count });
+        // One that was taken out and is back while a view held it still.
+        if self.is_held(engine, object) {
+            self.heard.emit(engine, &DelegateNews::Made(object));
+        }
+    }
+
+    /// Whether a view holds `object`.
+    fn is_held(&self, engine: &Engine, object: ObjectId) -> bool {
+        let mut holds = self.holds.borrow_mut();
+        holds.get_mut(&object).is_some_and(|h| {
+            h.prune(engine);
+            !h.holders.is_empty()
+        })
     }
 
     /// Takes `count` rows from `first` out; the result is what they were.
@@ -760,7 +806,17 @@ impl ObjectRows {
             self.listeners
                 .emit(engine, &ModelChange::RowsRemoved { first, count });
         }
+        self.tell_gone(engine, &gone);
         gone
+    }
+
+    fn tell_gone(&self, engine: &Engine, objects: &[ObjectId]) {
+        for object in objects {
+            // One that is in another row too still shows that.
+            if self.index_of(*object).is_none() {
+                self.heard.emit(engine, &DelegateNews::Gone(*object));
+            }
+        }
     }
 
     /// Moves `count` rows from `from` so that they start at `to`. False,
@@ -875,9 +931,10 @@ impl ObjectRows {
         if self.rows.borrow().is_empty() {
             return;
         }
-        self.rows.borrow_mut().clear();
+        let gone: Vec<ObjectId> = self.rows.take().into_iter().map(|r| r.1).collect();
         self.edited();
         self.listeners.emit(engine, &ModelChange::ModelReset);
+        self.tell_gone(engine, &gone);
     }
 }
 
@@ -941,12 +998,19 @@ impl ItemModel for ObjectRows {
         holder: ObjectId,
         shows: bool,
     ) {
-        let mut holds = self.holds.borrow_mut();
-        let hold = holds.entry(object).or_insert_with(Hold::new);
-        hold.prune(engine);
-        hold.holders.push(holder);
-        if shows {
-            hold.shower = Some(holder);
+        let first = {
+            let mut holds = self.holds.borrow_mut();
+            let hold = holds.entry(object).or_insert_with(Hold::new);
+            hold.prune(engine);
+            let first = hold.holders.is_empty();
+            hold.holders.push(holder);
+            if shows {
+                hold.shower = Some(holder);
+            }
+            first
+        };
+        if first {
+            self.heard.emit(engine, &DelegateNews::Made(object));
         }
     }
 
@@ -976,6 +1040,22 @@ impl ItemModel for ObjectRows {
         let holds = self.holds.borrow();
         holds.get(&object)?.shower.filter(|s| engine.is_alive(*s))
     }
+
+    fn views_changed(&self, engine: &Engine, view: ObjectId) {
+        self.heard.emit(engine, &DelegateNews::Views(view));
+    }
+
+    fn recall_delegates(&self, engine: &Engine) {
+        self.recall(engine);
+    }
+
+    fn listen_to_delegates(&self, listener: DelegateListener) -> u64 {
+        self.heard.add(listener)
+    }
+
+    fn unlisten_to_delegates(&self, id: u64) {
+        self.heard.remove(id);
+    }
 }
 
 /// Called with the row and the delegate a view made for it.
@@ -1002,8 +1082,23 @@ pub enum TookFreed {
     Refused,
 }
 
-/// Called with a view that was given the model or has it no more.
-pub type ViewsChanged = Rc<dyn Fn(&Engine, ObjectId)>;
+/// What becomes of the objects that show a model's rows
+/// ([`ItemModel::listen_to_delegates`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DelegateNews {
+    /// A view makes this one for a row; none of its bindings has run.
+    Allocated(ObjectId),
+    /// This one shows a row: a view made it, or, for a row that is an
+    /// object itself, is the first to have it.
+    Made(ObjectId),
+    /// It shows none any more: it goes, or its row left the model.
+    Gone(ObjectId),
+    /// This view was given the model, or has it no more.
+    Views(ObjectId),
+}
+
+/// Told of [`DelegateNews`].
+pub type DelegateListener = Rc<dyn Fn(&Engine, &DelegateNews)>;
 
 /// A model together with the component of its rows' delegates: what Qt's
 /// `DelegateModel` is to a view. Every view of it is told to start over
@@ -1021,7 +1116,7 @@ pub struct DelegateRows {
     allocated: RefCell<Option<DelegateMade>>,
     made: RefCell<Option<DelegateMade>>,
     gone: RefCell<Option<DelegateGone>>,
-    views: RefCell<Option<ViewsChanged>>,
+    heard: Listeners<DelegateNews>,
     holds: Rc<RefCell<Holds>>,
 }
 
@@ -1443,12 +1538,6 @@ impl DelegateRows {
     pub fn on_allocated(&self, allocated: Option<DelegateMade>) {
         *self.allocated.borrow_mut() = allocated;
     }
-
-    /// What is told of every view that is given the rows or has them no
-    /// more ([`ItemModel::views_changed`]).
-    pub fn on_views(&self, changed: Option<ViewsChanged>) {
-        *self.views.borrow_mut() = changed;
-    }
 }
 
 impl ItemModel for DelegateRows {
@@ -1501,6 +1590,7 @@ impl ItemModel for DelegateRows {
         if let Some(allocated) = allocated {
             allocated(engine, row, object);
         }
+        self.heard.emit(engine, &DelegateNews::Allocated(object));
     }
 
     fn delegate_made(&self, engine: &Engine, row: usize, object: ObjectId) {
@@ -1508,6 +1598,7 @@ impl ItemModel for DelegateRows {
         if let Some(made) = made {
             made(engine, row, object);
         }
+        self.heard.emit(engine, &DelegateNews::Made(object));
     }
 
     fn delegate_retained(&self, engine: &Engine, object: ObjectId) -> bool {
@@ -1520,6 +1611,7 @@ impl ItemModel for DelegateRows {
         if let Some(gone) = gone {
             gone(engine, object);
         }
+        self.heard.emit(engine, &DelegateNews::Gone(object));
     }
 
     fn shared_delegate(&self, engine: &Engine, row: usize) -> Option<(ObjectId, bool)> {
@@ -1595,10 +1687,19 @@ impl ItemModel for DelegateRows {
     }
 
     fn views_changed(&self, engine: &Engine, view: ObjectId) {
-        let changed = self.views.borrow().clone();
-        if let Some(changed) = changed {
-            changed(engine, view);
-        }
+        self.heard.emit(engine, &DelegateNews::Views(view));
+    }
+
+    fn recall_delegates(&self, engine: &Engine) {
+        self.recall(engine);
+    }
+
+    fn listen_to_delegates(&self, listener: DelegateListener) -> u64 {
+        self.heard.add(listener)
+    }
+
+    fn unlisten_to_delegates(&self, id: u64) {
+        self.heard.remove(id);
     }
 
     fn shows_delegate(&self, engine: &Engine, object: ObjectId, holder: ObjectId) -> bool {

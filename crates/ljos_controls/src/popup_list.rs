@@ -14,6 +14,11 @@
 //! row itself, as children of that item in the order of the rows. A view
 //! somewhere inside that other content item, given `delegateModel`, shows
 //! them instead for as long as it is there and has that model.
+//!
+//! A model that brings what shows its rows, an `ObjectModel` or a
+//! `DelegateModel` of the application's own, is `delegateModel` itself, as
+//! on Qt: the control's `delegate` is then used for nothing, and the
+//! control hears of the model's own objects.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -21,8 +26,9 @@ use std::rc::Rc;
 
 use ljos_a11y::Role;
 use ljos_engine::{
-    Atom, ConnectionId, DelegateHost, DelegateRows, Delegates, Engine, EngineError, ItemModel,
-    ModelChange, NodeId, ObjectId, OutOfUse, Prop, PropIndex, RemovalOrder, Value, WriteKind,
+    Atom, ConnectionId, DelegateHost, DelegateNews, DelegateRows, DelegateSource, Delegates,
+    Engine, EngineError, ItemModel, ModelChange, NodeId, ObjectId, OutOfUse, Prop, PropIndex,
+    RemovalOrder, Value, WriteKind,
 };
 use ljos_quick::{
     DelegateModel, Item, ItemView, drive_delegate_model, follow_data, is_item, set_parent_item,
@@ -77,8 +83,17 @@ pub(crate) struct ListState {
     /// where its content item is no view. They are the rows of
     /// `delegateModel`, which a view given that shares.
     delegates: RefCell<Option<Delegates>>,
-    /// The rows of `delegateModel`: what a view in the popup shows.
+    /// The `DelegateModel` the control made, of its model and its delegate,
+    /// and its rows: what `delegateModel` is, unless the model brings what
+    /// shows its rows.
+    own_model: Cell<Option<ObjectId>>,
     list_rows: RefCell<Option<Rc<DelegateRows>>>,
+    /// The model brings what shows its rows.
+    brought: Cell<bool>,
+    /// The control's ear on those objects, and what it connected to each
+    /// that shows a row.
+    heard: Cell<u64>,
+    listened: RefCell<HashMap<ObjectId, RowConnections>>,
     /// The popup was opened: a control whose popup never is has no
     /// delegates.
     opened: Cell<bool>,
@@ -96,19 +111,21 @@ pub(crate) struct ListState {
     /// Written when a view is given `delegateModel` or has it no more:
     /// what follows the views reads it. Made at the first opening.
     views: Cell<Option<NodeId>>,
+    views_moved: Cell<i32>,
     /// The last of those lists went, and the next turn sees whether another
     /// came.
     lists_went: Cell<bool>,
     /// It went while the popup was closed, or was closing: the control has
     /// the rows to make at the next opening.
     rows_due: Cell<bool>,
-    /// Every delegate of `delegateModel` there is, whoever made it, and
-    /// where it put itself.
+    /// Every delegate of `delegateModel` there is, whoever made it, or
+    /// every item the model brings, and where it put itself.
     own_places: RefCell<HashMap<ObjectId, OwnPlace>>,
 }
 
 /// Where a delegate put itself, as `x` and `y`: read when it was made,
-/// before the view it was made for placed it. None for one that is bound,
+/// before the view it was made for placed it, and of an item the model
+/// brings when it became a row here. None for one that is bound,
 /// which the binding says again.
 type OwnPlace = [Option<f64>; 2];
 
@@ -182,6 +199,7 @@ impl Drop for ListState {
         // The model may outlive the control, and would go on telling it.
         if let Some(model) = self.model.get_mut().take() {
             model.unsubscribe(self.subscription.get());
+            model.unlisten_to_delegates(self.heard.get());
         }
     }
 }
@@ -206,6 +224,32 @@ impl ListState {
 
     fn delegates(&self) -> Option<Delegates> {
         self.delegates.borrow().clone()
+    }
+
+    /// The rows of `delegateModel`: what a view in the popup shows.
+    fn shown_rows(&self) -> Option<Rc<dyn ItemModel>> {
+        if self.brought.get() {
+            return self.model();
+        }
+        let rows = self.list_rows.borrow().clone();
+        rows.map(|r| r as Rc<dyn ItemModel>)
+    }
+
+    /// `view` was given `delegateModel`, or has it no more.
+    fn view_moved(&self, engine: &Engine, owner: ObjectId, view: ObjectId) {
+        // The control's own delegates come and go by what is found here.
+        if view != owner {
+            self.look_again(engine);
+        }
+    }
+
+    /// Runs what follows the views again.
+    fn look_again(&self, engine: &Engine) {
+        if let Some(node) = self.views.get() {
+            self.views_moved.set(self.views_moved.get() + 1);
+            let n = Value::Int(self.views_moved.get());
+            let _ = engine.graph().write(node, n, WriteKind::Initial);
+        }
     }
 }
 
@@ -282,22 +326,92 @@ pub(crate) fn adopt_model(k: &'static ListKind, engine: &Engine, owner: ObjectId
     };
     let value = engine.untrack(|| engine.read(owner, k.model));
     let model = engine.untrack(|| engine.model_from_value(&value, Some(owner)));
-    let id = model.subscribe(Rc::new(move |e: &Engine, _: &ModelChange| {
+    let id = model.subscribe(Rc::new(move |e: &Engine, change: &ModelChange| {
         if !e.is_alive(owner) {
             return;
         }
-        if let Some(st) = (k.state)(e, owner) {
-            set_count(k, e, owner, &st);
+        let state = (k.state)(e, owner);
+        // One that stands for another model may be given one that brings
+        // its delegates, or one that does not.
+        let other = state
+            .as_ref()
+            .is_some_and(|st| st.brought.get() != brings_rows(st));
+        if let Some(st) = &state {
+            set_count(k, e, owner, st);
+            if other {
+                hear_rows(k, e, owner, st);
+            } else if st.brought.get() && matches!(change, ModelChange::ModelReset) {
+                take_rows(k, e, owner, st);
+            }
         }
         (k.rows_changed)(e, owner);
         notify_rows(k, e, owner);
+        if let Some(st) = state.filter(|_| other) {
+            resource(k, e, owner, &st);
+            st.look_again(e);
+        }
     }));
     let old = st.model.replace(Some(model));
     if let Some(old) = old {
         old.unsubscribe(st.subscription.get());
+        old.unlisten_to_delegates(st.heard.take());
     }
     st.subscription.set(id);
+    hear_rows(k, engine, owner, &st);
     set_count(k, engine, owner, &st);
+}
+
+/// Whether the model brings what shows its rows.
+fn brings_rows(st: &ListState) -> bool {
+    st.model()
+        .is_some_and(|m| m.delegate_source() != DelegateSource::View)
+}
+
+/// Listens to the objects that show the rows of a model that brings them,
+/// and no more to those of the model before.
+fn hear_rows(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
+    for (_, connections) in st.listened.take() {
+        disconnect(engine, connections);
+    }
+    if st.brought.get() {
+        share_none(engine, owner);
+    }
+    st.brought.set(brings_rows(st));
+    let Some(model) = st.model().filter(|_| st.brought.get()) else {
+        return;
+    };
+    if st.heard.get() == 0 {
+        st.heard
+            .set(model.listen_to_delegates(Rc::new(move |e: &Engine, news| {
+                if !e.is_alive(owner) {
+                    return;
+                }
+                let Some(st) = (k.state)(e, owner).filter(|st| st.brought.get()) else {
+                    return;
+                };
+                match *news {
+                    DelegateNews::Allocated(object) => share_row(e, k, owner, object),
+                    DelegateNews::Made(object) => take_row(k, e, owner, &st, object),
+                    DelegateNews::Gone(object) => drop_row(e, owner, &st, object),
+                    DelegateNews::Views(view) => st.view_moved(e, owner, view),
+                }
+            })));
+    }
+    take_rows(k, engine, owner, st);
+}
+
+/// Takes the objects that show rows already, in views elsewhere.
+fn take_rows(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
+    let Some(model) = st.model() else {
+        return;
+    };
+    engine.untrack(|| {
+        for row in 0..model.row_count() {
+            if let Some((object, _)) = model.shared_delegate(engine, row) {
+                take_row(k, engine, owner, st, object);
+            }
+        }
+    });
 }
 
 /// What follows the rows once the type has taken them: bindings on the
@@ -306,6 +420,8 @@ pub(crate) fn model_adopted(k: &'static ListKind, engine: &Engine, owner: Object
     notify_rows(k, engine, owner);
     if let Some(st) = (k.state)(engine, owner) {
         resource(k, engine, owner, &st);
+        // `delegateModel` may be another model now, with other views.
+        st.look_again(engine);
     }
 }
 
@@ -498,9 +614,35 @@ fn recall(k: &ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
     if content_of(k, engine, owner).is_none() || shown_in_list(k, engine, owner, st) {
         return;
     }
-    let rows = st.list_rows.borrow().clone();
-    if let Some(rows) = rows {
-        engine.untrack(|| rows.recall(engine));
+    if let Some(rows) = st.shown_rows() {
+        engine.untrack(|| rows.recall_delegates(engine));
+    }
+    place_objects(k, engine, owner, st);
+}
+
+/// Shows the rows of an `ObjectModel` that a list let go of in a content
+/// item that is no view. The rows of a `DelegateModel` pass from the one to
+/// the other by themselves ([`Delegates::set_takes_freed`]). Rows that wait
+/// for the next opening ([`ListState::rows_due`]) wait here too.
+fn place_objects(k: &ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
+    if st.rows_due.get() {
+        return;
+    }
+    let rows = st
+        .shown_rows()
+        .filter(|m| m.delegate_source() == DelegateSource::Rows);
+    let (Some(rows), Some(delegates)) = (rows, st.delegates()) else {
+        return;
+    };
+    if content_of(k, engine, owner).is_none() || shown_in_list(k, engine, owner, st) {
+        return;
+    }
+    let nobodys = |row| {
+        let shared = rows.shared_delegate(engine, row);
+        shared.is_none_or(|(_, shown)| !shown)
+    };
+    if (0..rows.row_count()).any(nobodys) {
+        engine.untrack(|| delegates.set_source(engine, Some(rows), None));
     }
 }
 
@@ -529,7 +671,8 @@ pub(crate) fn follow_popup(
         });
     })?;
     engine.watch(owner, k.delegate, move |e, _| {
-        if let Some(st) = (k.state)(e, owner) {
+        // A model that brings what shows its rows uses none.
+        if let Some(st) = (k.state)(e, owner).filter(|st| !st.brought.get()) {
             resource(k, e, owner, &st);
         }
     })?;
@@ -555,7 +698,7 @@ fn list_of(k: &ListKind, engine: &Engine, owner: ObjectId) -> Option<ObjectId> {
 /// The views that show the rows of `delegateModel`, wherever they are and
 /// through whatever model hands them on (a `SortFilterProxyModel`).
 fn views_of_rows(engine: &Engine, st: &ListState) -> Vec<ObjectId> {
-    let Some(rows) = st.list_rows.borrow().clone() else {
+    let Some(rows) = st.shown_rows() else {
         return Vec::new();
     };
     let mut views = engine.views_showing(&*rows);
@@ -601,16 +744,16 @@ fn follow_views(
     };
     let node = engine.graph().property(scope, Value::Int(0))?;
     st.views.set(Some(node));
-    let changes = Cell::new(0);
-    rows.on_views(Some(Rc::new(move |e: &Engine, view| {
-        // The control's own delegates come and go by what is found here.
-        if view != owner && e.is_alive(owner) {
-            changes.set(changes.get() + 1);
-            let n = Value::Int(changes.get());
-            let _ = e.graph().write(node, n, WriteKind::Initial);
-        }
-    })));
     let st = Rc::downgrade(st);
+    let told = st.clone();
+    rows.listen_to_delegates(Rc::new(move |e: &Engine, news| {
+        if let DelegateNews::Views(view) = *news
+            && e.is_alive(owner)
+            && let Some(st) = told.upgrade()
+        {
+            st.view_moved(e, owner, view);
+        }
+    }));
     engine.effect_in(owner, move |e| {
         e.graph().get(node);
         let Some(st) = st.upgrade() else {
@@ -634,6 +777,8 @@ fn follow_views(
 fn views_changed(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
     let lists = lists_inside(k, engine, owner, st);
     if lists == *st.inner_lists.borrow() {
+        // A list elsewhere may have had some of them.
+        place_objects(k, engine, owner, st);
         return;
     }
     if !lists.is_empty() {
@@ -809,7 +954,9 @@ impl DelegateHost for Host {
             warn(e, format!("{}: Delegate must be of Item type", k.name));
             return;
         }
-        own_row(e, k, owner, object);
+        if !brought(k, e, owner) {
+            own_row(e, k, owner, object);
+        }
         let Some(content) = rows_home(k, e, owner) else {
             return;
         };
@@ -825,7 +972,7 @@ impl DelegateHost for Host {
     fn added(&self, e: &Engine, _: usize, object: ObjectId) {
         // Rows of `delegateModel` are listened to once, when made.
         if !shares_rows(self.kind, e, self.owner) {
-            listen_to_row(e, self.kind, self.owner, object);
+            listen_to_row(e, self.kind, self.owner, object, false);
         }
     }
 
@@ -870,7 +1017,85 @@ impl DelegateHost for Host {
 /// is without the control describing it.
 #[derive(Default)]
 struct RowOwners {
-    of: RefCell<HashMap<ObjectId, (ObjectId, &'static ListKind)>>,
+    of: RefCell<HashMap<ObjectId, RowOwner>>,
+    /// The objects a model of the application's brings: more than one
+    /// control may have that model, and the row is in one place at a time.
+    shared: RefCell<HashMap<ObjectId, Vec<RowOwner>>>,
+    /// Those that go are forgotten.
+    forgets: Cell<bool>,
+}
+
+type RowOwner = (ObjectId, &'static ListKind);
+
+/// What a control connected to a row: `clicked` and `hoveredChanged`.
+type RowConnections = [Option<ConnectionId>; 2];
+
+fn disconnect(e: &Engine, connections: RowConnections) {
+    for c in connections.into_iter().flatten() {
+        e.disconnect(c);
+    }
+}
+
+/// `object` shows a row of the model `owner` was given.
+fn share_row(e: &Engine, k: &'static ListKind, owner: ObjectId, object: ObjectId) {
+    let owners = e.extension::<RowOwners>();
+    if !owners.forgets.replace(true) {
+        // The object and the control each may outlive the other.
+        e.on_destroyed(|e, gone| {
+            let owners = e.extension::<RowOwners>();
+            let mut shared = owners.shared.borrow_mut();
+            shared.retain(|object, of| {
+                of.retain(|(o, _)| !gone.contains(o));
+                !of.is_empty() && !gone.contains(object)
+            });
+        });
+    }
+    let mut shared = owners.shared.borrow_mut();
+    let of = shared.entry(object).or_default();
+    if !of.iter().any(|(o, _)| *o == owner) {
+        of.push((owner, k));
+    }
+}
+
+/// `owner` has none of the rows it shared.
+fn share_none(e: &Engine, owner: ObjectId) {
+    let owners = e.extension::<RowOwners>();
+    owners.shared.borrow_mut().retain(|_, of| {
+        of.retain(|(o, _)| *o != owner);
+        !of.is_empty()
+    });
+}
+
+/// `object`, of the model `owner` was given, is a row now, and is listened
+/// to until it is none.
+fn take_row(k: &'static ListKind, e: &Engine, owner: ObjectId, st: &ListState, object: ObjectId) {
+    if st.listened.borrow().contains_key(&object) {
+        return;
+    }
+    share_row(e, k, owner, object);
+    let own = own_place(e, object);
+    st.own_places.borrow_mut().insert(object, own);
+    let connections = listen_to_row(e, k, owner, object, true);
+    st.listened.borrow_mut().insert(object, connections);
+}
+
+fn drop_row(e: &Engine, owner: ObjectId, st: &ListState, object: ObjectId) {
+    st.own_places.borrow_mut().remove(&object);
+    let connections = st.listened.borrow_mut().remove(&object);
+    disconnect(e, connections.unwrap_or_default());
+    let owners = e.extension::<RowOwners>();
+    let mut shared = owners.shared.borrow_mut();
+    if let Some(of) = shared.get_mut(&object) {
+        of.retain(|(o, _)| *o != owner);
+        if of.is_empty() {
+            shared.remove(&object);
+        }
+    }
+}
+
+/// Whether the control's model brings what shows its rows.
+fn brought(k: &ListKind, e: &Engine, owner: ObjectId) -> bool {
+    (k.state)(e, owner).is_some_and(|s| s.brought.get())
 }
 
 /// Whether the control's rows are those of its `delegateModel`.
@@ -900,18 +1125,42 @@ fn own_place(e: &Engine, object: ObjectId) -> OwnPlace {
 }
 
 /// A click on a delegate picks its row, and, where the type says so, the
-/// pointer over it highlights the row.
-fn listen_to_row(e: &Engine, k: &'static ListKind, owner: ObjectId, object: ObjectId) {
+/// pointer over it highlights the row. With `outlives`, the row may be there
+/// after the control.
+fn listen_to_row(
+    e: &Engine,
+    k: &'static ListKind,
+    owner: ObjectId,
+    object: ObjectId,
+    outlives: bool,
+) -> RowConnections {
+    type Heard = Box<dyn Fn(&Engine, &[Value])>;
+    let connect = |signal: &str, heard: Heard| {
+        let connected = if outlives {
+            let signal = e.signal_index(object, signal);
+            signal.and_then(|s| e.connect_to(object, s, owner, heard))
+        } else {
+            e.connect_by_name(object, signal, heard)
+        };
+        match connected {
+            Ok(c) => Some(c),
+            Err(err) => {
+                check(e, "delegate", Err(err));
+                None
+            }
+        }
+    };
+    let mut connections = RowConnections::default();
     if is_a::<AbstractButton>(e, object) {
-        let r = e.connect_by_name(object, "clicked", move |e, _| {
+        let clicked = move |e: &Engine, _: &[Value]| {
             if let Some(row) = row_of(k, e, owner, object) {
                 (k.pick)(e, owner, row);
             }
-        });
-        check(e, "delegate", r.map(|_| ()));
+        };
+        connections[0] = connect("clicked", Box::new(clicked));
     }
     if k.hover_highlights && is_a::<Control>(e, object) {
-        let r = e.connect_by_name(object, "hoveredChanged", move |e, _| {
+        let hovered = move |e: &Engine, _: &[Value]| {
             let over = e.untrack(|| flag(e, object, Control::HOVERED.index));
             if over
                 && is_open(k, e, owner)
@@ -919,9 +1168,10 @@ fn listen_to_row(e: &Engine, k: &'static ListKind, owner: ObjectId, object: Obje
             {
                 highlight(k, e, owner, row, true);
             }
-        });
-        check(e, "delegate", r.map(|_| ()));
+        };
+        connections[1] = connect("hoveredChanged", Box::new(hovered));
     }
+    connections
 }
 
 /// Where a row is among the rows of its control.
@@ -938,7 +1188,8 @@ pub(crate) struct RowPlace {
 /// follows the rows and the current index.
 pub(crate) fn place_of_row(engine: &Engine, delegate: ObjectId) -> Option<RowPlace> {
     let owners = engine.extension::<RowOwners>();
-    let (owner, k) = owners.of.borrow().get(&delegate).copied()?;
+    let own = owners.of.borrow().get(&delegate).copied();
+    let (owner, k) = own.or_else(|| shown_by(engine, &owners, delegate))?;
     if !engine.is_alive(owner) {
         return None;
     }
@@ -957,9 +1208,28 @@ pub(crate) fn place_of_row(engine: &Engine, delegate: ObjectId) -> Option<RowPla
     })
 }
 
+/// The control whose popup shows `delegate`, one of a model's own objects:
+/// it is no row of a control while a list elsewhere shows it. Tracked: it
+/// moves from one to the other.
+fn shown_by(engine: &Engine, owners: &RowOwners, delegate: ObjectId) -> Option<RowOwner> {
+    // Asked first: an item may be there before it is a row of anything, and
+    // is put into the popup when it becomes one.
+    let mut at = engine.visual_parent(delegate);
+    let shared = owners.shared.borrow().get(&delegate).cloned()?;
+    let mut inside = Vec::new();
+    while let Some(item) = at {
+        inside.push(item);
+        at = engine.visual_parent(item);
+    }
+    shared.into_iter().find(|(owner, k)| {
+        engine.is_alive(*owner)
+            && content_of(k, engine, *owner).is_some_and(|c| inside.contains(&c))
+    })
+}
+
 fn row_of(k: &ListKind, engine: &Engine, owner: ObjectId, delegate: ObjectId) -> Option<i32> {
     let st = (k.state)(engine, owner)?;
-    let rows = st.list_rows.borrow().clone();
+    let rows = st.shown_rows();
     // The view that shows the row, wherever it is. A row being made has
     // none yet: one of the popup's lists makes it.
     let shower = rows
@@ -1014,10 +1284,18 @@ fn ensure_delegates(k: &'static ListKind, engine: &Engine, owner: ObjectId) {
 /// a view in the popup does, of what `delegateModel` is given here, and
 /// without one the control does.
 fn resource(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
-    let component = engine.untrack(|| object(engine, owner, k.delegate));
+    // A model that brings what shows its rows is given to the views as it
+    // is, and the control's own `DelegateModel` has none.
+    let brought = st.brought.get();
+    let component = engine
+        .untrack(|| object(engine, owner, k.delegate))
+        .filter(|_| !brought);
+    if brought {
+        engine.untrack(|| name_delegate_model(k, engine, owner, st));
+    }
     let rows = st.list_rows.borrow().clone();
     if let Some(rows) = rows {
-        let model = st.model();
+        let model = st.model().filter(|_| !brought);
         let same = match (rows.model(), &model) {
             (Some(a), Some(b)) => std::ptr::addr_eq(Rc::as_ptr(&a), Rc::as_ptr(b)),
             (None, None) => true,
@@ -1031,14 +1309,17 @@ fn resource(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListSta
             // The popup's delegates let go of the rows first and take the
             // new delegate: the rows' reset would otherwise make them all
             // once more of the old one, before they are made of the new.
-            if let Some(d) = st.delegates() {
+            if let Some(d) = st.delegates().filter(|_| !brought) {
                 d.set_source(engine, None, component);
             }
             rows.set_component(engine, shown);
             if !same {
                 rows.set_model(engine, model);
             }
-            describe_delegate_model(k, engine, owner, component);
+            if !brought {
+                describe_delegate_model(k, engine, owner, st, component);
+                name_delegate_model(k, engine, owner, st);
+            }
         });
     }
     let Some(delegates) = st.delegates() else {
@@ -1049,23 +1330,37 @@ fn resource(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListSta
     let in_view = shown_in_list(k, engine, owner, st);
     // The rows of `delegateModel`, so that a row is one object wherever
     // it is shown.
-    let rows = st.list_rows.borrow().clone();
-    let model = rows
-        .map(|r| r as Rc<dyn ItemModel>)
+    let model = st
+        .shown_rows()
         .or_else(|| st.model())
         .filter(|_| !in_view && content_of(k, engine, owner).is_some());
     engine.untrack(|| delegates.set_source(engine, model, component));
 }
 
-/// What QML reads of `delegateModel`: the control's own model and
-/// delegate.
+/// Has `delegateModel` read the model that has the objects of the rows: the
+/// application's, or the one the control made.
+fn name_delegate_model(k: &ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
+    let model = if st.brought.get() {
+        engine.read(owner, k.model)
+    } else {
+        st.own_model.get().map_or(Value::Null, Value::Object)
+    };
+    if !engine.read(owner, k.delegate_model).change_equals(&model) {
+        let named = set_computed(engine, owner, k.delegate_model, model);
+        check(engine, "delegateModel", named);
+    }
+}
+
+/// What QML reads of the control's own `DelegateModel`: the control's
+/// model and delegate.
 fn describe_delegate_model(
     k: &ListKind,
     engine: &Engine,
     owner: ObjectId,
+    st: &ListState,
     component: Option<ObjectId>,
 ) {
-    let Some(dm) = object(engine, owner, k.delegate_model) else {
+    let Some(dm) = st.own_model.get() else {
         return;
     };
     let model = engine.read(owner, k.model);
@@ -1116,7 +1411,7 @@ pub(crate) fn make_delegate_model(
                 if !known {
                     let own = own_place(e, object);
                     s.own_places.borrow_mut().insert(object, own);
-                    listen_to_row(e, k, owner, object);
+                    listen_to_row(e, k, owner, object, false);
                 }
             })),
             Some(Rc::new(move |e: &Engine, object| {
@@ -1128,5 +1423,6 @@ pub(crate) fn make_delegate_model(
         );
     }
     *st.list_rows.borrow_mut() = rows;
+    st.own_model.set(Some(model));
     set_computed(engine, owner, k.delegate_model, Value::Object(model))
 }

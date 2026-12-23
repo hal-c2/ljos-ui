@@ -264,8 +264,8 @@ pub use meta::{
     SignalInfo, WriteFilter,
 };
 pub use model::{
-    DelegateFreed, DelegateGone, DelegateMade, DelegateRows, DelegateSource, LetGo, ObjectRows,
-    RowObjects, RowsEdit, TookFreed, ViewsChanged,
+    DelegateFreed, DelegateGone, DelegateListener, DelegateMade, DelegateNews, DelegateRows,
+    DelegateSource, LetGo, Listeners, ObjectRows, RowObjects, RowsEdit, TookFreed,
 };
 pub use model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey};
 pub use model::{LjosListModel, ModelSeen, ModelSignals, list_model};
