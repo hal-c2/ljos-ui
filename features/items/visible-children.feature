@@ -132,6 +132,102 @@ Feature: The children of an item that are visible
       When the property "visible" of "only" is set to false
       Then the property "visible" of "slot" is false
 
+    Scenario Outline: An item bound to <what> shows from the start with a child that is <child>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          Item {
+            id: slot; objectName: "slot"
+            visible: slot.<what>
+            <child>
+          }
+        }
+        """
+      Then the property "visible" of "slot" is true
+
+      Examples:
+        | what                       | child                          |
+        | childrenRect.height > 0    | Item { width: 5; height: 5 }   |
+        | visibleChildren.length > 0 | Repeater { model: 2; Item {} } |
+
+    # The new child is hidden with its parent, so it is not among the visible ones.
+    Scenario Outline: An item hidden for want of visible children stays hidden when one is <how>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property string told: ""
+          Component { id: comp; Item { onVisibleChanged: root.told += visible + " " } }
+          Item {
+            id: slot; objectName: "slot"
+            visible: slot.visibleChildren.length > 0
+          }
+          property var kept
+          property var ways: ({
+            made: function() { kept = comp.createObject(slot) },
+            given: function() { kept = comp.createObject(root); kept.parent = slot },
+            moved: function() { kept = comp.createObject(null); kept.parent = slot }
+          })
+          function add(how) { ways[how](); told += slot.visible + " " + kept.visible }
+        }
+        """
+      Then the property "visible" of "slot" is false
+      When the method "add" of "root" is called with "<how>"
+      Then the property "told" of "root" is "false false false"
+      And the property "visible" of "slot" is false
+
+      Examples:
+        | how   |
+        | made  |
+        | given |
+        | moved |
+
+    Scenario: An item hidden for want of size shows when a child with one is made in it
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          Component { id: comp; Item { width: 5; height: 5 } }
+          Item {
+            id: slot; objectName: "slot"
+            visible: slot.childrenRect.height > 0
+          }
+          property var kept
+          property int count: slot.visibleChildren.length
+          function add() { kept = comp.createObject(slot) }
+        }
+        """
+      Then the property "visible" of "slot" is false
+      When the method "add" of "root" is called
+      Then the property "visible" of "slot" is true
+      And the property "count" of "root" is 1
+
+    Scenario: A child given another parent is told that it is hidden before its parent changes
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property string told: ""
+          function say(what) { told += told ? ", " + what : what }
+          Item { id: closed; visible: false; onVisibleChildrenChanged: root.say("closed") }
+          Item {
+            id: open
+            Item {
+              id: moved
+              onVisibleChanged: root.say("visible " + visible)
+              onParentChanged: root.say("parent " + visible)
+            }
+          }
+          function go() { told = ""; moved.parent = closed }
+        }
+        """
+      When the method "go" of "root" is called
+      Then the property "told" of "root" is "visible false, parent false"
+
   Rule: A script cannot change what is in it
 
     Background:
@@ -165,17 +261,17 @@ Feature: The children of an item that are visible
 
     Scenario Outline: Assigning it <name> is refused and the list stays
       When the method "run" of "root" is called with "<name>"
-      Then the property "said" of "root" is "Error: Cannot assign <from> to QQmlListProperty<QQuickItem>; 1"
+      Then the property "said" of "root" is "Error: Cannot assign <from> to <list>; 1"
 
       Examples:
-        | name   | from              |
-        | number | int               |
-        | none   | std::nullptr_t    |
-        | text   | QString           |
-        | array  | QList<QObject*>   |
-        | list   | QQmlListReference |
-        | item   | QObject*          |
-        | alias  | QList<QObject*>   |
+        | name   | from              | list                         |
+        | number | int               | QQmlListProperty<QQuickItem> |
+        | none   | std::nullptr_t    | QQmlListProperty<QQuickItem> |
+        | text   | QString           | QQmlListProperty<QQuickItem> |
+        | array  | QList<QObject*>   | QQmlListProperty<QQuickItem> |
+        | list   | QQmlListReference | QQmlListProperty<QQuickItem> |
+        | item   | QObject*          | QQmlListProperty<QQuickItem> |
+        | alias  | QList<QObject*>   | QQmlListProperty<QQuickItem> |
 
     Scenario Outline: The list has no function to <name> with
       When the method "run" of "root" is called with "<name>"
@@ -204,7 +300,7 @@ Feature: The children of an item that are visible
           Item {}
         }
         """
-      Then the log has a warning matching "\"visibleChildren\" is a read-only property"
+      Then the log has a warning matching "visibleChildren. is a read-only property"
       And the property "shown" of "root" is 2
 
   @ljos-only
