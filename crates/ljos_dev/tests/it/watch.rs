@@ -1172,6 +1172,23 @@ fn a_theme_edit_sets_the_roles_and_makes_nothing_again() {
     );
 }
 
+/// The compile follows no link of a source, and a theme is none.
+#[cfg(unix)]
+#[test]
+fn a_theme_that_is_a_link_is_read_where_it_leads() {
+    let elsewhere = tempfile::tempdir().unwrap();
+    let theme = elsewhere.path().join("wide.json");
+    fs::write(&theme, r##"{ "Spacing": { "md": 20 } }"##).unwrap();
+    let mut app = app(&[("Main.qml", THEMED)]);
+    std::os::unix::fs::symlink(&theme, app.dir.join("theme.json")).unwrap();
+    let reports = app.wait_for_report();
+    assert!(
+        matches!(reports[..], [Report::Theme { generation: 1, .. }]),
+        "{reports:?}"
+    );
+    assert_eq!(app.num("root", "gap"), 20.0);
+}
+
 #[test]
 fn a_bad_theme_keeps_the_last_and_removing_it_gives_the_module_back() {
     let mut app = app(&[

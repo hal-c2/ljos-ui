@@ -465,7 +465,8 @@ fn a_script_that_cannot_be_read_is_a_warning_and_an_error_where_it_is_imported()
     };
     assert!(!fails(), "nothing imports it");
 
-    let imports = "import QtQuick\nimport \"calc.js\" as Calc\nItem { property string by: Calc.by() }\n";
+    let imports =
+        "import QtQuick\nimport \"calc.js\" as Calc\nItem { property string by: Calc.by() }\n";
     write(dir.path(), "Main.qml", imports);
     assert_eq!(said(&calc), (unread, vec!["Main".to_owned()]));
     let (of_main, _) = said(&dir.path().join("Main.qml"));

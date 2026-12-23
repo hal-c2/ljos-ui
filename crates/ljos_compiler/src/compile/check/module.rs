@@ -325,19 +325,17 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
                 }
                 _ => continue,
             };
-            // A module past the project's directory is never read, so
-            // what this one takes from it would go unchecked.
+            // A module past the project's directory is never read, and
+            // one that cannot be read is not there to check: what this one
+            // takes from it would go unchecked.
             if let Some(key) = reached(directory, path)
-                && crate::compile::outside_project(&key)
                 && project.script(&key).is_none()
                 && project.declaration(&key).is_none()
+                && let Some(why) = crate::compile::why_not_read(project, &key)
             {
                 said.push((
                     Code::ScriptUnavailable,
-                    format!(
-                        "the module \"{path}\" is unavailable: {}",
-                        crate::compile::OUTSIDE_PROJECT
-                    ),
+                    format!("the module \"{path}\" is unavailable: {why}"),
                     map.span(at),
                 ));
             }

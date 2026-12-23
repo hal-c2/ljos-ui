@@ -637,7 +637,7 @@ impl<O: TypeOracle + Clone> Reloader<O> {
                 // One being written is read again before it is told
                 // (`Build::Unsettled`), and the event that follows the end
                 // of the write brings it back.
-                Err(e) if read.is_file() => {
+                Err(e) if read.is_file() || read.is_symlink() => {
                     changed |= self.session.set_unread(&key, &read, &e);
                 }
                 Err(_) => {}

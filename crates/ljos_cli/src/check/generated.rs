@@ -14,18 +14,18 @@ pub fn write(
     shown_in: &[PathBuf],
     checked: &mut Checked,
 ) -> anyhow::Result<()> {
-    let Some(lts) = crate::generated::find(explicit, dirs)? else {
+    let Some(mut lts) = crate::generated::find(explicit, dirs)? else {
         return Ok(());
     };
     let shown = |path: &Path| crate::generated::shown(shown_in, path);
     // A module outside the root has no place in its `.ljos/types/`, and a
     // `.ljos/` written without it would say it is not there: each is a
     // finding, and nothing is written.
-    let outside: Vec<&Path> = lts
+    let outside: Vec<PathBuf> = lts
         .modules
         .iter()
         .filter(|(_, key)| key.is_none())
-        .map(|(path, _)| path.as_path())
+        .map(|(path, _)| path.clone())
         .collect();
     for module in &outside {
         checked.errors += 1;
@@ -38,6 +38,11 @@ pub fn write(
             ljos_compiler::Code::LtsGenerated.as_str()
         ));
     }
+    // One that cannot be read is said already, as a file left out. The
+    // others are declared without it, and the declaration it had stays: its
+    // file is there.
+    lts.modules
+        .retain(|(path, _)| std::fs::read_to_string(path).is_ok());
     if outside.is_empty()
         && let Err(e) = lts.write()
     {
