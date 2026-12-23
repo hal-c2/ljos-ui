@@ -755,6 +755,11 @@ fn from_url(
     props: Vec<(String, Value)>,
     how: Initial,
 ) -> Result<ObjectId, EngineError> {
+    // Told that it is going, as a Loader's `source` then: the component
+    // made here for the file would not know.
+    if e.past_making(me) {
+        return Err(EngineError::InvalidContext);
+    }
     let Some(ctx) = e.context_of(me) else {
         let req = ljos_engine::Request::url(url)
             .parent(Some(me))

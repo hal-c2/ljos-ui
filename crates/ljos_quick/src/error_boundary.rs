@@ -414,6 +414,10 @@ fn show_fallback(e: &Engine, me: ObjectId) -> Option<Result<(), Fault>> {
         .read(me, ErrorBoundary::FALLBACK.index)
         .as_object()
         .filter(|f| e.is_alive(*f))?;
+    // Told that it is going, with nobody left to show it to.
+    if e.past_making(me) {
+        return Some(Ok(()));
+    }
     with_run(e, me, |r| r.making_fallback = true);
     let made = e.component_create_whole(fallback, me, place, discard);
     with_run(e, me, |r| r.making_fallback = false);
@@ -512,7 +516,7 @@ fn start_content(e: &Engine, me: ObjectId) {
 /// for, or whose making was interrupted, is that resource fault, not a
 /// failed start.
 fn make_content(e: &Engine, me: ObjectId) -> Result<(), Fault> {
-    if !e.is_alive(me) || with_run(e, me, |r| r.completed) != Some(true) {
+    if e.past_making(me) || with_run(e, me, |r| r.completed) != Some(true) {
         return Ok(());
     }
     let content = e

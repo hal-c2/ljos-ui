@@ -134,6 +134,9 @@ bitflags::bitflags! {
         /// The object a singleton type is: scripts read the type's keys
         /// through it, by any name (incubator/named.rs).
         const SINGLETON = 1 << 10;
+        /// Its `Component.onDestruction` handlers, and those of what it
+        /// owns, are running: told already, it still makes what they ask.
+        const DESTRUCTION_TELLING = 1 << 11;
     }
 }
 

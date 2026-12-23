@@ -618,6 +618,8 @@ fn make_item(e: &Engine, bar: ObjectId, st: &BarState) -> Result<ObjectId, Engin
             Ok(other) => {
                 e.destroy(other);
             }
+            // Its tree is going, and so is the need for a plain one.
+            Err(err @ EngineError::InvalidContext) => return Err(err),
             Err(err) => check(e, "delegate", Err(err)),
         }
     }

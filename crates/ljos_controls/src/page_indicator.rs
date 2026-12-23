@@ -100,6 +100,10 @@ fn rebuild(e: &Engine, obj: ObjectId) {
     let Some(dots) = dots_of(e, obj) else {
         return;
     };
+    // Told that it is going, it keeps the dots it has.
+    if e.past_making(obj) {
+        return;
+    }
     for (item, _) in dots.made.take() {
         if e.is_alive(item) {
             e.destroy(item);

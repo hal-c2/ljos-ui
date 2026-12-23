@@ -1113,6 +1113,10 @@ fn same(a: &Value, b: &Value) -> bool {
 /// route. Runs again when what it made asks for a render. Says why when a
 /// page could not be made.
 fn render(e: &Engine, me: ObjectId) -> Result<(), String> {
+    // Told that it is going, it keeps the pages it shows.
+    if e.past_making(me) {
+        return Ok(());
+    }
     let routers = Routers::of(e);
     {
         let mut states = routers.states.borrow_mut();

@@ -447,7 +447,7 @@ fn say_failed(e: &Engine, me: ObjectId, loads: u64, error: &str, status: i32) ->
 
 /// Shows the source's shell, or the fallback's.
 fn load(e: &Engine, me: ObjectId) {
-    if !e.is_alive(me) || with_run(e, me, |r| r.completed) != Some(true) {
+    if e.past_making(me) || with_run(e, me, |r| r.completed) != Some(true) {
         return;
     }
     let Some(loads) = asked(e, me) else {

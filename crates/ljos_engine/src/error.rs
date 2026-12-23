@@ -104,6 +104,11 @@ pub enum EngineError {
     /// line for each, as Qt words it, where it is declared.
     #[error("{0}")]
     RequiredNotSet(String),
+    /// The `Component` is written in a tree that was told it is going
+    /// ([`Engine::past_making`](crate::Engine::past_making)): what it would
+    /// make would see that tree half torn down.
+    #[error("QQmlComponent: Cannot create a component in an invalid context")]
+    InvalidContext,
     /// A JS exception or fault.
     #[error("{0}")]
     Js(String),

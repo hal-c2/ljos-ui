@@ -856,6 +856,16 @@ fn reload<K: Loads>(e: &Engine, me: ObjectId, force: bool) {
     if !is_current::<K>(e, me, generation) {
         return;
     }
+    // Refused here as making it would be, so that an asynchronous Loader
+    // does not say it loads what it never will.
+    let refused = match origin {
+        Origin::Url(_) => e.past_making(me),
+        Origin::Component(c) => e.is_alive(c) && e.past_making(c),
+    };
+    if refused {
+        finish::<K>(e, me, generation, Err(EngineError::InvalidContext));
+        return;
+    }
     // setSource's properties are for the source: a sourceComponent set
     // after `setSource("", props)` is made without them (qml6).
     let (props, how) = match origin {
@@ -956,6 +966,20 @@ fn finish<K: Loads>(
             if is_current::<K>(e, me, generation) {
                 let _ = e.emit_by_name(me, "loaded", &[]);
             }
+        }
+        Err(err @ EngineError::InvalidContext) => {
+            // What it would load went with the tree it is written in: the
+            // Loader holds nothing, which is no error of the item's (qml6).
+            warn(e, err.to_string());
+            let written =
+                with_run::<K, _>(e, me, |r| matches!(r.origin, Some(Origin::Component(_))));
+            set::<K>(e, me, K::STATUS, loader_status::NULL.into());
+            set::<K>(e, me, K::ITEM, Value::Null);
+            if emptied_quietly {
+                let _ = e.notify(me, K::ITEM);
+            }
+            let progress = if written == Some(true) { 1.0 } else { 0.0 };
+            set::<K>(e, me, K::PROGRESS, progress.into());
         }
         Err(err) => {
             // A script cut short while the item is made is no error here:

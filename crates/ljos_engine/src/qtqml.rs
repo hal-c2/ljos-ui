@@ -193,6 +193,10 @@ impl Component {
     /// `null` too.
     #[ljos(invokable, name = "createObject")]
     fn create_object(cx: &Cx, parent: Value, props: Value) -> Value {
+        if cx.engine.past_making(cx.this) {
+            cx.engine.warn(EngineError::InvalidContext.to_string());
+            return Value::Null;
+        }
         let parent = parent.as_object();
         let Ok(template) = cx.engine.component_template(cx.this) else {
             cx.engine
@@ -431,7 +435,15 @@ impl Engine {
         }
         if self.inner.destruction_handlers.get() {
             self.forget_held_lists();
+            let telling = |on| {
+                let mut store = self.inner.store.borrow_mut();
+                if let Some(h) = store.objects.get_mut(obj) {
+                    h.flags.set(ObjectFlags::DESTRUCTION_TELLING, on);
+                }
+            };
+            telling(true);
             self.run_destruction_handlers(obj, outermost, removed);
+            telling(false);
         }
         let mut store = self.inner.store.borrow_mut();
         for id in ids {
@@ -539,7 +551,10 @@ impl Engine {
             }
         }
         for a in order {
-            if self.is_alive(a) {
+            // A handler before this one may have let go of what it is
+            // attached to (a Loader turned off, a model cleared), which was
+            // told then, and all it owns with it.
+            if !self.destruction_told(a) {
                 let _ = self.emit_by_name(a, "destruction", &[]);
             }
         }

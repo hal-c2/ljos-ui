@@ -295,6 +295,10 @@ pub(crate) fn incubate_object(cx: &Cx, parent: Value, props: Value, mode: Value)
         e.warn("QQmlComponent: Component is not ready".to_owned());
         return Value::Null;
     }
+    if e.past_making(cx.this) {
+        e.warn(EngineError::InvalidContext.to_string());
+        return Value::Null;
+    }
     let props = e.js_object_entries(&props);
     let synchronous =
         !matches!(mode, Value::Undefined | Value::Null) && mode.to_number() == SYNCHRONOUS;

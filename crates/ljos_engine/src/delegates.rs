@@ -715,6 +715,11 @@ impl Shared {
         let Some(component) = component else {
             return;
         };
+        // Told that it is going, and not deleted yet: the row is counted
+        // and never made, as in Qt.
+        if engine.past_making(s.owner) {
+            return;
+        }
         if s.share_row(engine, &model, id, index) {
             return;
         }
@@ -2010,6 +2015,11 @@ impl ViewDelegates {
             };
             (have, model, st.component)
         };
+        // Told that it is going, and not deleted yet: the view shows the
+        // rows it has and makes no more, as in Qt.
+        if !matches!(have, Have::Object(_)) && engine.past_making(s.owner) {
+            return None;
+        }
         // Made again with what it waited for, so the next fault waits
         // longer.
         let mut again = Again::default();

@@ -652,6 +652,85 @@ Item {
     assert_eq!(h.get(root, "events"), Value::from(""));
 }
 
+/// A tree with a component of its own and what counts the leaves made and
+/// told, and `root.page`, an instance of it.
+const LATE: &str = r#"import QtQuick
+Item {
+  id: root
+  property int made: 0
+  property int told: 0
+  property int again: 0
+  component Leaf: Item {
+    Component.onCompleted: root.made++
+    Component.onDestruction: root.told++
+  }
+  Component { id: outer; Leaf {} }
+  Component {
+    id: endless
+    Item { Component.onDestruction: { root.again++; endless.createObject(parent) } }
+  }
+  Component {
+    id: comp
+    Item { property Component own: Component { Leaf {} } }
+  }
+  property var page: comp.createObject(root)
+  function inner() { return page.own.createObject(root) === null }
+  function fromOutside() { outer.createObject(page); outer.createObject(page) }
+  function forever() { endless.createObject(page) }
+}
+"#;
+
+#[test]
+fn a_component_of_a_tree_that_was_told_makes_nothing() {
+    let h = engine();
+    let root = h.load(LATE);
+    let page = h.get(root, "page").as_object().unwrap();
+    assert!(!h.engine.past_making(page));
+    h.engine.announce_destruction(page);
+    assert!(h.engine.past_making(page));
+    assert_eq!(
+        h.engine.invoke_by_name(root, "inner", &[]).unwrap(),
+        Value::Bool(true)
+    );
+    assert_eq!(
+        h.warnings(),
+        ["QQmlComponent: Cannot create a component in an invalid context"]
+    );
+    assert_eq!(h.get(root, "made"), Value::from(0));
+    h.engine.destroy_now(page);
+    assert!(h.engine.past_making(page), "it is gone");
+}
+
+#[test]
+fn what_is_given_to_a_tree_that_was_told_is_told_as_it_goes() {
+    let h = engine();
+    let root = h.load(LATE);
+    let page = h.get(root, "page").as_object().unwrap();
+    h.engine.announce_destruction(page);
+    h.engine.invoke_by_name(root, "fromOutside", &[]).unwrap();
+    assert_eq!(h.get(root, "made"), Value::from(2));
+    assert_eq!(h.get(root, "told"), Value::from(0));
+    h.engine.destroy_now(page);
+    assert_eq!(h.get(root, "told"), Value::from(2));
+    assert!(h.warnings().is_empty());
+}
+
+#[test]
+fn a_handler_that_makes_its_own_type_again_does_not_hold_the_engine() {
+    let h = engine();
+    let root = h.load(LATE);
+    let page = h.get(root, "page").as_object().unwrap();
+    h.engine.invoke_by_name(root, "forever", &[]).unwrap();
+    h.engine.destroy_now(page);
+    assert!(!h.engine.is_alive(page));
+    let warnings = h.warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains("Component.onDestruction made objects 1000 times over"),
+        "{warnings:?}"
+    );
+}
+
 #[test]
 fn a_creation_that_fails_tells_the_object_it_drops() {
     let h = engine();
