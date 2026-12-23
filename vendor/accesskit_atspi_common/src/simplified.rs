@@ -748,7 +748,9 @@ impl Event {
                             }
                             Property::Parent(_) => "object:property-change:accessible-parent",
                             Property::Role(_) => "object:property-change:accessible-role",
-                            Property::Value(_) => "object:property-change:accessible-value",
+                            Property::Value(_) | Property::ValueText(_) => {
+                                "object:property-change:accessible-value"
+                            }
                         }
                         .into(),
                         source,
@@ -768,6 +770,7 @@ impl Event {
                             }
                             Property::Role(value) => EventData::U32(value as u32),
                             Property::Value(value) => EventData::F64(value),
+                            Property::ValueText(value) => EventData::String(value),
                         }),
                     },
                     ObjectEvent::SelectionChanged => Self {

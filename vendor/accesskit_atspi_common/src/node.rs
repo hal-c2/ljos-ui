@@ -435,8 +435,21 @@ impl NodeWrapper<'_> {
         if let Some(role_description) = self.braille_role_description() {
             attributes.insert("brailleroledescription", role_description.to_string());
         }
+        if let Some(value) = self.value_text() {
+            attributes.insert("valuetext", value);
+        }
 
         attributes
+    }
+
+    /// The value in words, for a node that says it neither as its name (a
+    /// label) nor as its text (a field): Core-AAM maps `aria-valuetext` to
+    /// the object attribute `valuetext`, since `Value` holds a number only.
+    fn value_text(&self) -> Option<String> {
+        if self.0.label_comes_from_value() || self.0.supports_text_ranges() {
+            return None;
+        }
+        self.0.value().filter(|value| !value.is_empty())
     }
 
     fn is_root(&self) -> bool {
@@ -661,13 +674,16 @@ impl NodeWrapper<'_> {
                 ObjectEvent::PropertyChanged(Property::Role(role)),
             );
         }
-        if let Some(value) = self.current_value() {
-            if Some(value) != old.current_value() {
-                adapter.emit_object_event(
-                    self.id(),
-                    ObjectEvent::PropertyChanged(Property::Value(value)),
-                );
-            }
+        let value = self.current_value();
+        let value_text = self.value_text();
+        let value_changed = value.is_some() && value != old.current_value();
+        if value_changed || value_text != old.value_text() {
+            // One event says both: the number where there is one, as before.
+            let property = match value {
+                Some(value) => Property::Value(value),
+                None => Property::ValueText(value_text.unwrap_or_default()),
+            };
+            adapter.emit_object_event(self.id(), ObjectEvent::PropertyChanged(property));
         }
     }
 
@@ -2164,7 +2180,10 @@ pub struct CacheNode {
 #[cfg(test)]
 mod tests {
     use super::{PlatformNode, PlatformRoot};
-    use crate::{Adapter, AdapterCallback, AppContext, Event, InterfaceSet, WindowBounds};
+    use crate::{
+        Adapter, AdapterCallback, AppContext, Event, InterfaceSet, ObjectEvent, Property,
+        WindowBounds,
+    };
     use accesskit::{
         Action, ActionData, ActionHandler, ActionRequest, Node, NodeId, Role, TextPosition,
         TextSelection, TreeId, TreeInfo, TreeUpdate,
@@ -2530,5 +2549,95 @@ mod tests {
         });
         assert!(flag.take());
         assert!(poll(&mut change, &flag), "the text of the runs changed");
+    }
+
+    /// Keeps the value changes it is told.
+    #[derive(Clone, Default)]
+    struct ValueChanges(Arc<Mutex<Vec<String>>>);
+
+    impl AdapterCallback for ValueChanges {
+        fn register_interfaces(&self, _: &Adapter, _: FullNodeId, _: InterfaceSet) {}
+        fn unregister_interfaces(&self, _: &Adapter, _: FullNodeId, _: InterfaceSet) {}
+        fn emit_event(&self, _: &Adapter, event: Event) {
+            let Event::Object { event: ObjectEvent::PropertyChanged(property), .. } = event else {
+                return;
+            };
+            if matches!(property, Property::Value(_) | Property::ValueText(_)) {
+                self.0.lock().unwrap().push(format!("{property:?}"));
+            }
+        }
+    }
+
+    /// What is told of a value as the target becomes each of `steps`.
+    fn value_changes(steps: Vec<Node>) -> Vec<String> {
+        let told = ValueChanges::default();
+        let mut steps = steps.into_iter();
+        let mut adapter = Adapter::new(
+            &AppContext::new(None),
+            told.clone(),
+            tree(steps.next().unwrap(), Vec::new()),
+            false,
+            WindowBounds::default(),
+            CapturingActionHandler::default(),
+        );
+        for target in steps {
+            adapter.update(TreeUpdate {
+                nodes: vec![(TARGET, target)],
+                tree: None,
+                tree_id: TreeId::ROOT,
+                focus: WINDOW,
+            });
+        }
+        let told = told.0.lock().unwrap().clone();
+        told
+    }
+
+    fn choice(value: &str) -> Node {
+        let mut node = Node::new(Role::ComboBox);
+        node.set_label("Size");
+        node.set_value(value);
+        node
+    }
+
+    fn level(number: f64, value: &str) -> Node {
+        let mut node = Node::new(Role::Slider);
+        node.set_numeric_value(number);
+        node.set_value(value);
+        node
+    }
+
+    #[test]
+    fn a_value_in_words_is_the_valuetext_attribute() {
+        let harness = Harness::new(choice("Medium"));
+        let target = harness.target();
+        assert_eq!(target.name().unwrap(), "Size");
+        assert_eq!(target.attributes().unwrap()["valuetext"], "Medium");
+        let harness = Harness::new(level(1.0, "Quiet"));
+        assert_eq!(harness.target().attributes().unwrap()["valuetext"], "Quiet");
+    }
+
+    #[test]
+    fn a_label_a_field_and_a_node_without_words_have_no_valuetext() {
+        let mut label = Node::new(Role::Label);
+        label.set_value("Size");
+        for harness in [Harness::new(label), field("hello"), Harness::new(choice(""))] {
+            assert_eq!(harness.target().attributes().unwrap().get("valuetext"), None);
+        }
+    }
+
+    #[test]
+    fn a_change_of_the_words_is_a_change_of_the_value() {
+        assert_eq!(
+            value_changes(vec![choice("Small"), choice("Large"), choice("Large"), choice("")]),
+            [r#"ValueText("Large")"#, r#"ValueText("")"#]
+        );
+    }
+
+    #[test]
+    fn a_value_with_a_number_tells_the_number_once_a_change() {
+        assert_eq!(
+            value_changes(vec![level(1.0, "Quiet"), level(2.0, "Loud"), level(2.0, "Noisy")]),
+            ["Value(2.0)", "Value(2.0)"]
+        );
     }
 }

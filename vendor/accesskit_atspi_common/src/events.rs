@@ -39,6 +39,7 @@ pub enum Property {
     Parent(NodeIdOrRoot),
     Role(Role),
     Value(f64),
+    ValueText(String),
 }
 
 #[allow(clippy::enum_variant_names)]
