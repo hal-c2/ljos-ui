@@ -111,7 +111,11 @@ module.exports = grammar({
     // ── QML structure ────────────────────────────────────────────────
 
     pragma_statement: ($) =>
-      seq('pragma', field('name', $.identifier), optional(seq(':', $._pragma_value))),
+      seq(
+        'pragma',
+        field('name', $.identifier),
+        optional(seq(':', $._pragma_value, repeat(seq(',', $._pragma_value)))),
+      ),
     _pragma_value: ($) => choice($.identifier, $.string, $.number, $.true, $.false),
 
     import_statement: ($) =>

@@ -21,6 +21,31 @@ import "logic/dial.ts" as Dial
     alias: (identifier)))
 
 ================================================================================
+A pragma's values are names and strings
+================================================================================
+
+pragma Translator: "My Context"
+pragma ValueTypeBehavior: Addressable, 'Assertable'
+Item { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (pragma_statement
+    name: (identifier)
+    (string
+      (string_fragment)))
+  (pragma_statement
+    name: (identifier)
+    (identifier)
+    (string
+      (string_fragment)))
+  (object_declaration
+    type: (qualified_identifier
+      (identifier))
+    body: (object_body)))
+
+================================================================================
 An object with declarations and bindings
 ================================================================================
 

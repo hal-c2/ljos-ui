@@ -242,7 +242,7 @@
     "qml-structure": {
       "patterns": [
         {
-          "match": "^\\s*(pragma)\\s+([A-Za-z_$][\\w$]*)(?:\\s*(:)\\s*(\\S+))?",
+          "match": "^\\s*(pragma)\\s+([A-Za-z_$][\\w$]*)(?:\\s*(:)\\s*((?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[\\w$]+|\\s*,\\s*)+))?",
           "captures": {
             "1": {
               "name": "keyword.control.pragma.ljos"
@@ -254,7 +254,19 @@
               "name": "punctuation.separator.ljos"
             },
             "4": {
-              "name": "constant.other.ljos"
+              "patterns": [
+                {
+                  "include": "#strings"
+                },
+                {
+                  "match": "[\\w$]+",
+                  "name": "constant.other.ljos"
+                },
+                {
+                  "match": ",",
+                  "name": "punctuation.separator.ljos"
+                }
+              ]
             }
           }
         },
