@@ -392,3 +392,49 @@ fn of_two_files_of_one_name_the_ljos_one_runs_and_the_other_is_a_warning() {
         .unwrap();
     assert_eq!(text(&engine, root, "by"), "ljos");
 }
+
+#[test]
+fn a_ljos_file_that_cannot_be_read_is_a_warning_and_the_qml_one_beside_it_is_not_read_for_it() {
+    let dir = clashing_dir();
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nItem { property string by: \"main\" }\n",
+    );
+    std::fs::write(dir.path().join("Pad.ljos"), b"Item { \xff\xfe }").unwrap();
+    let engine = ljos::engine();
+    let found = ljos::dev::compile_quiet(&[dir.path()], Some(&engine)).unwrap();
+    assert!(!found.has_errors(), "{:?}", found.diagnostics);
+    for (file, why) in [
+        ("Pad.ljos", "not UTF-8"),
+        ("Pad.qml", "`Pad.ljos` has its name, and cannot be read"),
+    ] {
+        let said: Vec<_> = found
+            .diagnostics
+            .iter()
+            .filter(|d| d.path == dir.path().join(file))
+            .map(|d| (d.severity, d.message.as_str()))
+            .collect();
+        assert_eq!(said, [(Severity::Warning, why)], "{file}");
+    }
+    // Whatever names the type is told why there is none.
+    assert_eq!(
+        found.source.failures().collect::<Vec<_>>(),
+        [("Pad", "not UTF-8")]
+    );
+    assert_eq!(found.source.keys().collect::<Vec<_>>(), ["Main"]);
+
+    // Nor does it fail an application that wants no file to fail.
+    let engine = ljos::engine();
+    let source =
+        ljos::dev::compile_dirs(&[dir.path()], Some(&engine), ljos::dev::OnError::Fail).unwrap();
+    let root = ljos::create_root(&engine, source, "Main").unwrap();
+    assert_eq!(text(&engine, root, "by"), "main");
+
+    let (engine, root) = ljos::App::new("Test")
+        .qml_dirs([dir.path()], "Main")
+        .unwrap()
+        .build()
+        .unwrap();
+    assert_eq!(text(&engine, root, "by"), "main");
+}

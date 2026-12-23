@@ -487,6 +487,14 @@ impl Live {
     }
 
     fn take_user_save(&mut self, name: &str) -> Result<()> {
+        // A file another of its directory is read in the place of brings no
+        // reload, and no word either once it was told: the files are asked
+        // for again, and the answer ends the wait.
+        let user = self.user()?;
+        let there = |other: &str| user.dir.path().join(other).is_file();
+        if ljos_ir::files::gives_way_to(name, there).is_some() {
+            return self.user_qml_read_again();
+        }
         loop {
             let user = self.user.as_ref().expect("written above");
             user.woke
