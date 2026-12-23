@@ -1728,6 +1728,11 @@ fn holders(name: &str) -> Option<Root> {
             kept_alone: true,
             ..giving("RowLayout", &[])
         }),
+        // Kept as well, for what another file gives it.
+        "Held" => Some(Root {
+            kept: true,
+            ..giving("RowLayout", &[])
+        }),
         // Another file's default alias, not of the children.
         "Titled" => Some(Root {
             properties: vec!["content".to_owned()],
@@ -1775,6 +1780,12 @@ fn what_a_file_gives_anothers_layout_is_written_for_it() {
             "Kept { Column { Layout.fillWidth: true; spacing: 5; \
              Rectangle { Layout.fillWidth: true } } }\n",
         ),
+        ("Held { Rectangle { } }", "Held { Rectangle { } }\n"),
+        (
+            "Held { ColumnLayout { Rectangle { Layout.fillWidth: true } } }",
+            "Held { Column { Layout.fillWidth: true; spacing: 5; \
+             Rectangle { Layout.fillWidth: true } } }\n",
+        ),
         ("Titled { Rectangle { } }", "Titled { Rectangle { } }\n"),
     ] {
         let source = format!("{LAYOUTS}{body}\n");
@@ -1811,6 +1822,12 @@ fn what_a_file_cannot_give_anothers_layout_keeps_it() {
             "Kept { Inner { } }",
             "Inner",
             "`Kept` puts it in its `RowLayout`, where ",
+        ),
+        // Kept for another file only, the layout may be lowered yet.
+        (
+            "Held { Text { width: 40; text: \"a\" } }",
+            "width",
+            "`Held` puts it in its `RowLayout`, where `width` of a `Text`",
         ),
     ] {
         let source = format!("{LAYOUTS}{body}\n");

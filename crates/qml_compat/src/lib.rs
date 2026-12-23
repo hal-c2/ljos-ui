@@ -1915,7 +1915,7 @@ impl<'s> Pass<'s> {
             }
         }
         for filled in arrange::content(object, self) {
-            if !filled.content.kept && !matches!(&filled.done, Ok(changes) if changes.is_empty()) {
+            if filled.differs {
                 self.fills.push(group::Fills {
                     through: filled.content.through,
                     qt: filled.content.qt.name,
@@ -3144,7 +3144,7 @@ impl rules::File for Pass<'_> {
         let mut name = name.to_owned();
         let mut through = through.map(str::to_owned);
         let mut written: Option<(Home, Root)> = None;
-        let (mut kept, mut counted) = (false, false);
+        let (mut kept, mut kept_alone, mut counted) = (false, false, false);
         let mut names = Vec::new();
         // As far as `file_root` follows what a file is built on.
         for step in 0..=16 {
@@ -3157,6 +3157,7 @@ impl rules::File for Pass<'_> {
                     return children.then_some(rules::Content {
                         qt,
                         kept,
+                        kept_alone,
                         counted: counted && qt.module == "QtQuick" && qt.name == "Grid",
                         through: names,
                     });
@@ -3164,7 +3165,7 @@ impl rules::File for Pass<'_> {
                 Base::Native(_) | Base::AsWritten(_) | Base::Stop => return None,
                 Base::File(root, home) => (*root, home),
             };
-            kept = root.kept_alone;
+            (kept, kept_alone) = (root.kept, root.kept_alone);
             names.push(name.clone());
             let member = through.take().or_else(|| root.takes.clone());
             let gives = member

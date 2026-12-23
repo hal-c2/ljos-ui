@@ -275,6 +275,67 @@ fn a_file_is_lowered_again_when_one_it_uses_is_kept_or_lowered() {
     );
 }
 
+/// What a file gives another's layout is written for the layout that one
+/// has once every file is settled: Qt's, where a third file keeps it so
+/// (#1657). Settled again as the third file changes, each file is what it
+/// is settled at once.
+#[test]
+fn what_is_given_to_a_layout_another_file_keeps_is_written_for_qts() {
+    const FIELD: &str = "import QtQuick\nimport QtQuick.Layouts\nItem {\n    \
+                         default property alias content: below.data\n    \
+                         RowLayout { id: below; height: 40 }\n}\n";
+    const GIVES: &str = "Field { Rectangle { implicitWidth: 9; implicitHeight: 9 } }";
+    // One the layout takes either way, and one Ljós's box would size
+    // otherwise, which keeps the file whoever else keeps the layout.
+    const TAKEN: &str = "Rectangle { Layout.preferredWidth: 20.3; Layout.preferredHeight: 10 }";
+    const NOT_TAKEN: &str = "Text { width: 40; text: \"a\" }";
+    let project = Files::default();
+    for child in [TAKEN, NOT_TAKEN] {
+        let main = format!("import QtQuick\nimport QtQuick.Layouts\nField {{ {child} }}\n");
+        let other = |kept: &str| format!("import QtQuick\nItem {{ {kept} {GIVES} }}\n");
+        let mut lowering = Lowering::new();
+        lowering.put("app/Field", FIELD.to_string());
+        lowering.put("app/Main", main.clone());
+        for by_qt in [false, true, false, true] {
+            let other = other(if by_qt { "WorkerScript { }" } else { "" });
+            lowering.put("app/Other", other.clone());
+            lowering.settle(&project);
+            if child == TAKEN {
+                let main = text_of(&lowering);
+                let (field, written) = if by_qt {
+                    let field = cause(&lowering, "app/Field");
+                    assert!(field.contains("`Other.qml` is kept"), "{field}");
+                    (field, TAKEN)
+                } else {
+                    let written = "Rectangle { Layout.alignment: Align.VCenter; \
+                                   Layout.preferredWidth: 21; Layout.preferredHeight: 10 }";
+                    (text(&lowering, "app/Field"), written)
+                };
+                assert!(main.contains(written), "{main}\n{field}");
+            } else {
+                assert!(cause(&lowering, "app/Main").contains("`width` of a `Text`"));
+            }
+
+            let mut at_once = Lowering::new();
+            for (key, text) in [("Other", &other), ("Main", &main), ("Field", &FIELD.into())] {
+                at_once.put(&format!("app/{key}"), text.clone());
+            }
+            at_once.settle(&project);
+            for key in ["app/Field", "app/Main", "app/Other"] {
+                assert_eq!(lowering.lowering(key), at_once.lowering(key), "{key}");
+            }
+        }
+
+        // Gone, it keeps nothing.
+        lowering.forget("app/Other");
+        lowering.settle(&project);
+        assert_eq!(child == TAKEN, {
+            let field = lowering.lowering("app/Field");
+            matches!(field, Some(Outcome::Lowered(_)))
+        });
+    }
+}
+
 #[test]
 fn a_file_kept_for_a_name_of_a_lowered_file_leaves_that_one_lowered() {
     // Against a lowered `Swatch`, an `Item`, Main's `color` may be one

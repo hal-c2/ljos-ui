@@ -1656,3 +1656,49 @@ Feature: Ljós's one arrangement: Row, Column and Box
       When the author runs "ljos migrate ."
       Then the command's output mentions "2 files, 0 lowered, 2 kept"
       And the command's output mentions "`Main.qml` is kept and gives its `RowLayout` children written for Qt's, which Ljós's `Row` would lay out otherwise"
+
+    # Worker keeps Field Qt's, and Main is lowered still. Qt's layout centres the child itself and
+    # leaves it its fraction in a cell rounded up (qml6: at 0, 15, 20.3 x 10), so Main says neither
+    # an alignment nor a width of 21, as it would for Ljós's Row.
+    @ljos-only @headless
+    Scenario: What a lowered file gives a layout that another file keeps is written for Qt's
+      Given the file "app/Field.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          default property alias content: row.data
+          RowLayout { id: row; height: 40 }
+        }
+        """
+      And the file "app/Worker.qml":
+        """qml
+        import QtQuick
+        Item {
+          WorkerScript { }
+          Field { Rectangle { width: 20; height: 10 } }
+        }
+        """
+      And the file "app/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Field {
+          width: 60; height: 40
+          Rectangle { color: "red"; Layout.preferredWidth: 20.3; Layout.preferredHeight: 10 }
+        }
+        """
+      When the author runs "ljos render app --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos migrate --write app"
+      Then the command's output mentions "3 files, 1 lowered, 2 kept"
+      And the file "app/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Field {
+          width: 60; height: 40
+          Rectangle { fill: "red"; Layout.preferredWidth: 20.3; Layout.preferredHeight: 10 }
+        }
+        """
+      When the author runs "ljos render app --out migrated.png --settle 0 --compat keep"
+      Then the pictures "kept.png" and "migrated.png" have the same pixels

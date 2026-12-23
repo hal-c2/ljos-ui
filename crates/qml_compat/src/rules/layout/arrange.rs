@@ -298,6 +298,10 @@ pub(crate) struct Filled {
     pub ljos: &'static str,
     /// What the children are to be written with, or why they keep the file.
     pub done: Result<Vec<Change>, Kept>,
+    /// Whether Ljós's arrangement would lay the children out otherwise than
+    /// Qt's as they are written: a file that is not lowered keeps the
+    /// arrangement's. Never for one that stays Qt's for a reason of its own.
+    pub differs: bool,
 }
 
 /// What is written in `object`, of a file's type, that an arrangement in
@@ -327,33 +331,48 @@ pub(crate) fn content(object: &LjosObject<'_>, types: &dyn File) -> Vec<Filled> 
         .filter_map(|(slot, children)| {
             let content = types.content_of(&name, slot)?;
             let shape = Shape::of(content.qt)?;
-            let mut a = Arrange {
-                source: types.source(),
-                shape,
-                a_root: false,
-                types,
-                changes: Vec::new(),
-                roots: RefCell::default(),
+            let given = |by_qt: bool| {
+                let mut a = Arrange {
+                    source: types.source(),
+                    shape,
+                    a_root: false,
+                    types,
+                    changes: Vec::new(),
+                    roots: RefCell::default(),
+                };
+                a.given(object, &children, &content, by_qt)?;
+                Ok(a.changes)
             };
-            let done = match a.given(object, &children, &content) {
-                Ok(()) => Ok(a.changes),
-                Err(Kept { cause, at }) => Err(Kept {
-                    cause: match cause {
-                        Cause::Layout(cause) => Layout::Content {
-                            name: name.clone(),
-                            qt: shape.qt(),
-                            cause: Box::new(cause),
-                        }
-                        .into(),
-                        other => other,
-                    },
-                    at,
-                }),
+            // Whether this file is kept, and whether it keeps the
+            // arrangement's, is read of Ljós's arrangement even where that
+            // file stays Qt's for another one: read of what the last settle
+            // made of it, each of the two files could hold the other. Only
+            // what the children are written with is Qt's then, which keeps
+            // no file Ljós's does not.
+            let lowered = given(content.kept_alone);
+            let differs =
+                !content.kept_alone && !matches!(&lowered, Ok(changes) if changes.is_empty());
+            let done = match lowered {
+                Ok(_) if content.kept && !content.kept_alone => given(true),
+                done => done,
             };
+            let done = done.map_err(|Kept { cause, at }| Kept {
+                cause: match cause {
+                    Cause::Layout(cause) => Layout::Content {
+                        name: name.clone(),
+                        qt: shape.qt(),
+                        cause: Box::new(cause),
+                    }
+                    .into(),
+                    other => other,
+                },
+                at,
+            });
             Some(Filled {
                 content,
                 ljos: shape.ljos(),
                 done,
+                differs,
             })
         })
         .collect()
@@ -505,23 +524,25 @@ impl Arrange<'_, '_> {
     }
 
     /// `children`, written in `object`, which the arrangement of `content`
-    /// lays out in another file or an inline component.
+    /// lays out in another file or an inline component: Qt's where `by_qt`,
+    /// else the one Qt's is lowered to.
     fn given<'a>(
         &mut self,
         object: &LjosObject<'a>,
         children: &[&LjosObject<'a>],
         content: &Content,
+        by_qt: bool,
     ) -> Result<(), Kept> {
         let mut laid = Vec::new();
         for child in children {
             match self.lay(object, child, &mut laid) {
                 // Qt's layout reads a child of Qt's as it did, but a file
                 // it lays out may be lowered.
-                Err(why) if content.kept && laid_out(&why.cause).is_none() => {}
+                Err(why) if by_qt && laid_out(&why.cause).is_none() => {}
                 done => done?,
             }
         }
-        if content.kept {
+        if by_qt {
             // A layout in Qt's layout grows where a child of its own fills;
             // the box it is lowered to, where it is told to.
             if !self.shape.positions() {
