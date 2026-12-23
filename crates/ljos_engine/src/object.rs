@@ -137,6 +137,9 @@ bitflags::bitflags! {
         /// Its `Component.onDestruction` handlers, and those of what it
         /// owns, are running: told already, it still makes what they ask.
         const DESTRUCTION_TELLING = 1 << 11;
+        /// Its own `Component.onDestruction` is not to run: it is being
+        /// made in slices and has yet to hear that it is complete.
+        const DESTRUCTION_HUSHED = 1 << 12;
     }
 }
 
