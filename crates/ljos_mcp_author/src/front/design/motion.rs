@@ -1,6 +1,7 @@
 //! Motion: curves, durations, what is animated and how (`docs/design/motion.md`).
 
 use ljos_design::limits::motion as limits;
+use ljos_front::scope::unqualified;
 use ljos_syntax::{
     ast::{LjosBindingValue, LjosObject},
     js::{
@@ -168,7 +169,12 @@ fn describe<'f, 'a>(found: &Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) -> A
         chain[owner.map_or(0, |o| o + 1)..]
             .iter()
             .rev()
-            .find_map(|f| f.object.on.as_ref().map(|on| vec![on.parts.join(".")]))
+            .find_map(|f| {
+                f.object
+                    .on
+                    .as_ref()
+                    .map(|on| vec![unqualified(&on.parts).join(".")])
+            })
     };
     let mut context = Context::Unknown;
     let mut properties = animated(found, frame).or_else(group);
@@ -176,7 +182,11 @@ fn describe<'f, 'a>(found: &Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) -> A
         let f = &chain[o];
         if found.is(f, class::BEHAVIOR) {
             if properties.is_none() {
-                properties = f.object.on.as_ref().map(|on| vec![on.parts.join(".")]);
+                properties = f
+                    .object
+                    .on
+                    .as_ref()
+                    .map(|on| vec![unqualified(&on.parts).join(".")]);
             }
             if o > 0 {
                 context = Context::Behavior(o - 1);
@@ -207,7 +217,7 @@ fn describe<'f, 'a>(found: &Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) -> A
 /// the kind of animator it is.
 fn animated(found: &Found<'_, '_, '_, '_>, frame: &Frame<'_, '_>) -> Option<Vec<String>> {
     if let Some(on) = &frame.object.on {
-        return Some(vec![on.parts.join(".")]);
+        return Some(vec![unqualified(&on.parts).join(".")]);
     }
     let mut out = Vec::new();
     for name in ["property", "properties"] {
@@ -511,7 +521,10 @@ fn duration<'a>(
         .unwrap_or(frame.object.type_name.span.start);
     let behavior_on = |owner: usize| -> Option<(usize, String)> {
         let o = &chain[owner + 1];
-        o.object.on.as_ref().map(|on| (owner, on.parts.join(".")))
+        o.object
+            .on
+            .as_ref()
+            .map(|on| (owner, unqualified(&on.parts).join(".")))
     };
     if let Context::Behavior(item) = animation.context
         && let Some((_, property)) = behavior_on(item)

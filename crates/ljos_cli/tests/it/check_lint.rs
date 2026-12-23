@@ -195,6 +195,23 @@ fn what_is_named_or_left_out_on_purpose_is_not() {
     assert_eq!(count, "1 files, 0 errors, 0 warnings");
 }
 
+/// The names are what `Accessible` and `ToolTip` attach whatever their
+/// modules are imported as.
+#[test]
+fn what_is_named_by_a_qualified_name_is_named() {
+    let source = NAMED
+        .replace("import QtQuick\n", "import QtQuick\nimport QtQuick as Q\n")
+        .replace(
+            "import QtQuick.Controls\n",
+            "import QtQuick.Controls\nimport QtQuick.Controls as C\n",
+        )
+        .replace("Accessible.", "Q.Accessible.")
+        .replace("ToolTip.", "C.ToolTip.");
+    let (lines, count) = check(&source, &[]);
+    assert_eq!(lines, Vec::<String>::new());
+    assert_eq!(count, "1 files, 0 errors, 0 warnings");
+}
+
 #[test]
 fn a_text_that_is_not_translated_is_left_to_the_author() {
     // The authoring server hints at it; a build is not the place.

@@ -579,7 +579,7 @@ impl<'n, 'a> File<'_, '_, 'n, 'a> {
             return self
                 .parents
                 .get(&index)
-                .map(|&p| vec![(p, on.parts.join("."))])
+                .map(|&p| vec![(p, ljos_front::scope::unqualified(&on.parts).join("."))])
                 .unwrap_or_default();
         }
         let target =

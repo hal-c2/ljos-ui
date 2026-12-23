@@ -16,7 +16,12 @@ mod focus;
 mod layout;
 mod motion;
 
-use ljos_front::{QtType, project::BoundValue, types::Kind};
+use ljos_front::{
+    QtType,
+    project::BoundValue,
+    scope::{is_group, unqualified},
+    types::Kind,
+};
 use ljos_syntax::{
     GetSpan,
     ast::{LjosBinding, LjosBindingValue, LjosMember, LjosObject},
@@ -276,13 +281,13 @@ fn push_children<'o, 'a>(
 ) {
     for member in &object.members {
         match member {
-            LjosMember::Object(child) if ljos_front::scope::is_group(child) => {
-                let name = format!("{group}{}.", child.type_name.parts.join("."));
+            LjosMember::Object(child) if is_group(child) => {
+                let name = format!("{group}{}.", unqualified(&child.type_name.parts).join("."));
                 push_children(child, &name, out);
             }
             LjosMember::Object(child) => out.push((child, None)),
             LjosMember::Binding(LjosBinding { name, value, .. }) => {
-                let name = format!("{group}{}", name.parts.join("."));
+                let name = format!("{group}{}", unqualified(&name.parts).join("."));
                 push_value(value, &name, out);
             }
             LjosMember::Property(p) => {
@@ -438,12 +443,13 @@ pub(super) fn number(e: &Expression<'_>) -> Option<f64> {
 }
 
 /// The binding `path` on `object`, among its bindings and in group notation
-/// (`easing { type: … }`, `anchors { fill: parent }`) alike.
+/// (`easing { type: … }`, `anchors { fill: parent }`) alike, and whatever the
+/// module of a type that attaches is imported `as`.
 pub(super) fn bound<'o, 'a>(object: &'o LjosObject<'a>, path: &[&str]) -> Option<Bound<'o, 'a>> {
     for member in &object.members {
         match member {
             LjosMember::Binding(LjosBinding { name, value, .. })
-                if name.parts.iter().copied().eq(path.iter().copied()) =>
+                if unqualified(&name.parts) == path =>
             {
                 return Some(Bound {
                     value,
@@ -451,13 +457,9 @@ pub(super) fn bound<'o, 'a>(object: &'o LjosObject<'a>, path: &[&str]) -> Option
                 });
             }
             LjosMember::Object(child) if child.on.is_none() => {
-                let parts = &child.type_name.parts;
-                if parts.len() < path.len()
-                    && parts
-                        .iter()
-                        .copied()
-                        .eq(path[..parts.len()].iter().copied())
-                    && let Some(found) = bound(child, &path[parts.len()..])
+                if let Some(rest) = path.strip_prefix(unqualified(&child.type_name.parts))
+                    && !rest.is_empty()
+                    && let Some(found) = bound(child, rest)
                 {
                     return Some(found);
                 }
@@ -469,7 +471,8 @@ pub(super) fn bound<'o, 'a>(object: &'o LjosObject<'a>, path: &[&str]) -> Option
 }
 
 /// Every binding of `object` with its dotted name (`anchors.fill`,
-/// `easing.type`), group notation flattened.
+/// `easing.type`), group notation flattened and the name a module is
+/// imported `as` left out.
 pub(super) fn bindings<'o, 'a>(object: &'o LjosObject<'a>) -> Vec<(String, Bound<'o, 'a>)> {
     let mut out = Vec::new();
     push_bindings(object, "", &mut out);
@@ -484,16 +487,14 @@ fn push_bindings<'o, 'a>(
     for member in &object.members {
         match member {
             LjosMember::Binding(LjosBinding { name, value, .. }) => out.push((
-                format!("{group}{}", name.parts.join(".")),
+                format!("{group}{}", unqualified(&name.parts).join(".")),
                 Bound {
                     value,
                     at: name.span.start,
                 },
             )),
-            LjosMember::Object(child)
-                if child.on.is_none() && ljos_front::scope::is_group(child) =>
-            {
-                let name = format!("{group}{}.", child.type_name.parts.join("."));
+            LjosMember::Object(child) if child.on.is_none() && is_group(child) => {
+                let name = format!("{group}{}.", unqualified(&child.type_name.parts).join("."));
                 push_bindings(child, &name, out);
             }
             _ => {}
