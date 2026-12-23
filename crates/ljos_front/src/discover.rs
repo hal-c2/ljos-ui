@@ -21,6 +21,10 @@ pub struct Module {
     /// The C++ the build compiles into the module (`SOURCES`), which does
     /// not run here: what it provides has to come from elsewhere.
     pub native: Vec<String>,
+    /// Its `qmldir` names what gives it types beside `types`: a `plugin`
+    /// that registers them, a `typeinfo` file that lists those, or a module
+    /// it brings along (`import`).
+    pub open: bool,
 }
 
 impl Module {
@@ -83,6 +87,7 @@ pub fn qmldir(text: &str) -> Option<Module> {
     let mut uri = None;
     let mut types: Vec<Type> = Vec::new();
     let mut blocks: Vec<usize> = Vec::new();
+    let mut open = false;
     for line in text.lines() {
         if let Some(block) = block_type(line) {
             if !types.contains(&block) {
@@ -100,6 +105,12 @@ pub fn qmldir(text: &str) -> Option<Module> {
         if matches!(words.first(), Some(&("singleton" | "internal"))) {
             words.remove(0);
         }
+        // `optional plugin gauges`, `default import Gauges.Basic auto`.
+        let what = match words.as_slice() {
+            ["optional" | "default", what, ..] | [what, ..] => *what,
+            [] => continue,
+        };
+        open |= matches!(what, "plugin" | "typeinfo" | "import");
         // `Name File.qml`, or with a version between them.
         let (Some(name), Some(path)) = (words.first(), words.last()) else {
             continue;
@@ -123,6 +134,7 @@ pub fn qmldir(text: &str) -> Option<Module> {
         resources: Vec::new(),
         prefix: PREFIX.to_string(),
         native: Vec::new(),
+        open,
     })
 }
 
@@ -276,6 +288,7 @@ fn module(arguments: &[String]) -> Option<Module> {
         resources,
         prefix,
         native,
+        open: false,
     })
 }
 

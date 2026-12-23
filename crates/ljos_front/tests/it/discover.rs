@@ -15,6 +15,7 @@ fn module(uri: &str, types: &[(&str, &str)]) -> Module {
         resources: Vec::new(),
         prefix: "/qt/qml".to_string(),
         native: Vec::new(),
+        open: false,
     }
 }
 
@@ -32,17 +33,44 @@ fn a_qmldir_names_the_module_and_its_types() {
         Helpers 1.0 helpers.js\n";
     assert_eq!(
         qmldir(text),
-        Some(module(
-            "Thermostat",
-            &[
-                ("Constants", "Constants.qml"),
-                ("Gauge", "Gauge.ui.qml"),
-                ("RoomView", "views/RoomView.qml")
-            ],
-        ))
+        Some(Module {
+            // Its plugin may register more.
+            open: true,
+            ..module(
+                "Thermostat",
+                &[
+                    ("Constants", "Constants.qml"),
+                    ("Gauge", "Gauge.ui.qml"),
+                    ("RoomView", "views/RoomView.qml")
+                ],
+            )
+        })
     );
     // A directory that is no module is only ever imported by its path.
     assert_eq!(qmldir("Clock 1.0 Clock.qml\n"), None);
+}
+
+#[test]
+fn a_qmldir_says_whether_its_files_are_all_there_is() {
+    let open = |line: &str| {
+        let text = format!("module Gauges\n{line}\nDial 1.0 Dial.qml\n");
+        let module = qmldir(&text).expect("it names a module");
+        assert_eq!(module.types.len(), 1, "{line}: {:?}", module.types);
+        module.open
+    };
+    for line in [
+        "plugin gauges",
+        "optional plugin gauges",
+        "typeinfo gauges.qmltypes",
+        "import Gauges.Basic auto",
+        "optional import Gauges.Basic",
+        "default import Gauges.Basic auto",
+    ] {
+        assert!(open(line), "{line}");
+    }
+    for line in ["", "# plugin gauges", "depends QtQuick 2.0", "prefer :/qml"] {
+        assert!(!open(line), "{line}");
+    }
 }
 
 #[test]
