@@ -514,9 +514,11 @@ fn project(root: &Path, imports: &[PathBuf]) -> anyhow::Result<Project<QtTypeOra
     add_directories_above(&mut project, root, &mut left_out);
     add_scripts_outside(&mut project, root);
     add_shaders_outside(&mut project, root);
-    // Said as a run says them: a test that misses a type would not say why.
+    // Said as `ljos check` says them: a test that misses a type would not
+    // say why.
     for (name, why) in left_out.values() {
-        eprintln!("{name}: {}", ljos_compiler::left_out_of(why));
+        let left = ljos_compiler::left_out_of(why);
+        eprintln!("{name}:{left} [{}]", left.code);
     }
     Ok(project)
 }
