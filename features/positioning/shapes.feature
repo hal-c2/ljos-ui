@@ -5,7 +5,7 @@
 #   https://doc.qt.io/qt-6/qml-geopolygon.html
 #   https://doc.qt.io/qt-6/qml-geoshape.html
 #   https://doc.qt.io/qt-6/qml-qtpositioning-qtpositioning.html
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.11.2 (qml6, offscreen), and members given one by one on 6.12.1.
 
 @qt-parity
 Feature: Areas and paths on the Earth
@@ -209,3 +209,57 @@ Feature: Areas and paths on the Earth
       And the property "wrongIs" of "root" is [2, false]
       And the property "radius" of "root" is 10
       And the property "emptyIs" of "root" is [0, false]
+
+  Rule: The members of a shape are given and bound one by one
+
+    Scenario: A circle's centre follows a coordinate that stops being valid
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtPositioning
+        Item {
+          objectName: "root"
+          property var at: QtPositioning.coordinate(3, 4)
+          property geoCoordinate nowhere
+          property geoCircle c
+          c.center: at
+          c.radius: 7
+          property string text: c.toString()
+          function lose() { at = nowhere }
+          function find() { c.center = QtPositioning.coordinate(1, 2) }
+        }
+        """
+      Then the property "text" of "root" is "QGeoCircle({3, 4}, 7)"
+      When the method "lose" of "root" is called
+      Then the property "text" of "root" is "QGeoCircle({nan, nan}, 7)"
+      When the method "find" of "root" is called
+      Then the property "text" of "root" is "QGeoCircle({1, 2}, 7)"
+
+    Scenario: A member of a rectangle, a path and a polygon is given and the rest stays
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtPositioning
+        Item {
+          objectName: "root"
+          property var from: QtPositioning.coordinate(4, 1)
+          property var to: QtPositioning.coordinate(2, 5)
+          property geoRectangle r
+          r.topLeft: from; r.bottomRight: to
+          property geoPath p
+          p.path: [from]; p.width: 3
+          property geoPolygon g
+          g.perimeter: [from]
+          property var box: [r.topLeft.latitude, r.topLeft.longitude, r.bottomRight.latitude, r.bottomRight.longitude]
+          property var line: [p.size(), p.coordinateAt(0).latitude, p.width]
+          property var area: [g.size(), g.coordinateAt(0).latitude]
+          function change() { r.topLeft = QtPositioning.coordinate(9, 0); p.width = 2; g.perimeter = [to, from] }
+        }
+        """
+      Then the property "box" of "root" is [4, 1, 2, 5]
+      And the property "line" of "root" is [1, 4, 3]
+      And the property "area" of "root" is [1, 4]
+      When the method "change" of "root" is called
+      Then the property "box" of "root" is [9, 0, 2, 5]
+      And the property "line" of "root" is [1, 4, 2]
+      And the property "area" of "root" is [2, 2]
