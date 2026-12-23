@@ -284,6 +284,12 @@ pub enum Cause {
     InTheWay {
         to: String,
     },
+    /// A file `ljos migrate --write` would lower, with something of it
+    /// that cannot be written, as `why` says: its own new text, a module it
+    /// would import, or its new name in a file that names it.
+    Unwritten {
+        why: String,
+    },
     /// What the catalogue `ljos migrate --catalogue` reads says of the
     /// file's translated texts, as `why` says: two calls that would be one
     /// message are translated differently, or a translation is not one the
@@ -950,6 +956,7 @@ impl fmt::Display for Cause {
             Cause::InTheWay { to } => {
                 write!(f, "it would be renamed to {to}, but {to} is in the way")
             }
+            Cause::Unwritten { why } => write!(f, "it cannot be written ({why})"),
             Cause::Catalogue { why } => f.write_str(why),
             Cause::Xhr(xhr) => xhr.fmt(f),
             Cause::QtNoHome { member } => {

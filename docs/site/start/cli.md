@@ -121,7 +121,7 @@ A file `ljos migrate` cannot lower whole is kept as it was (it still runs as wri
 
 ### Important options
 
-- `--write`: Write each lowered file in place. Without `--write`, nothing changes and the command prints what it would do.
+- `--write`: Write each lowered file in place. Files that use one another are written together: a file that cannot be written, or whose name cannot be changed in a file that gives it, stays as it was, and the others are lowered as they are beside a file of Qt's. When a write fails after that (the disk is full, say), every file is put back as it was. Without `--write`, nothing changes and the command prints what it would do.
 - `--style <NAME>`: The controls style the program starts with, which is what `import QtQuick.Controls` means; a file importing it is lowered only where that style is Basic.
 - `--types <FILE>`: The program's own types, as `ljos run --types` reads them (default: `ljostypes.json` in the first path's directory).
 - `--catalogue <FILE>`: Rewrite a Qt translation catalogue (`app_xx.ts`) as `xx.po` beside it.

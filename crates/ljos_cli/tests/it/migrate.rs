@@ -385,6 +385,181 @@ fn a_file_whose_write_failed_is_reported_failed_not_lowered() {
     );
 }
 
+const USED: &str = "import QtQuick\nRectangle { }\n";
+const USER: &str = "import QtQuick\nItem { Swatch { color: \"red\" } }\n";
+
+/// Makes `name` read-only. `ljos` goes by the permissions, not by whether a
+/// write would be let through, so root is refused as anyone is.
+fn read_only(dir: &Path, name: &str) {
+    let path = dir.join(name);
+    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&path, permissions).unwrap();
+}
+
+/// The names in `dir/app`, so what is left beside the files is seen.
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<_> = std::fs::read_dir(dir.join("app"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// A file that cannot be written stays Qt's, so the file that uses it is
+/// lowered as beside a kept one: `color` is still its name there.
+#[test]
+fn a_file_that_cannot_be_written_is_qt_s_to_the_file_that_uses_it() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Swatch.qml", USED);
+    write(dir.path(), "app/Main.qml", USER);
+    read_only(dir.path(), "app/Swatch.qml");
+    for flags in [&["migrate", "app"][..], &["migrate", "--write", "app"]] {
+        let (status, out, err) = ljos(dir.path(), flags);
+        assert_eq!(status, 2, "{out}{err}");
+        assert_eq!(err, "app/Swatch.qml: the file is read-only\n", "{out}");
+        assert!(out.contains("app/Main.qml (1 edits)"), "{out}");
+        assert!(out.ends_with("2 files, 1 lowered, 0 kept\n"), "{out}");
+    }
+    assert_eq!(names(dir.path()), ["Main.ljos", "Swatch.qml"]);
+    assert_eq!(read(dir.path(), "app/Swatch.qml"), USED);
+    let main = read(dir.path(), "app/Main.ljos");
+    assert!(main.contains("Swatch { color: \"red\" }"), "{main}");
+}
+
+/// The other way round, the file it binds a renamed name on is kept with
+/// it, and a file neither uses is lowered.
+#[test]
+fn a_file_that_cannot_be_written_keeps_the_file_it_uses() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Swatch.qml", USED);
+    write(dir.path(), "app/Main.qml", USER);
+    write(dir.path(), "app/Lone.qml", USED);
+    read_only(dir.path(), "app/Main.qml");
+    let (status, out, err) = ljos(
+        dir.path(),
+        &["migrate", "--write", "--json", "report.json", "app"],
+    );
+    assert_eq!(status, 2, "{out}{err}");
+    assert_eq!(err, "app/Main.qml: the file is read-only\n", "{out}");
+    assert!(out.contains("kept app/Swatch.qml:1:1: "), "{out}");
+    assert!(out.ends_with("3 files, 1 lowered, 1 kept\n"), "{out}");
+    assert_eq!(names(dir.path()), ["Lone.ljos", "Main.qml", "Swatch.qml"]);
+    assert_eq!(read(dir.path(), "app/Main.qml"), USER);
+    assert_eq!(read(dir.path(), "app/Swatch.qml"), USED);
+    let report: serde_json::Value = serde_json::from_str(&read(dir.path(), "report.json")).unwrap();
+    let mut said: Vec<_> = (report["report"].as_array().unwrap().iter())
+        .map(|e| (e["file"].as_str().unwrap(), e["status"].as_str().unwrap()))
+        .collect();
+    said.sort_unstable();
+    assert_eq!(
+        said,
+        [
+            ("app/Lone.qml", "lowered"),
+            ("app/Main.qml", "failed"),
+            ("app/Swatch.qml", "kept"),
+        ]
+    );
+}
+
+/// A file whose name another file gives, where that one cannot be written
+/// or read, could be written and not renamed: it is left as it is.
+#[test]
+fn a_file_whose_name_cannot_be_rewritten_is_left_as_it_is() {
+    const QMLDIR: &str = "module Shapes\nSwatch 1.0 Swatch.qml\n";
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Swatch.qml", USED);
+    write(dir.path(), "app/qmldir", QMLDIR);
+    read_only(dir.path(), "app/qmldir");
+    let (status, out, err) = ljos(dir.path(), &["migrate", "--write", "app"]);
+    assert_eq!(status, 2, "{out}{err}");
+    assert!(
+        err.ends_with(
+            "app/qmldir: the file is read-only; app/Swatch.qml, which it names, is left as it is\n"
+        ),
+        "{err}"
+    );
+    assert_eq!(out, "1 files, 0 lowered, 0 kept\n");
+    assert_eq!(names(dir.path()), ["Swatch.qml", "qmldir"]);
+    assert_eq!(read(dir.path(), "app/Swatch.qml"), USED);
+
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Swatch.qml", USED);
+    std::fs::write(dir.path().join("app/odd.js"), [b'/', b'/', 0xff, 0xfe]).unwrap();
+    let (status, out, err) = ljos(dir.path(), &["migrate", "--write", "app"]);
+    assert_eq!(status, 2, "{out}{err}");
+    assert!(err.contains("app/odd.js"), "{err}");
+    assert!(err.contains("app/Swatch.qml is left as it is"), "{err}");
+    assert_eq!(out, "1 files, 0 lowered, 0 kept\n");
+    assert_eq!(names(dir.path()), ["Swatch.qml", "odd.js"]);
+    assert_eq!(read(dir.path(), "app/Swatch.qml"), USED);
+}
+
+/// Every file is written before one is renamed, so the new name a rename
+/// gives in another lowered file is not written over.
+#[test]
+fn a_new_name_is_in_the_lowered_file_that_gives_it() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Card.qml", USED);
+    write(
+        dir.path(),
+        "app/Main.qml",
+        "import QtQuick\nItem {\n    property url at: \"Card.qml\"\n    Card { }\n}\n",
+    );
+    let (status, out, err) = ljos(dir.path(), &["migrate", "--write", "app"]);
+    assert_eq!(status, 0, "{out}{err}");
+    assert!(
+        out.contains("renamed app/Card.qml to Card.ljos, and what names it in app/Main.qml;"),
+        "{out}"
+    );
+    let main = read(dir.path(), "app/Main.ljos");
+    assert!(main.contains("property url at: \"Card.ljos\""), "{main}");
+    assert_eq!(names(dir.path()), ["Card.ljos", "Main.ljos"]);
+}
+
+/// A write that fails once files are in their place, as on a disk that
+/// fills: every file is put back, whole and under its own name, so no
+/// half of a program is lowered.
+#[cfg(unix)]
+#[test]
+fn a_write_that_fails_part_way_leaves_every_file_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["app/A.qml", "app/B.qml", "app/C.qml"] {
+        write(dir.path(), name, USED);
+    }
+    // Each new name is a byte longer. One or two fit in the 1024 bytes the
+    // limit below lets a file hold, the third does not.
+    let listed = "module Shapes\nA 1.0 A.qml\nB 1.0 B.qml\nC 1.0 C.qml\n#";
+    let qmldir = format!("{listed}{}\n", "-".repeat(1022 - listed.len() - 1));
+    assert_eq!(qmldir.len(), 1022);
+    write(dir.path(), "app/qmldir", &qmldir);
+    // As in `an_importer_it_cannot_write_leaves_every_file_as_it_was`.
+    let run = Command::new("bash")
+        .arg("-c")
+        .arg("trap '' XFSZ; ulimit -f 1; exec \"$0\" migrate --write app")
+        .arg(env!("CARGO_BIN_EXE_ljos"))
+        .current_dir(dir.path())
+        .output()
+        .expect("bash runs");
+    let (out, err) = (
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr),
+    );
+    assert_eq!(run.status.code(), Some(2), "{out}{err}");
+    assert!(err.contains("app/qmldir: "), "{err}");
+    assert!(
+        err.ends_with("no file is lowered: what was written is put back as it was\n"),
+        "{err}"
+    );
+    assert_eq!(out, "3 files, 0 lowered, 0 kept\n");
+    assert_eq!(names(dir.path()), ["A.qml", "B.qml", "C.qml", "qmldir"]);
+    for name in ["app/A.qml", "app/B.qml", "app/C.qml"] {
+        assert_eq!(read(dir.path(), name), USED);
+    }
+    assert_eq!(read(dir.path(), "app/qmldir"), qmldir);
+}
+
 /// A file asked for that cannot be read is in the JSON report as failed,
 /// beside the files that could be: every file counted has its entry.
 #[test]
@@ -487,8 +662,10 @@ fn without_a_style_the_controls_are_those_of_the_environment() {
 }
 
 /// A file named in a directory that cannot be listed is still read, but
-/// its directory is not a project: the file is lowered with nothing beside
-/// it, in the style a program started there would get.
+/// its directory is not a project: what it is lowered to goes by nothing
+/// beside it, and by the style a program started there would get. What names
+/// it there cannot be looked for, so it is not lowered: under its `.qml`
+/// name it would not run.
 #[cfg(unix)]
 #[test]
 fn a_file_of_a_directory_that_is_not_a_project_has_nothing_beside_it() {
@@ -547,9 +724,12 @@ fn a_file_of_a_directory_that_is_not_a_project_has_nothing_beside_it() {
     assert!(err.contains("app: "), "{err}");
     assert_eq!(
         out,
-        "would lower app/Main.qml (2 edits)\n\
-         kept app/Tiles.qml:2:15: `color` is set on the object, whose type is not known\n\
-         2 files, 1 lowered, 1 kept\n"
+        "kept app/Tiles.qml:2:15: `color` is set on the object, whose type is not known\n\
+         2 files, 0 lowered, 1 kept\n"
+    );
+    assert!(
+        err.contains("app/Main.qml is left as it is, as what cannot be read may name it"),
+        "{err}"
     );
     let (status, out, err) = fusion;
     assert_eq!(status, 2, "{out}{err}");
