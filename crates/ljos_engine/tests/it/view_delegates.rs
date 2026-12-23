@@ -11,8 +11,8 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Atom, DelegateHost, DelegateRows, DelegateSource, Delegates, Engine, ItemModel, LjosListModel,
-    Made, ModelChange, ModelSignals, ObjectId, ObjectRows, QtObject, RemovalOrder, Urgency, Value,
-    ViewDelegates, ViewHost,
+    Made, ModelChange, ModelSignals, ObjectId, ObjectRows, OutOfUse, QtObject, RemovalOrder,
+    Urgency, Value, ViewDelegates, ViewHost,
 };
 use support::{Harness, engine};
 
@@ -1090,6 +1090,200 @@ Item {
     assert!(second_host.log.borrow().is_empty());
     assert!(e.is_alive(a));
     drop(second);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn delegates_show_again_a_row_a_list_took_from_them_once_the_list_goes() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let rows = shared_rows(&h, root, None);
+    let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
+    let placed = Rc::new(Placed::default());
+    let taker = Delegates::new(owner, placed.clone(), RemovalOrder::FirstToLast);
+    taker.set_takes_freed(true);
+    taker.set_source(e, Some(rows.clone()), None);
+    assert_eq!(*placed.log.borrow(), ["added0", "added1", "added2"]);
+
+    let (list_owner, list) = view_of(&h, root, &rows);
+    let (one, _) = list.request(e, 1, Urgency::Now).expect("row 1");
+    placed.log.borrow_mut().clear();
+
+    // Scrolled out of sight, it is still the list's to show.
+    assert!(!list.release(e, one, false));
+    assert!(placed.log.borrow().is_empty());
+    assert_eq!(list.request(e, 1, Urgency::Now).map(|r| r.0), Some(one));
+
+    e.destroy_now(list_owner);
+    drop(list);
+    assert_eq!(*placed.log.borrow(), ["added1"]);
+    assert_eq!(rows.shared_delegate(e, 1), Some((one, true)));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_replaced_list_lets_go_of_its_rows_and_gets_no_more() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let Behind {
+        rows,
+        list_owner,
+        list,
+        taker,
+        placed,
+        one,
+        ..
+    } = taker_behind_a_list(&h, root);
+
+    e.put_out_of_use(list_owner, OutOfUse::UntilPlaced);
+    // What it has stays until the rows are called back.
+    assert_eq!(list.request(e, 1, Urgency::Now).map(|r| r.0), Some(one));
+    rows.recall(e);
+    assert_eq!(*placed.log.borrow(), ["added0", "added2", "added1"]);
+    assert_eq!(rows.shared_delegate(e, 1), Some((one, true)));
+    assert_eq!(list.request(e, 1, Urgency::Now), None);
+    assert_eq!(list.request(e, 0, Urgency::Now), None);
+
+    // Put somewhere, it is a list like any other.
+    e.set_visual_parent(list_owner, Some(root)).unwrap();
+    assert_eq!(list.request(e, 1, Urgency::Now).map(|r| r.0), Some(one));
+    assert_eq!(taker.count(), 3);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_list_in_what_was_replaced_is_called_back_while_it_has_its_place() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let Behind {
+        rows,
+        list_owner,
+        list,
+        taker,
+        placed,
+        one,
+        ..
+    } = taker_behind_a_list(&h, root);
+    let around = e.create_native(QtObject::default(), Some(root)).unwrap();
+    e.set_visual_parent(around, Some(root)).unwrap();
+    e.set_visual_parent(list_owner, Some(around)).unwrap();
+
+    // A list somewhere else keeps its rows.
+    let elsewhere = e.create_native(QtObject::default(), Some(root)).unwrap();
+    e.put_out_of_use(elsewhere, OutOfUse::UntilPlaced);
+    rows.recall(e);
+    assert_eq!(*placed.log.borrow(), ["added0", "added2"]);
+    e.put_out_of_use(around, OutOfUse::UntilPlaced);
+    rows.recall(e);
+    assert_eq!(*placed.log.borrow(), ["added0", "added2", "added1"]);
+    assert_eq!(rows.shared_delegate(e, 1), Some((one, true)));
+    assert_eq!(list.request(e, 1, Urgency::Now), None);
+    assert_eq!(taker.count(), 3);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_list_that_is_going_gets_no_rows() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let rows = shared_rows(&h, root, None);
+    let (going, first) = view_of(&h, root, &rows);
+    let (_, second) = view_of(&h, root, &rows);
+    let (zero, _) = second.request(e, 0, Urgency::Now).expect("row 0");
+    e.destroy(going);
+    assert_eq!(first.request(e, 0, Urgency::Now), None);
+    assert_eq!(first.request(e, 1, Urgency::Now), None);
+    assert_eq!(second.request(e, 0, Urgency::Now).map(|r| r.0), Some(zero));
+    e.process_deferred_deletes();
+    assert!(e.is_alive(zero));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_list_given_back_shows_the_rows_the_other_list_took() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let rows = shared_rows(&h, root, None);
+    let (first_owner, first) = view_of(&h, root, &rows);
+    let (second_owner, second) = view_of(&h, root, &rows);
+    let (one, _) = first.request(e, 1, Urgency::Now).expect("row 1");
+    e.put_out_of_use(first_owner, OutOfUse::UntilPlaced);
+    assert_eq!(second.request(e, 1, Urgency::Now).map(|r| r.0), Some(one));
+    assert_eq!(first.request(e, 1, Urgency::Now), None);
+
+    e.put_out_of_use(second_owner, OutOfUse::UntilPlaced);
+    e.set_visual_parent(first_owner, Some(root)).unwrap();
+    assert_eq!(first.request(e, 1, Urgency::Now).map(|r| r.0), Some(one));
+    assert_eq!(second.request(e, 1, Urgency::Now), None);
+    // One row, one hold each: it goes with the last.
+    assert!(!second.release(e, one, false));
+    assert!(e.is_alive(one));
+    first.release(e, one, false);
+    e.process_deferred_deletes();
+    assert!(!e.is_alive(one));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_replaced_repeater_gets_the_rows_that_came_meanwhile_when_it_is_put_back() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let labels = Labels::of(2);
+    let holder = model_object(&h, root, &labels);
+    let rows = shared_rows(&h, root, e.object_model(holder));
+    let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
+    let placed = Rc::new(Placed::default());
+    let repeater = Delegates::new(owner, placed.clone(), RemovalOrder::FirstToLast);
+    repeater.set_source(e, Some(rows.clone()), None);
+    placed.log.borrow_mut().clear();
+
+    e.put_out_of_use(owner, OutOfUse::UntilPutBack);
+    labels.insert(e, 2, 9);
+    assert!(placed.log.borrow().is_empty());
+    assert_eq!(rows.shared_delegate(e, 2), None);
+    assert_eq!(
+        repeater.count(),
+        3,
+        "how many rows there are is the model's"
+    );
+
+    e.put_in_use(owner);
+    assert_eq!(*placed.log.borrow(), ["added2"]);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_replaced_list_lets_go_of_the_objects_of_an_object_model() {
+    let h = engine();
+    let root = h.load(
+        r#"import QtQuick
+Item {
+  QtObject { objectName: "a" }
+}
+"#,
+    );
+    let e = &h.engine;
+    let a = h.find(root, "a");
+    let rows = Rc::new(ObjectRows::default());
+    rows.insert(e, 0, a);
+    let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
+    let list = ViewDelegates::new(owner, Rc::new(Told::default()));
+    list.set_source(e, Some(rows.clone()), None);
+    assert_eq!(list.request(e, 0, Urgency::Now).map(|r| r.0), Some(a));
+
+    e.put_out_of_use(owner, OutOfUse::UntilPutBack);
+    rows.recall(e);
+    assert_eq!(rows.shared_delegate(e, 0), None, "nobody holds it");
+    assert_eq!(list.request(e, 0, Urgency::Now), None);
+    assert!(e.is_alive(a), "the model does not own it");
+    e.put_in_use(owner);
+    assert_eq!(list.request(e, 0, Urgency::Now).map(|r| r.0), Some(a));
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 
