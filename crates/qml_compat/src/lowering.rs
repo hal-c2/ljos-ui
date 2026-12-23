@@ -272,6 +272,14 @@ impl Lowering {
         self.generated.retain(|_, wrote| !wrote.is_empty());
     }
 
+    /// Whether the script at `path` is one the pass wrote beside a file it
+    /// lowered, and not the project's own.
+    pub fn wrote(&self, path: &str) -> bool {
+        self.generated
+            .values()
+            .any(|wrote| wrote.iter().any(|p| p == path))
+    }
+
     /// Lowers alone each file put or marked since, from one parse of it
     /// that also gives its references and its root.
     pub fn lower(&mut self, project: &dyn Project) {

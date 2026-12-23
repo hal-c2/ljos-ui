@@ -3,7 +3,7 @@
 #   docs/research/03-runtime-concurrency-hot-reload.md
 # Hot reload is a Ljós extension: Qt has nothing to compare it with.
 
-@ljos-only
+@ljos-only @also-lowered
 Feature: What a reload changes
   A reload brings the running application to what the files now say: values,
   bindings, handlers, objects, components, imports and files. It applies all
@@ -829,6 +829,9 @@ Feature: What a reload changes
       And the method "probe" of "root" is called
       Then the property "order" of "root" is "mine,added,bg,ci"
 
+    # Lowered, the first `Component` of a file brings `import Ljos.Core` with it, and an import that comes
+    # or goes has the file's objects made again.
+    @not-lowered
     Scenario: An added object is there, last among its siblings, and runs onCompleted once
       When the file "Scenario.qml" is changed to:
         """qml
@@ -1369,6 +1372,9 @@ Feature: What a reload changes
       Then the object "onec" exists
       And the object "linec" exists
 
+    # Lowered, the first `Component` of a file brings `import Ljos.Core` with it, and an import that comes
+    # or goes has the file's objects made again.
+    @not-lowered
     Scenario: What a script made from a component written inline goes with it
       When the file "Scenario.qml" is changed to:
         """qml
@@ -2956,6 +2962,8 @@ Feature: What a reload changes
       When the method "go" of "root" is called
       And 500 milliseconds pass
 
+    # It reads a `color`, which is `fill` once lowered (lowered.feature).
+    @not-lowered
     Scenario: A member no longer given to a component's object takes the component's value
       When the file "Scenario.qml" is changed to:
         """qml
@@ -3058,6 +3066,8 @@ Feature: What a reload changes
       Then the property "pw" of "label" is -1
       And the property "x" of "box" is at least 40
 
+    # It reads a `color`, which is `fill` once lowered (lowered.feature).
+    @not-lowered
     Scenario: A member of a group no longer given goes back
       When the file "Scenario.qml" is changed to:
         """qml
@@ -3084,6 +3094,8 @@ Feature: What a reload changes
       And the property "color" of "first" is "#ff0000"
       And the property "x" of "box" is at least 40
 
+    # It reads a `color`, which is `fill` once lowered (lowered.feature).
+    @not-lowered
     Scenario: Two siblings of one type in each other's places each have what is now written
       When the file "Scenario.qml" is changed to:
         """qml

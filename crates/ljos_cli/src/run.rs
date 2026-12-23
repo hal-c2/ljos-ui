@@ -171,8 +171,8 @@ pub struct Run {
     /// `lower`: each file in Qt's QML is lowered to Ljós's API
     /// (`Ljos.Ui`) as it loads, as `ljos migrate` would write it and as
     /// `ljos render --compat lower` renders it; a file the pass cannot
-    /// lower whole runs as it is written. `--watch` does not lower yet,
-    /// so the two are refused together.
+    /// lower whole runs as it is written. With `--watch` each save is
+    /// lowered as the first load was.
     #[arg(long, value_enum, default_value_t = Compat::Keep)]
     compat: Compat,
     /// Let the application's scripts read the files under DIR with
@@ -730,14 +730,6 @@ impl Run {
     }
 
     pub fn run(self) -> anyhow::Result<()> {
-        // A save is recompiled by the watcher, which compiles each file as
-        // it is written: the run would lower its first load and not its
-        // saves.
-        if self.watch && self.compat == Compat::Lower {
-            anyhow::bail!(
-                "--compat lower does not go with --watch yet: a save would not be lowered"
-            );
-        }
         let (dir, key) = match &self.project {
             Some(project) => entry_in(&self.file, project)?,
             None => entry(&self.file)?,
@@ -859,6 +851,7 @@ impl Run {
                 // The compiler knows what the engine was given above.
                 let oracle = ljos::dev::EngineOracle::from_engine(setup.engine());
                 setup.set_aliases(aliases);
+                setup.set_compat(compat == Compat::Lower);
                 if let Some(theme) = theme {
                     setup.set_theme_file(theme);
                 }
@@ -1127,13 +1120,6 @@ mod tests {
         let run = line(&["Main.qml", "--compat", "lower"]).unwrap();
         assert!(run.compat == Compat::Lower);
         assert!(line(&["Main.qml", "--compat", "sideways"]).is_err());
-    }
-
-    #[test]
-    fn a_watched_run_is_not_lowered() {
-        let run = line(&["Main.qml", "--watch", "--compat", "lower"]).unwrap();
-        let refused = run.run().unwrap_err().to_string();
-        assert!(refused.contains("--watch"), "{refused}");
     }
 
     #[test]

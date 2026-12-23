@@ -3,7 +3,7 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-loader.html#source-prop
 # Hot reload is a Ljós extension: Qt has nothing to compare it with.
 
-@ljos-only
+@ljos-only @also-lowered
 Feature: A Loader shows what the file it loads now says
   Users change their own applications while they run. A Loader that loads
   a file by its URL shows the edited file after a reload, whether it loads

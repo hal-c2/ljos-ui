@@ -4,7 +4,7 @@
 #   https://doc.qt.io/qt-6/qml-qtqml-component.html#completed-signal
 # Hot reload is a Ljós extension: Qt has nothing to compare it with.
 
-@ljos-only
+@ljos-only @also-lowered
 Feature: What runs at a reload
   An object that is kept across a reload is not completed a second time: it
   is told that it was reloaded instead. A file can ask to start afresh at

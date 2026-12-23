@@ -45,8 +45,8 @@ pub mod watch;
 pub use debounce::{Debounce, FINISHED_QUIET, QUIET};
 pub use fingerprint::Fingerprints;
 pub use host::{
-    DevError, DevSession, Host, ReloadStats, Report, STATE_PROPERTIES, THEME_FILE, apply,
-    component_source, fault_of, parse_theme, prepare, read_theme, set_theme, theme_name,
+    DevError, DevOptions, DevSession, Host, ReloadStats, Report, STATE_PROPERTIES, THEME_FILE,
+    apply, component_source, fault_of, parse_theme, prepare, read_theme, set_theme, theme_name,
 };
 pub use ljos_compiler::{Alias, AliasError, Aliases, CompileFault, add_linked_styles};
 /// What the watched files are compiled against.

@@ -380,6 +380,11 @@ impl<O: TypeOracle + Clone> Reloader<O> {
         self.session.set_controls_style(style);
     }
 
+    /// [`ReloadSession::set_compat`].
+    pub fn set_compat(&mut self, lower: bool) {
+        self.session.set_compat(lower);
+    }
+
     pub fn session(&self) -> &ReloadSession<O> {
         &self.session
     }

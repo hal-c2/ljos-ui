@@ -147,6 +147,19 @@ impl LjosWorld {
         }
     }
 
+    /// Called from the `before` hook for the second run of an
+    /// `@also-lowered` scenario, as `Given Qt QML is lowered to the Ljós
+    /// API` does.
+    ///
+    /// # Panics
+    /// When a backend cannot lower: the run would say that something holds
+    /// of lowered files that ran as written.
+    pub fn lower_files(&mut self) {
+        if let Err(why) = self.each(|b| b.environment()?.qt_qml_lowered()) {
+            panic!("the scenario's files cannot be lowered: {why}");
+        }
+    }
+
     /// Called from the `after` hook: each backend puts back what the
     /// scenario changed around its application ([`Backend::put_back`]).
     ///

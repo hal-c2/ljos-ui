@@ -13,7 +13,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ljos_dev::{Aliases, DevSession, Host, Overlay, QtTypeOracle, Reloader, Report, TypeOracle};
+use ljos_dev::{
+    Aliases, DevOptions, DevSession, Host, Overlay, QtTypeOracle, Reloader, Report, TypeOracle,
+};
 use ljos_egui::LjosView;
 use ljos_engine::{Engine, ObjectId, Value};
 use ljos_quick::Item;
@@ -31,10 +33,8 @@ pub(crate) struct DevSetup {
     edited: Arc<AtomicBool>,
     /// The application's import path, as [`Setup::set_qml_dirs`] gave it.
     qml_dirs: Vec<PathBuf>,
-    /// The modules imported from a directory of the caller's choosing.
-    aliases: Aliases,
-    /// The theme file named by the caller; None: the one nearest the entry.
-    theme: Option<PathBuf>,
+    /// How the project is read.
+    options: DevOptions,
     dev: Option<Dev>,
     on_report: Option<ReportHandler>,
 }
@@ -53,8 +53,7 @@ impl DevSetup {
             wake,
             edited,
             qml_dirs: Vec::new(),
-            aliases: Aliases::new(),
-            theme: None,
+            options: DevOptions::default(),
             dev: None,
             on_report: None,
         }
@@ -146,13 +145,12 @@ impl<M> Setup<'_, M> {
         O: TypeOracle + Clone + Send + 'static,
         Reloader<O>: Send,
     {
-        let session = DevSession::open_themed(
+        let session = DevSession::open_configured(
             self.engine,
             main,
             project,
             properties,
-            self.dev.aliases.clone(),
-            self.dev.theme.as_deref(),
+            self.dev.options.clone(),
             oracle,
             Arc::clone(&self.dev.wake),
         )?;
@@ -200,13 +198,12 @@ impl<M> Setup<'_, M> {
         O: TypeOracle + Clone + Send + 'static,
         Reloader<O>: Send,
     {
-        let session = DevSession::open_roots_themed(
+        let session = DevSession::open_roots_configured(
             self.engine,
             roots,
             entries,
             properties,
-            self.dev.aliases.clone(),
-            self.dev.theme.as_deref(),
+            self.dev.options.clone(),
             oracle,
             Arc::clone(&self.dev.wake),
         )?;
@@ -218,7 +215,14 @@ impl<M> Setup<'_, M> {
     /// directory outside the project is watched with it, and an agent
     /// may alias a module to it again later.
     pub fn set_aliases(&mut self, aliases: Aliases) {
-        self.dev.aliases = aliases;
+        self.dev.options.aliases = aliases;
+    }
+
+    /// Lowers files in Qt's QML to Ljós's API in what the `watch` calls
+    /// after this one compile, at the start and at every save
+    /// (`ljos run --compat lower`).
+    pub fn set_compat(&mut self, lower: bool) {
+        self.dev.options.lower = lower;
     }
 
     /// Reads the roles of `Ljos.Design` from `theme` in what the `watch`
@@ -226,7 +230,7 @@ impl<M> Setup<'_, M> {
     /// the `theme.json` nearest the entry. The file is watched: an edit sets
     /// the roles again without making anything again.
     pub fn set_theme_file(&mut self, theme: impl Into<PathBuf>) {
-        self.dev.theme = Some(theme.into());
+        self.dev.options.theme = Some(theme.into());
     }
 
     /// Tells the setup the directories the application's QML is
