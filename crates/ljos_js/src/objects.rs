@@ -391,3 +391,22 @@ pub(crate) unsafe fn wrapper_id(class: qjs::JSClassID, v: qjs::JSValue) -> Optio
         (!p.is_null()).then(|| (*p).id)
     }
 }
+
+/// The names of the type of the object `v` wraps, if it is a wrapper of
+/// `class` and its type is still registered.
+///
+/// # Safety
+/// As [`wrapper_id`].
+pub(crate) unsafe fn wrapper_listing(
+    class: qjs::JSClassID,
+    v: qjs::JSValue,
+) -> Option<Rc<crate::host::Listing>> {
+    // SAFETY: the opaque of the class is a live `HostWrapper`.
+    unsafe {
+        let p = qjs::JS_GetOpaque(v, class).cast::<HostWrapper>();
+        if p.is_null() {
+            return None;
+        }
+        (*p).listing.clone()
+    }
+}
