@@ -3958,8 +3958,8 @@ prelude, its lookup order, `pragma Prelude: none`, `prelude-shadow`,
 `import-shadow`, and `import-clash` where a TC39 import gives a name an
 alias, another TC39 import or a module the file imports unqualified gives.
 Not built yet: `import-clash` between two modules imported unqualified
-(`import Kit` and `import Shop` that both have `Badge`: the last is taken,
-as in Qt), `ljos-untyped-property`, `ljos-redundant-pragma`,
+(`import Kit` and `import Shop` that both have `Badge`: the last written is
+taken), `ljos-untyped-property`, `ljos-redundant-pragma`,
 `prelude-import`, and `Bound` as the default. It builds on §4.23:
 once the extension says a file is Ljós's, nothing about the file has to be
 guessed from what it imports, so a `.ljos` file can say less and be held to
@@ -4019,13 +4019,16 @@ Column {                                     }
   script's locals); what the file imports by name (§4.25's named imports,
   and an imported module's types); the files of its own directory; the
   prelude. `Ljos.Core`'s functions stay last of all, as §4.3 says, so
-  `property int size` is still the property.
+  `property int size` is still the property. Of two imported modules that
+  have the name, the last written is taken, whatever either is made of: a
+  module that passes another's types on (`Ljos.Material`, Basic's) has
+  them like its own. A `.qml` file has Qt's rule instead (§6).
 - **No clash inside the prelude.** The three modules export no name twice.
   `own_types` holds it: a type or function added to one of them under a
   name another has fails the test, which names both.
 - **Two explicit imports that give one name** are `import-clash`, an
   error at the second import that names both sources (modules or files)
-  and the name, where Qt quietly takes the last. The fix is to import one
+  and the name, where Qt quietly takes one of them. The fix is to import one
   of them under a name of its own (`import Ljos.Controls as C`, or
   `import { Badge as ShopBadge } from "./Shop.ljos"`).
 - **A file of the directory that shadows the prelude** (`Text.ljos` beside
@@ -4127,7 +4130,7 @@ module: three modules are few enough to import by hand, and a file that
 drops one prelude module and keeps two would be read by nobody correctly.
 
 DECISION: two explicit imports of one name are an error in a `.ljos`
-file. Qt lets the last import win, which a reader cannot see.
+file. Qt lets one of them win, by an order a reader cannot see (§6).
 
 DECISION: `ComponentBehavior: Bound` is the default because it is what
 lets the checker type a delegate's reads of the ids around it, and
@@ -5049,15 +5052,14 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
   and `QtCore` becomes `Ljos.Platform`'s; a type of one that Ljós's
   module has not yet keeps the file (`` `X` is not in Ljos.Particles yet
   ``). `Qt.labs.platform` becomes `Ljos.Platform.Menus`' likewise, and
-  a file that has a `Menu` of the controls too names the one it imports
-  last, as in Qt, where `QtQuick.Controls` with no style named comes
-  before the others wherever it is written. `QtQuick3D`, `QtQuick3D.Helpers`,
+  a file that has a `Menu` of the controls too names the one Qt finds (the
+  order below). `QtQuick3D`, `QtQuick3D.Helpers`,
   `QtQuick3D.Particles3D`, `QtQuick3D.Physics` and `QtQuick3D.Effects`
   become `Ljos.Scene3D`, `Ljos.Scene3D.Helpers`, `Ljos.Scene3D.Particles`,
   `Ljos.Scene3D.Physics` and `Ljos.Scene3D.Effects`, each on a line of its own, and their types keep
   their names. Two of those names are another module's too: `Camera` is
   `QtMultimedia`'s and `Material` the Material style's. A file that
-  imports both names the type of the one it imports last, as in Qt. Where
+  imports both names the type of the one it imports last. Where
   the lowered file's imports would find the other one, as two of Qt's
   imports may become one line, the file is kept. `Qt.labs.synchronizer` becomes `Ljos.Core`'s, whose
   `Synchronizer` it is, on the last of its and `QtQml`'s lines. A module imported twice is lowered on the last import's line
@@ -5158,11 +5160,38 @@ run once as `LJOS_TYPES=write cargo test --no-fail-fast` (docs/MIGRATION.md). A 
 for a module nothing describes says so in its reason. The pass does not
 lower such a file on a guess: a name the module brings could be a type
 of Qt's it shadows, or a member Ljós renames. A module of the toolkit's table is never
-the program's, whatever it registers in it. Of the imports that have a
-type's name, the last is the one it is, as the loader takes the last: a
-program's `Text` imported after `QtQuick`, or its `Button` after
-`QtQuick.Controls`, is the program's, its members keep their names, and a
-type Ljós renames keeps its name; imported before them, Qt's is. A type the file names that is
+the program's, whatever it registers in it.
+
+Which of a `.qml` file's imports a type is of is Qt's rule, for the loader
+and for the pass alike (measured on 6.12.1,
+features/language/import-order.feature). The first of these that has the
+name is it:
+
+1. the imports that have the type themselves, the last written first: a
+   directory, a module of the project or of the program, `QtQuick` for its
+   own types, a named style for the controls it draws;
+2. the imports that only pass on the types of another module, the last
+   written first. `import QtQuick.Controls`, with no style named, is one for
+   every control it has, `QtQuick` for what is `QtQml`'s (`Timer`,
+   `Connections`, `ListModel`), `QtQuick.Window` for all of its types, and a
+   named style for the controls it takes from Basic's;
+3. the files beside this one.
+
+A version (`import QtQuick.Controls 2.15`) changes nothing, and the imports
+under one name (`as T`) follow the same order among themselves. So a
+program's `Text` is the program's where its module is imported after
+`QtQuick`, and Qt's where before; its `Button` beside `QtQuick.Controls` and
+its `Timer` beside `QtQuick` are the program's either way. The members of a
+type of the program's keep their names, and one with the name of a type Ljós
+renames keeps it.
+
+The `Ljos.*` modules of a lowered file have the simple order of §4.24, the
+last written first. Where that would find another type than Qt's (a
+directory with a `Button` imported before `QtQuick.Controls`), the file is
+kept and the reason names both; with the directory's import moved below, it
+is lowered.
+
+A type the file names that is
 neither Qt's, nor a file of the project, nor in the description keeps the
 file.
 

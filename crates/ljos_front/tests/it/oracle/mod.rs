@@ -215,6 +215,13 @@ impl TypeOracle for Runtime {
             .position(|ty| ty.name == name && !ty.module.is_empty() && modules.contains(&ty.module))
     }
 
+    fn only_brings(&self, uri: &str, name: &str) -> bool {
+        uri == "QtQuick"
+            && self
+                .module_type(uri, name)
+                .is_some_and(|ty| self.types[ty].module == "QtQml")
+    }
+
     fn name(&self, ty: usize) -> &str {
         self.types[ty].name
     }

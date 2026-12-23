@@ -511,6 +511,11 @@ impl TypeOracle for EngineOracle {
             .or(qt.map(EngineType::Qt))
     }
 
+    /// A type only the program registers under the module is that module's.
+    fn only_brings(&self, uri: &str, name: &str) -> bool {
+        QtTypeOracle.only_brings(uri, name)
+    }
+
     fn name(&self, ty: EngineType) -> &str {
         match ty {
             EngineType::Qt(ty) => QtTypeOracle.name(ty),

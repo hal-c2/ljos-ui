@@ -154,8 +154,8 @@ fn a_menu_the_lowered_file_would_find_elsewhere_keeps_the_file() {
     for (imports, kept) in [
         (vec![PLAIN, SYSTEM], None),
         (vec![SYSTEM, PLAIN], the_system_s),
-        (vec![PLAIN, SYSTEM, BASIC], the_controls(PLAIN)),
-        (vec![BASIC, SYSTEM, BASIC], the_controls(PLAIN)),
+        (vec![PLAIN, SYSTEM, BASIC], the_controls(BASIC)),
+        (vec![BASIC, SYSTEM, BASIC], the_controls(BASIC)),
         (vec![BASIC, SYSTEM, PLAIN], None),
         (vec![PLAIN, SYSTEM, PLAIN], None),
         (vec![BASIC, SYSTEM, QT_DIALOGS], None),

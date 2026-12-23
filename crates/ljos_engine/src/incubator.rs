@@ -1207,7 +1207,9 @@ impl Engine {
     /// `alias`, is in `file`, chosen as the compiler chose it: the imports
     /// the file writes, from the last to the first, an `import Ljos.Ui`
     /// among them in its place, then the prelude the compiler added to a
-    /// `.ljos` file ([`ljos_ir::Import::implicit`]). A name the compiler
+    /// `.ljos` file ([`ljos_ir::Import::implicit`]). In a `.qml` file
+    /// `QtQuick.Controls`, whose controls are all its style's, comes after
+    /// the others, as in the compiler. A name the compiler
     /// found a component of the project's for (`names_component`) is never
     /// asked: the runtime has no list of what the project's modules export,
     /// nor of every file a directory holds. A module of the project's own
@@ -1224,12 +1226,21 @@ impl Engine {
             ljos_ir::ImportSource::Module(m) if !i.in_project => self.lookup_type(m, bare),
             _ => None,
         };
-        ir.imports
-            .iter()
-            .rev()
-            .filter(named)
-            .filter(|i| !i.implicit)
+        let gives_way = |i: &&ljos_ir::Import| {
+            ir.dialect != ljos_ir::Dialect::Ljos
+                && matches!(&i.source, ljos_ir::ImportSource::Module(m) if m == "QtQuick.Controls")
+        };
+        let written = || {
+            ir.imports
+                .iter()
+                .rev()
+                .filter(named)
+                .filter(|i| !i.implicit)
+        };
+        written()
+            .filter(|i| !gives_way(i))
             .find_map(module)
+            .or_else(|| written().filter(gives_way).find_map(module))
             .or_else(|| {
                 ir.imports
                     .iter()
@@ -1294,9 +1305,13 @@ impl Engine {
         name: &str,
     ) -> Option<ObjectId> {
         let meta = self.native_meta(module, name).ok()?;
+        self.attached_by_type(obj, &meta)
+    }
+
+    fn attached_by_type(&self, obj: ObjectId, meta: &MetaRef) -> Option<ObjectId> {
         // A type written in QML attaches what the type it is made from does.
         meta.chain().find_map(|m| m.attached)?;
-        self.attached_object(obj, &meta).ok()
+        self.attached_object(obj, meta).ok()
     }
 
     // --------------------------------------------------------------- apply
@@ -1552,12 +1567,17 @@ impl Engine {
         if !ty.starts_with(|c: char| c.is_ascii_uppercase()) {
             return None;
         }
-        let att = file.ir.imports.iter().find_map(|i| match &i.source {
-            ImportSource::Module(uri) if i.alias.as_deref() == alias => {
-                self.attached_by_name(obj, uri, ty)
-            }
-            _ => None,
-        })?;
+        let att = match self.selected_native(file, alias, ty) {
+            Some(meta) => self.attached_by_type(obj, &meta),
+            // One a module only brings (`Component` with `QtQuick`), which
+            // the runtime files under the other.
+            None => file.ir.imports.iter().find_map(|i| match &i.source {
+                ImportSource::Module(uri) if i.alias.as_deref() == alias => {
+                    self.attached_by_name(obj, uri, ty)
+                }
+                _ => None,
+            }),
+        }?;
         self.member_target(att, rest, name).ok()
     }
 

@@ -119,6 +119,64 @@ fn a_module_has_what_it_and_its_imports_describe() {
     assert!(super::module("QtQuick").expect("QtQuick").has(item));
 }
 
+/// Which of a module's types are its own is Qt's to say, and both tables
+/// say it alike, though Ljós's lists some of them under another module.
+#[test]
+#[cfg_attr(
+    not(qt_types_table),
+    ignore = "about Qt's own description of its types, and this build has no table of them"
+)]
+fn both_tables_say_alike_what_a_module_only_brings() {
+    let (qt, own) = (table(), own());
+    for (uri, theirs) in &qt.modules {
+        let Some(ours) = own.modules.get(uri).filter(|_| !theirs.is_own) else {
+            continue;
+        };
+        for name in qt.types.iter().chain(&own.types).map(|ty| ty.name) {
+            let has = |table: &Table| table.type_named(uri, name, &mut Vec::new()).is_some();
+            if !has(qt) {
+                continue;
+            }
+            let brings = !theirs.exports.contains_key(name);
+            assert_eq!(theirs.only_brings(name), brings, "{uri} {name}, Qt's table");
+            if has(own) {
+                assert_eq!(ours.only_brings(name), brings, "{uri} {name}, Ljós's");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_module_only_brings_what_comes_with_it() {
+    for (uri, name, brings) in [
+        ("QtQuick", "Rectangle", false),
+        ("QtQuick", "Timer", true),
+        ("QtQml", "Timer", false),
+        ("QtQml", "ListModel", true),
+        ("QtQml", "QtObject", true),
+        ("QtQuick.Window", "Window", true),
+        ("QtQuick.Templates", "Button", false),
+        ("QtQuick.Controls", "Button", true),
+        ("QtQuick.Controls.Basic", "Button", false),
+        ("QtQuick.Controls.Fusion", "Label", false),
+        ("QtQuick.Controls.Fusion", "Action", true),
+        ("QtQuick.Controls.macOS", "Button", false),
+        ("QtQuick.Controls.macOS", "Overlay", true),
+        // A module of Ljós's own has each of its types itself, its
+        // `ListModel` too, which the table reads from another module.
+        ("Ljos.Ui", "Rectangle", false),
+        ("Ljos.Core", "ListModel", false),
+    ] {
+        let module = own().modules.get(uri).unwrap_or_else(|| panic!("{uri}"));
+        assert_eq!(module.only_brings(name), brings, "{uri} {name}");
+        assert_eq!(
+            super::module(uri).unwrap().only_brings(name),
+            brings,
+            "{uri} {name}"
+        );
+    }
+}
+
 /// `import QtQuick` is also `QtQml`, `QtQml.Models` and the builtins.
 #[test]
 #[cfg_attr(
