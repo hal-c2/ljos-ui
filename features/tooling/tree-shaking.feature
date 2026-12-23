@@ -370,6 +370,52 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "Ljos/Controls/Button"
       And the command's output does not mention "QtQuick/Controls/"
 
+    Scenario Outline: A program that writes or only names the types controls are made from carries their files: <how>
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        <import>
+        Item {
+          <uses>
+        }
+        """
+      And the author's environment has "QT_QUICK_CONTROLS_STYLE" set to "<style>"
+      When the author runs "mise-tasks/bundle . --dry --list-styles"
+      Then the command exits with status 0
+      And the command's output mentions "QtQuick/Controls/Basic/AbstractButton"
+      And the command's output mentions "QtQuick/Controls/Basic/Container"
+
+      Examples:
+        | how                                 | style    | import                                                               | uses                                                                                            |
+        | written                             | Basic    | import QtQuick.Controls                                              | AbstractButton { } Container { }                                                                |
+        | written, in a style with a fallback | Material | import QtQuick.Controls                                              | AbstractButton { } Container { }                                                                |
+        | a property's type                   | Basic    | import QtQuick.Controls                                              | property AbstractButton button; property Container holder                                       |
+        | instanceof                          | Basic    | import QtQuick.Controls                                              | property bool a: parent instanceof AbstractButton; property bool b: parent instanceof Container |
+        | through another style's import      | Basic    | import QtQuick.Controls.Material; import QtQuick.Controls.Basic as B | property B.AbstractButton button; property bool b: parent instanceof B.Container                |
+
+    Scenario: A type only a script names, by the module it imports, is carried
+      Given the text file "kinds.js":
+        """
+        .import QtQuick.Controls as C
+        function kind(o) {
+          return o instanceof C.AbstractButton ? "button" : o instanceof C.Container ? "container" : ""
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import "kinds.js" as Kinds
+        ApplicationWindow {
+          Button { text: Kinds.kind(this) }
+        }
+        """
+      And the author's environment has "QT_QUICK_CONTROLS_STYLE" set to "Basic"
+      When the author runs "mise-tasks/bundle . --dry --list-styles"
+      Then the command exits with status 0
+      And the command's output mentions "QtQuick/Controls/Basic/AbstractButton"
+      And the command's output mentions "QtQuick/Controls/Basic/Container"
+
     Scenario: A program started with a style its build left out says how to keep it
       Given the author's environment has "QT_QUICK_CONTROLS_STYLE" set to "Universal"
       When the shaken program built for the style "Basic" starts

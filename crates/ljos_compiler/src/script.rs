@@ -4,7 +4,7 @@
 //! here: the names the file declares at its top level, which are the
 //! members of the name it is imported as.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ljos_ir::{Script, ScriptImport};
 use oxc_allocator::Allocator;
@@ -392,7 +392,24 @@ fn with_imports(source: &str, text: &str, key: &str, imports: &mut Vec<ScriptImp
             if module.starts_with('"') || !named(module) {
                 return blank.to_string();
             }
-            format!("const {alias} = __ljos_module(\"{module}\");{end}")
+            format!("const {alias}{MODULE_OF}{module}\");{end}")
+        })
+        .collect()
+}
+
+/// Between the name and the module of what [`with_imports`] writes for
+/// `.import Module as Name`.
+const MODULE_OF: &str = " = __ljos_module(\"";
+
+/// The modules a compiled script imports (`.import Module as Name`), by the
+/// name each has in it: the IR keeps only the imports of other scripts.
+pub(crate) fn module_names(compiled: &str) -> HashMap<&str, &str> {
+    compiled
+        .match_indices(MODULE_OF)
+        .filter_map(|(at, _)| {
+            let alias = compiled[..at].rsplit(' ').next()?;
+            let (module, _) = compiled[at + MODULE_OF.len()..].split_once('"')?;
+            Some((alias, module))
         })
         .collect()
 }

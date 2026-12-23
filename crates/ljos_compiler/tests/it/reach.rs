@@ -716,6 +716,40 @@ fn a_kept_file_only_a_component_of_is_used_still_reaches_from_its_root() {
 }
 
 #[test]
+fn a_type_only_a_script_names_is_reached_and_a_computed_one_is_told() {
+    let main = "import QtQuick\nimport \"kinds.js\" as Kinds\n\nItem {\n    \
+                property bool named: Kinds.is(parent, \"Text\")\n}\n";
+    let types = |script: &str| {
+        let (analysis, _) = analyse(&[("Main.qml", main), ("kinds.js", script)]);
+        let told = analysis
+            .findings
+            .iter()
+            .filter(|finding| finding.diagnostic.code == Code::DynamicReach)
+            .map(|finding| finding.file.clone())
+            .collect::<Vec<_>>();
+        let names = analysis.reach.modules.values().flatten().cloned();
+        (
+            names.collect::<BTreeSet<_>>(),
+            keeps(&analysis, DynamicKind::Type),
+            told,
+        )
+    };
+    // `Nothing` is undefined in any build: there is nothing to keep.
+    let (names, kept, told) = types(
+        ".import QtQuick as Q\n\
+         function is(o) { return o instanceof Q.Rectangle || o instanceof Q.Nothing }\n",
+    );
+    assert_eq!(names, set(&["Item", "Rectangle"]));
+    assert!(kept.is_empty() && told.is_empty(), "{kept:?} {told:?}");
+
+    let (names, kept, told) =
+        types(".import QtQuick as Q\nfunction is(o, name) { return o instanceof Q[name] }\n");
+    assert_eq!(names, set(&["Item"]));
+    assert_eq!(kept, [["QtQuick.*"]]);
+    assert_eq!(told, ["kinds.js"]);
+}
+
+#[test]
 fn a_type_made_by_its_module_and_name_keeps_no_file() {
     let (analysis, _) = analyse(&[
         (
