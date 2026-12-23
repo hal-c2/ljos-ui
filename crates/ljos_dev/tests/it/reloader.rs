@@ -694,39 +694,51 @@ fn failed(r: &mut Reloader<QtTypeOracle>) -> Vec<(String, String)> {
 
 #[cfg(unix)]
 #[test]
-fn a_script_link_put_into_a_running_project_is_a_fault_and_is_not_followed() {
-    // One in the place of the script that runs, and one of a name nothing
-    // has had.
-    for name in ["logic.js", "calc.js"] {
-        let dir = tempfile::tempdir().unwrap();
-        let top = dir.path().canonicalize().unwrap();
-        let root = top.join("app");
-        fs::create_dir(&root).unwrap();
-        fs::write(top.join("outside.js"), LOGIC.replace("10", "99")).unwrap();
-        fs::write(root.join("Main.qml"), USES).unwrap();
-        fs::write(root.join("logic.js"), LOGIC).unwrap();
-        let mut r = Reloader::open(&root, QtTypeOracle).unwrap();
-        r.start();
+fn a_link_put_into_a_running_project_is_a_fault_and_is_not_followed() {
+    // One in the place of a script or a component file that runs, and one
+    // of a name nothing has had.
+    for (name, main, text) in [
+        ("logic.js", USES, LOGIC),
+        ("calc.js", USES, LOGIC),
+        ("Card.qml", "import QtQuick\nCard { }\n", MAIN),
+    ] {
+        // To a file, to nothing and to a directory: none of them is asked
+        // what it leads to.
+        for to in ["outside", "nowhere", "directory"] {
+            let at = format!("{name} to {to}");
+            let dir = tempfile::tempdir().unwrap();
+            let top = dir.path().canonicalize().unwrap();
+            let root = top.join("app");
+            fs::create_dir(&root).unwrap();
+            fs::create_dir(top.join("directory")).unwrap();
+            fs::write(top.join("outside"), text.replace("10", "99")).unwrap();
+            fs::write(root.join("Main.qml"), main).unwrap();
+            fs::write(root.join("logic.js"), LOGIC).unwrap();
+            fs::write(root.join("Card.qml"), MAIN).unwrap();
+            let mut r = Reloader::open(&root, QtTypeOracle).unwrap();
+            r.start();
+            assert_eq!(left_out(&mut r), [], "{at}");
 
-        let link = root.join(name);
-        if link.exists() {
+            let link = root.join(name);
+            if link.exists() {
+                fs::remove_file(&link).unwrap();
+            }
+            std::os::unix::fs::symlink(top.join(to), &link).unwrap();
+            assert!(r.touch(&link, false), "{at}");
+            assert_eq!(failed(&mut r), [(name.to_owned(), LINK.to_owned())], "{at}");
+            assert_eq!(left_out(&mut r), [], "{at}: told as a fault");
+
+            // The text that ran, in a file of its own: nothing is to patch,
+            // so the link's was never taken.
             fs::remove_file(&link).unwrap();
+            fs::write(&link, text).unwrap();
+            assert!(r.touch(&link, false), "{at}");
+            let mended = told(&mut r);
+            assert!(
+                matches!(mended, Build::UpToDate | Build::NoChange),
+                "{at}: {mended:?}"
+            );
         }
-        std::os::unix::fs::symlink(top.join("outside.js"), &link).unwrap();
-        assert!(r.touch(&link, false));
-        assert_eq!(failed(&mut r), [(name.to_owned(), LINK.to_owned())]);
-        assert_eq!(left_out(&mut r), [], "{name}: told as a fault");
-
-        // The text that ran, in a file of its own: nothing is to patch, so
-        // the link's was never taken.
-        fs::remove_file(&link).unwrap();
-        fs::write(&link, LOGIC).unwrap();
-        assert!(r.touch(&link, false));
-        let mended = told(&mut r);
-        assert!(
-            matches!(mended, Build::UpToDate | Build::NoChange),
-            "{name}: {mended:?}"
-        );
     }
 }
 
