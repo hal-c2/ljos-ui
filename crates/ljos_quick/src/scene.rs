@@ -1017,7 +1017,9 @@ pub(crate) fn reparented(e: &Engine, obj: ObjectId) {
     // still being made is hidden as it completes ([`completed`]). The
     // parent's `visible` is taken as it stands, so none of its bindings
     // runs for this.
-    let hidden = |p| shows(e, p) && !e.peek(p, Item::VISIBLE.index).to_boolean();
+    let hidden = |p| {
+        shows(e, p) && !e.peek(p, Item::VISIBLE.index).to_boolean() && !crate::item::is_window(e, p)
+    };
     let new = is_completed(e, obj) && e.visual_parent(obj).is_some_and(hidden) && !recorded(e, obj);
     inherited(e, obj, new, new);
 }

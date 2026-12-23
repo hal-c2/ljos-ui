@@ -1049,9 +1049,12 @@ fn visible_children(engine: &Engine, obj: ObjectId) -> LjosList {
     // completes, once whoever listens to it is connected and can be told.
     // The item's own `visible` is taken as it stands: read, it would make a
     // loop of an item that shows itself while it has visible children.
-    let hidden = !engine.peek(obj, Item::VISIBLE.index).to_boolean();
+    // A window that is not shown hides none of its items.
+    let hidden = !engine.peek(obj, Item::VISIBLE.index).to_boolean() && !is_window(engine, obj);
     let listed: LjosList = crate::tree::child_items(engine, obj)
         .into_iter()
+        // A window is no item in Qt, so it is no child of one either.
+        .filter(|&c| !is_window(engine, c))
         .filter(|&c| {
             let visible = engine.read(c, Item::VISIBLE.index).to_boolean();
             visible && (!hidden || crate::scene::is_completed(engine, c))
