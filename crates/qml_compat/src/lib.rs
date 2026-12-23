@@ -208,6 +208,22 @@ pub const SCENE3D_EFFECTS: &str = "Ljos.Scene3D.Effects";
 /// file without it ([`migrated`], docs/DIALECT.md §8).
 pub const JAVASCRIPT: &str = "pragma Scripts: JavaScript";
 
+/// The `;` that ends the import of `source` that `end` is the end of, for
+/// what is written in its place: `;` where the import has one and more
+/// follows on its line, which nothing else would keep apart, else nothing.
+#[must_use]
+pub fn semicolon_kept(source: &str, end: usize) -> &'static str {
+    let more = source[end..]
+        .lines()
+        .next()
+        .is_some_and(|rest| !rest.trim().is_empty());
+    if more && source[..end].ends_with(';') {
+        ";"
+    } else {
+        ""
+    }
+}
+
 /// What [`lower`] made of a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -1482,7 +1498,12 @@ impl<'s> Pass<'s> {
             // lines below stay where they were.
             let range = span.start as usize..span.end as usize;
             let breaks = "\n".repeat(self.source[range.clone()].matches('\n').count());
-            self.change(range, breaks + &import);
+            let end = if import.is_empty() {
+                ""
+            } else {
+                semicolon_kept(self.source, range.end)
+            };
+            self.change(range, format!("{breaks}{import}{end}"));
         }
         let edits: Vec<Change> = self
             .tables

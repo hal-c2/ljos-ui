@@ -204,14 +204,8 @@ fn qt_imports_as_written(
                 also,
             };
         }
-        // The statement from its `import`, and a `;` after it.
-        let start = text[line_start..import.span.start as usize]
-            .rfind("import")
-            .map_or(import.span.start as usize, |at| line_start + at);
-        let mut end = import.span.end as usize;
-        if text[end..].starts_with(';') {
-            end += 1;
-        }
+        // The statement, with the `;` that ends it.
+        let (start, end) = (import.span.start as usize, import.span.end as usize);
         let line_end = text[end..].find('\n').map_or(text.len(), |at| end + at + 1);
         let alone =
             text[line_start..start].trim().is_empty() && text[end..line_end].trim().is_empty();
@@ -230,7 +224,7 @@ fn qt_imports_as_written(
                 };
             }
             imported.push(ours.to_owned());
-            format!("import {ours}")
+            format!("import {ours}{}", qml_compat::semicolon_kept(text, end))
         };
         // An import on a line of its own takes its line with it.
         let range = if alone && replacement.is_empty() {
@@ -1383,6 +1377,36 @@ mod tests {
         ));
         assert!(!ljos_syntax("import QtQuick\nItem { }\n"));
         assert!(!ljos_syntax("import QtQuick\nimport Ljos.Core\nItem { }\n"));
+    }
+
+    /// Each import of a line is replaced by itself, and what the `;` kept
+    /// apart stays apart.
+    #[test]
+    fn imports_that_share_a_line_are_each_their_own() {
+        for (text, now) in [
+            (
+                "import Ljos.Ui; import QtPositioning\nItem { }\n",
+                "import Ljos.Ui; import Ljos.Positioning\nItem { }\n",
+            ),
+            (
+                "import Ljos.Ui; import QtPositioning; import QtMultimedia; Item { }\n",
+                "import Ljos.Ui; import Ljos.Positioning; import Ljos.Media; Item { }\n",
+            ),
+            (
+                "import Ljos.Ui\nimport QtPositioning\n  1.15; Item { }\n",
+                "import Ljos.Ui\nimport Ljos.Positioning; Item { }\n",
+            ),
+            (
+                "import Ljos.Ui\nimport QtPositioning;\nItem { }\n",
+                "import Ljos.Ui\nimport Ljos.Positioning\nItem { }\n",
+            ),
+        ] {
+            let QtImports::Lowered { text: lowered, .. } = qt_imports(text, &qml_compat::no_locals)
+            else {
+                panic!("{text} is not lowered");
+            };
+            assert_eq!(lowered, now);
+        }
     }
 
     /// `import QtMultimedia` in a file in Ljós's API is `Ljos.Media`'s,

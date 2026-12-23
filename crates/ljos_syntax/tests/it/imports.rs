@@ -170,6 +170,22 @@ fn a_type_import_is_tc39_across_a_line_break() {
     );
 }
 
+/// TC39's import ends as TC39 has it, where a line break inside a comment
+/// ends a line, and does not share one with what follows without a `;`.
+#[test]
+fn a_tc39_import_ends_with_its_line() {
+    let import = "import { a } from \"./m.ts\"";
+    for end in ["\n", ";", "\n;", " // c\n", " /* c\n */ "] {
+        let found = diagnostics(&format!("{import}{end}Item {{}}\n"));
+        assert!(found.is_empty(), "{end:?}: {found:?}");
+    }
+    for more in ["Item {}", "/* c */ Item {}", "import QtQuick\nItem {}"] {
+        let found = diagnostics(&format!("{import} {more}\n"));
+        assert_eq!(found.len(), 1, "{more}: {found:?}");
+        assert!(found[0].contains("Expected `;`"), "{found:?}");
+    }
+}
+
 #[test]
 fn a_default_import_is_refused() {
     let found = diagnostics("import Kit from \"./Kit.ljos\"\nItem {}\n");

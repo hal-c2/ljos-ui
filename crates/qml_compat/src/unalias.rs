@@ -213,9 +213,16 @@ fn unalias_as(
         };
         let module = qt_types::module(&uri)?;
         let at = alias.span.start as usize;
-        let before = source[..at].trim_end_matches([' ', '\t']);
-        let before = before.strip_suffix("as")?;
+        let through_as = source[..at].trim_end().len();
+        let before = source[..through_as].strip_suffix("as")?;
         let start = before.trim_end_matches([' ', '\t']).len();
+        // Where the name is on a line below its `as`, the lines between are
+        // kept, as every line is.
+        let name_at = if source[through_as..at].contains('\n') {
+            vec![start..through_as, at..alias.span.end as usize]
+        } else {
+            vec![start..alias.span.end as usize]
+        };
         let controls = whole.is_none()
             && !controls_bare
             && row.is_some_and(|row| row.lowers_to == Ljos::Controls);
@@ -230,7 +237,7 @@ fn unalias_as(
                 None => statement,
             });
         } else {
-            deletions.push(start..alias.span.end as usize);
+            deletions.extend(name_at.iter().cloned());
             // Without its name the import is one another import's line
             // already has, which the lowering empties: the comment that says
             // why it is there goes with it, leaving its lines empty.
@@ -253,14 +260,14 @@ fn unalias_as(
             Some(qualifier) => {
                 qualifier.modules.push(module);
                 qualifier.controls &= controls;
-                qualifier.aliases.push(start..alias.span.end as usize);
+                qualifier.aliases.extend(name_at);
             }
             None => qualifiers.push(Qualifier {
                 name,
                 modules: vec![module],
                 at,
                 controls,
-                aliases: std::iter::once(start..alias.span.end as usize).collect(),
+                aliases: name_at,
             }),
         }
     }

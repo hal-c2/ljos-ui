@@ -10,6 +10,8 @@ pub mod ast;
 mod recovery;
 pub mod sugar;
 
+use std::borrow::Cow;
+
 use oxc_allocator::ArenaVec;
 use oxc_ast::ast::{
     ArrowFunctionBody, Comment, Expression, IdentifierName, ObjectExpression, ObjectPropertyKind,
@@ -29,6 +31,9 @@ use crate::{
 
 use ast::*;
 use recovery::Sync;
+
+/// What ends a line, as ECMAScript has it.
+const LINE_BREAKS: [char; 4] = ['\n', '\r', '\u{2028}', '\u{2029}'];
 
 /// Return value of [`Parser::parse_qml`](crate::Parser::parse_qml).
 pub struct LjosParserReturn<'a> {
@@ -107,7 +112,12 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
                     .extend(self.qml_recover(Sync::Line, |p| p.parse_qml_module_import()));
             } else if self.at(Kind::Import) {
                 imports.extend(self.qml_recover(Sync::Line, |p| p.parse_qml_import()));
-            } else if self.qml_at_word("pragma") && self.qml_next_is_name() {
+            } else if self.qml_at_word("pragma")
+                && self.lookahead(|p| {
+                    p.bump_any();
+                    p.cur_kind().is_identifier_name()
+                })
+            {
                 pragmas.extend(self.qml_recover(Sync::Line, |p| p.parse_qml_pragma()));
             } else {
                 break;
@@ -154,7 +164,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
                 Some(Str::from_str_in(&texts.join(", "), self).as_str())
             }
         };
-        self.bump(Kind::Semicolon);
+        self.qml_end_statement(start);
         LjosPragma { span: self.end_span(start), name, value, values }
     }
 
@@ -198,25 +208,109 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         let source = if self.at(Kind::Str) {
             LjosImportSource::Path(self.parse_literal_string().value.as_str())
         } else {
-            LjosImportSource::Module(self.parse_qml_import_name())
+            LjosImportSource::Module(self.parse_qml_qualified_name())
         };
-        // A version is only a version when it is on the import's own line;
-        // otherwise a number would be the start of something else entirely.
-        let version = if self.cur_kind().is_number() && !self.cur_token().is_on_new_line() {
-            let text = self.cur_src();
-            self.bump_any();
-            Some(text)
-        } else {
-            None
-        };
-        let alias = if self.eat(Kind::As) {
-            self.qml_expect_same_line("An import alias is on the import's own line");
-            Some(self.parse_identifier_name())
-        } else {
-            None
-        };
-        self.bump(Kind::Semicolon);
+        let version = self.parse_qml_import_version();
+        let alias = if self.eat(Kind::As) { Some(self.parse_identifier_name()) } else { None };
+        self.qml_end_statement(start);
         LjosImport { span: self.end_span(start), source, version, alias, lowered: false }
+    }
+
+    /// `2` or `2.15`, on the import's line or below it: nothing else at the
+    /// top of a file starts with a number. QML reads the two numbers and the
+    /// dot apart, so there may be space or a comment between them.
+    fn parse_qml_import_version(&mut self) -> Option<&'a str> {
+        if !self.cur_kind().is_number() {
+            return None;
+        }
+        let start = self.cur_start();
+        let mut text = Cow::Borrowed(self.cur_src());
+        self.bump_any();
+        loop {
+            let number = self.cur_kind().is_number();
+            let goes_on = if text.contains('.') {
+                text.ends_with('.') && number
+            } else {
+                self.at(Kind::Dot) || (number && self.cur_src().starts_with('.'))
+            };
+            if !goes_on {
+                break;
+            }
+            text.to_mut().push_str(self.cur_src());
+            self.bump_any();
+        }
+        let part = |part: &str| {
+            (part == "0" || !part.starts_with('0'))
+                && part.bytes().all(|b| b.is_ascii_digit())
+                && part.parse::<u8>().is_ok_and(|number| number < u8::MAX)
+        };
+        if !text.split('.').all(part) {
+            let span = self.end_span(start);
+            self.set_fatal_error(diagnostics::qml(
+                "An import's version is one number or two, each below 255: `2` or `2.15`",
+                span,
+            ));
+        }
+        Some(match text {
+            Cow::Borrowed(text) => text,
+            Cow::Owned(text) => Str::from_str_in(&text, self).as_str(),
+        })
+    }
+
+    /// Ends the import or pragma that began at `start`: with a `;`, or with
+    /// the line, where what comes next is on one below. It may itself be on
+    /// several lines, so where its last name was left out (`import QtQuick.`)
+    /// it has taken the first of the line below: what follows that name tells,
+    /// and the recovery reads the line again.
+    fn qml_end_statement(&mut self, start: u32) {
+        if self.fatal_error.is_some() || self.eat(Kind::Semicolon) {
+            return;
+        }
+        let took_the_root = self.at(Kind::LCurly)
+            && self.source_text[start as usize..self.prev_token_end as usize].contains(LINE_BREAKS);
+        if !took_the_root && (self.at(Kind::Eof) || self.qml_after_line_break()) {
+            return;
+        }
+        let error = diagnostics::qml(
+            "Expected `;` or a new line after the import or the pragma",
+            self.cur_token().span(),
+        );
+        // Where the next import, pragma or object follows, both are whole.
+        if self.qml_at_header_or_root() {
+            self.error(error);
+        } else {
+            self.set_fatal_error(error);
+        }
+    }
+
+    /// At an import, a pragma, a component or the root object.
+    fn qml_at_header_or_root(&mut self) -> bool {
+        matches!(self.cur_kind(), Kind::Import | Kind::Export)
+            || ((self.qml_at_word("pragma") || self.qml_at_word("component"))
+                && self.qml_next_is_name())
+            || (self.cur_kind().is_identifier_name()
+                && self.lookahead(|p| {
+                    p.parse_qml_qualified_name();
+                    p.fatal_error.is_none() && p.at(Kind::LCurly)
+                }))
+    }
+
+    /// Whether the current token is on a line below the one before it.
+    // Qt 6.11: a line break inside a comment is not one.
+    fn qml_after_line_break(&self) -> bool {
+        if !self.cur_token().is_on_new_line() {
+            return false;
+        }
+        let mut between =
+            &self.source_text[self.prev_token_end as usize..self.cur_start() as usize];
+        while let Some(at) = between.find("/*") {
+            // A `//` before it ends with its line, whatever it holds.
+            if between[..at].contains(LINE_BREAKS) || between[..at].contains("//") {
+                return true;
+            }
+            between = between[at + 2..].split_once("*/").map_or("", |(_, after)| after);
+        }
+        between.contains(LINE_BREAKS)
     }
 
     /// At an `import` that is TC39's: `import {`, `import * as`,
@@ -291,7 +385,12 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             ));
             ""
         };
-        self.bump(Kind::Semicolon);
+        // TC39's rule, for which a line break inside a comment is one.
+        if self.cur_token().is_on_new_line() {
+            self.bump(Kind::Semicolon);
+        } else {
+            self.qml_end_statement(start);
+        }
         LjosModuleImport {
             span: self.end_span(start),
             type_only,
@@ -380,27 +479,6 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         component.span = self.end_span(start);
         component.export = export;
         component
-    }
-
-    /// A module URI. Unlike other names it must not run onto the next line:
-    /// `import QtQuick.` followed by `Item {` would otherwise swallow the root
-    /// object's type, and recovery would have no root to resume at.
-    fn parse_qml_import_name(&mut self) -> LjosQualifiedName<'a> {
-        let start = self.cur_start();
-        let mut parts = ArenaVec::new_in(&self.ast);
-        parts.push(self.parse_qml_name().name.as_str());
-        while self.fatal_error.is_none() && self.eat(Kind::Dot) {
-            self.qml_expect_same_line("A module name continues on the import's own line");
-            parts.push(self.parse_qml_name().name.as_str());
-        }
-        LjosQualifiedName { span: self.end_span(start), parts }
-    }
-
-    fn qml_expect_same_line(&mut self, message: &'static str) {
-        if self.cur_token().is_on_new_line() {
-            let span = self.cur_token().span();
-            self.set_fatal_error(diagnostics::qml(message, span));
-        }
     }
 
     fn parse_qml_qualified_name(&mut self) -> LjosQualifiedName<'a> {

@@ -3,6 +3,7 @@
 #   https://doc.qt.io/qt-6/qtqml-documents-structure.html#pragmas
 #   https://doc.qt.io/qt-6/qtqml-syntax-imports.html
 #   https://github.com/hal-c2/ljos-ui/issues/1707
+#   https://github.com/hal-c2/ljos-ui/issues/1711
 # `ljos migrate` is Ljós's own: Qt has nothing to compare it with. Each file
 # migrated here is one Qt 6.12 loads.
 
@@ -142,6 +143,24 @@ Feature: `ljos migrate` writes a file's pragmas and imports one to a line
         spacing: 5
         Item { Layout.fillHeight: true }
       }
+      """
+
+  Scenario: An import whose version and name are on the lines below
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+        2.15
+        as Q
+      import QtQuick.
+        Layouts 1.15
+      Q.Item { width: 3 }
+      """
+    When the author runs "ljos migrate --write ."
+    Then the file "Main.ljos" is:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Layout
+      Item { width: 3 }
       """
 
   Scenario: Pragmas and imports that share a line each get their own

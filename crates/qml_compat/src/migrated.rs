@@ -685,14 +685,13 @@ mod tests {
         }
     }
 
-    /// Two imports written on one line, whose `;` went with the first, and
-    /// the root object after one.
+    /// Two imports written on one line, and the root object after one.
     #[test]
     fn what_stands_after_the_import_on_its_line_goes_on_its_own() {
         assert_eq!(
             migrated(
                 "import QtQuick; import QtQuick.Layouts\nRow {}\n",
-                "pragma Scripts: JavaScript; import Ljos.Ui import Ljos.Layout\nRow {}\n",
+                "pragma Scripts: JavaScript; import Ljos.Ui; import Ljos.Layout\nRow {}\n",
                 true
             ),
             "import Ljos.Ui\nimport Ljos.Layout\nRow {}\n"
@@ -700,7 +699,7 @@ mod tests {
         assert_eq!(
             migrated(
                 "import QtQuick; Item {}\n",
-                "pragma Scripts: JavaScript; import Ljos.Ui Item {}\n",
+                "pragma Scripts: JavaScript; import Ljos.Ui; Item {}\n",
                 true
             ),
             "import Ljos.Ui\nItem {}\n"
@@ -708,7 +707,7 @@ mod tests {
         assert_eq!(
             migrated(
                 "import QtQuick; /* a */ Item {}\n",
-                "pragma Scripts: JavaScript; import Ljos.Ui /* a */ Item {}\n",
+                "pragma Scripts: JavaScript; import Ljos.Ui; /* a */ Item {}\n",
                 true
             ),
             "import Ljos.Ui\n/* a */ Item {}\n"

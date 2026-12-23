@@ -73,6 +73,18 @@ fn pragmas_and_imports_are_spaced_and_not_sorted() {
 }
 
 #[test]
+fn a_statement_over_several_lines_goes_on_one() {
+    let source = "pragma\n  Strict\nimport QtQuick\n  2 . 15\nimport QtQuick.\n  Controls\n  as\n  C; Item {}\n";
+    assert_eq!(
+        fmt(source),
+        "pragma Strict\nimport QtQuick 2.15\nimport QtQuick.Controls as C\n\nItem {}\n"
+    );
+    // A comment inside keeps it as it was written.
+    let commented = "import QtQuick // for the item\n  2.15\n\nItem {}\n";
+    assert_eq!(fmt(commented), commented);
+}
+
+#[test]
 fn a_pragmas_strings_keep_their_quotes_and_escapes() {
     let source = "pragma Translator:\"My  Context\";\npragma Translator :  'a\\u0020;b' ,C\npragma Translator:\n  \"D\"\nItem {}\n";
     assert_eq!(
