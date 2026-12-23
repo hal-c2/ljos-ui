@@ -28,7 +28,12 @@ pub(crate) use ljos::item::ljos_3d::qml::enums::{
 pub struct Object3D {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify, list, append = crate::items::data_append)]
+    #[ljos(
+        notify,
+        list,
+        append = crate::items::data_append,
+        remove = crate::items::data_remove
+    )]
     pub data: LjosList,
     /// The object this one is in: the one it was declared in until it is
     /// set. Setting it moves the object into the new parent's `data`
@@ -43,15 +48,20 @@ pub struct Object3D {
     pub state: Atom,
     #[ljos(notify, list)]
     pub transitions: LjosList,
-    /// Whose `data` holds it, once it completed; `parent` before that is
-    /// only what was declared.
+    /// Whose `data` holds it, once it completed or was put in one;
+    /// `parent` before it completes is only what was declared.
     #[ljos(skip)]
     pub(crate) held: Option<Held>,
 }
 
-/// Where a completed object is held. `None` inside: set to no parent.
+/// Where an object is held.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Held(pub(crate) Option<ObjectId>);
+pub(crate) struct Held {
+    /// `None`: set to no parent.
+    pub(crate) by: Option<ObjectId>,
+    /// Whether the object completed, so that `parent` says what holds it.
+    pub(crate) completed: bool,
+}
 
 /// `Node`: a place in the scene, relative to its parent node.
 ///

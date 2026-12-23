@@ -1294,3 +1294,76 @@ fn a_cube_map_of_six_faces_reaches_the_scene_as_a_baked_cube() {
         "{centre:?}"
     );
 }
+
+const NODES: &str = r"
+Item {
+    property QtObject outer_: outer
+    property QtObject inner_: inner
+    property QtObject a_: a
+    property QtObject b_: b
+    Node {
+        id: outer
+        Node { id: inner }
+        Node { id: a }
+        Node { id: b; Item { width: 5 } }
+    }
+}
+";
+
+fn data_of(e: &Engine, o: ObjectId) -> Vec<ObjectId> {
+    match e.read(o, Object3D::DATA.index) {
+        Value::List(l) => l.iter().filter_map(Value::as_object).collect(),
+        other => panic!("data is {other:?}"),
+    }
+}
+
+/// A node put in another's `data` moves there, so that two put in each
+/// other make no ring for a walk of the lists to go round (#1675).
+#[test]
+fn a_node_put_in_the_data_of_one_it_holds_stays_where_it_was() {
+    let (e, root) = load(NODES);
+    let [outer, inner, a, b] = ["outer_", "inner_", "a_", "b_"].map(|n| named(&e, root, n));
+    let data = Object3D::DATA.index;
+    let parent = |o: ObjectId| e.read_by_name(o, "parent").as_object();
+    let item = data_of(&e, b)[0];
+
+    e.list_append(a, data, b).unwrap();
+    assert_eq!((data_of(&e, outer), parent(b)), (vec![inner, a], Some(a)));
+    e.list_append(a, data, b).unwrap();
+    assert_eq!(data_of(&e, a), [b], "there already");
+    for (to, node) in [(b, a), (a, a), (inner, outer)] {
+        let got = e.list_append(to, data, node);
+        assert!(matches!(got, Err(EngineError::InsideItself)), "{got:?}");
+    }
+    assert_eq!((data_of(&e, b), parent(a)), (vec![item], Some(outer)));
+
+    // Taken out it is in nothing, and may hold what held it.
+    e.list_assign(a, data, &Value::list(Vec::new())).unwrap();
+    assert_eq!((data_of(&e, a), parent(b)), (vec![], None));
+    e.list_append(b, data, a).unwrap();
+    assert_eq!((data_of(&e, b), parent(a)), (vec![item, a], Some(b)));
+    e.list_truncate(b, data, 0).unwrap();
+    assert_eq!(e.read_by_name(item, "parent"), Value::Null);
+}
+
+/// The same before the nodes are completed, when what holds them is what
+/// they were put in.
+#[test]
+fn nodes_put_in_each_other_before_they_complete_make_no_ring() {
+    let (e, _) = load(NODES);
+    let data = Object3D::DATA.index;
+    let [a, b, c] = [(); 3].map(|()| e.create_native_incomplete(Node::default(), None).unwrap());
+    e.list_append(a, data, b).unwrap();
+    for (to, node) in [(b, a), (a, a)] {
+        assert!(e.list_append(to, data, node).is_err());
+    }
+    e.list_append(b, data, c).unwrap();
+    e.list_append(a, data, c).unwrap();
+    assert_eq!((data_of(&e, a), data_of(&e, b)), (vec![b, c], vec![]));
+    for o in [c, b, a] {
+        e.complete(o).unwrap();
+    }
+    for o in [b, c] {
+        assert_eq!(e.read_by_name(o, "parent").as_object(), Some(a));
+    }
+}

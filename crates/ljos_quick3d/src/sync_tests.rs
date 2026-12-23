@@ -809,7 +809,8 @@ fn a_geometry_a_resource_loader_lists_is_resident() {
     assert_eq!(resident_meshes(&kept(&e, root)), 0);
 }
 
-/// `data` takes what a script pushes as it is, a node it has already too.
+/// A node is once in the `data` that holds it, pushed there again or not:
+/// what takes it out, its row or another node, leaves no copy behind.
 #[test]
 fn a_node_pushed_into_its_repeaters_data_again_leaves_it_with_its_row() {
     const TWICE: &str = r##"
@@ -823,7 +824,9 @@ Node {
     // Read before the frame that destroys the node, which drops it from
     // every list.
     function gone() { m.remove(0); return said() }
-    ListModel { id: m; ListElement { n: "a" } ListElement { n: "b" } }
+    function moved() { other.data.push(rep.objectAt(0)); return said() + "|" + other.data.length }
+    ListModel { id: m; ListElement { n: "a" } ListElement { n: "b" } ListElement { n: "c" } }
+    Node { id: other }
     Repeater3D { id: rep; model: m; Node { required property string n; objectName: n } }
 }
 "##;
@@ -832,6 +835,8 @@ Node {
         let got = e.invoke_by_name(root, name, &[]).expect("runs");
         got.to_js_string().to_string()
     };
-    assert_eq!(said("twice"), "a b a");
-    assert_eq!(said("gone"), "b");
+    assert_eq!(said("twice"), "a b c");
+    assert_eq!(said("gone"), "b c");
+    assert_eq!(said("twice"), "b c");
+    assert_eq!(said("moved"), "c|1");
 }

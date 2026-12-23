@@ -95,7 +95,7 @@ impl DelegateHost for Host {
     }
 
     fn released(&self, e: &Engine, object: ObjectId) {
-        // A script may have pushed it into `data` once more.
+        // Rust code may have put it into `data` once more.
         let _ = e.list_remove_all(self.0, Object3D::DATA.index, object);
     }
 

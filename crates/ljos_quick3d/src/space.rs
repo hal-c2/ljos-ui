@@ -69,8 +69,9 @@ pub fn ancestors(e: &Engine, node: ObjectId) -> Vec<ObjectId> {
     found
 }
 
-/// What `obj` is in: what holds it once it completed, its owner before
-/// and for what is not a 3D object. Tracked: a move writes `parent`.
+/// What `obj` is in: what holds it once it completed or was put in a
+/// `data`, its owner before and for what is not a 3D object. Tracked: a
+/// move writes `parent`.
 fn parent(e: &Engine, obj: ObjectId) -> Option<ObjectId> {
     let held = e.with(obj, |o: &Object3D| o.held);
     if held.is_ok() {
@@ -80,7 +81,7 @@ fn parent(e: &Engine, obj: ObjectId) -> Option<ObjectId> {
         e.read(obj, Object3D::PARENT.index);
     }
     match held {
-        Ok(Some(Held(at))) => at,
+        Ok(Some(held)) => held.by,
         _ => e.owner(obj),
     }
 }
@@ -95,16 +96,29 @@ fn as_parent(e: &Engine, at: Option<ObjectId>) -> Option<ObjectId> {
 /// `obj` completed: what it was declared in, or the parent it was given,
 /// holds it from now on.
 pub(crate) fn hold(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
-    let owner = e.owner(obj);
+    // What it was put in rather than what made it: content declared in a
+    // component may go to the `data` of a node inside that.
+    let by = match e.with(obj, |o: &Object3D| o.held)? {
+        Some(held) => held.by,
+        None => e.owner(obj),
+    };
     let given = e
         .untrack(|| e.read(obj, Object3D::PARENT.index))
         .as_object();
-    e.with_mut(obj, |o: &mut Object3D| o.held = Some(Held(owner)))?;
+    e.with_mut(obj, |o: &mut Object3D| {
+        o.held = Some(Held {
+            by,
+            completed: true,
+        });
+    })?;
     match given {
-        Some(p) if Some(p) != owner => move_to(e, obj, Some(p)),
+        Some(p) if Some(p) != by => {
+            move_or_stay(e, obj, Some(p), as_parent(e, by));
+            Ok(())
+        }
         Some(_) => Ok(()),
         None => {
-            let p = as_parent(e, owner);
+            let p = as_parent(e, by);
             if p.is_some() {
                 e.write(obj, Object3D::PARENT.index, object(p), WriteKind::Host)?;
             }
@@ -117,7 +131,11 @@ pub(crate) fn hold(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
 /// parent.
 pub(crate) fn parent_written(cx: &Cx<'_>, _: PropIndex) {
     let (e, obj) = (cx.engine, cx.this);
-    let Ok(Some(Held(at))) = e.with(obj, |o: &Object3D| o.held) else {
+    let Ok(Some(Held {
+        by: at,
+        completed: true,
+    })) = e.with(obj, |o: &Object3D| o.held)
+    else {
         return;
     };
     // Read, so a bound `parent` is brought up to date and its next change
@@ -127,42 +145,129 @@ pub(crate) fn parent_written(cx: &Cx<'_>, _: PropIndex) {
     if p == now {
         return;
     }
-    if let Err(err) = move_to(e, obj, p) {
+    move_or_stay(e, obj, p, now);
+}
+
+/// Moves `obj` to `to`, or warns and has its `parent` say what still holds
+/// it.
+fn move_or_stay(e: &Engine, obj: ObjectId, to: Option<ObjectId>, now: Option<ObjectId>) {
+    if let Err(err) = move_to(e, obj, to) {
         e.warn(format!("QtQuick3D Object3D: cannot set parent: {err}"));
-        // What holds it is still its parent.
         let _ = e.write(obj, Object3D::PARENT.index, object(now), WriteKind::Host);
     }
 }
 
-/// Moves `obj` from the `data` of what holds it to the end of `to`'s.
-fn move_to(e: &Engine, obj: ObjectId, to: Option<ObjectId>) -> Result<(), EngineError> {
-    // Into itself or what it holds would make a loop of the scene.
-    let mut at = to;
+/// `obj` was put in the `data` of `to`, which holds it from now on.
+pub(crate) fn put(e: &Engine, obj: ObjectId, to: ObjectId) -> Result<(), EngineError> {
+    let held = e.with(obj, |o: &Object3D| o.held)?;
+    match held {
+        Some(Held {
+            by,
+            completed: true,
+        }) if by != Some(to) => move_to(e, obj, Some(to)),
+        Some(Held { by: Some(by), .. }) if by == to => {
+            if !in_data(e, to, obj) {
+                e.list_push(to, Object3D::DATA.index, obj)?;
+            }
+            Ok(())
+        }
+        // Not completed yet: `parent` may be declared, and is looked at
+        // when it does.
+        _ => {
+            let by = held.map_or_else(|| e.owner(obj), |h| h.by);
+            // What was made for `to` and is in nothing yet is not above it.
+            if by != Some(to) {
+                check_outside(e, obj, to)?;
+            }
+            e.batch(|| {
+                if by != Some(to) {
+                    take_out(e, obj, by)?;
+                }
+                e.with_mut(obj, |o: &mut Object3D| {
+                    o.held = Some(Held {
+                        by: Some(to),
+                        completed: false,
+                    });
+                })?;
+                e.list_push(to, Object3D::DATA.index, obj)?;
+                Ok(())
+            })
+        }
+    }
+}
+
+/// `obj` was taken out of the `data` of `from`: it has no parent then.
+pub(crate) fn taken_from(e: &Engine, obj: ObjectId, from: ObjectId) -> Result<(), EngineError> {
+    match e.with(obj, |o: &Object3D| o.held)? {
+        Some(held) if held.by == Some(from) && held.completed => move_to(e, obj, None),
+        held => {
+            if held.is_some_and(|h| h.by == Some(from)) {
+                e.with_mut(obj, |o: &mut Object3D| {
+                    o.held = Some(Held {
+                        by: None,
+                        completed: false,
+                    });
+                })?;
+            }
+            e.list_remove(from, Object3D::DATA.index, obj).map(drop)
+        }
+    }
+}
+
+/// Whether `node`'s `data` has `obj`, looked for from its end.
+fn in_data(e: &Engine, node: ObjectId, obj: ObjectId) -> bool {
+    match e.untrack(|| e.read(node, Object3D::DATA.index)) {
+        Value::List(l) => l.iter().rev().any(|v| v.as_object() == Some(obj)),
+        _ => false,
+    }
+}
+
+/// Refuses a `to` that is `obj` or in what it holds, which would make a
+/// ring of the scene.
+fn check_outside(e: &Engine, obj: ObjectId, to: ObjectId) -> Result<(), EngineError> {
+    let mut at = Some(to);
     while let Some(p) = at {
         if p == obj {
-            return Err(EngineError::WrongType {
-                ty: "Object3D".into(),
-                expected: "parent outside the object's own subtree".into(),
-            });
+            return Err(EngineError::InsideItself);
         }
         at = e.untrack(|| parent(e, p));
     }
-    let Some(Held(from)) = e.with(obj, |o: &Object3D| o.held)? else {
+    Ok(())
+}
+
+/// Takes `obj` out of the lists of what held it.
+fn take_out(e: &Engine, obj: ObjectId, from: Option<ObjectId>) -> Result<(), EngineError> {
+    if let Some(f) = from.filter(|f| e.is_alive(*f)) {
+        for list in data_lists(e, f) {
+            // Wherever it is: a copy left behind would list it in two nodes.
+            e.list_remove_all(f, list, obj)?;
+        }
+    }
+    Ok(())
+}
+
+/// Moves `obj` from the `data` of what holds it to the end of `to`'s.
+fn move_to(e: &Engine, obj: ObjectId, to: Option<ObjectId>) -> Result<(), EngineError> {
+    if let Some(t) = to {
+        check_outside(e, obj, t)?;
+    }
+    let Some(held) = e.with(obj, |o: &Object3D| o.held)? else {
         return Ok(());
     };
     e.batch(|| {
-        if let Some(f) = from.filter(|f| e.is_alive(*f)) {
-            for list in data_lists(e, f) {
-                e.list_remove(f, list, obj)?;
-            }
-        }
+        take_out(e, obj, held.by)?;
         if let Some(t) = to {
             for list in data_lists(e, t) {
                 e.list_push(t, list, obj)?;
             }
         }
         // Before `parent` is written, so its hook finds nothing to move.
-        e.with_mut(obj, |o: &mut Object3D| o.held = Some(Held(to)))?;
+        e.with_mut(obj, |o: &mut Object3D| {
+            o.held = Some(Held {
+                by: to,
+                completed: true,
+            });
+        })?;
         e.write(obj, Object3D::PARENT.index, object(to), WriteKind::Host)?;
         Ok(())
     })

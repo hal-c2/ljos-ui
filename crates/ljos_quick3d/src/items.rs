@@ -28,11 +28,17 @@ use crate::texture::ItemPixels;
 #[derive(Default)]
 struct Holders(RefCell<HashMap<ObjectId, ObjectId>>);
 
-/// `Object3D.data`'s append hook: an item goes to the node's holder, as
-/// its visual child, and into the list with the rest.
+/// `Object3D.data`'s append hook: a 3D object moves here from where it
+/// was, an item goes to the node's holder, as its visual child, and all of
+/// them into the list.
+// Qt 6.11: a node refused because it is this one or above it is listed
+// all the same; Ljós keeps it out, so that no walk of `data` meets it.
 pub(crate) fn data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     let e = cx.engine;
     ljos::loader::note_child::<crate::Loader3D>(e, cx.this, child);
+    if e.is::<Object3D>(child) {
+        return crate::space::put(e, child, cx.this);
+    }
     e.list_push(cx.this, Object3D::DATA.index, child)?;
     if !e.is::<Item>(child) || !e.is::<Node>(cx.this) {
         return Ok(());
@@ -45,6 +51,24 @@ pub(crate) fn data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
         Value::Object(holder),
         WriteKind::Host,
     )
+}
+
+/// `Object3D.data`'s remove hook: what is taken out of the list is in
+/// nothing then.
+pub(crate) fn data_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    let e = cx.engine;
+    if e.is::<Object3D>(child) {
+        return crate::space::taken_from(e, child, cx.this);
+    }
+    e.list_remove(cx.this, Object3D::DATA.index, child)?;
+    let held = e.is::<Item>(child)
+        && holder_of(e, cx.this).is_some_and(|h| {
+            e.untrack(|| e.read(child, Item::PARENT.index)).as_object() == Some(h)
+        });
+    if held {
+        e.write(child, Item::PARENT.index, Value::Null, WriteKind::Host)?;
+    }
+    Ok(())
 }
 
 /// The item that holds `node`'s items, made the first time one comes.

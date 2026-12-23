@@ -1,6 +1,6 @@
 //! The walk from a View3D's objects to a [`Scene`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::enums::{
@@ -748,7 +748,12 @@ pub(super) fn skeleton_joints<S: SceneSource>(
 ) -> Vec<Option<S::Object>> {
     let mut found = Vec::new();
     let mut stack = vec![skeleton];
+    // A source's lists may hold a node that is above them.
+    let mut seen = HashSet::new();
     while let Some(n) = stack.pop() {
+        if !seen.insert(n) {
+            continue;
+        }
         for child in s.object_slots(n, P::Data).into_iter().flatten() {
             if s.is(child, T::Joint) {
                 let root = s.object(child, P::SkeletonRoot);
