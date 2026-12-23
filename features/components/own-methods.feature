@@ -41,10 +41,36 @@ Feature: The methods every object has
         | hasOwnProperty("text")              | true     |
         | hasOwnProperty("width")             | true     |
         | hasOwnProperty("destroy")           | true     |
-        | hasOwnProperty("valueOf")           | false    |
         | hasOwnProperty("nope")              | false    |
         | typeof toString                     | function |
         | typeof destroy                      | function |
+
+    Scenario Outline: hasOwnProperty("<name>") of an object that declares none is <result>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          ListModel { id: rows }
+          Component { id: part; Item { } }
+          property var asked: [root, rows, part, Qt.application]
+          property string got: asked.map(o => o.hasOwnProperty("<name>")).join(" ")
+        }
+        """
+      Then the property "got" of "root" is "<result> <result> <result> <result>"
+
+      Examples:
+        | name                 | result |
+        | toString             | true   |
+        | destroy              | true   |
+        | hasOwnProperty       | false  |
+        | isPrototypeOf        | false  |
+        | propertyIsEnumerable | false  |
+        | toLocaleString       | false  |
+        | valueOf              | false  |
+        | constructor          | false  |
+        | toJSON               | false  |
 
     Scenario Outline: A declared <member> is what a script reaches: <read> is <result>
       Given the QML:
@@ -64,6 +90,31 @@ Feature: The methods every object has
         | property string hasOwnProperty: "text"            | held.hasOwnProperty              | text   |
         | function toJSON() { return "mine" }               | JSON.parse(JSON.stringify(held)) | mine   |
         | property string toJSON: "text"                    | held.toJSON                      | text   |
+
+    Scenario Outline: hasOwnProperty("<name>") of an object whose file declares <member> is true
+      Given the file "Base.qml":
+        """qml
+        import QtQuick
+        QtObject { <member> }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string got: held.hasOwnProperty("<name>") + " " + more.hasOwnProperty("<name>")
+          Base { id: held }
+          Base { id: more; property int added: 1 }
+        }
+        """
+      Then the property "got" of "root" is "true true"
+
+      Examples:
+        | name           | member                                |
+        | toJSON         | function toJSON() { return "mine" }   |
+        | toJSON         | property string toJSON: "text"        |
+        | toLocaleString | function toLocaleString() { }         |
+        | valueOf        | function valueOf() { return "mine" }  |
 
     Scenario: Each object's script has its own
       Given the QML:

@@ -22,6 +22,10 @@ The rest is in `git log`.
 - `destroy()` throws `Invalid attempt to destroy() an indestructible
   object` for what a script does not own: the root of a file, a Loader's
   `item`, a view's delegates, `Qt.application`. Before, it destroyed them.
+- `Qt` has `url`, `md5`, `escapeHtml`, `exit`, `enumStringToValue`,
+  `enumValueToString` and `enumValueToStrings`. `Qt.exit(code)` ends the
+  program as `Qt.quit()` does; the code does not reach the process yet, and
+  a warning says so.
 - The network client, the validator's regular expressions and the
   Markdown reader are features now (`network`, `regex`, `markdown`), so
   that a shaken build links them only when its QML reaches them

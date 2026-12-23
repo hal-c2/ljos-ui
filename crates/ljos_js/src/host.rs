@@ -29,7 +29,7 @@ use crate::{
     MethodFace, PlainValue, PropDef, SignalDef, Slice, SourceMapper, SourceText, TypeDef,
     ValueKind,
     heap::{Counted, HeapCount, MallocOwners, MallocPeak, ObjectDigest, is_oom_error},
-    objects::{HostWrapper, new_wrapper, register_wrapper_class, wrapper_id},
+    objects::{HostWrapper, new_wrapper, register_wrapper_class, wrapper_id, wrapper_listing},
     value::{Pending, WeakRef},
 };
 
@@ -2657,12 +2657,12 @@ impl JsHost {
             }
             if !def.plain {
                 // A member declared by the name is what a script calls.
-                if !listing.names(TO_JSON) {
+                if !listing.names(Given::ToJson.name()) {
                     install_to_json(ctx, &proto)?;
                 }
-                if !listing.names(HAS_OWN) {
+                if !listing.names(Given::HasOwn.name()) {
                     match &base {
-                        Some((from, _)) => copy_entry(ctx, from, &proto, HAS_OWN)?,
+                        Some((from, _)) => copy_entry(ctx, from, &proto, Given::HasOwn.name())?,
                         None => install_has_own(ctx, &proto)?,
                     }
                 }
@@ -4934,20 +4934,51 @@ fn install_to_string<'js>(
             })
         },
     )?
-    .with_name("toString")?;
-    proto.prop(
-        "toString",
-        Property::from(to_string).writable().configurable(),
-    )?;
-    Ok(())
+    .with_name(Given::ToString.name())?;
+    Given::ToString.give(proto, to_string)
 }
 
-const HAS_OWN: &str = "hasOwnProperty";
-const TO_JSON: &str = "toJSON";
+/// What the host itself gives a type's prototype, beside the entries of the
+/// type's members. Everything it gives goes through [`Given::give`], so
+/// that `hasOwnProperty` knows it from a member.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Given {
+    ToString,
+    HasOwn,
+    ToJson,
+}
+
+impl Given {
+    const ALL: [Self; 3] = [Self::ToString, Self::HasOwn, Self::ToJson];
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::ToString => "toString",
+            Self::HasOwn => "hasOwnProperty",
+            Self::ToJson => "toJSON",
+        }
+    }
+
+    /// Whether it is the object's own where no member has its name. Qt
+    /// gives each object a `toString`, as it does `destroy`, which is a
+    /// member here. The others stand in for what JavaScript finds further
+    /// up (`Object.prototype`) or, for `toJSON`, does with no method.
+    const fn is_own(self) -> bool {
+        match self {
+            Self::ToString => true,
+            Self::HasOwn | Self::ToJson => false,
+        }
+    }
+
+    fn give<'js>(self, proto: &Object<'js>, f: Function<'js>) -> rquickjs::Result<()> {
+        proto.prop(self.name(), Property::from(f).writable().configurable())
+    }
+}
 
 /// Gives `proto` a `hasOwnProperty` that is true for every member of its
-/// type. They are entries of the prototype, which JavaScript's own method
-/// does not look at; on Qt they are the object's.
+/// type and what else is the object's own ([`Given::is_own`]). They are
+/// entries of the prototype, which JavaScript's own method does not look
+/// at; on Qt they are the object's.
 fn install_has_own<'js>(ctx: &Ctx<'js>, proto: &Object<'js>) -> rquickjs::Result<()> {
     let has_own = Function::new(
         ctx.clone(),
@@ -4958,18 +4989,29 @@ fn install_has_own<'js>(ctx: &Ctx<'js>, proto: &Object<'js>) -> rquickjs::Result
             if owns(&ctx, &this, name)? {
                 return Ok(true);
             }
-            let ours = name
-                .as_string()
-                .and_then(|n| n.to_string().ok())
-                .is_some_and(|n| n == HAS_OWN || n == TO_JSON);
+            let given = name.as_string().and_then(|n| n.to_string().ok());
+            let given = given.and_then(|n| Given::ALL.into_iter().find(|g| g.name() == n));
+            if let Some(given) = given.filter(|g| !g.is_own()) {
+                return Ok(declares(&ctx, this.as_value(), given.name()));
+            }
             match this.get_prototype() {
-                Some(proto) if !ours => owns(&ctx, &proto, name),
-                _ => Ok(false),
+                Some(proto) => owns(&ctx, &proto, name),
+                None => Ok(false),
             }
         },
     )?
-    .with_name(HAS_OWN)?;
-    proto.prop(HAS_OWN, Property::from(has_own).writable().configurable())
+    .with_name(Given::HasOwn.name())?;
+    Given::HasOwn.give(proto, has_own)
+}
+
+/// Whether the type of the object `this` wraps has a member `name`.
+fn declares(ctx: &Ctx<'_>, this: &Value<'_>, name: &str) -> bool {
+    // SAFETY: the context is live; the class is its runtime's.
+    let listing = unsafe {
+        raw_state(ctx.as_raw().as_ptr())
+            .and_then(|st| wrapper_listing(st.wrapper_class, this.as_raw()))
+    };
+    listing.is_some_and(|l| l.names(name))
 }
 
 /// Whether `o` itself has a property `name`; its getter is not run.
@@ -5014,9 +5056,8 @@ fn install_to_json<'js>(ctx: &Ctx<'js>, proto: &Object<'js>) -> rquickjs::Result
             Ok(this.into_value())
         },
     )?
-    .with_name("toJSON")?;
-    proto.prop("toJSON", Property::from(to_json).writable().configurable())?;
-    Ok(())
+    .with_name(Given::ToJson.name())?;
+    Given::ToJson.give(proto, to_json)
 }
 
 /// Whether `o` has a parent, whose children hold it, or holds an object
