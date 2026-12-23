@@ -936,7 +936,7 @@ mod tests {
     /// Whether oxc's parse of `source` as `kind` reads a module, and
     /// whether it parses with no error.
     fn parsed(source: &str, kind: SourceType) -> (bool, bool) {
-        let (text, _) = crate::i18n::without_directives(source);
+        let text = crate::script::without_directives(source);
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, &text, kind).parse();
         (
@@ -953,7 +953,7 @@ mod tests {
     /// (`a_top_level_for_await_is_a_module_where_oxc_refuses_a_script`).
     /// Of a program that is broken otherwise, it says nothing.
     pub(super) fn oxc_reads(source: &str) -> Option<bool> {
-        let (text, _) = crate::i18n::without_directives(source);
+        let text = crate::script::without_directives(source);
         let allocator = Allocator::default();
         let result = Parser::new(&allocator, &text, SourceType::unambiguous()).parse();
         if result.diagnostics.is_empty() {
@@ -982,7 +982,7 @@ mod tests {
     /// parser leaves some of them, an `await` in an async arrow function's
     /// parameters among them, to its semantic checks.
     fn valid(source: &str, kind: SourceType) -> bool {
-        let (text, _) = crate::i18n::without_directives(source);
+        let text = crate::script::without_directives(source);
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, &text, kind).parse();
         parsed.diagnostics.is_empty()

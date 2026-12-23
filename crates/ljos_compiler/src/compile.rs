@@ -30,6 +30,7 @@ use oxc_allocator::ArenaVec;
 
 use crate::{
     Code, Compiled, Diagnostic, Project, Severity,
+    attached::YIELDS_IN_CHAIN,
     js::{self, ArgValue, Form},
     oracle::{Held, Written, is_color},
 };
@@ -2962,7 +2963,20 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 }
                 continue;
             };
-            let script = crate::script::lower(path, &key, text);
+            let crate::script::Lowered {
+                mut script,
+                reads,
+                yields,
+            } = crate::script::lower_for(path, &key, text, Some(&*self));
+            script.names = self.script_names(&reads);
+            for at in yields {
+                let line = 1 + text[..at as usize].matches('\n').count();
+                self.diagnostics.push(Diagnostic::error(
+                    Code::Semantic,
+                    format!("the script \"{path}\", line {line}: {YIELDS_IN_CHAIN}"),
+                    self.span(import.span),
+                ));
+            }
             if let Some(trouble) = self.unavailable(&script, &mut vec![key.clone()]) {
                 self.diagnostics.push(Diagnostic::error(
                     Code::ScriptUnavailable,
@@ -3014,6 +3028,73 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             }
         }
         scripts
+    }
+
+    /// What `reads`, the names a script reads by this file's imports, are.
+    /// Each is what the file itself reads by the name.
+    fn script_names(&self, reads: &[crate::script::Read]) -> Vec<Param> {
+        use crate::script::Used;
+        let mut names: Vec<Param> = Vec::new();
+        let mut give = |name: String, arg: Arg| {
+            if !names.iter().any(|known| known.name == name) {
+                names.push(Param { name, arg });
+            }
+        };
+        let of_type = |found: &Found<O::Type>, alias: Option<&str>| {
+            let ty = self.type_ref(found, alias);
+            if self.types.is_singleton(&found.kind) {
+                Arg::Singleton(ty)
+            } else {
+                Arg::Type(ty)
+            }
+        };
+        // Which types a script comes to read of an import it keeps, or reads
+        // by a name it works out, is known only as it runs: it is given
+        // each, whatever else it reads of the import.
+        let whole: HashSet<&str> = reads
+            .iter()
+            .filter(|read| matches!(read.used, Used::Whole))
+            .map(|read| read.name.as_str())
+            .collect();
+        for read in reads {
+            let name = &read.name;
+            let Some(source) = self.types.import_named(name) else {
+                if let Some(found) = self.types.find(&[name]) {
+                    give(name.clone(), of_type(&found, None));
+                }
+                continue;
+            };
+            let is_script = is_script_source(&source);
+            if whole.contains(name.as_str()) && !is_script {
+                give(
+                    name.clone(),
+                    Arg::Types {
+                        alias: name.clone(),
+                        object: ObjRef {
+                            component: CompIdx(0),
+                            object: ObjIdx(0),
+                        },
+                        types: self.named_types(name),
+                    },
+                );
+                continue;
+            }
+            give(
+                name.clone(),
+                Arg::Namespace {
+                    alias: name.clone(),
+                    source: import_source(&source),
+                },
+            );
+            if let Used::Member(ty) = &read.used
+                && !is_script
+                && is_key_name(ty)
+                && let Some(found) = self.types.find(&[name, ty])
+            {
+                give(format!("{name}.{ty}"), of_type(&found, Some(name)));
+            }
+        }
+        names
     }
 
     /// Why `script` cannot be made, if it cannot: a script it leads to is
@@ -3567,6 +3648,17 @@ fn singletons(arg: &Arg) -> impl Iterator<Item = &TypeRef> {
     let behind = behind.iter();
     let behind = behind.filter(|named| named.kind == NamedTypeKind::Singleton);
     one.into_iter().chain(behind.map(|named| &named.ty))
+}
+
+impl<O: TypeOracle> crate::script::Importer for Compiler<'_, '_, '_, O> {
+    fn has(&self, name: &str) -> bool {
+        is_key_name(name)
+            && (self.types.import_named(name).is_some() || self.types.find(&[name]).is_some())
+    }
+
+    fn attaching(&self, path: &[&str]) -> Option<(String, String)> {
+        self.attaches(path)
+    }
 }
 
 fn is_key_name(name: &str) -> bool {

@@ -321,6 +321,74 @@ Feature: A value cast to a QML type with as
     Then the property "rectIsItem" of "root" is true
     And the property "timerIsNone" of "root" is true
 
+  # A script with no import of its own names the types its importer imports.
+  @qt-parity
+  Scenario Outline: A cast in a script file that imports nothing, to <what>
+    Given the file "kit/Dial.qml":
+      """qml
+      import QtQuick
+      Item { }
+      """
+    And the file "kinds.js":
+      """
+      function is(o) {
+        try { return String(<cast>) } catch (e) { return e.name + ": " + e.message }
+      }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtQuick as Q
+      import "kit" as K
+      import "kinds.js" as Kinds
+      Item {
+        objectName: "root"
+        Rectangle { id: rect; radius: 3 }
+        K.Dial { id: dial }
+        property string is: Kinds.is({ rect, dial })
+      }
+      """
+    Then the property "is" of "root" is "<is>"
+
+    Examples:
+      | what                                | cast                           | is                                  |
+      | its importer's type                 | (o.rect as Rectangle).radius   | 3                                   |
+      | a type the object is not of         | o.rect as Text                 | null                                |
+      | a type through a qualifier          | (o.rect as Q.Rectangle).radius | 3                                   |
+      | another type through a qualifier    | o.rect as Q.Text               | null                                |
+      | a file's type through a qualifier   | (o.dial as K.Dial) === o.dial  | true                                |
+      | a file's type the object is not of  | o.rect as K.Dial               | null                                |
+      | a type the qualifier does not have  | o.rect as Q.Nope               | null                                |
+      | a type its importer does not import | o.rect as Nope                 | ReferenceError: Nope is not defined |
+
+  @qt-parity
+  Scenario Outline: A cast in a script file with "<head>" sees none of its importer's types
+    Given the file "kinds.js":
+      """
+      <head>
+      function is(o) {
+        try { return String(o as <type>) } catch (e) { return e.name + ": " + e.message }
+      }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtQuick as Q
+      import "kinds.js" as Kinds
+      Item {
+        objectName: "root"
+        property string is: Kinds.is(this)
+      }
+      """
+    Then the property "is" of "root" is "ReferenceError: <name> is not defined"
+
+    Examples:
+      | head                 | type   | name |
+      | .import QtQuick as M | Item   | Item |
+      | .import QtQuick as M | Q.Item | Q    |
+      | .pragma library      | Item   | Item |
+      | .pragma library      | Q.Item | Q    |
+
   @qt-parity
   Scenario: A cast to a name that is no type
     Given the QML:

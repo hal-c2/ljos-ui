@@ -440,6 +440,7 @@ mod tests {
             library: true,
             source: source.to_owned(),
             imports: Vec::new(),
+            names: Vec::new(),
         }
     }
 

@@ -22,6 +22,8 @@ use oxc_parser::Parser;
 use oxc_span::SourceType;
 use oxc_syntax::{operator::BinaryOperator, scope::ScopeFlags};
 
+use crate::script::{script_imports, without_directives};
+
 /// One translatable string as it stands in a source file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
@@ -99,7 +101,11 @@ pub fn extract_js(source: &str, stem: &str) -> Extraction {
     let (text, mut scripts) = if module {
         (source.to_owned(), Vec::new())
     } else {
-        without_directives(source)
+        let scripts = script_imports(source)
+            .filter(|path| path.ends_with(".js"))
+            .map(str::to_owned)
+            .collect();
+        (without_directives(source), scripts)
     };
     let allocator = Allocator::default();
     let source_type = if module {
@@ -135,42 +141,6 @@ fn module_scripts(body: &[Statement<'_>]) -> Vec<String> {
         })
         .map(str::to_owned)
         .collect()
-}
-
-/// A QML script file with its `.pragma` and `.import` lines blanked, which
-/// are not JavaScript, and the script files those lines import. Blanked
-/// rather than removed, so that every position stays where it was.
-pub(crate) fn without_directives(source: &str) -> (String, Vec<String>) {
-    let mut text = String::with_capacity(source.len());
-    let mut scripts = Vec::new();
-    for line in source.split_inclusive('\n') {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with(".pragma") || trimmed.starts_with(".import") {
-            if let Some(rest) = trimmed.strip_prefix(".import") {
-                let rest = rest.trim_start();
-                if let Some(path) = rest
-                    .strip_prefix('"')
-                    .and_then(|rest| rest.split_once('"'))
-                    .map(|(path, _)| path)
-                    && path.ends_with(".js")
-                {
-                    scripts.push(path.to_owned());
-                }
-            }
-            // A byte for a byte: a name that is not ASCII would otherwise
-            // move everything after it.
-            text.extend(line.bytes().map(|b| {
-                if b == b'\n' || b == b'\r' {
-                    b as char
-                } else {
-                    ' '
-                }
-            }));
-        } else {
-            text.push_str(line);
-        }
-    }
-    (text, scripts)
 }
 
 /// Which translation function a call names.

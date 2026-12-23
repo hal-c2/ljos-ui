@@ -47,6 +47,7 @@ fn script(path: &str, key: &str, imports: &[(&str, &str)]) -> Script {
                 key: (*key).to_owned(),
             })
             .collect(),
+        names: Vec::new(),
     }
 }
 

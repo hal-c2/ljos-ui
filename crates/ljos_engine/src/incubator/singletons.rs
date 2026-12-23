@@ -752,6 +752,7 @@ impl Engine {
                     .exprs
                     .iter()
                     .flat_map(|b| &b.params)
+                    .chain(file.ir.scripts.iter().flat_map(|script| &script.names))
                     .any(|p| match singleton_read(&p.arg) {
                         Some(Read::Type(t)) => self.singleton_windowed(t, seen),
                         Some(Read::Behind(types)) => types.iter().any(|t| {

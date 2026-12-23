@@ -388,6 +388,7 @@ an asset is known at build time. These do not reach statically today:
 | `Qt.createComponent(url)` | `incubator/dynamic.rs` `script_component` | literal, lowered to `X.createObject` (§4.11) | the same, plus the **disk fallback** (`load_file_from_disk`), which in a shaken build must be off or keep-listed |
 | `Qt.createComponent(module, typeName)` | `module_component`, a registry lookup by string; works with no compiler | both strings literal | keep list. The type must stay registered. |
 | A script's `.import Module as C`, then `C.Button` | `__ljos_module`, a registry lookup by string when the script reads the name | the name is written out (`C["Button"]` too) | `C[name]`, or the module handed on, keeps every type of the module, as a file's own `import Module as C` read that way does |
+| A type a script names by the imports of the file that imports it: `Button`, `C.Button` | `__ljos_scriptType`, a look-up in the script's `names` when it reads the name | the name is written out (`C["Button"]` too): the compiler resolves it as the file would and lists it in `scripts[].names` | `C[name]`, or `C` handed on: every type behind the import, as in the file itself |
 | `Qt.createQmlObject` / `Component.createFromText` | needs `set_qml_text_compiler`; only dev and `user-qml` hosts install one | never | a shaken build has no text compiler. It is already a catchable error there, so no new blocker. |
 | A type name with no module | `Engine::native_meta`: `lookup_type(module)`, then `QtQml`, then `lookup_type_any`, which scans every module | the compiler resolved the name (`TypeRef::Native`) | `TypeRef::Unresolved` must become a build error in a shaken build, or keep the name |
 | MCP and Observer (`app_eval`, `app_set_property` with a binding, `app_alias`, `app_reload`) | `ljos_dev/src/mcp/` | never; an agent may type anything | `mcp` already refuses release builds. An app built with the inspector is malleable (section 4). |
@@ -516,7 +517,8 @@ All of this is from public documentation.
    the reach pass runs on the compiled project: `CompiledFile.imports`
    (with `stands_in`), `TypeRef::Native` and `TypeRef::Component` in each
    component, `scripts[].imports`, the types a script names through a
-   module it imports (`.import QtQuick.Controls as C`, `C.Button`),
+   module it imports (`.import QtQuick.Controls as C`, `C.Button`) and
+   those it names by its importer's imports (`scripts[].names`),
    `invocable`, `translations`, and the literal asset paths the compiler
    sees. The output is a `Reach`: modules,
    types per module, files, inline components, script modules and exports,

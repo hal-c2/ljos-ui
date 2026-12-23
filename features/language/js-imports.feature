@@ -411,6 +411,368 @@ Feature: JavaScript files imported by name
       When the method "library" of "root" is called
       Then the property "out" of "root" is "ReferenceError: label is not defined"
 
+  Rule: A script that is not a library names the types its importer imports
+
+    What the importing file's imports bring is in a script's sight as it is
+    in the file's own bindings: types and singletons by name or through a
+    qualifier, their enums, the other scripts, and what a type attaches to
+    an object.
+
+    Background:
+      Given the file "Swatch.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+          enum Mode { Off, On }
+        }
+        """
+      And the file "sub/Kind.qml":
+        """qml
+        import QtQuick
+        Item {
+          enum Size { Small = 4, Large = 5 }
+        }
+        """
+      And the file "other.js":
+        """js
+        function hello() { return "hello" }
+        """
+      And the file "names.js":
+        """js
+        var atTop = Text.AlignRight
+        function plain(o) { return o.button instanceof Button }
+        function qualified(o) { return o.button instanceof C.Button }
+        function another(o) { return o.label instanceof Button }
+        function beside(o) { return o.swatch instanceof Swatch }
+        function inDirectory(o) { return o.kind instanceof Sub.Kind }
+        function inlineType(o) { return o.tile instanceof Tile }
+        function early() { return atTop }
+        function key() { return Text.AlignRight }
+        function scopedKey() { return Text.HAlignment.AlignRight }
+        function qualifiedKey() { return C.Popup.CloseOnEscape }
+        function ownKey() { return Swatch.On }
+        function directoryKey() { return Sub.Kind.Large }
+        function singleton() { return Application.name === Qt.application.name }
+        function script() { return Other.hello() }
+        function attached(o) { return o.box.Layout.fillWidth }
+        function attachedThrough(o) { return o.box.L.Layout.fillWidth }
+        function attachedOptional(o) { return o.nothing?.Layout.fillWidth }
+        function attachedWritten(o) { o.box.Layout.minimumWidth = 7; return o.box.Layout.minimumWidth }
+        function computed(o) { return o.button instanceof C["But" + "ton"] }
+        function computedKey() { const type = "Kind", key = "Large"; return Sub[type][key] }
+        function computedSingle() { const type = "Application"; return Q[type].name === Qt.application.name }
+        function handedOn() { return ((types) => types.Popup.CloseOnEscape)(C) }
+        function destructured(o) { const { Kind } = Sub; return o.kind instanceof Kind }
+        function hidden(o) { const Button = Text; return o.button instanceof Button }
+        """
+      And the file "misses.js":
+        """js
+        function tried(f) { try { return String(f()) } catch (e) { return e.name + ": " + e.message } }
+        function asked() { return typeof Button + " " + typeof Nope }
+        function unknown() { return tried(() => Nope) }
+        function noMember() { return C.Nope }
+        function bareKey() { return Text["AlignRight"] }
+        function writtenKey() { return C["Popup"].CloseOnEscape }
+        function writtenKeys() { return Sub["Kind"]["Large"] }
+        function writtenSingleton() { return Q["Application"].name === Qt.application.name }
+        function written() { return tried(() => { Button = 1 }).replace(/"/g, "'") }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick as Q
+        import QtQuick.Layouts
+        import QtQuick.Layouts as L
+        import QtQuick.Controls.Basic
+        import QtQuick.Controls.Basic as C
+        import "sub" as Sub
+        import "other.js" as Other
+        import "names.js" as Names
+        import "misses.js" as Misses
+        Item {
+          objectName: "root"
+          component Tile: Item { }
+          property string read
+          property string out
+          onReadChanged: out = String((Names[read] ?? Misses[read])({ button, label, swatch, kind, tile, box, nothing: null }))
+          Button { id: button }
+          Text { id: label }
+          Swatch { id: swatch }
+          Sub.Kind { id: kind }
+          Tile { id: tile }
+          RowLayout { Item { id: box; Layout.fillWidth: true } }
+        }
+        """
+
+    Scenario Outline: A script reads <what>
+      When the property "read" of "root" is set to "<function>"
+      Then the property "out" of "root" is "<out>"
+
+      Examples:
+        | what                                             | function         | out                                             |
+        | a type by its name                               | plain            | true                                            |
+        | a type through a qualifier                       | qualified        | true                                            |
+        | a type the object is not of                      | another          | false                                           |
+        | a type of the importer's directory               | beside           | true                                            |
+        | a type of a directory the importer imports       | inDirectory      | true                                            |
+        | an inline component of the importer              | inlineType       | true                                            |
+        | an enum key at its top level                     | early            | 2                                               |
+        | an enum key                                      | key              | 2                                               |
+        | an enum key through its enum                     | scopedKey        | 2                                               |
+        | an enum key of a type through a qualifier        | qualifiedKey     | 16                                              |
+        | an enum key a file declares                      | ownKey           | 1                                               |
+        | an enum key a file of a directory declares       | directoryKey     | 5                                               |
+        | a singleton                                      | singleton        | true                                            |
+        | another script of the importer                   | script           | hello                                           |
+        | what a type attached to an object                | attached         | true                                            |
+        | what a type attached, through a qualifier        | attachedThrough  | true                                            |
+        | what a type attached, where there is no object   | attachedOptional | undefined                                       |
+        | what it wrote to what a type attached            | attachedWritten  | 7                                               |
+        | a type of a qualifier by a computed name         | computed         | true                                            |
+        | a type taken out of a qualifier                  | destructured     | true                                            |
+        | an enum key by its name as a string              | bareKey          | 2                                               |
+        | a type of a qualifier by a key written out       | writtenKey       | 16                                              |
+        | a type and its enum key by keys written out      | writtenKeys      | 5                                               |
+        | a singleton of a qualifier by a key written out  | writtenSingleton | true                                            |
+        | a type and its enum key by computed names        | computedKey      | 5                                               |
+        | a singleton of a qualifier by a computed name    | computedSingle   | true                                            |
+        | a type of a qualifier handed on to a function    | handedOn         | 16                                              |
+        | a name of its own before a type of the same name | hidden           | false                                           |
+        | what typeof says of a type, and of no name       | asked            | object undefined                                |
+        | a name nothing has, which is a ReferenceError    | unknown          | ReferenceError: Nope is not defined             |
+        | nothing where a qualifier has no such type       | noMember         | undefined                                       |
+        | the error of a write to a type's name            | written          | Error: Invalid write to global property 'Button' |
+
+  Rule: Each importer gives a script its own imports, and only a plain script
+
+    A script with an `.import` of its own, a library, a module, and a script
+    another script imports are given none of what the importer imports.
+
+    Scenario: Imports that share a qualifier are all read through it
+      Given the file "sub/Kind.qml":
+        """qml
+        import QtQuick
+        Item {
+          enum Size { Small = 4, Large = 5 }
+        }
+        """
+      And the file "more/Part.qml":
+        """qml
+        import QtQuick
+        Item {
+          enum Side { Left = 8, Right = 9 }
+        }
+        """
+      And the file "shared.js":
+        """js
+        function keys() { return [S.Kind.Large, S.Part.Right, S.Text.AlignRight, S["Pa" + "rt"].Left].join() }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick as S
+        import "sub" as S
+        import "more" as S
+        import "shared.js" as Shared
+        Item {
+          objectName: "root"
+          property string keys: Shared.keys()
+        }
+        """
+      Then the property "keys" of "root" is "5,9,2,8"
+
+    # A template is no control of a style: the plain import of the controls
+    # only brings its style's Button, so the templates' is found first.
+    Scenario Outline: Of "<first>" and "<second>" under one qualifier, the one that has the type itself is read
+      Given the file "kinds.js":
+        """js
+        function written(o) { return o instanceof S.Button }
+        function computed(o) { return o instanceof S["But" + "ton"] }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Templates as T
+        import <first> as S
+        import <second> as S
+        import "kinds.js" as Kinds
+        Item {
+          objectName: "root"
+          property string kinds: Kinds.written(made) + " " + Kinds.computed(made)
+          T.Button { id: made }
+        }
+        """
+      Then the property "kinds" of "root" is "true true"
+
+      Examples:
+        | first             | second            |
+        | QtQuick.Controls  | QtQuick.Templates |
+        | QtQuick.Templates | QtQuick.Controls  |
+
+    Scenario: Each file that imports a script gives it its own imports
+      Given the file "shows.js":
+        """js
+        function sees() { return typeof Button + " " + typeof Shape }
+        """
+      And the file "One.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        import "shows.js" as Shows
+        Item { property string sees: Shows.sees() }
+        """
+      And the file "Two.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Shapes
+        import "shows.js" as Shows
+        Item { property string sees: Shows.sees() }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          One { id: one }
+          Two { id: two }
+          property string seen: one.sees + ", " + two.sees
+        }
+        """
+      Then the property "seen" of "root" is "object undefined, undefined object"
+
+    # Qt 6.12 keeps the type of the file that used the script first, for both.
+    @qt-diverges
+    Scenario: Two files that each have a type of one name each give the script their own
+      Given the file "asks.js":
+        """js
+        function first() { return Kind.One }
+        """
+      And the file "a/Kind.qml":
+        """qml
+        import QtQuick
+        Item { enum Order { Zero, One } }
+        """
+      And the file "a/Asks.qml":
+        """qml
+        import QtQuick
+        import "../asks.js" as Asks
+        Item { function ask() { return Asks.first() } }
+        """
+      And the file "b/Kind.qml":
+        """qml
+        import QtQuick
+        Item { enum Order { One, Zero } }
+        """
+      And the file "b/Asks.qml":
+        """qml
+        import QtQuick
+        import "../asks.js" as Asks
+        Item { function ask() { return Asks.first() } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "a" as A
+        import "b" as B
+        Item {
+          objectName: "root"
+          property string seen
+          A.Asks { id: a }
+          B.Asks { id: b }
+          Component.onCompleted: seen = a.ask() + " " + b.ask()
+        }
+        """
+      Then the property "seen" of "root" is "1 0"
+
+    Scenario Outline: <which> is given none of them
+      Given the file "plainlib.js":
+        """js
+        function kind() { return typeof Text }
+        function attached(o) { return typeof o.Layout }
+        """
+      And the file "<file>":
+        """
+        <head>
+        <export> function kind() { return <kind> }
+        <export> function attached(o) { return <attached> }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        import "<file>" as Taken
+        Item {
+          objectName: "root"
+          property string kind: Taken.kind()
+          property string attached: Taken.attached(this)
+        }
+        """
+      Then the property "kind" of "root" is "undefined"
+      And the property "attached" of "root" is "undefined"
+
+      Examples:
+        | which                                | file       | head                        | export  | kind        | attached          |
+        | A library                            | taken.js   | .pragma library             |         | typeof Text | typeof o.Layout   |
+        | A script that imports a module       | taken.js   | .import QtQuick as Q        |         | typeof Text | typeof o.Layout   |
+        | A script that imports another script | taken.js   | .import "plainlib.js" as P  |         | typeof Text | typeof o.Layout   |
+        | A script another script imports      | taken.js   | .import "plainlib.js" as P  |         | P.kind()    | P.attached(o)     |
+        | An ECMAScript module                 | taken.mjs  | // A module.                | export  | typeof Text | typeof o.Layout   |
+
+  Rule: A script's directives are the ones at its head
+
+    `.pragma` and `.import` are read before the script's first statement,
+    whatever comments stand around them. The same words in a comment or a
+    template further down are not directives.
+
+    Scenario Outline: <what>
+      Given the file "head.js":
+        """js
+        <first>
+        <second>
+        function kind() { return typeof Q + " " + typeof Text }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "head.js" as Head
+        Item {
+          objectName: "root"
+          property string kind: Head.kind()
+        }
+        """
+      Then the property "kind" of "root" is "<kind>"
+      And the log has no warnings
+
+      Examples:
+        | what                                              | first                         | second                       | kind                |
+        | An import after a comment on its line             | /* a */ .import QtQuick as Q  | var a                        | object undefined    |
+        | An import before a comment on its line            | .import QtQuick as Q // why   | var a                        | object undefined    |
+        | An import where a comment ends                    | /* a                          | */ .import QtQuick as Q      | object undefined    |
+        | An import that ends with a semicolon              | .import QtQuick as Q;         | var a                        | object undefined    |
+        | An import with a statement after it               | .import QtQuick as Q; var a   | var b                        | object undefined    |
+        | A library with a statement after the pragma       | .pragma library var Q = 1     | var b                        | number undefined    |
+        | An import inside a comment is none                | /*                            | .import QtQuick as Q */      | undefined object    |
+        | A pragma inside a comment is none                 | /*                            | .pragma library */           | undefined object    |
+
+    Scenario: A template keeps a line that reads as a directive
+      Given the file "text.js":
+        """js
+        var text = `a
+        .import QtQuick as Q
+        b`
+        function lines() { return text.split("\n").map((line) => line.trim()).join("|") }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "text.js" as Lines
+        Item {
+          objectName: "root"
+          property string lines: Lines.lines()
+        }
+        """
+      Then the property "lines" of "root" is "a|.import QtQuick as Q|b"
+
   Rule: An ECMAScript module gives what it exports
 
     Scenario: The exports of an `.mjs` file are the members of its name

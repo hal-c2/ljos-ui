@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use ljos_front::TypeOracle;
 use ljos_ir::{
     Arg, Binding, CompIdx, CompiledFile, ComponentKind, Import, ImportSource, Literal, Members,
-    ObjectDef, Resolved, SourceSpan, TypeRef, is_script_path,
+    ObjectDef, Param, Resolved, SourceSpan, TypeRef, is_script_path,
 };
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -1039,6 +1039,11 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         for invocable in &compiled.invocable {
             self.type_edge(&here, &invocable.ty, w);
         }
+        for script in &compiled.scripts {
+            for name in &script.names {
+                self.script_name(&here, name, w);
+            }
+        }
         for import in compiled.imports.iter().filter(|import| import.stands_in) {
             let ImportSource::Module(uri) = &import.source else {
                 continue;
@@ -1053,6 +1058,29 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                     }
                 }
             }
+        }
+    }
+
+    /// What a script reads by an import of the file that imports it.
+    fn script_name(&self, here: &Here<'r>, name: &Param, w: &mut Walk) {
+        match &name.arg {
+            Arg::Type(ty) | Arg::Singleton(ty) => self.type_edge(here, ty, w),
+            Arg::Types { types, .. } => {
+                for named in types {
+                    self.type_edge(here, &named.ty, w);
+                }
+            }
+            // Another script of the file's: which of its members this one
+            // reads is not followed, as for one it imports itself.
+            Arg::Namespace {
+                source: ImportSource::Path(path),
+                ..
+            } => {
+                if let Some(other) = script_key(here.compiled(), path) {
+                    w.read(other, "*");
+                }
+            }
+            _ => {}
         }
     }
 

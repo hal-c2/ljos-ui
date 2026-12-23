@@ -805,6 +805,19 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             .map(|import| &import.source)
     }
 
+    /// What `name` is an import of as a whole, and so what types are read
+    /// off: `import … as name`, or `import * as name from "./Kit.ljos"`.
+    pub fn import_named(&self, name: &str) -> Option<Source> {
+        self.namespace(name).cloned().or_else(|| {
+            self.project
+                .summary(self.file)?
+                .module_imports
+                .iter()
+                .find(|import| import.namespace.as_deref() == Some(name))
+                .map(|import| Source::Path(import.specifier.clone()))
+        })
+    }
+
     /// The builtin type a component's objects are, however many components
     /// down.
     pub fn base(&self, kind: &Kind<O::Type>) -> Option<O::Type> {

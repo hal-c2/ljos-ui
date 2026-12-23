@@ -416,6 +416,29 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "QtQuick/Controls/Basic/AbstractButton"
       And the command's output mentions "QtQuick/Controls/Basic/Container"
 
+    Scenario: A type only a script names, by the imports of the file that imports it, is carried
+      Given the text file "kinds.js":
+        """
+        function kind(o) {
+          return o instanceof AbstractButton ? "button" : o instanceof C.Container ? "container" : ""
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import QtQuick.Controls as C
+        import "kinds.js" as Kinds
+        ApplicationWindow {
+          Button { text: Kinds.kind(this) }
+        }
+        """
+      And the author's environment has "QT_QUICK_CONTROLS_STYLE" set to "Basic"
+      When the author runs "mise-tasks/bundle . --dry --list-styles"
+      Then the command exits with status 0
+      And the command's output mentions "QtQuick/Controls/Basic/AbstractButton"
+      And the command's output mentions "QtQuick/Controls/Basic/Container"
+
     Scenario: A program started with a style its build left out says how to keep it
       Given the author's environment has "QT_QUICK_CONTROLS_STYLE" set to "Universal"
       When the shaken program built for the style "Basic" starts

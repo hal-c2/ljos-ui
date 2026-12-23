@@ -446,6 +446,13 @@ fn sample() -> CompiledFile {
                 path: "util.js".into(),
                 key: "app/util.js".into(),
             }],
+            names: vec![Param {
+                name: "Text".into(),
+                arg: Arg::Type(TypeRef::Native {
+                    module: "QtQuick".into(),
+                    name: "Text".into(),
+                }),
+            }],
         }],
         stripped: None,
         docs: Docs {
