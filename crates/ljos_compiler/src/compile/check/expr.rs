@@ -10781,6 +10781,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         Kind::Str(text) => self.arena.str(&case.apply(&text)),
                         Kind::String => self.arena.template(cased(&[Piece::String])),
                         Kind::Template(pattern) => self.arena.template(cased(&pattern.0)),
+                        // DECISION: the case of `string & { unit: "px" }` is
+                        // no such string any more, and is let by.
+                        Kind::Meet(_) => Ty::ERROR,
                         _ => part,
                     })
                     .collect();
@@ -11791,6 +11794,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             Kind::Never if !lenient => {}
                             _ if lenient => options.push(vec![Piece::String]),
                             Kind::Param { .. } if self.hole_param(part, 0) => param = true,
+                            // DECISION: `${string & { unit: "px" }}`, which
+                            // tsc keeps as a hole of its own, is let by.
+                            Kind::Meet(parts) if self.hole_meet(parts, 0) => param = true,
                             _ => {
                                 let word = self.word(ty);
                                 self.report(
@@ -11888,8 +11894,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     | Kind::Null
                     | Kind::Never => true,
                     Kind::Param { .. } => self.hole_param(part, depth + 1),
+                    Kind::Meet(parts) => self.hole_meet(parts, depth + 1),
                     _ => false,
                 })
+    }
+
+    /// Whether the intersection of `parts` holds only what a template's
+    /// hole takes, as one with `string` in it does: every value of it is of
+    /// each of them.
+    fn hole_meet(&self, parts: &[Ty], depth: u32) -> bool {
+        parts
+            .iter()
+            .any(|&part| self.arena.is_primitive(part) || self.hole_param(part, depth))
     }
 
     /// The member a computed key of an object type names: a well-known
