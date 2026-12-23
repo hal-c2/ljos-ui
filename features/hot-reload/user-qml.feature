@@ -954,6 +954,30 @@ Feature: A shipped application its users change while it runs
       And the application was told of no fault
       And there is no reload error
 
+    Scenario: A `.qml` file beside the user's `.ljos` file is saved twice and removed, and the log says once that it is not read
+      Given the user's file "Card.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle { property string by: "the user's ljos"; width: 40; height: 10 }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      And the user saves the file "Card.qml" as:
+        """qml
+        import QtQuick
+        Rectangle { property string by: "the user's qml"; width: 30; height: 10 }
+        """
+      And the user saves the file "Card.qml" as:
+        """qml
+        import QtQuick
+        Rectangle { property string by: "saved again"; width: 30; height: 10 }
+        """
+      Then the property "by" of "card" is "the user's ljos"
+      When the user removes the file "Card.qml"
+      Then the property "by" of "card" is "the user's ljos"
+      And the log has 1 warning matching "Card\.qml: `Card\.ljos` is read in its place"
+      And the application was told of no fault
+      And there is no reload error
+
     Scenario: A `.ljos` file saved over the application's `.qml` file replaces it, and gives it back once removed
       When the application runs "Main.qml" built ahead, with the user's directory over it
       And the user saves the file "Card.ljos" as:

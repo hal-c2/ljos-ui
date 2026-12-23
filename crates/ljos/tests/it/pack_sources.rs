@@ -118,3 +118,26 @@ fn a_directory_with_two_files_of_one_name_is_built_from_the_ljos_one() {
         .unwrap();
     assert_eq!(engine.read_by_name(root, "seen").to_number(), 20.0);
 }
+
+#[test]
+fn a_pack_carries_neither_file_of_a_name_whose_ljos_one_cannot_be_read() {
+    let dir = qml_dir();
+    std::fs::write(dir.path().join("Pad.ljos"), b"Item { \xff\xfe }").unwrap();
+    std::fs::write(dir.path().join("Pad.qml"), CARD).unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let pack = out.path().join("qml.pack");
+    ljos::build::Options::new()
+        .with_sources()
+        .compile_dirs(&[dir.path()], |_| {}, &pack)
+        .unwrap();
+    let source = ljos::MapSource::from_pack(&std::fs::read(&pack).unwrap()).unwrap();
+    let carried = PackSources::decode(source.trailer().expect("a trailer")).unwrap();
+    let names: Vec<&str> = carried.files.keys().map(String::as_str).collect();
+    assert_eq!(names, ["Card.qml", "Main.qml"]);
+
+    // It runs, and has no file of that name to run.
+    let engine = ljos::engine();
+    assert_eq!(source.keys().collect::<Vec<_>>(), ["Card", "Main"]);
+    let root = ljos::create_root(&engine, source, "Main").unwrap();
+    assert_eq!(engine.read_by_name(root, "seen").to_number(), 10.0);
+}
