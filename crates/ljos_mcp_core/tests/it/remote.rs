@@ -198,6 +198,35 @@ async fn a_screenshot_comes_through_as_its_png() {
     server.stop().unwrap();
 }
 
+/// The client's connection is let go only when this test lets its runtime
+/// go on, after the server has answered and gone to sleep: the hang-up finds
+/// nothing left to wake it for.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_client_that_was_answered_leaves_without_waking_the_inspector() {
+    let dir = tempfile::tempdir().unwrap();
+    let served = Arc::new(Demo(ToolRegistry::new().with(
+        ToolDef::new::<Value>("thread", "Names the thread the server runs on."),
+        typed(|_, _: Value| Ok(json!({ "thread": super::asleep::this_thread() }))),
+    )));
+    private(dir.path());
+    let config =
+        HttpConfig::loopback(CapSet::of([Cap::Inspect])).token_file(token_file(dir.path()));
+    let mut server = HttpServer::start(served, config).unwrap();
+    let client = Client::for_pid(dir.path(), std::process::id()).unwrap();
+    let said = client.call_tool("thread", json!({})).await.unwrap();
+    let thread = said.structured["thread"].as_str().unwrap();
+    let before = super::asleep::sleeps(thread);
+    for _ in 0..8 {
+        tokio::task::yield_now().await;
+    }
+    // A close on this machine reaches the other end before it returns, so a
+    // thread it wakes is awake by now.
+    let woke = super::asleep::sleeps(thread) - before;
+    assert_eq!(woke, 0, "the hang-up woke the server");
+    server.stop().unwrap();
+}
+
 /// The blocking client, called from a worker thread of a runtime: it
 /// neither enters nor blocks on that runtime, which goes on serving.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

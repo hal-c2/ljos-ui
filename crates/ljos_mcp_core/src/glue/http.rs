@@ -3,32 +3,39 @@
 //!
 //! The server has its own thread with a single-threaded tokio runtime, so
 //! an application needs no runtime of its own to be inspected. That thread
-//! sleeps in the kernel until a client writes: there is no keep-alive ping,
-//! no session to expire and no timer, so a connected client that asks
-//! nothing costs no CPU. Each `POST` is answered on its own (MCP's
-//! stateless mode), which is also what lets a client reconnect after the
-//! application was restarted without a handshake to repeat.
+//! sleeps in the kernel until a client writes: there is no keep-alive ping
+//! and no session to expire, and only a request that is still coming in is
+//! timed, so a connected client that asks nothing costs no CPU. Each `POST`
+//! is answered on its own (MCP's stateless mode), which is also what lets a
+//! client reconnect after the application was restarted without a handshake
+//! to repeat.
+//!
+//! A client that was answered may keep its connection for as long as it
+//! likes. When every connection the server may have is taken, the one that
+//! has been at rest the longest is closed for the client that comes.
 //!
 //! The server listens on this machine: the loopback address or a Unix
 //! socket only its owner can open. Any other address needs two words, an
 //! address given on purpose and [`HttpConfig::insecure_lan`], and comes
 //! with a loud warning ([`LAN_WARNING`]); the token still has to be shown.
 
+use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http::{Request, Response, StatusCode, header};
 use http_body_util::{BodyExt as _, Full, Limited, combinators::BoxBody};
 use hyper::body::Incoming;
-use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::rt::TokioIo;
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
 };
-use tokio::sync::{Notify, Semaphore};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 
 use super::RmcpServer;
 use crate::ConnectionId;
@@ -38,7 +45,11 @@ use crate::{CapSet, McpSurface, RateLimit, Token, TokenFile, TokenFileError};
 pub const MCP_PATH: &str = "/mcp";
 
 // Absolute read deadlines stop trickling clients from retaining connection permits.
-// Only request input is timed: app_watch may legitimately wait for an hour.
+// Only request input is timed: app_watch may legitimately wait for an hour,
+// and a client that was answered may stay connected and ask nothing. The
+// head is timed for a connection's first request, before which nobody has
+// shown the token; every refusal closes, so a later request is from a client
+// that did.
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(5);
 const BODY_READ_TIMEOUT: Duration = Duration::from_secs(5);
 // Inspector requests carry commands, not assets. Bound allocation even for chunked input.
@@ -75,7 +86,8 @@ pub struct HttpConfig {
     /// [`CALLS_PER_SECOND`](crate::CALLS_PER_SECOND). Written to the token
     /// file.
     pub calls_per_second: u32,
-    /// More connections than this are closed as they come.
+    /// More connections than this are closed as they come, unless one
+    /// whose client was answered and asks nothing can be closed instead.
     pub max_connections: usize,
     /// The second word that an address beyond this machine needs
     /// (`--mcp-insecure-lan`).
@@ -469,6 +481,54 @@ impl Drop for HttpServer {
     }
 }
 
+/// The connections whose clients were answered and have asked nothing
+/// since, the one longest at rest first, each with what tells it to go.
+#[derive(Default)]
+struct AtRest(Mutex<VecDeque<(ConnectionId, Arc<Notify>)>>);
+
+impl AtRest {
+    fn list(&self) -> MutexGuard<'_, VecDeque<(ConnectionId, Arc<Notify>)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Tells the connection longest at rest to go; `false` when none is.
+    fn dismiss_one(&self) -> bool {
+        let Some((_, leave)) = self.list().pop_front() else {
+            return false;
+        };
+        leave.notify_one();
+        true
+    }
+}
+
+/// One of the connections the server may have at a time, held by it until
+/// it ends.
+struct Place {
+    connection: ConnectionId,
+    at_rest: Arc<AtRest>,
+    /// Another client needs the place.
+    leave: Arc<Notify>,
+    _permit: OwnedSemaphorePermit,
+}
+
+impl Place {
+    fn asked(&self) {
+        self.at_rest.list().retain(|(c, _)| *c != self.connection);
+    }
+
+    fn answered(&self) {
+        self.at_rest
+            .list()
+            .push_back((self.connection, self.leave.clone()));
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.asked();
+    }
+}
+
 async fn accept<S: McpSurface>(
     listener: Listener,
     state: Arc<State<S>>,
@@ -476,6 +536,7 @@ async fn accept<S: McpSurface>(
     shutdown: Arc<Notify>,
 ) {
     let permits = Arc::new(Semaphore::new(max_connections.max(1)));
+    let at_rest = Arc::new(AtRest::default());
     macro_rules! serve {
         ($listener:expr) => {{
             let listener = $listener;
@@ -494,25 +555,35 @@ async fn accept<S: McpSurface>(
                         }
                     },
                 };
-                // Over the cap the connection is dropped, which closes it.
-                let Ok(permit) = permits.clone().try_acquire_owned() else {
+                let permit = permits.clone().try_acquire_owned().ok();
+                // Over the cap the connection is dropped, which closes it,
+                // unless one at rest makes room.
+                if permit.is_none() && !at_rest.dismiss_one() {
                     continue;
-                };
-                let state = state.clone();
-                let connection = ConnectionId::next();
+                }
+                let (state, permits, at_rest) = (state.clone(), permits.clone(), at_rest.clone());
                 tokio::spawn(async move {
-                    let service = hyper::service::service_fn(move |req| {
-                        let state = state.clone();
-                        CONNECTION.scope(connection, async move {
-                            Ok::<_, Infallible>(answer(&state, req).await)
-                        })
-                    });
-                    let _ = hyper::server::conn::http1::Builder::new()
-                        .timer(TokioTimer::new())
-                        .header_read_timeout(HEADER_READ_TIMEOUT)
-                        .serve_connection(TokioIo::new(stream), service)
-                        .await;
-                    drop(permit);
+                    let permit = match permit {
+                        Some(permit) => permit,
+                        // The connection dismissed ends at once, or, when its
+                        // client asked again in that moment, with the answer,
+                        // which may take an hour.
+                        None => {
+                            match tokio::time::timeout(HEADER_READ_TIMEOUT, permits.acquire_owned())
+                                .await
+                            {
+                                Ok(Ok(permit)) => permit,
+                                _ => return,
+                            }
+                        }
+                    };
+                    let place = Place {
+                        connection: ConnectionId::next(),
+                        at_rest,
+                        leave: Arc::new(Notify::new()),
+                        _permit: permit,
+                    };
+                    converse(stream, &state, &place).await;
                 });
             }
         }};
@@ -522,6 +593,45 @@ async fn accept<S: McpSurface>(
         #[cfg(unix)]
         Listener::Unix(l) => serve!(l),
     }
+}
+
+/// Answers one connection's requests until its client leaves, its first
+/// request does not come, or its place is needed while it is at rest.
+async fn converse<S: McpSurface>(
+    stream: impl AsyncRead + AsyncWrite + Unpin,
+    state: &State<S>,
+    place: &Place,
+) {
+    let heard = Notify::new();
+    let service = hyper::service::service_fn(|req| {
+        heard.notify_one();
+        place.asked();
+        CONNECTION.scope(place.connection, async move {
+            let response = answer(state, req).await;
+            place.answered();
+            Ok::<_, Infallible>(response)
+        })
+    });
+    let mut connection = std::pin::pin!(
+        hyper::server::conn::http1::Builder::new()
+            // hyper starts this anew after each answer, and would wake the
+            // thread to close a connection that is only at rest.
+            .header_read_timeout(None)
+            .serve_connection(TokioIo::new(stream), service)
+    );
+    tokio::select! {
+        biased;
+        _ = connection.as_mut() => return,
+        () = heard.notified() => {}
+        () = tokio::time::sleep(HEADER_READ_TIMEOUT) => return,
+    }
+    tokio::select! {
+        biased;
+        _ = connection.as_mut() => return,
+        // A request that came in the same moment is still answered.
+        () = place.leave.notified() => connection.as_mut().graceful_shutdown(),
+    }
+    let _ = connection.await;
 }
 
 fn refuse(status: StatusCode, code: &str, message: &str) -> Response<Body> {
@@ -714,7 +824,7 @@ impl Ends {
 /// limit goes on rather than letting every call through.
 fn within_rate(rate: &Mutex<RateLimit>, now: Instant) -> bool {
     rate.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .unwrap_or_else(PoisonError::into_inner)
         .allow(now)
 }
 

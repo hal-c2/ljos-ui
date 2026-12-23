@@ -147,6 +147,11 @@ where
         .header(http::header::AUTHORIZATION, format!("Bearer {token}"))
         .header(http::header::ACCEPT, "application/json, text/event-stream")
         .header(http::header::CONTENT_TYPE, "application/json")
+        // The connection carries this one call. Told so, the inspector
+        // closes it with its answer; otherwise it would keep it, and the
+        // hang-up that comes a moment later would wake an application
+        // that had gone to rest.
+        .header(http::header::CONNECTION, "close")
         .body(Full::new(Bytes::from(message)))
         .map_err(|e| why(&e))?;
     let response = sender.send_request(request).await.map_err(|e| why(&e))?;
@@ -287,6 +292,38 @@ mod tests {
             .unwrap();
         assert_eq!(answer.status, 200);
         assert_eq!(served.await.unwrap(), 2);
+    }
+
+    /// The inspector is told that the connection ends with the answer, so
+    /// that it is the one to close it and is not woken by the hang-up.
+    #[tokio::test]
+    async fn a_call_says_that_its_connection_ends_with_the_answer() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let served = tokio::spawn(async move {
+            let (mut conn, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n{}") {
+                let mut buf = [0u8; 4096];
+                let n = conn.read(&mut buf).await.unwrap();
+                assert!(n > 0, "the call was cut: {request:?}");
+                request.extend_from_slice(&buf[..n]);
+            }
+            conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                .await
+                .unwrap();
+            String::from_utf8(request).unwrap().to_ascii_lowercase()
+        });
+        let answer = post(&target(port), "{}".into(), Duration::from_secs(10))
+            .await
+            .unwrap();
+        assert_eq!(answer.status, 200);
+        let request = served.await.unwrap();
+        assert!(
+            request.lines().any(|l| l == "connection: close"),
+            "{request}"
+        );
     }
 
     /// A refusal that asks for a longer wait than is waited for is the
