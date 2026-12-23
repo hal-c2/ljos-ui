@@ -4632,6 +4632,8 @@ ApplicationWindow {
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
                             visible: frameRows.count === 0
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: text
                             text: timeline.recording ? "No frame since recording began: the application is at rest"
                                                      : "Press Record to keep each frame's times"
                             color: Colors.textMuted
@@ -7305,6 +7307,8 @@ ApplicationWindow {
                                         width: parent.width - 2 * Spacing.sm
                                         spacing: Spacing.xs
                                         Text {
+                                            Accessible.role: Accessible.StaticText
+                                            Accessible.name: text
                                             width: parent.width
                                             wrapMode: Text.Wrap
                                             text: (router.modelData.objectName || "Router") + " at " + router.modelData.location
