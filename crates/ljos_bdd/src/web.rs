@@ -21,7 +21,9 @@
 //! server holds and never listens on, so the browser's connection is
 //! refused, as by a server that has gone. `/held` is never answered: the
 //! connection stays open, the page loading, until the server stops, so a
-//! scenario can replace a load that is still going.
+//! scenario can replace a load that is still going. `/held-once/<file>` is
+//! held like that the first time it is asked for, and is the file from then
+//! on, so a scenario sees a page asked for again come.
 //!
 //! The same port speaks WebSocket (RFC 6455), as `$WS_SERVER`, which stands
 //! for `ws://127.0.0.1:<port>`: `/echo` sends back every message it gets, a
@@ -31,7 +33,7 @@
 //! same but agrees to no subprotocol, whatever the client asks for. Any
 //! other path refuses the handshake with a 404.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,6 +51,8 @@ const LOOP: &str = "/loop";
 const REFUSED: &str = "/refused";
 /// The path never answered while the server runs.
 const HELD: &str = "/held";
+/// What stands before a file whose first request is never answered.
+const HELD_ONCE: &str = "/held-once";
 
 type Files = Arc<Mutex<HashMap<String, Body>>>;
 
@@ -150,9 +154,19 @@ struct Held {
     released: Mutex<bool>,
     release: Condvar,
     threads: Mutex<Vec<JoinHandle<()>>>,
+    /// The files under [`HELD_ONCE`] that were asked for.
+    once: Mutex<HashSet<String>>,
 }
 
 impl Held {
+    /// Whether `file` is asked for under [`HELD_ONCE`] for the first time.
+    fn first(&self, file: &str) -> bool {
+        self.once
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(file.to_owned())
+    }
+
     fn hold(self: &Arc<Self>, stream: TcpStream) {
         // Looked at, and the thread listed, under the lock `release` takes,
         // so no thread is listed after the list was taken to be joined.
@@ -436,7 +450,8 @@ fn websocket(mut stream: TcpStream, path: &str, headers: &[(String, String)]) {
 /// Reads one request and answers it: the file, what `/echo` or `/headers`
 /// was sent, the status `/status/…` names, `/loop` itself again, `/refused`
 /// the refusing port, or 404 for a name nobody served. The connection
-/// closes after it; `/held` is kept open, unanswered, until the server stops.
+/// closes after it; `/held`, and the first request for a file under
+/// `/held-once`, is kept open, unanswered, until the server stops.
 fn answer(stream: TcpStream, files: &Files, refused: &str, held: &Arc<Held>) {
     // A browser opens connections ahead of need and may never send on
     // them; waiting on one for ever would stall every later request and
@@ -450,7 +465,7 @@ fn answer(stream: TcpStream, files: &Files, refused: &str, held: &Arc<Held>) {
     let mut words = line.split_whitespace();
     let method = words.next().unwrap_or("GET").to_owned();
     let path = words.next().unwrap_or("/");
-    let path = path.split(['?', '#']).next().unwrap_or(path).to_owned();
+    let mut path = path.split(['?', '#']).next().unwrap_or(path).to_owned();
     let mut headers = Vec::new();
     loop {
         let mut header = String::new();
@@ -489,6 +504,13 @@ fn answer(stream: TcpStream, files: &Files, refused: &str, held: &Arc<Held>) {
     if path == HELD {
         held.hold(stream);
         return;
+    }
+    if let Some(file) = path.strip_prefix(HELD_ONCE).filter(|f| f.starts_with('/')) {
+        if held.first(file) {
+            held.hold(stream);
+            return;
+        }
+        path = file.to_owned();
     }
     // By name: clients send headers in orders of their own.
     headers.sort();
@@ -751,6 +773,26 @@ mod tests {
         let mut rest = Vec::new();
         held.read_to_end(&mut rest).unwrap();
         assert!(rest.is_empty(), "closed with no answer");
+    }
+
+    #[test]
+    fn a_file_held_once_is_answered_from_the_second_request_on() {
+        let server = WebServer::start().unwrap();
+        server.serve("page.html", b"page".to_vec());
+        let mut held = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+        held.write_all(b"GET /held-once/page.html HTTP/1.1\r\n\r\n")
+            .unwrap();
+        held.set_read_timeout(Some(std::time::Duration::from_millis(200)))
+            .unwrap();
+        // Waited for first: which of two requests is the first is known.
+        held.read(&mut [0u8; 1]).unwrap_err();
+        for _ in 0..2 {
+            let reply = get(&server, "/held-once/page.html");
+            assert!(reply.contains("Content-Type: text/html\r\n"), "{reply}");
+            assert!(reply.ends_with("page"), "{reply}");
+        }
+        assert!(get(&server, "/page.html").ends_with("page"));
+        held.read(&mut [0u8; 1]).unwrap_err();
     }
 
     #[test]
