@@ -16,11 +16,13 @@ use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
 use ljos_ir::{Members, PropertyBinding, SourceSpan};
+use ljos_reactive::OverrideId;
 
 use super::reload::in_place::Code;
 use super::{Instance, Target, name_place};
 use crate::WriteKind;
 use crate::atom::Atom;
+use crate::delayed_errors::BindingLayer;
 use crate::engine::{BindingFn, Engine, Free};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
@@ -120,15 +122,20 @@ impl ValueMembers {
         }
     }
 
-    /// The member `name` follows `give` from now on.
+    /// The member `name` follows `give` from now on. Until that gives a
+    /// value the member takes, it stays what it is.
     pub(crate) fn follow(&mut self, name: &str, give: Give) {
         let name = self.own_name(name);
-        self.fixed.retain(|(n, _)| *n != name);
-        self.bound.retain(|b| b.name != name);
+        // On a value, a member given as it is is part of the value.
+        let fixed = self.fixed.iter().position(|(n, _)| *n == name);
+        let mut last = fixed.map(|at| self.fixed.remove(at).1);
+        if let Some(at) = self.bound.iter().position(|b| b.name == name) {
+            last = self.bound.remove(at).last.or(last);
+        }
         self.bound.push(Bound {
             name: Atom::new(name),
             give,
-            last: None,
+            last,
             refused: None,
         });
     }
@@ -157,10 +164,14 @@ impl ValueMembers {
         }
     }
 
-    /// One run of the binding on `obj`'s `prop`. Nothing is borrowed while
-    /// a script runs: it may give the property another member.
+    /// One run of the binding on `obj`'s `prop`, inside
+    /// [`Engine::run_binding`]. Nothing is borrowed while a script runs: it
+    /// may give the property another member.
     fn run(this: &RefCell<Self>, e: &Engine, obj: ObjectId, prop: PropIndex) -> Option<Value> {
         let g = e.graph();
+        // This run takes the place of the one before, and so does what it
+        // says while that is held: what is still refused is said again.
+        let held = e.holds_binding_warnings(obj, prop, BindingLayer::OWN);
         let (ty, start) = {
             let m = this.borrow();
             (m.ty.clone(), m.start.clone())
@@ -214,8 +225,8 @@ impl ValueMembers {
             let Some(b) = m.bound.get_mut(at).filter(|b| b.name == name) else {
                 continue;
             };
-            let with = mv.as_ref().and_then(|mv| v.with_member(&ty, &name, mv));
-            if let Some(with) = with {
+            let with = mv.as_ref().map(|mv| v.given_member(&ty, &name, mv));
+            if let Some(Ok(with)) = with {
                 v = with;
                 b.last = mv;
                 b.refused = None;
@@ -228,11 +239,10 @@ impl ValueMembers {
             {
                 v = with;
             }
-            if let Some(mv) = mv
-                && b.refused.as_ref() != Some(&mv)
+            if let Some(Err(why)) = with
+                && (held || b.refused != mv)
             {
-                let why = member_refusal(&ty, &name, &mv);
-                b.refused = Some(mv);
+                b.refused = mv;
                 drop(m);
                 let place = match &give {
                     Give::Code(code) => bound_at(code),
@@ -245,7 +255,7 @@ impl ValueMembers {
                         format!("QML {t}: {why} (property \"{p}.{name}\")")
                     }
                 };
-                e.warn_of_binding(obj, prop, msg);
+                e.warn(msg);
             }
         }
         if changes_it {
@@ -255,30 +265,66 @@ impl ValueMembers {
     }
 }
 
-/// The members of each property that has some bound. The binding holds
-/// them, so they are gone with it: once the whole property is written or
-/// bound, or its object is.
+/// A property, and the override of it where it is not its own layer.
+type LayerOf = (ObjectId, PropIndex, Option<OverrideId>);
+
+/// The members of each property that has some bound, and of each override
+/// of it that has: what is given while a state is on goes on the state's
+/// value, and the property's own members come back with its binding. The
+/// binding holds them, so they are gone with it: once the whole property is
+/// written or bound, or its object is.
 #[derive(Default)]
 struct BoundMembers {
-    of: RefCell<HashMap<(ObjectId, PropIndex), WeakMembers>>,
+    of: RefCell<HashMap<LayerOf, WeakMembers>>,
     sweep_at: Cell<usize>,
 }
 
 impl Engine {
     /// The members of the value `prop` holds, where the binding on it is
-    /// theirs. `obj` and `prop` are past every alias.
+    /// theirs, on the layer a write or a binding given now goes to. `obj`
+    /// and `prop` are past every alias.
     pub(crate) fn members_bound(&self, obj: ObjectId, prop: PropIndex) -> Option<SharedMembers> {
         let node = self.node_if_any(obj, prop)?;
         let g = &self.inner.graph;
-        // A state's value is over them: what is given now is not theirs.
-        if !g.is_bound(node) || g.override_count(node) > 0 {
+        if !g.is_bound(node) {
             return None;
         }
         self.extension::<BoundMembers>()
             .of
             .borrow()
-            .get(&(obj, prop))?
+            .get(&(obj, prop, g.written_override(node)))?
             .upgrade()
+    }
+
+    /// [`Engine::members_bound`] for what a file gives, which is the
+    /// property's own: none while a state's value is over it.
+    pub(crate) fn own_members_bound(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+    ) -> Option<SharedMembers> {
+        let node = self.node_if_any(obj, prop)?;
+        if self.inner.graph.override_count(node) > 0 {
+            return None;
+        }
+        self.members_bound(obj, prop)
+    }
+
+    /// The override `id` let go of `at`: members bound over its value are
+    /// now on the layer `to`, if they stay.
+    pub(crate) fn members_let_go(
+        &self,
+        at: (ObjectId, PropIndex),
+        id: OverrideId,
+        to: Option<OverrideId>,
+    ) {
+        let all = self.extension::<BoundMembers>();
+        let mut of = all.of.borrow_mut();
+        if let Some(left) = of.remove(&(at.0, at.1, Some(id)))
+            && left.strong_count() > 0
+        {
+            of.insert((at.0, at.1, to), left);
+        }
     }
 
     /// Makes `members` the binding of `obj`'s `prop`.
@@ -290,6 +336,8 @@ impl Engine {
         internal: bool,
         free: Free,
     ) -> Result<(), EngineError> {
+        let node = self.node_if_any(obj, prop);
+        let layer = node.and_then(|n| self.inner.graph.written_override(n));
         let all = self.extension::<BoundMembers>();
         {
             let mut of = all.of.borrow_mut();
@@ -297,12 +345,12 @@ impl Engine {
                 of.retain(|_, m| m.strong_count() > 0);
                 all.sweep_at.set(of.len() * 2);
             }
-            of.insert((obj, prop), Rc::downgrade(&members));
+            of.insert((obj, prop, layer), Rc::downgrade(&members));
         }
         self.bind_free(
             obj,
             prop,
-            move |e| ValueMembers::run(&members, e, obj, prop),
+            move |e| e.run_binding(obj, prop, || ValueMembers::run(&members, e, obj, prop)),
             internal,
             free,
         )?;
@@ -358,7 +406,7 @@ impl Engine {
         };
         let live = match whole {
             Some(_) => None,
-            None => self.members_bound(obj, prop),
+            None => self.own_members_bound(obj, prop),
         };
         // Most are only literals, which need no shared record.
         let mut own = None;

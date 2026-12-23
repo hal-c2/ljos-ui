@@ -33,6 +33,15 @@ pub(crate) fn member_refusal(ty: &TypeTag, member: &str, v: &Value) -> ConvertEr
         .unwrap_or_else(|| ConvertError::new(describe(v), of.qt_name()))
 }
 
+impl Value {
+    /// [`Value::with_member`], or why the member does not take `v`. `ty`
+    /// has a member `name` to set ([`Value::has_member`]).
+    pub fn given_member(&self, ty: &TypeTag, name: &str, v: &Value) -> Result<Value, ConvertError> {
+        self.with_member(ty, name, v)
+            .ok_or_else(|| member_refusal(ty, name, v))
+    }
+}
+
 impl Engine {
     /// The property and member an alias of a member leads to, through any
     /// aliases before it.
@@ -106,9 +115,7 @@ impl Engine {
         let ty = self.check_member(obj, prop, member)?;
         let whole = self.untrack(|| self.read(obj, prop));
         let v = self.plain(v);
-        whole
-            .with_member(&ty, member, &v)
-            .ok_or_else(|| member_refusal(&ty, member, &v).into())
+        Ok(whole.given_member(&ty, member, &v)?)
     }
 
     /// `e`, from a write or a binding through the alias `prop` of `obj`:
@@ -135,11 +142,10 @@ impl Engine {
         how: WriteKind,
         internal: bool,
     ) -> Result<(), EngineError> {
-        let ends = matches!(how, WriteKind::Imperative | WriteKind::Initial);
-        let members = if ends {
-            self.members_bound(to, tp)
-        } else {
-            None
+        let members = match how {
+            WriteKind::Imperative => self.members_bound(to, tp),
+            WriteKind::Initial => self.own_members_bound(to, tp),
+            _ => None,
         };
         let Some(members) = members else {
             let whole = self.with_member_of(to, tp, &member, v)?;
@@ -147,32 +153,34 @@ impl Engine {
         };
         // It ends the binding of this member, not of the others. The
         // write ends the whole binding, so it is made again.
-        let free = if how == WriteKind::Initial {
+        if how == WriteKind::Initial {
             // As its object is made, when the others may not have run yet:
             // they are not read.
             let ty = self.check_member(to, tp, &member)?;
             let v = self.plain(v);
-            if Value::Undefined.with_member(&ty, &member, &v).is_none() {
-                return Err(member_refusal(&ty, &member, &v).into());
-            }
+            Value::Undefined.given_member(&ty, &member, &v)?;
             members.borrow_mut().fix(&member, v);
             let settled = members.borrow().settled();
             if let Some(whole) = settled {
                 return self.write_impl(to, tp, whole, how, internal);
             }
-            Free::First
-        } else {
+            return self.bind_members(to, tp, members, internal, Free::First);
+        }
+        // What the change sets off waits until the others are bound again:
+        // a handler may give the property something else, which stays.
+        self.batch(|| {
             let whole = self.with_member_of(to, tp, &member, v)?;
             self.write_impl(to, tp, whole.clone(), how, internal)?;
-            let mut m = members.borrow_mut();
-            m.end_whole(whole);
-            m.fix(&member, self.plain(v));
-            if m.settled().is_some() {
-                return Ok(());
+            {
+                let mut m = members.borrow_mut();
+                m.end_whole(whole);
+                m.fix(&member, self.plain(v));
+                if m.settled().is_some() {
+                    return Ok(());
+                }
             }
-            Free::Never
-        };
-        self.bind_members(to, tp, members, internal, free)
+            self.bind_members(to, tp, members, internal, Free::Never)
+        })
     }
 
     /// A binding of `to`'s `tp`'s `member` alone, through an alias of it.

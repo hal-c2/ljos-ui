@@ -3061,6 +3061,29 @@ impl<V: Clone + 'static> Graph<V> {
         }
     }
 
+    /// The override an imperative write or [`Graph::bind`] goes to: the
+    /// top one, or the highest under covers and holds. `None` when it is
+    /// the property's own base.
+    pub fn written_override(&self, n: NodeId) -> Option<OverrideId> {
+        let g = self.inner.borrow();
+        let Kind::Property(p) = &g.nodes.get(n)?.kind else {
+            return None;
+        };
+        let covered = p
+            .overrides
+            .last()
+            .is_some_and(|layer| layer.cover || layer.hold);
+        // The same layer `Prop::written_mut` gives a write.
+        let idx = match covered {
+            true => p
+                .overrides
+                .iter()
+                .rposition(|layer| !layer.cover && !layer.hold)?,
+            false => p.overrides.len().checked_sub(1)?,
+        };
+        p.overrides.0.as_ref()?.ids.get(idx).copied()
+    }
+
     /// Number of active overrides on a property.
     pub fn override_count(&self, n: NodeId) -> usize {
         match self.inner.borrow().nodes.get(n).map(|n| &n.kind) {

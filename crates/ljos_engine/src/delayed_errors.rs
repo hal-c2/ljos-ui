@@ -283,6 +283,21 @@ impl Engine {
         out
     }
 
+    /// Whether the binding `layer` of `prop` of `obj` said something that
+    /// is held still. Its next run replaces that
+    /// ([`Engine::run_layer_binding`]), so one that says a thing only once
+    /// says it again while this is so.
+    pub fn holds_binding_warnings(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        layer: BindingLayer,
+    ) -> bool {
+        let held = self.inner.delayed.held.borrow();
+        held.iter()
+            .any(|h| h.obj == obj && h.prop == prop && h.layer == layer)
+    }
+
     /// The binding `layer` of `prop` of `obj` is gone for good (a state
     /// that does not give the own one back took its place, or was left):
     /// what it holds is not logged.

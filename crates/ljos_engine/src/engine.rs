@@ -3627,6 +3627,7 @@ impl Engine {
         let g = &self.inner.graph;
         g.batch(|| {
             g.let_go_override(n, id, mode)?;
+            self.members_let_go((obj, prop), id, g.written_override(n));
             self.sync_field(obj, prop, n);
             Ok(())
         })
