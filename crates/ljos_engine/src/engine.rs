@@ -820,6 +820,13 @@ impl Engine {
         }
     }
 
+    /// Says `root` is what native code loaded a file for.
+    pub(crate) fn mark_loaded(&self, root: ObjectId) {
+        if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(root) {
+            h.flags |= ObjectFlags::LOADED;
+        }
+    }
+
     /// Schedules `obj` (and what it owns) for destruction at the next
     /// [`Engine::process_deferred_deletes`], like `destroy()` in QML.
     /// Returns false if it is already gone.
