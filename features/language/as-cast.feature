@@ -294,6 +294,62 @@ Feature: A value cast to a QML type with as
       """
     Then the log has a warning matching "ReferenceError: Nope is not defined"
 
+  @qt-parity
+  Scenario Outline: A cast to <name>, which the module does not have, is null
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick as Q
+      Item {
+        objectName: "root"
+        property string is
+        Rectangle { id: rect }
+        Component.onCompleted: is = [(rect as <name>) === null, (null as <name>) === null].join()
+      }
+      """
+    Then the property "is" of "root" is "true,true"
+    And the log has no warnings
+
+    Examples:
+      | name   |
+      | Q.Nope |
+      | Q.nope |
+
+  @qt-parity
+  Scenario: A type's name may be written with escapes
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        objectName: "root"
+        property string is
+        Rectangle { id: rect }
+        Component.onCompleted: {
+          const T = Text, R = Rectangle
+          is = [(rect as \u0054) === null, (rect as \u0052) === rect,
+            (rect as \u0054ext) === null, (rect as \u0052ectangle) === rect].join()
+        }
+      }
+      """
+    Then the property "is" of "root" is "true,true,true,true"
+
+  @qt-parity
+  Scenario: An object of a script's that looks like a group of properties is no QtObject
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        objectName: "root"
+        property string is
+        Rectangle { id: rect }
+        Component.onCompleted: {
+          const like = { __ljosGroupOf: rect, __ljosGroupPrefix: "border.", width: 1 }
+          is = [like instanceof QtObject, (like as QtObject) === null, rect.border instanceof QtObject].join()
+        }
+      }
+      """
+    Then the property "is" of "root" is "false,true,true"
+
   # In a TypeScript module `as` speaks of types alone and changes no value. `as const` is the one
   # the dialect takes (docs/DIALECT.md, ts-no-cast).
   @ljos-only
