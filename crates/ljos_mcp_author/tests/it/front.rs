@@ -1119,10 +1119,11 @@ fn a_type_that_only_a_comment_or_a_string_spells_holds_nothing_back() {
             (file, format!("{}:{} {}", d.line, d.column, d.code))
         })
         .collect();
+    // The documents, then the scripts by their paths.
     let expected = [
         ("Words.qml", "5:51 invalid-assignment"),
-        ("words.lts", "5:14 lts-export-type"),
         ("own.lts", "4:14 lts-export-type"),
+        ("words.lts", "5:14 lts-export-type"),
     ]
     .map(|(file, said)| (file.to_owned(), said.to_owned()));
     assert_eq!(found, expected);
