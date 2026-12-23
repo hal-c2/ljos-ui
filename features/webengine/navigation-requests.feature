@@ -3,9 +3,9 @@
 #   https://doc.qt.io/qt-6/qml-qtwebengine-webenginenavigationrequest.html
 #   https://doc.qt.io/qt-6/qwebenginenavigationrequest.html
 # Verified on Qt 6.12.0 (qml6, offscreen).
-# Every page here is a file beside the QML: nothing is fetched from the
-# internet. A run without a web engine leaves these scenarios out and
-# says why.
+# Every page here is a file beside the QML or on the scenario's own web
+# server: nothing is fetched from the internet. A run without a web engine
+# leaves these scenarios out and says why.
 
 @qt-parity @chromium
 Feature: A view is asked before its page goes somewhere
@@ -144,6 +144,35 @@ Feature: A view is asked before its page goes somewhere
     And 2 seconds pass
     Then the property "seen" of "view" is "0:0 1:-3"
     And the property "title" of "view" is "Fixture Page"
+
+  # The page's image comes only after its script asked to go elsewhere, so
+  # its own load is still going then.
+  @api-QtWebEngine.WebEngineNavigationRequest.reject @api-QtWebEngine.WebEngineView.loadingChanged
+  Scenario: A page kept from going elsewhere before it is done goes on loading
+    Given the web server serves the text file "goes.html":
+      """
+      <!doctype html><html><head><title>Goes</title></head><body><img src="/held"><script>
+      setTimeout(() => location.href = "elsewhere.html", 200)
+      setTimeout(() => document.images[0].removeAttribute("src"), 600)
+      </script></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        url: "$SERVER/goes.html"
+        onLoadingChanged: info => seen += (seen ? " " : "") + info.status
+        onNavigationRequested: request => { if (request.url.toString().endsWith("/elsewhere.html")) {
+          seen += " asked"; request.reject() } }
+      }
+      """
+    Then the property "seen" of "view" becomes "0 asked 2" within 10000 milliseconds
+    And the property "title" of "view" is "Goes"
+    And the property "loading" of "view" becomes false within 10000 milliseconds
 
   @api-QtWebEngine.WebEngineNavigationRequest.reject @api-QtWebEngine.WebEngineView.url
   Scenario: A link after a URL within the same page is still asked for
