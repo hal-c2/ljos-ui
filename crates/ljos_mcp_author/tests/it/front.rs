@@ -786,7 +786,7 @@ fn a_type_the_program_registers_is_a_use_of_nothing() {
     );
 }
 
-/// The last import that gives a name is the one meant.
+/// Of the imports that have a type themselves the last is the one meant.
 #[test]
 fn a_described_type_is_the_program_s_only_where_the_file_means_it() {
     let types = gauges(&["Rectangle"]);
@@ -802,6 +802,32 @@ fn a_described_type_is_the_program_s_only_where_the_file_means_it() {
         uses(&[("Main.qml", qualified)], &types, &[]),
         ["QtQuick:Rectangle"]
     );
+}
+
+/// An import that has the type itself is the one meant, before one that only
+/// brings it, wherever the two are written.
+#[test]
+fn a_type_is_a_use_of_the_import_that_has_it_itself() {
+    let basic = "QtQuick.Controls.Basic";
+    for (first, second, name, module) in [
+        ("QtQml", "QtQuick", "Timer", "QtQml"),
+        ("QtQuick", "QtQml", "Timer", "QtQml"),
+        (basic, "QtQuick.Controls", "Button", basic),
+        ("QtQuick", "QtQuick.Controls", "Button", "QtQuick.Controls"),
+    ] {
+        let main = format!("import {first}\nimport {second}\n{name} {{ }}\n");
+        assert_eq!(
+            uses(&[("Main.qml", &main)], &[], &[]),
+            [format!("{module}:{name}")],
+            "{main}"
+        );
+        let main = format!("import {first} as T\nimport {second} as T\nT.{name} {{ }}\n");
+        assert_eq!(
+            uses(&[("Main.qml", &main)], &[], &[]),
+            [format!("{module}:{name}")],
+            "{main}"
+        );
+    }
 }
 
 /// What stands in for a type is an `Item`; the file named the type.

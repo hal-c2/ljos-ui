@@ -249,34 +249,50 @@ fn named(types: &Types<'_, QtTypeOracle>, parts: &[&str]) -> Named {
     }
 }
 
-/// The qualifier and the name `parts` are, as an import's alias is matched.
-fn qualified<'n>(parts: &[&'n str]) -> Option<(Option<&'n str>, &'n str)> {
-    match parts {
-        [name] => Some((None, *name)),
-        [qualifier, name] => Some((Some(*qualifier), *name)),
-        _ => None,
+/// The module the file has the type `parts` from, of those it imports for
+/// which `has` says what the name is there, with what it said. Where more
+/// than one has it, the front end's rule picks ([`Types::find`]): the last
+/// that has the type itself, else the last that brings it with another
+/// module; in a `.ljos` file the last.
+fn imported_from<T>(
+    types: &Types<'_, QtTypeOracle>,
+    parts: &[&str],
+    has: impl Fn(&str, &str) -> Option<T>,
+) -> Option<(T, String)> {
+    let (qualifier, name) = match parts {
+        [name] => (None, *name),
+        [qualifier, name] => (Some(*qualifier), *name),
+        _ => return None,
+    };
+    let summary = types.project.summary(types.file)?;
+    let mut brought = None;
+    for import in summary.imports.iter().rev() {
+        if import.alias.as_deref() != qualifier {
+            continue;
+        }
+        let Source::Module(uri) = &import.source else {
+            continue;
+        };
+        let Some(it) = has(uri, name) else {
+            continue;
+        };
+        if summary.ljos || !types.oracle.only_brings(uri, name) {
+            return Some((it, uri.clone()));
+        }
+        brought.get_or_insert_with(|| (it, uri.clone()));
     }
+    brought
 }
 
 /// The type `parts` is in the table of a module Ljós does not build, and
-/// that module, where the file has the name from no other: the last import
-/// whose table has it. None when no such table does, or this build has none.
+/// that module, where the file has the name from no other. None when no such
+/// table has it, or this build has none.
 fn stood_in_for(types: &Types<'_, QtTypeOracle>, parts: &[&str]) -> Option<(QtType, String)> {
-    let (qualifier, name) = qualified(parts)?;
-    let summary = types.project.summary(types.file)?;
-    summary
-        .imports
-        .iter()
-        .rev()
-        .filter(|import| import.alias.as_deref() == qualifier)
-        .find_map(|import| match &import.source {
-            Source::Module(uri)
-                if types.oracle.stands_in(uri) && !types.project.has_module(uri) =>
-            {
-                Some((types.oracle.module_type(uri, name)?, uri.clone()))
-            }
-            _ => None,
-        })
+    let oracle = types.oracle;
+    imported_from(types, parts, |uri, name| {
+        (oracle.stands_in(uri) && !types.project.has_module(uri))
+            .then(|| oracle.module_type(uri, name))?
+    })
 }
 
 /// The builtin type `parts` ends in, however many components down, with the
@@ -306,22 +322,10 @@ fn resolve(
 /// that gives the name, not the module the table happens to file the type in
 /// (Controls' `Button` is described under `QtQuick.Controls.Basic`).
 fn module_of(types: &Types<'_, QtTypeOracle>, parts: &[&str], ty: QtType) -> String {
-    let Some((qualifier, name)) = qualified(parts) else {
-        return ty.0.module.to_owned();
-    };
-    if let Some(summary) = types.project.summary(types.file) {
-        for import in summary.imports.iter().rev() {
-            if import.alias.as_deref() != qualifier {
-                continue;
-            }
-            if let Source::Module(uri) = &import.source
-                && types.oracle.module_type(uri, name) == Some(ty)
-            {
-                return uri.clone();
-            }
-        }
-    }
-    ty.0.module.to_owned()
+    imported_from(types, parts, |uri, name| {
+        (types.oracle.module_type(uri, name) == Some(ty)).then_some(())
+    })
+    .map_or_else(|| ty.0.module.to_owned(), |((), uri)| uri)
 }
 
 /// What sits between `a.b` and a member: `id.name` accessed in a script, and
