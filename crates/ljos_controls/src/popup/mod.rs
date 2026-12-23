@@ -820,7 +820,13 @@ fn take_keyboard(engine: &Engine, popup: ObjectId, item: ObjectId) {
     let Some(home) = engine.visual_parent(item) else {
         return;
     };
-    if overlay::take_keyboard(engine, home, popup) {
+    if !overlay::take_keyboard(engine, home, popup) {
+        return;
+    }
+    if overlay::hidden_window(engine, home).is_some() {
+        // It has the keyboard once its window is shown and gets it.
+        check(engine, "popup", write_focus(engine, item, true));
+    } else {
         force_active_focus(engine, item, FocusReason::Popup);
     }
 }
@@ -832,32 +838,48 @@ fn give_back_keyboard(engine: &Engine, popup: ObjectId, item: ObjectId) -> Resul
     let Some(home) = engine.visual_parent(item) else {
         return Ok(());
     };
-    let had = flag(engine, item, Item::ACTIVE_FOCUS.index);
-    match overlay::give_keyboard(engine, home, popup, had) {
+    // In a window that is not shown it can only have that window's focus,
+    // and passes on no more than that.
+    let hidden = overlay::hidden_window(engine, home);
+    let has = match hidden {
+        Some(_) => Item::FOCUS.index,
+        None => Item::ACTIVE_FOCUS.index,
+    };
+    let give = |to: ObjectId| match hidden {
+        Some(w) if overlay::is_in_window(engine, to, w) => write_focus(engine, to, true),
+        Some(_) => Ok(()),
+        None => {
+            force_active_focus(engine, to, FocusReason::Popup);
+            Ok(())
+        }
+    };
+    match overlay::give_keyboard(engine, home, popup, flag(engine, item, has)) {
         keyboard::Give::Keep => {}
         keyboard::Give::Popup(to) => {
             if let Some(to) = item_of(engine, to) {
-                force_active_focus(engine, to, FocusReason::Popup);
+                give(to)?;
             }
         }
         keyboard::Give::Content(to) => {
-            force_active_focus(engine, to, FocusReason::Popup);
+            give(to)?;
             // What had it may be in another window than the popup, whose
             // own focus the popup would still hold.
             if flag(engine, item, Item::FOCUS.index) {
-                let_go_of_focus(engine, item)?;
+                write_focus(engine, item, false)?;
             }
         }
-        keyboard::Give::Nobody => let_go_of_focus(engine, item)?,
+        keyboard::Give::Nobody => write_focus(engine, item, false)?,
     }
     Ok(())
 }
 
-fn let_go_of_focus(engine: &Engine, item: ObjectId) -> Result<(), EngineError> {
+/// Gives `item` the focus of its window, or takes it from it: which window
+/// has the keyboard stays as it is.
+fn write_focus(engine: &Engine, item: ObjectId, on: bool) -> Result<(), EngineError> {
     engine.write(
         item,
         Item::FOCUS.index,
-        Value::Bool(false),
+        Value::Bool(on),
         WriteKind::Imperative,
     )
 }

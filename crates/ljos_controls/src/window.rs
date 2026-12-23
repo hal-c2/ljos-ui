@@ -643,14 +643,17 @@ pub(crate) fn write_screen(engine: &Engine, win: ObjectId, screen: Option<Object
     );
 }
 
-/// Whether `item` is `ancestor` or below it.
+/// Whether `item` is `ancestor` or below it. What is in a popup is below
+/// the window it is over, if that one is drawn in another's tree.
 fn is_under(engine: &Engine, item: ObjectId, ancestor: ObjectId) -> bool {
+    let window_of_layer =
+        |o| ljos_quick::layer_host(engine, o).filter(|w| ljos_quick::is_nested_window(engine, *w));
     engine.untrack(|| {
         let mut cur = Some(item);
         for _ in 0..DEPTH {
             match cur {
                 Some(o) if o == ancestor => return true,
-                Some(o) => cur = engine.visual_parent(o),
+                Some(o) => cur = engine.visual_parent(o).or_else(|| window_of_layer(o)),
                 None => return false,
             }
         }

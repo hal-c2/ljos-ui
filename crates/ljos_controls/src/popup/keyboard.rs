@@ -61,6 +61,12 @@ impl<Id: Copy + Eq> Ledger<Id> {
         self.content.get_or_insert(item);
     }
 
+    /// What had the keyboard last is not the window's: it does not get it
+    /// back.
+    pub(super) fn forget_content(&mut self) {
+        self.content = None;
+    }
+
     /// `popup` takes the keyboard as it opens. False when it already had.
     pub(super) fn take(&mut self, popup: Id) -> bool {
         if self.took.contains(&popup) {
