@@ -599,17 +599,21 @@ impl<O: TypeOracle + Clone> Reloader<O> {
             }
         }
         self.read.clear();
+        // The extension of the file each key was read from.
+        let mut read_as = BTreeMap::new();
         for path in std::mem::take(&mut self.touched) {
             let Some(key) = self.session.key_of(&path) else {
                 continue;
             };
             self.read.insert(path.clone());
             self.parked.remove(&path);
-            self.session.look_beside(&key);
             // The file that has the key may be another root's, or the one
             // of the other extension beside this one.
-            let read = self.session.path_of(&key).unwrap_or_else(|| path.clone());
-            match self.session.read_file(&read) {
+            let (read, text) = self
+                .session
+                .read_saved(&key)
+                .unwrap_or_else(|| (path.clone(), self.session.read_file(&path)));
+            match text {
                 Ok(text) if self.half_saved(&key, &text) => {
                     self.parked.insert(path);
                     waiting = true;
@@ -618,6 +622,9 @@ impl<O: TypeOracle + Clone> Reloader<O> {
                     // Mended with the text it had, it is a change all the
                     // same: the error is over.
                     changed |= self.session.read_again(&key);
+                    if let Some(dialect) = ljos_ir::Dialect::of(&read.to_string_lossy()) {
+                        read_as.insert(key.clone(), dialect);
+                    }
                     self.staged.entry(key).or_insert(Some(text));
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -651,16 +658,18 @@ impl<O: TypeOracle + Clone> Reloader<O> {
                 continue;
             }
             let named = self.named.get(&key).copied();
-            let dialect = self.session.saved_dialect(&key, named);
+            let read_as = read_as.get(&key).copied();
+            let dialect = read_as.unwrap_or_else(|| self.session.saved_dialect(&key, named));
             let said = text.as_deref().map(|text| (dialect, text));
             if !self.prints.differs(&key, said) {
                 continue;
             }
             self.prints.record(&key, said);
             match text {
-                Some(text) => match named {
-                    Some(dialect) => self.session.set_file_as(&key, dialect, text),
-                    None => self.session.set_file(&key, text),
+                Some(text) => match (read_as, named) {
+                    (Some(dialect), _) => self.session.set_file_read(&key, dialect, text),
+                    (None, Some(dialect)) => self.session.set_file_as(&key, dialect, text),
+                    (None, None) => self.session.set_file(&key, text),
                 },
                 None => self.session.remove_file(&key),
             }

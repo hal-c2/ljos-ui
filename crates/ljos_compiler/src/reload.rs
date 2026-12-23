@@ -200,39 +200,63 @@ pub struct ReloadSession<O> {
     lower: bool,
 }
 
-/// A component file as the disk has it ([`ReloadSession::on_disk`]).
+/// The file a key is read from, as the disk has it
+/// ([`ReloadSession::on_disk`], [`ReloadSession::named_there`]).
 struct OnDisk {
     path: PathBuf,
-    dialect: ljos_ir::Dialect,
     /// A file of the other extension is beside it, or beside one passed
     /// over for it, and is not read.
     clashes: bool,
     /// The file of an earlier root that cannot be read, passed over for
     /// this one.
     passed: Option<CompileFault>,
+    /// What reading it gave ([`Taken::read`]).
+    read: Option<std::io::Result<String>>,
+}
+
+/// Which of the files that have one key is read ([`taken`]).
+struct Taken {
+    /// Its place among them.
+    at: usize,
+    /// Why the first of them was passed over for it, where it was.
+    passed: Option<String>,
+    /// What reading it gave, where it had to be read to be chosen: whoever
+    /// wants its text has it here, and does not read the file again.
+    read: Option<std::io::Result<String>>,
 }
 
 /// Which of the files that have one key is read, of `there`, one for each
 /// root that has it, the earlier first: the first that can be, as
-/// [`Project::load_roots`] finds it, and why the first of them was passed
-/// over where it was. The first where none can be read, or there is one
-/// only: whoever reads it says what is wrong with it.
-fn taken(there: &[&Path]) -> (usize, Option<String>) {
+/// [`Project::load_roots`] finds it. The first where none can be read, or
+/// there is one only, which is not read here: whoever reads it says what is
+/// wrong with it.
+fn taken(there: &[&Path]) -> Taken {
+    let first_of_all = |read| Taken {
+        at: 0,
+        passed: None,
+        read,
+    };
     let [first, later @ ..] = there else {
-        return (0, None);
+        return first_of_all(None);
     };
     if later.is_empty() {
-        return (0, None);
+        return first_of_all(None);
     }
-    let Err(e) = crate::project::read_source(first) else {
-        return (0, None);
+    let e = match crate::project::read_source(first) {
+        Ok(text) => return first_of_all(Some(Ok(text))),
+        Err(e) => e,
     };
-    match later
+    let next = later
         .iter()
-        .position(|path| crate::project::read_source(path).is_ok())
-    {
-        Some(at) => (at + 1, Some(crate::project::why_unread(&e))),
-        None => (0, None),
+        .enumerate()
+        .find_map(|(at, path)| Some((at + 1, crate::project::read_source(path).ok()?)));
+    match next {
+        Some((at, text)) => Taken {
+            at,
+            passed: Some(crate::project::why_unread(&e)),
+            read: Some(Ok(text)),
+        },
+        None => first_of_all(Some(Err(e))),
     }
 }
 
@@ -1215,26 +1239,30 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     }
 
     /// The one of [`paths_named`](Self::paths_named) that is read
-    /// ([`taken`]), else where it would be, and why the one before it is
-    /// passed over.
-    fn named_there(&self, name: &str) -> Option<(PathBuf, Option<String>)> {
+    /// ([`taken`]), else where it would be.
+    fn named_there(&self, name: &str) -> Option<OnDisk> {
         let paths = self.paths_named(name);
         let there: Vec<&Path> = paths
             .iter()
             .map(PathBuf::as_path)
             .filter(|path| self.is_there(path))
             .collect();
-        let (at, why) = taken(&there);
+        let taken = taken(&there);
         let path = there
-            .get(at)
+            .get(taken.at)
             .copied()
-            .or(paths.first().map(PathBuf::as_path));
-        path.map(|path| (path.to_owned(), why))
+            .or(paths.first().map(PathBuf::as_path))?;
+        Some(OnDisk {
+            path: path.to_owned(),
+            clashes: false,
+            passed: taken.passed.map(|why| whole_file(name.to_owned(), why)),
+            read: taken.read,
+        })
     }
 
     /// The path [`named_there`](Self::named_there) gives.
     fn path_named(&self, name: &str) -> Option<PathBuf> {
-        self.named_there(name).map(|(path, _)| path)
+        self.named_there(name).map(|file| file.path)
     }
 
     /// The component file `key` as it is on the disk now: of the files of
@@ -1255,13 +1283,15 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             })
             .collect();
         let paths: Vec<&Path> = there.iter().map(|(_, path, _)| *path).collect();
-        let (at, why) = taken(&paths);
-        let (dialect, path, _) = *there.get(at)?;
+        let taken = taken(&paths);
+        let (_, path, _) = *there.get(taken.at)?;
         Some(OnDisk {
             path: path.to_owned(),
-            dialect,
-            clashes: there[..=at].iter().any(|(_, _, left)| *left),
-            passed: why.map(|why| whole_file(there[0].0.file_name(key), why)),
+            clashes: there[..=taken.at].iter().any(|(_, _, left)| *left),
+            passed: taken
+                .passed
+                .map(|why| whole_file(there[0].0.file_name(key), why)),
+            read: taken.read,
         })
     }
 
@@ -1272,7 +1302,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// alone.
     pub fn saved_dialect(&self, key: &str, named: Option<ljos_ir::Dialect>) -> ljos_ir::Dialect {
         self.on_disk(key)
-            .map(|file| file.dialect)
+            .and_then(|file| ljos_ir::Dialect::of(&file.path.to_string_lossy()))
             .or(named)
             .or_else(|| self.named.get(key).copied())
             .unwrap_or_else(|| self.project.dialect(key))
@@ -1298,18 +1328,47 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// save that may be of a file no one reads: whether it is
     /// [`left_out`](Self::left_out) from here on.
     pub fn look_beside(&mut self, key: &str) {
+        self.look(key);
+    }
+
+    /// The file a save of `key` is read from ([`path_of`](Self::path_of))
+    /// and what reading it gives ([`read_file`](Self::read_file)), after
+    /// [`look_beside`](Self::look_beside). To choose between the files of
+    /// several roots is to read them, so whoever wants the text asks for it
+    /// here, where each is read once. None for a session over files in
+    /// memory.
+    pub fn read_saved(&mut self, key: &str) -> Option<(PathBuf, std::io::Result<String>)> {
+        let (path, read) = match self.look(key) {
+            Some(file) => (file.path, file.read),
+            None => (self.path_named(&self.project.file_name(key))?, None),
+        };
+        // One that is alone was not read: a user's is, through the checks
+        // of their directory.
+        let text = read.unwrap_or_else(|| self.read_file(&path));
+        Some((path, text))
+    }
+
+    /// [`look_beside`](Self::look_beside), and the file it found.
+    fn look(&mut self, key: &str) -> Option<OnDisk> {
         if is_script(key) || is_shader(key) || crate::is_declarations(key) {
-            let why = self.named_there(key).and_then(|(_, why)| why);
-            self.pass_over(key, why.map(|why| whole_file(key.to_owned(), why)));
-            return;
+            let file = self.named_there(key);
+            self.pass_over(key, file.as_ref().and_then(|file| file.passed.clone()));
+            return file;
         }
+        let file = self.on_disk(key);
+        self.look_at(key, file.as_ref());
+        file
+    }
+
+    /// [`look_beside`](Self::look_beside) for a component file, `file` the
+    /// one that has the key.
+    fn look_at(&mut self, key: &str, file: Option<&OnDisk>) {
         let plain = crate::project::plain_of(key);
         let dir = ljos_front::project::directory(plain.as_deref().unwrap_or(key));
         if !self.project.has_read(dir) {
             return;
         }
-        let file = self.on_disk(key);
-        let passed = file.as_ref().and_then(|file| file.passed.clone());
+        let passed = file.and_then(|file| file.passed.clone());
         if passed.is_some() {
             // The key has a file that can be read.
             self.project.set_unreadable(key, None);
@@ -1381,7 +1440,22 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// The file `key` now has this text. Whether it is new or not. A key
     /// ending in `.js` or `.mjs` is a JavaScript file.
     pub fn set_file(&mut self, key: &str, source: impl Into<String>) {
-        let source = source.into();
+        self.set_text(key, None, source.into());
+    }
+
+    /// As [`set_file`](Self::set_file) for the text of a component file
+    /// just read ([`read_saved`](Self::read_saved)), `dialect` the extension
+    /// of the file it was read from: the disk is not asked for it again.
+    pub fn set_file_read(
+        &mut self,
+        key: &str,
+        dialect: ljos_ir::Dialect,
+        source: impl Into<String>,
+    ) {
+        self.set_text(key, Some(dialect), source.into());
+    }
+
+    fn set_text(&mut self, key: &str, read_as: Option<ljos_ir::Dialect>, source: String) {
         self.read_again(key);
         if is_script(key) {
             if self.project.own_script(key) != Some(source.as_str()) {
@@ -1394,7 +1468,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         }
         // Rederived on every change, as `Project::add_file` does: a file
         // renamed from `.qml` to `.ljos` keeps its key but not its API.
-        let dialect = self.saved_dialect(key, None);
+        let dialect = read_as.unwrap_or_else(|| self.saved_dialect(key, None));
         if self.sources.get(key) == Some(&source) && self.project.dialect(key) == dialect {
             return;
         }
