@@ -17,8 +17,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Component, Engine, EngineError, ObjectId, OverrideContent, OverrideId, PropIndex, RestoreMode,
-    Value, WriteKind,
+    Component, Engine, EngineError, ObjectId, OutOfUse, OverrideContent, OverrideId, PropIndex,
+    RestoreMode, Value, WriteKind,
 };
 use ljos_quick::{Item, follows_implicit_size, give_size, is_item, set_parent_item};
 
@@ -201,6 +201,15 @@ fn release(engine: &Engine, old: Adopted) -> Result<(), EngineError> {
     if !engine.is_alive(old.part) {
         return Ok(());
     }
+    // Said before anything about it changes, its size included: a list in
+    // it asks for rows whenever it is laid out, and they are for the new
+    // part now.
+    if declared_by_style(engine, old.part) {
+        // Nothing of the application can reach a part the style made.
+        engine.destroy(old.part);
+    } else {
+        engine.put_out_of_use(old.part, OutOfUse::UntilPlaced);
+    }
     for (prop, id) in old.layers {
         // Gone already if something assigned through the layer.
         let _ = engine.remove_override(old.part, prop, id, RestoreMode::BindingOrValue);
@@ -211,12 +220,16 @@ fn release(engine: &Engine, old: Adopted) -> Result<(), EngineError> {
         Item::VISIBLE.index,
         Value::Bool(false),
         WriteKind::Imperative,
-    )?;
-    if declared_by_style(engine, old.part) {
-        // Nothing of the application can reach a part the style made.
-        engine.destroy(old.part);
+    )
+}
+
+/// `part` was replaced in `control`, which may not have heard of it yet and
+/// still has it ([`release`]): for whoever hears first and moves the rows of
+/// a list in it.
+pub(crate) fn replaced(engine: &Engine, control: ObjectId, part: ObjectId) {
+    if engine.untrack(|| engine.visual_parent(part)) == Some(control) {
+        engine.put_out_of_use(part, OutOfUse::UntilPlaced);
     }
-    Ok(())
 }
 
 pub(crate) fn declared_by_style(engine: &Engine, obj: ObjectId) -> bool {
