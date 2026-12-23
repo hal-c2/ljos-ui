@@ -1912,10 +1912,30 @@ module Shared
     assert_eq!(*methods("QThing"), ["toString"]);
     assert!(methods("QPointValue").is_empty());
 
-    for name in ON_EVERY_OBJECT {
+    for name in OBJECT_METHODS.iter().chain([&DESTROY]) {
         assert!(!ty("QtQuick", "Item").has_method(name), "Item.{name}");
         assert!(!is_member_name(name), "{name}");
         let font = property("QtQuick", "Text", "font").value_type().unwrap();
         assert!(!font.has_method(name), "font.{name}");
     }
+}
+
+/// Measured on Qt 6.12 and on Ljós: a font and a locale have `toString` and
+/// no `destroy`. `Qt` has one in Qt and none in Ljós.
+#[test]
+fn a_value_and_a_name_of_enums_alone_have_no_destroy() {
+    let font = property("QtQuick", "Text", "font").value_type().unwrap();
+    for (ty, destroy) in [
+        (ty("QtQuick", "Item"), true),
+        (ty("QtQuick", "Keys"), true),
+        (ty("QtQuick", "StandardKey"), false),
+        (ty("QtQml", "Locale"), false),
+        (font, false),
+    ] {
+        assert_eq!(ty.has_unlisted_method(DESTROY), destroy, "{}", ty.class);
+        assert!(ty.has_unlisted_method("toString"), "{}", ty.class);
+        assert!(!ty.has_unlisted_method("toSting"), "{}", ty.class);
+    }
+    let qt = ty("QtQml", "Qt");
+    assert_eq!(qt.has_unlisted_method(DESTROY), !qt.is_own);
 }
