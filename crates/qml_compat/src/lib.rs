@@ -1478,7 +1478,11 @@ impl<'s> Pass<'s> {
                 modules::Line::Takes(ljos) => format!("import {}", ljos.uri()),
                 modules::Line::Emptied => String::new(),
             };
-            self.change(span.start as usize..span.end as usize, import);
+            // An import written over two lines leaves the first empty, so the
+            // lines below stay where they were.
+            let range = span.start as usize..span.end as usize;
+            let breaks = "\n".repeat(self.source[range.clone()].matches('\n').count());
+            self.change(range, breaks + &import);
         }
         let edits: Vec<Change> = self
             .tables
