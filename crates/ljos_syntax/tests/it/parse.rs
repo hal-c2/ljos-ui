@@ -234,6 +234,70 @@ fn header() {
     assert_eq!(document.root.type_name.as_simple(), Some("Item"));
 }
 
+/// An import goes on over lines and comments until it is done.
+#[test]
+fn an_import_goes_on_over_lines() {
+    let allocator = Allocator::default();
+    for (import, module, version, alias) in [
+        ("import QtQuick\n2.15", "QtQuick", Some("2.15"), None),
+        ("import\n  QtQuick", "QtQuick", None, None),
+        (
+            "import QtQuick.\n  Controls",
+            "QtQuick.Controls",
+            None,
+            None,
+        ),
+        ("import QtQuick 2 . 15", "QtQuick", Some("2.15"), None),
+        ("import QtQuick 2.\n15", "QtQuick", Some("2.15"), None),
+        ("import QtQuick 2 .15", "QtQuick", Some("2.15"), None),
+        ("import QtQuick 2", "QtQuick", Some("2"), None),
+        ("import QtQuick 254.254", "QtQuick", Some("254.254"), None),
+        ("import QtQuick\nas\nQ", "QtQuick", None, Some("Q")),
+        (
+            "import QtQuick // c\n/* d\n*/ 2.15\nas Q",
+            "QtQuick",
+            Some("2.15"),
+            Some("Q"),
+        ),
+    ] {
+        for end in [
+            "\n",
+            ";\n",
+            "\n;",
+            "; ",
+            " // e\n",
+            " /* e\n */\n",
+            "\r",
+            "\u{2028}",
+        ] {
+            let source = format!("{import}{end}Item {{}}\n");
+            let document = parse(&allocator, &source);
+            let [read] = document.imports.as_slice() else {
+                panic!("{source}");
+            };
+            let LjosImportSource::Module(name) = &read.source else {
+                panic!("{source}");
+            };
+            assert_eq!(name.to_string(), module, "{source}");
+            assert_eq!(read.version, version, "{source}");
+            let name = read.alias.as_ref().map(|alias| alias.name.as_str());
+            assert_eq!(name, alias, "{source}");
+            assert_eq!(document.root.type_name.as_simple(), Some("Item"));
+        }
+    }
+}
+
+#[test]
+fn a_version_is_one_number_or_two_below_255() {
+    for version in [
+        "2.15.1", "2.15.", "2.", ".15", "2.015", "2.00", "02", "0x2", "1e1", "2.1_5", "2n", "2 2",
+        "2,15", "+2", "255", "2.255", "1000",
+    ] {
+        let found = diagnostics(&format!("import QtQuick {version}\nItem {{}}\n"));
+        assert!(!found.is_empty(), "{version}");
+    }
+}
+
 #[test]
 fn members_of_an_object() {
     let allocator = Allocator::default();

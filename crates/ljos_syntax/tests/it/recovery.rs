@@ -304,9 +304,51 @@ Item { a: 1 }
     assert_eq!(r.pragmas, vec!["Singleton"]);
     assert_eq!(r.root, "Item");
     assert_eq!(r.outline, strs(&["binding a"]));
-    let lines: Vec<_> = r.positions.iter().map(|p| p.0).collect();
-    assert_eq!(lines, vec![3, 4]);
+    // A name may stand on the next line, so what follows the first word of
+    // that line is what tells it is missing: Qt reports them there too.
+    assert_eq!(r.positions, vec![(3, 8), (4, 8)]);
     assert!(!r.panicked);
+}
+
+/// Without the `;` between them two statements on a line are an error, and
+/// both are read.
+#[test]
+fn a_missing_semicolon_loses_neither_statement() {
+    for (source, pragmas, imports, at) in [
+        ("import QtQuick import QtQml\nItem { a: 1 }", 0, 2, (1, 16)),
+        ("import QtQuick 2.15 Item { a: 1 }", 0, 1, (1, 21)),
+        ("import QtQuick as Q Item { a: 1 }", 0, 1, (1, 21)),
+        ("import QtQuick /* c\n */ Item { a: 1 }", 0, 1, (2, 5)),
+        ("pragma Strict import QtQuick\nItem { a: 1 }", 1, 1, (1, 15)),
+        (
+            "pragma Strict pragma Singleton\nItem { a: 1 }",
+            2,
+            0,
+            (1, 15),
+        ),
+    ] {
+        let r = recover(source);
+        assert_eq!(r.positions, vec![at], "{source}: {:?}", r.messages);
+        assert!(r.messages[0].contains("Expected `;`"), "{:?}", r.messages);
+        assert_eq!(r.pragmas.len(), pragmas, "{source}");
+        assert_eq!(r.imports.len(), imports, "{source}");
+        assert_eq!(r.root, "Item", "{source}");
+        assert_eq!(r.outline, strs(&["binding a"]), "{source}");
+    }
+}
+
+/// The first word of the root object's line is not taken for a name that
+/// was left out.
+#[test]
+fn a_name_left_out_leaves_the_root_object() {
+    for header in ["import QtQuick.", "import QtQuick as", "pragma"] {
+        let source = format!("{header}\nItem {{ a: 1 }}\n");
+        let r = recover(&source);
+        assert_eq!(r.positions.len(), 1, "{source}: {:?}", r.messages);
+        assert!(r.imports.is_empty() && r.pragmas.is_empty(), "{source}");
+        assert_eq!(r.root, "Item", "{source}");
+        assert_eq!(r.outline, strs(&["binding a"]), "{source}");
+    }
 }
 
 #[test]

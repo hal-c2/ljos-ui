@@ -623,3 +623,25 @@ fn a_block_comment_above_an_import_taken_out_stays() {
         lowered.text
     );
 }
+
+/// The name may stand on lines below the import's; those lines stay.
+#[test]
+fn a_name_on_the_next_line_goes_and_its_line_stays() {
+    for (aliased, plain) in [
+        (
+            "import QtQuick\n  as Q\nQ.Item { Q.Text { } }\n",
+            "import QtQuick\n\nItem { Text { } }\n",
+        ),
+        (
+            "import QtQuick as\n  Q\nQ.Item { Q.Text { } }\n",
+            "import QtQuick\n  \nItem { Text { } }\n",
+        ),
+    ] {
+        same(aliased, plain);
+    }
+    // The version's line is part of the import, which is written anew whole.
+    assert_eq!(
+        lowered("import QtQuick\n  2.15\n  as\n  Q\nQ.Item { Q.Text { } }\n"),
+        lowered("import QtQuick\n  2.15\n\n  \nItem { Text { } }\n"),
+    );
+}

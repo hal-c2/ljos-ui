@@ -13,6 +13,32 @@ fn an_import_over_two_lines_keeps_the_lines_below() {
     );
 }
 
+/// What the `;` of an import keeps off its line's next statement is kept
+/// off the import written for it.
+#[test]
+fn an_import_keeps_its_semicolon_before_more_on_its_line() {
+    for (source, now) in [
+        (
+            "import QtQuick; import QtQuick.Layouts\nItem { }\n",
+            "pragma Scripts: JavaScript; import Ljos.Ui; import Ljos.Layout\nItem { }\n",
+        ),
+        (
+            "import QtQuick; Item { }\n",
+            "pragma Scripts: JavaScript; import Ljos.Ui; Item { }\n",
+        ),
+        (
+            "import QtQuick 2.15;\nItem { }\n",
+            "pragma Scripts: JavaScript; import Ljos.Ui\nItem { }\n",
+        ),
+        (
+            "import QtQuick\n  2.15; Item { }\n",
+            "\npragma Scripts: JavaScript; import Ljos.Ui; Item { }\n",
+        ),
+    ] {
+        assert_eq!(lowered(source), now);
+    }
+}
+
 #[test]
 fn a_script_reads_the_new_name_off_an_id() {
     let text = lowered(

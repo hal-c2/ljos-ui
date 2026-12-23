@@ -56,6 +56,7 @@ pub struct LjosPragmaValue<'a> {
 pub struct LjosImport<'a> {
     pub span: Span,
     pub source: LjosImportSource<'a>,
+    /// `2` or `2.15`, without what may be written around its dot.
     pub version: Option<&'a str>,
     pub alias: Option<IdentifierName<'a>>,
     /// Not written: the QML form of one of [`LjosDocument::module_imports`],
