@@ -9,7 +9,8 @@
 //! back (a type some C++ registers, or a file importing a module it does not
 //! know, which may provide any name), the compiler's findings are held back
 //! too: it cannot know either. So are those for a file that a type reaches
-//! of which only the name is known ([`named`]). What only the compiler says
+//! of which only the name is known ([`named`]), but that a script does not
+//! parse, which is so whatever its types are. What only the compiler says
 //! has the compiler's code for its kind (`ljos_compiler::Code`), as
 //! `ljos check` shows it.
 //!
@@ -185,11 +186,7 @@ pub(super) fn modules(front: &LjosFrontEnd, paths: &[PathBuf]) -> Vec<Diagnostic
         }
     }
     let unverifiable = unverifiable(front, &project);
-    let wanted: Vec<String> = keys
-        .iter()
-        .map(|(key, _)| key.clone())
-        .filter(|key| !unverifiable.contains(key))
-        .collect();
+    let wanted: Vec<String> = keys.iter().map(|(key, _)| key.clone()).collect();
     let mut checked = ljos_compiler::check_modules(&project, &wanted);
     checked.sort_by(|a, b| a.key.cmp(&b.key));
     let mut out = Vec::new();
@@ -197,9 +194,11 @@ pub(super) fn modules(front: &LjosFrontEnd, paths: &[PathBuf]) -> Vec<Diagnostic
         let Some((_, path)) = keys.iter().find(|(key, _)| *key == module.key) else {
             continue;
         };
+        let certain = !unverifiable.contains(&module.key);
         let mut said: Vec<Diagnostic> = module
             .diagnostics
             .into_iter()
+            .filter(|d| certain || d.code == ljos_compiler::Code::Syntax)
             .map(|d| Diagnostic {
                 file: path.to_string_lossy().into_owned(),
                 line: d.span.line,

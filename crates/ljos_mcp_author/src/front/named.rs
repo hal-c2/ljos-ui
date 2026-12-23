@@ -7,6 +7,9 @@
 //! function or an alias of it. A component that only holds one inside hands
 //! nothing on, so one gauge deep in a program does not hold back what is
 //! said of the rest of it.
+//!
+//! A name is one the file's code has: a comment or a string that spells it
+//! names nothing.
 
 use std::collections::{HashMap, HashSet};
 
@@ -17,6 +20,7 @@ use ljos_front::{
     types::{Kind, Types},
 };
 use ljos_ir::Dialect;
+use ljos_syntax::code::{self, Code, Literal};
 
 /// What a file names: a file of the project by its key, or, as `None`, a
 /// type nothing describes.
@@ -125,13 +129,14 @@ impl Reader<'_> {
             }
         };
 
+        let code = code::document(text).unwrap_or_else(|| whole(text));
         // A script's types come with it, whatever they are called here.
-        let scripts = self.imported(key, text);
+        let scripts = self.given_by_path(key, &code);
         let mut names = scripts.clone();
         if modules.iter().any(|uri| self.is_unknown(uri)) {
             names.insert(None);
         }
-        for word in words(text) {
+        for word in words(&code.text) {
             let parts: Vec<&str> = word.split('.').collect();
             // `Gauge.level`, and `Lib.Gauge.level` of a module with a name.
             for length in 1..=parts.len().min(2) {
@@ -153,10 +158,12 @@ impl Reader<'_> {
 
     /// What the script `key` names.
     fn script(&self, key: &str, text: &str) -> HashSet<Named> {
-        let mut names = self.imported(key, text);
-        let modules: HashSet<&str> = quoted(text).collect();
+        let code = code::script(text).unwrap_or_else(|| whole(text));
+        let mut names = self.given_by_path(key, &code);
+        let imported = code.strings.iter().filter(|string| string.imported);
+        let modules: HashSet<&str> = imported.map(|string| string.text).collect();
         if modules.iter().any(|uri| self.is_unknown(uri))
-            || words(text).any(|word| {
+            || words(&code.text).any(|word| {
                 word.split('.')
                     .any(|name| self.is_undescribed(&modules, name))
             })
@@ -166,10 +173,12 @@ impl Reader<'_> {
         names
     }
 
-    /// The files of the project `text`, the file `key`, imports by path.
-    fn imported(&self, key: &str, text: &str) -> HashSet<Named> {
-        quoted(text)
-            .filter_map(|path| self.on_disk.get(&join(directory(key), path)))
+    /// The files of the project that a string of `code`, the file `key`'s,
+    /// is the path of: one it imports, or loads.
+    fn given_by_path(&self, key: &str, code: &Code<'_>) -> HashSet<Named> {
+        code.strings
+            .iter()
+            .filter_map(|string| self.on_disk.get(&join(directory(key), string.text)))
             .map(|file| Some(file.clone()))
             .collect()
     }
@@ -229,16 +238,26 @@ fn signature(function: &FunctionShape) -> impl Iterator<Item = &Written> {
         .chain(std::iter::once(&function.returns))
 }
 
+/// `text` as code from end to end, for a file that does not parse: a name
+/// anywhere in it may be one it has, and what is between quotes of either
+/// kind on a line one of its imports.
+fn whole(text: &str) -> Code<'_> {
+    let between = text.lines().flat_map(|line| line.split(['"', '\'']));
+    Code {
+        text: text.to_owned(),
+        strings: between
+            .map(|text| Literal {
+                text,
+                imported: true,
+            })
+            .collect(),
+    }
+}
+
 /// Each name of `text` that may be a type's, with the members written after
 /// it (`Gauge.level`).
 fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$' | '.')))
         .map(|word| word.trim_matches('.'))
         .filter(|word| word.starts_with(char::is_uppercase))
-}
-
-/// What `text` has between quotes of either kind: more than its strings, as
-/// a quote may be in a comment, but every string of one line among them.
-fn quoted(text: &str) -> impl Iterator<Item = &str> {
-    text.lines().flat_map(|line| line.split(['"', '\'']))
 }
