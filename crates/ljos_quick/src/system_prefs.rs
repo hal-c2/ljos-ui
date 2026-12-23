@@ -645,7 +645,8 @@ pub fn reduced_transparency(engine: &Engine) -> bool {
 
 /// Whether shapes are to be outlined: the user asked for borders, or that
 /// nothing be told by colour alone (`Materials.borders`; Apple draws the
-/// same border for both). Tracked.
+/// same border for both). Tracked, both of them: with one on, a change of
+/// the other may run a read again that finds the same answer.
 pub fn show_borders(engine: &Engine) -> bool {
     match objects(engine) {
         Some((_, a11y)) => {
