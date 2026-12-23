@@ -347,3 +347,33 @@ Feature: Members of a value given by a component and by its use
     When the property "on" of "root" is set to false
     Then the property "is" of "root" is "31,false"
     And the log has 1 warning matching "Styled.qml:2:33: Unable to assign int to QFont"
+
+  # Qt has nothing to say here either, for the same reason.
+  @qt-diverges
+  Scenario: A whole font still refused when its creation is complete is told of once, however often it ran
+    Given the file "Styled.qml":
+      """qml
+      import QtQuick
+      Text { property var face; font: face }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property bool on: false
+        property string seen
+        Styled { id: label; face: 7; font.bold: root.on }
+        Component.onCompleted: {
+          for (const now of [false, true, false, true]) {
+            on = now
+            seen += label.font.bold + " "
+          }
+        }
+      }
+      """
+    Then the property "seen" of "root" is "false true false true "
+    And the log has 1 warning matching "Styled.qml:2:33: Unable to assign int to QFont"
+    When the property "on" of "root" is set to false
+    Then the log has 1 warning matching "Styled.qml:2:33: Unable to assign int to QFont"

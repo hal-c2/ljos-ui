@@ -319,6 +319,57 @@ Item {
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 
+/// The same over a font that follows nothing: what a script gives one member
+/// is put on the covered font, not on the one that shows.
+#[test]
+fn a_member_given_under_a_cover_is_put_on_the_plain_value_there() {
+    let h = engine();
+    for give in ["bindIt", "writeIt"] {
+        let root = h.load(
+            r##"import QtQuick
+Item {
+  id: root
+  property bool on: true
+  Item {
+    id: label
+    objectName: "label"
+    property font font
+    font.pixelSize: 31
+    font.italic: true
+    property alias bold: label.font.bold
+  }
+  function bindIt() { label.bold = Qt.binding(() => root.on) }
+  function writeIt() { label.bold = true }
+  readonly property string is: [label.font.pixelSize, label.font.italic, label.font.bold].join()
+}
+"##,
+        );
+        let e = &h.engine;
+        let is = || h.get(root, "is").to_js_string();
+        assert_eq!(is(), "31,true,false", "{give}");
+        let label = h.find(root, "label");
+        let font = e.property_index(label, "font").unwrap();
+        let cover = e
+            .push_cover(
+                label,
+                font,
+                OverrideContent::Value(Value::Font(Font::default().into())),
+            )
+            .unwrap();
+        let shown = is();
+        assert!(shown.ends_with("false,false"), "{give}: {shown:?}");
+        e.invoke_by_name(root, give, &[]).unwrap();
+        assert_eq!(is(), shown, "{give}");
+        e.remove_override(label, font, cover, RestoreMode::BindingOrValue)
+            .unwrap();
+        assert_eq!(is(), "31,true,true", "{give}");
+        h.set(root, "on", Value::Bool(false));
+        let bold = if give == "writeIt" { "true" } else { "false" };
+        assert_eq!(is().as_str(), format!("31,true,{bold}"), "{give}");
+    }
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
 /// A member's binding gives it another while it runs. What the first then
 /// gives is not a value of the second, which keeps the member what it was
 /// while it fails. The members beside it follow theirs all along, wherever
