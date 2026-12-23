@@ -949,23 +949,49 @@ fn finish<K: Loads>(
         }
         return;
     }
-    let emptied_quietly = with_run::<K, _>(e, me, |r| {
-        r.job = None;
+    let (sliced, emptied_quietly) = with_run::<K, _>(e, me, |r| {
         r.incubating = None;
         // What `loaded` or a change of `item` sets off is still making it.
         r.made_through = u64::MAX;
-        std::mem::take(&mut r.emptied_quietly)
+        (
+            r.job.take().is_some(),
+            std::mem::take(&mut r.emptied_quietly),
+        )
     })
-    .unwrap_or(false);
+    .unwrap_or_default();
+    // A handler of any of these may have the Loader load something else,
+    // which then says what the rest of them are.
+    let current = || is_current::<K>(e, me, generation);
+    let end_empty = |status: i32, progress: f64| {
+        set::<K>(e, me, K::STATUS, status.into());
+        if current() {
+            set::<K>(e, me, K::ITEM, Value::Null);
+        }
+        if emptied_quietly && e.untrack(|| e.read(me, K::ITEM)).is_nullish() {
+            let _ = e.notify(me, K::ITEM);
+        }
+        if current() {
+            set::<K>(e, me, K::PROGRESS, progress.into());
+        }
+    };
     match made {
         Ok(obj) => {
             K::adopt(e, me, obj);
             set::<K>(e, me, K::ITEM, Value::Object(obj));
-            set::<K>(e, me, K::STATUS, loader_status::READY.into());
-            set::<K>(e, me, K::PROGRESS, 1.0.into());
-            if is_current::<K>(e, me, generation) {
+            if current() {
+                set::<K>(e, me, K::STATUS, loader_status::READY.into());
+            }
+            if current() {
+                set::<K>(e, me, K::PROGRESS, 1.0.into());
+            }
+            if current() {
                 let _ = e.emit_by_name(me, "loaded", &[]);
             }
+        }
+        // The tree it is written in went while it was being made (qml6).
+        Err(err @ EngineError::InvalidContext) if sliced => {
+            warn(e, err.to_string());
+            end_empty(loader_status::ERROR, 0.0);
         }
         Err(err @ EngineError::InvalidContext) => {
             // What it would load went with the tree it is written in: the
@@ -973,24 +999,14 @@ fn finish<K: Loads>(
             warn(e, err.to_string());
             let written =
                 with_run::<K, _>(e, me, |r| matches!(r.origin, Some(Origin::Component(_))));
-            set::<K>(e, me, K::STATUS, loader_status::NULL.into());
-            set::<K>(e, me, K::ITEM, Value::Null);
-            if emptied_quietly {
-                let _ = e.notify(me, K::ITEM);
-            }
             let progress = if written == Some(true) { 1.0 } else { 0.0 };
-            set::<K>(e, me, K::PROGRESS, progress.into());
+            end_empty(loader_status::NULL, progress);
         }
         Err(err) => {
             // A script cut short while the item is made is no error here:
             // making it goes on, and its fault reaches `stop`.
             warn(e, err.to_string());
-            set::<K>(e, me, K::STATUS, loader_status::ERROR.into());
-            set::<K>(e, me, K::ITEM, Value::Null);
-            if emptied_quietly {
-                let _ = e.notify(me, K::ITEM);
-            }
-            set::<K>(e, me, K::PROGRESS, 1.0.into());
+            end_empty(loader_status::ERROR, 1.0);
         }
     }
     if is_current::<K>(e, me, generation) {
