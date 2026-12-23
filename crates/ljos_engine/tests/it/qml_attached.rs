@@ -116,3 +116,36 @@ Item {
     assert_eq!(h.num(attached, "priority"), 6.0);
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
+
+#[test]
+fn a_name_in_brackets_is_the_dotted_member_and_follows_it() {
+    let h = with_keys();
+    let root = h.load(
+        r#"import QtQuick
+import QtQuick as Q
+Item {
+  Item {
+    objectName: "a"
+    Keys.priority: +3
+    property string type: "Keys"
+    property string name: "priority"
+    property int written: Keys["priority"] * 2
+    property int worked: Keys[name] * 2
+    property int behind: Q["Keys"][name]
+    property int workedBehind: Q[type][name]
+    property bool same: Q[type] === Keys && Keys["nope"] === undefined
+    property var none: Q["No" + "where"]
+    function raise() { Q[type][name] = 5 }
+  }
+}
+"#,
+    );
+    let a = h.find(root, "a");
+    let read = || ["written", "worked", "behind", "workedBehind"].map(|name| h.num(a, name));
+    assert_eq!(read(), [6.0, 6.0, 3.0, 3.0]);
+    assert_eq!(h.get(a, "same"), Value::Bool(true));
+    assert_eq!(h.get(a, "none"), Value::Undefined);
+    h.engine.invoke_by_name(a, "raise", &[]).unwrap();
+    assert_eq!(read(), [10.0, 10.0, 5.0, 5.0]);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}

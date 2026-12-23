@@ -2608,7 +2608,9 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 }
                 Literal::Object(fields)
             }
-            Expression::StaticMemberExpression(_) => Literal::Enum(self.enum_literal(expression)?),
+            Expression::StaticMemberExpression(_) | Expression::ComputedMemberExpression(_) => {
+                Literal::Enum(self.enum_literal(expression)?)
+            }
             Expression::TaggedTemplateExpression(_) => return self.message_literal(expression),
             Expression::CallExpression(call)
                 if crate::i18n::message::call_message(call).is_some() =>
@@ -2743,17 +2745,28 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     }
 
     /// `Text.AlignLeft`, `Image.Fill.Stretch`, `C.Text.AlignLeft`,
-    /// `Qt.AlignLeft`.
+    /// `Qt.AlignLeft`, and each with its keys in brackets
+    /// (`Text["AlignLeft"]`).
     fn enum_literal(&mut self, expression: &Expression<'a>) -> Option<EnumRef> {
         let mut members = Vec::new();
         // The span of the innermost member (`H.SceneGizmo`), which is where
         // a qualified stand-in is written, spaces around the dot and all.
         let mut qualified = None;
         let mut object = expression;
-        while let Expression::StaticMemberExpression(member) = object {
-            members.push(member.property.name.as_str());
-            qualified = Some(member.span);
-            object = &member.object;
+        loop {
+            object = match object {
+                Expression::StaticMemberExpression(member) => {
+                    members.push(member.property.name.as_str());
+                    qualified = Some(member.span);
+                    &member.object
+                }
+                Expression::ComputedMemberExpression(member) if !member.optional => {
+                    members.push(js::constant_key(&member.expression)?);
+                    qualified = Some(member.span);
+                    &member.object
+                }
+                _ => break,
+            };
         }
         let Expression::Identifier(base) = object else {
             return None;
@@ -3166,9 +3179,9 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         // What the singletons the file names can be asked without a script.
         let mut invocable = Vec::new();
         let mut asked: HashSet<&str> = HashSet::new();
-        for param in self.exprs.iter().flat_map(|binding| &binding.params) {
-            if let Arg::Singleton(ty) = &param.arg
-                && let TypeRef::Component { file, inline: None } = ty
+        let params = self.exprs.iter().flat_map(|binding| &binding.params);
+        for ty in params.flat_map(|param| singletons(&param.arg)) {
+            if let TypeRef::Component { file, inline: None } = ty
                 && file != self.key
                 && asked.insert(file)
             {
@@ -3548,6 +3561,18 @@ fn type_name(ty: &TypeRef) -> &str {
         TypeRef::Native { name, .. } | TypeRef::Unresolved(name) => name,
         TypeRef::Component { file, inline } => inline.as_deref().unwrap_or(stem(file)),
     }
+}
+
+/// The singletons a script is given as `arg`.
+fn singletons(arg: &Arg) -> impl Iterator<Item = &TypeRef> {
+    let (one, behind) = match arg {
+        Arg::Singleton(ty) => (Some(ty), &[][..]),
+        Arg::Types { types, .. } => (None, &types[..]),
+        _ => (None, &[][..]),
+    };
+    let behind = behind.iter();
+    let behind = behind.filter(|named| named.kind == NamedTypeKind::Singleton);
+    one.into_iter().chain(behind.map(|named| &named.ty))
 }
 
 fn is_key_name(name: &str) -> bool {

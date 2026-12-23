@@ -131,9 +131,11 @@ impl Engine {
                     }
                     DirectParam::Value(self.arg_js(s, inst, &p.arg))
                 }
-                Arg::Type(_) | Arg::Singleton(_) | Arg::Attached { .. } | Arg::Namespace { .. } => {
-                    DirectParam::Value(self.arg_js(s, inst, &p.arg))
-                }
+                Arg::Type(_)
+                | Arg::Singleton(_)
+                | Arg::Attached { .. }
+                | Arg::Namespace { .. }
+                | Arg::Types { .. } => DirectParam::Value(self.arg_js(s, inst, &p.arg)),
                 _ => return None,
             });
         }

@@ -1,0 +1,221 @@
+# Sources:
+#   docs/DIALECT.md (§4.3.1: enums; §4.4: typed modules)
+#   docs/ARCHITECTURE.md (section 5.4: code compiled ahead of time)
+#   docs/research/14-tree-shaking.md (what a shaken build leaves out)
+#   features/language/enum-by-name.feature (what a name in brackets reads, on Qt too)
+# What only Ljós has: its own files, typed modules, code compiled ahead of
+# time, builds cut down to what they reach, and `ljos check`.
+
+@ljos-only
+Feature: A member of a type is the same however it is named, in everything Ljós makes of a file
+  `ListView["Contain"]` is `ListView.Contain` in a `.ljos` file and in the
+  TypeScript beside it, in code compiled ahead of time, in a build cut down
+  to what the program reaches, and to `ljos check`.
+
+  Rule: A .ljos file and a typed module read a type by name
+
+    Scenario: Keys written out, worked out, and read in a module's function
+      Given the file "keys.ts":
+        """ts
+        export function read<T, K extends keyof T>(type: T, name: K): T[K] {
+            return type[name]
+        }
+        export function contain(type: unknown): unknown {
+            return typeof type === "object" && type !== null && "Contain" in type ? type.Contain : undefined
+        }
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Ui as Ui
+        import "keys.ts" as Keys
+        Item {
+          objectName: "root"
+          property string key: "Contain"
+          property int written: ListView["Contain"]
+          property int scoped: ListView["PositionMode"]["Contain"]
+          property int behind: Ui["ListView"]["Contain"]
+          property unknown worked: ListView[key]
+          property unknown workedBehind: Ui["ListView"][key]
+          property int inModule: Keys.read(ListView, "Contain")
+          property unknown unknownInModule: Keys.contain(ListView)
+        }
+        """
+      When "Main.ljos" is loaded
+      Then the property "written" of "root" is 4
+      And the property "scoped" of "root" is 4
+      And the property "behind" of "root" is 4
+      And the property "worked" of "root" is 4
+      And the property "workedBehind" of "root" is 4
+      And the property "inModule" of "root" is 4
+      And the property "unknownInModule" of "root" is 4
+      When the property "key" of "root" is set to "End"
+      Then the property "worked" of "root" is 2
+
+  Rule: Code compiled ahead of time reads a type by name
+
+    Scenario: Keys written out need no JavaScript engine
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          objectName: "root"
+          property int written: ListView["Contain"]
+          property int scoped: ListView["PositionMode"]["End"]
+          property int sum: ListView["Contain"] + Text["AlignRight"]
+        }
+        """
+      And the files are compiled ahead of time
+      And the program is built without the JavaScript engine
+      When "Main.ljos" is loaded
+      Then the program carries no JavaScript engine
+      And the property "written" of "root" is 4
+      And the property "scoped" of "root" is 2
+      And the property "sum" of "root" is 6
+
+    Scenario: Compiled code and the script agree on every way to name a key
+      Given the files are compiled ahead of time
+      And the compiled code cross-check is on
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick as Q
+        Item {
+          id: root
+          objectName: "root"
+          property string key: "Contain"
+          property string type: "ListView"
+          property int written: ListView["Contain"]
+          property int worked: ListView[root.key]
+          property int behind: Q.ListView["Contain"]
+          property int workedBehind: Q[root.type][root.key]
+          property int next: ListView["Contain"] + 1
+          property bool missing: ListView["Nowhere"] === undefined
+        }
+        """
+      Then the property "written" of "root" is 4
+      And the property "worked" of "root" is 4
+      And the property "behind" of "root" is 4
+      And the property "workedBehind" of "root" is 4
+      And the property "next" of "root" is 5
+      And the property "missing" of "root" is true
+      When the property "key" of "root" is set to "End"
+      Then the property "worked" of "root" is 2
+      And the property "workedBehind" of "root" is 2
+      And the file "Scenario.qml" ran compiled code
+      And the log has no warning matching "compiled code and the dynamic tiers differ"
+
+  # Which of an import's types such a script reads is known only as it runs,
+  # so a build cut down to what it reaches keeps each of them.
+  Rule: A shaken build keeps the types a script reads by a name it works out
+
+    Scenario: A type reached through an import's name keeps its enums
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick as Q
+        Item {
+          id: root
+          property string type: "List" + "View"
+          property string key: "Contain"
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("read", Q[root.type][root.key], Text[root.key.length === 7 ? "AlignRight" : ""])
+              Qt.quit()
+            }
+          }
+        }
+        """
+      When the project is packed shaken
+      And the packed application runs
+      Then the packed application's errors mention "debug: read 4 2"
+
+    Scenario: A type an imported script reaches through its import's name keeps its enums
+      Given the file "read.js":
+        """js
+        .import QtQuick as Quick
+        function own(type, name) { return Quick[type][name]; }
+        function written(name) { return Quick["Flickable"][name]; }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "read.js" as Read
+        Item {
+          id: root
+          property string type: "List" + "View"
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("read", Read.own(root.type, "Contain"), Read.written("StopAtBounds"))
+              Qt.quit()
+            }
+          }
+        }
+        """
+      When the project is packed shaken
+      And the packed application runs
+      Then the packed application's errors mention "debug: read 4 0"
+
+  Rule: ljos check reads a name written out in brackets as the dotted member
+
+    Scenario: A key a type has is the type its dotted member is
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Ui as Ui
+        import Ljos.Platform
+        Item {
+          property int place: StandardPaths["DesktopLocation"]
+          property int mode: ListView["Contain"]
+          property int scoped: ListView["PositionMode"]["Contain"]
+          property int behind: Ui["ListView"]["Contain"]
+          function centre(): Text.HAlignment { return Text["AlignHCenter"] }
+          function named(): int { const key = "Contain"; return ListView[key] }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+    Scenario: A key written in brackets is checked against where it goes
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property string wrong: ListView["Contain"]
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:3:34: error: `wrong` is a string; this gives it `ListView.Contain` [ts-assign-type]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A key a type does not have is refused as its dotted member is
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Platform
+        Item {
+          function dotted() { console.log(ListView.Nowhere, StandardPaths.Nowhere) }
+          function named() { console.log(ListView["Nowhere"], StandardPaths["Nowhere"]) }
+          function kept() { const key = "Nowhere"; console.log(ListView[key]) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:4:52: error: `Nowhere` has no type: the type ListView has no member of that name [ts-no-any]
+        Gauge.ljos:4:75: error: `Nowhere` has no type: a StandardPaths has no member of that name [ts-no-any]
+        Gauge.ljos:5:51: error: `Nowhere` has no type: the type ListView has no member of that name [ts-no-any]
+        Gauge.ljos:5:77: error: `Nowhere` has no type: a StandardPaths has no member of that name [ts-no-any]
+        Gauge.ljos:6:73: error: `Nowhere` has no type: the type ListView has no member of that name [ts-no-any]
+        1 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """

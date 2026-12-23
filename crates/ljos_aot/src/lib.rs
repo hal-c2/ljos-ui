@@ -864,7 +864,7 @@ impl<'p> Gen<'p> {
                 Arg::Type(ty) => Ok(v(String::new(), Ty::of_type(ty))),
                 Arg::Singleton(_) => Err(no("singleton", name)),
                 Arg::Attached { .. } => Err(no("attached object", name)),
-                Arg::Namespace { .. } => Err(no("import namespace", name)),
+                Arg::Namespace { .. } | Arg::Types { .. } => Err(no("import namespace", name)),
                 Arg::Context { .. } | Arg::Holder { .. } | Arg::Property { .. } => {
                     Err(no("context property", name))
                 }

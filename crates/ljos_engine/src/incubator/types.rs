@@ -17,6 +17,7 @@ use crate::collections::FxHashMap;
 
 use crate::atom::Atom;
 use crate::engine::Engine;
+use crate::ids::ObjectId;
 use crate::meta::{MetaObject, MetaRef};
 
 /// The name `__ljos_typeStatics` knows `meta` by: `module.name`.
@@ -42,7 +43,9 @@ pub(crate) struct TypeFaces {
 }
 
 /// Puts `Symbol.hasInstance` on the enums of a type; not enumerable, so the
-/// type still lists only its enums. In a file of Ljós's API, a type
+/// type still lists only its enums. What stands for a type is one object
+/// for every script that names it, so it is frozen: a script that writes
+/// `ListView["Contain"]` changes no other's. In a file of Ljós's API, a type
 /// `__ljos_typeStatics` names by `module.name` also gets those members, its
 /// homes for what was `Qt`'s (docs/DIALECT.md §4.3.1): `Locale.current`,
 /// `Font.of`. One `__ljos_typeStaticsAt` names gets, in each such file,
@@ -51,27 +54,33 @@ pub(crate) struct TypeFaces {
 /// `Qt.createComponent` does. A file of Qt's QML has `Qt`, and none of them.
 /// `__ljos_as` is what the compiler writes for a cast (`value as Type`).
 pub(crate) const TYPE_FACES: &str = r#"
-globalThis.__ljos_typeFace = (enums, index, root) =>
-  Object.defineProperty(enums, Symbol.hasInstance, {
-    // A group (`rect.border`) is an object of its own to a script, though the
-    // engine keeps its members with the object that has it (js.rs).
-    value: (v) => {
-      // An array is no object of the engine's, and it would go there as a
-      // copy of all it holds, however often it holds the same array.
-      try { if (Array.isArray(v)) return false; } catch { return false; }
-      return __ljos_instanceOf(v, index) || (root && __ljos_isGroup(v));
-    },
-  });
-globalThis.__ljos_typeFaceAt = (enums, index, root, name, url) => {
-  const face = __ljos_typeFace(enums, index, root);
-  const put = (statics) => {
-    for (const [key, d] of Object.entries(Object.getOwnPropertyDescriptors(statics ?? {})))
-      Object.defineProperty(face, key, { ...d, enumerable: false });
+{
+  const named = (enums, index, root) => {
+    // A scoped enum (`Text.HAlignment.AlignRight`) is an object of its own.
+    for (const value of Object.values(enums)) Object.freeze(value);
+    return Object.defineProperty(enums, Symbol.hasInstance, {
+      // A group (`rect.border`) is an object of its own to a script, though the
+      // engine keeps its members with the object that has it (js.rs).
+      value: (v) => {
+        // An array is no object of the engine's, and it would go there as a
+        // copy of all it holds, however often it holds the same array.
+        try { if (Array.isArray(v)) return false; } catch { return false; }
+        return __ljos_instanceOf(v, index) || (root && __ljos_isGroup(v));
+      },
+    });
   };
-  put(globalThis.__ljos_typeStatics?.[name]);
-  if (url !== undefined) put(globalThis.__ljos_typeStaticsAt?.[name]?.(url));
-  return face;
-};
+  globalThis.__ljos_typeFace = (enums, index, root) => Object.freeze(named(enums, index, root));
+  globalThis.__ljos_typeFaceAt = (enums, index, root, name, url) => {
+    const face = named(enums, index, root);
+    const put = (statics) => {
+      for (const [key, d] of Object.entries(Object.getOwnPropertyDescriptors(statics ?? {})))
+        Object.defineProperty(face, key, { ...d, enumerable: false });
+    };
+    put(globalThis.__ljos_typeStatics?.[name]);
+    if (url !== undefined) put(globalThis.__ljos_typeStaticsAt?.[name]?.(url));
+    return Object.freeze(face);
+  };
+}
 // Qt 6.11: `value as Type` is null where the value is not of the type, where
 // it is no object, and where what stands for the type is none. A singleton
 // type stands for its one object.
@@ -166,20 +175,17 @@ impl Engine {
         Some(index)
     }
 
-    /// `__ljos_instanceOf(value, index)`: whether `value` is an object of the
-    /// engine's whose type is the one at `index`, or derives from it. Every
+    /// `__ljos_instanceOf(value, index)`, where `value` is the object `o`:
+    /// whether its type is the one at `index`, or derives from it. Every
     /// object is a `QtObject`, what a type attaches (`item.Keys`) too, whose
     /// type names no base.
-    pub(crate) fn instance_of(&self, value: &JsValue, index: usize) -> bool {
-        let JsValue::Object(o) = value else {
-            return false;
-        };
+    pub(crate) fn instance_of(&self, o: ObjectId, index: usize) -> bool {
         let all = self.extension::<TypeFaces>();
         let faces = all.faces.borrow();
         let Some((ty, _, _)) = faces.get(index) else {
             return false;
         };
-        self.meta_of(crate::js::u64_to_obj(*o))
+        self.meta_of(o)
             .is_some_and(|meta| is_root(ty) || meta.inherits(ty))
     }
 }

@@ -474,6 +474,15 @@ fn base(e: &Expression<'_>, optional: bool) -> Result<Box<Expr>, Refused> {
     })
 }
 
+/// `object[key]`: a key written out that may be an enum's is read as
+/// `object.Key` is, whose value the compiler has.
+fn element(object: Box<Expr>, key: &Expression<'_>) -> Result<Expr, Refused> {
+    Ok(match tier1::type_key(key) {
+        Some(name) => Expr::Member(object, name.to_string()),
+        None => Expr::Index(object, boxed(key)?),
+    })
+}
+
 fn call_expr(it: &oxc_ast::ast::CallExpression<'_>) -> Result<Expr, Refused> {
     if it.optional {
         return Err(refused("optional chaining", "a call"));
@@ -516,7 +525,7 @@ fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
             Expr::Member(base(&it.object, it.optional)?, it.property.name.to_string())
         }
         Expression::ComputedMemberExpression(it) => {
-            Expr::Index(base(&it.object, it.optional)?, boxed(&it.expression)?)
+            element(base(&it.object, it.optional)?, &it.expression)?
         }
         Expression::ChainExpression(it) => {
             let inner = match &it.expression {
@@ -525,7 +534,7 @@ fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
                     Expr::Member(base(&m.object, m.optional)?, m.property.name.to_string())
                 }
                 ChainElement::ComputedMemberExpression(m) => {
-                    Expr::Index(base(&m.object, m.optional)?, boxed(&m.expression)?)
+                    element(base(&m.object, m.optional)?, &m.expression)?
                 }
                 _ => return Err(refused("optional chaining", "")),
             };

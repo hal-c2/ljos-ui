@@ -3,7 +3,7 @@
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use ljos_js::{FnId, HostError, HostObjects, HostTypeId, JsHost, JsValue, Scope};
+use ljos_js::{FnId, HostError, HostObjects, HostTypeId, JsHost, JsRef, JsValue, Scope};
 
 #[derive(Default)]
 pub struct Obj {
@@ -30,6 +30,10 @@ pub struct Store {
     pub reenter: RefCell<Option<FnId>>,
     pub released: RefCell<Vec<u64>>,
     pub gets: std::cell::Cell<u64>,
+    /// The types objects are named by, and what stands for each.
+    pub named: RefCell<HashMap<u64, u32>>,
+    pub statics: RefCell<Vec<JsRef>>,
+    pub asked: std::cell::Cell<u64>,
 }
 
 impl Store {
@@ -113,6 +117,15 @@ impl HostObjects for Store {
             }
             _ => Ok(JsValue::Array(args.to_vec())),
         }
+    }
+
+    fn named_type(&self, obj: u64) -> Option<u32> {
+        self.asked.set(self.asked.get() + 1);
+        self.named.borrow().get(&obj).copied()
+    }
+
+    fn type_statics<'js>(&self, _scope: &Scope<'js>, ty: u32) -> Option<JsRef> {
+        self.statics.borrow().get(ty as usize).cloned()
     }
 
     fn released(&self, obj: u64) {

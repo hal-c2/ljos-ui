@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use ljos_ir::aot::{BinaryOp, Body, Code, Expr, Module, Refused, Stmt, UnaryOp};
-use ljos_ir::{Arg, Binding, BindingKind, CompiledFile, ExprId, ImportSource, Resolved};
+use ljos_ir::{Arg, Binding, BindingKind, CompiledFile, ExprId, ImportSource, Resolved, TypeRef};
 
 use crate::{no, number};
 
@@ -777,6 +777,23 @@ impl<'p> Dyn<'p> {
             Expr::Bool(b) => format!("rt::Value::Bool({b})"),
             Expr::Null => "rt::Value::Null".into(),
             Expr::Undefined => "rt::Value::Undefined".into(),
+            // The name alone is the type's too, whose keys may be read of it
+            // later (`rows["Near"]`); the code would have the object only.
+            Expr::Name(name)
+                if self.lookup(name).is_none()
+                    && matches!(
+                        self.param_of(name),
+                        Some((
+                            _,
+                            Arg::Attached {
+                                ty: TypeRef::Component { .. },
+                                ..
+                            }
+                        ))
+                    ) =>
+            {
+                return Err(no("attached object", name));
+            }
             Expr::Name(name) => self.name(name)?,
             Expr::Member(base, name) => self.member(base, name)?,
             Expr::Index(base, index) => {
@@ -906,13 +923,22 @@ impl<'p> Dyn<'p> {
             let Some(label) = self.chains.last().cloned() else {
                 return Err(no("optional chaining", "outside a chain"));
             };
-            let b = self.expr(inner, true)?;
+            let b = self.object(inner)?;
             let x = self.local();
             return Ok(format!(
                 "{{ let {x} = {b}; if rt::make::nullish(&{x}) {{ break {label} rt::Value::Undefined; }} {x} }}"
             ));
         }
-        self.expr(base, true)
+        self.object(base)
+    }
+
+    /// What a member is read from or written to: a name has the object
+    /// itself.
+    fn object(&mut self, e: &'p Expr) -> Result<String, Refused> {
+        match e {
+            Expr::Name(name) => self.name(name),
+            _ => self.expr(e, true),
+        }
     }
 
     fn name(&mut self, name: &str) -> Result<String, Refused> {
@@ -921,7 +947,7 @@ impl<'p> Dyn<'p> {
         }
         if let Some((i, arg)) = self.param_of(name) {
             return match arg {
-                Arg::Namespace { .. } => Err(no("import namespace", name)),
+                Arg::Namespace { .. } | Arg::Types { .. } => Err(no("import namespace", name)),
                 Arg::Type(_) => Err(no("type as a value", name)),
                 Arg::Dynamic(_) => Err(no("a name found at run time", name)),
                 Arg::Core(_) => Err(no("Ljos.Core", name)),
@@ -1068,7 +1094,7 @@ impl<'p> Dyn<'p> {
         }
         match (f.as_str(), &args[..]) {
             ("__ljos_vt", [object, Expr::String(name)]) => {
-                let o = self.expr(object, true)?;
+                let o = self.object(object)?;
                 let x = self.local();
                 Ok(Some(format!("{{ let {x} = {o}; f.get(&{x}, {name:?})? }}")))
             }
@@ -1520,7 +1546,7 @@ impl<'p> Dyn<'p> {
             Expr::Member(base, name) => {
                 let object = match self.value_at(base)? {
                     Some(o) => o,
-                    None => self.expr(base, true)?,
+                    None => self.object(base)?,
                 };
                 self.effects = true;
                 let value = self.expr(value, true)?;
@@ -1561,7 +1587,7 @@ impl<'p> Dyn<'p> {
                 ))
             }
             Expr::Member(base, name) => {
-                let object = self.expr(base, true)?;
+                let object = self.object(base)?;
                 self.effects = true;
                 let o = self.local();
                 Ok(format!(

@@ -574,7 +574,11 @@ pub(crate) fn resolve_arg(e: &Engine, inst: &Instance, arg: &Arg, function: bool
         Arg::Singleton(ty) => e
             .singleton_object(ty, Some(inst.context))
             .map(Value::Object),
-        Arg::Type(_) | Arg::Namespace { .. } | Arg::Holder { .. } | Arg::Core(_) => None,
+        Arg::Type(_)
+        | Arg::Namespace { .. }
+        | Arg::Types { .. }
+        | Arg::Holder { .. }
+        | Arg::Core(_) => None,
     }
 }
 

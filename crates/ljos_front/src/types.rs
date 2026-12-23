@@ -10,7 +10,7 @@
 //! §4.24). What the runtime's own types have comes from the [`TypeOracle`];
 //! what a component has, from the file that declares it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::{
     imports::{self, PRELUDE, Resolved},
@@ -305,6 +305,55 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             return Some(found);
         }
         stand_in.and_then(|uri| self.standing_in(uri))
+    }
+
+    /// Every type the file has behind the import name `alias` (`import
+    /// QtQuick as Q`, `import "kit" as Kit`, `import * as Kit from
+    /// "./Kit.ljos"`), by its name and in the names' order: what
+    /// [`find`](Self::find) gives for `alias.Name`, of every `Name` there
+    /// is. A name of a module that only stands in is not known to be one
+    /// of its types, so it is left out.
+    pub fn types_behind(&self, alias: &str) -> Vec<(String, Found<O::Type>)> {
+        let Some(summary) = self.project.summary(self.file) else {
+            return Vec::new();
+        };
+        let mut names = BTreeSet::new();
+        let imports = summary.imports.iter();
+        for import in imports.filter(|import| import.alias.as_deref() == Some(alias)) {
+            match &import.source {
+                Source::Module(uri) => {
+                    names.extend(self.oracle.type_names(uri));
+                    let own = self.project.module_type_names(uri);
+                    names.extend(own.map(str::to_string));
+                    if uri == CONTROLS
+                        && let Some(style) = self.project.controls_style()
+                    {
+                        let own = self.project.module_type_names(&style.name);
+                        names.extend(own.map(str::to_string));
+                        for style in std::iter::once(&style.name).chain(&style.fallback) {
+                            let uri = ControlsStyle::builtin_module(style);
+                            names.extend(self.oracle.type_names(&uri));
+                        }
+                    }
+                }
+                Source::Path(path) => {
+                    let dir = self.project.import_dir(self.file, path);
+                    let files = self.project.directory_type_names(&dir);
+                    names.extend(files.map(str::to_string));
+                }
+            }
+        }
+        if let Some(file) = self.qualified_file(summary, alias) {
+            names.extend(imports::exports(self.project, &file));
+        }
+        names
+            .into_iter()
+            .filter(|name| name.starts_with(|c: char| c.is_ascii_uppercase()))
+            .filter_map(|name| {
+                let found = self.find(&[alias, &name])?;
+                (!matches!(found.origin, Origin::StandIn(_))).then_some((name, found))
+            })
+            .collect()
     }
 
     /// The type `name` the import `source`, under the name `qualifier`,

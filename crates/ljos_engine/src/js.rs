@@ -280,6 +280,8 @@ pub(crate) struct JsState {
     pub(crate) calling: Cell<Option<crate::incubator::dynamic::Calling>>,
     /// The faces of `list<T>` properties scripts hold (list_faces.rs).
     pub(crate) lists: crate::list_faces::ListFaces,
+    /// What scripts hold by the names of types (incubator/named.rs).
+    pub(crate) named: crate::incubator::named::NamedValues,
     /// The functions devtools scripts run in, made with the names they use
     /// once a tool runs one (devtools.rs), so an application no tool looks
     /// at does not pay for them.
@@ -318,6 +320,7 @@ impl JsState {
             .borrow_mut()
             .retain(|c| !objects.contains(&c.sender));
         self.lists.forget(objects);
+        self.named.forget(objects);
     }
 
     /// The class an object of `meta` prints as, named as Qt's engine names
@@ -680,6 +683,14 @@ impl HostObjects for EngineHost {
         }
     }
 
+    fn named_type(&self, obj: u64) -> Option<u32> {
+        self.engine().ok()?.named_type(u64_to_obj(obj))
+    }
+
+    fn type_statics<'js>(&self, scope: &Scope<'js>, ty: u32) -> Option<JsRef> {
+        self.engine().ok()?.type_statics(scope, ty)
+    }
+
     fn get<'js>(&self, scope: &Scope<'js>, obj: u64, prop: u32) -> Result<JsValue, HostError> {
         let engine = self.engine()?;
         // A live object is no reload's to forward.
@@ -886,6 +897,7 @@ impl HostObjects for EngineHost {
             JsValue::Number(n) if crate::types::is_whole_int(*n) => Some("int"),
             JsValue::Null => Some("std::nullptr_t"),
             JsValue::Object(_) => Some("QObject*"),
+            JsValue::Handle(r) if scope.wrapped(r).is_some() => Some("QObject*"),
             JsValue::LiveList { .. } => Some("QQmlListReference"),
             // No property but a var takes a function.
             JsValue::Handle(r)
@@ -966,7 +978,7 @@ impl HostObjects for EngineHost {
 
     fn list_append<'js>(
         &self,
-        _scope: &Scope<'js>,
+        scope: &Scope<'js>,
         obj: u64,
         prop: u32,
         item: JsValue,
@@ -975,7 +987,7 @@ impl HostObjects for EngineHost {
         let (id, p) = (u64_to_obj(obj), PropIndex(prop));
         engine.note_written(id);
         // Only an object can be in a list of objects.
-        let JsValue::Object(item) = item else {
+        let Some(item) = scope.object_of(&item) else {
             return Ok(());
         };
         engine
@@ -1161,10 +1173,7 @@ impl HostObjects for EngineHost {
         // A handler connected by code a boundary discards outlasts it.
         engine.note_written(sender);
         let sig = SignalIndex(signal);
-        let receiver = match &this {
-            JsValue::Object(o) => Some(u64_to_obj(*o)),
-            _ => None,
-        };
+        let receiver = scope.object_of(&this).map(u64_to_obj);
         let f = func.clone();
         let handler = move |e: &Engine, args: &[Value]| {
             let args: Vec<JsValue> = args.iter().map(|a| e.to_js(a)).collect();
@@ -1347,6 +1356,7 @@ impl Engine {
             budget: Cell::new(None),
             calling: Cell::new(None),
             lists: crate::list_faces::ListFaces::default(),
+            named: crate::incubator::named::NamedValues::default(),
             devtools: core::cell::OnceCell::new(),
             customs: RefCell::new(Vec::new()),
             plain_writes: Cell::new(0),
@@ -1753,7 +1763,9 @@ impl Engine {
         if matches!(ty, TypeTag::Real) {
             match &v {
                 JsValue::Object(_) | JsValue::Typed(..) => return Value::Real(f64::NAN),
-                JsValue::Handle(r) if !scope.is_function(r) && !self.is_face(r) => {
+                JsValue::Handle(r)
+                    if !scope.is_function(r) && !self.is_face(r) && scope.wrapped(r).is_none() =>
+                {
                     return Value::Real(scope.number(&v));
                 }
                 _ => {}
@@ -1797,6 +1809,14 @@ impl Engine {
                 // The face of a list property: the list it stands for.
                 if let Some(list) = self.face_list(&r) {
                     return list;
+                }
+                // An object by the name of a type (incubator/named.rs). A
+                // `var` keeps the name with it, whose keys a script may
+                // still read; anything else takes the object.
+                if !matches!(ty, TypeTag::Var)
+                    && let Some(o) = scope.wrapped(&r)
+                {
+                    return Value::Object(u64_to_obj(o));
                 }
                 // A value type refuses a function and a Date by their names
                 // rather than reading them as an object without the fields.
@@ -1933,6 +1953,9 @@ impl Engine {
             JsValue::Handle(r) if depth < DATA_DEPTH && !scope.is_function(&r) => {
                 if let Some(list) = self.face_list(&r) {
                     return list;
+                }
+                if let Some(o) = scope.wrapped(&r) {
+                    return Value::Object(u64_to_obj(o));
                 }
                 if r.is_array() {
                     let items = scope.array_items(&r).unwrap_or_default();
@@ -2183,21 +2206,18 @@ impl Engine {
         let w = weak;
         // What a type attached to an object, made on first use; `undefined`
         // for what is not an object of the engine's or a type that attaches.
-        let attached: HostFn = Rc::new(move |_scope, args| {
-            let (
-                Some(inner),
-                [
-                    JsValue::Object(o),
-                    JsValue::String(module),
-                    JsValue::String(name),
-                ],
-            ) = (w.upgrade(), args)
+        let attached: HostFn = Rc::new(move |scope, args| {
+            let (Some(inner), [o, JsValue::String(module), JsValue::String(name)]) =
+                (w.upgrade(), args)
             else {
+                return Ok(JsValue::Undefined);
+            };
+            let Some(o) = scope.object_of(o) else {
                 return Ok(JsValue::Undefined);
             };
             let engine = Engine::from_inner(inner);
             Ok(engine
-                .attached_by_name(u64_to_obj(*o), module, name)
+                .attached_by_name(u64_to_obj(o), module, name)
                 .map_or(JsValue::Undefined, |a| engine.to_js(&Value::Object(a))))
         });
         let w = Rc::downgrade(&self.inner);
@@ -2254,12 +2274,39 @@ impl Engine {
         // `value instanceof Type`, asked by what stands for the type
         // (incubator/types.rs).
         let w = Rc::downgrade(&self.inner);
-        let instance_of: HostFn = Rc::new(move |_scope, args| {
+        let instance_of: HostFn = Rc::new(move |scope, args| {
             let (Some(inner), [value, JsValue::Number(index)]) = (w.upgrade(), args) else {
                 return Ok(JsValue::Bool(false));
             };
+            Ok(JsValue::Bool(scope.object_of(value).is_some_and(|o| {
+                Engine::from_inner(inner).instance_of(u64_to_obj(o), *index as usize)
+            })))
+        });
+        // The types behind the name of an import (incubator/named.rs).
+        let w = Rc::downgrade(&self.inner);
+        let type_in: HostFn = Rc::new(move |scope, args| {
+            let (
+                Some(inner),
+                [
+                    JsValue::Number(table),
+                    JsValue::Number(reader),
+                    JsValue::String(name),
+                ],
+            ) = (w.upgrade(), args)
+            else {
+                return Ok(JsValue::Undefined);
+            };
+            Ok(Engine::from_inner(inner).named_type_js(scope, *table as u32, *reader as u32, name))
+        });
+        let w = Rc::downgrade(&self.inner);
+        let has_type_in: HostFn = Rc::new(move |_scope, args| {
+            let (Some(inner), [JsValue::Number(table), JsValue::String(name)]) =
+                (w.upgrade(), args)
+            else {
+                return Ok(JsValue::Bool(false));
+            };
             Ok(JsValue::Bool(
-                Engine::from_inner(inner).instance_of(value, *index as usize),
+                Engine::from_inner(inner).has_type_in(*table as u32, name),
             ))
         });
         // The file and line of the first frame of a stack that is a place
@@ -2298,6 +2345,15 @@ impl Engine {
             .map_err(EngineError::js)?;
         js.host
             .eval_script("modules", MODULES)
+            .map_err(EngineError::js)?;
+        js.host
+            .set_global_function("__ljos_typeIn", type_in)
+            .map_err(EngineError::js)?;
+        js.host
+            .set_global_function("__ljos_hasTypeIn", has_type_in)
+            .map_err(EngineError::js)?;
+        js.host
+            .eval_script("named-types", crate::incubator::named::NAMED_TYPES)
             .map_err(EngineError::js)?;
         js.host
             .set_global_function("__ljos_wallNow", wall_now)
@@ -2365,9 +2421,15 @@ impl Engine {
 
 /// `__ljos_module(module)`: the types of a module a script imports under a
 /// name.
-const MODULES: &str = "globalThis.__ljos_module = (module) => new Proxy({}, {\n\
-                   get: (_, name) => typeof name === 'string' ? __ljos_type(module, name) : undefined\n\
-                 });";
+const MODULES: &str = r#"
+globalThis.__ljos_module = (module) => {
+  const type = (name) => (typeof name === "string" ? __ljos_type(module, name) : undefined);
+  return new Proxy(Object.freeze({}), {
+    get: (none, name) => type(name) ?? none[name],
+    has: (none, name) => type(name) !== undefined || name in none,
+  });
+};
+"#;
 
 /// The enums by name on `Qt`. The older tables come after: a key they also
 /// have is written again with the same number.
@@ -2391,6 +2453,7 @@ pub(crate) fn compile_globals_ahead() {
             ("error-place", ERROR_PLACE),
             ("types", crate::incubator::types::TYPE_FACES),
             ("modules", MODULES),
+            ("named-types", crate::incubator::named::NAMED_TYPES),
             ("value-types", value_faces::FACES),
             ("prelude", PRELUDE),
             ("colors", value_faces::COLORS),

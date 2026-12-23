@@ -754,6 +754,10 @@ impl Engine {
                     .flat_map(|b| &b.params)
                     .any(|p| match singleton_read(&p.arg) {
                         Some(Read::Type(t)) => self.singleton_windowed(t, seen),
+                        Some(Read::Behind(types)) => types.iter().any(|t| {
+                            t.kind == ljos_ir::NamedTypeKind::Singleton
+                                && self.singleton_windowed(&t.ty, seen)
+                        }),
                         // A name the compiler left to the run time
                         // ([`Engine::singleton_named`]).
                         Some(Read::Named(name)) => {
@@ -969,6 +973,8 @@ impl Engine {
                     let file = template.file.clone();
                     let allocated = |obj| {
                         all.entries.borrow_mut()[handle].state = State::Making(Some(obj));
+                        #[cfg(feature = "js")]
+                        self.mark_singleton(obj);
                         // A window's own: what its scripts read is the window's.
                         if let Some(s) = scope
                             && let Some(c) = self.context_of(obj)
@@ -988,7 +994,11 @@ impl Engine {
                 }
                 Kind::Native(native) => self
                     .create_with(MetaRef::Static(native.meta), (native.make)(self), None)
-                    .map(|obj| (obj, None)),
+                    .map(|obj| {
+                        #[cfg(feature = "js")]
+                        self.mark_singleton(obj);
+                        (obj, None)
+                    }),
                 Kind::Keys(_) => unreachable!("returned above"),
             })
         }));
@@ -1443,6 +1453,8 @@ impl Engine {
             seen: all.sources.get(),
         };
         drop(entries);
+        #[cfg(feature = "js")]
+        self.mark_singleton(obj);
         // A retry was due: what read the name while it waited reads the
         // given object now, or it would hold the miss until the next change.
         if let Some(woken) = waits {
@@ -1519,6 +1531,8 @@ impl Engine {
 /// What may be a singleton in what a script is given.
 enum Read<'a> {
     Type(&'a TypeRef),
+    /// One of the types behind the name of an import.
+    Behind(&'a [ljos_ir::NamedType]),
     Named(&'a str),
 }
 
@@ -1527,6 +1541,7 @@ enum Read<'a> {
 fn singleton_read(arg: &ljos_ir::Arg) -> Option<Read<'_>> {
     match arg {
         ljos_ir::Arg::Singleton(t) => Some(Read::Type(t)),
+        ljos_ir::Arg::Types { types, .. } => Some(Read::Behind(types)),
         ljos_ir::Arg::Dynamic(name) => Some(Read::Named(name)),
         ljos_ir::Arg::Context {
             fallback: Some(f), ..

@@ -24,6 +24,16 @@ pub trait TypeOracle {
     /// module's own, or of a module that comes with it.
     fn module_type(&self, uri: &str, name: &str) -> Option<Self::Type>;
 
+    /// Every name [`module_type`](Self::module_type) finds a type of `uri`
+    /// the runtime has by: what a script may ask an import name for with a
+    /// key that is only known when it runs (`Q[name]`). A type that is only
+    /// described is left out, so what is compiled is the same whichever
+    /// descriptions the build has. An oracle that cannot tell lists none,
+    /// and such a key then finds nothing.
+    fn type_names(&self, _uri: &str) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Whether the module `uri` has its type `name` only through a module
     /// that comes with it, as `QtQuick` has `QtQml`'s `Timer` and
     /// `QtQuick.Controls` a style's `Button`: of two imports with a type of
@@ -413,6 +423,14 @@ impl TypeOracle for QtTypeOracle {
 
     fn module_type(&self, uri: &str, name: &str) -> Option<QtType> {
         qt_types::module(uri)?.type_named(name).map(QtType)
+    }
+
+    fn type_names(&self, uri: &str) -> Vec<String> {
+        qt_types::module(uri).map_or_else(Vec::new, |module| {
+            let names = module.type_names().into_iter();
+            let built = |name: &&str| module.type_named(name).is_some_and(|ty| ty.is_built);
+            names.filter(built).map(str::to_string).collect()
+        })
     }
 
     fn only_brings(&self, uri: &str, name: &str) -> bool {

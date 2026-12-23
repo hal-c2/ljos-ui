@@ -1906,15 +1906,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// `member`, where the member is written: one the value does not have
     /// has no type. Where the compiler reports it too, its report is kept.
-    /// `object` is the receiver as written, to name it in a fix.
+    /// `object` is the receiver as written, to name it in a fix, and `named`
+    /// where the name is.
     fn member_at(
         &mut self,
         receiver: Ty,
-        property: &ljos_syntax::js::IdentifierName<'a>,
+        (name, named): (&str, Span),
         object: &Expression<'a>,
     ) -> Ty {
-        let name = property.name.as_str();
-        if self.forbid_member(name, property.span) {
+        if self.forbid_member(name, named) {
             return Ty::ERROR;
         }
         let parts = self.arena.members(receiver);
@@ -1926,20 +1926,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 self.report(
                     Code::TsReadonly,
                     format!("`{name}` changes the array, and it is {word}: build a new one"),
-                    property.span,
+                    named,
                 );
                 let mutable = self.arena.array(elem, false);
                 return self.member(mutable, name);
             }
         }
-        if self.script_member(receiver, name, property.span) {
+        if self.script_member(receiver, name, named) {
             return Ty::ERROR;
         }
         for &part in &parts {
             if let Some(index) = self.module_of(part)
                 && self.exported(index, name).0.is_none()
             {
-                self.not_exported(index, name, Space::Value, property.span);
+                self.not_exported(index, name, Space::Value, named);
                 return Ty::ERROR;
             }
         }
@@ -1950,7 +1950,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             );
             if checked && self.member_one(part, name).is_none() {
                 if self.destroys(part, name) {
-                    return self.forbidden(name, DESTROY_RULE, property.span);
+                    return self.forbidden(name, DESTROY_RULE, named);
                 }
                 let of = self.text(object.span());
                 // What is not known to have the member is narrowed, as
@@ -1976,7 +1976,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // as tsc says it; a member it has not is said at its name.
                 let at = match self.arena.kind(part) {
                     Kind::Unknown | Kind::NonNullish | Kind::Null => object.span(),
-                    _ => property.span,
+                    _ => named,
                 };
                 return self.untyped(name, &fix, at);
             }
@@ -2011,6 +2011,29 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             other => format!("[{}]", self.text(other.span())),
         };
         self.script_member(object, &name, index.span())
+    }
+
+    /// The names `object[index]` reads where `object` is what the name of a
+    /// type or of an import stands for and `index` is known to the letter
+    /// (`ListView["Contain"]`, and `ListView[name]` of a `const`): each is
+    /// read, and refused, as `ListView.Contain` is.
+    fn type_keys(&self, object: Ty, index: Ty) -> Option<Vec<Box<str>>> {
+        let named = |part| match *self.arena.kind(part) {
+            Kind::Type(_) | Kind::Namespace(_) | Kind::EnumNs { .. } => true,
+            Kind::Object(o) => self
+                .kind_of(o)
+                .is_some_and(|kind| self.c.types.is_singleton(&kind)),
+            _ => false,
+        };
+        let known = |part| match self.arena.kind(part) {
+            Kind::Str(name) => Some(name.clone()),
+            _ => None,
+        };
+        let (objects, keys) = (self.arena.members(object), self.arena.members(index));
+        if objects.is_empty() || keys.is_empty() || !objects.into_iter().all(named) {
+            return None;
+        }
+        keys.into_iter().map(known).collect()
     }
 
     /// `card.DragSource`: the object the type `name` attaches to an object
@@ -2216,6 +2239,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 if self.script_index(object, &m.expression) {
                     return Ty::ERROR;
                 }
+                if let Some(names) = self.type_keys(object, index) {
+                    let named = m.expression.span();
+                    let read: Vec<Ty> = names
+                        .iter()
+                        .map(|name| self.member_at(object, (name, named), &m.object))
+                        .collect();
+                    return self.arena.union(read);
+                }
                 let mut reads = Reads::default();
                 let ty = self.index(object, index, m.span, m.expression.span(), &mut reads);
                 // The desugar reads an item of an array pattern after it
@@ -2247,7 +2278,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let object = self.link(&m.object, short);
         let object = self.optional(object, m.optional, short);
         let object = self.defined(object, m.object.span());
-        let base = self.member_at(object, &m.property, &m.object);
+        let named = (m.property.name.as_str(), m.property.span);
+        let base = self.member_at(object, named, &m.object);
         let member = match self.root_local(&m.object) {
             Some(local) => self.fact(self.text(m.span), local).unwrap_or(base),
             None => base,
@@ -8727,9 +8759,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.push_fact(key, local, ty, base);
     }
 
-    /// A key of an enum, written as a path: `Gauge.Access.Granted`.
+    /// A key of an enum, written as a path: `Gauge.Access.Granted`,
+    /// `Gauge.Access["Granted"]`.
     fn enum_key(&mut self, e: &Expression<'a>) -> Option<Ty> {
-        if !matches!(e, Expression::StaticMemberExpression(_)) {
+        if !matches!(
+            e,
+            Expression::StaticMemberExpression(_) | Expression::ComputedMemberExpression(_)
+        ) {
             return None;
         }
         self.quiet += 1;
