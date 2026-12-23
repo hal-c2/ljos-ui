@@ -174,7 +174,8 @@ pub(super) fn ensure(engine: &Engine, top: ObjectId) -> Result<ObjectId, EngineE
             let window = ljos_quick::window_item(e, top);
             let now = ljos_quick::focus::watch_active_focus_item(e, window);
             e.untrack(|| {
-                if let Some(now) = now.filter(|n| !is_inside(e, *n, o)) {
+                let now = now.filter(|n| !is_inside(e, *n, o));
+                if let Some(now) = now.filter(|_| hidden_window(e, o).is_none()) {
                     let _ =
                         e.with::<OverlayItem, _>(o, |ov| ov.keyboard.borrow_mut().content_has(now));
                 }
@@ -237,6 +238,21 @@ pub(super) fn remove_shown(engine: &Engine, overlay: ObjectId, popup: ObjectId) 
 
 // --------------------------------------------------------------- keyboard
 
+/// The window drawn in another's tree that `overlay` is over, while it is
+/// not shown: the keyboard is in another one, and stays there.
+pub(super) fn hidden_window(engine: &Engine, overlay: ObjectId) -> Option<ObjectId> {
+    engine.untrack(|| {
+        ljos_quick::layer_host(engine, overlay).filter(|w| {
+            ljos_quick::is_nested_window(engine, *w) && !ljos_quick::on_screen(engine, *w)
+        })
+    })
+}
+
+/// Whether `item` is in `window` itself, or in one of its popups.
+pub(super) fn is_in_window(engine: &Engine, item: ObjectId, window: ObjectId) -> bool {
+    engine.is_alive(item) && engine.untrack(|| ljos_quick::layer_top(engine, item)) == window
+}
+
 /// `popup` takes the keyboard of `overlay` as it opens. False when it has
 /// already taken it.
 pub(super) fn take_keyboard(engine: &Engine, overlay: ObjectId, popup: ObjectId) -> bool {
@@ -244,14 +260,25 @@ pub(super) fn take_keyboard(engine: &Engine, overlay: ObjectId, popup: ObjectId)
     // `ensure` hears of it only when the flush ends, after a popup that
     // opens in the same one has taken it, and never for a popup shown
     // before its window, whose content has not had the keyboard yet.
+    let hidden = hidden_window(engine, overlay);
     let content = ljos_quick::layer_host(engine, overlay)
+        .filter(|_| hidden.is_none())
         .map(|top| engine.untrack(|| ljos_quick::window_item(engine, top)))
         .and_then(|window| ljos_quick::focus::tree_focus_item(engine, window))
         .filter(|c| !is_inside(engine, *c, overlay));
+    // What had the keyboard while the window is not shown may be in another
+    // one, and does not get it when the popup goes (measured on Qt 6.12.1).
+    let foreign = hidden.is_some_and(|window| {
+        let last = engine.with::<OverlayItem, _>(overlay, |o| o.keyboard.borrow().content());
+        last.is_ok_and(|c| c.is_some_and(|c| !is_in_window(engine, c, window)))
+    });
     engine
         .with::<OverlayItem, _>(overlay, |o| {
             let mut k = o.keyboard.borrow_mut();
             let took = k.take(popup);
+            if took && foreign {
+                k.forget_content();
+            }
             if let Some(c) = content.filter(|_| took) {
                 k.content_has(c);
             }
