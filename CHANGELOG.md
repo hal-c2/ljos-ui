@@ -14,6 +14,13 @@ The rest is in `git log`.
   told as `left-out`, and a file that imports such a script or shader does
   not compile. A `.ljos` file that is a link keeps its name: the `.qml` file
   beside it is not read for it.
+- `Item` has `containmentMask`: another item, or an object with a
+  `contains(point)` function, that says which points are in the item for
+  `contains()`, `childAt()`, the pointer, hover and drops, outside its
+  bounds too. A Rust item that compares a point with its `width` and
+  `height` to know whether the pointer is on it asks
+  `ljos_quick::contains_point` instead. A `ljos_render::PaintItem` made by
+  hand has a `hit_beyond`, false for a node hit in its rectangle alone.
 - The items of a hidden `Window`, and of one in a hidden or disabled
   `WindowContainer`, keep their `visible` and `enabled`, as on Qt: hiding a
   window no longer makes them read `visible: false`. An animation of an

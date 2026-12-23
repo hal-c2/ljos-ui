@@ -84,6 +84,47 @@ Item {
 
 Here the first box is painted on top because of `z: 1`, but `childAt(10, 10)` returns the box declared last (`hit: under`).
 
+## Choose where an item is pressed
+
+An item is pressed, hovered and dropped on inside its rectangle. Set `containmentMask` to change that: the item is then where the mask says, and `contains()` and `childAt()` agree. A mask is one of two things:
+
+- Another `Item`. Its `x`, `y`, `width` and `height` are read in the masked item's coordinates, and it need not be visible. A `Shape` with `containsMode: Shape.FillContains` masks by its paths.
+- Any object with a `contains(p: point): bool` function.
+
+A mask can reach outside the item, which gives a small item a target that is easier to hit. It never reaches past an ancestor's `clip`, and it does not change where the item's children are pressed.
+
+```ljos
+import Ljos.Ui
+import Ljos.Core
+
+Item {
+    id: root
+    width: 200; height: 100
+
+    component Dot: Rectangle {
+        id: dot
+        property real from: -8
+        property real to: 16
+        width: 8; height: 8; radius: 4
+        fill: hover.hovered ? palette.highlight : palette.mid
+        Accessible.role: Accessible.Button
+        Accessible.name: dot.objectName
+        containmentMask: Object {
+            function contains(p: point): bool {
+                return p.x >= dot.from && p.x < dot.to && p.y >= -8 && p.y < 16
+            }
+        }
+        Hover { id: hover }
+        Tap { onTapped: console.log(`tapped ${dot.objectName}`) }
+    }
+
+    Dot { objectName: "first"; x: 40; y: 40; to: 10 }
+    Dot { objectName: "second"; x: 52; y: 40; from: -2 }
+}
+```
+
+The dots are 8 pixels wide with 24-pixel targets that would overlap. Each mask gives up the side nearest its neighbour, so a press between them always finds the closer dot.
+
 ## Rectangle, corners and antialiasing
 
 `Rectangle` paints a filled box with an optional border and rounded corners. Its defaults are `color: "#ffffff"`, `radius: 0`, `border.width: 1` and `border.color: "#000000"`, where `border` is a grouped `RectangleBorder` property. A `Rectangle` reports its colour as lowercase hex, so `"#0000FF"` reads back as `"#0000ff"`.
