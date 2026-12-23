@@ -56,7 +56,8 @@ use ljos_engine::{
     ObjectId, OverrideContent, OverrideId, PropIndex, Provenance, RestoreMode, Value,
 };
 use ljos_render::{
-    ClipSpec, FrameSnapshot, ImageHandle, NodeId, RenderTree, hit_test, hit_test_seen, kurbo,
+    ClipSpec, DisplayList, FrameSnapshot, ImageHandle, NodeId, RenderTree, hit_test, hit_test_seen,
+    kurbo,
 };
 use ljos_runtime::{FrameBudget, Scheduler, Time};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -1335,6 +1336,9 @@ struct SourcePicture {
     /// picture its first frame ends with: an item nothing showed until it
     /// was sampled has what it paints installed later in that frame.
     frame: u64,
+    /// What a ShaderEffectSource that is not live and is in its own source
+    /// painted before that frame, which is what its picture has of itself.
+    own: Option<Arc<DisplayList>>,
 }
 
 /// Records a change; calls the waker on the clean-to-dirty edge only.
@@ -2197,11 +2201,15 @@ impl QuickScene {
         };
         // What is in a hidden item paints only once something is found to
         // show that item, and what it shows in turn is found a round later:
-        // a chain of pictures takes a round more for each.
+        // a chain of pictures takes a round more for each. A link found in
+        // the middle of one changes nothing in the window yet, so an
+        // unchanged picture ends this only when nothing new is sampled.
         let mut rounds = 0;
         while rounds < 3 + self.effect_base.len() + self.source_base.len() + self.layer_base.len() {
             rounds += 1;
-            if synced.as_ref().is_some_and(|s| Arc::ptr_eq(s, &snap)) {
+            if synced.as_ref().is_some_and(|s| Arc::ptr_eq(s, &snap))
+                && self.content_synced.1 == self.items_gen
+            {
                 break;
             }
             let installed = self.sync_content_effects(engine, &snap);
@@ -3517,9 +3525,7 @@ impl QuickScene {
         let drawn: FxHashSet<NodeId> = (layers.chain(sources))
             .filter_map(|o| self.items.get(o).map(|e| e.node))
             .collect();
-        !drawn.is_empty()
-            && (nodes.iter())
-                .any(|n| drawn.contains(n) || sampled_around(&self.tree, *n, &drawn) > 0)
+        !drawn.is_empty() && nodes.iter().any(|n| in_sampled(&self.tree, *n, &drawn))
     }
 
     /// Marks what samples one of `taken` to be painted again. Its nodes.
@@ -3547,36 +3553,20 @@ impl QuickScene {
     /// item", and hiding it is the user's choice. Drawn again only when
     /// what the source shows changed. The nodes of those that were.
     fn draw_effects(&mut self, engine: &Engine) -> Vec<NodeId> {
-        // What an effect samples (a mask is usually hidden), and so each
-        // effect in it, is drawn even while hidden.
-        let by_effects: FxHashSet<NodeId> = (self.effect_base.values())
+        // What an effect, a ShaderEffectSource or a layer samples (a mask is
+        // usually hidden), and so each effect in it, is drawn even while
+        // hidden.
+        let sampled: FxHashSet<NodeId> = (self.effect_base.values())
             .flat_map(|(b, _)| [b.scene_source(), b.scene_mask()])
             .flatten()
-            .filter_map(|o| self.items.get(o).map(|e| e.node))
-            .collect();
-        // And so is what a ShaderEffectSource or a layer samples.
-        let sampled: FxHashSet<NodeId> = (self.source_base.values())
-            .filter_map(|(s, _)| s.source)
+            .chain(self.source_base.values().filter_map(|(s, _)| s.source))
             .chain(self.layer_base.keys().copied())
             .chain(self.picture_items.iter().copied())
             .chain(self.grab_items.iter().copied())
             .filter_map(|o| self.items.get(o).map(|e| e.node))
-            .chain(by_effects.iter().copied())
             .collect();
-        // An effect inside what another samples is drawn before it, so the
-        // outer one's picture holds the inner one's: the more sampled
-        // subtrees an effect is in, the sooner it is drawn.
-        let mut order: Vec<(usize, ObjectId)> = (self.effect_base.keys())
-            .map(|o| {
-                let inside = (self.items.get(*o).map(|e| e.node))
-                    .map_or(0, |n| sampled_around(&self.tree, n, &by_effects));
-                (inside, *o)
-            })
-            .collect();
-        order.sort_by_key(|(inside, _)| std::cmp::Reverse(*inside));
         let mut redrawn = Vec::new();
-        for &(inside, obj) in &order {
-            let obj = &obj;
+        for (obj, drawn_by_another) in &self.effects_in_order() {
             let Some((base, seen)) = self.effect_base.get_mut(obj) else {
                 continue;
             };
@@ -3624,11 +3614,71 @@ impl QuickScene {
             self.tree.mark_content_dirty(fx_node);
             redrawn.push(fx_node);
             // The effect that samples this one is drawn next, from the tree.
-            if inside > 0 {
+            if *drawn_by_another {
                 self.apply_content();
             }
         }
         redrawn
+    }
+
+    /// The effects, each after those drawn in what it samples, so that its
+    /// picture has theirs as they are now, and whether another draws it. An
+    /// effect may be what another samples, or in it. A ring of them is cut
+    /// where it closes.
+    fn effects_in_order(&self) -> Vec<(ObjectId, bool)> {
+        let node = |o: ObjectId| self.items.get(o).map(|e| e.node);
+        let mut effects: Vec<ObjectId> = self.effect_base.keys().copied().collect();
+        effects.sort_unstable();
+        let mut samplers: FxHashMap<NodeId, SmallVec<[usize; 1]>> = FxHashMap::default();
+        for (i, obj) in effects.iter().enumerate() {
+            let base = &self.effect_base[obj].0;
+            let sampled = [base.scene_source(), base.scene_mask()];
+            for n in sampled.into_iter().flatten().filter_map(node) {
+                samplers.entry(n).or_default().push(i);
+            }
+        }
+        // By effect, those that draw it: what they sample holds it, with
+        // nothing hidden in between. What is sampled is itself drawn even
+        // while hidden.
+        let drawn_by: Vec<SmallVec<[usize; 2]>> = (effects.iter().enumerate())
+            .map(|(i, obj)| {
+                let mut by: SmallVec<[usize; 2]> = SmallVec::new();
+                let mut at = node(*obj);
+                while let Some(id) = at {
+                    let here = samplers.get(&id).into_iter().flatten();
+                    by.extend(here.copied().filter(|j| *j != i));
+                    at = (self.tree.node(id))
+                        .filter(|n| !n.is_unseen() && !self.tree.is_alone(id))
+                        .and_then(|n| n.parent());
+                }
+                by
+            })
+            .collect();
+        // Depth first, an effect once all that draw it are placed: backwards,
+        // that is each before what draws it. Begun from the last, so those
+        // that have nothing to do with each other stay in their order.
+        let mut order = Vec::with_capacity(effects.len());
+        let mut seen = vec![false; effects.len()];
+        let mut path: Vec<(usize, usize)> = Vec::new();
+        for first in (0..effects.len()).rev() {
+            if std::mem::replace(&mut seen[first], true) {
+                continue;
+            }
+            path.push((first, 0));
+            while let Some((at, next)) = path.last_mut() {
+                if let Some(&by) = drawn_by[*at].get(*next) {
+                    *next += 1;
+                    if !std::mem::replace(&mut seen[by], true) {
+                        path.push((by, 0));
+                    }
+                } else {
+                    order.push((effects[*at], !drawn_by[*at].is_empty()));
+                    path.pop();
+                }
+            }
+        }
+        order.reverse();
+        order
     }
 
     /// Takes the picture of each `ShaderEffectSource`'s source that
@@ -3638,11 +3688,13 @@ impl QuickScene {
     /// just taken.
     ///
     /// A source that holds the ShaderEffectSource changes with each picture
-    /// it is given, so it is drawn again in the next frame, until the
-    /// picture comes out the same: a tunnel that ends where its pictures
+    /// it is given, so a live one is drawn again in the next frame, until
+    /// the picture comes out the same: a tunnel that ends where its pictures
     /// are smaller than a pixel, and then costs nothing. Only the `first`
-    /// round of a frame's pictures takes it, and one that is not live is
-    /// taken once.
+    /// round of a frame's pictures takes it; what a later round changes in
+    /// it is left to the next frame too. One that is not live has of itself
+    /// what it painted before the frame that takes it, however often that
+    /// frame does: nothing the first time, as Qt leaves it out.
     fn draw_shader_sources(&mut self, first: bool) -> Vec<NodeId> {
         let items = &self.items;
         self.source_base.retain(|o, _| items.contains(*o));
@@ -3668,15 +3720,26 @@ impl QuickScene {
                 })
                 .any(|o| o == src)
             };
-            if inside && (!first || (!base.live && seen.is_some() && !asked)) {
-                continue;
-            }
             let Some(src_node) = self.items.get(src).map(|e| e.node) else {
                 continue;
             };
-            let Some(snap) = self.tree.compose_subtree(src_node) else {
+            let Some(mut snap) = self.tree.compose_subtree(src_node) else {
                 continue;
             };
+            if inside && base.live && !first {
+                again |= seen.as_ref().is_none_or(|s| s.print != fingerprint(&snap));
+                continue;
+            }
+            let own = match seen.as_ref() {
+                _ if !inside || base.live => None,
+                Some(s) if s.frame == self.frame => s.own.clone(),
+                _ => self.tree.node(fx_node).and_then(|n| n.content().cloned()),
+            };
+            if inside && !base.live {
+                for item in snap.items.iter_mut().filter(|i| i.node == fx_node) {
+                    item.list.clone_from(&own);
+                }
+            }
             let print = fingerprint(&snap);
             if !asked && seen.as_ref().is_some_and(|s| s.print == print) {
                 continue;
@@ -3694,9 +3757,10 @@ impl QuickScene {
                 s._snap = snap;
                 s.update = base.update;
                 s.frame = self.frame;
+                s.own = own;
                 continue;
             }
-            again |= inside;
+            again |= inside && base.live;
             let shown = base.with_picture(picture.clone(), self.scale_factor);
             *seen = Some(SourcePicture {
                 print,
@@ -3704,6 +3768,7 @@ impl QuickScene {
                 image: picture,
                 update: base.update,
                 frame: self.frame,
+                own,
             });
             if let Some(e) = self.items.get_mut(*obj) {
                 e.paint = Some(Paint::Source(shown));
@@ -3748,6 +3813,7 @@ impl QuickScene {
                 image: picture,
                 update: 0,
                 frame: self.frame,
+                own: None,
             });
             taken.insert(*item);
         }
@@ -5682,15 +5748,16 @@ fn picture_area(tree: &RenderTree, node: NodeId, area: PictureArea) -> kurbo::Re
     )
 }
 
-/// How many of `sampled` hold `node` (itself not counted).
-fn sampled_around(tree: &RenderTree, node: NodeId, sampled: &FxHashSet<NodeId>) -> usize {
-    let mut count = 0;
-    let mut at = tree.node(node).and_then(|n| n.parent());
+/// Whether `node` is one of `sampled` or in one.
+fn in_sampled(tree: &RenderTree, node: NodeId, sampled: &FxHashSet<NodeId>) -> bool {
+    let mut at = Some(node);
     while let Some(id) = at {
-        count += usize::from(sampled.contains(&id));
+        if sampled.contains(&id) {
+            return true;
+        }
         at = tree.node(id).and_then(|n| n.parent());
     }
-    count
+    false
 }
 
 /// Whether `node` and the nodes it is in are shown, or one of them is

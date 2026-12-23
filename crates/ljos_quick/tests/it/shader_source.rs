@@ -222,6 +222,43 @@ Rectangle {
     );
 }
 
+/// One that is not live has the rest of its source in it and not itself,
+/// so there is nothing for it to settle to.
+#[test]
+fn a_source_not_live_that_holds_its_shader_effect_source_is_drawn_once() {
+    let e = engine();
+    let root = load(
+        &e,
+        r##"
+import QtQuick
+Rectangle {
+    width: 200; height: 100; color: "#000000"
+    Item {
+        id: rec; width: 80; height: 40
+        Rectangle { width: 20; height: 40; color: "#ff0000" }
+        ShaderEffectSource {
+            objectName: "s"; x: 20; width: 60; height: 40; sourceItem: rec; live: false
+        }
+    }
+}
+"##,
+    );
+    let src = find(&e, root, "s");
+    let mut s = scene(&e, root, 200.0, 100.0);
+    frame(&mut s, &e);
+    let first = painted(&s, src);
+    assert_eq!(first.pixel(0, 20), RED);
+    assert_eq!(first.pixel(first.width() / 2, 20)[3], 0, "not itself");
+    let mut frames = 1;
+    while s.needs_frame() {
+        frame(&mut s, &e);
+        frames += 1;
+        assert!(frames < 5, "still drawing after {frames} frames");
+    }
+    let last = painted(&s, src);
+    assert_eq!(last.pixel(last.width() / 2, 20)[3], 0, "nor later");
+}
+
 /// A layered item out of sight is still drawn for the effect that comes
 /// to sample it, though the frame shows the same items as before.
 #[test]
