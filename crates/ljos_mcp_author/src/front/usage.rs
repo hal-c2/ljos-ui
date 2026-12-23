@@ -32,6 +32,8 @@
 //! Methods and property reads in scripts are found only as `id.name` and
 //! `id.name(...)` where `id` is an object of the file: the front end does not
 //! infer the type of any other expression, and a guess would only add noise.
+//! A method every object has (`id.destroy()`), which no table lists, is a use
+//! of the type's as well, so a ledger's row for it is asked.
 
 use std::{
     collections::HashSet,

@@ -10,6 +10,9 @@
 //! - **supported** when Ljós's own table (`ljos.txt`) has it;
 //! - **unsupported** when it has not and Qt's table does. That needs Qt's
 //!   table, which only some machines have;
+//! - **supported** too when it is a method every object has (`destroy`,
+//!   `toString`): neither table lists one, so the reason says where it is
+//!   from;
 //! - no answer when neither table has it: a slip, or (in a build without
 //!   Qt's table) something only Qt could confirm.
 //!
@@ -27,6 +30,9 @@ use crate::{ApiStatus, Ledger, LedgerRow, MemberKind};
 /// The reason of a row derived from the table of types.
 pub const NOT_IN_TABLE: &str = "not in Ljós's type table";
 const IN_TABLE: &str = "in Ljós's type table (no ledger row)";
+/// The reason of a row for a method no table lists because every object has
+/// it.
+const ON_EVERY_OBJECT: &str = "every object has it, so no type lists it (no ledger row)";
 
 /// The status of `module.type_name[.member]`, or None when neither the
 /// ledger nor the tables know it. `member` may be a path (`font.pixelSize`)
@@ -69,7 +75,14 @@ pub fn derive(module: &str, type_name: &str, member: Option<&str>) -> Option<Led
     };
     let qt = qt_type(module, type_name);
     if let Some(kind) = ours.and_then(|ty| own.member_path(ty, qt, member)) {
-        return Some(row(kind, ApiStatus::Supported, IN_TABLE));
+        // Of a path, the last name is what is asked about.
+        let last = member.rsplit('.').next().unwrap_or(member);
+        let reason = if qt_types::on_every_object(last) {
+            ON_EVERY_OBJECT
+        } else {
+            IN_TABLE
+        };
+        return Some(row(kind, ApiStatus::Supported, reason));
     }
     let kind = qt_member(module, type_name, member)?;
     let reason = if ours.is_some() {
@@ -214,7 +227,7 @@ pub(crate) fn qt_kind(ty: &'static qt_types::Type, name: &str) -> Option<MemberK
         Some(MemberKind::Property)
     } else if ty.signal(name).is_some() {
         Some(MemberKind::Signal)
-    } else if ty.has_method(name) {
+    } else if ty.has_method(name) || ty.has_unlisted_method(name) {
         Some(MemberKind::Method)
     } else if ty.enum_value(name).is_some() {
         Some(MemberKind::Enum)
@@ -251,6 +264,9 @@ struct Ty {
     methods: HashSet<&'static str>,
     /// Enum names, aliases and keys alike: each is a name `Type.name`.
     enums: HashSet<&'static str>,
+    /// A value, which is copied, not an object: `font`, `point`.
+    is_value: bool,
+    is_uncreatable: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -364,6 +380,12 @@ impl Own {
                             }
                             for key in words {
                                 ty.enums.insert(key.split('=').next().unwrap_or(key));
+                            }
+                        }
+                        "is" => {
+                            for flag in words {
+                                ty.is_value |= flag == "value";
+                                ty.is_uncreatable |= flag == "uncreatable";
                             }
                         }
                         _ => {}
@@ -493,7 +515,29 @@ impl Own {
         {
             return Some(MemberKind::Signal);
         }
-        None
+        self.has_unlisted_method(ty, name)
+            .then_some(MemberKind::Method)
+    }
+
+    /// Whether what a script holds by the type has the method as every
+    /// object has it ([`qt_types::on_every_object`]). `Qt` is an object of
+    /// the script's, not one of QML's: it has no `destroy`, as a value and a
+    /// name that stands for enums alone have none.
+    fn has_unlisted_method(&self, ty: &Ty, name: &str) -> bool {
+        if name != qt_types::DESTROY {
+            return qt_types::OBJECT_METHODS.contains(&name);
+        }
+        let enums_alone = ty.is_uncreatable
+            && ty.prototype.is_none()
+            && ty.attached.is_none()
+            && ty.props.is_empty()
+            && ty.signals.is_empty()
+            && ty.methods.is_empty();
+        let is_qt = self
+            .types
+            .get("QtQml.Qt")
+            .is_some_and(|qt| std::ptr::eq(qt, ty));
+        !(ty.is_value || enums_alone || is_qt)
     }
 
     /// As [`member`](Self::member), then among what the type attaches to
@@ -693,6 +737,55 @@ mod tests {
         assert!(derive("QtQuick", "Nope", Some("width")).is_none());
         assert!(derive("QtQuick", "Rectangle", Some("colr")).is_none());
         assert!(derive("Nowhere", "Item", None).is_none());
+    }
+
+    /// No table lists them, so without an answer of its own `Item.destroy`
+    /// would read as a misspelt name does.
+    #[test]
+    fn what_every_object_has_is_supported_and_says_so() {
+        for (module, ty, member) in [
+            ("QtQuick", "Item", "destroy"),
+            ("QtQuick", "Rectangle", "toString"),
+            ("QtQuick", "Rectangle", "hasOwnProperty"),
+            ("QtQuick", "Keys", "destroy"),
+            ("QtQuick", "Application", "destroy"),
+            ("QtQuick", "font", "toString"),
+            ("QtQuick.Controls", "Button", "contentItem.destroy"),
+            ("QtQuick", "Text", "font.toString"),
+            ("QtQml", "Qt", "toString"),
+        ] {
+            let row = derive(module, ty, Some(member))
+                .unwrap_or_else(|| panic!("no answer for {ty}.{member}"));
+            assert_eq!(row.status, ApiStatus::Supported, "{ty}.{member}");
+            assert_eq!(
+                row.reason.as_deref(),
+                Some(ON_EVERY_OBJECT),
+                "{ty}.{member}"
+            );
+        }
+        let kind = derive("QtQuick", "Item", Some("destroy")).unwrap().kind;
+        assert_eq!(kind, MemberKind::Method);
+    }
+
+    /// Measured on Ljós: `typeof Qt.font({}).destroy` is `undefined`, and so
+    /// are a locale's and `Qt`'s. (Qt has `Qt.destroy`, so with its table
+    /// that one is a method Ljós lacks.)
+    #[test]
+    fn what_is_no_object_of_qml_s_has_no_destroy() {
+        for (module, ty, member) in [
+            ("QtQuick", "font", "destroy"),
+            ("QtQuick", "Text", "font.destroy"),
+            ("QtQml", "Locale", "destroy"),
+            ("QtQml", "Qt", "destroy"),
+        ] {
+            let row = derive(module, ty, Some(member));
+            assert!(
+                row.is_none_or(|row| row.status == ApiStatus::Unsupported),
+                "{ty}.{member}"
+            );
+        }
+        assert!(derive("QtQuick", "Item", Some("destory")).is_none());
+        assert!(derive("QtQuick", "Nope", Some("destroy")).is_none());
     }
 
     /// `Qt` is one object every script has and no module registers: its own

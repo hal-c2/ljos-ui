@@ -283,7 +283,7 @@ pub(crate) fn registry(
         .with(
             ToolDef::new::<TypeArgs>(
                 "type_lookup",
-                "Describe a QML type: base chain, default property, own properties, signals, methods, enums and attached type. Inherited members are in the types of base_chain.",
+                "Describe a QML type: base chain, default property, own properties, signals, methods, enums and attached type, and the methods every object has. Inherited members are in the types of base_chain.",
             )
             .output::<TypeInfo>(),
             {

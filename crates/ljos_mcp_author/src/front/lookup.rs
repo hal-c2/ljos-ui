@@ -122,9 +122,20 @@ pub(super) fn type_info(module: &str, name: &str) -> Result<TypeInfo, SurfaceErr
         properties,
         signals,
         methods: ty.methods.iter().map(|m| (*m).to_owned()).collect(),
+        object_methods: object_methods(|name| ty.has_unlisted_method(name)),
         enums,
         attached: ty.attached().map(|a| label(a).to_owned()),
     })
+}
+
+/// The methods every object has that `has` says the type has, `destroy` first:
+/// the one of them a file has a use for.
+fn object_methods(has: impl Fn(&str) -> bool) -> Vec<String> {
+    std::iter::once(&qt_types::DESTROY)
+        .chain(qt_types::OBJECT_METHODS)
+        .filter(|name| has(name))
+        .map(|name| (*name).to_owned())
+        .collect()
 }
 
 /// The types of the project's `ljostypes.json` files, for what the table
@@ -222,6 +233,8 @@ pub(super) fn project_type_info(
         properties,
         signals,
         methods: ty.methods.iter().map(|m| m.name.clone()).collect(),
+        // A type of the dump is one of QML's objects.
+        object_methods: object_methods(|_| true),
         enums,
         attached: ty.attached.clone(),
     }))

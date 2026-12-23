@@ -48,6 +48,9 @@ pub struct TypeInfo {
     /// arguments by these names. A property's change signal is one of them.
     pub signals: Vec<String>,
     pub methods: Vec<String>,
+    /// Methods an object of the type has as every object has them, whatever
+    /// its type: no type of `base_chain` lists one.
+    pub object_methods: Vec<String>,
     /// `Name: Key, Key`; flags are marked `(flags)`.
     pub enums: Vec<String>,
     /// The type `Name.` on another object stands for, if the type attaches

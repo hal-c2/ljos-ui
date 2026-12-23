@@ -1,6 +1,7 @@
 # Sources:
 #   docs/ARCHITECTURE.md sections 17 and 19.3
 #   https://doc.qt.io/qt-6/qml-qtqml-qt.html
+#   https://doc.qt.io/qt-6/qtqml-javascript-dynamicobjectcreation.html
 # The authoring tools are a Ljós extension: Qt has nothing to compare them with.
 
 @ljos-only @headless
@@ -9,7 +10,9 @@ Feature: What the authoring tools say Ljós has
   module registers: it is one object every script has, so what it has is
   asked of a running engine, as the rest of the table is asked of the
   engine's registry. Every function and property a script finds on `Qt` is
-  told as supported; what the engine does not put there is not.
+  told as supported; what the engine does not put there is not. A method
+  every object has, such as `destroy()`, is listed by no type: it is told as
+  supported with that for its reason, so it does not read as a misspelt name.
 
   Background:
     Given the authoring tools are connected
@@ -96,3 +99,45 @@ Feature: What the authoring tools say Ljós has
         {"query": "QtQml.Qt.noSuchFunction"}
         """
       Then the agent is refused with "not_found"
+
+  Rule: What every object has is supported, and is told apart from a misspelt name
+
+    Scenario Outline: <query> is a method every object has
+      When the agent calls the tool "api_status" with:
+        """json
+        {"query": "<query>"}
+        """
+      Then the answer's "/rows/0/status" is "supported"
+      And the answer's "/rows/0/kind" is "method"
+      And the answer's "/rows/0/reason" matches "every object has it"
+
+      Examples:
+        | query                       |
+        | QtQuick.Item.destroy        |
+        | QtQuick.Item.toString       |
+        | QtQuick.Item.hasOwnProperty |
+        | QtQuick.font.toString       |
+
+    Scenario Outline: <query> is not there
+      When the agent calls the tool "api_status" with:
+        """json
+        {"query": "<query>"}
+        """
+      Then the agent is refused with "not_found"
+
+      Examples: A misspelt name, and a value, which nothing destroys
+        | query                |
+        | QtQuick.Item.destory |
+        | QtQuick.font.destroy |
+
+    Scenario Outline: Looking up <type> lists them apart from its own methods
+      When the agent calls the tool "type_lookup" with:
+        """json
+        {"module": "QtQuick", "type": "<type>"}
+        """
+      Then the answer's "/object_methods" is <methods>
+
+      Examples:
+        | type | methods                                                                                                         |
+        | Item | ["destroy", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "toString", "valueOf"] |
+        | font | ["hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "toString", "valueOf"]            |

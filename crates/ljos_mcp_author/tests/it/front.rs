@@ -398,6 +398,20 @@ fn type_lookup_describes_a_type_with_its_chain() {
     );
 }
 
+/// No type of the chain lists them, so an answer without them reads as if
+/// `destroy` were a misspelt name.
+#[test]
+fn type_lookup_lists_the_methods_every_object_has() {
+    let item = lookup("QtQuick", "Item").unwrap();
+    assert_eq!(item.object_methods[0], "destroy");
+    assert!(item.object_methods.iter().any(|m| m == "toString"));
+    assert!(!item.methods.iter().any(|m| m == "destroy"), "{item:?}");
+
+    let font = lookup("QtQuick", "font").unwrap();
+    assert!(!font.object_methods.iter().any(|m| m == "destroy"));
+    assert!(font.object_methods.iter().any(|m| m == "toString"));
+}
+
 #[test]
 fn type_lookup_reports_attached_types() {
     let layout = lookup("QtQuick.Layouts", "Layout").unwrap();
@@ -1071,6 +1085,36 @@ fn a_member_of_an_attached_value_is_a_use_of_the_type_that_attaches() {
             "QtQuick.Controls:ScrollBar",
             nowhere
         ]
+    );
+}
+
+/// No table lists `destroy`, and its call is a use of the type's all the
+/// same: a ledger may have a row for it. The `toString` a component declares
+/// is the project's own.
+#[test]
+fn a_call_to_what_every_object_has_is_a_use_unless_the_project_declares_it() {
+    let dir = project(&[
+        (
+            "Card.qml",
+            "import QtQuick\nRectangle { function toString() { return \"card\" } }\n",
+        ),
+        (
+            "Main.qml",
+            "import QtQuick\nItem {\n    Card { id: card }\n    Text { id: label }\n    \
+             Component.onCompleted: { card.destroy(); card.toString(); label.toString(); label.destory() }\n}\n",
+        ),
+    ]);
+    let usage = LjosFrontEnd::new(dir.path()).api_uses();
+    let calls: Vec<(&str, &str)> = usage
+        .uses
+        .iter()
+        .filter(|u| u.kind == ljos_mcp_author::MemberKind::Method)
+        .filter_map(|u| Some((u.type_name.as_str(), u.member.as_deref()?)))
+        .collect();
+    assert_eq!(
+        calls,
+        [("Rectangle", "destroy"), ("Text", "toString")],
+        "{usage:?}"
     );
 }
 
