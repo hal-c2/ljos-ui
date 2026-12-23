@@ -694,6 +694,21 @@ mod tests {
         );
     }
 
+    // The checker drops a rule of style about what the desugar wrote, and a
+    // member's name in a pattern is the author's.
+    #[test]
+    fn a_member_read_by_a_pattern_is_named_by_the_source() {
+        let text = "x = p is { size: 3 }\n";
+        let out = desugar(text);
+        // The test that it is there, and the read of it.
+        let named: Vec<_> = out.text.match_indices("size").collect();
+        assert_eq!(named.len(), 2, "{}", out.text);
+        for (at, _) in named {
+            assert!(!out.map.is_written(at as u32), "{}", out.text);
+            assert_eq!(out.map.start(at as u32), text.find("size").unwrap() as u32);
+        }
+    }
+
     #[test]
     fn a_document_parses_desugared_with_its_spans_as_written() {
         let allocator = Allocator::default();

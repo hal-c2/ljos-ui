@@ -134,6 +134,7 @@ Feature: Each thing `ljos check` finds names its kind
         id: root
         Item { id: shown }
         function drop() { shown.destroy(); shown.destroy(1000) }
+        function dropByName() { shown["destroy"](); const { destroy } = shown; destroy() }
         function tell() { return shown.toString() + shown.toLocaleString() + shown.valueOf() }
         function ask() { return shown.hasOwnProperty("x") || shown.propertyIsEnumerable("x") || shown.isPrototypeOf(root) }
       }
@@ -152,6 +153,7 @@ Feature: Each thing `ljos check` finds names its kind
       Item {
         Item { id: shown }
         function drop() { shown.destroy(); return shown.toString() }
+        function dropByName() { shown["destroy"](); const { destroy } = shown; destroy() }
       }
       """
     When the files are checked

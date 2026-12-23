@@ -62,6 +62,14 @@ struct Place<'a> {
     resets: bool,
 }
 
+/// The names a key written in brackets, in a pattern or before `in` may be,
+/// as its type says them.
+struct KeyNames {
+    names: Vec<Box<str>>,
+    /// It is one of `names` and nothing else.
+    only: bool,
+}
+
 /// The name a record of the checker's gives an object literal's
 /// `[Symbol.customMatcher]` member, which no name written can be.
 pub(super) const MATCHER: &str = "[Symbol.customMatcher]";
@@ -590,7 +598,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let ty = checker.arena.open(param.ty);
                 let inner = match &p.initializer {
                     Some(initializer) => {
-                        let given = checker.expr(initializer, Some(ty));
+                        let given = checker.default_value(initializer, ty, Some(ty));
                         if ty == Ty::ERROR {
                             checker.arena.widen(given)
                         } else {
@@ -1915,7 +1923,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         (name, named): (&str, Span),
         object: &Expression<'a>,
     ) -> Ty {
-        if self.forbid_member(name, named) {
+        if self.refuse_member(receiver, name, named) {
             return Ty::ERROR;
         }
         let parts = self.arena.members(receiver);
@@ -1950,9 +1958,6 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Kind::Error | Kind::Never | Kind::Undefined | Kind::Void | Kind::Global(Global::Qt)
             );
             if checked && self.member_one(part, name).is_none() {
-                if self.destroys(part, name) {
-                    return self.forbidden(name, DESTROY_RULE, named);
-                }
                 let of = self.text(object.span());
                 // What is not known to have the member is narrowed, as
                 // TypeScript narrows it: the fix names how. Only a path
@@ -2019,22 +2024,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// (`ListView["Contain"]`, and `ListView[name]` of a `const`): each is
     /// read, and refused, as `ListView.Contain` is.
     fn type_keys(&self, object: Ty, index: Ty) -> Option<Vec<Box<str>>> {
-        let named = |part| match *self.arena.kind(part) {
+        let named = |part: &Ty| match *self.arena.kind(*part) {
             Kind::Type(_) | Kind::Namespace(_) | Kind::EnumNs { .. } => true,
             Kind::Object(o) => self
                 .kind_of(o)
                 .is_some_and(|kind| self.c.types.is_singleton(&kind)),
             _ => false,
         };
-        let known = |part| match self.arena.kind(part) {
-            Kind::Str(name) => Some(name.clone()),
-            _ => None,
-        };
-        let (objects, keys) = (self.arena.members(object), self.arena.members(index));
-        if objects.is_empty() || keys.is_empty() || !objects.into_iter().all(named) {
-            return None;
-        }
-        keys.into_iter().map(known).collect()
+        let keys = self.key_names(index);
+        (keys.only && self.arena.parts(object).iter().all(named)).then_some(keys.names)
     }
 
     /// `card.DragSource`: the object the type `name` attaches to an object
@@ -2237,7 +2235,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let object = self.optional(object, m.optional, short);
                 let object = self.defined(object, m.object.span());
                 let index = self.expr(&m.expression, None);
-                if self.script_index(object, &m.expression) {
+                if self.script_index(object, &m.expression)
+                    || self.refuse_key(object, index, m.expression.span())
+                {
                     return Ty::ERROR;
                 }
                 if let Some(names) = self.type_keys(object, index) {
@@ -5477,6 +5477,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     }
                     BinaryOperator::In => {
                         self.in_object(right, binary.right.span());
+                        // A name a pattern tests is written there without
+                        // the quotes of the key it is made into.
+                        let mut key = binary.left.without_parentheses().span();
+                        if self.desugared(key.start) && key.size() > 2 {
+                            key = key.shrink(1);
+                        }
+                        self.refuse_key(right, left, key);
                         return Ty::BOOLEAN;
                     }
                     _ => {}
@@ -5560,7 +5567,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         self.end_chain(outer);
                         let name = m.property.name.as_str();
                         self.renamed_write(object, name, m);
-                        if self.forbid_member(name, m.property.span)
+                        if self.refuse_member(object, name, m.property.span)
                             || self.write_member(object, name, m.property.span, m.span)
                         {
                             return self.expr(&assignment.right, None);
@@ -5584,6 +5591,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         let object = self.expr(&m.object, None);
                         let index = self.expr(&m.expression, None);
                         if self.script_index(object, &m.expression)
+                            || self.refuse_key(object, index, m.expression.span())
                             || self.write_index(object, m.object.span())
                         {
                             return self.expr(&assignment.right, None);
@@ -5609,8 +5617,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     // JavaScript evaluates the value before the target's
                     // defaults, so what it reads is narrowed as before them.
                     target => {
-                        let given = self.expr(&assignment.right, None);
-                        self.constant_writes(target);
+                        // An array written in place is a tuple to an array's
+                        // pattern, as TypeScript has it: how many elements
+                        // it has says which defaults may run.
+                        let want = matches!(target, AssignmentTarget::ArrayAssignmentTarget(_))
+                            .then(|| self.arena.tuple(Vec::new(), false));
+                        let given = self.expr(&assignment.right, want);
+                        self.pattern_writes(target, given);
                         return given;
                     }
                 };
@@ -6111,6 +6124,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         Some(member) => {
                             let object = self.expr(member.object(), None);
                             match member.static_property_name() {
+                                _ if self.refuse_target(object, member) => Ty::ERROR,
                                 Some(name) => {
                                     let named = match member {
                                         MemberExpression::StaticMemberExpression(m) => {
@@ -7214,6 +7228,124 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         true
     }
 
+    /// Whether the API leaves out the member `name` of `receiver`, which is
+    /// reported at `span`. Every form that names a member asks here (`.name`,
+    /// `["name"]`, a pattern, `typeof a.name`), so that none reads or writes
+    /// what another refuses. A member the value declares is its own.
+    fn refuse_member(&mut self, receiver: Ty, name: &str, span: Span) -> bool {
+        if self.forbid_member(name, span) {
+            return true;
+        }
+        let untyped = builtins::OBJECT_UNTYPED.contains(&name);
+        if name != DESTROY && !untyped {
+            return false;
+        }
+        for part in self.arena.members(receiver) {
+            // What is not known to have a member is narrowed, and what a
+            // script or a module gives has a report of its own.
+            let unread = matches!(
+                self.arena.kind(part),
+                Kind::Error
+                    | Kind::Never
+                    | Kind::Undefined
+                    | Kind::Void
+                    | Kind::Null
+                    | Kind::Unknown
+                    | Kind::NonNullish
+                    | Kind::NonPrimitive
+                    | Kind::Script(_)
+                    | Kind::Module(_)
+                    | Kind::Global(Global::Qt)
+            );
+            if unread || self.member_one(part, name).is_some() {
+                continue;
+            }
+            if self.destroys(part, name) {
+                self.forbidden(name, DESTROY_RULE, span);
+                return true;
+            }
+            if untyped {
+                let fix = format!("{} has no member of that name", self.word(part));
+                self.untyped(name, &fix, span);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `refuse_member` for a key of the type `key`, written at `span`: each
+    /// name the type says it may be.
+    fn refuse_key(&mut self, receiver: Ty, key: Ty, span: Span) -> bool {
+        self.key_names(key)
+            .names
+            .iter()
+            .any(|name| self.refuse_member(receiver, name, span))
+    }
+
+    /// `refuse_member` for `member` of `object` where it is written to.
+    fn refuse_target(&mut self, object: Ty, member: &MemberExpression<'a>) -> bool {
+        match member {
+            MemberExpression::StaticMemberExpression(m) => {
+                self.refuse_member(object, m.property.name.as_str(), m.property.span)
+            }
+            MemberExpression::ComputedMemberExpression(m) => {
+                let key = self.expr(&m.expression, None);
+                self.refuse_key(object, key, m.expression.span())
+            }
+            MemberExpression::PrivateFieldExpression(_) => false,
+        }
+    }
+
+    /// The names a key of the type `key` may be. What reads, writes, tests
+    /// or takes a member by a key asks here which it names.
+    fn key_names(&self, key: Ty) -> KeyNames {
+        let mut names = Vec::new();
+        let mut only = true;
+        for part in self.arena.members(key) {
+            let bound = match *self.arena.kind(part) {
+                Kind::Param { constraint, .. } => constraint,
+                _ => part,
+            };
+            for part in self.arena.parts(bound) {
+                match self.arena.kind(*part) {
+                    Kind::Str(name) => names.push(name.clone()),
+                    _ => only = false,
+                }
+            }
+        }
+        KeyNames { names, only }
+    }
+
+    /// What the property `key` of a pattern takes from a value of type
+    /// `ty`; an error where the API leaves the member out.
+    fn taken(&mut self, ty: Ty, key: &PropertyKey<'a>) -> Ty {
+        let span = key.span();
+        if let PropertyKey::StaticIdentifier(id) = key {
+            return self.taken_name(ty, id.name.as_str(), span);
+        }
+        let Some(written) = key.as_expression() else {
+            return Ty::ERROR;
+        };
+        let key = self.expr(written, None);
+        let keys = self.key_names(key);
+        if let ([name], true) = (keys.names.as_slice(), keys.only) {
+            return self.taken_name(ty, name, span);
+        }
+        self.refuse_key(ty, key, span);
+        Ty::ERROR
+    }
+
+    /// `taken` for the member `name`, written at `span`.
+    fn taken_name(&mut self, ty: Ty, name: &str, span: Span) -> Ty {
+        if self.refuse_member(ty, name, span) {
+            return Ty::ERROR;
+        }
+        self.quiet += 1;
+        let field = self.member(ty, name);
+        self.quiet -= 1;
+        field
+    }
+
     /// Whether `name`, which the type `part` does not list, is the
     /// `destroy` every object of QML's has at run time: the API leaves it
     /// out, which is not that the object lacks it.
@@ -8285,51 +8417,83 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// The names a destructuring assignment writes, `[size] = …` or
-    /// `({ held } = …)`, each held to `constant_write`.
-    fn constant_writes(&mut self, target: &AssignmentTarget<'a>) {
+    /// `({ held } = …)`, each held to `constant_write`, and the members it
+    /// takes from the value of type `given`, each held to `refuse_member`.
+    fn pattern_writes(&mut self, target: &AssignmentTarget<'a>, given: Ty) {
         match target {
             AssignmentTarget::AssignmentTargetIdentifier(id) => {
                 self.constant_write(id);
             }
             AssignmentTarget::ArrayAssignmentTarget(array) => {
-                for element in array.elements.iter().flatten() {
-                    self.constant_writes_maybe_default(element);
+                let elem = self
+                    .arena
+                    .elem_of(given)
+                    .map_or(Ty::ERROR, |(elem, _)| elem);
+                for (at, element) in array.elements.iter().enumerate() {
+                    let Some(element) = element else {
+                        continue;
+                    };
+                    // An array may end before any place, a tuple only
+                    // where its type says so.
+                    let place = match self.arena.kind(given) {
+                        Kind::Tuple(tuple) => Some(tuple.at(at)),
+                        _ => None,
+                    };
+                    let (held, lacks) = match place {
+                        Some(Some((held, lacks))) => (self.arena.union(held), lacks),
+                        Some(None) => (Ty::UNDEFINED, true),
+                        None => (elem, true),
+                    };
+                    self.pattern_writes_maybe_default(element, held, lacks);
                 }
                 if let Some(rest) = &array.rest {
-                    self.constant_writes(&rest.target);
+                    self.pattern_writes(&rest.target, Ty::ERROR);
                 }
             }
             AssignmentTarget::ObjectAssignmentTarget(object) => {
                 for property in &object.properties {
                     match property {
                         AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(it) => {
+                            let name = it.binding.name.as_str();
+                            let field = self.taken_name(given, name, it.binding.span);
                             self.constant_write(&it.binding);
                             if let Some(init) = &it.init {
-                                self.default_value(init);
+                                self.default_value(init, field, None);
                             }
                         }
                         AssignmentTargetProperty::AssignmentTargetPropertyProperty(it) => {
-                            self.constant_writes_maybe_default(&it.binding);
+                            let field = self.taken(given, &it.name);
+                            self.pattern_writes_maybe_default(&it.binding, field, false);
                         }
                     }
                 }
                 if let Some(rest) = &object.rest {
-                    self.constant_writes(&rest.target);
+                    self.pattern_writes(&rest.target, Ty::ERROR);
                 }
             }
-            _ => {}
+            target => {
+                if let Some(member) = target.as_member_expression() {
+                    let object = self.expr(member.object(), None);
+                    self.refuse_target(object, member);
+                }
+            }
         }
     }
 
-    /// A destructuring default, which runs only where the value it stands
-    /// in for is `undefined`: after it, a name it assigns is what it was
-    /// before or what the default gave it.
-    fn default_value(&mut self, init: &Expression<'a>) {
+    /// A default of a pattern or a parameter, which runs only where the
+    /// value it stands in for, of type `given`, is `undefined`: after it, a
+    /// name it assigns is what it was before or what the default gave it.
+    /// What the default gives, where `want` is wanted.
+    fn default_value(&mut self, init: &Expression<'a>, given: Ty, want: Option<Ty>) -> Ty {
+        if given == Ty::UNDEFINED {
+            return self.expr(init, want);
+        }
         let assigned = self.assigned.len();
         let mark = self.facts.len();
-        self.expr(init, None);
+        let ty = self.expr(init, want);
         let ran = self.facts.split_off(mark);
         self.meet_branches(assigned, [ran, Vec::new()]);
+        ty
     }
 
     /// Where the ways an expression may go meet, each given as the facts
@@ -8361,15 +8525,43 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.facts.extend(met);
     }
 
-    fn constant_writes_maybe_default(&mut self, target: &AssignmentTargetMaybeDefault<'a>) {
+    /// `pattern_writes` for a part of a pattern, which may have a default.
+    /// What it is given may be missing where `lacks`, whatever `given` says.
+    fn pattern_writes_maybe_default(
+        &mut self,
+        target: &AssignmentTargetMaybeDefault<'a>,
+        given: Ty,
+        lacks: bool,
+    ) {
         match target {
             AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(it) => {
-                self.constant_writes(&it.binding);
-                self.default_value(&it.init);
+                // What is written to is found before the default runs, but
+                // a pattern takes from what the default gives.
+                let nested = matches!(
+                    it.binding,
+                    AssignmentTarget::ArrayAssignmentTarget(_)
+                        | AssignmentTarget::ObjectAssignmentTarget(_)
+                );
+                if !nested {
+                    self.pattern_writes(&it.binding, given);
+                    self.default_value(&it.init, given, None);
+                    return;
+                }
+                let default = self.default_value(&it.init, given, None);
+                let held = if matches!(given, Ty::ERROR | Ty::UNKNOWN) {
+                    // Nothing says it is not the default's.
+                    default
+                } else if lacks || self.arena.has_undefined(given) {
+                    let held = self.arena.without_undefined(given);
+                    self.arena.or(held, default)
+                } else {
+                    given
+                };
+                self.pattern_writes(&it.binding, held);
             }
             target => {
                 if let Some(target) = target.as_assignment_target() {
-                    self.constant_writes(target);
+                    self.pattern_writes(target, given);
                 }
             }
         }
@@ -9201,15 +9393,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         self.bind_pattern(&property.value, Ty::ERROR, binding);
                         continue;
                     }
-                    let field = match &property.key {
-                        PropertyKey::StaticIdentifier(id) => {
-                            self.quiet += 1;
-                            let field = self.member(ty, id.name.as_str());
-                            self.quiet -= 1;
-                            field
-                        }
-                        _ => Ty::ERROR,
-                    };
+                    let field = self.taken(ty, &property.key);
                     self.bind_pattern(&property.value, field, binding);
                 }
                 if let Some(rest) = &object.rest {
@@ -9285,11 +9469,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             BindingPattern::AssignmentPattern(assignment) => {
                 let inner = self.arena.without_undefined(ty);
-                let fallback = self.expr(&assignment.right, Some(inner));
+                let want = (inner != Ty::NEVER).then_some(inner);
+                let fallback = self.default_value(&assignment.right, ty, want);
+                // As TypeScript has it: what the value is where it is not
+                // `undefined`, or what the default gives.
                 let ty = if ty == Ty::ERROR {
                     self.arena.widen(fallback)
-                } else {
+                } else if want.is_some() && self.fits(inner, fallback) {
                     inner
+                } else {
+                    let fallback = self.widen_unwanted(fallback, want);
+                    self.arena.or(inner, fallback)
                 };
                 self.bind_pattern(&assignment.left, ty, binding);
             }
@@ -9940,6 +10130,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.forget_assigned(assigned);
     }
 
+    /// A `for…of` or `for…in` over values of type `elem`.
     fn each(
         &mut self,
         left: &ljos_syntax::js::ForStatementLeft<'a>,
@@ -9948,6 +10139,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         body: &Statement<'a>,
     ) {
         let locals = self.locals.len();
+        let mut binding = Binding::Let;
         if let ljos_syntax::js::ForStatementLeft::VariableDeclaration(declaration) = left {
             if declaration.kind == VariableDeclarationKind::Var {
                 let start = declaration.span.start;
@@ -9958,7 +10150,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     Span::new(start, start + 3),
                 );
             }
-            let binding = match declaration.kind {
+            binding = match declaration.kind {
                 VariableDeclarationKind::Const => Binding::Const,
                 VariableDeclarationKind::Using | VariableDeclarationKind::AwaitUsing => {
                     Binding::Using
@@ -9978,11 +10170,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 };
                 self.disposable(elem, asynchronous, who, right);
             }
-            for declarator in &declaration.declarations {
-                self.bind_pattern(&declarator.id, elem, binding);
-            }
         }
+        // Each item is taken apart in its own pass, so over nothing neither
+        // the head's defaults run nor the body.
         self.lap(None, |checker| {
+            if let ljos_syntax::js::ForStatementLeft::VariableDeclaration(declaration) = left {
+                for declarator in &declaration.declarations {
+                    checker.bind_pattern(&declarator.id, elem, binding);
+                }
+            } else if let Some(target) = left.as_assignment_target() {
+                checker.pattern_writes(target, elem);
+            }
             checker.statement(body);
         });
         self.locals.truncate(locals);
@@ -10281,15 +10479,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         // `a` reads none.
         let receiver = self.defined(receiver, qualified.left.span());
         let name = qualified.right.name.as_str();
+        if self.refuse_member(receiver, name, qualified.right.span) {
+            return Ty::ERROR;
+        }
         for part in self.arena.members(receiver) {
             let checked = !matches!(
                 self.arena.kind(part),
                 Kind::Error | Kind::Never | Kind::Undefined | Kind::Void | Kind::Global(Global::Qt)
             );
             if checked && self.member_one(part, name).is_none() {
-                if self.destroys(part, name) {
-                    return self.forbidden(name, DESTROY_RULE, qualified.right.span);
-                }
                 let fix = format!("{} has no member of that name", self.word(part));
                 return self.untyped(name, &fix, qualified.right.span);
             }

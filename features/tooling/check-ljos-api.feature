@@ -1772,6 +1772,273 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 2 errors
         """
 
+    # The name is what is refused, not the dot before it: each of these reads the same member.
+    Scenario: `destroy` in brackets is refused as it is after a dot
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property Item held: shown
+          Rectangle { id: shown }
+          function byId(): void { shown["destroy"]() }
+          function byThis(): void { this["destroy"]() }
+          function byParent(): void { parent["destroy"](1000) }
+          function byProperty(): void { held?.["destroy"]() }
+          function byParameter<T extends Item>(item: T): void { item["destroy"]() }
+          function byConst(): void { const key = "destroy"; shown[key]() }
+          function byType(key: "destroy" | "width"): void { const read = shown[key] }
+          function byTemplate(): void { shown[`destroy`]() }
+          function written(): void { shown["destroy"] = (): void => {} }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:5:41: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:6:42: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:7:46: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:8:48: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:9:70: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:10:67: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:11:80: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:12:47: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:13:44: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        1 files, 9 errors, 0 warnings
+        ljos: 9 errors
+        """
+
+    Scenario: `destroy` taken out of an object by a pattern is refused as it is after a dot
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property Item held: shown
+          Rectangle { id: shown }
+          function byId(): void { const { destroy } = shown; destroy() }
+          function renamed(): void { const { destroy: end } = this; end() }
+          function quoted(): void { const { "destroy": end } = parent; end() }
+          function computed(): void { const { ["destroy"]: end } = held; end() }
+          function byConst(): void { const key = "destroy"; const { [key]: end } = held; end() }
+          function defaulted(): void { const { destroy = (): void => {} } = held; destroy() }
+          function nested(row: { item: Item }): void { const { item: { destroy } } = row; destroy() }
+          function inParameter({ destroy }: Item): void { destroy() }
+          function byParameter<T extends Item>({ destroy }: T): void { destroy() }
+          function inLoop(all: Item[]): void { for (const { destroy } of all) { destroy() } }
+          function assigned(): void { let end = (): void => {}; ({ destroy: end } = shown); end() }
+          function listed(all: Item[]): void { let end = (): void => {}; [{ destroy: end }] = all; end() }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:5:43: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:6:46: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:7:45: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:8:48: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:9:70: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:10:48: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:11:72: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:12:34: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:13:50: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:14:61: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:15:68: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:16:77: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        1 files, 12 errors, 0 warnings
+        ljos: 12 errors
+        """
+
+    Scenario: A `match` and an `is` pattern take no member a script may not name
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property Item held: shown
+          Rectangle { id: shown }
+          function matched(): string { return match (held) { when { destroy: let end }: "ends"; default: "stays" } }
+          function tested(): boolean { return held is { destroy: let end } }
+          function quoted(): boolean { return held is { "destroy": let end } }
+          function short(): boolean { return held is { let destroy } }
+          function base(): boolean { return held is { prototype: let above } }
+          function field(row: { destroy: number }): boolean { return row is { destroy: 1 } }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:5:69: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:6:57: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:7:57: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:8:60: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:9:55: error: `prototype` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+        1 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    Scenario: A test for a member a script may not name is refused at the name
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property Item held: shown
+          Rectangle { id: shown }
+          function asked(): boolean { return "destroy" in held }
+          function byConst(): boolean { const key = "constructor"; return key in shown }
+          function present(): boolean { return held is { destroy } }
+          function chosen(): string { return match (held) { when { destroy }: "ends"; default: "stays" } }
+          function own(row: { destroy: number } | { other: string }): boolean { return "destroy" in row || row is { destroy } }
+          function narrowed(given: unknown): boolean { return typeof given === "object" && given !== null && "destroy" in given }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:5:46: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:6:75: error: `constructor` has no type: a Rectangle has no member of that name [ts-no-any]
+        Gauge.ljos:7:58: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:8:68: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        1 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+    Scenario: A pattern with a default takes its members from what the default gives, once it has run
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          Rectangle { id: shown }
+          function given(row: { item?: undefined }): void { let end = (): void => {}; ({ item: { destroy: end } = shown } = row); end() }
+          function assigned(): void {
+            let dst: Item | { constructor: number } = shown;
+            [{ v: dst.constructor } = (dst = { constructor: 0 }, { v: 1 })] = [undefined]
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:4:98: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A nested pattern takes nothing from a default that cannot run
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          Rectangle { id: shown }
+          function inPlace(): void { let n = 0; [{ constructor: n } = shown] = [{ constructor: 1 }] }
+          function short(rows: { constructor: number }[]): void { let n = 0; [{ constructor: n } = shown] = rows }
+          function optional(row: { item?: { constructor: number } }): void { let n = 0; ({ item: { constructor: n } = shown } = row) }
+          function present(row: { item: { constructor: number } }): void { let n = 0; ({ item: { constructor: n } = shown } = row) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:5:81: error: `constructor` has no type: a Rectangle has no member of that name [ts-no-any]
+        Gauge.ljos:6:100: error: `constructor` has no type: a Rectangle has no member of that name [ts-no-any]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+    Scenario: A name a pattern binds with a default is what the value or the default gives
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function short(): void { const { n = 1 } = { n: undefined }; const s: string = n }
+          function named(): void { const { n: n = 1 } = { n: undefined }; const s: string = n }
+          function quoted(): void { const { "n": n = 1 } = { n: undefined }; const s: string = n }
+          function bracketed(): void { const { ["n"]: n = 1 } = { n: undefined }; const s: string = n }
+          function listed(): void { const [n = 1] = [undefined]; const s: string = n }
+          function either(row: { n?: string }): void { const { n = 1 } = row; const s: string = n }
+          function same(row: { n?: number }): void { const { n = 1 } = row; const m: number = n }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:3:78: error: `s` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:4:81: error: `s` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:5:84: error: `s` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:6:89: error: `s` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:7:72: error: `s` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:8:85: error: `s` is a string; this gives it a string or a number [ts-assign-type]
+        1 files, 6 errors, 0 warnings
+        ljos: 6 errors
+        """
+
+    Scenario: What a default assigns is not taken as done where the default may not run
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function assigned(rows: { v?: number }[]): void { let x: string | number = 0; let n = 0; for ({ v: n = (x = "s", 0) } of rows) {} const s: string = x }
+          function declared(rows: { v?: number }[]): void { let x: string | number = 0; for (const { v = (x = "s", 0) } of rows) {} const s: string = x }
+          function listed(rows: number[][]): void { let x: string | number = 0; for (const [v = (x = "s", 0)] of rows) {} const s: string = x }
+          function once(row: { v?: number }): void { let x: string | number = 0; const { v = (x = "s", 0) } = row; const s: string = x }
+          function parameter(row: { v?: number }): void { let x: string | number = 0; const own = (v: number = (x = "s", 0)): void => { const s: string = x }; own() }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:3:147: error: `s` is a string; this gives it a string or a number [ts-assign-type]
+        Gauge.ljos:4:139: error: `s` is a string; this gives it a string or a number [ts-assign-type]
+        Gauge.ljos:5:129: error: `s` is a string; this gives it a string or a number [ts-assign-type]
+        Gauge.ljos:6:122: error: `s` is a string; this gives it a string or a number [ts-assign-type]
+        Gauge.ljos:7:143: error: `s` is a string; this gives it a string or a number [ts-assign-type]
+        1 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    Scenario: Every member a script may not name is refused in brackets and in a pattern too
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          Rectangle { id: shown }
+          function dotted(): void { const made = shown.constructor; const base = shown.prototype; const above = shown.__proto__ }
+          function bracketed(): void { const made = shown["constructor"]; const base = shown["prototype"]; const above = shown["__proto__"] }
+          function taken(): void { const { constructor: made, prototype: base, __proto__: above } = shown }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:4:56: error: `constructor` has no type: a Rectangle has no member of that name [ts-no-any]
+        Gauge.ljos:4:88: error: `prototype` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+        Gauge.ljos:4:119: error: `__proto__` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+        Gauge.ljos:5:59: error: `constructor` has no type: a Rectangle has no member of that name [ts-no-any]
+        Gauge.ljos:5:94: error: `prototype` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+        Gauge.ljos:5:128: error: `__proto__` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+        Gauge.ljos:6:44: error: `constructor` has no type: a Rectangle has no member of that name [ts-no-any]
+        Gauge.ljos:6:63: error: `prototype` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+        Gauge.ljos:6:80: error: `__proto__` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+        1 files, 9 errors, 0 warnings
+        ljos: 9 errors
+        """
+
+    Scenario: A `destroy` a file declares is its own in brackets and in a pattern, and any other member is read
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          component Fort: Item { function destroy(): string { return "held" } }
+          Fort { id: fort }
+          function bracketed(): string { return fort["destroy"]() }
+          function taken(): string { const { destroy, "width": wide } = fort; const all: number = wide; return destroy() }
+          function field(row: { destroy: number }): number { const { destroy } = row; return destroy + row["destroy"] }
+          function anyKey(key: string): void { const read = fort[key] }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
     # As TypeScript's lib types `Object`.
     Scenario: What JavaScript gives every object is typed on one of QML's
       Given the file "Gauge.ljos":
