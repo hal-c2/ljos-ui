@@ -332,6 +332,15 @@ Feature: SpinBox
     Scenario: A spin box is a spin button
       Then the object "s" is exposed as a "spinbutton" named "Count"
 
+    @api-QtQuick.Controls.SpinBox.displayText
+    Scenario: The value is said as the box shows it
+      Then the "spinbutton" named "Count" has the value "0"
+      When the property "Accessible.name" of "kg" is set to "Weight"
+      Then the "spinbutton" named "Weight" has the value "5 kg"
+      And the "spinbutton" named "Weight" is at 5 in the range 0 to 99
+      When the property "value" of "kg" is set to 6
+      Then the "spinbutton" named "Weight" has the value "6 kg"
+
     # Read from qml6 through AT-SPI: the number is a text node inside the
     # spin button, and both can be typed in only when the box is editable.
     Scenario: The number is a text inside the box, as it shows it

@@ -464,6 +464,13 @@ Feature: DoubleSpinBox
     Scenario: A double spin box is a spin button
       Then the object "s" is exposed as a "spinbutton" named "Price"
 
+    @api-QtQuick.Controls.DoubleSpinBox.displayText
+    Scenario: The value is said as the box shows it
+      Then the "spinbutton" named "Price" has the value "0.00"
+      When the property "value" of "s" is set to 12.5
+      Then the "spinbutton" named "Price" has the value "12.50"
+      And the "spinbutton" named "Price" is at 12.5 in the range 0 to 99.99
+
     Scenario: An increase is a step by the user
       When an assistive technology asks the "spinbutton" named "Price" to increase
       Then the property "value" of "s" is 1

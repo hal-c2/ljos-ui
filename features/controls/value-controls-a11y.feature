@@ -69,6 +69,25 @@ Feature: Value controls to an assistive technology
     Then the "slider" named "Gain" is at 0.5 in the range 0 to 1
     And the "progressindicator" named "Copying" is at 0.25 in the range 0 to 1
 
+  # Counted from 1, as a person counts pages.
+  @api-QtQuick.Controls.PageIndicator.currentIndex @api-QtQuick.Controls.PageIndicator.count
+  Scenario: A page indicator tells which page of how many is shown
+    Then the "meter" named "Pages" is at 1 in the range 1 to 3
+    When the property "currentIndex" of "pages" is set to 2
+    Then the "meter" named "Pages" is at 3 in the range 1 to 3
+    When the property "count" of "pages" is set to 5
+    Then the "meter" named "Pages" is at 3 in the range 1 to 5
+
+  Scenario: A page indicator without a page has no value to tell
+    When the property "count" of "pages" is set to 0
+    Then the "meter" named "Pages" has no range
+
+  # How far the work has come is what neither of them knows.
+  Scenario: What only says that something is going on has no value
+    Then the "meter" named "Working" has no range
+    When the property "indeterminate" of "bar" is set to true
+    Then the "progressindicator" named "Copying" has no range
+
   Scenario: A delegate that checks is checked as a check box is
     Then the "checkbox" named "Wifi" is not checked
     When the user clicks the "checkbox" "Wifi"
