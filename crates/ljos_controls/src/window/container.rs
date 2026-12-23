@@ -2,9 +2,11 @@
 //!
 //! The window becomes part of the window the container is in, as Qt makes
 //! it a child window: it is an item of the container, with no platform
-//! window of its own even under a host. It is shown, belongs to no other
-//! window and is as large as the container, whose implicit size is the
-//! window's. Documentation: doc.qt.io/qt-6/qml-qtquick-windowcontainer.html;
+//! window of its own even under a host. It belongs to no other window and
+//! is as large as the container, whose implicit size is the window's. It
+//! is shown while the container is: what else shows or hides it has a say
+//! for a turn. While the container's own window is hidden it stays as it
+//! was. Documentation: doc.qt.io/qt-6/qml-qtquick-windowcontainer.html;
 //! pinned by `features/window/window-container.feature`.
 //!
 //! A container that is destroyed takes the window it shows with it, as in
@@ -13,8 +15,8 @@
 //! Differences from Qt: the window's `x` and `y` stay what they were (Qt
 //! reports where it is in the container's window). Its pictures are the
 //! container's window's, which hears `frameSwapped` for them; in Qt 6.11
-//! the window hears its own. In a hidden container it is not drawn but
-//! still reads `visible: true`, where Qt's reads false. A window taken
+//! the window hears its own. One taken in by a container that is shown is
+//! shown at once, in Qt 6.11 a turn later. A window taken
 //! out of its container is a window of its own again only once the scene
 //! or the host takes it, as one made with no parent is. A container a hot
 //! reload took out of the file gives its window back too, since the file
@@ -28,8 +30,11 @@ use ljos_engine::{
 };
 use ljos_quick::{Item, set_parent_item, window_contained_changed};
 
-use super::{WINDOWED, Window, WindowSystem, adopt_loose, put, state_of};
-use crate::util::{check, is_a, num, object, set_computed};
+use super::{
+    FULL_SCREEN, HIDDEN, WINDOWED, WinState, Window, WindowSystem, adopt_loose, put, show_waiting,
+    state_of, window_above,
+};
+use crate::util::{DEPTH, check, flag, is_a, num, object, set_computed};
 
 /// `WindowContainer`.
 #[derive(Debug, Default, LjosObject)]
@@ -64,6 +69,26 @@ impl WindowContainer {
 /// The window `me` shows (tracked).
 fn contained(e: &Engine, me: ObjectId) -> Option<ObjectId> {
     object(e, me, WindowContainer::WINDOW.index).filter(|w| is_a::<Window>(e, *w))
+}
+
+/// Whether the container is shown in its window, `None` while that window
+/// is hidden itself (tracked). The items above it are asked too: before a
+/// scene has it, it does not read hidden with them.
+fn shown(e: &Engine, me: ObjectId) -> Option<bool> {
+    if window_above(e, me).is_some_and(|w| !flag(e, w, Window::VISIBLE.index)) {
+        return None;
+    }
+    let mut at = Some(me);
+    for _ in 0..DEPTH {
+        let Some(o) = at.filter(|o| !is_a::<Window>(e, *o)) else {
+            break;
+        };
+        if !flag(e, o, Item::VISIBLE.index) {
+            return Some(false);
+        }
+        at = e.visual_parent(o);
+    }
+    Some(true)
 }
 
 fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
@@ -140,24 +165,77 @@ fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
             }
         });
     })?;
+    // The window goes by the container a turn after either changes.
+    e.effect_in(me, move |e| {
+        if let Some(win) = contained(e, me)
+            && let Some(on) = shown(e, me)
+            && flag(e, win, Window::VISIBLE.index) != on
+        {
+            e.call_at(e.now(), move |e| follow(e, me));
+        }
+    })?;
     Ok(())
 }
 
-/// Makes `win` part of the container's window, and shows it.
+/// Shows or hides the window in `me` as `me` is by now.
+fn follow(e: &Engine, me: ObjectId) {
+    if !e.is_alive(me) {
+        return;
+    }
+    e.untrack(|| {
+        if let Some(win) = contained(e, me)
+            && let Some(st) = state_of(e, win).filter(|st| st.container.get() == Some(me))
+            && let Some(on) = shown(e, me)
+            && flag(e, win, Window::VISIBLE.index) != on
+        {
+            show_held(e, win, &st, on);
+        }
+    });
+}
+
+/// Shows or hides `win`, which a container has: the keys stay where they
+/// are.
+fn show_held(e: &Engine, win: ObjectId, st: &WinState, on: bool) {
+    st.showing.set(on);
+    if on {
+        st.surfaced.set(true);
+    }
+    let visibility = if on { st.wanted.get() } else { HIDDEN };
+    st.own(|| {
+        e.batch(|| {
+            put(e, win, Window::VISIBLE.index, Value::Bool(on));
+            put(e, win, Window::VISIBILITY.index, Value::Int(visibility));
+        });
+    });
+    WindowSystem::of(e).notify();
+    if on {
+        show_waiting(e, win);
+    }
+}
+
+/// Makes `win` part of the container's window, and shows it if the
+/// container is shown. If not, it stays as it is for now.
 fn embed(e: &Engine, me: ObjectId, win: ObjectId) {
     let Some(st) = state_of(e, win) else {
         return;
     };
     st.container.set(Some(me));
     st.root.set(false);
+    // What it was told to be shown as, here or before.
+    let told = [
+        st.waiting.take(),
+        Some(num(e, win, Window::VISIBILITY.index) as i32),
+    ];
+    if let Some(told) = told.into_iter().flatten().find(|v| *v >= WINDOWED) {
+        st.wanted.set(told.min(FULL_SCREEN));
+    }
     check(e, "WindowContainer", set_parent_item(e, win, Some(me)));
-    st.own(|| {
-        e.batch(|| {
-            st.surfaced.set(true);
-            put(e, win, Window::TRANSIENT_PARENT.index, Value::Null);
-            put(e, win, Window::VISIBLE.index, Value::Bool(true));
-            put(e, win, Window::VISIBILITY.index, Value::Int(WINDOWED));
-        });
+    let on = shown(e, me) == Some(true);
+    e.batch(|| {
+        st.own(|| put(e, win, Window::TRANSIENT_PARENT.index, Value::Null));
+        if on {
+            show_held(e, win, &st, true);
+        }
     });
     window_contained_changed(e, win);
     WindowSystem::of(e).notify();

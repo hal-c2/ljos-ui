@@ -55,6 +55,13 @@ fn scene(e: &Engine, root: ObjectId) -> QuickScene {
     s
 }
 
+/// The engine's next turn, whatever the clock says: a window declared
+/// visible in another is shown a turn after that one.
+fn turn(e: &Engine) {
+    let due = e.next_timer_deadline().expect("something is due");
+    e.advance_timers(due);
+}
+
 fn flag(e: &Engine, o: ObjectId, name: &str) -> bool {
     e.read_by_name(o, name).to_boolean()
 }
@@ -780,6 +787,7 @@ Window {
 fn a_grab_whose_window_s_scene_goes_calls_back_where_the_host_frames() {
     let (e, told) = hosted();
     let main = load(&e, GRAB_THEN_OPEN);
+    turn(&e);
     let shot = find(&e, main, "shot");
     let after = find(&e, main, "after");
     let mut main_scene = scene(&e, main);
@@ -850,6 +858,7 @@ ApplicationWindow {
 }
 "#,
     );
+    turn(&e);
     let shown = find(&e, main, "shown");
     let front = e
         .read_by_name(main, "frontItem")
@@ -1224,6 +1233,8 @@ Item {
 
     e.write_by_name(holder, "window", Value::Null).unwrap();
     stage.drive().settle().unwrap();
+    assert!(on() && !on_screen(&e, box_), "as its container left it");
+    call(&e, win, "show");
     assert!(on() && on_screen(&e, box_), "its own again");
 }
 
@@ -1303,6 +1314,7 @@ Window {
 }
 "#,
     );
+    turn(&e);
     let _s = scene(&e, top);
     let seen = |name: &str| {
         let item = find(&e, top, name);
@@ -1550,4 +1562,140 @@ Item {
 
     stage.drive().advance(100).unwrap();
     assert_eq!(int(&e, top, "shown"), 1, "the first that holds it");
+}
+
+const WAITING: &str = r#"
+import QtQuick
+Window {
+    id: main
+    width: 300; height: 300; visible: true
+    property bool wanted: true
+    function tell() { inner.visible = true }
+    Window {
+        objectName: "outer"
+        width: 100; height: 100
+        Window {
+            id: inner
+            objectName: "inner"
+            visible: main.wanted; width: 60; height: 40
+            Rectangle { width: 17; height: 9; color: "red" }
+        }
+    }
+}
+"#;
+
+/// A write is one, though its window waits to be shown: it takes the
+/// place of the binding that was there.
+#[test]
+fn what_a_waiting_window_is_told_takes_the_place_of_its_binding() {
+    for told in [false, true] {
+        let e = engine();
+        let mut stage = ljos_drive::Stage::new(&e, 400.0, 400.0);
+        let main = load(&e, WAITING);
+        stage.scene.set_root(&e, main).unwrap();
+        stage.drive().settle().unwrap();
+        let (outer, inner) = (find(&e, main, "outer"), find(&e, main, "inner"));
+        if told {
+            call(&e, main, "tell");
+        }
+        assert!(!flag(&e, inner, "visible"), "it waits");
+        e.write_by_name(main, "wanted", Value::Bool(false)).unwrap();
+        call(&e, outer, "show");
+        stage.drive().settle().unwrap();
+        assert_eq!(flag(&e, inner, "visible"), told);
+    }
+}
+
+/// A host is given a window that waits once the window it belongs to is
+/// there, not before, and nothing polls for that.
+#[test]
+fn a_host_is_told_of_a_waiting_window_after_the_one_it_belongs_to() {
+    let (e, told) = hosted();
+    let main = load(&e, WAITING);
+    let (outer, inner) = (find(&e, main, "outer"), find(&e, main, "inner"));
+    let sys = WindowSystem::of(&e);
+    let given = |win| sys.spec(&e, win).is_some_and(|s| s.visible);
+    assert!(!given(inner));
+    assert_eq!(
+        e.next_timer_deadline(),
+        None,
+        "nothing is due while it waits"
+    );
+
+    call(&e, outer, "show");
+    assert!(given(outer) && !given(inner), "a turn later");
+    let before = told.get();
+    turn(&e);
+    assert!(given(inner));
+    assert!(told.get() > before, "the host heard of it");
+    assert_eq!(e.next_timer_deadline(), None, "nothing is due after");
+}
+
+/// The turn that would show the windows that wait finds the window they
+/// belong to hidden again.
+#[test]
+fn a_window_shown_and_hidden_in_one_turn_shows_none_that_wait_for_it() {
+    let (e, _) = hosted();
+    let main = load(&e, WAITING);
+    let (outer, inner) = (find(&e, main, "outer"), find(&e, main, "inner"));
+    call(&e, outer, "show");
+    call(&e, outer, "hide");
+    turn(&e);
+    assert!(!flag(&e, inner, "visible"));
+}
+
+/// What a window in a container is told holds for a turn: then it is what
+/// its container is again, and at rest.
+#[test]
+fn a_window_in_a_container_has_its_own_say_for_a_turn() {
+    for (container, method) in [(true, "hide"), (false, "show")] {
+        let (e, _) = hosted();
+        let main = load(
+            &e,
+            &format!(
+                "import QtQuick\nWindow {{ visible: true; width: 200; height: 100\n\
+                 Window {{ id: held; objectName: \"held\"; width: 30; height: 25 }}\n\
+                 WindowContainer {{ visible: {container}; window: held }} }}"
+            ),
+        );
+        let held = find(&e, main, "held");
+        assert_eq!(flag(&e, held, "visible"), container);
+        assert_eq!(e.next_timer_deadline(), None, "at rest");
+        call(&e, held, method);
+        assert_eq!(flag(&e, held, "visible"), !container, "{method}");
+        turn(&e);
+        assert_eq!(flag(&e, held, "visible"), container, "as its container");
+        assert_eq!(e.next_timer_deadline(), None, "at rest again");
+    }
+}
+
+/// With no host the scene draws the root it was given, a `Window` that is
+/// not shown too. A hidden window declared in it is not taken for it
+/// (#1698).
+#[test]
+fn only_the_scene_s_own_root_is_drawn_without_being_shown() {
+    for top in ["Item", "Window"] {
+        let e = engine();
+        let mut stage = ljos_drive::Stage::new(&e, 400.0, 400.0);
+        let root = load(
+            &e,
+            &format!(
+                "import QtQuick\n{top} {{ width: 300; height: 300\n\
+                 Rectangle {{ width: 13; height: 11; color: \"blue\" }}\n\
+                 Item {{ Window {{ objectName: \"win\"; width: 100; height: 100\n\
+                 Rectangle {{ width: 17; height: 9; color: \"red\" }} }} }} }}"
+            ),
+        );
+        stage.scene.set_root(&e, root).unwrap();
+        stage.drive().settle().unwrap();
+        let win = find(&e, root, "win");
+        assert!(draws(&stage.scene, 13.0, 11.0), "{top}: the root");
+        assert!(!draws(&stage.scene, 17.0, 9.0), "{top}: never shown");
+        call(&e, win, "show");
+        stage.drive().settle().unwrap();
+        assert!(draws(&stage.scene, 17.0, 9.0), "{top}: shown");
+        call(&e, win, "hide");
+        stage.drive().settle().unwrap();
+        assert!(!draws(&stage.scene, 17.0, 9.0), "{top}: hidden again");
+    }
 }

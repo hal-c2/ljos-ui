@@ -6,10 +6,10 @@
 @qt-parity
 Feature: A window shown in a WindowContainer
   A WindowContainer is an item that shows a window in its place. The window
-  becomes part of the window the container is in: it is shown, it belongs
-  to no other window, and it is as large as the container. A container
-  that was given no size is as large as its window, and one without a
-  window is an empty item.
+  becomes part of the window the container is in: it is shown while the
+  container is, it belongs to no other window, and it is as large as the
+  container. A container that was given no size is as large as its window,
+  and one without a window is an empty item.
 
   @api-QtQuick.WindowContainer.window
   Scenario: A container without a window is an empty item
@@ -94,6 +94,108 @@ Feature: A window shown in a WindowContainer
       | property |
       | visible  |
       | enabled  |
+
+  @api-QtQuick.WindowContainer.window @api-QtQuick.Window.visible @api-QtQuick.Window.visibility
+  Scenario Outline: The window is shown and hidden with <what>
+    Given the QML:
+      """qml
+      import QtQuick
+      Window {
+        id: root; objectName: "root"
+        width: 200; height: 100; visible: true
+        property string log
+        Window {
+          id: shown; objectName: "shown"; visible: true; width: 30; height: 25
+          onVisibleChanged: root.log += "visible:" + visible + " "
+          onVisibilityChanged: root.log += "visibility:" + visibility + " "
+        }
+        Item {
+          objectName: "above"; visible: <above>
+          WindowContainer { objectName: "box"; visible: <own>; window: shown }
+        }
+      }
+      """
+    When 50 milliseconds pass
+    Then the property "visible" of "shown" is false
+    And the property "visibility" of "shown" is 0
+    When the property "log" of "root" is set to ""
+    And the property "visible" of "<name>" is set to true
+    And 50 milliseconds pass
+    Then the property "visible" of "shown" is true
+    And the property "visibility" of "shown" is 2
+    When the property "visible" of "<name>" is set to false
+    And 50 milliseconds pass
+    Then the property "visible" of "shown" is false
+    And the property "log" of "root" is "visible:true visibility:2 visible:false visibility:0 "
+
+    Examples:
+      | what                       | name  | above | own   |
+      | the container              | box   | true  | false |
+      | an item the container is in | above | false | true  |
+
+  @api-QtQuick.WindowContainer.window @api-QtQuick.Window.visible
+  Scenario: A window in a container of a hidden window is shown with that window
+    Given the QML:
+      """qml
+      import QtQuick
+      Window {
+        width: 200; height: 100; visible: true
+        Window {
+          objectName: "outer"; width: 100; height: 80
+          Window { id: shown; objectName: "shown"; visible: true }
+          WindowContainer { window: shown }
+        }
+      }
+      """
+    When 50 milliseconds pass
+    Then the property "visible" of "shown" is false
+    When the method "show" of "outer" is called
+    And 50 milliseconds pass
+    Then the property "visible" of "shown" is true
+    When the method "hide" of "outer" is called
+    And 50 milliseconds pass
+    Then the property "visible" of "shown" is true
+
+  @api-QtQuick.WindowContainer.window @api-QtQuick.Window.show-method @api-QtQuick.Window.hide-method
+  Scenario Outline: A window told to <method> itself is what its container is again
+    Given the QML:
+      """qml
+      import QtQuick
+      Window {
+        width: 200; height: 100; visible: true
+        Window { id: shown; objectName: "shown"; width: 30; height: 25 }
+        WindowContainer { visible: <container>; window: shown }
+      }
+      """
+    When 50 milliseconds pass
+    And the method "<method>" of "shown" is called
+    And 50 milliseconds pass
+    Then the property "visible" of "shown" is <container>
+
+    Examples:
+      | method | container |
+      | hide   | true      |
+      | show   | false     |
+
+  @api-QtQuick.WindowContainer.window @api-QtQuick.Window.visibility
+  Scenario: A window maximized in its container comes back maximized
+    Given the QML:
+      """qml
+      import QtQuick
+      Window {
+        width: 200; height: 100; visible: true
+        Window { id: shown; objectName: "shown"; width: 30; height: 25 }
+        WindowContainer { objectName: "box"; window: shown }
+      }
+      """
+    When 50 milliseconds pass
+    And the property "visibility" of "shown" is set to 4
+    And the property "visible" of "box" is set to false
+    And 50 milliseconds pass
+    Then the property "visibility" of "shown" is 0
+    When the property "visible" of "box" is set to true
+    And 50 milliseconds pass
+    Then the property "visibility" of "shown" is 4
 
   @api-QtQuick.WindowContainer.window
   Scenario: A container that is destroyed takes the window it shows with it

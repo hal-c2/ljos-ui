@@ -914,7 +914,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Window
 Window {{
     id: root
-    width: 640; height: 480
+    width: 640; height: 480; visible: true
     Component {{
         id: later
         Window {{ width: 300; height: 200; visible: true; Item {{ {made} }} }}

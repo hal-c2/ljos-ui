@@ -63,15 +63,15 @@ fn number(engine: &Engine, section: &str, key: &str) -> Option<f64> {
 }
 
 /// Gives a window that names itself what was kept for it, and keeps what
-/// it does from now on. The `Window.Visibility` it is to have when shown,
-/// when that was kept.
+/// it does from now on. Shown, it has the `Window.Visibility` that was
+/// kept.
 pub(super) fn restore(
     engine: &Engine,
     win: ObjectId,
     st: &Rc<WinState>,
-) -> Result<Option<i32>, EngineError> {
+) -> Result<(), EngineError> {
     let Some(id) = id(engine, win) else {
-        return Ok(None);
+        return Ok(());
     };
     let section = section(&id);
     let e = engine;
@@ -106,8 +106,7 @@ pub(super) fn restore(
             }
         });
     }
-    watch(e, win, st, section)?;
-    Ok(shown)
+    watch(e, win, st, section)
 }
 
 /// How long a window's place and size are to stay as they are before
