@@ -980,22 +980,39 @@ impl Value {
     /// The member `name` of this value that is not an object
     /// (`pixelSize` of a font, `x` of a point); `None` when it has none.
     pub fn member(&self, name: &str) -> Option<Value> {
-        crate::incubator::tier1::member_of(self, name)
+        match self {
+            // One that is a value with members itself too (`center` of a
+            // circle), which the fast paths leave out.
+            Value::Custom(c) => c.member(name),
+            _ => crate::incubator::tier1::member_of(self, name),
+        }
     }
 
     /// Whether a value of the type `ty` has a member `name` that can be set
-    /// ([`Value::with_member`]).
-    pub(crate) fn has_member(ty: &TypeTag, name: &str) -> bool {
-        Value::Undefined
-            .with_member(ty, name, &Value::Undefined)
-            .is_some()
+    /// ([`Value::with_member`], which also gives `None` where the member
+    /// does not take the value).
+    pub fn has_member(ty: &TypeTag, name: &str) -> bool {
+        match ty {
+            // It may refuse whatever it is asked with, so the type says.
+            TypeTag::Custom(n) => crate::value_custom::find(n).is_some_and(|ty| ty.settable(name)),
+            _ => Value::Undefined
+                .with_member(ty, name, &Value::Undefined)
+                .is_some(),
+        }
+    }
+
+    /// Whether a value of the type `ty` has a member `name`, one that can
+    /// only be read (`isValid` of a coordinate) too.
+    pub(crate) fn shows_member(ty: &TypeTag, name: &str) -> bool {
+        Self::has_member(ty, name) || ty.default_value().member(name).is_some()
     }
 
     /// This value of the value type `ty` (`font`, `point`, `size`, `rect`,
     /// a vector, `quaternion`) with its member `name` (`pixelSize`) set to
     /// `v`: what a QML
     /// `font.pixelSize: 24` does. A value of another type starts from the
-    /// type's default. `None` when `ty` has no member `name`.
+    /// type's default. `None` when `ty` has no member `name` to set
+    /// ([`Value::has_member`]), or the member does not take `v`.
     pub fn with_member(&self, ty: &TypeTag, name: &str, v: &Value) -> Option<Value> {
         let n = v.to_number();
         match ty {

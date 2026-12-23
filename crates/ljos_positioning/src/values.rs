@@ -444,6 +444,14 @@ impl CustomType for RectangleType {
         }
         Some(r.to_custom())
     }
+    fn settable(&self, name: &str) -> bool {
+        // Its corners and its size work each other out, so what is not
+        // stored can be written too.
+        matches!(
+            name,
+            "topLeft" | "bottomRight" | "bottomLeft" | "topRight" | "center" | "width" | "height"
+        )
+    }
     fn call(&self, v: &CustomValue, method: &str, args: &[Value]) -> Result<Value, String> {
         let r = GeoRectangle::from_custom(v);
         match method {
@@ -1065,6 +1073,9 @@ impl CustomType for ShapeType {
     fn with(&self, _v: &CustomValue, _name: &str, _to: &Value) -> Option<CustomValue> {
         None
     }
+    fn settable(&self, _: &str) -> bool {
+        false
+    }
     fn call(&self, v: &CustomValue, method: &str, args: &[Value]) -> Result<Value, String> {
         Shape::from_custom(v).call(method, args)
     }
@@ -1076,4 +1087,26 @@ impl CustomType for ShapeType {
 /// Every type, for [`crate::register`].
 pub fn all() -> [&'static dyn CustomType; 6] {
     [&COORDINATE, &RECTANGLE, &CIRCLE, &PATH, &POLYGON, &SHAPE]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_type_can_be_given_the_members_it_says_it_can() {
+        for ty in all() {
+            let v = CustomValue::default_of(ty);
+            for m in ty.members() {
+                let now = v.member(m.name).unwrap();
+                assert_eq!(
+                    ty.settable(m.name),
+                    ty.with(&v, m.name, &now).is_some(),
+                    "{}.{}",
+                    ty.name(),
+                    m.name
+                );
+            }
+        }
+    }
 }

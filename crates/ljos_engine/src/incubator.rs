@@ -1371,11 +1371,7 @@ impl Engine {
                 Ok(t) => self.set_alias(id, me, t.obj, Some(t.prop)),
                 // `label.font.family`: a member of a value.
                 Err(e) => match self.value_target(target, through) {
-                    Some((t, ty))
-                        if Value::Undefined
-                            .with_member(&ty, name, &Value::Undefined)
-                            .is_some() =>
-                    {
+                    Some((t, ty)) if Value::shows_member(&ty, name) => {
                         self.set_member_alias(id, me, t.obj, t.prop, name)
                     }
                     _ => Err(e),
@@ -1527,11 +1523,15 @@ impl Engine {
             // `font.pixelSize`: a member of a value.
             Err(_)
                 if let Some((t, ty)) = self.value_target(obj, path)
-                    && Value::Undefined
-                        .with_member(&ty, name, &Value::Undefined)
-                        .is_some() =>
+                    && Value::shows_member(&ty, name) =>
             {
-                if !self.offer_member_value_source(source, t.obj, t.prop, name) {
+                if !Value::has_member(&ty, name) {
+                    self.not_assignable(format!(
+                        "{}{}",
+                        at(),
+                        EngineError::ReadOnly(name.to_string())
+                    ));
+                } else if !self.offer_member_value_source(source, t.obj, t.prop, name) {
                     let ty = self.meta_of(source).map(|m| m.name.to_string());
                     self.warn(format!(
                         "{}\"{}\" cannot operate on \"{}\"",
@@ -1943,6 +1943,7 @@ impl Engine {
                 | TypeTag::Vector3d
                 | TypeTag::Vector4d
                 | TypeTag::Quaternion
+                | TypeTag::Custom(_)
         )
         .then_some((t, ty))
     }

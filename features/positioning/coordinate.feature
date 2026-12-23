@@ -176,3 +176,137 @@ Feature: A coordinate on the Earth
       And the property "latitude" of "root" is within 0.0000001 of 33.8412203
       And the property "longitude" of "root" is -90
       And the property "altitude" of "root" is 0
+
+  Scenario: The members of a coordinate are given one by one
+    Given the file "Place.qml":
+      """qml
+      import QtQuick
+      import QtPositioning
+      Item {
+        property real north: 3
+        property geoCoordinate c
+        c.altitude: north
+      }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property real by: 3
+        Place { id: place; c.latitude: 5; c.longitude: root.by; north: root.by * 2 }
+        property string is: [place.c.latitude, place.c.longitude, place.c.altitude].join()
+      }
+      """
+    Then the property "is" of "root" is "5,3,6"
+    When the property "by" of "root" is set to 4
+    Then the property "is" of "root" is "5,4,8"
+
+  Scenario: A member bound to nothing stays as it is, and the others go on
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtPositioning
+      Item {
+        id: root
+        objectName: "root"
+        property var none
+        property real by: 5
+        property geoCoordinate c
+        c.latitude: none
+        c.longitude: by
+        property string is: [isNaN(c.latitude), c.longitude].join()
+      }
+      """
+    When the property "by" of "root" is set to 6
+    Then the property "is" of "root" is "true,6"
+    And the log has a warning matching ":9:.*Unable to assign \[undefined\] to double"
+
+  Scenario Outline: <what> of a coordinate is refused
+    Given the file "Bad.qml":
+      """qml
+      import QtQuick
+      import QtPositioning
+      Item {
+        property geoCoordinate c
+        <given>
+      }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      Loader { objectName: "loader"; source: "Bad.qml" }
+      """
+    Then the property "status" of "loader" is 3
+    And the log has a warning matching "Bad\.qml:5:.*<why>"
+
+    Examples:
+      | what                       | given                                       | why                                   |
+      | A member it does not have  | c.nope: 1                                   | non-existent property                 |
+      | A member that is only read | c.isValid: true                             | .isValid. is a read-only property     |
+      | An animation of such a one | NumberAnimation on c.isValid { to: 1 }      | .isValid. is a read-only property     |
+      | Text for a number          | c.latitude: "x"                             | number expected                       |
+
+  Scenario: A state gives members of a coordinate and takes them back
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtPositioning
+      Item {
+        id: root
+        objectName: "root"
+        property real by: 3
+        property geoCoordinate c: QtPositioning.coordinate(1, 2)
+        property string is: [c.latitude, c.longitude].join()
+        states: State {
+          name: "away"
+          PropertyChanges { root.c.latitude: root.by; root.c.longitude: 40 }
+        }
+      }
+      """
+    When the property "state" of "root" is set to "away"
+    Then the property "is" of "root" is "3,40"
+    When the property "by" of "root" is set to 6
+    Then the property "is" of "root" is "6,40"
+    When the property "state" of "root" is set to ""
+    Then the property "is" of "root" is "1,2"
+
+  Scenario: An animation runs on a member of a coordinate
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtPositioning
+      Item {
+        objectName: "root"
+        property geoCoordinate c: QtPositioning.coordinate(1, 2)
+        NumberAnimation on c.latitude { from: 1; to: 5; duration: 100 }
+        property real is: c.latitude
+      }
+      """
+    When 500 milliseconds pass
+    Then the property "is" of "root" is 5
+
+  Scenario: An object is created with members of a coordinate
+    Given the file "Place.qml":
+      """qml
+      import QtQuick
+      import QtPositioning
+      Item { property geoCoordinate c }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property string is
+        Component { id: place; Place {} }
+        Component.onCompleted: {
+          const made = place.createObject(root, { "c.latitude": 5, "c.longitude": 6 })
+          is = [made.c.latitude, made.c.longitude, place.createObject(root, { "c.latitude": undefined })].join()
+        }
+      }
+      """
+    Then the property "is" of "root" is "5,6,"
+    And the log has a warning matching "Could not set initial property c.latitude"

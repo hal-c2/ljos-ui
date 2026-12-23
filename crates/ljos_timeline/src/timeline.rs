@@ -145,9 +145,7 @@ fn resolve(
     let (head, member) = name.rsplit_once('.')?;
     let whole = e.property_index(target, head).ok()?;
     let ty = e.meta_of(target)?.property(whole)?.ty.clone();
-    Value::Undefined
-        .with_member(&ty, member, &Value::Undefined)
-        .map(|_| (target, whole, Some(member.into())))
+    Value::has_member(&ty, member).then(|| (target, whole, Some(member.into())))
 }
 
 /// Lets go of everything: each property goes back to what it was, its binding

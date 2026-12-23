@@ -11,10 +11,11 @@
 use crate::collections::HashMap;
 use alloc::format;
 use alloc::rc::{Rc, Weak};
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
-use ljos_ir::{Members, PropertyBinding};
+use ljos_ir::{Members, PropertyBinding, SourceSpan};
 
 use super::reload::in_place::Code;
 use super::{Instance, Target, name_place};
@@ -23,8 +24,10 @@ use crate::atom::Atom;
 use crate::engine::{BindingFn, Engine, Free};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
+use crate::member_aliases::member_refusal;
 use crate::types::TypeTag;
 use crate::value::Value;
+use crate::value_custom::member_type;
 
 /// How many properties are noted before those whose binding is gone are
 /// first swept out.
@@ -49,8 +52,26 @@ enum Start {
 struct Bound {
     name: Atom,
     give: Give,
-    /// What it last gave: a run that fails leaves the member as it was.
+    /// What it last gave that the member takes: a run that fails leaves
+    /// the member as it was.
     last: Option<Value>,
+    /// What it gave since that the member does not take, told of once.
+    refused: Option<Value>,
+}
+
+/// Where the member `code` is bound to is written (`file.qml:4:3`), as Qt
+/// begins what it says of the binding.
+fn bound_at(code: &Code) -> Option<String> {
+    let (inst, expr) = code.get();
+    let ir = &inst.file.ir;
+    let pb = ir.component(inst.comp).objects.iter().find_map(|o| {
+        let grouped = o.grouped.iter().flat_map(|g| &g.members.bindings);
+        let mut all = o.members.bindings.iter().chain(grouped);
+        all.find(|pb| pb.expr == expr)
+    });
+    let written = ir.expr(expr).span;
+    let at = pb.map_or(written, |pb| name_place(pb, written));
+    Some(format!("{}:{}:{}", inst.url(), at.line, at.column))
 }
 
 /// What the one binding of a property with bound members works out.
@@ -108,6 +129,7 @@ impl ValueMembers {
             name: Atom::new(name),
             give,
             last: None,
+            refused: None,
         });
     }
 
@@ -152,7 +174,7 @@ impl ValueMembers {
                 this.borrow()
                     .fixed
                     .iter()
-                    .try_fold(w, |w, (name, v)| w.with_member(&ty, name, v))?
+                    .fold(w, |w, (name, v)| w.with_member(&ty, name, v).unwrap_or(w))
             }
         };
         // Qt binds each member alone: one that reads the value it is a
@@ -186,17 +208,44 @@ impl ValueMembers {
                 // What it read: the value as it stands, not as this run
                 // is making it.
                 let was = e.untrack(|| e.read(obj, prop));
-                changes_it = was.with_member(&ty, &name, mv).is_none_or(|w| w != was);
+                changes_it = was.with_member(&ty, &name, mv).is_some_and(|w| w != was);
             }
             let mut m = this.borrow_mut();
             let Some(b) = m.bound.get_mut(at).filter(|b| b.name == name) else {
                 continue;
             };
-            if mv.is_some() {
+            let with = mv.as_ref().and_then(|mv| v.with_member(&ty, &name, mv));
+            if let Some(with) = with {
+                v = with;
                 b.last = mv;
+                b.refused = None;
+                continue;
             }
-            if let Some(last) = &b.last {
-                v = v.with_member(&ty, &name, last)?;
+            if let Some(with) = b
+                .last
+                .as_ref()
+                .and_then(|last| v.with_member(&ty, &name, last))
+            {
+                v = with;
+            }
+            if let Some(mv) = mv
+                && b.refused.as_ref() != Some(&mv)
+            {
+                let why = member_refusal(&ty, &name, &mv);
+                b.refused = Some(mv);
+                drop(m);
+                let place = match &give {
+                    Give::Code(code) => bound_at(code),
+                    Give::Fn(_) => e.binding_place(obj, prop),
+                };
+                let msg = match place {
+                    Some(at) => format!("{at}: {why}"),
+                    None => {
+                        let (t, p) = e.describe(obj, prop);
+                        format!("QML {t}: {why} (property \"{p}.{name}\")")
+                    }
+                };
+                e.warn_of_binding(obj, prop, msg);
             }
         }
         if changes_it {
@@ -384,11 +433,28 @@ impl Engine {
         let mut gave = false;
         for a in &m.assignments {
             if Value::has_member(ty, &a.name) {
-                gave = true;
                 let v = self.literal_value(inst, &a.value);
+                // A number written as text is none to Qt, though a script's
+                // would be read as one.
+                let number = member_type(ty, &a.name) == Some(TypeTag::Real);
+                let text = matches!(v, Value::String(_));
+                if number && text || Value::Undefined.with_member(ty, &a.name, &v).is_none() {
+                    let why = match number {
+                        true => "Invalid property assignment: number expected".into(),
+                        false => member_refusal(ty, &a.name, &v).to_string(),
+                    };
+                    self.not_assignable(format!(
+                        "{}:{}:{}: {why}",
+                        inst.url(),
+                        a.span.line,
+                        a.span.column
+                    ));
+                    continue;
+                }
+                gave = true;
                 members.borrow_mut().fix(&a.name, v);
             } else {
-                self.no_property(inst, a.span.line, a.span.column, path, &a.name);
+                self.no_member(inst, a.span, path, ty, &a.name);
             }
         }
         let mut first = None;
@@ -399,7 +465,7 @@ impl Engine {
                 first.get_or_insert(pb);
             } else {
                 let b = inst.file.ir.expr(pb.expr);
-                self.no_property(inst, b.span.line, b.span.column, path, &pb.name);
+                self.no_member(inst, b.span, path, ty, &pb.name);
             }
         }
         for oa in &m.objects {
@@ -421,6 +487,28 @@ impl Engine {
             );
         }
         (gave || first.is_some(), first)
+    }
+
+    /// Tells of `name` given to a value of the type `ty`, which cannot be
+    /// given it: it is only read, or there is none.
+    fn no_member(
+        &self,
+        inst: &Rc<Instance>,
+        at: SourceSpan,
+        path: &[ljos_ir::Text],
+        ty: &TypeTag,
+        name: &str,
+    ) {
+        if !Value::shows_member(ty, name) {
+            return self.no_property(inst, at.line, at.column, path, name);
+        }
+        self.not_assignable(format!(
+            "{}:{}:{}: {}",
+            inst.url(),
+            at.line,
+            at.column,
+            EngineError::ReadOnly(name.into())
+        ));
     }
 
     /// The binding a component `on` is made from, or one that is made from
