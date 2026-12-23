@@ -185,3 +185,50 @@ fn a_telling_still_to_come_is_due_in_its_scope() {
     });
     assert!(!g.told_due_in(r), "told: what it does next is its owner's");
 }
+
+/// Asked for ahead of its telling: the run reads what there is now, and
+/// the telling that was to come is not.
+#[test]
+fn an_effect_run_ahead_of_its_telling_is_not_told_of_what_it_read() {
+    let g = Graph::new();
+    let r = g.root();
+    let a = g.property(r, 1).unwrap();
+    let b = g.property(r, 1).unwrap();
+    let (runs, tells, others) = (counter(), counter(), counter());
+    let (rc, tc, oc) = (runs.clone(), tells.clone(), others.clone());
+    let e = g
+        .effect_told(
+            r,
+            move |g| {
+                rc.set(rc.get() + 1);
+                g.get(a);
+            },
+            move || tc.set(tc.get() + 1),
+        )
+        .unwrap();
+    g.effect_told(
+        r,
+        move |g| {
+            g.get(b);
+        },
+        move || oc.set(oc.get() + 1),
+    )
+    .unwrap();
+    g.batch(|| {
+        g.set(a, 2);
+        g.set(b, 2);
+        g.retell(e);
+        assert_eq!((runs.get(), tells.get()), (2, 0));
+    });
+    assert_eq!((runs.get(), tells.get()), (2, 0), "nothing it had not read");
+    assert_eq!(others.get(), 1, "the other's telling is its own");
+
+    g.batch(|| {
+        g.set(a, 3);
+        g.retell(e);
+        g.set(a, 4);
+    });
+    assert_eq!((runs.get(), tells.get()), (3, 1), "changed after it ran");
+    g.set(a, 5);
+    assert_eq!((runs.get(), tells.get()), (3, 2));
+}
