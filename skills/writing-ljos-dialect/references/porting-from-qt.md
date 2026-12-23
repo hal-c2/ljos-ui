@@ -35,7 +35,7 @@ ljos run --compat lower Main.qml
 ljos render --compat lower Main.qml
 ```
 
-A file the pass cannot lower whole runs as it is written, and files that name one another are lowered together or not at all. `--watch` does not lower yet, so `ljos run` refuses `--watch` and `--compat lower` together.
+A file the pass cannot lower whole runs as it is written, and files that name one another are lowered together or not at all. With `--watch`, `ljos run` lowers each file you save as it lowered the first load.
 
 ## Move it for good: `ljos migrate`
 
