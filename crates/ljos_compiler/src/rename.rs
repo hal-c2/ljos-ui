@@ -18,9 +18,12 @@ use oxc_ast::ast::Statement;
 use oxc_parser::Parser;
 use oxc_span::{SourceType, Span};
 
-use crate::script::{
-    directives::{Kind, directives},
-    module,
+use crate::{
+    script::{
+        directives::{Kind, directives},
+        module,
+    },
+    staged::Staged,
 };
 
 /// The name the module at `key`, a `.ts` one that uses Ljós syntax, is
@@ -795,13 +798,21 @@ impl LtsRename {
     /// Each file that could not be renamed or written, with why; the first
     /// is what failed, the rest what could not be put back.
     pub fn apply(&self) -> Result<(), Vec<(PathBuf, std::io::Error)>> {
-        self.apply_with(|path, text| {
-            // Synced through the handle that wrote it: Windows syncs only
-            // through one that may write.
-            let mut file = std::fs::File::create(path)?;
-            std::io::Write::write_all(&mut file, text.as_bytes())?;
-            file.sync_all()
-        })
+        self.apply_with(crate::staged::synced)
+    }
+
+    /// Undoes [`apply`](Self::apply): each importer gets its text back, and
+    /// the module its name.
+    ///
+    /// # Errors
+    /// Each file that could not be put back, with why.
+    pub fn undo(&self) -> Result<(), Vec<(PathBuf, std::io::Error)>> {
+        let failed = self.put_back(&self.importers, crate::staged::synced);
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(failed)
+        }
     }
 
     /// [`apply`](Self::apply), with the bytes put on disk, and synced, by
@@ -815,50 +826,42 @@ impl LtsRename {
             if let Err(e) = replace(&importer.path, &importer.renamed, &write) {
                 let mut failed = vec![(self.left_at(importer).to_owned(), e)];
                 // The one that failed was not touched.
-                for importer in &self.importers[..at] {
-                    if let Err(e) = replace(&importer.path, &importer.text, &write) {
-                        failed.push((self.left_at(importer).to_owned(), e));
-                    }
-                }
-                if let Err(e) = std::fs::rename(&self.target, &self.module) {
-                    failed.push((self.target.clone(), e));
-                }
+                failed.extend(self.put_back(&self.importers[..at], &write));
                 return Err(failed);
             }
         }
         Ok(())
     }
+
+    /// Gives each of `importers` its text back, and the module its name:
+    /// what could not be put back, with why.
+    fn put_back(
+        &self,
+        importers: &[Importer],
+        write: impl Fn(&Path, &str) -> std::io::Result<()>,
+    ) -> Vec<(PathBuf, std::io::Error)> {
+        let mut failed = Vec::new();
+        for importer in importers {
+            if let Err(e) = replace(&importer.path, &importer.text, &write) {
+                failed.push((self.left_at(importer).to_owned(), e));
+            }
+        }
+        if let Err(e) = std::fs::rename(&self.target, &self.module) {
+            failed.push((self.target.clone(), e));
+        }
+        failed
+    }
 }
 
-/// Puts `text` in the file at `path` by writing it to a new file beside it,
-/// with its permissions, and renaming that over it: the file holds its old
-/// text or the new, never part of one, even when the disk fills part way.
-///
-/// DECISION: the file is replaced, not written in place, so a hard link
-/// to it keeps the old text; a file that is not writable is refused, as a
-/// write in place would refuse it, rather than replaced.
+/// Puts `text` in the file at `path`, which is there, whole or not at all
+/// ([`Staged`]).
 fn replace(
     path: &Path,
     text: &str,
     write: impl Fn(&Path, &str) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
-    let permissions = std::fs::metadata(path)?.permissions();
-    if permissions.readonly() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            "the file is read-only",
-        ));
-    }
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let staged = path.with_file_name(format!(".{name}.{}.ljos-rename", std::process::id()));
-    let done = write(&staged, text)
-        .and_then(|()| std::fs::set_permissions(&staged, permissions))
-        .and_then(|()| std::fs::rename(&staged, path));
-    if done.is_err() {
-        // A staged file left behind would be found by the next walk.
-        let _ = std::fs::remove_file(&staged);
-    }
-    done
+    std::fs::metadata(path)?;
+    Staged::with(path, text, write)?.place().map(drop)
 }
 
 /// A file that may import a module: a QML file, a script, a module or a

@@ -2094,6 +2094,56 @@ Feature: Qt's QML lowered to Ljós's API
         MultiEffect { shadowEnabled: true }
         """
 
+  Rule: Files are written together, or not at all
+
+    # Written and not renamed, the file would be Ljós's API in a `.qml` file, which does not run
+    # (docs/DIALECT.md §4.23), and a file that cannot be read may give its name.
+    @ljos-only @headless
+    Scenario: A file whose new name cannot be written where it is given is left as it is
+      Given the file "app/Swatch.qml":
+        """qml
+        import QtQuick
+        Rectangle { color: "red" }
+        """
+      And the file "app/odd.js" with bytes that are not text
+      When the author runs "ljos migrate --write app"
+      Then the command's output mentions "1 files, 0 lowered, 0 kept"
+      And the command's output mentions "app/Swatch.qml is left as it is, as what cannot be read may name it"
+      And the command exits with status 2
+      And the file "app/Swatch.qml" is:
+        """qml
+        import QtQuick
+        Rectangle { color: "red" }
+        """
+
+    # `Card.qml` is renamed while `Main.qml` is still to be written: its new name is in the text
+    # written.
+    @ljos-only @headless
+    Scenario: The new name of a file is in the lowered file that gives it as a URL
+      Given the file "app/Card.qml":
+        """qml
+        import QtQuick
+        Rectangle { width: 20; height: 20; color: "red" }
+        """
+      And the file "app/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property url at: "Card.qml"
+          Card { x: 4 }
+        }
+        """
+      When the author runs "ljos migrate --write app"
+      Then the command exits with status 0
+      And the file "app/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        Item {
+          property url at: "Card.ljos"
+          Card { x: 4 }
+        }
+        """
+
   Rule: A property Ljós's type has as a final member keeps the file
 
     # Ljós's `Item` holds its geometry, its anchor lines, its focus and its layer as final members, and

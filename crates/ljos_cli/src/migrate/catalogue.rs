@@ -105,6 +105,9 @@ impl Catalogue {
         project: &dyn qml_compat::Project,
         shown: &BTreeMap<String, &PathBuf>,
     ) {
+        // What an earlier call said was of files that may be kept now.
+        lowering.translate(Translations::default());
+        let _ = lowering.settle(project);
         let named = self.named(&self.calls(lowering, shown));
         if !named.is_empty() {
             lowering.translate(Translations {

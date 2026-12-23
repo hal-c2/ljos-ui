@@ -5627,7 +5627,14 @@ kept qml/Main.qml:12:5: `MediaRecorder` is not in Ljos.Media yet
   `fetch` reads where the application is let (`--allow-read`). It never writes `match`, `|>`, `Task` or a
   Controller: those are a person's step, as typing is.
 - Without `--write` it says what it would do. With `--write` it writes in
-  place.
+  place, and files that use one another are written together or not at
+  all: a program with half of them is one that does not run. What each
+  file needs (its new text, the modules it imports, its new name in the
+  files that give it) is tried before any file is touched. A file that
+  cannot have it stays Qt's, and the files it uses and that use it are
+  lowered again as beside any kept file. Where a write fails even so,
+  as on a disk that fills, what was written is put back and no file is
+  lowered.
 - A file whose constant ListModels became typed lists gets their row types
   in `<File>.rows.ts` beside it (§4.8), said as `would write` or `wrote`
   under the file's line. Where that module is there with other bytes, or

@@ -37,6 +37,7 @@ pub mod roots;
 mod script;
 mod shader;
 pub mod sources;
+pub mod staged;
 mod style;
 pub mod tier1;
 pub mod ts;
