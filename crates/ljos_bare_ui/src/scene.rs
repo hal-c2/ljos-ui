@@ -721,6 +721,154 @@ enum Make {
     Layer(ObjectId),
 }
 
+/// Which pictures are drawn in which, told by walking the tree up from
+/// where each is drawn. What is held is what the pictures are and where
+/// they are, never which is in which: a picture may be in any number of
+/// others, and memory for each such pair is memory no budget counts.
+struct Nesting<'a> {
+    tree: &'a RenderTree,
+    /// The nodes the pictures are of, each with its picture: an effect's
+    /// source and the mask it draws by, a layer's item. In the nodes' order.
+    tops: Vec<(NodeId, usize)>,
+    /// The nodes each picture is drawn by, in the pictures' order.
+    places: Vec<(usize, NodeId)>,
+}
+
+/// How far a walk through those a picture is drawn in has come.
+struct Up {
+    picture: usize,
+    /// In [`Nesting::places`], and the node reached from there.
+    place: usize,
+    node: Option<NodeId>,
+    /// In [`Nesting::tops`], the next to look at for `node`.
+    top: usize,
+}
+
+impl<'a> Nesting<'a> {
+    fn new(
+        tree: &'a RenderTree,
+        mut tops: Vec<(NodeId, usize)>,
+        mut places: Vec<(usize, NodeId)>,
+    ) -> Self {
+        tops.sort_unstable();
+        // A Shape may fill two paths with one layer.
+        places.sort_unstable();
+        places.dedup();
+        Self { tree, tops, places }
+    }
+
+    /// A walk through those `picture` is drawn in ([`Self::next`]).
+    fn around(&self, picture: usize) -> Up {
+        let mut up = Up {
+            picture,
+            place: self.places.partition_point(|(p, _)| *p < picture),
+            node: None,
+            top: 0,
+        };
+        let node = self.place(picture, up.place);
+        self.at(&mut up, node);
+        up
+    }
+
+    fn place(&self, picture: usize, place: usize) -> Option<NodeId> {
+        let at = self.places.get(place).filter(|(p, _)| *p == picture);
+        at.map(|(_, node)| *node)
+    }
+
+    fn at(&self, up: &mut Up, node: Option<NodeId>) {
+        up.node = node;
+        up.top = node.map_or(0, |n| self.tops.partition_point(|(top, _)| *top < n));
+    }
+
+    /// The next picture `up` is drawn in; one may come more than once. What
+    /// is under a hidden or see-through node is not drawn with what is above
+    /// that, as the source's own renderer leaves it out. That a picture's own
+    /// node is hidden does not count: a hidden source is drawn by the effect
+    /// that uses it. One in its own picture is left out of it, or in it as
+    /// it was, and so is not told.
+    fn next(&self, up: &mut Up) -> Option<usize> {
+        loop {
+            let node = up.node?;
+            match self.tops.get(up.top) {
+                Some(&(top, picture)) if top == node => {
+                    up.top += 1;
+                    if picture != up.picture {
+                        return Some(picture);
+                    }
+                }
+                _ => {
+                    let n = self.tree.node(node).filter(|n| !n.is_unseen());
+                    let mut to = n.and_then(|n| n.parent());
+                    if to.is_none() {
+                        up.place += 1;
+                        to = self.place(up.picture, up.place);
+                    }
+                    self.at(up, to);
+                }
+            }
+        }
+    }
+
+    /// The pictures up to `count`, each before those it is drawn in, and
+    /// whether some draw each other in a ring, which is cut where it closes.
+    fn order(&self, count: usize) -> (Vec<usize>, bool) {
+        // 0: not yet seen, 1: those it is drawn in being placed, 2: placed.
+        let mut mark = alloc::vec![0u8; count];
+        let mut order = Vec::with_capacity(count);
+        let mut ring = false;
+        // Each once all it is drawn in are placed, so backwards. On the heap
+        // and not the stack, which a device has little of.
+        let mut path: Vec<Up> = Vec::new();
+        for first in (0..count).rev() {
+            if mark[first] != 0 {
+                continue;
+            }
+            mark[first] = 1;
+            path.push(self.around(first));
+            while let Some(up) = path.last_mut() {
+                match self.next(up) {
+                    Some(i) if mark[i] == 0 => {
+                        mark[i] = 1;
+                        path.push(self.around(i));
+                    }
+                    Some(i) => ring |= mark[i] == 1,
+                    None => {
+                        mark[up.picture] = 2;
+                        order.push(up.picture);
+                        path.pop();
+                    }
+                }
+            }
+        }
+        order.reverse();
+        (order, ring)
+    }
+
+    /// Adds to `needed` each picture drawn in one that is.
+    fn spread(&self, needed: &mut [bool], order: &[usize], ring: bool) {
+        loop {
+            let mut more = false;
+            for &i in order.iter().rev() {
+                if needed[i] {
+                    continue;
+                }
+                let mut up = self.around(i);
+                while let Some(around) = self.next(&mut up) {
+                    if needed[around] {
+                        needed[i] = true;
+                        more = true;
+                        break;
+                    }
+                }
+            }
+            // From the outermost in, once is enough, but for a ring.
+            if !ring || !more {
+                return;
+            }
+        }
+    }
+}
+
 /// The effects and the `wanted` layers in the order their pictures are
 /// brought up to date: what a picture has in it comes before it, an effect
 /// where it is and a layer where the `Shape`s that sample it are (`drawn`:
@@ -738,60 +886,29 @@ fn make_order(
     let node = |o: ObjectId| shown.get(o).map(|s| s.node);
     let mut effects: Vec<ObjectId> = glows.keys().copied().collect();
     effects.sort_unstable();
-    let glow = |i: usize| effects.get(i).map(|obj| &glows[obj]);
     let count = effects.len() + wanted.len();
-    // What each draws: an effect its source and the mask it draws by, a
-    // layer its item.
-    let tops: Vec<Vec<NodeId>> = (0..count)
-        .map(|i| match glow(i) {
-            Some(g) => [g.params.source, g.params.mask_source]
-                .into_iter()
-                .filter_map(|o| o.and_then(node))
-                .collect(),
-            None => node(wanted[i - effects.len()]).into_iter().collect(),
-        })
-        .collect();
-    // Where each is drawn.
-    let places: Vec<Vec<NodeId>> = (0..count)
-        .map(|i| match glow(i) {
-            Some(g) => alloc::vec![g.node],
-            None => {
-                let item = wanted[i - effects.len()];
-                let of_it = drawn.iter().filter(|(layer, _)| *layer == item);
-                of_it.filter_map(|(_, shape)| node(*shape)).collect()
-            }
-        })
-        .collect();
-    // feeds[i]: those picture i has in it. One in its own is left out of
-    // it, or in it as it was.
-    let feeds: Vec<Vec<usize>> = (0..count)
-        .map(|i| {
-            let within = |p: &NodeId| tops[i].iter().any(|&top| drawn_within(tree, *p, top));
-            (0..count)
-                .filter(|&j| j != i && places[j].iter().any(within))
-                .collect()
-        })
-        .collect();
-    // 0: not yet seen, 1: being ordered, 2: placed.
-    let mut mark = alloc::vec![0u8; count];
-    let mut order = Vec::with_capacity(count);
-    let mut ring = false;
-    for i in 0..count {
-        ring |= place(i, &feeds, &mut mark, &mut order);
+    let (mut tops, mut places) = (Vec::with_capacity(count), Vec::with_capacity(count));
+    let mut needed = Vec::with_capacity(count);
+    for (i, obj) in effects.iter().enumerate() {
+        let glow = &glows[obj];
+        let of = [glow.params.source, glow.params.mask_source];
+        tops.extend(of.into_iter().flatten().filter_map(node).map(|n| (n, i)));
+        places.push((i, glow.node));
+        needed.push(effect::shows(tree, glow.node));
     }
-    // An effect in a picture that is needed is in it, shown or not.
-    let mut needed: Vec<bool> = (0..count)
-        .map(|i| glow(i).is_none_or(|g| effect::shows(tree, g.node)))
-        .collect();
-    let mut spread: Vec<usize> = (0..count).filter(|&i| needed[i]).collect();
-    while let Some(i) = spread.pop() {
-        for &j in &feeds[i] {
-            if !needed[j] {
-                needed[j] = true;
-                spread.push(j);
-            }
+    for (i, item) in (effects.len()..).zip(wanted) {
+        tops.extend(node(*item).map(|n| (n, i)));
+        needed.push(true);
+    }
+    for (item, shape) in drawn {
+        if let (Ok(i), Some(n)) = (wanted.binary_search(item), node(*shape)) {
+            places.push((effects.len() + i, n));
         }
     }
+    let nesting = Nesting::new(tree, tops, places);
+    let (order, ring) = nesting.order(count);
+    // An effect in a picture that is needed is in it, shown or not.
+    nesting.spread(&mut needed, &order, ring);
     let make = |i: usize| match effects.get(i) {
         Some(&obj) => Make::Glow {
             obj,
@@ -800,44 +917,6 @@ fn make_order(
         None => Make::Layer(wanted[i - effects.len()]),
     };
     (order.into_iter().map(make).collect(), ring)
-}
-
-/// Puts picture `i` in `order` after those it has in it. Whether that met
-/// a ring.
-fn place(i: usize, feeds: &[Vec<usize>], mark: &mut [u8], order: &mut Vec<usize>) -> bool {
-    if mark[i] != 0 {
-        return mark[i] == 1;
-    }
-    mark[i] = 1;
-    let mut ring = false;
-    for &j in &feeds[i] {
-        ring |= place(j, feeds, mark, order);
-    }
-    mark[i] = 2;
-    order.push(i);
-    ring
-}
-
-/// Whether `node` is `top`, or under it and drawn with it: what is under
-/// a hidden or see-through node below `top` is not, as the source's own
-/// renderer leaves it out. `top`'s own visibility does not count: a hidden
-/// source is drawn by the effect that uses it.
-fn drawn_within(tree: &RenderTree, mut node: NodeId, top: NodeId) -> bool {
-    loop {
-        if node == top {
-            return true;
-        }
-        let Some(n) = tree.node(node) else {
-            return false;
-        };
-        if n.is_unseen() {
-            return false;
-        }
-        match n.parent() {
-            Some(p) => node = p,
-            None => return false,
-        }
-    }
 }
 
 /// What `obj`, a `MultiEffect`, draws: its source over the source's

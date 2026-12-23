@@ -989,3 +989,127 @@ fn a_path_that_lets_a_picture_go_and_asks_again_before_a_frame_is_given_it() {
     assert!(is(px[5 * 60 + 5], YELLOW), "{:?}", rgb(px[5 * 60 + 5]));
     assert_eq!(budget.held(), held, "the picture, counted once");
 }
+
+/// A path two Shapes draw, one of them in a layer: `first` and `last` are
+/// what is declared before and after the layer.
+fn shared_path(live: bool, first: &str, last: &str) -> String {
+    format!(
+        r##"
+import Ljos.Ui
+Rectangle {{
+    width: 80; height: 40; fill: "black"
+    {first}
+    Rectangle {{
+        id: outer
+        width: 40; height: 30; fill: "#3060e0"; visible: false
+        layer.enabled: true; layer.live: {live}
+        Shape {{ objectName: "within"; data: [path] }}
+    }}
+    {last}
+    ShapePath {{
+        id: path; objectName: "path"
+        strokeWidth: -1; fillColor: "red"; fillItem: inner
+        PathRectangle {{ x: 5; y: 5; width: 10; height: 20 }}
+    }}
+    Shape {{
+        ShapePath {{
+            strokeWidth: -1; fillColor: "red"; fillItem: outer
+            PathRectangle {{ width: 40; height: 30 }}
+        }}
+    }}
+}}
+"##
+    )
+}
+
+const INNER: &str = r##"Rectangle {
+        id: inner; objectName: "inner"
+        width: 20; height: 20; fill: "#f0c020"; visible: false
+        layer.enabled: true
+    }"##;
+const BESIDE: &str = r##"Shape { objectName: "beside"; x: 40; data: [path] }"##;
+
+/// Every Shape that draws a path has the picture it is filled with, so a
+/// layer around any of them is taken after that picture, whichever Shape
+/// painted the path last.
+#[test]
+fn a_path_two_shapes_draw_is_filled_in_a_layer_around_either() {
+    let both = format!("{INNER}\n    {BESIDE}");
+    let orders = [
+        (both.as_str(), ""),
+        ("", both.as_str()),
+        (INNER, BESIDE),
+        (BESIDE, INNER),
+    ];
+    for live in [false, true] {
+        for (n, (first, last)) in orders.into_iter().enumerate() {
+            let case = format!("live: {live}, order {n}");
+            let (engine, root) = load(&shared_path(live, first, last));
+            let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 80, 40).expect("scene");
+            scene.frame();
+            let px = draw(&scene, 80, 40);
+            for (x, ink) in [(8, YELLOW), (30, BLUE), (48, YELLOW)] {
+                assert!(
+                    is(px[15 * 80 + x], ink),
+                    "{case}, at {x}: {:?}",
+                    rgb(px[15 * 80 + x])
+                );
+            }
+            assert_eq!(scene.glow_memory().made, 2, "{case}: each once");
+            assert!(scene.frame().is_empty(), "{case}: nothing left to do");
+
+            let inner = find(&engine, root, "inner");
+            engine
+                .write_by_name(inner, "fill", Value::from("#30e050"))
+                .expect("fill");
+            scene.frame();
+            let px = draw(&scene, 80, 40);
+            let kept = if live { GREEN } else { YELLOW };
+            for (x, ink) in [(8, kept), (48, GREEN)] {
+                assert!(
+                    is(px[15 * 80 + x], ink),
+                    "{case}, changed, at {x}: {:?}",
+                    rgb(px[15 * 80 + x])
+                );
+            }
+            assert!(scene.frame().is_empty(), "{case}: nothing left to do");
+        }
+    }
+}
+
+/// A path taken out of one Shape is still filled in the other, and its
+/// picture goes once no Shape draws it. Nothing is told of a change to
+/// `resources`, so each Shape is made wider to be painted without it.
+#[test]
+fn a_path_taken_out_of_its_last_shape_lets_its_picture_go() {
+    let both = format!("{INNER}\n    {BESIDE}");
+    let (engine, root) = load(&shared_path(true, &both, ""));
+    let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 80, 40).expect("scene");
+    scene.frame();
+    let held = layer_bytes(&engine);
+    let path = find(&engine, root, "path");
+    let take_out = |shape: &str| {
+        let shape = find(&engine, root, shape);
+        let paths = ljos_bare_ui::Item::RESOURCES.index;
+        assert!(engine.list_remove(shape, paths, path).expect("its paths"));
+        engine
+            .write_by_name(shape, "width", Value::from(30.0))
+            .expect("width");
+        scene.frame();
+        draw(&scene, 80, 40)
+    };
+    let px = take_out("within");
+    assert!(is(px[15 * 80 + 8], BLUE), "{:?}", rgb(px[15 * 80 + 8]));
+    assert!(is(px[15 * 80 + 48], YELLOW), "{:?}", rgb(px[15 * 80 + 48]));
+    assert_eq!(layer_bytes(&engine), held, "the other still fills with it");
+
+    let px = take_out("beside");
+    assert!(is(px[15 * 80 + 48], [0; 3]), "{:?}", rgb(px[15 * 80 + 48]));
+    // What is left is the layer's own picture, 40 by 30.
+    assert!(
+        layer_bytes(&engine) < held,
+        "{} of {held} bytes",
+        layer_bytes(&engine)
+    );
+    assert!(scene.frame().is_empty(), "nothing left to do");
+}

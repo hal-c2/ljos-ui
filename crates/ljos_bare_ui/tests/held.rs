@@ -38,9 +38,17 @@ thread_local! {
     static SIZES: Cell<[usize; 2]> = const { Cell::new([0; 2]) };
     static PICTURES: Cell<isize> = const { Cell::new(0) };
     static PICTURES_PEAK: Cell<isize> = const { Cell::new(0) };
+    // Every block, however small: what a frame needs beside its pictures.
+    static ALL: Cell<isize> = const { Cell::new(0) };
+    static ALL_PEAK: Cell<isize> = const { Cell::new(0) };
 }
 
 fn count(more: usize, less: usize) {
+    let _ = ALL.try_with(|all| {
+        let now = all.get() + more as isize - less as isize;
+        all.set(now);
+        let _ = ALL_PEAK.try_with(|peak| peak.set(peak.get().max(now)));
+    });
     let _ = SIZES.try_with(|sizes| {
         let sizes = sizes.get();
         let is = |n: usize| n > 0 && sizes.contains(&n);
@@ -130,6 +138,14 @@ fn count_pictures(sizes: [usize; 2], held: usize) {
 /// have held.
 fn pictures() -> (isize, isize) {
     (PICTURES.with(Cell::get), PICTURES_PEAK.with(Cell::get))
+}
+
+/// The most the heap grows while `f` runs, small blocks counted too.
+fn grows(f: impl FnOnce()) -> isize {
+    let before = ALL.with(Cell::get);
+    ALL_PEAK.with(|peak| peak.set(before));
+    f();
+    ALL_PEAK.with(Cell::get) - before
 }
 
 fn load(file: &str, main: &str) -> (Engine, ObjectId) {
@@ -637,5 +653,60 @@ fn a_layers_picture_taken_again_larger_never_holds_the_old_and_the_new() {
         heap <= held(&scene) + SLACK,
         "{heap} on the heap, {} counted",
         held(&scene)
+    );
+}
+
+/// `n` effects of one item with `n` effects in it, on a page that is not
+/// shown: every one of them would draw every one of those.
+fn effects_of_effects(n: usize) -> String {
+    let inside: String = (0..n)
+        .map(|_| "MultiEffect { width: 4; height: 4; source: dot }\n")
+        .collect();
+    let around: String = (0..n)
+        .map(|_| "MultiEffect { width: 4; height: 4; visible: false; source: page }\n")
+        .collect();
+    format!(
+        r#"
+import Ljos.Ui
+Rectangle {{
+    width: 40; height: 40; fill: "black"
+    Rectangle {{ id: dot; width: 4; height: 4; fill: "white"; visible: false }}
+    Item {{
+        id: page
+        width: 40; height: 40; visible: false
+        {inside}
+    }}
+    {around}
+}}
+"#
+    )
+}
+
+/// The picture budget does not count what ordering the pictures takes, so
+/// that grows with the pictures there are and not with how many of them
+/// have how many others in them.
+#[test]
+fn ordering_the_pictures_takes_memory_for_each_picture_and_not_for_each_pair() {
+    let frame = |n: usize| {
+        let (engine, root) = load("Main.ljos", &effects_of_effects(n));
+        let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 40, 40).expect("scene");
+        // The tables that stay from one frame to the next have grown.
+        for ink in ["red", "green"] {
+            engine
+                .write_by_name(root, "fill", Value::from(ink))
+                .expect("fill");
+            scene.frame();
+        }
+        engine
+            .write_by_name(root, "fill", Value::from("blue"))
+            .expect("fill");
+        grows(|| {
+            scene.frame();
+        })
+    };
+    let (some, twice) = (frame(100), frame(200));
+    assert!(
+        twice * 2 <= some * 5,
+        "100 effects of an item with 100 take {some} bytes, 200 of one with 200 take {twice}"
     );
 }

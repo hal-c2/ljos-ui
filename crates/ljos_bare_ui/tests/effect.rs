@@ -757,6 +757,78 @@ fn an_effect_drawn_by_another_is_brought_up_to_date_first_though_hidden() {
     assert_eq!(panel.at(60, 40), 0, "nothing shows the chain");
 }
 
+/// An effect of an effect, `deep` of them, shows what the first is of in
+/// the frame that shows it, on its own and in a layer; one that is not live
+/// keeps that.
+#[test]
+fn an_effect_many_effects_deep_shows_what_the_first_is_of() {
+    for deep in [1, 2, 4, 6] {
+        for layer in [None, Some(true), Some(false)] {
+            let case = format!("{deep} deep, in a live layer: {layer:?}");
+            let chain: String = (1..=deep)
+                .map(|i| {
+                    let source = i - 1;
+                    format!(
+                        "MultiEffect {{ id: e{i}; width: 30; height: 30; visible: false; source: e{source} }}\n"
+                    )
+                })
+                .collect();
+            let last = format!("MultiEffect {{ width: 30; height: 30; source: e{deep} }}");
+            let shown = match layer {
+                None => last,
+                Some(live) => format!(
+                    r##"
+    Item {{
+        id: outer
+        width: 30; height: 30; visible: false
+        layer.enabled: true; layer.live: {live}
+        {last}
+    }}
+    Shape {{
+        ShapePath {{
+            strokeWidth: -1; fillColor: "blue"; fillItem: outer
+            PathRectangle {{ width: 30; height: 30 }}
+        }}
+    }}"##
+                ),
+            };
+            let (engine, root) = load(&format!(
+                r##"
+import Ljos.Ui
+Rectangle {{
+    width: 40; height: 40; fill: "black"
+    {shown}
+    {chain}
+    Rectangle {{
+        id: e0; objectName: "first"
+        width: 30; height: 30; fill: "#ff0000"; visible: false
+        Item {{}}
+    }}
+}}
+"##
+            ));
+            let scene = Scene::new(&engine, root, ljos_bare_ui::kinds(), 40, 40).expect("scene");
+            scene.frame();
+            let red = Panel::draw(&scene, 40, 40).rgb(15, 15);
+            assert!(red[0] > 240 && red[1] < 16, "{case}: {red:?}");
+            assert!(scene.frame().is_empty(), "{case}: then still");
+
+            let first = find(&engine, root, "first");
+            engine
+                .write_by_name(first, "fill", Value::from("#00ff00"))
+                .expect("fill");
+            scene.frame();
+            let after = Panel::draw(&scene, 40, 40).rgb(15, 15);
+            if layer == Some(false) {
+                assert_eq!(after, red, "{case}: kept");
+            } else {
+                assert!(after[1] > 240 && after[0] < 16, "{case}: {after:?}");
+            }
+            assert!(scene.frame().is_empty(), "{case}: then still");
+        }
+    }
+}
+
 const HIDDEN_INSIDE: &str = r##"
 import Ljos.Ui
 
