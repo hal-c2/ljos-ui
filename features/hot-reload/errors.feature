@@ -3,7 +3,7 @@
 #   docs/research/03-runtime-concurrency-hot-reload.md
 # Hot reload is a Ljós extension: Qt has nothing to compare it with.
 
-@ljos-only
+@ljos-only @also-lowered
 Feature: A reload that fails
   A change that cannot be applied leaves the application as it was and says
   where the mistake is. Mending the file applies it and takes the message away.

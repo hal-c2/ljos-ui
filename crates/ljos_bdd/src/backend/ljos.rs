@@ -1568,11 +1568,8 @@ impl Backend for LjosBackend {
                 rig.attach(live)?;
             }
             // Before the scenario's first object: a reload knows only
-            // what was made while it was noted. A reload session compiles
-            // files as they are written, so lowered ones do without it: a
-            // step that saves one says they are not watched.
+            // what was made while it was noted.
             if self.watching
-                && !self.lowered
                 && let Some(live) = self.live.as_mut()
             {
                 reload::Rig::install(live);

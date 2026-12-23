@@ -727,6 +727,22 @@ impl<O: TypeOracle> Project<O> {
         self.scripts.get(path).map(String::as_str)
     }
 
+    /// [`scripts`](Self::scripts) without those the compat pass wrote
+    /// beside the files it lowered: what the project was given.
+    pub fn own_scripts(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.scripts().filter(|(path, _)| !self.wrote_script(path))
+    }
+
+    /// [`script`](Self::script), when the project was given it.
+    pub fn own_script(&self, path: &str) -> Option<&str> {
+        self.script(path).filter(|_| !self.wrote_script(path))
+    }
+
+    /// Whether the compat pass wrote the script at `path`.
+    fn wrote_script(&self, path: &str) -> bool {
+        self.compat.as_ref().is_some_and(|l| l.wrote(path))
+    }
+
     /// The keys of the JavaScript files that the files and the scripts of
     /// the project import and it does not have. What is added for them may
     /// import others, so this is asked again after they are added.

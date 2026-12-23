@@ -14,7 +14,7 @@ use futures::FutureExt as _;
 
 use crate::{
     backend::BackendMode,
-    filter::{BacklogFilter, Selection, for_oracle},
+    filter::{BacklogFilter, LOWERED, Selection, for_oracle},
     watchdog::{Watchdog, watched_steps},
     world::LjosWorld,
 };
@@ -210,6 +210,9 @@ pub fn run() -> bool {
                 world.set_feature(feature.path.clone());
                 if changes_files(feature, rule, scenario) {
                     world.watch_files();
+                }
+                if tags.iter().any(|t| t == LOWERED) {
+                    world.lower_files();
                 }
                 async {}.boxed_local()
             })

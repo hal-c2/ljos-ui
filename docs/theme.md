@@ -11,7 +11,7 @@ application takes a changed one, is in `ARCHITECTURE.md` section 12.1
 ## Which file is read
 
 1. A file named on the command line (`ljos run|render|audit --theme FILE`,
-   or the host's `open_themed` with a path) is read in place of any other. A
+   or the host's `DevOptions::theme`) is read in place of any other. A
    named file that is not there is an error.
 2. Otherwise the file is `theme.json`, looked for in the entry's directory,
    then in each directory above it up to the project's, and the **nearest

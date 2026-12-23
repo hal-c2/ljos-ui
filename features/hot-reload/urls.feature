@@ -4,7 +4,7 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-loader.html#source-prop
 # Hot reload is a Ljós extension: Qt has nothing to compare it with.
 
-@ljos-only
+@ljos-only @also-lowered
 Feature: Reloaded files and scripts are found again
   A development tool may tag the address of a file with the generation it
   wants. The tag does not change which file is meant. The script of a

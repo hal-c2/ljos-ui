@@ -3,7 +3,7 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-image.html
 # Hot reload is a Ljós extension: Qt has nothing to compare it with.
 
-@ljos-only
+@ljos-only @also-lowered
 Feature: When a saved picture is shown again
   The pictures an application shows are watched with its QML files. Once
   the files have been quiet for 120 milliseconds, every image that shows a

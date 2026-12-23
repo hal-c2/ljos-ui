@@ -3,7 +3,7 @@
 #   docs/research/03-runtime-concurrency-hot-reload.md
 # Hot reload is a Ljós extension: Qt has nothing to compare it with.
 
-@ljos-only
+@ljos-only @also-lowered
 Feature: What survives a reload
   An object that is the same object after a reload keeps what the running
   application gave it: values it assigned, the rows of a model, what a Loader

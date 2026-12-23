@@ -190,6 +190,10 @@ pub struct ReloadSession<O> {
     /// The extension a file given by [`set_file_as`](Self::set_file_as)
     /// has, for a file that is on no disk.
     named: BTreeMap<String, ljos_ir::Dialect>,
+    /// Whether the files in Qt's QML are lowered to Ljós's API
+    /// ([`set_compat`](Self::set_compat)). [`sources`](Self::sources) and
+    /// what is noted of them are the files as they are written.
+    lower: bool,
 }
 
 /// A component file as the disk has it ([`ReloadSession::on_disk`]).
@@ -241,6 +245,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             reverted: BTreeSet::new(),
             layer: None,
             named: BTreeMap::new(),
+            lower: false,
         }
     }
 
@@ -303,7 +308,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         }
         for (at, ran) in runs {
             if is_script(at) {
-                let now = self.project.script(at).map(str::to_owned);
+                let now = self.project.own_script(at).map(str::to_owned);
                 if now.as_deref() != Some(ran.as_str()) {
                     self.project.add_script(at, ran.clone());
                     scripts.push((at.as_str(), now));
@@ -355,7 +360,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
 
     /// Notes the text of the script `key` before it changes.
     fn note_script(&mut self, key: &str) {
-        let ran = self.project.script(key).map(str::to_owned);
+        let ran = self.project.own_script(key).map(str::to_owned);
         self.note(key, ran.as_deref());
     }
 
@@ -463,7 +468,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
                 .collect()
         } else {
             self.project
-                .scripts()
+                .own_scripts()
                 .map(|(k, t)| (k.to_owned(), t.to_owned()))
                 .collect()
         };
@@ -471,6 +476,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             &mut self.project,
             Project::load_texts(&texts, style, self.oracle.clone()),
         );
+        self.project.set_compat(self.lower);
         for key in clashes {
             self.project.set_clash(&key, true);
         }
@@ -482,7 +488,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             .project
             .files()
             .map(|key| {
-                let text = self.project.source(key).unwrap_or_default().to_owned();
+                let text = self.project.written(key).unwrap_or_default().to_owned();
                 (key.to_owned(), text)
             })
             .collect();
@@ -517,7 +523,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         });
         let new_scripts: BTreeMap<String, String> = self
             .project
-            .scripts()
+            .own_scripts()
             .map(|(k, t)| (k.to_owned(), t.to_owned()))
             .collect();
         let changed: BTreeSet<&String> = old_scripts
@@ -543,7 +549,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         };
         let changed = self
             .project
-            .scripts()
+            .own_scripts()
             .filter(|(k, t)| layer.base.files.get(*k).map(String::as_str) != Some(*t))
             .map(|(k, _)| script_name(k).to_owned())
             .collect();
@@ -865,6 +871,17 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         self.all_dirty = true;
     }
 
+    /// Lowers each file in Qt's QML to Ljós's API before it compiles, at
+    /// the start and after every save ([`Project::set_compat`]): the
+    /// session's files are what `ljos migrate` would write, and
+    /// [`source`](Self::source) what they were given as. Every file
+    /// compiles again.
+    pub fn set_compat(&mut self, lower: bool) {
+        self.lower = lower;
+        self.project.set_compat(lower);
+        self.all_dirty = true;
+    }
+
     /// A session over every QML file under `root`, as [`Project::load`]
     /// finds them.
     pub fn open(root: &Path, oracle: O) -> Result<Self, Error> {
@@ -991,7 +1008,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         };
         let old_scripts: BTreeMap<String, String> = self
             .project
-            .scripts()
+            .own_scripts()
             .map(|(k, t)| (k.to_owned(), t.to_owned()))
             .collect();
         let project = match &self.reached {
@@ -1014,6 +1031,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             }
         };
         let ran = std::mem::replace(&mut self.project, project);
+        self.project.set_compat(self.lower);
         let unread = self.project.unreadable_keys().map(str::to_owned).collect();
         self.note_unread(&ran, unread);
         // A broken script stays refused until it is mended or gone.
@@ -1027,7 +1045,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             .project
             .files()
             .map(|key| {
-                let text = self.project.source(key).unwrap_or_default().to_owned();
+                let text = self.project.written(key).unwrap_or_default().to_owned();
                 (key.to_owned(), text)
             })
             .collect();
@@ -1039,7 +1057,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             .chain(
                 old_scripts
                     .into_iter()
-                    .filter(|(key, text)| self.project.script(key) != Some(text.as_str())),
+                    .filter(|(key, text)| self.project.own_script(key) != Some(text.as_str())),
             )
             .collect();
         for (key, text) in old {
@@ -1218,7 +1236,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         let source = source.into();
         self.read_again(key);
         if is_script(key) {
-            if self.project.script(key) != Some(source.as_str()) {
+            if self.project.own_script(key) != Some(source.as_str()) {
                 self.check_script(key, &source);
                 self.note_script(key);
                 self.project.add_script(key, source);
@@ -1245,9 +1263,9 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         if let Some(plain) = plain {
             self.note_source(&plain);
             self.project.add(key, source);
-            if let Some(text) = self.project.source(&plain).map(str::to_owned) {
+            if let Some(text) = self.project.written(&plain).map(str::to_owned) {
                 self.sources.insert(plain.clone(), text);
-                self.dirty.insert(plain);
+                self.touch(&plain);
             }
             return;
         }
@@ -1264,7 +1282,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         self.note_source(key);
         self.project.add_as(key, dialect, source.as_str());
         self.sources.insert(key.to_owned(), source);
-        self.dirty.insert(key.to_owned());
+        self.touch(key);
         // It may import what nothing did before, and a file may have been
         // waiting for a type of a name read with it.
         for new in self.settle(key) {
@@ -1278,7 +1296,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     fn settle(&mut self, key: &str) -> Vec<String> {
         let read = self.project.reach(key);
         for new in &read {
-            let text = self.project.source(new).unwrap_or_default().to_owned();
+            let text = self.project.written(new).unwrap_or_default().to_owned();
             self.sources.insert(new.clone(), text);
         }
         read
@@ -1375,7 +1393,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         self.named.remove(key);
         if is_script(key) {
             self.broken_scripts.remove(key);
-            if self.project.script(key).is_some() {
+            if self.project.own_script(key).is_some() {
                 self.note_script(key);
                 self.project.remove_script(key);
                 self.script_changed(key);
@@ -1385,9 +1403,9 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         if let Some(plain) = crate::project::plain_of(key) {
             self.note_source(&plain);
             self.project.remove(key);
-            if let Some(text) = self.project.source(&plain).map(str::to_owned) {
+            if let Some(text) = self.project.written(&plain).map(str::to_owned) {
                 self.sources.insert(plain.clone(), text);
-                self.dirty.insert(plain);
+                self.touch(&plain);
             }
             return;
         }
@@ -1399,6 +1417,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         if self.layer.is_some() {
             self.project.remove(key);
             self.dirty_namers(key);
+            self.all_dirty |= self.lower;
             return;
         }
         if self.reached.is_some() || !self.roots.is_empty() {
@@ -1418,27 +1437,39 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         for (key, source) in &self.sources {
             project.add_as(key, self.project.dialect(key), source.as_str());
         }
-        for (path, text) in self.project.scripts() {
+        for (path, text) in self.project.own_scripts() {
             project.add_script(path, text);
         }
         for (path, text) in self.project.declarations() {
             project.add_declarations(path, text);
         }
+        project.set_compat(self.lower);
         self.project = project;
         self.all_dirty = true;
     }
 
-    /// The text of a file as the session has it, a JavaScript file's too.
+    /// The text of a file as the session was given it, a JavaScript file's
+    /// too.
     pub fn source(&self, key: &str) -> Option<&str> {
         if is_script(key) {
-            return self.project.script(key);
+            return self.project.own_script(key);
         }
         self.sources.get(key).map(String::as_str)
     }
 
-    /// The JavaScript files: their keys and their text.
+    /// The JavaScript files the session was given: their keys and their
+    /// text.
     pub fn scripts(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.project.scripts()
+        self.project.own_scripts()
+    }
+
+    /// The file `key` is another text now, and is compiled again. Where
+    /// the files are lowered it says how the files that name it, those it
+    /// names and those named with them are lowered too, so then every file
+    /// is: one that compiles to what it did is not in the patch.
+    fn touch(&mut self, key: &str) {
+        self.dirty.insert(key.to_owned());
+        self.all_dirty |= self.lower;
     }
 
     /// The script `key` changed: a QML file that names it is compiled
@@ -1446,6 +1477,12 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// import another, so when one names it every file is.
     fn script_changed(&mut self, key: &str) {
         let name = key.rsplit('/').next().unwrap_or(key);
+        // Where the files are lowered, a script may be where the rows of a
+        // file's table would go, which no file names.
+        if self.lower {
+            self.all_dirty = true;
+            return;
+        }
         if self
             .project
             .scripts()

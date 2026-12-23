@@ -29,6 +29,18 @@ const QT_PARITY: &str = "qt-parity";
 /// Oracle tags that keep a scenario from the Qt oracle, whatever its feature says.
 const NOT_PARITY: &[&str] = &["qt-diverges", "ljos-only"];
 
+/// On what also holds of files lowered to Ljós's API: each scenario below it
+/// runs a second time with them lowered, as [`LOWERED`].
+const ALSO_LOWERED: &str = "also-lowered";
+
+/// On a scenario of an `@also-lowered` feature that is about the files as they
+/// are written: it runs once.
+const NOT_LOWERED: &str = "not-lowered";
+
+/// The tag the second run of an [`ALSO_LOWERED`] scenario has, by which the
+/// runner knows to lower its files.
+pub const LOWERED: &str = "lowered";
+
 /// What a run keeps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Selection {
@@ -119,6 +131,21 @@ impl Selection {
         }
     }
 
+    /// `scenario`, and its second run on lowered files when its merged
+    /// `tags` ask for one. The oracle has no such run: lowering is Ljós's.
+    fn runs(&self, tags: &[String], scenario: Scenario) -> Vec<Scenario> {
+        let has = |t: &str| tags.iter().any(|x| bare(x) == t);
+        if self.oracle_only || !has(ALSO_LOWERED) || has(NOT_LOWERED) {
+            return vec![scenario];
+        }
+        let mut lowered = scenario.clone();
+        lowered.name.push_str(" (lowered)");
+        lowered
+            .tags
+            .extend([LOWERED, "ljos-only"].map(String::from));
+        vec![scenario, lowered]
+    }
+
     fn filter(&self, mut feature: Feature) -> Feature {
         let base = feature.tags.clone();
         let merged =
@@ -127,7 +154,14 @@ impl Selection {
             |this: &Self, tags: &[String], scenarios: Vec<Scenario>| -> Vec<Scenario> {
                 scenarios
                     .into_iter()
-                    .filter(|s| this.keeps(&[tags, &s.tags].concat()))
+                    .flat_map(|s| {
+                        let tags = [tags, &s.tags].concat();
+                        if this.keeps(&tags) {
+                            this.runs(&tags, s)
+                        } else {
+                            Vec::new()
+                        }
+                    })
                     .collect()
             };
         feature.scenarios = keep_scenarios(self, &base, std::mem::take(&mut feature.scenarios));
@@ -332,6 +366,38 @@ Feature: F
     fn filters_scenarios_and_rules() {
         let f = Selection::default().filter(feature(SRC));
         assert_eq!(names(&f), ["kept", "kept in rule"]);
+    }
+
+    #[test]
+    fn what_also_holds_of_lowered_files_runs_twice() {
+        let src = "\
+@qt-parity @also-lowered
+Feature: F
+  Scenario: a
+    Given x
+  @not-lowered
+  Scenario: as written
+    Given x
+  Rule: R
+    Scenario: b
+      Given x
+";
+        let f = Selection::default().filter(feature(src));
+        assert_eq!(
+            names(&f),
+            ["a", "a (lowered)", "as written", "b", "b (lowered)"]
+        );
+        let second = [&f.tags[..], &f.scenarios[1].tags].concat();
+        assert!(second.iter().any(|t| t == LOWERED));
+        assert!(!for_oracle(&second), "Qt lowers nothing");
+        let oracle = Selection {
+            oracle_only: true,
+            ..Selection::default()
+        };
+        assert_eq!(
+            names(&oracle.filter(feature(src))),
+            ["a", "as written", "b"]
+        );
     }
 
     #[test]

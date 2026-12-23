@@ -3,7 +3,7 @@
 #   features/hot-reload/roots.feature (the directories an application is watched in)
 # Module aliases are a Ljós extension: Qt has nothing to compare them with.
 
-@ljos-only
+@ljos-only @also-lowered
 Feature: A module imported from a directory of another's choosing
   An application that imports a module can be run against another
   directory that holds a module of the same name: a stand-in that answers

@@ -3,7 +3,7 @@
 #   docs/research/03-runtime-concurrency-hot-reload.md
 # Hot reload is a Ljós extension: Qt has nothing to compare it with.
 
-@ljos-only
+@ljos-only @also-lowered
 Feature: Which object is the same object after a reload
   When a file changes while the application runs, an object of the new file
   is the same object as one of the old file when both have the same id;

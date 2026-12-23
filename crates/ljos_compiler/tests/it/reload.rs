@@ -657,3 +657,111 @@ fn a_saved_file_of_a_selectors_directory_compiles_as_the_file_it_replaces() {
     s.remove_file("+Material/Badge");
     assert_eq!(s.source("Badge"), Some(one));
 }
+
+/// A session whose files are lowered to Ljós's API
+/// ([`ReloadSession::set_compat`]).
+fn lowered(files: &[(&str, &str)]) -> ReloadSession<QtTypeOracle> {
+    let mut s = ReloadSession::in_memory(QtTypeOracle);
+    for (key, source) in files {
+        s.set_file(key, *source);
+    }
+    s.set_compat(true);
+    s.start();
+    let failed: Vec<&str> = s.failures().map(|(key, _)| key).collect();
+    assert!(failed.is_empty(), "{failed:?} do not compile");
+    s
+}
+
+/// The patch the session has now, acknowledged.
+fn taken(s: &mut ReloadSession<QtTypeOracle>) -> ReloadPatch {
+    let p = s.build().expect("compiles").expect("a change");
+    s.ack(p.generation);
+    p
+}
+
+#[test]
+fn a_save_is_lowered_as_the_first_load_was() {
+    let red = "import QtQuick\nItem { Rectangle { id: box; color: \"red\" } }\n";
+    let blue = red.replace("red", "blue");
+    let mut s = lowered(&[("Main", red)]);
+    s.set_file("Main", blue.as_str());
+    // Ljós's name for a Rectangle's `color`.
+    assert_eq!(taken(&mut s).ops, [changed(key(&[id("box")]), "fill")]);
+    assert_eq!(s.source("Main"), Some(blue.as_str()), "as it was written");
+
+    s.set_file("Main", blue.as_str());
+    assert!(s.build().expect("compiles").is_none(), "nothing changed");
+}
+
+#[test]
+fn a_file_added_or_removed_leaves_the_others_lowered() {
+    let main = "import QtQuick\nItem { Rectangle { id: box; color: \"red\" } }\n";
+    let mut s = lowered(&[("Main", main)]);
+    s.set_file("Badge", "import QtQuick\nItem { }\n");
+    let badge = || "Badge".to_owned();
+    assert_eq!(taken(&mut s).ops, [ReloadOp::FileAdded { file: badge() }]);
+    s.remove_file("Badge");
+    assert_eq!(taken(&mut s).ops, [ReloadOp::FileRemoved { file: badge() }]);
+    s.set_file("Main", main.replace("red", "blue"));
+    assert_eq!(taken(&mut s).ops, [changed(key(&[id("box")]), "fill")]);
+}
+
+#[test]
+fn a_save_that_keeps_a_file_as_written_keeps_the_files_named_with_it() {
+    let main = "import QtQuick\nItem { Tile { id: tile; color: \"blue\" } }\n";
+    let tile = "import QtQuick\nRectangle { color: \"red\" }\n";
+    let mut s = lowered(&[("Main", main), ("Tile", tile)]);
+    // Ljós's API has no name for a WorkerScript.
+    s.set_file(
+        "Tile",
+        "import QtQuick\nRectangle { color: \"red\"; WorkerScript { } }\n",
+    );
+    let kept = taken(&mut s);
+    let of = |name: &str| {
+        kept.ops.iter().any(|op| match op {
+            // Qt's Rectangle again, which is another type than Ljós's.
+            ReloadOp::TypeChanged { file, .. } => file == name,
+            ReloadOp::PropertyChanged { file, property, .. } => file == name && property == "color",
+            _ => false,
+        })
+    };
+    assert!(of("Tile") && of("Main"), "{:?}", kept.ops);
+
+    s.set_file("Tile", tile);
+    let back = taken(&mut s);
+    assert!(
+        back.ops.iter().any(|op| {
+            matches!(op, ReloadOp::PropertyChanged { file, property, .. }
+                if file == "Main" && property == "fill")
+        }),
+        "{:?}",
+        back.ops
+    );
+}
+
+#[test]
+fn the_rows_written_beside_a_lowered_file_are_not_a_script_of_the_project() {
+    let table = "import QtQuick\nItem {\n  ListModel { id: fruits; ListElement { name: \"Pear\"; cost: 2 } ListElement { name: \"Fig\"; cost: 3 } }\n  ListView { model: fruits; delegate: Text { required property string name; text: name } }\n}\n";
+    let mut s = lowered(&[("Main", table)]);
+    let rows = "Main.rows.ts";
+    assert!(
+        format!("{:?}", s.live()).contains("Pear"),
+        "the rows are in what runs"
+    );
+    assert_eq!(s.scripts().count(), 0);
+    assert_eq!(s.source(rows), None);
+
+    s.set_file("Main", table.replace("Pear", "Plum"));
+    let p = taken(&mut s);
+    assert_eq!(p.files.len(), 1);
+    assert!(format!("{:?}", p.files[0].file).contains("Plum"));
+    assert_eq!(s.scripts().count(), 0);
+
+    // The author's own of that name: the file is kept, and the script is
+    // theirs.
+    let own = "export const rows = 1;\n";
+    s.set_file(rows, own);
+    taken(&mut s);
+    assert_eq!(s.source(rows), Some(own));
+    assert_eq!(s.scripts().collect::<Vec<_>>(), [(rows, own)]);
+}

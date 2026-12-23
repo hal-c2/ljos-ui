@@ -3,7 +3,7 @@
 #   features/window/replace-root.feature (the window a new root takes)
 # Hot reload is a Ljós extension: Qt has nothing to compare it with.
 
-@ljos-only
+@ljos-only @also-lowered
 Feature: Hot reload over every directory of an application's import path
   An application that finds its QML in several directories, a user's own
   first, is watched in all of them. A file in an earlier directory hides

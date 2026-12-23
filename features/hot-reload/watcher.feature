@@ -3,7 +3,7 @@
 #   docs/research/03-runtime-concurrency-hot-reload.md
 # Hot reload is a Ljós extension: Qt has nothing to compare it with.
 
-@ljos-only
+@ljos-only @also-lowered
 Feature: When a changed file is reloaded
   The files of a running application are watched while it is developed. A
   change is applied once the files have been quiet for 120 milliseconds, so

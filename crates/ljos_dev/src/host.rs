@@ -421,6 +421,25 @@ const DATA_KEY: CoalesceKey = CoalesceKey(0x006c_6a6f_7364_657a);
 /// Each has every file left out, so the last says it all.
 const LEFT_OUT_KEY: CoalesceKey = CoalesceKey(0x006c_6a6f_7364_657b);
 
+/// How a watched project is read ([`DevSession::open_configured`]).
+#[derive(Debug, Clone, Default)]
+pub struct DevOptions {
+    /// Modules imported from a directory of the caller's choosing, as
+    /// [`DevSession::open_aliased`] says.
+    pub aliases: Aliases,
+    /// The theme file the roles of `Ljos.Design` are set from; None: the
+    /// [`THEME_FILE`] nearest the entry, in its directory or one above it
+    /// up to the project's. The file is watched with the project: an edit
+    /// sets the roles again ([`Report::Theme`]), and one that cannot be
+    /// read keeps the theme before. A theme that is refused at the start
+    /// leaves the module's own roles, and [`Engine::last_reload_error`]
+    /// says why.
+    pub theme: Option<PathBuf>,
+    /// Files in Qt's QML are lowered to Ljós's API before they compile, at
+    /// the start and at every save (`ljos run --compat lower`).
+    pub lower: bool,
+}
+
 /// An application under the watcher: its files compiled, its root made,
 /// and every save applied as it comes.
 ///
@@ -556,27 +575,21 @@ impl DevSession {
         O: TypeOracle + Clone + Send + 'static,
         Reloader<O>: Send,
     {
-        Self::open_themed(
-            engine, main, project, properties, aliases, None, oracle, wake,
-        )
+        let options = DevOptions {
+            aliases,
+            ..DevOptions::default()
+        };
+        Self::open_configured(engine, main, project, properties, options, oracle, wake)
     }
 
-    /// As [`open_aliased`](Self::open_aliased), with the roles of
-    /// `Ljos.Design` set from the theme file `theme`, or from
-    /// the [`THEME_FILE`] nearest `main`, in its directory or one above it
-    /// up to the project's, when it is None. The file is watched
-    /// with the project: an edit sets the roles again
-    /// ([`Report::Theme`]), and one that cannot be read keeps the theme
-    /// before. A theme that is refused at the start leaves the module's
-    /// own roles, and [`Engine::last_reload_error`] says why.
-    #[allow(clippy::too_many_arguments)]
-    pub fn open_themed<O>(
+    /// As [`open_with`](Self::open_with), the project read as `options`
+    /// say.
+    pub fn open_configured<O>(
         engine: &Engine,
         main: &Path,
         project: Option<&Path>,
         properties: Vec<(String, Value)>,
-        aliases: Aliases,
-        theme: Option<&Path>,
+        options: DevOptions,
         oracle: O,
         wake: WakeHook,
     ) -> Result<Self, DevError>
@@ -603,8 +616,9 @@ impl DevSession {
         else {
             return Err(DevError::NotQml(main));
         };
-        let (theme, candidates) = theme_path(theme, &dir, &entry);
-        let reloader = Reloader::open_reaching_aliased(&dir, &entry, aliases, oracle)?;
+        let (theme, candidates) = theme_path(options.theme.as_deref(), &dir, &entry);
+        let mut reloader = Reloader::open_reaching_aliased(&dir, &entry, options.aliases, oracle)?;
+        reloader.set_compat(options.lower);
         Self::start(
             engine,
             reloader,
@@ -670,22 +684,22 @@ impl DevSession {
         O: TypeOracle + Clone + Send + 'static,
         Reloader<O>: Send,
     {
-        Self::open_roots_themed(
-            engine, roots, entries, properties, aliases, None, oracle, wake,
-        )
+        let options = DevOptions {
+            aliases,
+            ..DevOptions::default()
+        };
+        Self::open_roots_configured(engine, roots, entries, properties, options, oracle, wake)
     }
 
-    /// As [`open_roots_aliased`](Self::open_roots_aliased), with a theme
-    /// as [`open_themed`](Self::open_themed) has: `theme`, or
-    /// the [`THEME_FILE`] nearest the first entry, up to the first root.
-    #[allow(clippy::too_many_arguments)]
-    pub fn open_roots_themed<O>(
+    /// As [`open_roots`](Self::open_roots), the project read as `options`
+    /// say. Without a theme file of the caller's choosing it is the
+    /// [`THEME_FILE`] nearest the first entry, up to the first root.
+    pub fn open_roots_configured<O>(
         engine: &Engine,
         roots: &[&Path],
         entries: &[&str],
         properties: Vec<(String, Value)>,
-        aliases: Aliases,
-        theme: Option<&Path>,
+        options: DevOptions,
         oracle: O,
         wake: WakeHook,
     ) -> Result<Self, DevError>
@@ -701,9 +715,10 @@ impl DevSession {
             .map(|r| std::fs::canonicalize(r).map_err(|_| DevError::NotDir((*r).to_owned())))
             .collect::<Result<Vec<_>, _>>()?;
         let dirs: Vec<&Path> = roots.iter().map(PathBuf::as_path).collect();
-        let reloader = Reloader::open_roots_aliased(&dirs, aliases, oracle)?;
+        let mut reloader = Reloader::open_roots_aliased(&dirs, options.aliases, oracle)?;
+        reloader.set_compat(options.lower);
         let entries: Vec<String> = entries.iter().map(|e| (*e).to_owned()).collect();
-        let theme = theme_path(theme, &roots[0], &entries[0]);
+        let theme = theme_path(options.theme.as_deref(), &roots[0], &entries[0]);
         Self::start(engine, reloader, roots, entries, properties, theme, wake)
     }
 

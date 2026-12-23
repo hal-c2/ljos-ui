@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use ljos_dev::{DevSession, Host, QUIET, Report};
+use ljos_dev::{DevOptions, DevSession, Host, QUIET, Report};
 use ljos_engine::{Color, Engine, ObjectId, OverrideContent, Value};
 use ljos_front::QtTypeOracle;
 use ljos_quick::QuickScene;
@@ -58,14 +58,23 @@ fn app_with(files: &[(&str, &str)], properties: Vec<(String, Value)>) -> App {
 /// As [`app_with`], with the project in the directory `sub` of the
 /// temporary one.
 fn app_in(sub: &str, files: &[(&str, &str)], properties: Vec<(String, Value)>) -> App {
-    app_at(sub, false, files, properties)
+    app_at(sub, false, files, properties, DevOptions::default())
 }
 
 /// As [`app_in`], with the project the temporary directory itself and the
 /// entry `Main.qml` in `sub` of it, so that a theme can be in the entry's
 /// directory or above it. `dir` is the project.
 fn app_below(sub: &str, files: &[(&str, &str)]) -> App {
-    app_at(sub, true, files, Vec::new())
+    app_at(sub, true, files, Vec::new(), DevOptions::default())
+}
+
+/// As [`app`], with the files lowered to Ljós's API before they compile.
+fn app_lowered(files: &[(&str, &str)]) -> App {
+    let options = DevOptions {
+        lower: true,
+        ..DevOptions::default()
+    };
+    app_at("", false, files, Vec::new(), options)
 }
 
 fn app_at(
@@ -73,6 +82,7 @@ fn app_at(
     project_above: bool,
     files: &[(&str, &str)],
     properties: Vec<(String, Value)>,
+    options: DevOptions,
 ) -> App {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
@@ -92,11 +102,12 @@ fn app_at(
     // imports it.
     ljos_design_qml::register(&engine);
     let (tx, woke) = mpsc::channel();
-    let session = DevSession::open_with(
+    let session = DevSession::open_configured(
         &engine,
         &entry,
         project_above.then_some(dir.as_path()),
         properties,
+        options,
         QtTypeOracle,
         Arc::new(move || {
             let _ = tx.send(());
@@ -1396,4 +1407,24 @@ fn a_file_left_out_for_one_that_cannot_be_read_is_told_with_the_fault_and_before
             ("Used.ljos".to_owned(), "not UTF-8".to_owned()),
         ]
     );
+}
+
+#[test]
+fn a_save_in_a_lowered_project_is_lowered_as_the_first_load_was() {
+    let red = MAIN.replace(
+        "    width: 10; height: 10\n",
+        "    width: 10; height: 10\n    color: \"red\"\n",
+    );
+    let mut app = app_lowered(&[("Main.qml", &red)]);
+    // Ljós's name for a Rectangle's `color`: a file kept as written has none.
+    assert_eq!(app.color("box", "fill"), colour("red"));
+    app.call("box", "tap");
+    let made = app.find("box");
+
+    app.save("Main.qml", &red.replace("\"red\"", "\"blue\""));
+    let (before, _) = app.until_reloaded();
+    assert!(before.is_empty(), "{before:?}");
+    assert_eq!(app.color("box", "fill"), colour("blue"));
+    assert_eq!(app.find("box"), made);
+    assert_eq!(app.num("box", "taps"), 1.0);
 }

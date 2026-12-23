@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use ljos_dev::{Alias, AliasError, Aliases, DevSession, Host};
+use ljos_dev::{Alias, AliasError, Aliases, DevOptions, DevSession, Host};
 use ljos_engine::{Engine, ObjectId};
 use ljos_quick::roots::{RootSwaps, adopt};
 
@@ -121,12 +121,16 @@ impl Live {
         // whatever the QML reads beside itself.
         ljos_platform::Platform::of(&self.engine).set_env(ljos_platform::PathEnv::default());
         let (tx, woke) = mpsc::channel();
-        let session = DevSession::open_roots_aliased(
+        let session = DevSession::open_roots_configured(
             &self.engine,
             &paths,
             &entries,
             Vec::new(),
-            aliases,
+            DevOptions {
+                aliases,
+                lower: self.lowered,
+                ..DevOptions::default()
+            },
             // As the runner: the opt-in modules are types of the engine.
             super::oracle(),
             Arc::new(move || {
