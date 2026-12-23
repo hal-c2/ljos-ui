@@ -334,7 +334,7 @@ impl Bus {
                     Property::Description(_) => "accessible-description",
                     Property::Parent(_) => "accessible-parent",
                     Property::Role(_) => "accessible-role",
-                    Property::Value(_) => "accessible-value",
+                    Property::Value(_) | Property::ValueText(_) => "accessible-value",
                 };
                 body.any_data = match property {
                     Property::Name(value) => Str::from(value).into(),
@@ -351,6 +351,7 @@ impl Bus {
                     }
                     Property::Role(value) => Value::U32(value as u32),
                     Property::Value(value) => Value::F64(value),
+                    Property::ValueText(value) => Str::from(value).into(),
                 };
                 self.emit_event(target, interface, signal, body).await
             }
