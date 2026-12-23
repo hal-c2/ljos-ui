@@ -176,6 +176,36 @@ impl<'p, O: TypeOracle> Types<'p, O> {
         }
     }
 
+    /// The inline components `name` is based on itself through, in order:
+    /// none where its base is its own name (`component Row: Row { }`).
+    /// `None` where it is not based on itself. An inline component is what
+    /// its name means before any import, as [`find`](Self::find) has it.
+    pub fn inline_cycle(&self, name: &str) -> Option<Vec<&'p str>> {
+        let summary = self.project.summary(self.file)?;
+        let base = |name: &str| {
+            let shape = summary
+                .shapes
+                .iter()
+                .find(|shape| shape.inline.as_deref() == Some(name))?;
+            match shape.root.as_slice() {
+                [base] => Some(base.as_str()),
+                _ => None,
+            }
+        };
+        let mut through = Vec::new();
+        let mut at = base(name)?;
+        while at != name {
+            // A cycle further on, which `name` is based on and not part of.
+            if through.contains(&at) {
+                return None;
+            }
+            let next = base(at)?;
+            through.push(at);
+            at = next;
+        }
+        Some(through)
+    }
+
     /// What the dotted name `parts` is as a type: `Item`, `C.Button`.
     pub fn find(&self, parts: &[&str]) -> Option<Found<O::Type>> {
         let summary = self.project.summary(self.file)?;

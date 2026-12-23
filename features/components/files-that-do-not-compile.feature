@@ -2,6 +2,7 @@
 #   https://doc.qt.io/qt-6/qtqml-documents-definetypes.html
 #   https://doc.qt.io/qt-6/qml-qtquick-loader.html
 #   https://doc.qt.io/qt-6/qml-qtqml-component.html
+#   https://doc.qt.io/qt-6/qtqml-documents-definetypes.html#inline-components
 # Verified on Qt 6.11.2 (qml6, offscreen).
 
 @qt-parity
@@ -72,3 +73,20 @@ Feature: A file of the application that does not compile
         Item { Broken { } }
         """
       Then loading "Uses.qml" is rejected
+
+    # Making one would never end, so the file is refused before anything is made.
+    Scenario Outline: A file with an inline component based on itself does not load
+      Given the file "Loop.qml":
+        """qml
+        import QtQuick
+        Item {
+          component Tile: <base> { }
+          component Wide: Tile { }
+        }
+        """
+      Then loading "Loop.qml" is rejected
+
+      Examples:
+        | base |
+        | Tile |
+        | Wide |

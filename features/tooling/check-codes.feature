@@ -30,6 +30,28 @@ Feature: Each thing `ljos check` finds names its kind
       ljos: 2 errors
       """
 
+  # Qt refuses such a file too ("Inline components form a cycle!"), and names no line.
+  Scenario: An inline component based on itself is refused where its base is written
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item {
+        component Tile: Tile { }
+        component Left: Right { }
+        component Right: Left { }
+        Tile { }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Main.qml:3:25: error: the inline component `Tile` is based on itself [semantic]
+      Main.qml:4:25: error: the inline component `Left` is based on itself, through `Right` [semantic]
+      Main.qml:5:26: error: the inline component `Right` is based on itself, through `Left` [semantic]
+      1 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
+
   # How a type nobody has is worded depends on whether the build knows Qt's
   # types; its kind does not.
   @qt-table

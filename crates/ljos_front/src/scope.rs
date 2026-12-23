@@ -150,6 +150,7 @@ impl<'a, T: Copy + Eq> Tree<'a, T> {
             types,
             assigned,
             aliases: Vec::new(),
+            circular: HashSet::new(),
             errors,
         };
         analysis.component(&document.root, None, false);
@@ -375,6 +376,8 @@ struct Analysis<'a, 'p, 'e, O: TypeOracle> {
     types: Types<'p, O>,
     assigned: Assigned<'a>,
     aliases: Vec<Pending<'a>>,
+    /// Where the roots of the inline components based on themselves start.
+    circular: HashSet<u32>,
     errors: &'e mut Vec<Error>,
 }
 
@@ -397,8 +400,12 @@ impl<'a, O: TypeOracle> Analysis<'a, '_, '_, O> {
 
     fn object(&mut self, object: &LjosObject<'a>, context: usize) -> usize {
         let parts: Vec<&str> = object.type_name.parts.iter().copied().collect();
-        let found = self.types.find(&parts);
+        // Its base would be made of it, and that again, with no end: it is
+        // of no type, and said where the component is declared.
+        let circular = self.circular.contains(&object.span.start);
+        let found = (!circular).then(|| self.types.find(&parts)).flatten();
         match &found {
+            None if circular => {}
             None => self.errors.push(Error::with_code(
                 Code::UnknownType,
                 self.types.unknown_type(&parts),
@@ -693,11 +700,29 @@ impl<'a, O: TypeOracle> Analysis<'a, '_, '_, O> {
                     self.values(value, context, template);
                 }
                 LjosMember::InlineComponent(inline) => {
+                    self.circular(inline.name.name.as_str(), &inline.object);
                     self.component(&inline.object, None, false);
                 }
                 _ => {}
             }
         }
+    }
+
+    /// Refuses the inline component `name`, whose root is `root`, where it
+    /// is based on itself: making one would never end.
+    fn circular(&mut self, name: &str, root: &LjosObject<'a>) {
+        let Some(through) = self.types.inline_cycle(name) else {
+            return;
+        };
+        let through = match through.as_slice() {
+            [] => String::new(),
+            names => format!(", through `{}`", names.join("` and `")),
+        };
+        self.errors.push(Error::new(
+            format!("the inline component `{name}` is based on itself{through}"),
+            root.type_name.span,
+        ));
+        self.circular.insert(root.span.start);
     }
 
     /// A binding written in a PropertyChanges or an AnchorChanges: its
