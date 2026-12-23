@@ -309,6 +309,36 @@ Feature: A pack carries the files its QML loads
         | file    | why       |
         | Garbled | not UTF-8 |
 
+    Scenario: A `.ljos` file that is a link is in the pack with why, and the `.qml` one beside it is not in its place
+      Given the file "Lost.ljos" outside the project:
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      And the file "Lost.qml":
+        """qml
+        import QtQuick
+        Item {}
+        """
+      And the project's "Lost.ljos" is a link to "Lost.ljos" outside the project
+      When the project is packed
+      Then the pack says these files did not compile:
+        | file | why    |
+        | Lost | a link |
+
+    Scenario: A file whose script cannot be read is in the pack with why
+      Given the file "Sum.qml":
+        """qml
+        import QtQuick
+        import "calc.js" as Calc
+        Item { width: Calc.side() }
+        """
+      And the file "calc.js" with bytes that are not text
+      When the project is packed with the files that do not compile
+      Then the pack says these files did not compile:
+        | file | why                                                  |
+        | Sum  | the script "calc.js" is unavailable: it is not UTF-8 |
+
     Scenario: A file the compile does not follow a link to is in the pack with why
       Given the file "Lost.qml" outside the project:
         """qml

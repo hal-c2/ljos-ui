@@ -105,6 +105,36 @@ Feature: The generated directory lets stock TypeScript read `.lts` modules
       export declare const thin: number;
       """
 
+  Scenario: A module that cannot be read keeps the declaration it had, and the others' are written
+    Given the file "width.lts" with bytes that are not text
+    And the file "size.lts" without its indentation:
+      """ts
+      export const size: number = 2
+      """
+    And the file "tsconfig.json":
+      """json
+      { "extends": "./.ljos/tsconfig.base.json" }
+      """
+    And the file ".ljos/types/width.d.lts.ts":
+      """ts
+      export declare const thin: number;
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      width.lts:0:0: warning: not UTF-8 [left-out]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+    And the file ".ljos/types/size.d.lts.ts" is:
+      """ts
+      export declare const size: number;
+      """
+    And the file ".ljos/types/width.d.lts.ts" is:
+      """ts
+      export declare const thin: number;
+      """
+
   Scenario: A generated directory that cannot be written is a finding, with what the check found
     Given the file "width.lts" without its indentation:
       """ts

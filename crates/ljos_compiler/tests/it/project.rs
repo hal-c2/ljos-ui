@@ -609,3 +609,232 @@ fn an_earlier_directorys_file_is_read_over_a_later_ones_whichever_extension_each
         assert!(run[0].result.is_ok());
     }
 }
+
+/// The files `project` left out, each by its name and with why.
+fn left_out(project: &ljos_compiler::Project<Runtime>) -> Vec<(String, String)> {
+    project
+        .left_out()
+        .map(|(_, path, why)| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            (name.into_owned(), why.to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn a_script_that_cannot_be_read_is_said_to_be_and_is_an_error_where_it_is_imported() {
+    let dir = tempfile::tempdir().unwrap();
+    write_tree(
+        dir.path(),
+        &[
+            (
+                "Main.qml",
+                "import QtQuick\nimport \"calc.js\" as Calc\nItem { width: Calc.side() }\n",
+            ),
+            (
+                "Far.qml",
+                "import QtQuick\nimport \"names.js\" as Names\nItem { width: Names.side() }\n",
+            ),
+            (
+                "names.js",
+                ".import \"calc.js\" as Calc\nfunction side() { return Calc.side() }\n",
+            ),
+            (
+                "Work.ljos",
+                "import Ljos.Ui\nItem { Worker { module: \"./work.lts\" } }\n",
+            ),
+        ],
+    );
+    std::fs::write(dir.path().join("calc.js"), NOT_TEXT).unwrap();
+    std::fs::write(dir.path().join("work.lts"), NOT_TEXT).unwrap();
+    let unread = |name: &str| {
+        (
+            name.to_owned(),
+            true,
+            vec![(Code::LeftOut, "not UTF-8".to_owned())],
+        )
+    };
+    let roots = [dir.path()];
+    for files in [
+        ljos_compiler::compile_roots_to_run(&roots, Runtime::new()).unwrap(),
+        ljos_compiler::compile_roots_with(&roots, Runtime::new()).unwrap(),
+    ] {
+        let said = said(&files);
+        for name in ["calc.js", "work.lts"] {
+            assert!(said.contains(&unread(name)), "{name}: {said:?}");
+        }
+        for (name, code, why) in [
+            (
+                "Main.qml",
+                Code::ScriptUnavailable,
+                "the script \"calc.js\" is unavailable: it is not UTF-8",
+            ),
+            (
+                "Far.qml",
+                Code::ScriptUnavailable,
+                "the script \"names.js\" is unavailable: \"names.js\" imports \"calc.js\", \
+                 which is not UTF-8",
+            ),
+            (
+                "Work.ljos",
+                Code::WorkerModule,
+                "the worker module \"./work.lts\" is unavailable: it is not UTF-8",
+            ),
+        ] {
+            let (_, _, of) = said.iter().find(|(of, ..)| of == name).expect(name);
+            assert!(of.contains(&(code, why.to_owned())), "{name}: {of:?}");
+        }
+    }
+
+    // One read as its files are reached has every script from the start.
+    let on_demand = ljos_compiler::Project::open(dir.path(), Runtime::new()).unwrap();
+    assert_eq!(
+        left_out(&on_demand),
+        ["calc.js", "work.lts"].map(|name| (name.to_owned(), "not UTF-8".to_owned()))
+    );
+}
+
+#[test]
+fn a_module_that_imports_one_that_cannot_be_read_is_told_so() {
+    let dir = tempfile::tempdir().unwrap();
+    write_tree(
+        dir.path(),
+        &[(
+            "a.lts",
+            "import { b } from \"./b.lts\"\nexport function a(): number { return b() }\n",
+        )],
+    );
+    std::fs::write(dir.path().join("b.lts"), NOT_TEXT).unwrap();
+    let modules = ljos_compiler::lts_modules(dir.path()).unwrap();
+    let said: Vec<&str> = modules[0]
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == Code::ScriptUnavailable)
+        .map(|d| d.message.as_str())
+        .collect();
+    assert_eq!(
+        said,
+        ["the module \"./b.lts\" is unavailable: it is not UTF-8"]
+    );
+}
+
+#[test]
+fn a_shader_and_declarations_that_cannot_be_read_are_said_to_be() {
+    let dir = tempfile::tempdir().unwrap();
+    write_tree(
+        dir.path(),
+        &[("calc.js", "function side() { return 1 }\n")],
+    );
+    for name in ["glow.frag", "calc.d.ts", "alone.d.ts"] {
+        std::fs::write(dir.path().join(name), NOT_TEXT).unwrap();
+    }
+    // Declarations of no script are read by nothing, so nothing is said.
+    let names = ["calc.d.ts", "glow.frag"];
+    let run = ljos_compiler::compile_roots_to_run(&[dir.path()], Runtime::new()).unwrap();
+    let told: Vec<String> = run.iter().map(ljos_compiler::FileResult::name).collect();
+    assert_eq!(told, names);
+    let on_demand = ljos_compiler::Project::open(dir.path(), Runtime::new()).unwrap();
+    assert_eq!(
+        left_out(&on_demand),
+        names.map(|name| (name.to_owned(), "not UTF-8".to_owned()))
+    );
+}
+
+#[test]
+fn a_script_that_cannot_be_read_is_said_to_be_where_a_later_directorys_is_read() {
+    let top = tempfile::tempdir().unwrap();
+    write_tree(
+        top.path(),
+        &[
+            (
+                "app/Main.qml",
+                "import QtQuick\nimport \"calc.js\" as Calc\nItem { width: Calc.side() }\n",
+            ),
+            ("app/calc.js", "function side() { return 1 }\n"),
+        ],
+    );
+    let (user, app) = (top.path().join("user"), top.path().join("app"));
+    std::fs::create_dir(&user).unwrap();
+    std::fs::write(user.join("calc.js"), NOT_TEXT).unwrap();
+    let main = ("Main.qml".to_owned(), false, vec![]);
+    let run = |roots: [&std::path::Path; 2]| {
+        said(&ljos_compiler::compile_roots_to_run(&roots, Runtime::new()).unwrap())
+    };
+    assert_eq!(
+        run([&user, &app]),
+        [
+            main.clone(),
+            (
+                "calc.js".to_owned(),
+                true,
+                vec![(Code::LeftOut, "not UTF-8".to_owned())]
+            ),
+        ]
+    );
+    // Under one that is read it would not be read if it could be.
+    assert_eq!(run([&app, &user]), [main]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_ljos_file_that_is_a_link_is_said_to_be_and_the_qml_one_is_not_read_for_it() {
+    let top = tempfile::tempdir().unwrap();
+    write_tree(
+        top.path(),
+        &[
+            ("app/Pad.qml", "import QtQuick\nItem { }\n"),
+            ("elsewhere/Pad.ljos", "import Ljos.Ui\nItem { }\n"),
+            ("elsewhere/calc.js", "function side() { return 1 }\n"),
+        ],
+    );
+    let (app, elsewhere) = (top.path().join("app"), top.path().join("elsewhere"));
+    for name in ["Pad.ljos", "calc.js"] {
+        std::os::unix::fs::symlink(elsewhere.join(name), app.join(name)).unwrap();
+    }
+    // It leads nowhere, and has its name.
+    std::os::unix::fs::symlink(elsewhere.join("None.ljos"), app.join("None.ljos")).unwrap();
+    let link = "a link, which the compile does not follow".to_owned();
+    let in_place = "`Pad.ljos` has its name, and is a link, which is not followed".to_owned();
+
+    let run = ljos_compiler::compile_roots_to_run(&[&app], Runtime::new()).unwrap();
+    let mut told = said(&run);
+    told.sort_by(|a, b| a.0.cmp(&b.0));
+    let left = |name: &str, replaced: bool, why: &String| {
+        (
+            name.to_owned(),
+            replaced,
+            vec![(Code::LeftOut, why.clone())],
+        )
+    };
+    assert_eq!(
+        told,
+        [
+            left("None.ljos", false, &link),
+            left("Pad.ljos", false, &link),
+            left("Pad.qml", true, &in_place),
+            left("calc.js", true, &link),
+        ]
+    );
+
+    let check = said(&ljos_compiler::compile_roots_with(&[&app], Runtime::new()).unwrap());
+    for name in ["Pad.ljos", "Pad.qml"] {
+        let (_, _, of) = check.iter().find(|(of, ..)| of == name).expect(name);
+        assert!(
+            of.iter().any(|(code, _)| *code == Code::FileClash),
+            "{name}: {of:?}"
+        );
+    }
+
+    let mut on_demand = ljos_compiler::Project::open(&app, Runtime::new()).unwrap();
+    on_demand.reach("Pad");
+    assert_eq!(on_demand.source("Pad"), None);
+    assert_eq!(
+        left_out(&on_demand),
+        [
+            ("None.ljos".to_owned(), link.clone()),
+            ("Pad.ljos".to_owned(), link.clone()),
+            ("Pad.qml".to_owned(), in_place),
+            ("calc.js".to_owned(), link),
+        ]
+    );
+}

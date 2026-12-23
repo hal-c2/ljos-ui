@@ -897,6 +897,61 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       ljos: 1 errors
       """
 
+  Scenario: A module that imports one that cannot be read is an error that names it
+    Given the file "a.lts":
+      """ts
+      import { b } from "./b.lts"
+      export function a(): number { return b() }
+      """
+    And the file "b.lts" with bytes that are not text
+    When the files are checked
+    Then the check reports:
+      """
+      b.lts:0:0: warning: not UTF-8 [left-out]
+      a.lts:1:25: error: the module "./b.lts" is unavailable: it is not UTF-8 [script-unavailable]
+      a.lts:1:1: warning: no `tsconfig.json` extends `.ljos/tsconfig.base.json`, so stock TypeScript cannot resolve an import of `a.lts`; `ljos migrate` writes one [tsconfig-lts]
+      2 files, 2 errors, 1 warnings
+      ljos: 2 errors
+      """
+
+  Scenario: A script that imports one that cannot be read leaves its importer an error that names both
+    Given the file "calc.js" with bytes that are not text
+    And the file "names.js":
+      """js
+      .import "calc.js" as Calc
+      function side() { return Calc.side() }
+      """
+    And the file "Main.qml":
+      """qml
+      import QtQuick
+      import "names.js" as Names
+      Item { width: Names.side() }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Main.qml:2:7: error: the script "names.js" is unavailable: "names.js" imports "calc.js", which is not UTF-8 [script-unavailable]
+      calc.js:0:0: warning: not UTF-8 [left-out]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
+  Scenario: A Worker's module that cannot be read is an error that names it
+    Given the file "w.lts" with bytes that are not text
+    And the file "Work.ljos":
+      """ljos
+      import Ljos.Ui
+      Item { Worker { module: "./w.lts" } }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Work.ljos:2:31: error: the worker module "./w.lts" is unavailable: it is not UTF-8 [worker-module]
+      w.lts:0:0: warning: not UTF-8 [left-out]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
   Scenario: The same script checked from the directory that holds both is read
     Given the file "shared/x.lts":
       """ts
