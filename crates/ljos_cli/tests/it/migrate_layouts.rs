@@ -6,6 +6,10 @@
 //! out what the first gives it. The whole project is one scene, which says
 //! where each item is, so the test runs the program three times however
 //! many layouts there are.
+//!
+//! The two are not laid out by the same code: Qt's layouts and the
+//! arrangements of `Ljos.Layout` each have their own way to divide the room,
+//! and what migrate lowers is right only while the two agree.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
