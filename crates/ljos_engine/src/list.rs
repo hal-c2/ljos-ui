@@ -548,7 +548,7 @@ impl Engine {
                 if gives_way && cover.overruled {
                     stopped = core::mem::replace(under, cover.live.take());
                 } else if under.is_none() {
-                    had = Some(cover.had).filter(|_| gives_way && values);
+                    had = (gives_way && values).then_some(cover.had);
                 } else if shows_under {
                     again = under.clone();
                 } else {
