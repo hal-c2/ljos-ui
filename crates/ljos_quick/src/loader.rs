@@ -932,7 +932,13 @@ fn start_job<K: Loads>(
     if !is_current::<K>(e, me, generation) {
         return;
     }
-    e.incubate(job.on_done(move |e, made| finish::<K>(e, me, generation, made.clone())));
+    e.incubate(job.on_done(move |e, made| {
+        // The Loader went, or was told it goes, and what it was making with
+        // it: it has nothing to say of that (qml6).
+        if made.is_ok() || !e.past_making(me) {
+            finish::<K>(e, me, generation, made.clone());
+        }
+    }));
 }
 
 /// Publishes what a creation made, or its error.
@@ -988,9 +994,9 @@ fn finish<K: Loads>(
                 let _ = e.emit_by_name(me, "loaded", &[]);
             }
         }
-        // The tree it is written in went while it was being made (qml6).
-        Err(err @ EngineError::InvalidContext) if sliced => {
-            warn(e, err.to_string());
+        // The tree it is written in went while it was being made, which
+        // only the status says (qml6).
+        Err(EngineError::InvalidContext) if sliced => {
             end_empty(loader_status::ERROR, 0.0);
         }
         Err(err @ EngineError::InvalidContext) => {
