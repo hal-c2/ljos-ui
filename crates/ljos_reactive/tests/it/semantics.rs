@@ -988,6 +988,256 @@ fn restore_binding_mode_brings_binding_back() {
     assert!(!g.is_bound(x));
 }
 
+const LET_GO: RestoreMode = RestoreMode::BindingOrValue;
+
+#[test]
+fn what_is_given_over_an_owners_value_stays_when_it_lets_go() {
+    let g = Graph::new();
+    let r = g.root();
+    let src = g.property(r, 1).unwrap();
+    let own = g.property(r, 10).unwrap();
+    let x = g.binding(r, 0, move |g| g.get(own)).unwrap();
+    let seen = log();
+    let s = seen.clone();
+    g.watch(r, x, move |_, v| s.borrow_mut().push(*v)).unwrap();
+
+    // Nothing given over it: the property's own comes back.
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(5))
+        .unwrap();
+    assert_eq!(g.let_go_override(x, a, LET_GO), Ok(None));
+    assert_eq!(g.get(x), 10);
+    assert!(g.is_bound(x));
+
+    // The owner's own value written back is still the owner's.
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(5))
+        .unwrap();
+    g.set(x, 7);
+    g.set(x, 5);
+    g.let_go_override(x, a, LET_GO).unwrap();
+    assert_eq!(g.get(x), 10);
+    // So is one a binding gives, whether or not that has run.
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(5))
+        .unwrap();
+    g.bind(x, move |g| g.get(src) + 4).unwrap();
+    g.let_go_override(x, a, LET_GO).unwrap();
+    assert_eq!(g.get(x), 10);
+
+    // What the owner gives anew is what is compared with.
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(5))
+        .unwrap();
+    g.set(x, 7);
+    g.write(x, 6, WriteKind::Override(a)).unwrap();
+    g.set(x, 5);
+    g.set(x, 6);
+    g.let_go_override(x, a, LET_GO).unwrap();
+    assert_eq!(g.get(x), 10);
+
+    // A binding goes on from where it is, and tells nobody it moved.
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(5))
+        .unwrap();
+    g.bind(x, move |g| g.get(src) * 100).unwrap();
+    assert_eq!(g.get(x), 100);
+    seen.borrow_mut().clear();
+    g.let_go_override(x, a, LET_GO).unwrap();
+    assert_eq!((g.get(x), g.override_count(x)), (100, 0));
+    assert!(seen.borrow().is_empty());
+    g.set(src, 2);
+    assert_eq!(g.get(x), 200);
+    assert_eq!(*seen.borrow(), vec![200]);
+
+    // A value written replaces the property's own binding.
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(5))
+        .unwrap();
+    g.set(x, 7);
+    g.let_go_override(x, a, LET_GO).unwrap();
+    g.set(src, 3);
+    assert_eq!(g.get(x), 7);
+    assert_eq!(g.provenance(x), Some(Provenance::Assigned));
+
+    assert_eq!(
+        g.let_go_override(x, a, LET_GO),
+        Err(ReactiveError::UnknownOverride(x, a))
+    );
+}
+
+#[test]
+fn any_value_written_over_an_owners_binding_stays() {
+    let g = Graph::new();
+    let r = g.root();
+    let src = g.property(r, 5).unwrap();
+    let x = g.property(r, 1).unwrap();
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::binding(move |g| g.get(src)))
+        .unwrap();
+    assert_eq!(g.get(x), 5);
+    g.set(x, 5);
+    g.let_go_override(x, a, LET_GO).unwrap();
+    g.set(src, 6);
+    assert_eq!(g.get(x), 5);
+}
+
+#[test]
+fn letting_go_under_another_override_leaves_what_was_given_beneath_it() {
+    let g = Graph::new();
+    let r = g.root();
+    let src = g.property(r, 1).unwrap();
+    let x = g.property(r, 10).unwrap();
+    let push = |v| {
+        g.push_override_to_let_go(x, OverrideValue::Value(v))
+            .unwrap()
+    };
+
+    // Written, on the property itself.
+    let a = push(50);
+    g.set(x, 77);
+    let b = push(60);
+    assert_eq!(g.let_go_override(x, a, LET_GO), Ok(None));
+    assert_eq!(g.get(x), 60);
+    g.let_go_override(x, b, LET_GO).unwrap();
+    assert_eq!(g.get(x), 77);
+
+    // Bound, on the property itself: it runs again once it shows.
+    let a = push(50);
+    g.bind(x, move |g| g.get(src) * 7).unwrap();
+    let b = push(60);
+    g.let_go_override(x, a, LET_GO).unwrap();
+    g.set(src, 2);
+    assert_eq!(g.get(x), 60);
+    g.let_go_override(x, b, LET_GO).unwrap();
+    assert_eq!(g.get(x), 14);
+    g.set(src, 3);
+    assert_eq!(g.get(x), 21);
+
+    // Left on another owner's, it is something given over that owner's.
+    g.set(x, 10);
+    let (a, b) = (push(50), push(60));
+    g.set(x, 77);
+    let c = push(80);
+    assert_eq!(g.let_go_override(x, b, LET_GO), Ok(Some(a)));
+    assert_eq!(g.let_go_override(x, c, LET_GO), Ok(Some(a)));
+    assert_eq!(g.get(x), 77);
+    g.let_go_override(x, a, LET_GO).unwrap();
+    assert_eq!(g.get(x), 77);
+
+    // Unless it is what that owner gave.
+    g.set(x, 10);
+    let (a, b) = (push(50), push(60));
+    g.set(x, 50);
+    g.let_go_override(x, b, LET_GO).unwrap();
+    assert_eq!(g.get(x), 50);
+    g.let_go_override(x, a, LET_GO).unwrap();
+    assert_eq!(g.get(x), 10);
+
+    // A value only an owner gave goes with it, in any order.
+    let (a, b) = (push(50), push(60));
+    g.let_go_override(x, a, LET_GO).unwrap();
+    g.let_go_override(x, b, LET_GO).unwrap();
+    assert_eq!(g.get(x), 10);
+}
+
+#[test]
+fn where_the_mode_brings_nothing_back_an_owners_content_stays() {
+    let g = Graph::new();
+    let r = g.root();
+    let src = g.property(r, 1).unwrap();
+    let x = g.property(r, 10).unwrap();
+
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(5))
+        .unwrap();
+    g.let_go_override(x, a, RestoreMode::None).unwrap();
+    assert_eq!((g.get(x), g.override_count(x)), (5, 0));
+
+    // A binding goes on, over a value the mode does not restore.
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::binding(move |g| g.get(src)))
+        .unwrap();
+    g.let_go_override(x, a, RestoreMode::Binding).unwrap();
+    g.set(src, 2);
+    assert_eq!(g.get(x), 2);
+
+    // Now there is a binding, which `Binding` restores and `Value` does not.
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(5))
+        .unwrap();
+    g.let_go_override(x, a, RestoreMode::Binding).unwrap();
+    assert_eq!(g.get(x), 2);
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(5))
+        .unwrap();
+    g.let_go_override(x, a, RestoreMode::Value).unwrap();
+    g.set(src, 3);
+    assert_eq!(g.get(x), 5);
+
+    // Under another override it is left for when that one goes.
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(50))
+        .unwrap();
+    let b = g
+        .push_override_to_let_go(x, OverrideValue::Value(60))
+        .unwrap();
+    g.let_go_override(x, a, RestoreMode::None).unwrap();
+    assert_eq!(g.get(x), 60);
+    g.let_go_override(x, b, LET_GO).unwrap();
+    assert_eq!(g.get(x), 50);
+}
+
+#[test]
+fn a_step_over_an_owners_value_stays_when_it_lets_go() {
+    for how in [WriteKind::Animation, WriteKind::Host, WriteKind::Layout] {
+        let g = Graph::new();
+        let x = g.property(g.root(), 10).unwrap();
+        let a = g
+            .push_override_to_let_go(x, OverrideValue::Value(5))
+            .unwrap();
+        g.write(x, 7, how).unwrap();
+        g.let_go_override(x, a, LET_GO).unwrap();
+        assert_eq!(g.get(x), 7, "{how:?}");
+    }
+    // Over a binding, which stays, a step is not the property's to keep.
+    let g = Graph::new();
+    let x = g.property(g.root(), 10).unwrap();
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::binding(|_| 5))
+        .unwrap();
+    assert_eq!(g.get(x), 5);
+    g.write(x, 7, WriteKind::Animation).unwrap();
+    g.let_go_override(x, a, LET_GO).unwrap();
+    assert_eq!(g.get(x), 10);
+}
+
+#[test]
+fn an_owner_leaves_nothing_on_a_cover_or_a_hold() {
+    let g = Graph::new();
+    let x = g.property(g.root(), 10).unwrap();
+    let held = g.push_hold(x, OverrideValue::Value(1)).unwrap();
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(5))
+        .unwrap();
+    g.set(x, 7);
+    assert_eq!(g.let_go_override(x, a, LET_GO), Ok(Some(held)));
+    assert_eq!(g.get(x), 1);
+    g.remove_override(x, held, LET_GO).unwrap();
+    assert_eq!(g.get(x), 10);
+
+    // Under a cover the owner's place is written to and left as ever.
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(5))
+        .unwrap();
+    let cover = g.push_cover(x, OverrideValue::Value(0)).unwrap();
+    g.set(x, 7);
+    g.let_go_override(x, a, LET_GO).unwrap();
+    assert_eq!(g.get(x), 0);
+    g.remove_override(x, cover, LET_GO).unwrap();
+    assert_eq!(g.get(x), 7);
+}
+
 #[test]
 fn writes_while_overridden() {
     let g = Graph::new();

@@ -5,9 +5,16 @@
 //! state is: what the property had before is underneath, a binding there
 //! goes on following what it reads, and `restoreMode` says what of it
 //! shows again when the `Binding` lets go. What was written or bound to the
-//! property after the `Binding` last gave it a value stays instead. A list
-//! whose entries go in one by one (`children`) has no value to lay another
-//! over: it is given the entries, and the ones it had when they go.
+//! property after the `Binding` last gave it a value stays instead, unless
+//! it is that very value.
+//!
+//! Several may hold one property, and let go in any order: one that is under
+//! another leaves to the layer beneath it what was given over its value.
+//! Qt instead keeps in each what the property had when it was taken, so a
+//! value can come back there that only a `Binding` gave that has long let go.
+//!
+//! A list whose entries go in one by one (`children`) has no value to lay
+//! another over: it is given the entries, and the ones it had when they go.
 //!
 //! `Binding { box.width: 10 }` gives properties of other objects, by
 //! their ids: each is a layer of its own, under the one `when`.
@@ -49,7 +56,7 @@ fn hold(engine: &Engine, t: ObjectId, p: PropIndex, content: OverrideContent) ->
         let covered = engine.cover_list(t, p, content).ok()?;
         return Some(Hold::List(covered));
     }
-    let id = engine.push_override_as_write(t, p, content).ok()?;
+    let id = engine.push_override_to_let_go(t, p, content).ok()?;
     Some(Hold::Layer(id))
 }
 

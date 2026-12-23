@@ -53,12 +53,59 @@ struct Layer<V> {
     /// A hold ([`Graph::push_hold`]): as a cover to a write, while what is
     /// pushed later still goes above it.
     hold: bool,
-    /// An override someone else wrote or bound over since its owner last
-    /// gave it a value ([`Graph::let_go_override`]).
-    given: bool,
+    /// Whose the content is, for an override its owner lets go of.
+    giver: Giver,
     /// What the property's type makes it follow, not an author's binding
     /// ([`Graph::mark_following`]).
     following: bool,
+}
+
+/// How an override is pushed ([`Graph::push_layer`]).
+#[derive(Clone, Copy)]
+struct Push {
+    cover: bool,
+    hold: bool,
+    /// As a write: what the property only followed stops moving it.
+    write: bool,
+    giver: Giver,
+}
+
+impl Push {
+    const OVERRIDE: Self = Push {
+        cover: false,
+        hold: false,
+        write: false,
+        giver: Giver::Any,
+    };
+    const COVER: Self = Push {
+        cover: true,
+        ..Push::OVERRIDE
+    };
+    const HOLD: Self = Push {
+        hold: true,
+        ..Push::OVERRIDE
+    };
+    const WRITE: Self = Push {
+        write: true,
+        ..Push::OVERRIDE
+    };
+    const LET_GO: Self = Push {
+        giver: Giver::Owner,
+        ..Push::WRITE
+    };
+}
+
+/// Whose the content of an override is ([`Graph::let_go_override`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Giver {
+    /// Nobody asks: the owner takes the override off with
+    /// [`Graph::remove_override`], whatever was given over its value. The
+    /// base's too.
+    Any,
+    /// The owner's, who will let go of it.
+    Owner,
+    /// Someone else's, written or bound over what the owner last gave.
+    Other,
 }
 
 enum Content<V> {
@@ -121,19 +168,65 @@ impl Past {
     }
 }
 
-/// The layers over a property's base, behind a box that only a property
-/// with an override has: a node holds a pointer, and nearly none has an
-/// override.
-struct Overrides<V>(Option<Box<OverrideList<V>>>);
-
-/// The layers, bottom first, and the id of each. The first is kept in the
-/// box itself: a property overridden at all nearly always has one, and a
-/// list of its own for the layer and another for its id made it three
-/// allocations with room for four.
-struct OverrideList<V> {
-    layers: SmallVec<[Layer<V>; 1]>,
-    ids: SmallVec<[OverrideId; 1]>,
+/// An override: a layer over a property's base, whose it is, and what its
+/// owner gave.
+struct Over<V> {
+    id: OverrideId,
+    /// The value the owner last gave, once someone else gave another over
+    /// it ([`Giver::Other`]). `None` when what the owner gave is a binding.
+    last: Option<Box<V>>,
+    layer: Layer<V>,
 }
+
+impl<V> core::ops::Deref for Over<V> {
+    type Target = Layer<V>;
+
+    fn deref(&self) -> &Layer<V> {
+        &self.layer
+    }
+}
+
+impl<V> core::ops::DerefMut for Over<V> {
+    fn deref_mut(&mut self) -> &mut Layer<V> {
+        &mut self.layer
+    }
+}
+
+impl<V: Clone> Over<V> {
+    /// Someone other than the owner gives the property something else than
+    /// what the layer has. What the owner gave is kept to compare with;
+    /// `shown` is the property's value, which is the layer's own while it
+    /// is on top.
+    fn given_over(&mut self, shown: Option<&V>) {
+        if self.layer.giver != Giver::Owner {
+            return;
+        }
+        self.layer.giver = Giver::Other;
+        if let Content::Value(saved) = &self.layer.content {
+            self.last = saved.as_ref().or(shown).cloned().map(Box::new);
+        }
+    }
+
+    /// [`Over::given_over`] for a value written: the one a plain layer has
+    /// already is no other. Over a binding any value is, as in Qt.
+    fn written_over(&mut self, shown: Option<&V>, v: &V, eq: fn(&V, &V) -> bool) {
+        if self.layer.giver != Giver::Owner {
+            return;
+        }
+        if let Content::Value(saved) = &self.layer.content
+            && saved.as_ref().or(shown).is_some_and(|old| eq(old, v))
+        {
+            return;
+        }
+        self.given_over(shown);
+    }
+}
+
+/// The overrides of a property, bottom first, behind a box that only a
+/// property with an override has: a node holds a pointer, and nearly none
+/// has an override. The first is kept in the box itself: a property
+/// overridden at all nearly always has one.
+struct Overrides<V>(Option<Box<SmallVec<[Over<V>; 1]>>>);
 
 impl<V> Overrides<V> {
     const NONE: Self = Overrides(None);
@@ -146,83 +239,79 @@ impl<V> Overrides<V> {
                 .rposition(|under| !under.cover)
                 .map_or(0, |idx| idx + 1)
         };
-        self.insert(idx, id, layer);
-    }
-
-    fn insert(&mut self, idx: usize, id: OverrideId, layer: Layer<V>) {
-        let list = self.0.get_or_insert_with(|| {
-            Box::new(OverrideList {
-                layers: SmallVec::new(),
-                ids: SmallVec::new(),
-            })
-        });
-        list.layers.insert(idx, layer);
-        list.ids.insert(idx, id);
+        let over = Over {
+            id,
+            last: None,
+            layer,
+        };
+        self.0
+            .get_or_insert_with(|| Box::new(SmallVec::new()))
+            .insert(idx, over);
     }
 
     fn position(&self, id: OverrideId) -> Option<usize> {
-        self.0.as_ref()?.ids.iter().position(|i| *i == id)
+        self.iter().position(|over| over.id == id)
     }
 
-    fn remove(&mut self, idx: usize) -> Layer<V> {
+    fn remove(&mut self, idx: usize) -> Over<V> {
         let list = self.0.as_mut().expect("an override to remove");
-        list.ids.remove(idx);
-        let removed = list.layers.remove(idx);
-        if list.layers.is_empty() {
+        let removed = list.remove(idx);
+        if list.is_empty() {
             self.0 = None;
         }
         removed
     }
 }
 
-impl<V> core::ops::Deref for Overrides<V> {
-    type Target = [Layer<V>];
+impl<V: Clone> Overrides<V> {
+    /// An animation, the toolkit or a layout writes `v` over what the top
+    /// layer has. A binding there stays and has the last word, so nothing
+    /// is given over it.
+    fn stepped_over(&mut self, shown: Option<&V>, v: &V, eq: fn(&V, &V) -> bool) {
+        if let Some(top) = self.last_mut()
+            && matches!(top.content, Content::Value(_))
+        {
+            top.written_over(shown, v, eq);
+        }
+    }
+}
 
-    fn deref(&self) -> &[Layer<V>] {
-        self.0.as_deref().map_or(&[], |l| l.layers.as_slice())
+impl<V> core::ops::Deref for Overrides<V> {
+    type Target = [Over<V>];
+
+    fn deref(&self) -> &[Over<V>] {
+        self.0.as_deref().map_or(&[], |l| l.as_slice())
     }
 }
 
 impl<V> core::ops::DerefMut for Overrides<V> {
-    fn deref_mut(&mut self) -> &mut [Layer<V>] {
-        self.0
-            .as_deref_mut()
-            .map_or(&mut [], |l| l.layers.as_mut_slice())
+    fn deref_mut(&mut self) -> &mut [Over<V>] {
+        self.0.as_deref_mut().map_or(&mut [], |l| l.as_mut_slice())
     }
 }
 
 impl<V> Prop<V> {
     fn top(&self) -> &Layer<V> {
-        self.overrides.last().unwrap_or(&self.base)
+        self.overrides.last().map_or(&self.base, |over| &over.layer)
     }
 
     fn top_mut(&mut self) -> &mut Layer<V> {
-        self.overrides.last_mut().unwrap_or(&mut self.base)
+        self.overrides
+            .last_mut()
+            .map_or(&mut self.base, |over| &mut over.layer)
     }
 
     /// The layer an imperative write goes to: while a cover is on top, the
     /// highest layer under the covers, so that a write made while a State
     /// holds the property leaves with the State, as it does uncovered;
     /// otherwise the top layer.
-    fn written_mut(&mut self) -> (&mut Layer<V>, bool) {
-        let covered = self.is_covered();
-        match self.written_at() {
-            Some(idx) => (&mut self.overrides[idx], covered),
-            None => (&mut self.base, covered),
-        }
-    }
-
-    /// The layer [`Prop::written_mut`] gives.
     fn written(&self) -> &Layer<V> {
-        match self.written_at() {
-            Some(idx) => &self.overrides[idx],
-            None => &self.base,
-        }
+        self.layer(self.written_at())
     }
 
-    /// Which override [`Prop::written_mut`] gives; `None` for the base.
+    /// Which override [`Prop::written`] gives; `None` for the base.
     fn written_at(&self) -> Option<usize> {
-        let own = |layer: &Layer<V>| !layer.cover && !layer.hold;
+        let own = |over: &Over<V>| !over.cover && !over.hold;
         match self.is_covered() {
             true => self.overrides.iter().rposition(own),
             false => self.overrides.len().checked_sub(1),
@@ -232,7 +321,19 @@ impl<V> Prop<V> {
     fn is_covered(&self) -> bool {
         self.overrides
             .last()
-            .is_some_and(|layer| layer.cover || layer.hold)
+            .is_some_and(|over| over.cover || over.hold)
+    }
+
+    /// The layer at a place among the overrides, the base for `None`.
+    fn layer(&self, at: Option<usize>) -> &Layer<V> {
+        at.map_or(&self.base, |idx| &self.overrides[idx].layer)
+    }
+
+    fn layer_mut(&mut self, at: Option<usize>) -> &mut Layer<V> {
+        match at {
+            Some(idx) => &mut self.overrides[idx].layer,
+            None => &mut self.base,
+        }
     }
 
     fn is_bound(&self) -> bool {
@@ -1332,7 +1433,7 @@ impl<V: Clone + 'static> Graph<V> {
                     provenance,
                     cover: false,
                     hold: false,
-                    given: false,
+                    giver: Giver::Any,
                     following: false,
                 },
                 overrides: Overrides::NONE,
@@ -1366,7 +1467,7 @@ impl<V: Clone + 'static> Graph<V> {
                         provenance: Provenance::Bound,
                         cover: false,
                         hold: false,
-                        given: false,
+                        giver: Giver::Any,
                         following: false,
                     },
                     overrides: Overrides::NONE,
@@ -2363,6 +2464,7 @@ impl<V: Clone + 'static> Graph<V> {
             self.dispatch_diagnostics();
         }
         let dropped;
+        let mut last = None;
         {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
@@ -2374,29 +2476,31 @@ impl<V: Clone + 'static> Graph<V> {
             }
             i.writer_becomes_eager(n);
             let was = provenance_in(i, n);
-            let Kind::Property(p) = &mut i.nodes[n].kind else {
+            let eq = i.options.equals;
+            let node = &mut i.nodes[n];
+            let shown = node.value.as_ref();
+            let Kind::Property(p) = &mut node.kind else {
                 unreachable!()
             };
             match how {
-                WriteKind::Imperative => match p.written_mut() {
-                    // The item's own value, kept for when the cover comes
-                    // off: what reads the property sees no change.
-                    (below, true) => {
-                        dropped = core::mem::replace(&mut below.content, Content::Value(Some(v)));
-                        below.provenance = Provenance::Assigned;
+                WriteKind::Imperative => {
+                    let (at, covered) = (p.written_at(), p.is_covered());
+                    if let Some(idx) = at {
+                        p.overrides[idx].written_over(shown, &v, eq);
                     }
-                    (top, false) => {
-                        dropped = core::mem::replace(&mut top.content, Content::Value(None));
-                        top.provenance = Provenance::Assigned;
+                    let layer = p.layer_mut(at);
+                    layer.provenance = Provenance::Assigned;
+                    if covered {
+                        // The item's own value, kept for when the cover
+                        // comes off: what reads the property sees no change.
+                        dropped = core::mem::replace(&mut layer.content, Content::Value(Some(v)));
+                    } else {
+                        dropped = core::mem::replace(&mut layer.content, Content::Value(None));
                         p.animated = false;
                         i.make_plain(n);
-                        if i.set_value(n, v)
-                            && let Kind::Property(p) = &mut i.nodes[n].kind
-                        {
-                            p.top_mut().given = true;
-                        }
+                        i.set_value(n, v);
                     }
-                },
+                }
                 WriteKind::Initial => {
                     p.animated = false;
                     if p.overrides.is_empty() {
@@ -2411,6 +2515,7 @@ impl<V: Clone + 'static> Graph<V> {
                 }
                 WriteKind::Animation | WriteKind::Host => {
                     dropped = Content::Value(None);
+                    p.overrides.stepped_over(shown, &v, eq);
                     p.animated = true;
                     p.host = how == WriteKind::Host;
                     i.set_value(n, v);
@@ -2422,6 +2527,7 @@ impl<V: Clone + 'static> Graph<V> {
                     i.set_value(n, v);
                 }
                 WriteKind::Layout => {
+                    p.overrides.stepped_over(shown, &v, eq);
                     let top = p.top_mut();
                     dropped = core::mem::replace(&mut top.content, Content::Value(None));
                     top.provenance = Provenance::Assigned;
@@ -2435,9 +2541,13 @@ impl<V: Clone + 'static> Graph<V> {
                         .position(id)
                         .ok_or(ReactiveError::UnknownOverride(n, id))?;
                     let is_top = idx + 1 == p.overrides.len();
-                    let layer = &mut p.overrides[idx];
+                    let over = &mut p.overrides[idx];
+                    if over.giver == Giver::Other {
+                        over.giver = Giver::Owner;
+                        last = over.last.take();
+                    }
+                    let layer = &mut over.layer;
                     layer.provenance = Provenance::Assigned;
-                    layer.given = false;
                     if is_top {
                         dropped = core::mem::replace(&mut layer.content, Content::Value(None));
                         p.animated = false;
@@ -2451,6 +2561,7 @@ impl<V: Clone + 'static> Graph<V> {
             i.tell_if_set(n, was);
         }
         drop(dropped);
+        drop(last);
         self.flush_if_idle();
         Ok(())
     }
@@ -2490,6 +2601,7 @@ impl<V: Clone + 'static> Graph<V> {
             let Kind::Property(p) = &mut node.kind else {
                 return Err(ReactiveError::NotAProperty(n));
             };
+            p.overrides.stepped_over(node.value.as_ref(), &v, eq);
             p.animated = true;
             p.host = false;
             let changed = !node.value.as_ref().is_some_and(|old| eq(old, &v));
@@ -2539,9 +2651,14 @@ impl<V: Clone + 'static> Graph<V> {
                 return Err(ReactiveError::DeadNode(n));
             }
             let was = provenance_in(i, n);
-            let Kind::Property(p) = &mut i.nodes[n].kind else {
+            let eq = i.options.equals;
+            let node = &mut i.nodes[n];
+            let Kind::Property(p) = &mut node.kind else {
                 return Err(ReactiveError::NotAProperty(n));
             };
+            if let Some(top) = p.overrides.last_mut() {
+                top.written_over(node.value.as_ref(), &v, eq);
+            }
             let top = p.top_mut();
             let dropped = core::mem::replace(&mut top.content, Content::Value(None));
             top.provenance = Provenance::Default;
@@ -2710,9 +2827,12 @@ impl<V: Clone + 'static> Graph<V> {
                 return Err(ReactiveError::NotAProperty(n));
             };
             p.animated = false;
-            let (layer, covered) = p.written_mut();
+            let (at, covered) = (p.written_at(), p.is_covered());
+            if let Some(idx) = at {
+                p.overrides[idx].given_over(node.value.as_ref());
+            }
+            let layer = p.layer_mut(at);
             layer.provenance = Provenance::Bound;
-            layer.given = true;
             layer.following = false;
             let dropped =
                 core::mem::replace(&mut layer.content, Content::Binding(Some(Box::new(f))));
@@ -2861,7 +2981,7 @@ impl<V: Clone + 'static> Graph<V> {
         n: NodeId,
         value: OverrideValue<V>,
     ) -> Result<OverrideId, ReactiveError> {
-        self.push_layer(n, value, false, false, false)
+        self.push_layer(n, value, Push::OVERRIDE)
     }
 
     /// [`Graph::push_override`] as Qt writes a `Binding`'s or a state's
@@ -2874,7 +2994,18 @@ impl<V: Clone + 'static> Graph<V> {
         n: NodeId,
         value: OverrideValue<V>,
     ) -> Result<OverrideId, ReactiveError> {
-        self.push_layer(n, value, false, false, true)
+        self.push_layer(n, value, Push::WRITE)
+    }
+
+    /// [`Graph::push_override_as_write`] for an owner that will let go of
+    /// the property with [`Graph::let_go_override`], as a `Binding` does:
+    /// what the owner gave is kept once something else is given over it.
+    pub fn push_override_to_let_go(
+        &self,
+        n: NodeId,
+        value: OverrideValue<V>,
+    ) -> Result<OverrideId, ReactiveError> {
+        self.push_layer(n, value, Push::LET_GO)
     }
 
     /// Pushes an override that covers the property's own value without
@@ -2887,7 +3018,7 @@ impl<V: Clone + 'static> Graph<V> {
         n: NodeId,
         value: OverrideValue<V>,
     ) -> Result<OverrideId, ReactiveError> {
-        self.push_layer(n, value, true, false, false)
+        self.push_layer(n, value, Push::COVER)
     }
 
     /// Pushes an override that decides the property against every imperative
@@ -2899,7 +3030,7 @@ impl<V: Clone + 'static> Graph<V> {
         n: NodeId,
         value: OverrideValue<V>,
     ) -> Result<OverrideId, ReactiveError> {
-        self.push_layer(n, value, false, true, false)
+        self.push_layer(n, value, Push::HOLD)
     }
 
     /// Whether a hold is what an imperative write of `n` meets now
@@ -2915,10 +3046,14 @@ impl<V: Clone + 'static> Graph<V> {
         &self,
         n: NodeId,
         value: OverrideValue<V>,
-        cover: bool,
-        hold: bool,
-        write: bool,
+        how: Push,
     ) -> Result<OverrideId, ReactiveError> {
+        let Push {
+            cover,
+            hold,
+            write,
+            giver,
+        } = how;
         // The value a write leaves is the one the following binding gives
         // now, which it may not have worked out yet.
         if write && self.is_following(n) {
@@ -2965,7 +3100,7 @@ impl<V: Clone + 'static> Graph<V> {
                             provenance: Provenance::Assigned,
                             cover,
                             hold,
-                            given: false,
+                            giver,
                             following: false,
                         },
                     );
@@ -2982,7 +3117,7 @@ impl<V: Clone + 'static> Graph<V> {
                             provenance: Provenance::Bound,
                             cover,
                             hold,
-                            given: false,
+                            giver,
                             following: false,
                         },
                     );
@@ -3029,14 +3164,7 @@ impl<V: Clone + 'static> Graph<V> {
             } else {
                 p.animated = false;
                 let below = p.top_mut();
-                let below_bound = matches!(below.content, Content::Binding(_));
-                let restore = match mode {
-                    RestoreMode::BindingOrValue => true,
-                    RestoreMode::Binding => below_bound,
-                    RestoreMode::Value => !below_bound,
-                    RestoreMode::None => false,
-                };
-                if !restore {
+                if !mode.restores(matches!(below.content, Content::Binding(_))) {
                     let old = core::mem::replace(&mut below.content, Content::Value(None));
                     below.provenance = Provenance::Assigned;
                     i.make_plain(n);
@@ -3059,22 +3187,34 @@ impl<V: Clone + 'static> Graph<V> {
         Ok(())
     }
 
-    /// [`Graph::remove_override`] for an owner that gave the layer a value
-    /// and lets go of the property, as a `Binding` does: what was written or
-    /// bound over that value since stays, a binding going on from where it
-    /// is, whatever `mode` says. Only what is still the owner's goes by
-    /// `mode`. Under a cover or a hold, or under another override, the
-    /// property is not the layer's to leave anything on.
+    /// [`Graph::remove_override`] for an owner that gave the property what
+    /// it has ([`Graph::push_override_to_let_go`]) and lets go of it, as a
+    /// `Binding` does. Something else given over that since stays, a binding
+    /// going on from where it is, whatever `mode` says; the value the owner
+    /// last gave, given again by someone else, is still the owner's. Only
+    /// what is the owner's goes by `mode`: where that brings nothing back it
+    /// stays too, a binding going on.
+    ///
+    /// Under another override the same is left on the layer beneath, for
+    /// when the other goes. Over a cover or a hold the property is not the
+    /// layer's to leave anything on. Returns that layer beneath, `None` for
+    /// the property's own.
     pub fn let_go_override(
         &self,
         n: NodeId,
         id: OverrideId,
         mode: RestoreMode,
-    ) -> Result<(), ReactiveError> {
-        let moved = {
+    ) -> Result<Option<OverrideId>, ReactiveError> {
+        // A binding given over the owner's value is compared by what it
+        // gives, which it may not have worked out yet.
+        if self.is_bound_over_a_value(n, id)? {
+            self.try_get_untracked(n)?;
+        }
+        let (under, left) = {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
             let was = provenance_in(i, n);
+            let eq = i.options.equals;
             let node = i.nodes.get_mut(n).ok_or(ReactiveError::DeadNode(n))?;
             let Kind::Property(p) = &mut node.kind else {
                 return Err(ReactiveError::NotAProperty(n));
@@ -3083,41 +3223,70 @@ impl<V: Clone + 'static> Graph<V> {
                 .overrides
                 .position(id)
                 .ok_or(ReactiveError::UnknownOverride(n, id))?;
-            let stays = idx + 1 == p.overrides.len() && p.overrides[idx].given && {
-                let below = if idx == 0 {
-                    &p.base
-                } else {
-                    &p.overrides[idx - 1]
-                };
-                !below.cover && !below.hold
+            let on_top = idx + 1 == p.overrides.len();
+            let beneath = idx.checked_sub(1);
+            let under = beneath.map(|idx| p.overrides[idx].id);
+            let over = &p.overrides[idx];
+            let has = match &over.content {
+                _ if on_top => node.value.as_ref(),
+                Content::Value(saved) => saved.as_ref(),
+                // It does not run while it is covered.
+                Content::Binding(_) => None,
             };
-            if stays {
+            let owners = over.giver != Giver::Other
+                || over
+                    .last
+                    .as_deref()
+                    .zip(has)
+                    .is_some_and(|(last, has)| eq(last, has));
+            let below = p.layer(beneath);
+            let goes = owners && mode.restores(matches!(below.content, Content::Binding(_)));
+            if goes || below.cover || below.hold {
+                (under, None)
+            } else {
                 let removed = p.overrides.remove(idx);
-                let below = p.top_mut();
-                below.provenance = removed.provenance;
-                below.given = true;
-                below.following = false;
+                if let Some(idx) = beneath {
+                    p.overrides[idx].given_over(None);
+                }
+                if on_top && owners {
+                    p.animated = false;
+                }
+                let below = p.layer_mut(beneath);
+                below.provenance = removed.layer.provenance;
+                below.following = removed.layer.following;
                 // While a value's layer is on top the value lives in the
                 // node, and it goes on living there.
-                let content = match removed.content {
-                    Content::Value(_) => Content::Value(None),
-                    binding => binding,
-                };
-                let old = core::mem::replace(&mut below.content, content);
+                let old = core::mem::replace(&mut below.content, removed.layer.content);
                 i.tell_if_set(n, was);
-                Some(old)
-            } else {
-                None
+                (under, Some((old, removed.last)))
             }
         };
-        match moved {
+        match left {
+            // Outside the borrow: dropping a value may run the embedder's
+            // code.
             Some(old) => {
                 drop(old);
                 self.flush_if_idle();
-                Ok(())
             }
-            None => self.remove_override(n, id, mode),
+            None => self.remove_override(n, id, mode)?,
         }
+        Ok(under)
+    }
+
+    /// Whether the override `id` is on top with a binding someone gave over
+    /// its owner's value. Not while that binding runs: what lets go from in
+    /// there compares what the property had until then.
+    fn is_bound_over_a_value(&self, n: NodeId, id: OverrideId) -> Result<bool, ReactiveError> {
+        let g = self.inner.borrow();
+        let node = g.nodes.get(n).ok_or(ReactiveError::DeadNode(n))?;
+        let Kind::Property(p) = &node.kind else {
+            return Err(ReactiveError::NotAProperty(n));
+        };
+        Ok(node.state != NodeState::Computing
+            && p.is_bound()
+            && p.overrides
+                .last()
+                .is_some_and(|top| top.id == id && top.last.is_some()))
     }
 
     /// The override an imperative write or [`Graph::bind`] goes to: the
@@ -3128,7 +3297,7 @@ impl<V: Clone + 'static> Graph<V> {
         let Kind::Property(p) = &g.nodes.get(n)?.kind else {
             return None;
         };
-        p.overrides.0.as_ref()?.ids.get(p.written_at()?).copied()
+        p.written_at().map(|idx| p.overrides[idx].id)
     }
 
     /// Whether the layer an imperative write or [`Graph::bind`] goes to

@@ -426,7 +426,7 @@ fn ten_listview_delegates() {
                 atoms: 0,
             },
             allocations: 1198,
-            bytes: 127016,
+            bytes: 126936,
         }
     );
 }
@@ -652,7 +652,7 @@ fn bytes_a_thousand_instances_keep() {
     assert_eq!(
         kept,
         Kept {
-            one_line: 18575,
+            one_line: 18567,
             wrapped: 20807,
             plain: 9831,
         }
