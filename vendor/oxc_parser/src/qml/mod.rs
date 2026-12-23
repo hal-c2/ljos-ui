@@ -146,21 +146,44 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
 
     /// `Bound`, or a list: `Addressable, Assertable`.
     fn parse_qml_pragma_value(&mut self) -> &'a str {
-        let first = self.parse_identifier_name().name.as_str();
+        let first = self.parse_qml_pragma_name();
         if !self.at(Kind::Comma) {
             return first;
         }
         let mut list = String::from(first);
         while self.eat(Kind::Comma) {
-            // `import` would pass for a name, and the next line be lost.
-            if self.at(Kind::Import) {
-                self.set_unexpected();
-                break;
-            }
             list.push_str(", ");
-            list.push_str(self.parse_identifier_name().name.as_str());
+            list.push_str(self.parse_qml_pragma_name());
         }
         Str::from_str_in(&list, self).as_str()
+    }
+
+    fn parse_qml_pragma_name(&mut self) -> &'a str {
+        if self.qml_at_header_end() {
+            self.set_unexpected();
+            return "";
+        }
+        self.parse_identifier_name().name.as_str()
+    }
+
+    /// Where a pragma's value is due: at the import, pragma or object that
+    /// comes after the pragma, whose value was left out. A value may stand on
+    /// a line of its own, so the line break alone does not tell, and what
+    /// comes after would be lost with the pragma if its first word were taken.
+    fn qml_at_header_end(&mut self) -> bool {
+        if self.at(Kind::Import) {
+            return true;
+        }
+        let on_new_line = self.cur_token().is_on_new_line();
+        self.cur_kind().is_identifier_name()
+            && self.lookahead(|p| {
+                p.bump_any();
+                match p.cur_kind() {
+                    Kind::LCurly | Kind::Dot => true,
+                    Kind::Comma | Kind::Semicolon | Kind::Eof => false,
+                    _ => on_new_line && !p.cur_token().is_on_new_line(),
+                }
+            })
     }
 
     fn parse_qml_import(&mut self) -> LjosImport<'a> {

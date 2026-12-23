@@ -4,8 +4,7 @@
 #   https://doc.qt.io/qt-6/qtqml-syntax-propertybinding.html
 #   https://doc.qt.io/qt-6/qtqml-syntax-objectattributes.html#property-attributes
 #   https://doc.qt.io/qt-6/qml-qtqml-component.html#createObject-method
-# Verified on Qt 6.12.1 (qml6, offscreen), except where a scenario is @ljos-only: on Qt a component
-# that binds its whole font loses that binding, unrun, to a use that gives one member.
+# Verified on Qt 6.12.1 (qml6, offscreen).
 
 Feature: Members of a value given by a component and by its use
   Each member of a value a property holds (`font.pixelSize`, `sourceSize.width`) is bound on its
@@ -260,7 +259,10 @@ Feature: Members of a value given by a component and by its use
       | createObject   | created   |
       | incubateObject | incubated |
 
-  @ljos-only
+  # On Qt the use's one member takes the component's whole binding away before it ever runs, and
+  # the label has the default font but for that member. Here the component's font goes on being
+  # followed under it, as each of its members is.
+  @qt-diverges
   Scenario Outline: A member a use gives stands on the whole font its component binds
     Given the file "Styled.qml":
       """qml

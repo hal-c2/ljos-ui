@@ -310,19 +310,39 @@ Item { a: 1 }
 }
 
 #[test]
-fn a_pragma_list_that_ends_in_a_comma_loses_only_itself() {
-    let source = "\
-pragma Singleton
-pragma ValueTypeBehavior: Addressable,
-import QtQuick
-Item { a: 1 }
-";
-    let r = recover(source);
-    assert_eq!(r.pragmas, vec!["Singleton"]);
-    assert_eq!(r.imports, vec!["import QtQuick"]);
-    assert_eq!(r.root, "Item");
+fn a_pragma_with_a_value_missing_loses_only_itself() {
+    for pragma in ["ValueTypeBehavior: Addressable,", "ComponentBehavior:"] {
+        for (next, pragmas, imports, root) in [
+            ("import QtQuick\nItem", 1, 1, "Item"),
+            ("Item", 1, 0, "Item"),
+            ("Item\n", 1, 0, "Item"),
+            ("QtQuick.Item", 1, 0, "QtQuick.Item"),
+            ("pragma Strict\nItem", 2, 0, "Item"),
+            (
+                "pragma ListPropertyAssignBehavior: Append\nItem",
+                2,
+                0,
+                "Item",
+            ),
+        ] {
+            let source = format!("pragma Singleton\npragma {pragma}\n{next} {{ a: 1 }}\n");
+            let r = recover(&source);
+            assert_eq!(r.pragmas.len(), pragmas, "{source}");
+            assert_eq!(r.imports.len(), imports, "{source}");
+            assert_eq!(r.root, root, "{source}");
+            assert_eq!(r.outline, strs(&["binding a"]), "{source}");
+            assert_eq!(r.positions.len(), 1, "{source}");
+            assert!(!r.panicked, "{source}");
+        }
+    }
+}
+
+#[test]
+fn a_pragma_with_a_value_missing_leaves_a_file_of_components() {
+    let r = recover("pragma ValueTypeBehavior: Addressable,\nexport component A: Item { }\n");
+    assert!(r.pragmas.is_empty());
+    assert_eq!(r.outline.len(), 1);
     assert_eq!(r.positions.len(), 1);
-    assert!(!r.panicked);
 }
 
 #[test]
