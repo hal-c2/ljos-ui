@@ -7,7 +7,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ljos_compiler::{Project, Severity, compile_text};
-use ljos_engine::{ComponentText, ComponentTextCompiler, ComponentTextError, SignalIndex, Value};
+use ljos_engine::{
+    ComponentText, ComponentTextCompiler, ComponentTextError, Cx, EngineError, LjosObject,
+    Placement, QtObject, Request, SignalIndex, Value, ljos_impl,
+};
 use ljos_front::QtTypeOracle;
 use support::{Harness, engine};
 
@@ -644,4 +647,156 @@ fn a_discarded_object_that_hears_it_go_reads_what_it_owed() {
     h.engine.destroy(told);
     h.engine.process_deferred_deletes();
     assert_eq!(*owed.borrow(), Some(Value::Int(8)), "destroyed");
+}
+
+/// What a listener says of an object made under a parent decides whether
+/// the parent's default property gets it, and the first that says anything
+/// is the one that counts.
+#[test]
+fn an_object_made_under_a_parent_goes_where_the_first_listener_says() {
+    let (h, root) = made();
+    call(&h, root, "load", &["Tag.qml"]);
+    let answers = Rc::new(RefCell::new([Placement::Default; 2]));
+    for i in 0..2 {
+        let answers = answers.clone();
+        h.engine.on_placed_under(move |_, _, _| answers.borrow()[i]);
+    }
+    let held = || {
+        let data = h
+            .engine
+            .with::<support::Item, _>(root, |i| i.data.objects());
+        data.expect("an Item").len()
+    };
+    let warns = "Tag.qml:2:1: QML Tag: Created graphical object was not placed in the graphics \
+                 scene.";
+    use Placement::{Default, OutOfScene, Placed};
+    for (said, added, warned) in [
+        ([Default, Default], 1, false),
+        ([Placed, OutOfScene], 0, false),
+        ([OutOfScene, Placed], 0, true),
+        ([Default, OutOfScene], 0, true),
+    ] {
+        *answers.borrow_mut() = said;
+        let before = held();
+        call(&h, root, "make", &[]);
+        assert_eq!(held() - before, added, "{said:?}");
+        let warnings = h.warnings();
+        assert_eq!(
+            warnings.len(),
+            usize::from(warned),
+            "{said:?}: {warnings:?}"
+        );
+        assert!(warnings.iter().all(|w| w.ends_with(warns)), "{warnings:?}");
+        let kid = h.get(root, "kid").as_object().expect("made");
+        assert_eq!(h.engine.owner(kid), Some(root), "{said:?}");
+    }
+}
+
+/// Native code that makes an object places it itself: nothing is said of it.
+#[test]
+fn an_object_native_code_makes_is_not_warned_of() {
+    let (h, root) = made();
+    call(&h, root, "load", &["Tag.qml"]);
+    let comp = h.get(root, "comp").as_object().expect("the component");
+    h.engine.on_placed_under(|_, _, _| Placement::OutOfScene);
+    let _made = h
+        .engine
+        .make(Request::component(comp).parent(Some(root)))
+        .expect("made");
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// A native type that puts something off as it completes. It stands in for
+/// `Text`, so the compiler takes the file.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Text", extends = QtObject)]
+struct PutsOff {
+    #[ljos(base)]
+    base: QtObject,
+}
+
+#[ljos_impl]
+impl PutsOff {
+    #[ljos(on_complete)]
+    fn completed(cx: &Cx) -> Result<(), EngineError> {
+        let name = cx.engine.read_by_name(cx.this, "objectName");
+        let name = name.to_js_string().to_string();
+        cx.engine.warn(format!("complete {name}"));
+        cx.engine
+            .once_completed(move |e| e.warn(format!("put off by {name}")));
+        Ok(())
+    }
+}
+
+const PUTS_OFF: &str = r#"import QtQuick
+Item {
+    id: root
+    property var comp: Component {
+        Item {
+            Component.onCompleted: console.log("handler of the inner")
+            Text { objectName: "inner" }
+        }
+    }
+    function make() { comp.createObject(root) }
+    Component.onCompleted: console.log("handler")
+    Text { objectName: "a"; Component.onCompleted: { console.log("handler of a"); root.make() } }
+    Text { objectName: "b" }
+}
+"#;
+
+const PUT_OFF_ORDER: [&str; 9] = [
+    "complete b",
+    "complete a",
+    "put off by b",
+    "put off by a",
+    "handler",
+    "handler of a",
+    // A creation inside another one waits for its own objects only.
+    "complete inner",
+    "put off by inner",
+    "handler of the inner",
+];
+
+#[test]
+fn what_completion_puts_off_runs_once_all_are_complete_and_before_any_handler() {
+    let h = engine();
+    h.engine
+        .register_module(ljos_engine::module!("QtQuick" 2.0 => [PutsOff]));
+    h.load(PUTS_OFF);
+    assert_eq!(h.log(), PUT_OFF_ORDER);
+    // Nothing is completing: at once.
+    h.engine.once_completed(|e| e.warn("now".to_string()));
+    assert_eq!(h.log(), ["now"]);
+}
+
+/// The same when the objects are completed one to a slice, with other
+/// creations in between.
+#[test]
+fn what_completion_puts_off_waits_through_the_slices() {
+    let h = engine();
+    h.engine
+        .register_module(ljos_engine::module!("QtQuick" 2.0 => [PutsOff]));
+    let root = h.load(PUTS_OFF);
+    h.log();
+    let (mut job, handle) = h.engine.make_later(
+        Request::url("Main"),
+        ljos_runtime::Lane::Visible,
+        ljos_runtime::ProcId::new(0, 0),
+    );
+    let mut said = Vec::new();
+    let mut slices = 0;
+    while !matches!(job.step(&|| true), ljos_runtime::JobPoll::Done) {
+        said.extend(h.log());
+        // In between, nothing of the job is completing.
+        h.engine.once_completed(|e| e.warn("between".to_string()));
+        assert_eq!(h.log(), ["between"]);
+        call(&h, root, "make", &[]);
+        assert_eq!(h.log(), PUT_OFF_ORDER[6..]);
+        slices += 1;
+        assert!(slices < 1000, "the job never ends");
+    }
+    said.extend(h.log());
+    assert!(handle.result().expect("told").is_ok());
+    assert!(slices > 2, "{slices} slices");
+    assert_eq!(said, PUT_OFF_ORDER);
 }
