@@ -15,8 +15,9 @@ use std::{
 
 use ljos_design::{limits, theme};
 use ljos_front::{
-    discover::{self, Module},
-    project::{Project, Summary, join},
+    QtTypeOracle, TypeOracle,
+    discover::{self, Module, Type},
+    project::{Project, Source, Summary, join},
 };
 
 /// Whether the file at `path` is written in Ljós's API (`.ljos`).
@@ -37,14 +38,24 @@ pub(super) struct Loader<'r> {
     /// Keys already parsed (or tried), so no file is read twice.
     added: HashSet<String>,
     dirs: HashSet<PathBuf>,
+    /// The directories outside the project whose files are read with it
+    /// ([`follow`](Self::follow)).
+    followed: Vec<PathBuf>,
     /// URIs of the modules the project describes itself.
     pub modules: HashSet<String>,
+    /// Those of them that may have types their description does not list
+    /// ([`Module::open`]).
+    open_modules: HashSet<String>,
     /// Type names of files that exist but did not parse. A type is not
     /// "unknown" because its file has a syntax error.
     pub broken: HashSet<String>,
     scan: OnceCell<Scan>,
-    /// The capitalised words of the project's C++ files that register QML
-    /// types; None when there were too many files to read.
+    /// The directories of the modules read from outside the project, with
+    /// their file names: where C++ that registers their types would be.
+    outside: Vec<(PathBuf, Vec<String>)>,
+    /// The capitalised words of the C++ files, the project's and those of
+    /// `outside`, that register QML types; None when there were too many
+    /// files to read.
     native: OnceCell<Option<HashSet<String>>>,
     spacing_unit: OnceCell<Option<f64>>,
 }
@@ -56,20 +67,86 @@ impl<'r> Loader<'r> {
             project: Project::new(),
             added: HashSet::new(),
             dirs: HashSet::new(),
+            followed: Vec::new(),
             modules: HashSet::new(),
+            open_modules: HashSet::new(),
             broken: HashSet::new(),
             scan: OnceCell::new(),
+            outside: Vec::new(),
             native: OnceCell::new(),
             spacing_unit: OnceCell::new(),
         }
     }
 
     /// The key a file has in the project: its path from the root without
-    /// `.qml` or `.ljos`, with forward slashes.
+    /// `.qml` or `.ljos`, with forward slashes. One outside the project that
+    /// is read with it starts with the `..` an import by path reaches it by.
     pub fn key(&self, path: &Path) -> Option<String> {
-        let relative = path.strip_prefix(self.root).ok()?;
-        let text = relative.to_string_lossy().replace('\\', "/");
+        let text = match path.strip_prefix(self.root) {
+            Ok(relative) => relative.to_string_lossy().replace('\\', "/"),
+            Err(_) => self.key_outside(path)?,
+        };
         Some(ljos_ir::files::stem(&text).to_owned())
+    }
+
+    fn key_outside(&self, path: &Path) -> Option<String> {
+        if !self.is_followed(path) {
+            return None;
+        }
+        let shared = self
+            .root
+            .components()
+            .zip(path.components())
+            .take_while(|(ours, theirs)| ours == theirs)
+            .count();
+        // Two disks have no path from one to the other.
+        if shared == 0 {
+            return None;
+        }
+        let up = self.root.components().count() - shared;
+        let mut parts = vec!["..".to_owned(); up];
+        parts.extend(
+            path.components()
+                .skip(shared)
+                .map(|part| part.as_os_str().to_string_lossy().into_owned()),
+        );
+        Some(parts.join("/"))
+    }
+
+    fn is_followed(&self, path: &Path) -> bool {
+        self.followed.iter().any(|root| path.starts_with(root))
+    }
+
+    /// Where the file or directory of `key` is on disk. None for one that is
+    /// not ours to read: outside the project and outside what is followed.
+    fn place(&self, key: &str) -> Option<PathBuf> {
+        if key.is_empty() {
+            return Some(self.root.to_owned());
+        }
+        if key.starts_with('/') {
+            return None;
+        }
+        let up = key.split('/').take_while(|part| *part == "..").count();
+        if up == 0 {
+            return Some(self.root.join(key));
+        }
+        let mut path = self.root.ancestors().nth(up)?.to_owned();
+        path.extend(key.split('/').skip(up));
+        // Out of the project and back in: its files have keys without `..`.
+        let ours = path.starts_with(self.root);
+        (self.is_followed(&path) && !ours).then_some(path)
+    }
+
+    /// Whether the directory an import of `file` names by `path` is one
+    /// that is read: what is in another cannot be said.
+    pub fn reads(&self, file: &str, path: &str) -> bool {
+        self.place(&self.project.import_dir(file, path)).is_some()
+    }
+
+    /// Whether the module `uri` may have types beside those its description
+    /// lists.
+    pub fn is_open(&self, uri: &str) -> bool {
+        self.open_modules.contains(uri)
     }
 
     /// Records the file at `path`, which the caller already parsed.
@@ -162,17 +239,9 @@ impl<'r> Loader<'r> {
             let before = self.dirs.len() + self.added.len();
             self.add_shaders();
             for dir in self.project.directories() {
-                let key = join("", &dir);
-                // A directory outside the project is not ours to read.
-                if key.starts_with("..") || key.starts_with('/') {
-                    continue;
+                if let Some(path) = self.place(&join("", &dir)) {
+                    self.add_dir(&path);
                 }
-                let path = if key.is_empty() {
-                    self.root.to_owned()
-                } else {
-                    self.root.join(&key)
-                };
-                self.add_dir(&path);
             }
             if self.dirs.len() + self.added.len() == before {
                 return;
@@ -186,14 +255,13 @@ impl<'r> Loader<'r> {
     /// knows any type's.
     fn add_shaders(&mut self) {
         for shader in self.project.imported_shaders() {
-            // A shader outside the project is not ours to read.
-            if shader.starts_with("..") || shader.starts_with('/') {
+            let Some(path) = self.place(&shader) else {
                 continue;
-            }
+            };
             if !self.added.insert(shader.clone()) {
                 continue;
             }
-            let Ok(source) = ljos_compiler::read_source(&self.root.join(&shader)) else {
+            let Ok(source) = ljos_compiler::read_source(&path) else {
                 continue;
             };
             for (key, text) in ljos_compiler::shader_type_files(&shader, &source) {
@@ -209,7 +277,7 @@ impl<'r> Loader<'r> {
     /// modules they describe known.
     pub fn discover_modules(&mut self) {
         for (dir, module) in described(self.scan()) {
-            self.module(&dir, module);
+            self.module(&dir, &module);
         }
     }
 
@@ -224,25 +292,117 @@ impl<'r> Loader<'r> {
             self.project.add_named_type(uri, name);
         }
         for module in modules_below(import_path) {
-            for ty in &module.types {
-                self.project.add_named_type(&module.uri, &ty.name);
-            }
-            self.modules.insert(module.uri);
+            self.name_module(&module);
         }
     }
 
-    fn module(&mut self, dir: &Path, module: Module) {
-        let Some(dir_key) = self.key(dir) else { return };
-        self.modules.insert(module.uri.clone());
-        for ty in module.types {
-            let file = join(&dir_key, &ty.path);
-            let file_key = ljos_ir::files::stem(&file);
-            if file_key.starts_with("..") || file_key.starts_with('/') {
-                continue;
+    fn name_module(&mut self, module: &Module) {
+        for ty in &module.types {
+            self.project.add_named_type(&module.uri, &ty.name);
+        }
+        self.know(module);
+    }
+
+    /// Reads the files behind the modules of `import_path` that the project
+    /// uses, so that a type of one is known for what it is built on and not
+    /// by its name alone. Only what an import reaches is read, through the
+    /// files read for it too: the import path may be as large as Qt's own.
+    /// A type whose file cannot be read is known by its name, and one that
+    /// is known already stays what it is. A module of Qt's is what the table
+    /// says, not the files Qt has there. For after
+    /// [`name_types`](Self::name_types), whose types the program registers.
+    pub fn follow(&mut self, import_path: &[PathBuf]) {
+        // As the root is: a key is the way from one to the other.
+        self.followed = import_path
+            .iter()
+            .filter_map(|dir| dir.canonicalize().ok())
+            .collect();
+        if self.followed.is_empty() {
+            return;
+        }
+        // `import "../shared"` led nowhere until now.
+        self.settle();
+        let scans: Vec<Scan> = self.followed.iter().map(|root| scan(root)).collect();
+        let mut waiting: Vec<(PathBuf, Module)> = scans
+            .iter()
+            .flat_map(described)
+            .filter(|(_, module)| {
+                !QtTypeOracle.has_module(&module.uri) && !QtTypeOracle.stands_in(&module.uri)
+            })
+            .collect();
+        loop {
+            let imported = self.imported_modules();
+            let (used, rest): (Vec<_>, Vec<_>) = waiting.into_iter().partition(|(dir, module)| {
+                imported.contains(&module.uri) || self.dirs.contains(dir)
+            });
+            waiting = rest;
+            if used.is_empty() {
+                break;
             }
-            self.add_file(&self.root.join(&file));
-            if self.project.has(file_key) {
-                self.project.add_type(&module.uri, &ty.name, file_key);
+            for (dir, mut module) in used {
+                self.outside.extend(
+                    scans
+                        .iter()
+                        .flat_map(|scan| &scan.dirs)
+                        .filter(|(below, _)| below.starts_with(&dir))
+                        .cloned(),
+                );
+                // The project's own first, then the first of the path.
+                module
+                    .types
+                    .retain(|ty| self.project.module_type(&module.uri, &ty.name).is_none());
+                self.module(&dir, &module);
+                // The files beside a type are types to it, listed or not.
+                for ty in &module.types {
+                    if let Some((_, path)) = self.type_file(&dir, ty)
+                        && let Some(beside) = path.parent()
+                    {
+                        self.add_dir(beside);
+                    }
+                }
+                self.name_module(&module);
+            }
+            self.settle();
+        }
+    }
+
+    /// The modules the files read so far import.
+    fn imported_modules(&self) -> HashSet<String> {
+        self.added
+            .iter()
+            .filter_map(|key| self.project.summary(key))
+            .flat_map(|summary| &summary.imports)
+            .filter_map(|import| match &import.source {
+                Source::Module(uri) => Some(uri.clone()),
+                Source::Path(_) => None,
+            })
+            .collect()
+    }
+
+    /// The key and the path of the file `ty` is, of a module described in
+    /// `dir`.
+    fn type_file(&self, dir: &Path, ty: &Type) -> Option<(String, PathBuf)> {
+        let file = join(&self.key(dir)?, &ty.path);
+        let path = self.place(&file)?;
+        Some((ljos_ir::files::stem(&file).to_owned(), path))
+    }
+
+    fn know(&mut self, module: &Module) {
+        self.modules.insert(module.uri.clone());
+        if module.open {
+            self.open_modules.insert(module.uri.clone());
+        }
+    }
+
+    fn module(&mut self, dir: &Path, module: &Module) {
+        self.know(module);
+        for ty in &module.types {
+            let Some((key, path)) = self.type_file(dir, ty) else {
+                continue;
+            };
+            self.add_file(&path);
+            if self.project.has(&key) {
+                self.project.add_type(&module.uri, &ty.name, &key);
             }
         }
     }
@@ -257,13 +417,13 @@ impl<'r> Loader<'r> {
         }
     }
 
-    /// Whether a C++ file of the project may register a QML type called
-    /// `name` (`QML_ELEMENT`, `qmlRegisterType`). Such a type is invisible to
-    /// a check, which must then not call the name unknown, nor trust a QML
-    /// file of the same name to be what is meant.
+    /// Whether a C++ file of the project, or of a module read with it, may
+    /// register a QML type called `name` (`QML_ELEMENT`, `qmlRegisterType`).
+    /// Such a type is invisible to a check, which must then not call the name
+    /// unknown, nor trust a QML file of the same name to be what is meant.
     pub fn native(&self, name: &str) -> bool {
         self.native
-            .get_or_init(|| native_words(&self.scan().dirs))
+            .get_or_init(|| native_words(self.scan().dirs.iter().chain(&self.outside)))
             .as_ref()
             .is_none_or(|words| words.contains(name))
     }
@@ -421,7 +581,9 @@ fn spacing_unit(root: &Path, scan: &Scan) -> Option<f64> {
 const MAX_CPP_FILES: usize = 20_000;
 const MAX_CPP_BYTES: u64 = 512 * 1024;
 
-fn native_words(dirs: &[(PathBuf, Vec<String>)]) -> Option<HashSet<String>> {
+fn native_words<'d>(
+    dirs: impl Iterator<Item = &'d (PathBuf, Vec<String>)>,
+) -> Option<HashSet<String>> {
     let mut words = HashSet::new();
     let mut count = 0;
     for (dir, names) in dirs {

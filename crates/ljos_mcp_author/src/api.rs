@@ -55,7 +55,9 @@ pub fn derive(module: &str, type_name: &str, member: Option<&str>) -> Option<Led
         scenarios: Vec::new(),
     };
     let own = own();
-    let ours = own.type_named(module, type_name);
+    // Of a module Ljós builds part of, the type may be in another of its own.
+    let home = qt_types::built_in(module, type_name).unwrap_or(module);
+    let ours = own.type_named(home, type_name);
     let Some(member) = member else {
         return if ours.is_some() {
             Some(row(MemberKind::Type, ApiStatus::Supported, IN_TABLE))
@@ -146,14 +148,50 @@ fn qt_member(module: &str, type_name: &str, member: &str) -> Option<MemberKind> 
     let mut path = member.split('.');
     let first = path.next()?;
     let kind = qt_kind(ty, first)?;
+    let rest: Vec<&str> = path.collect();
     // The rest of a path are members of the value the first holds.
-    let mut value = ty.property(first).and_then(qt_types::Property::value_type);
-    for name in path {
+    let known = rest.is_empty() || held(ty, first).any(|value| leads(value, &rest) == Some(true));
+    known.then_some(kind)
+}
+
+/// What a path may go on from after the property `name` of `ty`: the type of
+/// the value its own holds, and of the one it attaches (`Drag.hotSpot`). A
+/// type may have both, `vertical` of a `ScrollBar` being a bool and what
+/// `ScrollBar.vertical` is on another object a `ScrollBar`. None for a value
+/// the table does not describe.
+fn held(
+    ty: &'static qt_types::Type,
+    name: &str,
+) -> impl Iterator<Item = Option<&'static qt_types::Type>> {
+    [Some(ty), ty.attached()]
+        .into_iter()
+        .flatten()
+        .filter_map(move |ty| ty.property(name))
+        .map(qt_types::Property::value_type)
+}
+
+/// Whether each name of `rest` is a member of the value before it, the first
+/// of `value`. None where the table does not describe a value on the way.
+fn leads(mut value: Option<&'static qt_types::Type>, rest: &[&str]) -> Option<bool> {
+    for name in rest {
         let next = value?;
-        qt_kind(next, name)?;
+        if qt_kind(next, name).is_none() {
+            return Some(false);
+        }
         value = next.property(name).and_then(qt_types::Property::value_type);
     }
-    Some(kind)
+    Some(true)
+}
+
+/// Whether the names after the first of `path` are members of the value the
+/// first holds, as far as the table can say. A value it does not describe may
+/// have any.
+pub(crate) fn value_path_known(ty: &'static qt_types::Type, path: &[&str]) -> bool {
+    let [first, rest @ ..] = path else {
+        return true;
+    };
+    let mut values = held(ty, first).peekable();
+    values.peek().is_none() || values.any(|value| leads(value, rest) != Some(false))
 }
 
 pub(crate) fn qt_kind(ty: &'static qt_types::Type, name: &str) -> Option<MemberKind> {
@@ -460,11 +498,14 @@ impl Own {
         if let Some(kind) = self.member(ty, name) {
             return Some(kind);
         }
-        let attached = self
-            .chain(ty)
+        self.member(self.attached(ty)?, name)
+    }
+
+    /// What `Name.` is on another object, for a type that attaches.
+    fn attached(&self, ty: &Ty) -> Option<&Ty> {
+        self.chain(ty)
             .find_map(|t| t.attached)
-            .and_then(|link| self.resolve(link))?;
-        self.member(attached, name)
+            .and_then(|link| self.resolve(link))
     }
 
     /// A member that may be a path through value types: `font.pixelSize`.
@@ -478,16 +519,38 @@ impl Own {
         let mut names = path.split('.');
         let first = names.next()?;
         let kind = self.member_or_attached(ty, first)?;
-        let held = |qt: Option<&'static qt_types::Type>, name: &str| {
-            qt?.property(name).and_then(qt_types::Property::value_type)
+        let rest: Vec<&str> = names.collect();
+        if rest.is_empty() {
+            return Some(kind);
+        }
+        // What the path goes on from, as `held` says.
+        let of = |ty: Option<&Ty>, qt: Option<&'static qt_types::Type>| {
+            let ty = ty.filter(|ty| self.member(ty, first).is_some())?;
+            let qt = qt.and_then(|qt| qt.property(first)?.value_type());
+            Some((self.value_type(ty, first), qt))
         };
-        let mut value = self.value_type(ty, first);
-        let mut qt_value = held(qt, first);
-        for name in names {
-            // A value whose type this table does not describe cannot be
-            // told to lack the name.
+        [
+            of(Some(ty), qt),
+            of(self.attached(ty), qt.and_then(|qt| qt.attached())),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|(value, qt)| self.leads(value, qt, &rest))
+        .then_some(kind)
+    }
+
+    /// Whether each name of `rest` is a member of the value before it, the
+    /// first of `value`, which Qt's table says is a `qt`. A value whose type
+    /// this table does not describe cannot be told to lack a name.
+    fn leads<'a>(
+        &'a self,
+        mut value: Option<&'a Ty>,
+        mut qt: Option<&'static qt_types::Type>,
+        rest: &[&str],
+    ) -> bool {
+        for name in rest {
             let Some(next) = value else {
-                return Some(kind);
+                return true;
             };
             // This table may say less of what a property holds than Qt's
             // (`ComboBox.popup` is a `QtObject` here, a `Popup` in Qt's):
@@ -495,15 +558,16 @@ impl Own {
             let next = if self.member(next, name).is_some() {
                 next
             } else {
-                let qt = qt_value?;
-                let named = self.type_named(qt.module, qt.name)?;
-                self.member(named, name)?;
-                named
+                let named = qt.and_then(|qt| self.type_named(qt.module, qt.name));
+                match named.filter(|ty| self.member(ty, name).is_some()) {
+                    Some(named) => named,
+                    None => return false,
+                }
             };
             value = self.value_type(next, name);
-            qt_value = held(qt_value, name);
+            qt = qt.and_then(|qt| qt.property(name)?.value_type());
         }
-        Some(kind)
+        true
     }
 
     /// The type a property holds, when this table describes it.
@@ -585,6 +649,38 @@ mod tests {
         assert_eq!(row.status, ApiStatus::Supported);
         let row = derive("QtQuick.Layouts", "Layout", Some("fillWidth")).unwrap();
         assert_eq!(row.status, ApiStatus::Supported);
+    }
+
+    /// `ScrollBar.vertical` attached is a `ScrollBar`, and a `ScrollBar` has
+    /// a `vertical` of its own, a bool.
+    #[test]
+    fn a_path_goes_on_from_what_an_attached_property_holds() {
+        for (module, ty, member) in [
+            ("QtQuick.Controls", "ScrollBar", "vertical.policy"),
+            ("QtQuick", "Drag", "hotSpot.x"),
+        ] {
+            let row = derive(module, ty, Some(member)).unwrap();
+            assert_eq!(
+                (row.status, row.kind),
+                (ApiStatus::Supported, MemberKind::Property),
+                "{ty}.{member}"
+            );
+        }
+        assert!(derive("QtQuick.Controls", "ScrollBar", Some("vertical.nowhere")).is_none());
+        assert!(derive("QtQuick", "Drag", Some("hotSpot.nowhere")).is_none());
+    }
+
+    /// Its row is of the module that was asked for.
+    #[test]
+    fn a_type_ljos_builds_in_another_module_is_supported() {
+        for member in [None, Some("source")] {
+            let row = derive("QtQuick3D.AssetUtils", "RuntimeLoader", member).unwrap();
+            assert_eq!(
+                (row.status, row.module.as_str()),
+                (ApiStatus::Supported, "QtQuick3D.AssetUtils"),
+                "{member:?}"
+            );
+        }
     }
 
     #[test]

@@ -13,8 +13,8 @@
 //! source of truth.
 //!
 //! What the program registers from Rust is not Ljós's to have: the types
-//! `--types` or the project's `ljostypes.json` describes are left out, and so
-//! are those of a module on the import path.
+//! `--types` or the project's `ljostypes.json` describes are left out. A
+//! component is what it is built on, one of a module on the import path too.
 
 use std::{
     collections::{BTreeMap, BTreeSet},

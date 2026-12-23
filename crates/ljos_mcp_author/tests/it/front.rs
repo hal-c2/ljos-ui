@@ -770,7 +770,13 @@ fn a_type_the_program_registers_is_a_use_of_nothing() {
         uses(&[("Main.qml", main)], &gauges(&["Gauge"]), &[]),
         ["QtQuick:Item"]
     );
-    // Nor is what is built on it, but for the name it has not.
+    // Nor is what is built on it, but for the name it has not. Whose that is
+    // only Qt's table can say: without it `QtQuick` may have more.
+    let needle = if qt_types::has_qt_table() {
+        "?:Needle"
+    } else {
+        "QtQuick:Needle"
+    };
     let built =
         "import QtQuick\nimport App.Gauges\nItem {\n    Dial { value: 3 }\n    Needle { }\n}\n";
     assert_eq!(
@@ -782,7 +788,7 @@ fn a_type_the_program_registers_is_a_use_of_nothing() {
             &gauges(&["Gauge"]),
             &[]
         ),
-        ["QtQuick:Item", "?:Needle"]
+        ["QtQuick:Item", needle]
     );
 }
 
@@ -854,20 +860,218 @@ fn a_name_of_one_of_two_modules_no_table_describes_is_not_placed() {
     assert_eq!(found, ["QtQuick:Item", gauge]);
 }
 
-/// A type of the import path is known by its name, so what is written on it
-/// is a use of nothing.
+/// The path of `dir` as the program is given it (`ljos check -I`).
+fn on_path(dir: &tempfile::TempDir) -> Vec<PathBuf> {
+    vec![dir.path().canonicalize().unwrap()]
+}
+
+/// A type of the import path is what its file is built on, however many
+/// files down. What those files use is not the project's.
 #[test]
-fn a_type_of_the_import_path_is_a_use_of_nothing() {
+fn a_type_of_the_import_path_is_a_use_of_what_it_is_built_on() {
     let shared = project(&[
-        ("Parts/qmldir", "module Parts\nBadge 1.0 Badge.qml\n"),
         (
-            "Parts/Badge.qml",
-            "import QtQuick\nRectangle { Text { } }\n",
+            "Parts/qmldir",
+            "module Parts\nBadge 1.0 Badge.qml\nTag 1.0 Tag.qml\nTorn 1.0 Torn.qml\n",
+        ),
+        ("Parts/Badge.qml", "import QtQuick\nPlate { Text { } }\n"),
+        // Not in the qmldir: a type to the files beside it.
+        ("Parts/Plate.qml", "import QtQuick\nRectangle { }\n"),
+        // Of a module only this one imports.
+        ("Parts/Tag.qml", "import Paper\nSheet { }\n"),
+        // No object in it: known by its name.
+        ("Parts/Torn.qml", "import QtQuick\n"),
+        ("Paper/qmldir", "module Paper\nSheet 1.0 Sheet.qml\n"),
+        ("Paper/Sheet.qml", "import QtQuick\nImage { }\n"),
+    ]);
+    let main = "import QtQuick\nimport Parts\nItem {\n    Badge { radius: 3 }\n\
+        \x20   Tag { source: \"a.png\" }\n    Torn { radius: 3 }\n}\n";
+    assert_eq!(
+        uses(&[("Main.qml", main)], &[], &on_path(&shared)),
+        [
+            "QtQuick:Item",
+            "QtQuick:Rectangle.radius",
+            "QtQuick:Image.source"
+        ]
+    );
+    // One the program registers is no file's.
+    let types = [("Parts".to_owned(), "Badge".to_owned())];
+    let main = "import QtQuick\nimport Parts\nItem {\n    Badge { radius: 3 }\n}\n";
+    assert_eq!(
+        uses(&[("Main.qml", main)], &types, &on_path(&shared)),
+        ["QtQuick:Item"]
+    );
+}
+
+/// A name the files of a module do not have is of another module, unless its
+/// `qmldir` says there is more to it than files.
+#[test]
+fn a_module_of_the_import_path_has_what_its_qmldir_lists() {
+    let main = "import QtQuick.Layouts\nimport Parts\nRowLayout {\n    Needle { }\n}\n";
+    let used = |qmldir: &str| {
+        let shared = project(&[
+            ("Parts/qmldir", qmldir),
+            ("Parts/Badge.qml", "import QtQuick\nRectangle { }\n"),
+        ]);
+        uses(&[("Main.qml", main)], &[], &on_path(&shared))
+    };
+    let table = qt_types::has_qt_table();
+    assert_eq!(
+        used("module Parts\nBadge 1.0 Badge.qml\n"),
+        [
+            "QtQuick.Layouts:RowLayout",
+            if table {
+                "?:Needle"
+            } else {
+                "QtQuick.Layouts:Needle"
+            }
+        ]
+    );
+    assert_eq!(
+        used("module Parts\nplugin parts\nBadge 1.0 Badge.qml\n"),
+        [
+            "QtQuick.Layouts:RowLayout",
+            if table { "?Parts:Needle" } else { "?:Needle" }
+        ]
+    );
+}
+
+/// Qt's own directory may be on the import path. What its modules have is
+/// for the table to say, not for the files there.
+#[test]
+fn a_module_of_qt_on_the_import_path_stays_qt_s() {
+    let shared = project(&[
+        (
+            "QtQuick/qmldir",
+            "module QtQuick\nRectangle 2.0 Rectangle.qml\n",
+        ),
+        ("QtQuick/Rectangle.qml", "import QtQml\nQtObject { }\n"),
+        (
+            "QtWebEngine/qmldir",
+            "module QtWebEngine\nWebEngineView 1.0 WebEngineView.qml\n",
+        ),
+        (
+            "QtWebEngine/WebEngineView.qml",
+            "import QtQuick\nItem { }\n",
         ),
     ]);
-    let main = "import QtQuick\nimport Parts\nItem {\n    Badge { radius: 3 }\n}\n";
-    let path = shared.path().canonicalize().unwrap();
-    assert_eq!(uses(&[("Main.qml", main)], &[], &[path]), ["QtQuick:Item"]);
+    let main = "import QtQuick\nimport QtWebEngine\nRectangle {\n    radius: 3\n    WebEngineView { }\n}\n";
+    assert_eq!(
+        uses(&[("Main.qml", main)], &[], &on_path(&shared)),
+        [
+            "QtQuick:Rectangle",
+            "QtWebEngine:WebEngineView",
+            "QtQuick:Rectangle.radius"
+        ]
+    );
+}
+
+/// `import "../shared"` is read where the import path has the directory.
+/// Where it has not, what is in it cannot be said.
+#[test]
+fn a_directory_outside_the_project_is_read_on_the_import_path_alone() {
+    let tree = project(&[
+        ("shared/Badge.qml", "import QtQuick\nRectangle { }\n"),
+        (
+            "ui/Main.qml",
+            "import QtQuick\nimport \"../shared\"\nItem {\n    Badge { radius: 3 }\n}\n",
+        ),
+    ]);
+    let root = tree.path().canonicalize().unwrap();
+    let used = |path: &[PathBuf]| {
+        LjosFrontEnd::new(root.join("ui"))
+            .with_import_path(path.iter().cloned())
+            .api_uses()
+            .uses
+    };
+    let read = used(&[root.join("shared")]);
+    let member = read.last().unwrap();
+    assert_eq!(
+        (member.type_name.as_str(), member.member.as_deref()),
+        ("Rectangle", Some("radius")),
+        "{read:?}"
+    );
+    let unread = used(&[]);
+    let badge = unread.last().unwrap();
+    assert_eq!(
+        (badge.module.as_str(), badge.type_name.as_str()),
+        ("", "Badge")
+    );
+    assert_eq!(
+        badge.resolution,
+        Resolution::Unresolved(
+            "may be in `../shared`, which is outside the project and its import path and was not read"
+                .to_owned()
+        )
+    );
+}
+
+/// A component's own member is no use of Qt's of the same name, its handler
+/// and what a script says of it among them. Another handler of that name is.
+#[test]
+fn a_member_a_component_declares_is_a_use_of_nothing() {
+    let badge = "import QtQuick\nMouseArea {\n    property bool pressed\n    signal entered()\n\
+        \x20   function clicked() { }\n}\n";
+    let main = "import QtQuick\nBadge {\n    id: badge\n    pressed: true\n\
+        \x20   onPressedChanged: badge.clicked()\n    onEntered: badge.pressed = false\n\
+        \x20   onClicked: badge.enabled = false\n}\n";
+    assert_eq!(
+        uses(&[("Main.qml", main), ("Badge.qml", badge)], &[], &[]),
+        ["QtQuick:MouseArea.onClicked", "QtQuick:MouseArea.enabled"]
+    );
+}
+
+/// Ljós's `RuntimeLoader` is of `QtQuick3D`; the file named another module.
+#[test]
+fn a_type_built_in_another_module_is_a_use_of_the_one_imported() {
+    let main =
+        "import QtQuick3D.AssetUtils as Assets\nAssets.RuntimeLoader { source: \"a.glb\" }\n";
+    assert_eq!(
+        uses(&[("Main.qml", main)], &[], &[]),
+        [
+            "QtQuick3D.AssetUtils:RuntimeLoader",
+            "QtQuick3D.AssetUtils:RuntimeLoader.source"
+        ]
+    );
+}
+
+/// `Button` is known to be of Controls: a file without that import lacks it,
+/// and `QtQuick` does not.
+#[test]
+fn a_type_of_a_module_the_file_does_not_import_is_not_placed() {
+    let main = "import QtQuick\nItem {\n    Button { }\n    WebEngineView { }\n}\n";
+    assert_eq!(
+        uses(&[("Main.qml", main)], &[], &[]),
+        ["QtQuick:Item", "?:Button", "?:WebEngineView"]
+    );
+}
+
+/// `ScrollBar.vertical.policy` is a member of the value `ScrollBar` attaches
+/// as `vertical`, not of a type `vertical` of a module called `ScrollBar`.
+#[test]
+fn a_member_of_an_attached_value_is_a_use_of_the_type_that_attaches() {
+    let main = "import QtQuick\nimport QtQuick.Controls\nimport QtQuick.Controls as C\n\
+        ScrollView {\n    ScrollBar.vertical.policy: 0\n    C.ScrollBar.horizontal.policy: 0\n\
+        \x20   Drag.hotSpot.x: 3\n    ScrollBar.vertical.nowhere: 0\n}\n";
+    let nowhere = if qt_types::has_qt_table() {
+        "?QtQuick.Controls:ScrollBar.vertical.nowhere"
+    } else {
+        "QtQuick.Controls:ScrollBar.vertical.nowhere"
+    };
+    assert_eq!(
+        uses(&[("Main.qml", main)], &[], &[]),
+        [
+            "QtQuick.Controls:ScrollView",
+            "QtQuick.Controls:ScrollBar",
+            "QtQuick.Controls:ScrollBar.vertical.policy",
+            "QtQuick.Controls:ScrollBar",
+            "QtQuick.Controls:ScrollBar.horizontal.policy",
+            "QtQuick:Drag",
+            "QtQuick:Drag.hotSpot.x",
+            "QtQuick.Controls:ScrollBar",
+            nowhere
+        ]
+    );
 }
 
 #[test]

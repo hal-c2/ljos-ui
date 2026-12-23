@@ -9,14 +9,20 @@
 //! type or member the project provides itself (a QML file, a module of its
 //! own `qmldir`, a property a component declares) is not a use of anything
 //! but what it is built on: `MyButton { checked: true }` uses
-//! `Button.checked`. Nor is a type the program registers from Rust, or one of
-//! a module on its import path ([`LjosFrontEnd::with_types`]): it is known
-//! by its name alone, so what is written on it is not looked at.
+//! `Button.checked`. So is one of a module on the program's import path
+//! ([`LjosFrontEnd::with_import_path`]), whose files are read for what they
+//! are built on and not for what they use. Nor is a type the program
+//! registers from Rust ([`LjosFrontEnd::with_types`]): it is known by its
+//! name alone, so what is written on it is not looked at.
 //!
 //! A type of a module Ljós does not build stands in as an empty `Item` when
 //! the program runs. It is a use of the module that has it, never of `Item`:
 //! what stands in is what the runtime makes of it and not what the file
 //! wrote.
+//!
+//! A name no table and no file has is a use of the one module it can be of,
+//! where the file imports only one that may have types nothing here lists
+//! (`may_have_more`). Of several it is any one's, and is not placed.
 //!
 //! Members are attributed to the type the object is (or, for a component, the
 //! builtin type its chain ends in), not to the base that declares them, so a
@@ -34,8 +40,8 @@ use std::{
 
 use ljos_front::{
     QtType, QtTypeOracle, TypeOracle,
-    project::{Key, Source, summarize},
-    scope::{Tree, handled, is_group},
+    project::{Key, Shape as Declares, Source, is_script, is_shader, summarize},
+    scope::{Declared, Object, Tree, handled, is_group},
     types::{Kind, Lookup, Origin, Types},
 };
 use ljos_syntax::{
@@ -52,7 +58,10 @@ use super::{
     last_part,
     load::Loader,
 };
-use crate::{MemberKind, api::qt_kind};
+use crate::{
+    MemberKind,
+    api::{qt_kind, value_path_known},
+};
 
 /// Whether the front end could place a use in a table of types.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,8 +78,8 @@ pub struct ApiUse {
     /// The file, from the project's root, as written on disk (`ui/Main.qml`).
     pub file: String,
     /// The module the type was imported from. For an unresolved type: the one
-    /// module the file imports that nothing describes, when there is exactly
-    /// one (the likeliest to have it), else empty.
+    /// module the file imports that may have it, when there is exactly one,
+    /// else empty.
     pub module: String,
     /// The type as the file writes it (`Rectangle`, `C.Button`).
     pub type_name: String,
@@ -149,7 +158,8 @@ pub(super) fn collect(front: &LjosFrontEnd) -> Usage {
     }
     loader.settle();
     loader.discover_modules();
-    loader.name_types(&front.types, &front.import_path);
+    loader.name_types(&front.types, &[]);
+    loader.follow(&front.import_path);
     loader.settle();
 
     usage.files = parsed_ok.len();
@@ -204,6 +214,57 @@ struct Base {
     module: String,
     name: String,
     ty: QtType,
+    /// What the object and those components declare themselves.
+    own: Names,
+}
+
+/// Names declared in QML, which are the declaration's wherever the object is
+/// used, whatever the type below them has by the same name.
+#[derive(Default)]
+struct Names {
+    members: HashSet<String>,
+    /// Those of them a handler can be written for.
+    signals: HashSet<String>,
+}
+
+impl Names {
+    fn property(&mut self, name: &str) {
+        self.members.insert(name.to_owned());
+        self.signal(&format!("{name}Changed"));
+    }
+
+    fn signal(&mut self, name: &str) {
+        self.members.insert(name.to_owned());
+        self.signals.insert(name.to_owned());
+    }
+
+    fn component(&mut self, shape: &Declares) {
+        for name in shape.properties.keys() {
+            self.property(name);
+        }
+        for name in shape.signals.keys() {
+            self.signal(name);
+        }
+        self.members.extend(shape.functions.keys().cloned());
+    }
+
+    fn object(&mut self, object: &Object<'_, QtType>) {
+        for (name, declared) in &object.declared {
+            match declared {
+                Declared::Property { .. } => self.property(name),
+                Declared::Signal(_) => self.signal(name),
+                Declared::Function => {
+                    self.members.insert((*name).to_owned());
+                }
+            }
+        }
+    }
+
+    /// Whether `name`, a member or a handler, is one of them.
+    fn has(&self, name: &str) -> bool {
+        self.members.contains(name)
+            || handled(name).is_some_and(|signal| self.signals.contains(&signal))
+    }
 }
 
 struct Walk<'w, 'a> {
@@ -247,6 +308,29 @@ fn named(types: &Types<'_, QtTypeOracle>, parts: &[&str]) -> Named {
             module: module_of(types, parts, ty),
         },
     }
+}
+
+/// Whose a type is that no table and no file has.
+enum Home {
+    /// The one module of Qt's it can be of: Ljós lacks it.
+    Module(String),
+    /// Not known. `module` is the one that may have it, or empty.
+    Unsure { module: String, why: String },
+}
+
+/// Whether some module a table describes, or one Ljós does not build, has a
+/// type called `name`: a file that does not get it lacks an import.
+fn is_elsewhere(name: &str) -> bool {
+    qt_types::stands_in_as_item(name)
+        || qt_types::modules()
+            .into_iter()
+            .filter_map(qt_types::module)
+            .any(|module| module.type_named(name).is_some())
+}
+
+/// Whether `uri` is a module of Ljós's API, which its own table lists whole.
+fn is_ljos_module(uri: &str) -> bool {
+    uri == "Ljos" || uri.starts_with("Ljos.")
 }
 
 /// The module the file has the type `parts` from, of those it imports for
@@ -296,11 +380,13 @@ fn stood_in_for(types: &Types<'_, QtTypeOracle>, parts: &[&str]) -> Option<(QtTy
 }
 
 /// The builtin type `parts` ends in, however many components down, with the
-/// module and name it is written by where it stops being a component. None
-/// where that is a type no table describes, the program's among them.
+/// module and name it is written by where it stops being a component, and in
+/// `own` what those components declare. None where that is a type no table
+/// describes, the program's among them.
 fn resolve(
     types: &Types<'_, QtTypeOracle>,
     parts: &[&str],
+    own: &mut Names,
     depth: usize,
 ) -> Option<(QtType, String, String)> {
     if depth > 64 {
@@ -311,19 +397,26 @@ fn resolve(
         Named::Type { ty, module } => Some((ty, module, (*parts.last()?).to_owned())),
         Named::Component(key) => {
             let shape = types.project.shape(&key)?;
+            own.component(shape);
             let root: Vec<&str> = shape.root.iter().map(String::as_str).collect();
             let there = Types::new(types.project, types.oracle, &key.file);
-            resolve(&there, &root, depth + 1)
+            resolve(&there, &root, own, depth + 1)
         }
     }
 }
 
 /// The module `ty` is imported from where the file writes `parts`: the import
 /// that gives the name, not the module the table happens to file the type in
-/// (Controls' `Button` is described under `QtQuick.Controls.Basic`).
+/// (Controls' `Button` is described under `QtQuick.Controls.Basic`) nor the
+/// one Ljós builds it in (`RuntimeLoader` of `QtQuick3D.AssetUtils`).
 fn module_of(types: &Types<'_, QtTypeOracle>, parts: &[&str], ty: QtType) -> String {
+    let oracle = types.oracle;
     imported_from(types, parts, |uri, name| {
-        (types.oracle.module_type(uri, name) == Some(ty)).then_some(())
+        let gives = oracle.module_type(uri, name) == Some(ty)
+            || oracle
+                .built_in(uri, name)
+                .is_some_and(|home| oracle.module_type(home, name) == Some(ty));
+        gives.then_some(())
     })
     .map_or_else(|| ty.0.module.to_owned(), |((), uri)| uri)
 }
@@ -357,7 +450,7 @@ impl<'a> Visit<'a> for Accesses<'a> {
 }
 
 impl<'a> Walk<'_, 'a> {
-    fn base_of(&self, object: &ljos_front::scope::Object<'a, QtType>) -> Option<Base> {
+    fn base_of(&self, object: &Object<'a, QtType>) -> Option<Base> {
         let kind = object.kind.as_ref()?;
         // Complete: every member of the chain is known, and the body is the
         // type's own to read (`Connections` and `ListElement` are not).
@@ -370,13 +463,20 @@ impl<'a> Walk<'_, 'a> {
             return None;
         }
         let parts: Vec<&str> = object.name.split('.').collect();
-        let (found, module, name) = resolve(&self.types, &parts, 0)?;
+        let mut own = Names::default();
+        own.object(object);
+        let (found, module, name) = resolve(&self.types, &parts, &mut own, 0)?;
         // Asked again of the type the chain ends in, which is another than
         // the object's own where that one stands in for it.
         let Shape::Complete(ty) = shape(&self.types, Some(&Kind::Builtin(found))) else {
             return None;
         };
-        Some(Base { module, name, ty })
+        Some(Base {
+            module,
+            name,
+            ty,
+            own,
+        })
     }
 
     fn push(
@@ -429,69 +529,122 @@ impl<'a> Walk<'_, 'a> {
         if self.loader.broken.contains(last) || self.loader.native(last) {
             return;
         }
-        let qualifier = name.split_once('.').map(|(q, _)| q);
-        let mut hints: Vec<String> = Vec::new();
-        if let Some(summary) = self.loader.project.summary(self.types.file) {
-            for import in &summary.imports {
-                if let Source::Module(uri) = &import.source
-                    && import.alias.as_deref() == qualifier
-                    && self.is_undescribed(uri)
-                    && !hints.contains(uri)
-                {
-                    hints.push(uri.clone());
+        let (module, resolution) = match self.home_of(name) {
+            Home::Module(module) => (module, Resolution::Resolved),
+            Home::Unsure { module, why } => (module, Resolution::Unresolved(why)),
+        };
+        // The module's own name for it, or what the file wrote.
+        let written = if resolution == Resolution::Resolved {
+            last
+        } else {
+            name
+        };
+        self.push(&module, written, None, MemberKind::Type, resolution);
+    }
+
+    /// Whose the type `name` is, that nothing here has.
+    fn home_of(&self, name: &str) -> Home {
+        let unsure = |module: &str, why: String| Home::Unsure {
+            module: module.to_owned(),
+            why,
+        };
+        let (qualifier, last) = match name.split_once('.') {
+            Some((qualifier, last)) => (Some(qualifier), last),
+            None => (None, name),
+        };
+        let nowhere = "not provided by any module the file imports";
+        let Some(summary) = self.loader.project.summary(self.types.file) else {
+            return unsure("", nowhere.to_owned());
+        };
+        if qualifier.is_none()
+            && let Some((import, _)) = summary.named(last)
+        {
+            return unsure("", format!("not known to be in `{}`", import.specifier));
+        }
+
+        let mut homes: Vec<&str> = Vec::new();
+        for import in &summary.imports {
+            if import.alias.as_deref() != qualifier {
+                continue;
+            }
+            match &import.source {
+                Source::Module(uri) => {
+                    if self.may_have_more(uri) && !homes.contains(&uri.as_str()) {
+                        homes.push(uri);
+                    }
+                }
+                Source::Path(path) => {
+                    let types = !is_script(path) && !is_shader(path);
+                    if types && !self.loader.reads(self.types.file, path) {
+                        return unsure(
+                            "",
+                            format!(
+                                "may be in `{path}`, which is outside the project and its \
+                                 import path and was not read"
+                            ),
+                        );
+                    }
                 }
             }
         }
-        let (module, why) = match hints.as_slice() {
-            [] => (
-                String::new(),
-                "not provided by any module the file imports".to_owned(),
-            ),
-            // The one module that can have it is one Ljós does not build, so
-            // whatever it is, Ljós lacks it.
-            [module] if self.types.oracle.stands_in(module) => {
-                return self.push(
-                    module,
-                    last_part(name),
-                    None,
-                    MemberKind::Type,
-                    Resolution::Resolved,
-                );
+        if qualifier.is_none() {
+            // A file sees the module it is in without importing it.
+            for uri in self.loader.project.modules_of(self.types.file) {
+                if self.loader.is_open(uri) && !homes.contains(&uri.as_str()) {
+                    homes.push(uri);
+                }
             }
-            [module] => (
-                module.clone(),
-                format!(
-                    "not provided by any module the file imports; `{module}` is described by no table"
-                ),
+        }
+
+        let stands_in = |uri: &&&str| self.types.oracle.stands_in(uri);
+        // `WebEngineView` is known to be of a module Ljós does not build.
+        if self.types.oracle.stands_in_as_item(last)
+            && let [module] = homes.iter().filter(stands_in).collect::<Vec<_>>()[..]
+        {
+            return Home::Module((*module).to_owned());
+        }
+        match homes[..] {
+            [] => unsure("", nowhere.to_owned()),
+            // Whatever it is, it is of a module Ljós does not build.
+            [module] if self.types.oracle.stands_in(module) => Home::Module(module.to_owned()),
+            [module] if qt_types::module(module).is_some() => {
+                // `Button` in a file that imports `QtQuick` alone.
+                if is_elsewhere(last) {
+                    unsure("", nowhere.to_owned())
+                } else {
+                    Home::Module(module.to_owned())
+                }
+            }
+            [module] => unsure(
+                module,
+                format!("not in what is known of `{module}`, which may have more types"),
             ),
-            several => (
-                String::new(),
-                format!(
-                    "of one of {}, none of which a table describes",
-                    several
-                        .iter()
-                        .map(|module| format!("`{module}`"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-            ),
-        };
-        self.push(
-            &module,
-            name,
-            None,
-            MemberKind::Type,
-            Resolution::Unresolved(why),
-        );
+            _ => {
+                let homes: Vec<String> = homes.iter().map(|uri| format!("`{uri}`")).collect();
+                unsure(
+                    "",
+                    format!(
+                        "of one of {}, any of which may have types not known here",
+                        homes.join(", ")
+                    ),
+                )
+            }
+        }
     }
 
     /// Whether the module `uri` may have types nothing here says it has. The
-    /// part Ljós builds of a module that stands in is not all it has, and
-    /// without Qt's table that part is what is known of it.
-    fn is_undescribed(&self, uri: &str) -> bool {
-        let oracle = self.types.oracle;
-        let in_part = oracle.stands_in(uri) && !qt_types::has_qt_table();
-        (in_part || !oracle.has_module(uri)) && !self.loader.project.has_module(uri)
+    /// project's own and those of its import path have what their description
+    /// lists, unless it says there is more. Of the others only Qt's table
+    /// lists all: what Ljós builds of a module of Qt's need not be all it
+    /// has.
+    fn may_have_more(&self, uri: &str) -> bool {
+        if self.loader.project.has_module(uri) {
+            return self.loader.is_open(uri);
+        }
+        match qt_types::module(uri) {
+            Some(module) => module.is_own && !is_ljos_module(uri),
+            None => true,
+        }
     }
 
     fn child(&mut self, object: &LjosObject<'a>) {
@@ -563,7 +716,7 @@ impl<'a> Walk<'_, 'a> {
             let Some(base) = &self.bases[target] else {
                 continue;
             };
-            if self.tree.objects[target].declared.contains_key(name) {
+            if base.own.has(name) {
                 continue;
             }
             let Some(mut kind) = qt_kind(base.ty.0, name) else {
@@ -598,10 +751,10 @@ impl<'a> Walk<'_, 'a> {
         let Some(base) = &self.bases[owner] else {
             return;
         };
-        let (module, type_name, ty) = (base.module.clone(), base.name.clone(), base.ty.0);
-        if self.tree.objects[owner].declared.contains_key(first) {
+        if base.own.has(first) {
             return;
         }
+        let (module, type_name, ty) = (base.module.clone(), base.name.clone(), base.ty.0);
         let member = path.join(".");
         match qt_kind(ty, first) {
             Some(kind) => {
@@ -635,8 +788,10 @@ impl<'a> Walk<'_, 'a> {
     /// `Layout.fillWidth`, `Keys.onPressed`: a use of the type that attaches
     /// and of its attached member.
     fn attached(&mut self, path: &[&'a str]) {
-        // `C.Layout.fillWidth` has a qualified type; `Layout.fillWidth` not.
-        let (type_parts, rest) = if path.len() >= 3 {
+        // `C.Layout.fillWidth` has a qualified type; `Layout.fillWidth` not,
+        // nor `Drag.hotSpot.x`, whose third name is a member of a value.
+        let qualified = path.len() >= 3 && path[1].starts_with(|c: char| c.is_ascii_uppercase());
+        let (type_parts, rest) = if qualified {
             (&path[..2], &path[2..])
         } else {
             (&path[..1], &path[1..])
@@ -660,7 +815,8 @@ impl<'a> Walk<'_, 'a> {
             return;
         }
         let (kind, resolution) = match qt_kind(ty.0, first) {
-            Some(kind) => (kind, Resolution::Resolved),
+            Some(kind) if value_path_known(ty.0, rest) => (kind, Resolution::Resolved),
+            Some(kind) => (kind, Self::absent()),
             None => (
                 if handled(first).is_some() {
                     MemberKind::Signal
@@ -672,21 +828,4 @@ impl<'a> Walk<'_, 'a> {
         };
         self.push(&module, &type_name, Some(rest.join(".")), kind, resolution);
     }
-}
-
-/// Whether the names after the first of `path` are members of the value the
-/// first holds, as far as the table can say. A value it does not describe may
-/// have any.
-fn value_path_known(ty: &'static qt_types::Type, path: &[&str]) -> bool {
-    let mut value = ty
-        .property(path[0])
-        .and_then(qt_types::Property::value_type);
-    for name in &path[1..] {
-        let Some(next) = value else { return true };
-        if qt_kind(next, name).is_none() {
-            return false;
-        }
-        value = next.property(name).and_then(qt_types::Property::value_type);
-    }
-    true
 }
