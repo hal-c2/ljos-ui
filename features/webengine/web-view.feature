@@ -1137,6 +1137,284 @@ Feature: A web page in a WebEngineView
     And the pixel at 50, 50 of the window is "#00ff00"
     And the log has no warning matching "gave up waiting"
 
+  # The page before is still loading (its image is never answered) as the
+  # view goes on to one that is never answered either; then it is done, and
+  # says so on the console. Only the last page the view goes to loads.
+  @api-QtWebEngine.WebEngineView.loadingChanged @api-QtWebEngine.WebEngineView.loading
+  Scenario: A page done while the next one is on its way does not end the next one's load
+    Given the web server serves the text file "late.html":
+      """
+      <!doctype html><html><head><title>Late</title></head><body><img src="/held">
+      <script>
+      setTimeout(() => document.images[0].removeAttribute("src"), 300)
+      onload = () => setTimeout(() => console.log("done"), 200)
+      </script></body></html>
+      """
+    And the web server serves the text file "last.html":
+      """
+      <!doctype html><html><head><title>Last</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string loaded: ""
+        property string whenDone: ""
+        url: "$SERVER/late.html"
+        onTitleChanged: if (title === "Late") url = "$SERVER/held"
+        onLoadingChanged: info => { if (info.status === WebEngineView.LoadSucceededStatus)
+          loaded += info.url.toString().replace("$SERVER", "") }
+        onJavaScriptConsoleMessage: (level, message) => {
+          whenDone = message + " " + loading + " [" + loaded + "]"
+          url = "$SERVER/last.html" }
+      }
+      """
+    Then the property "title" of "view" becomes "Last" within 10000 milliseconds
+    And the property "loading" of "view" becomes false within 10000 milliseconds
+    And the property "whenDone" of "view" is "done true []"
+    And the property "loaded" of "view" is "/last.html"
+
+  # Two loads of one address: the first page is still loading (its image is
+  # never answered), and how that ends is not how the second one does.
+  @api-QtWebEngine.WebEngineView.loadingChanged @api-QtWebEngine.WebEngineView.reload
+  Scenario: A page reloaded before it is done loads
+    Given the web server serves the text file "again.html":
+      """
+      <!doctype html><html><head><title>First</title></head><body><script>
+      if (sessionStorage.again) document.title = "Second"
+      else document.write("<img src='/held'>")
+      sessionStorage.again = "yes"
+      </script></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property bool asked: false
+        property string last: ""
+        url: "$SERVER/again.html"
+        onTitleChanged: if (title === "First" && !asked) { asked = true; reload() }
+        onLoadingChanged: info => last = info.status + " " + info.url.toString().replace("$SERVER", "")
+      }
+      """
+    Then the property "title" of "view" becomes "Second" within 10000 milliseconds
+    And the property "last" of "view" becomes "2 /again.html" within 10000 milliseconds
+    And the property "loading" of "view" becomes false within 10000 milliseconds
+
+  @api-QtWebEngine.WebEngineView.loadingChanged @api-QtWebEngine.WebEngineView.url
+  Scenario: A page whose URL is given again before it is done loads
+    Given the web server serves the text file "again.html":
+      """
+      <!doctype html><html><head><title>First</title></head><body><script>
+      if (sessionStorage.again) document.title = "Second"
+      else document.write("<img src='/held'>")
+      sessionStorage.again = "yes"
+      </script></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property bool asked: false
+        property string last: ""
+        url: "$SERVER/again.html"
+        onTitleChanged: if (title === "First" && !asked) { asked = true; url = "$SERVER/again.html" }
+        onLoadingChanged: info => last = info.status + " " + info.url.toString().replace("$SERVER", "")
+      }
+      """
+    Then the property "title" of "view" becomes "Second" within 10000 milliseconds
+    And the property "last" of "view" becomes "2 /again.html" within 10000 milliseconds
+    And the property "loading" of "view" becomes false within 10000 milliseconds
+
+  @api-QtWebEngine.WebEngineView.loadingChanged
+  Scenario: A link's load is of the page it goes to from its start
+    Given the web server serves the text file "from.html":
+      """
+      <!doctype html><html><head><title>From</title></head><body></body></html>
+      """
+    And the web server serves the text file "to.html":
+      """
+      <!doctype html><html><head><title>To</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        url: "$SERVER/from.html"
+        onLoadingChanged: info => {
+          seen += (seen ? " " : "") + info.status + info.url.toString().replace("$SERVER", "")
+          if (seen === "0/from.html 2/from.html") runJavaScript("location.href = 'to.html'") }
+      }
+      """
+    Then the property "title" of "view" becomes "To" within 10000 milliseconds
+    And the property "loading" of "view" becomes false within 10000 milliseconds
+    And the property "seen" of "view" is "0/from.html 2/from.html 0/to.html 2/to.html"
+
+  # A script sends the page on while its own image is not answered yet.
+  @api-QtWebEngine.WebEngineView.loadingChanged
+  Scenario: The page a page goes on to before it is done loads as any other
+    Given the web server serves the text file "from.html":
+      """
+      <!doctype html><html><head><title>From</title></head><body><img src="/held">
+      <script>setTimeout(() => location.href = "to.html", 200)</script></body></html>
+      """
+    And the web server serves the text file "to.html":
+      """
+      <!doctype html><html><head><title>To</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string last: ""
+        url: "$SERVER/from.html"
+        onLoadingChanged: info => last = info.status + " " + info.url.toString().replace("$SERVER", "")
+      }
+      """
+    Then the property "title" of "view" becomes "To" within 10000 milliseconds
+    And the property "last" of "view" becomes "2 /to.html" within 10000 milliseconds
+    And the property "loading" of "view" becomes false within 10000 milliseconds
+
+  @api-QtWebEngine.WebEngineView.loadingChanged @api-QtWebEngine.WebEngineView.url
+  Scenario Outline: <what> is no load of the view's
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string at: url.toString().split("/").pop()
+        url: Qt.resolvedUrl("page.html")
+        function frame() {
+          runJavaScript("const f = document.createElement('iframe'); f.src = 'second.html'; " +
+            "f.onload = () => document.title = 'Moved'; document.body.append(f)") }
+        function move() { runJavaScript("location.hash = 'below'; document.title = 'Moved'") }
+        onLoadingChanged: info => {
+          seen += info.status
+          if (info.status === WebEngineView.LoadSucceededStatus) <run> }
+      }
+      """
+    Then the property "title" of "view" becomes "Moved" within 10000 milliseconds
+    When 2 seconds pass
+    Then the property "seen" of "view" is "02"
+    And the property "at" of "view" is "<at>"
+    And the property "loading" of "view" is false
+
+    Examples:
+      | what                               | run     | at              |
+      | An address a page gives itself     | move()  | page.html#below |
+      | A frame a page adds after its load | frame() | page.html       |
+
+  # The program writes `url` in a handler that runs because the page came
+  # in: that is somewhere to go, as at any other time.
+  @api-QtWebEngine.WebEngineView.url
+  Scenario Outline: A URL written as the view says <what> is gone to
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property int loads: 0
+        property bool away: url.toString().endsWith("/second.html")
+        property string at: url.toString().split("/").pop()
+        url: Qt.resolvedUrl("page.html")
+        function back() { url = Qt.resolvedUrl("page.html") }
+        <handler>
+        Connections {
+          target: view
+          function onLoadingChanged(info) {
+            if (info.status !== WebEngineView.LoadSucceededStatus || !info.url.toString().endsWith("/page.html"))
+              return
+            view.loads++
+            if (view.loads === 1) view.runJavaScript("location.href = 'second.html'") }
+        }
+      }
+      """
+    Then the property "loads" of "view" becomes 2 within 10000 milliseconds
+    And the property "title" of "view" is "Fixture Page"
+    And the property "at" of "view" is "page.html"
+    And the property "loading" of "view" becomes false within 10000 milliseconds
+
+    Examples:
+      | what                       | handler                                                                                                                                     |
+      | where it is                | onUrlChanged: if (url.toString().endsWith("/second.html")) back()                                                                           |
+      | what a binding makes of it | onAwayChanged: if (away) back()                                                                                                             |
+      | what its page is called    | onTitleChanged: if (title === "Second Page") back()                                                                                         |
+      | that its load ended        | onLoadingChanged: info => { if (info.status === WebEngineView.LoadSucceededStatus && info.url.toString().endsWith("/second.html")) back() } |
+
+  @api-QtWebEngine.WebEngineView.stop @api-QtWebEngine.WebEngineView.url
+  Scenario: A load that is stopped leaves the view at the page it shows
+    Given the web server serves the text file "from.html":
+      """
+      <!doctype html><html><head><title>From</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string at: url.toString().replace("$SERVER", "")
+        url: "$SERVER/from.html"
+        onLoadingChanged: info => {
+          seen += info.status
+          if (seen === "02") url = "$SERVER/held"
+          else if (seen === "020") stop() }
+      }
+      """
+    Then the property "seen" of "view" becomes "0201" within 10000 milliseconds
+    And the property "at" of "view" is "/from.html"
+    And the property "title" of "view" is "From"
+    And the property "loading" of "view" becomes false within 10000 milliseconds
+
+  @api-QtWebEngine.WebEngineView.reload @api-QtWebEngine.WebEngineView.stop
+  Scenario: Reloading a first page that was stopped loads it
+    Given the web server serves the text file "from.html":
+      """
+      <!doctype html><html><head><title>From</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        url: "$SERVER/from.html"
+        onLoadingChanged: info => {
+          seen += info.status
+          if (seen === "0") stop()
+          else if (seen === "01") again.start() }
+        Timer { id: again; interval: 200; onTriggered: view.reload() }
+      }
+      """
+    Then the property "seen" of "view" becomes "0102" within 10000 milliseconds
+    And the property "title" of "view" is "From"
+    And the property "loading" of "view" becomes false within 10000 milliseconds
+
   @api-QtWebEngine.WebEngineView.goBack @api-QtWebEngine.WebEngineView.goForward @api-QtWebEngine.WebEngineView.canGoBack @api-QtWebEngine.WebEngineView.canGoForward
   Scenario: The view goes back and forward through the pages it showed
     Given the QML:
