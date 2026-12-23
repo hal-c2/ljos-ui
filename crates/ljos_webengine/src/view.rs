@@ -172,9 +172,13 @@ struct Run {
     next_script: u64,
     /// Why there is no browser, said once.
     refused: bool,
-    /// The browser says where it is: the URL written is news, not
-    /// somewhere to go.
+    /// The browser says where it is: the next URL written is that news,
+    /// not somewhere to go. The write takes it, so one that a handler or a
+    /// binding makes on hearing the news goes there, as at any other time.
     reporting: bool,
+    /// The URL the program wrote that has not begun to load: what the
+    /// browser said of its address before it heard is no longer the view's.
+    heading: Option<String>,
     /// Where the browser last said it is: a URL whose request is rejected
     /// leaves the view there.
     at: String,
@@ -250,12 +254,13 @@ impl WebEngineView {
             ))
         };
         let (completed, reporting) = cx
-            .with(|v: &Self| (v.run.completed, v.run.reporting))
+            .with_mut(|v: &mut Self| (v.run.completed, std::mem::take(&mut v.run.reporting)))
             .unwrap_or((false, false));
         if completed && !reporting && !resolved.0.as_str().is_empty() {
             let e = cx.engine;
             let me = cx.this;
             let target = resolved.0.as_str().to_owned();
+            let _ = cx.with_mut(|v: &mut Self| v.run.heading = Some(target.clone()));
             // After the write, so the browser reads the new URL.
             e.call_at(e.now(), move |e| navigate(e, me, &target));
         }
@@ -797,24 +802,43 @@ fn asked_to_go(e: &Engine, me: ObjectId, nav: Navigation) -> bool {
 /// A URL given to the view was rejected: the load it would have been
 /// stops before it starts, and the view stays where it was.
 fn stay(e: &Engine, me: ObjectId, url: &str) {
-    apply(
-        e,
-        me,
-        Event::LoadStarted {
-            url: url.to_owned(),
-        },
-    );
-    apply(
-        e,
-        me,
-        Event::LoadEnded {
-            url: url.to_owned(),
-            status: LoadStatus::Stopped,
-            code: -3,
-            error: crate::errors::name(-3),
-            domain: crate::errors::domain(-3),
-        },
-    );
+    // The program may have written another URL since.
+    let later = e
+        .with_mut::<WebEngineView, _>(me, |v| v.run.heading.take().filter(|h| h != url))
+        .ok()
+        .flatten();
+    // Qt 6.11: a load under way goes on, and nothing is said of the one
+    // rejected.
+    let quiet = !e
+        .untrack(|| e.get(me, WebEngineView::LOADING))
+        .unwrap_or(false);
+    if quiet {
+        apply(
+            e,
+            me,
+            Event::LoadStarted {
+                url: url.to_owned(),
+            },
+        );
+    }
+    if let Some(later) = later {
+        let _ = e.with_mut::<WebEngineView, _>(me, |v| {
+            v.run.heading.get_or_insert(later);
+        });
+    }
+    if quiet {
+        apply(
+            e,
+            me,
+            Event::LoadEnded {
+                url: url.to_owned(),
+                status: LoadStatus::Stopped,
+                code: -3,
+                error: crate::errors::name(-3),
+                domain: crate::errors::domain(-3),
+            },
+        );
+    }
     let at = e
         .with::<WebEngineView, _>(me, |v| v.run.at.clone())
         .unwrap_or_default();
@@ -963,6 +987,7 @@ pub(crate) fn apply(e: &Engine, me: ObjectId, event: Event) {
             let reply = Platform::of(e).expect_for(format!("page {url}"), Some(me));
             let done = e
                 .with_mut::<WebEngineView, _>(me, |v| {
+                    v.run.heading = None;
                     v.run.load = Some(reply);
                     v.run.awaiting_frame = false;
                     v.run.blank = false;
@@ -1039,11 +1064,20 @@ pub(crate) fn apply(e: &Engine, me: ObjectId, event: Event) {
             emit_loading(e, me, &url, status, code, error, domain);
         }
         Event::Url(url) => {
-            let _ = e.with_mut::<WebEngineView, _>(me, |v| {
-                v.run.reporting = true;
-                v.run.at.clone_from(&url);
-            });
+            let news = e
+                .with_mut::<WebEngineView, _>(me, |v| {
+                    v.run.at.clone_from(&url);
+                    // There already: an address within the page has no load.
+                    v.run.heading.take_if(|h| *h == url);
+                    v.run.reporting = v.run.heading.is_none();
+                    v.run.reporting
+                })
+                .unwrap_or(false);
+            if !news {
+                return;
+            }
             let _ = e.set_internal(me, WebEngineView::URL, Url(Atom::from(url.as_str())));
+            // A URL the view shows already is not written.
             let _ = e.with_mut::<WebEngineView, _>(me, |v| v.run.reporting = false);
         }
         Event::Title(title) => {
@@ -1640,7 +1674,150 @@ pub(crate) fn browser_of(e: &Engine, me: ObjectId) -> Option<Rc<dyn Browser>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Step, asked_line};
+    use std::cell::{Cell, RefCell};
+    use std::time::Duration;
+
+    use super::*;
+    use crate::backend::{Key, Mouse};
+    use crate::types::Script;
+
+    const A: &str = "http://127.0.0.1:8000/a";
+    const B: &str = "http://127.0.0.1:8000/b";
+    const C: &str = "http://127.0.0.1:8000/c";
+
+    /// A browser that keeps where it was told to go.
+    #[derive(Default)]
+    struct Told(RefCell<Vec<String>>);
+
+    impl Browser for Told {
+        fn navigate(&self, url: &str) {
+            self.0.borrow_mut().push(url.to_owned());
+        }
+        fn go_back(&self) {}
+        fn go_forward(&self) {}
+        fn reload(&self) {}
+        fn stop(&self) {}
+        fn resize(&self, _: f64, _: f64, _: f64) {}
+        fn set_zoom(&self, _: f64) {}
+        fn set_hidden(&self, _: bool) {}
+        fn set_focus(&self, _: bool) {}
+        fn set_muted(&self, _: bool) {}
+        fn run_script(&self, _: u64, _: &str, _: i32) {}
+        fn set_scripts(&self, _: &[Script]) {}
+        fn post_message(&self, _: &str) {}
+        fn mouse(&self, _: Mouse) {}
+        fn wheel(&self, _: f64, _: f64, _: f64, _: f64, _: u32) {}
+        fn key(&self, _: &Key) {}
+        fn compose(&self, _: &str, _: usize) {}
+        fn commit(&self, _: &str) {}
+        fn paste(&self, _: &str, _: &Key) {}
+        fn answer(&self, _: u64, _: bool) {}
+        fn forget_permission(&self, _: &str, _: i32) {}
+        fn redraw(&self) {}
+        fn dev_tools_url(&self) -> Option<String> {
+            None
+        }
+        fn close_dev_tools(&self) {}
+        fn close(&self) {}
+    }
+
+    /// A view showing the page at [`A`], and its browser.
+    fn view_at_a(e: &Engine) -> (ObjectId, Rc<Told>) {
+        let view = e.create_native(WebEngineView::default(), None).unwrap();
+        let told = Rc::new(Told::default());
+        let browser: Rc<dyn Browser> = Rc::<Told>::clone(&told);
+        e.with_mut::<WebEngineView, _>(view, |v| v.run.browser = Some(browser))
+            .unwrap();
+        apply(e, view, Event::Url(A.to_owned()));
+        (view, told)
+    }
+
+    /// Where the browser was told to go since asked last, once what waits
+    /// for the end of the turn is done.
+    fn went(e: &Engine, told: &Told) -> Vec<String> {
+        // What is asked for now comes due on the clock's next millisecond.
+        for _ in 0..2 {
+            e.advance_timers(e.now() + Duration::from_millis(1));
+        }
+        told.0.take()
+    }
+
+    fn url_of(e: &Engine, view: ObjectId) -> String {
+        let url = e.get(view, WebEngineView::URL).unwrap();
+        url.0.as_str().to_owned()
+    }
+
+    fn go(e: &Engine, view: ObjectId, url: &str) {
+        e.set(view, WebEngineView::URL, Url(Atom::from(url)))
+            .unwrap();
+    }
+
+    #[test]
+    fn the_address_the_browser_reports_is_nowhere_to_go() {
+        let e = Engine::new();
+        let (view, told) = view_at_a(&e);
+        assert_eq!(url_of(&e, view), A);
+        // The address the view shows already changes nothing, and the next
+        // URL written is still the program's.
+        apply(&e, view, Event::Url(A.to_owned()));
+        assert_eq!(went(&e, &told), Vec::<String>::new());
+        go(&e, view, B);
+        assert_eq!(went(&e, &told), [B]);
+    }
+
+    #[test]
+    fn a_url_written_on_hearing_the_page_s_address_is_gone_to() {
+        let e = Engine::new();
+        let (view, told) = view_at_a(&e);
+        e.connect_by_name(view, "urlChanged", move |e, _| {
+            if url_of(e, view) == B {
+                go(e, view, A);
+            }
+        })
+        .unwrap();
+        apply(&e, view, Event::Url(B.to_owned()));
+        assert_eq!(url_of(&e, view), A);
+        // The browser still says where the page it is leaving is.
+        apply(&e, view, Event::Url(C.to_owned()));
+        assert_eq!(url_of(&e, view), A);
+        assert_eq!(went(&e, &told), [A]);
+        apply(&e, view, Event::LoadStarted { url: A.to_owned() });
+        apply(&e, view, Event::Url(A.to_owned()));
+        assert_eq!(went(&e, &told), Vec::<String>::new());
+        // From then on what it says is the view's again.
+        apply(&e, view, Event::Url(C.to_owned()));
+        assert_eq!(url_of(&e, view), C);
+    }
+
+    #[test]
+    fn a_url_written_while_another_is_rejected_is_gone_to() {
+        let e = Engine::new();
+        let (view, told) = view_at_a(&e);
+        e.connect_by_name(view, "navigationRequested", |e, args| {
+            let Value::Object(request) = args[0] else {
+                panic!("no request: {args:?}");
+            };
+            let url = e.get(request, WebEngineNavigationRequest::URL).unwrap();
+            if url.0.as_str() == B {
+                e.set_internal(request, WebEngineNavigationRequest::ACTION, IGNORE_REQUEST)
+                    .unwrap();
+            }
+        })
+        .unwrap();
+        go(&e, view, B);
+        assert_eq!(went(&e, &told), Vec::<String>::new());
+        assert_eq!(url_of(&e, view), A, "it stays where it was");
+        let once = Cell::new(false);
+        e.connect_by_name(view, "loadingChanged", move |e, _| {
+            if !once.replace(true) {
+                go(e, view, C);
+            }
+        })
+        .unwrap();
+        go(&e, view, B);
+        assert_eq!(went(&e, &told), [C]);
+        assert_eq!(url_of(&e, view), C);
+    }
 
     /// A question's way through the view reads apart from a question the
     /// view never had: the scenarios look for "the view is not asked", and

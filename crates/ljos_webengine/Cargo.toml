@@ -61,6 +61,8 @@ objc2 = { workspace = true, optional = true }
 [dev-dependencies]
 ljos_compiler = { path = "../ljos_compiler" }
 tempfile.workspace = true
+# src/loads.rs is tested without CEF, which brings it otherwise.
+url = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true
