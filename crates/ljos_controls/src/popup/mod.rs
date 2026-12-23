@@ -667,7 +667,7 @@ fn init_popup(e: &Engine, popup: ObjectId) -> Result<(), EngineError> {
         let natural = default_parent(e, popup);
         let parent = if drawer {
             natural
-                .and_then(|p| ljos_quick::window_of(e, p))
+                .and_then(|p| ljos_quick::layer_top_of(e, p))
                 .and_then(|top| overlay::ensure(e, top).ok())
                 .or(natural)
         } else {
@@ -731,7 +731,7 @@ fn init_popup(e: &Engine, popup: ObjectId) -> Result<(), EngineError> {
             });
             st.parent_destroyed.set(parent.zip(conn));
         }
-        let top = parent.and_then(|p| ljos_quick::window_of(e, p));
+        let top = parent.and_then(|p| ljos_quick::layer_top_of(e, p));
         e.untrack(|| check(e, "popup", settle(e, popup, top)));
     })?;
     e.effect_in(popup, move |e| {
@@ -745,7 +745,7 @@ fn init_popup(e: &Engine, popup: ObjectId) -> Result<(), EngineError> {
 fn window_top(engine: &Engine, popup: ObjectId) -> Option<ObjectId> {
     engine.untrack(|| {
         let parent = object(engine, popup, Popup::PARENT.index)?;
-        ljos_quick::window_of(engine, parent)
+        ljos_quick::layer_top_of(engine, parent)
     })
 }
 
@@ -840,15 +840,26 @@ fn give_back_keyboard(engine: &Engine, popup: ObjectId, item: ObjectId) -> Resul
                 force_active_focus(engine, to, FocusReason::Popup);
             }
         }
-        keyboard::Give::Content(to) => force_active_focus(engine, to, FocusReason::Popup),
-        keyboard::Give::Nobody => engine.write(
-            item,
-            Item::FOCUS.index,
-            Value::Bool(false),
-            WriteKind::Imperative,
-        )?,
+        keyboard::Give::Content(to) => {
+            force_active_focus(engine, to, FocusReason::Popup);
+            // What had it may be in another window than the popup, whose
+            // own focus the popup would still hold.
+            if flag(engine, item, Item::FOCUS.index) {
+                let_go_of_focus(engine, item)?;
+            }
+        }
+        keyboard::Give::Nobody => let_go_of_focus(engine, item)?,
     }
     Ok(())
+}
+
+fn let_go_of_focus(engine: &Engine, item: ObjectId) -> Result<(), EngineError> {
+    engine.write(
+        item,
+        Item::FOCUS.index,
+        Value::Bool(false),
+        WriteKind::Imperative,
+    )
 }
 
 /// Escape was pressed for `popup`, by its own item or by the control

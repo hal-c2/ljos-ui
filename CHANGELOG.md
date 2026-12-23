@@ -66,6 +66,13 @@ The rest is in `git log`.
   `DragThreshold`, the default, used to tap wherever it was let go within
   the drag distance. A button that is easier to hit than it looks sets a
   `margin`.
+- The popups of a `Window` that no host shows (off-screen, in a test) are
+  over that window: it has an overlay of its own, as large as it is, where
+  its popups used to be in the overlay of the window it was declared in,
+  under it. `ljos::item::overlay` of an item in such a window answers the
+  window's own, a centred popup is centred in it, and a press in another
+  window leaves its popups open. `ljos_quick`'s `LayerHooks` has `pointer`,
+  called for every layer as the pointer is pressed or released.
 - `ljos` has a tracked getter for each of the system's settings beside
   `reduced_motion`, `reduced_transparency` and `color_scheme`: `contrast`,
   `font_scale`, `screen_reader_active`, `show_borders`, `liquid_glass`,

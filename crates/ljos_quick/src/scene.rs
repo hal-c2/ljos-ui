@@ -1528,6 +1528,8 @@ struct PointerState {
     /// watch the point until it comes up.
     watched: Vec<ObjectId>,
     press_pos: kurbo::Point,
+    /// The nested window it was in, if in one: whose popups hear of it.
+    press_window: Option<ObjectId>,
     /// The grabbing MouseArea accepted `doubleClicked` on this press.
     double: bool,
     last_click: Option<(ObjectId, Time, kurbo::Point)>,
@@ -1606,6 +1608,9 @@ pub struct QuickScene {
     scenes: Option<Rc<Scenes>>,
     /// The layer above the root item (`crate::layer`), once one was made.
     layer: Option<ObjectId>,
+    /// The windows drawn as windows of their own in this tree that have a
+    /// layer, each with its layer, which hangs from the window's node.
+    nested: Vec<(ObjectId, ObjectId)>,
     viewport: kurbo::Rect,
     scale_factor: f32,
     frame: u64,
@@ -1739,6 +1744,7 @@ impl QuickScene {
             root: None,
             scenes: None,
             layer: None,
+            nested: Vec::new(),
             viewport: kurbo::Rect::from_origin_size((0.0, 0.0), viewport),
             scale_factor: 1.0,
             backdrop_tally: None,
@@ -2221,6 +2227,14 @@ impl QuickScene {
         drop(phase);
         phase = engine.enter_phase(Phase::Layout);
         self.reconcile(engine);
+        // A window this frame brought may have come with its layer, and
+        // what is in that layer with another window.
+        for _ in 0..MAX_POLISH_PASSES {
+            if !self.sync_nested_layers(engine) {
+                break;
+            }
+            self.reconcile(engine);
+        }
         self.apply_geometry(engine);
         self.refresh_culled(engine);
         self.journal_content(engine);
@@ -2381,6 +2395,71 @@ impl QuickScene {
             ] {
                 let _ = write_computed(engine, layer, p, Value::Real(v));
             }
+        }
+        self.sync_nested_layers(engine);
+    }
+
+    /// The same for the nested windows the scene has: a layer is the last
+    /// child of its window's node, so it is drawn over what is in the
+    /// window, under a window drawn after it, and as large as the window.
+    /// Returns whether a layer was taken in, whose items are then to be.
+    fn sync_nested_layers(&mut self, engine: &Engine) -> bool {
+        let mut want = crate::layer::nested(engine);
+        if want.is_empty() && self.nested.is_empty() {
+            return false;
+        }
+        want.retain(|(window, _)| self.items.contains(*window));
+        // A window that left the tree took its layer along.
+        self.nested.retain(|(_, layer)| self.items.contains(*layer));
+        let mut added = false;
+        if want != self.nested {
+            for (window, layer) in std::mem::take(&mut self.nested) {
+                if want.contains(&(window, layer)) {
+                    self.nested.push((window, layer));
+                } else {
+                    self.unadopt(engine, layer, true);
+                }
+            }
+            want.retain(|(window, layer)| {
+                if self.nested.contains(&(*window, *layer)) {
+                    return true;
+                }
+                let Some(node) = self.items.get(*window).map(|r| r.node) else {
+                    return false;
+                };
+                let adopted = self.adopt(engine, *layer, None, node, usize::MAX);
+                if let Err(e) = &adopted {
+                    engine.log(
+                        LogLevel::Warning,
+                        SCENE_CATEGORY,
+                        format!("adopt failed: {e}"),
+                    );
+                }
+                added |= adopted.is_ok();
+                adopted.is_ok()
+            });
+            self.nested = want;
+        }
+        self.a11y.set_nested_layers(&self.nested);
+        for (window, layer) in &self.nested {
+            for p in [Item::WIDTH.index, Item::HEIGHT.index] {
+                let v = engine.untrack(|| engine.read(*window, p));
+                let _ = write_computed(engine, *layer, p, v);
+            }
+        }
+        added
+    }
+
+    /// The layers of every window the scene draws.
+    fn layers(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        (self.layer.into_iter()).chain(self.nested.iter().map(|n| n.1))
+    }
+
+    /// The layer that hears of the press: that of the window it was in.
+    fn pressed_layer(&self) -> Option<ObjectId> {
+        match self.pointer.press_window {
+            None => self.layer,
+            Some(w) => (self.nested.iter().find(|n| n.0 == w)).map(|n| n.1),
         }
     }
 
@@ -3339,7 +3418,10 @@ impl QuickScene {
                     at
                 }),
             };
-            if Some(top) == self.root || Some(top) == self.layer {
+            if Some(top) == self.root
+                || Some(top) == self.layer
+                || self.nested.iter().any(|n| n.1 == top)
+            {
                 continue;
             }
             // Under an item of the scene that does not show it: a hidden
@@ -4356,6 +4438,13 @@ impl QuickScene {
 
     /// Items under `pos`, topmost first.
     pub(crate) fn hits(&self, engine: &Engine, pos: kurbo::Point) -> Vec<ObjectId> {
+        let mut hits = self.hits_covered(engine, pos);
+        crate::layer::trim_windows(engine, self.layer, &self.nested, &mut hits);
+        hits
+    }
+
+    /// [`Self::hits`] with what a modal popup keeps the pointer from.
+    fn hits_covered(&self, engine: &Engine, pos: kurbo::Point) -> Vec<ObjectId> {
         let Some(snap) = &self.snapshot else {
             return Vec::new();
         };
@@ -4376,7 +4465,6 @@ impl QuickScene {
         if !self.shared.borrow().queued[Dirty::GEOM.slot()].is_empty() {
             hits.retain(|o| crate::item::on_screen_now(engine, *o));
         }
-        crate::layer::trim(engine, self.layer, &mut hits);
         hits
     }
 
@@ -4409,10 +4497,14 @@ impl QuickScene {
         crate::flickable::drag::pressed(engine, ev.time);
         crate::handlers::pressed(engine, ev);
         let mut handled = false;
-        let hits = self.hits(engine, ev.pos);
+        let mut hits = self.hits_covered(engine, ev.pos);
+        self.pointer.press_window =
+            (hits.first()).and_then(|o| crate::layer::nested_window_of(engine, *o));
+        crate::layer::trim_windows(engine, self.layer, &self.nested, &mut hits);
         // After the hits: a popup that closes on this press still keeps
         // it from what it covered.
-        crate::layer::press(engine, self.layer, ev);
+        crate::layer::pointer(engine, self.layers(), ev.pos);
+        crate::layer::press(engine, self.pressed_layer(), ev);
         // A press on content that is flung stops it, and is not a click
         // on what was flung past.
         if let Some(f) = crate::flickable::fling::catch(engine, &hits) {
@@ -4625,7 +4717,8 @@ impl QuickScene {
         // dragged in from the edge takes the pointer from what was pressed
         // there, passive grabs included.
         if !ev.buttons.is_empty()
-            && let Some(o) = crate::layer::take(engine, self.layer, self.pointer.press_pos, ev)
+            && let Some(o) =
+                crate::layer::take(engine, self.pressed_layer(), self.pointer.press_pos, ev)
             && self.pointer.grab != Some(Grab::Item(o))
         {
             self.cancel(engine, ev);
@@ -4757,7 +4850,8 @@ impl QuickScene {
             return true;
         }
         let mut handled = false;
-        crate::layer::release(engine, self.layer, ev);
+        crate::layer::pointer(engine, self.layers(), ev.pos);
+        crate::layer::release(engine, self.pressed_layer(), ev);
         crate::mouse_drag::filter_release(engine, ev);
         match self.pointer.grab {
             Some(Grab::Mouse(m)) if engine.is_alive(m) => {

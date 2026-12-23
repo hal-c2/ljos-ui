@@ -4,13 +4,15 @@
 use crate::common;
 
 use std::cell::Cell;
+use std::rc::Rc;
 
 use common::*;
-use ljos_engine::{Engine, ObjectId};
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
 use ljos_quick::focus::{FocusReason, force_active_focus};
 use ljos_quick::{
-    Item, LayerHooks, MouseArea, PointerEvent, add_data, layer_host, layer_of, set_layer,
-    set_layer_focus, set_layer_hooks, window_item, window_of,
+    Item, LayerHooks, MouseArea, PointerEvent, Rectangle, add_data, layer_host, layer_of,
+    on_screen, register_window_type, set_layer, set_layer_focus, set_layer_hooks, window_item,
+    window_of,
 };
 use ljos_runtime::Time;
 
@@ -18,6 +20,7 @@ thread_local! {
     /// What the hooks of the test were asked.
     static PRESSES: Cell<u32> = const { Cell::new(0) };
     static RELEASES: Cell<u32> = const { Cell::new(0) };
+    static POINTS: Cell<u32> = const { Cell::new(0) };
     /// The hook keeps the pointer from everything under the layer.
     static MODAL: Cell<bool> = const { Cell::new(false) };
     /// The layer and the item it last heard was refused focus.
@@ -31,6 +34,7 @@ fn hooks() -> LayerHooks {
                 hits.retain(|h| window_item(e, *h) != *h && e.visual_parent(*h) == Some(layer));
             }
         },
+        pointer: |_, _, _| POINTS.set(POINTS.get() + 1),
         press: |_, _, _| PRESSES.set(PRESSES.get() + 1),
         release: |_, _, _| RELEASES.set(RELEASES.get() + 1),
     }
@@ -92,6 +96,7 @@ fn the_pointer_asks_the_layer_before_the_content() {
     assert!(pressed(&e, under));
     s.pointer_event(&e, &PointerEvent::release(80.0, 80.0, Time::ZERO));
     assert_eq!((PRESSES.get(), RELEASES.get()), (2, 2));
+    assert_eq!(POINTS.get(), 4);
 }
 
 #[test]
@@ -122,13 +127,36 @@ fn a_layer_that_was_destroyed_is_no_layer() {
     assert!(!s.needs_frame());
 }
 
+/// The layer of a window drawn in another's tree is no child of it, and
+/// what is in the layer goes off the screen with the window all the same.
+#[test]
+fn what_is_in_the_layer_of_a_hidden_window_is_not_on_the_screen() {
+    let e = engine();
+    register_window_type(&e, MetaRef::Static(Rectangle::static_meta()));
+    let (root, _, _, over_all) = world(&e);
+    let window = make::<Rectangle>(&e, Some(root));
+    let layer = make::<Item>(&e, None);
+    let over = make::<Item>(&e, Some(layer));
+    set_layer(&e, window, layer);
+    let told = Rc::new(Cell::new((false, 0)));
+    let t = told.clone();
+    e.effect_in(over, move |e| t.set((on_screen(e, over), t.get().1 + 1)))
+        .unwrap();
+    assert_eq!(told.get(), (true, 1));
+
+    set(&e, window, "visible", Value::Bool(false));
+    assert_eq!(told.get(), (false, 2), "the effect is asked again");
+    assert!(get(&e, over, "visible").to_boolean(), "it reads as given");
+    assert!(on_screen(&e, over_all), "the layer of the other window");
+}
+
 /// An item made under `parent` with `focus: true`.
 fn made_with_focus(e: &Engine, parent: ObjectId) -> ObjectId {
     let o = e
         .create_native_incomplete(Item::default(), Some(parent))
         .unwrap();
     add_data(e, parent, o).unwrap();
-    set(e, o, "focus", ljos_engine::Value::Bool(true));
+    set(e, o, "focus", Value::Bool(true));
     e.complete(o).unwrap();
     o
 }

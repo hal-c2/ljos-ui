@@ -83,15 +83,26 @@ pub(super) fn place(engine: &Engine, popup: ObjectId) -> Result<(), EngineError>
     // Exactly, perspective and all, as `mapToItem` and Qt map: a popover
     // that measured its place with `mapToItem` is put there. Only the
     // picture of an item in perspective is the render tree's affine fit.
-    let to_scene = |p: kurbo::Point| map_to_scene(engine, parent, p);
+    // The overlay of a window drawn in another's tree is where that window
+    // is; any other lies over the whole scene.
+    let nested = ljos_quick::layer_host(engine, overlay)
+        .is_some_and(|w| ljos_quick::is_nested_window(engine, w));
+    let to_overlay = |from: ObjectId, p: kurbo::Point| {
+        let scene = map_to_scene(engine, from, p);
+        if nested {
+            map_from_scene(engine, overlay, scene).unwrap_or(scene)
+        } else {
+            scene
+        }
+    };
+    let placed_at = |p: kurbo::Point| to_overlay(parent, p);
     let centre = object(engine, popup, center_in()).filter(|t| is_item(engine, *t));
     let flips = state.flips.get();
     // Where it was put, and where it would be on the other side of its
     // parent along each axis it flips on, in the overlay.
     let (pos, mirrored) = match centre {
         Some(t) => {
-            let middle = map_to_scene(
-                engine,
+            let middle = to_overlay(
                 t,
                 kurbo::Point::new(
                     num(engine, t, Item::WIDTH.index) / 2.0,
@@ -129,16 +140,16 @@ pub(super) fn place(engine: &Engine, popup: ObjectId) -> Result<(), EngineError>
                 None => state.requested.set(now),
             }
             let (x, y) = state.requested.get();
-            let pos = to_scene(kurbo::Point::new(x, y));
+            let pos = placed_at(kurbo::Point::new(x, y));
             // Mirrored around the middle of the parent, one axis at a
             // time: the other one stays as it was put.
             let beside = flips.horizontal.then(|| {
                 let other = num(engine, parent, Item::WIDTH.index) - x - w;
-                to_scene(kurbo::Point::new(other, y)).x
+                placed_at(kurbo::Point::new(other, y)).x
             });
             let above = flips.vertical.then(|| {
                 let other = num(engine, parent, Item::HEIGHT.index) - y - h;
-                to_scene(kurbo::Point::new(x, other)).y
+                placed_at(kurbo::Point::new(x, other)).y
             });
             (pos, (beside, above))
         }
@@ -168,7 +179,12 @@ pub(super) fn place(engine: &Engine, popup: ObjectId) -> Result<(), EngineError>
         // Under a parent with no inverse (scaled to 0, say) no point of the
         // parent's is where the popup is: `x` and `y` keep what they say,
         // rather than be told a scene point as if it were the parent's.
-        let Some(local) = map_from_scene(engine, parent, pos) else {
+        let scene = if nested {
+            map_to_scene(engine, overlay, pos)
+        } else {
+            pos
+        };
+        let Some(local) = map_from_scene(engine, parent, scene) else {
             return Ok(());
         };
         state.placing.set(true);

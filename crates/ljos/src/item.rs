@@ -202,7 +202,7 @@ pub fn resources(engine: &Engine, item: ObjectId) -> Vec<ObjectId> {
 /// from the root does not reach it. `None` until a popup in the window
 /// first needs it.
 pub fn overlay(engine: &Engine, item: ObjectId) -> Option<ObjectId> {
-    ljos_quick::layer_of(engine, ljos_quick::window_item(engine, item))
+    ljos_quick::layer_of(engine, ljos_quick::layer_top(engine, item))
 }
 
 /// Where `point`, in the coordinates of `item`, lies in its window's.

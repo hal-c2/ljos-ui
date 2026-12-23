@@ -337,7 +337,7 @@ struct SharedTips(RefCell<Vec<(Option<ObjectId>, String, ObjectId)>>);
 /// drawn in its style, made if there is none. In a binding it follows the
 /// item to another window.
 fn shared_for(e: &Engine, owner: ObjectId) -> Option<ObjectId> {
-    let top = ljos_quick::window_of(e, owner);
+    let top = ljos_quick::layer_top_of(e, owner);
     e.untrack(|| {
         // A control shows its own style's tip, as Qt's Fusion button
         // shows Fusion's (measured on Qt 6.11.2 and 6.12.0,

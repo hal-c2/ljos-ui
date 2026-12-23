@@ -42,6 +42,7 @@ mod native_list_model_data;
 mod native_model;
 mod native_model_gaps;
 mod native_window;
+mod nested_window_popup;
 mod network;
 mod no_audio;
 mod no_mcp;
