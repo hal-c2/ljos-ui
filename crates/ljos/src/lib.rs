@@ -539,7 +539,8 @@ pub fn screen_reader_active(engine: &Engine) -> bool {
 /// Whether shapes are to be outlined: the user asked for borders
 /// (`Qt.styleHints.accessibility.showBorders`), or that nothing be told by
 /// colour alone (`differentiateWithoutColor`). Tracked, as
-/// [`reduced_motion`] is.
+/// [`reduced_motion`] is, by both: with one on, a change of the other may
+/// run a read again that finds the same answer.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn show_borders(engine: &Engine) -> bool {
     ljos_quick::show_borders(engine)
