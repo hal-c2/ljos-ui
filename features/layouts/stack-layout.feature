@@ -68,6 +68,36 @@ Feature: StackLayout
       Then the property "currentIndex" of "empty" is -1
       And the property "count" of "empty" is 0
 
+  Rule: A window is no page
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          StackLayout {
+            objectName: "stack"
+            width: 200; height: 100
+            Window { objectName: "hidden"; width: 90; height: 80 }
+            Window { objectName: "shown"; visible: true; width: 90; height: 80 }
+            Item { objectName: "page"; implicitWidth: 40; implicitHeight: 10 }
+          }
+        }
+        """
+      When 100 milliseconds pass
+
+    Scenario: The windows declared in it are not counted
+      Then the property "count" of "stack" is 1
+      And the property "visible" of "page" is true
+      And the property "implicitWidth" of "stack" is 40
+
+    @api-QtQuick.Window.visible
+    Scenario: The windows declared in it go by their own say
+      Then the property "visible" of "hidden" is false
+      And the property "visible" of "shown" is true
+      And the property "width" of "shown" is 90
+
   Rule: A page's margins grow it and do not move it
     Unlike the other layouts, a StackLayout adds a page's Layout margins to
     the page's own size, leaves it in the corner and ignores its

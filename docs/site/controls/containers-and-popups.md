@@ -155,7 +155,7 @@ Column {
 }
 ```
 
-`StackView` manages a stack of pages (`depth`), starting on `initialItem`. You navigate with `push()`, `pop()`, `replace()`, and `clear()`. When you `push()` a page, the incoming page is activated before the outgoing page is deactivated, and pushing multiple pages at once instantiates them lazily as needed. When you `pop()` a page, the leaving page is deactivated first and destroyed if the stack created it from a component; calling `pop()` when only one page remains leaves that last page in place.
+`StackView` manages a stack of pages (`depth`), starting on `initialItem`. You navigate with `push()`, `pop()`, `replace()`, and `clear()`. When you `push()` a page, the incoming page is activated before the outgoing page is deactivated, and pushing multiple pages at once instantiates them lazily as needed. When you `pop()` a page, the leaving page is deactivated first and destroyed if the stack created it from a component; calling `pop()` when only one page remains leaves that last page in place. A page is an item: a `Window` is none, and pushing one warns and leaves the stack as it was.
 
 ## `Menu`, `MenuBar`, and `ToolTip`
 

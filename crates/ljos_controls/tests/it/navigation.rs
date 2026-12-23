@@ -474,3 +474,33 @@ Page {
     // must stay where they are.
     assert_eq!(counts[19], counts[3], "{counts:?}");
 }
+
+/// A component that makes a `Window` makes no page, and the window is not
+/// left behind.
+#[test]
+fn a_window_made_for_a_page_is_destroyed() {
+    let e = engine();
+    let main = r#"
+import QtQuick
+import QtQuick.Controls.Basic
+Item {
+    width: 300; height: 200
+    Component { id: made; Window { objectName: "made"; width: 20; height: 10 } }
+    StackView { id: stack; objectName: "stack"; initialItem: Item { objectName: "page" } }
+    function next() { stack.push(made, StackView.Immediate) }
+}
+"#;
+    let root = load(&e, &[("Main", main)]);
+    let mut s = scene(&e, root);
+    let mut counts = Vec::new();
+    for _ in 0..4 {
+        call(&e, root, "next");
+        e.process_deferred_deletes();
+        settle(&mut s, &e);
+        counts.push(e.object_count());
+    }
+    assert_eq!(counts[3], counts[0], "{counts:?}");
+    assert!(ljos_drive::find_below(&e, root, "made").is_none());
+    let stack = find(&e, root, "stack");
+    assert_eq!(number(&e, stack, "depth"), 1.0);
+}
