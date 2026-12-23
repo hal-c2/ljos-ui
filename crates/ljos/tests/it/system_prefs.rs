@@ -79,8 +79,9 @@ fn what_the_application_set_stays_over_the_hosts_reports() {
 /// runs again when the setting changes, and only then.
 #[test]
 fn a_read_of_one_setting_follows_it() {
-    /// Every setting by its name, and a change of it.
-    const SETTINGS: [(&str, fn(&mut SystemPrefs)); 12] = [
+    /// A setting by its name, and a change of it.
+    type Change = (&'static str, fn(&mut SystemPrefs));
+    const SETTINGS: [Change; 12] = [
         ("color_scheme", |p| p.color_scheme = ColorScheme::Dark),
         ("contrast", |p| p.contrast = Contrast::High),
         ("reduced_motion", |p| p.reduced_motion = true),
