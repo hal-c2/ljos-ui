@@ -115,10 +115,16 @@ pub fn has_module(module: &str) -> bool {
     own().modules.contains_key(module)
 }
 
-/// Whether the module is one of Qt's that Ljós does not build and no table
-/// describes: all that can be said of a type of it is that Ljós lacks it.
+/// Whether the module is one of Qt's that Ljós does not build, or builds
+/// only part of ([`is_built_in_part`]), and no table describes: all that can
+/// be said of a type of it that Ljós has not is that Ljós lacks it.
 pub fn is_not_built(module: &str) -> bool {
     qt_types::stands_in(module) && qt_types::module(module).is_none()
+}
+
+/// Whether Ljós builds some types of a module that otherwise stands in.
+pub fn is_built_in_part(module: &str) -> bool {
+    qt_types::builds_part_of(module)
 }
 
 fn qt_type(module: &str, name: &str) -> Option<&'static qt_types::Type> {

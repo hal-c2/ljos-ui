@@ -372,11 +372,13 @@ fn verdict(
                 Verdict::Missing(row.reason.unwrap_or_else(|| row.status.as_str().to_owned()))
             }
         },
-        // The file means a module Ljós does not build, and no table has its
-        // types: nothing of it is had, whatever it is called.
-        None if api::is_not_built(module) => {
-            Verdict::Missing(format!("Ljós does not build `{module}`"))
-        }
+        // The file means a module Ljós does not build, or not all of, and no
+        // table has the name: Ljós lacks it, whatever it is called.
+        None if api::is_not_built(module) => Verdict::Missing(if api::is_built_in_part(module) {
+            format!("Ljós builds only part of `{module}`, and not this")
+        } else {
+            format!("Ljós does not build `{module}`")
+        }),
         // Qt's table would have said: a name in neither is a slip or the
         // app's own. Without it, a name Ljós lacks is all that is known.
         None if api::has_qt_table() => Verdict::Unknown(
@@ -539,6 +541,23 @@ mod tests {
             verdict(None, "QtQuick.Studio.Components.Zz", "ArcItem", None),
             Verdict::Missing("Ljós does not build `QtQuick.Studio.Components.Zz`".to_owned())
         );
+    }
+
+    /// `QtQuick3D.AssetUtils`'s `RuntimeLoader` is built, so the module is
+    /// not said to be unbuilt where another name of it is missing.
+    #[test]
+    fn no_ledger_name_of_a_module_ljos_builds_part_of_does_not_say_none_is() {
+        let v = verdict(None, "QtQuick3D.AssetUtils", "ZzNoSuchType", None);
+        if api::has_qt_table() {
+            assert!(matches!(v, Verdict::Unknown(_)), "{v:?}");
+        } else {
+            assert_eq!(
+                v,
+                Verdict::Missing(
+                    "Ljós builds only part of `QtQuick3D.AssetUtils`, and not this".to_owned()
+                )
+            );
+        }
     }
 
     #[test]
