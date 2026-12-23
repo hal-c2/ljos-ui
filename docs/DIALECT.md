@@ -3858,8 +3858,11 @@ cannot read says so in its name, and so does a component that Qt cannot.
 - **Scripts that cannot be read.** A script, a shader and the declarations
   of a script are said the same way where they are there and cannot be
   read: `left-out`, a warning of a run and a build, and a finding that
-  `ljos check` fails for. What imports such a script does not compile
-  (`script-unavailable`), and says which script and why.
+  `ljos check` fails for, and `ljos check` writes no declaration of such a
+  module. What imports such a script or shader does not compile
+  (`script-unavailable`), and says which and why. `ljos test` reads by the
+  same rule, also the files outside its directory that a test imports: a
+  link is not followed there either, and the test that imports one fails.
 - **One name in two places.** Files laid over others are another matter:
   a user's file over the application's (`App::user_qml`), and a file of an
   earlier directory over a later one's (`-I`, `App::qml_dirs`). The
@@ -3869,8 +3872,11 @@ cannot read says so in its name, and so does a component that Qt cannot.
   the program runs the same holds after each save: a file added on top
   takes the place of what is under it, and what is under it is read again
   once the one on top is removed or renamed. Where the one on top cannot be
-  read, that is said, and what is under it is used when the program starts;
-  a save that leaves it so while the program runs keeps what ran.
+  read, that is said and what is under it is used: in the directories of an
+  import path at the start and at every save, and under a user's directory
+  when the program starts, since a save that leaves a user's file so while
+  the program runs keeps what ran. With nothing under it, what ran is kept
+  and the save is an error.
 - **Where files are found.** Everything that looks for a project's QML
   files looks for `.ljos` files beside them: a directory imported by path
   (`import "parts"`), the files of a module's directory, `qmldir` entries

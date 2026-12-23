@@ -32,7 +32,7 @@
 //! | `invalid-assignment` | error | A value written for a property that cannot hold it, in qml6's words: a string for a number (`number expected`), a name that is no colour, a key of no enumeration (`unknown enumeration`), a number for a list. |
 //! | `unknown-member` | error, warning | `Type.member` in a script naming a key or singleton member the type does not have (an error), or `id.member` naming a member the object the id names does not have (a warning: Qt reads it as `undefined`). |
 //! | `script-syntax` | error | A script in the file does not parse as JavaScript. |
-//! | `script-unavailable` | error | A script the file imports cannot be used. |
+//! | `script-unavailable` | error | A script or a shader the file imports cannot be used. |
 //! | `not-creatable` | error | An object of a type nothing may make (a `pragma Singleton` file's). |
 //!
 //! The last five are the compiler's (as `ljos check` reports them); the

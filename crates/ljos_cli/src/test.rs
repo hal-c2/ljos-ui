@@ -502,13 +502,78 @@ fn project(root: &Path, imports: &[PathBuf]) -> anyhow::Result<Project<QtTypeOra
     for (path, why) in found.unread_imports() {
         project.set_unread_import(path, Some(why.to_owned()));
     }
-    for dir in imports {
-        add_import(&mut project, root, dir);
+    let mut left_out = LeftOut::new();
+    for (key, path, why) in found.left_out() {
+        let name = ljos_ir::Dialect::of(&path.to_string_lossy())
+            .map_or_else(|| key.to_owned(), |dialect| dialect.file_name(key));
+        left_out.insert(path.to_owned(), (name, why.to_owned()));
     }
-    add_directories_above(&mut project, root);
+    for dir in imports {
+        add_import(&mut project, root, dir, &mut left_out);
+    }
+    add_directories_above(&mut project, root, &mut left_out);
     add_scripts_outside(&mut project, root);
     add_shaders_outside(&mut project, root);
+    // Said as a run says them: a test that misses a type would not say why.
+    for (name, why) in left_out.values() {
+        eprintln!("{name}: {}", ljos_compiler::left_out_of(why));
+    }
     Ok(project)
+}
+
+/// The files that are there and not read, by where they are: the name each
+/// is told by, and why.
+type LeftOut = BTreeMap<PathBuf, (String, String)>;
+
+/// Adds the component files `paths`, all of one directory, that the project
+/// does not have, by the rule its loader reads by: `.ljos` before the `.qml`
+/// beside it, and a file that cannot be read keeps its name.
+fn add_components(
+    project: &mut Project<QtTypeOracle>,
+    root: &Path,
+    paths: Vec<PathBuf>,
+    left_out: &mut LeftOut,
+) {
+    let mut files: Vec<(usize, ljos_ir::Dialect, PathBuf)> = paths
+        .into_iter()
+        .filter_map(|path| {
+            let dialect = ljos_ir::Dialect::of(&path.file_name()?.to_string_lossy())?;
+            let order = ljos_ir::Dialect::READ_ORDER
+                .iter()
+                .position(|d| *d == dialect)?;
+            Some((order, dialect, path))
+        })
+        .collect();
+    files.sort_by(|a, b| (a.0, &a.2).cmp(&(b.0, &b.2)));
+    // The file that has each name here, and why it is not read if it is not.
+    let mut named: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
+    for (_, dialect, path) in files {
+        let key = key(root, &path);
+        let name = dialect.file_name(&key);
+        if let Some((first, why)) = named.get(&key) {
+            let why = ljos_ir::files::left_for(first, why.as_deref());
+            left_out.entry(path).or_insert((name, why));
+            continue;
+        }
+        if project.source(&key).is_some() {
+            continue;
+        }
+        let why = match ljos_compiler::read_source(&path) {
+            Ok(text) => {
+                project.add_as(&key, dialect, text);
+                None
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                let why = ljos_compiler::why_unread(&e);
+                left_out
+                    .entry(path)
+                    .or_insert_with(|| (name.clone(), why.clone()));
+                Some(why)
+            }
+        };
+        named.insert(key, (name, why));
+    }
 }
 
 /// Reads the scripts the files import that the walk over the root did not
@@ -528,7 +593,7 @@ fn add_scripts_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
             return;
         }
         for key in unread {
-            match std::fs::read_to_string(dir_of(root, &key)) {
+            match ljos_compiler::read_source(&dir_of(root, &key)) {
                 Ok(text) => project.add_script(&key, text),
                 // One that is not there is the compiler's to report.
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -544,7 +609,7 @@ fn add_scripts_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
 /// nothing, so one pass reads them all.
 fn add_shaders_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
     for key in project.unread_shaders() {
-        match std::fs::read_to_string(dir_of(root, &key)) {
+        match ljos_compiler::read_source(&dir_of(root, &key)) {
             Ok(text) => project.add_shader(&key, text),
             // One that is not there is the compiler's to report.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -558,7 +623,7 @@ fn add_shaders_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
 /// finds them, and then the ones those import, until no new one turns up.
 /// The files of such a directory are its types; its `qmldir`, if it has
 /// one, says which.
-fn add_directories_above(project: &mut Project<QtTypeOracle>, root: &Path) {
+fn add_directories_above(project: &mut Project<QtTypeOracle>, root: &Path, left_out: &mut LeftOut) {
     let mut read = std::collections::HashSet::new();
     loop {
         let above: Vec<String> = project
@@ -577,26 +642,15 @@ fn add_directories_above(project: &mut Project<QtTypeOracle>, root: &Path) {
             let Ok(entries) = std::fs::read_dir(&at) else {
                 continue;
             };
-            let mut paths: Vec<PathBuf> = entries
+            let paths = entries
                 .flatten()
-                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .filter(|e| {
+                    e.file_type()
+                        .is_ok_and(|kind| kind.is_file() || kind.is_symlink())
+                })
                 .map(|e| e.path())
                 .collect();
-            paths.sort();
-            for path in &paths {
-                let Some(dialect) = path
-                    .file_name()
-                    .and_then(|n| ljos_ir::Dialect::of(&n.to_string_lossy()))
-                else {
-                    continue;
-                };
-                let key = key(root, path);
-                if project.source(&key).is_none()
-                    && let Ok(text) = std::fs::read_to_string(path)
-                {
-                    project.add_as(&key, dialect, text);
-                }
-            }
+            add_components(project, root, paths, left_out);
             let qmldir = at.join("qmldir");
             if let Ok(text) = std::fs::read_to_string(&qmldir) {
                 project.add_qmldir(&key(root, &at), &text);
@@ -608,7 +662,12 @@ fn add_directories_above(project: &mut Project<QtTypeOracle>, root: &Path) {
 /// Adds the modules of an import directory, and its files where they are
 /// not below the tests. The key of such a file leads out of the root
 /// (`../imports/Things/Thing`), which is where it is.
-fn add_import(project: &mut Project<QtTypeOracle>, root: &Path, import: &Path) {
+fn add_import(
+    project: &mut Project<QtTypeOracle>,
+    root: &Path,
+    import: &Path,
+    left_out: &mut LeftOut,
+) {
     let mut qmldirs = Vec::new();
     let mut stack = vec![import.to_owned()];
     let mut seen = 0;
@@ -620,6 +679,7 @@ fn add_import(project: &mut Project<QtTypeOracle>, root: &Path, import: &Path) {
         let Ok(read) = std::fs::read_dir(&dir) else {
             continue;
         };
+        let mut components = Vec::new();
         for entry in read.flatten() {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -627,18 +687,17 @@ fn add_import(project: &mut Project<QtTypeOracle>, root: &Path, import: &Path) {
             // the walk round in a circle.
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() && !ljos_compiler::skipped_dir(&name) => stack.push(path),
-                Ok(kind) if kind.is_file() && ljos_ir::Dialect::of(&name).is_some() => {
-                    let key = key(root, &path);
-                    if project.source(&key).is_none()
-                        && let Ok(text) = std::fs::read_to_string(&path)
-                    {
-                        project.add_as(&key, ljos_ir::Dialect::of(&name).unwrap_or_default(), text);
-                    }
+                Ok(kind)
+                    if (kind.is_file() || kind.is_symlink())
+                        && ljos_ir::Dialect::of(&name).is_some() =>
+                {
+                    components.push(path);
                 }
                 Ok(kind) if kind.is_file() && name == "qmldir" => qmldirs.push(path),
                 _ => {}
             }
         }
+        add_components(project, root, components, left_out);
     }
     // A `qmldir` names files, which have to be there first.
     qmldirs.sort();

@@ -88,7 +88,7 @@ impl Lts {
                     self.root.display()
                 );
             };
-            let source = std::fs::read_to_string(path)
+            let source = ljos_compiler::read_source(path)
                 .with_context(|| format!("cannot read {}", path.display()))?;
             if let Some(text) = lts::declare(key, &source) {
                 declarations.push((key.clone(), text));

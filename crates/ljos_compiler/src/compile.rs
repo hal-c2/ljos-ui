@@ -288,6 +288,10 @@ fn compile_alone<O: TypeOracle>(
         }
         return Err(diagnostics);
     }
+    // Said before what follows from it, that its type is not known.
+    diagnostics.extend(unread_shaders(project, key, &parsed.document, |span| {
+        lines.span(source, span)
+    }));
     let types = Types::new(&project.front, &project.oracle, key);
     // The extension says the mode (docs/DIALECT.md §4.23), or the compat
     // pass, whose lowered text is Ljós's API; what the file imports never
@@ -3550,16 +3554,47 @@ fn outside_project(key: &str) -> bool {
     key == ".." || key.starts_with("../") || key.starts_with('/')
 }
 
+/// The shaders the file `key` imports that are there and cannot be read
+/// ([`Project::unread_import`]).
+fn unread_shaders<O: TypeOracle>(
+    project: &Project<O>,
+    key: &str,
+    document: &LjosDocument<'_>,
+    span: impl Fn(Span) -> SourceSpan,
+) -> Vec<Diagnostic> {
+    let paths = document.imports.iter().filter_map(|import| {
+        let LjosImportSource::Path(path) = &import.source else {
+            return None;
+        };
+        ljos_front::project::is_shader(path).then_some((path, import.span))
+    });
+    paths
+        .filter_map(|(path, at)| {
+            let shader = project.front().import_dir(key, path);
+            let why = why_unread(project, &shader)?;
+            Some(Diagnostic::error(
+                Code::ScriptUnavailable,
+                format!("the shader \"{path}\" is unavailable: {why}"),
+                span(at),
+            ))
+        })
+        .collect()
+}
+
 /// Why the project does not have the script `key` though it may be there:
-/// it is [`outside_project`], or it cannot be read. Said of a script, a
-/// module a module imports and a worker's module.
+/// it cannot be read, or it is [`outside_project`] and nothing looked for
+/// it there (`ljos test` does). Said of a script, a module a module imports
+/// and a worker's module.
 fn why_not_read<O>(project: &Project<O>, key: &str) -> Option<String>
 where
     O: TypeOracle,
 {
-    if outside_project(key) {
-        return Some(OUTSIDE_PROJECT.to_owned());
-    }
+    why_unread(project, key).or_else(|| outside_project(key).then(|| OUTSIDE_PROJECT.to_owned()))
+}
+
+/// Why the script or the shader `key` was not read, where it is there and
+/// was not: said after "is unavailable: ".
+fn why_unread<O: TypeOracle>(project: &Project<O>, key: &str) -> Option<String> {
     let why = project.unread_import(key)?;
     Some(if why.starts_with("cannot ") {
         format!("it {why}")

@@ -47,7 +47,7 @@ pub use dump::dump;
 pub use natives::OracleNatives;
 pub use project::{
     CONTEXT_DECLARATIONS, Project, RootFiles, declared_beside, described_in, files_below,
-    files_below_naming, resource_dirs, resources, root_files, skipped_dir, why_unread,
+    files_below_naming, read_source, resource_dirs, resources, root_files, skipped_dir, why_unread,
 };
 pub use reload::{CompileFault, FileSet, ReloadSession, diff, diff_file};
 pub use roots::Roots;
@@ -188,7 +188,7 @@ pub enum Code {
     InvalidAssignment,
     /// A script in the file does not parse as JavaScript.
     ScriptSyntax,
-    /// A script the file imports cannot be used.
+    /// A script or a shader the file imports cannot be used.
     ScriptUnavailable,
     /// Objects a reload can tell apart only by their order.
     ReloadIdentity,
@@ -607,6 +607,7 @@ pub fn compile_text_beside<O: TypeOracle>(
         Some((key, dialect)) => (key, Some(dialect)),
         None => (key, None),
     };
+    let unread = project.keep_unread_imports();
     let mut added = Vec::with_capacity(beside.len());
     let mut shaders = Vec::new();
     let is_ljos =
@@ -660,6 +661,7 @@ pub fn compile_text_beside<O: TypeOracle>(
             project.remove(at);
         }
     }
+    project.put_unread_imports(unread);
     compiled
 }
 

@@ -38,11 +38,11 @@ pub fn write(
             ljos_compiler::Code::LtsGenerated.as_str()
         ));
     }
-    // One that cannot be read is said already, as a file left out. The
-    // others are declared without it, and the declaration it had stays: its
-    // file is there.
+    // One that cannot be read, a link too, is said already, as a file left
+    // out. The others are declared without it, and the declaration it had
+    // stays: its file is there.
     lts.modules
-        .retain(|(path, _)| std::fs::read_to_string(path).is_ok());
+        .retain(|(path, _)| ljos_compiler::read_source(path).is_ok());
     if outside.is_empty()
         && let Err(e) = lts.write()
     {
