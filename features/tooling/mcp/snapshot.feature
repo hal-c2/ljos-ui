@@ -106,6 +106,41 @@ Feature: Inspector snapshot
           - textinput "Search" value="milk" [e4] focused
         """
 
+    Scenario: What a control holds is its value, with the number beside the words
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          width: 400; height: 300
+          ComboBox { objectName: "size"; Accessible.name: "Size"; model: ["Small", "Medium"]; currentIndex: 1 }
+          SpinBox { objectName: "kg"; y: 50; Accessible.name: "Weight"; value: 7; textFromValue: v => v + " kg" }
+          SpinBox { objectName: "count"; y: 100; Accessible.name: "Count"; value: 3 }
+          Slider { objectName: "volume"; y: 150; Accessible.name: "Volume"; value: 0.5 }
+        }
+        """
+      And the inspector is connected
+      When the agent requests a snapshot
+      Then the snapshot matches "combobox \"Size\" value=\"Medium\" \[e\d+\] obj=size"
+      And the snapshot matches "spinbutton \"Weight\" value=\"7 kg\" \[e\d+\] obj=kg now=7"
+      And the snapshot matches "spinbutton \"Count\" value=3 \[e\d+\] obj=count"
+      And the snapshot matches "slider \"Volume\" value=0.5 \[e\d+\] obj=volume"
+
+    Scenario: A control is found by the value it holds
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          width: 400; height: 300
+          ComboBox { Accessible.name: "Size"; model: ["Small", "Medium"]; currentIndex: 1 }
+          ComboBox { y: 50; Accessible.name: "Colour"; model: ["Red", "Blue"] }
+        }
+        """
+      And the inspector is connected
+      When the agent searches for "role=combobox[value=\"Medium\"]"
+      Then the search finds 1 node
+
     Scenario: A control that can be used but has no name is flagged
       Given the QML:
         """qml
@@ -255,3 +290,18 @@ Feature: Inspector snapshot
       When the agent requests a snapshot
       Then the snapshot contains "\"Note\" value=<redacted> [e2] obj=note"
       And the snapshot does not contain "private note"
+
+    Scenario: A combo box that is typed in is masked with the field inside it
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        ComboBox {
+          objectName: "city"; Accessible.name: "City"
+          editable: true; model: ["private town"]
+        }
+        """
+      And the inspector is connected and masks every editable value
+      When the agent requests a snapshot
+      Then the snapshot matches "combobox \"City\" value=<redacted> \[e\d+\] obj=city"
+      And the snapshot does not contain "private town"

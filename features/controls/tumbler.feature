@@ -369,6 +369,19 @@ Feature: Tumbler
       When the property "currentIndex" of "t" is set to 4
       Then the "spinbutton" named "" is at 4 in the range 0 to 9
 
+    Scenario: A tumbler says the row it is at as the row shows it
+      Given an assistive technology is listening
+      When the property "Accessible.name" of "a" is set to "Axis"
+      Then the "spinbutton" named "Axis" has the value "x"
+      When the property "currentIndex" of "a" is set to 1
+      Then the "spinbutton" named "Axis" has the value "y"
+      And the "spinbutton" named "Axis" is at 1 in the range 0 to 1
+
+    Scenario: A tumbler without rows says none
+      Given an assistive technology is listening
+      When the property "Accessible.name" of "e" is set to "Empty"
+      Then the "spinbutton" named "Empty" has the value ""
+
     Scenario: An assistive technology can ask for the next row
       Given an assistive technology is listening
       When an assistive technology asks the "spinbutton" named "" to increase

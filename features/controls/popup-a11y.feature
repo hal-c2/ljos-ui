@@ -187,6 +187,39 @@ Feature: Popups with an assistive technology
       When the property "currentIndex" of "c" is set to 2
       Then the object "c" is exposed as a "combobox" named "Three"
 
+    @api-QtQuick.Controls.ComboBox.displayText
+    Scenario: What is chosen is the value of a combo box, and follows the choice
+      Then the "combobox" named "One" has the value "One"
+      When the property "currentIndex" of "c" is set to 2
+      Then the "combobox" named "Three" has the value "Three"
+
+    Scenario: A combo box the application names still says what is chosen
+      When the property "Accessible.name" of "c" is set to "Size"
+      Then the "combobox" named "Size" has the value "One"
+      When the user clicks the "combobox" "Size"
+      And the user clicks the "listitem" "Two"
+      Then the "combobox" named "Size" has the value "Two"
+
+    @api-QtQuick.Controls.ComboBox.displayText
+    Scenario: A text the application shows for the choice is the value
+      When the property "Accessible.name" of "c" is set to "Size"
+      And the property "displayText" of "c" is set to "Size: One"
+      Then the "combobox" named "Size" has the value "Size: One"
+
+    @api-QtQuick.Controls.ComboBox.editText
+    Scenario: What is typed into an editable combo box is its value
+      When the property "Accessible.name" of "c" is set to "Size"
+      And the property "editable" of "c" is set to true
+      Then the "combobox" named "Size" has the value "One"
+      When the property "editText" of "c" is set to "Tw"
+      Then the "combobox" named "Size" has the value "Tw"
+      And the property "currentIndex" of "c" is 0
+
+    Scenario: A combo box with nothing chosen has an empty value
+      When the property "Accessible.name" of "c" is set to "Size"
+      And the property "currentIndex" of "c" is set to -1
+      Then the "combobox" named "Size" has the value ""
+
     Scenario: The rows of a closed combo box are not in the tree
       Then the accessibility tree has no "listitem" named "Two"
 
