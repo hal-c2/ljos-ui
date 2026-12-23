@@ -5,7 +5,7 @@
 
 use crate::support;
 
-use ljos_engine::{Font, Value, Vector3d};
+use ljos_engine::{Font, OverrideContent, RestoreMode, Value, Vector3d};
 use support::engine;
 
 #[test]
@@ -263,5 +263,57 @@ Item {
         seen.as_str(),
         "true/12,true/12,false/12,false/13,true/13,true/12,false/12,false/13,true,1"
     );
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// A cover shows a font over one whose members are bound. What a script
+/// gives another member meanwhile goes on the covered font and is seen once
+/// the cover is off, and the members there go on following.
+#[test]
+fn a_member_given_under_a_cover_leaves_the_others_bound() {
+    let h = engine();
+    for give in ["bindIt", "writeIt"] {
+        let root = h.load(
+            r##"import QtQuick
+Item {
+  id: root
+  property int size: 12
+  property bool on: true
+  Text {
+    id: label
+    objectName: "label"
+    font.pixelSize: root.size
+    font.italic: root.on
+    property alias bold: label.font.bold
+  }
+  function bindIt() { label.bold = Qt.binding(() => root.on) }
+  function writeIt() { label.bold = true }
+  readonly property string is: [label.font.pixelSize, label.font.italic, label.font.bold].join()
+}
+"##,
+        );
+        let e = &h.engine;
+        let is = || h.get(root, "is").to_js_string();
+        let label = h.find(root, "label");
+        let font = e.property_index(label, "font").unwrap();
+        let cover = e
+            .push_cover(
+                label,
+                font,
+                OverrideContent::Value(Value::Font(Font::default().into())),
+            )
+            .unwrap();
+        e.invoke_by_name(root, give, &[]).unwrap();
+        let shown = is();
+        assert!(shown.ends_with("false,false"), "{give}: {shown:?}");
+        e.remove_override(label, font, cover, RestoreMode::BindingOrValue)
+            .unwrap();
+        assert_eq!(is(), "12,true,true", "{give}");
+        h.set(root, "size", Value::Int(24));
+        assert_eq!(is(), "24,true,true", "{give}");
+        h.set(root, "on", Value::Bool(false));
+        let bold = if give == "writeIt" { "true" } else { "false" };
+        assert_eq!(is(), format!("24,false,{bold}"), "{give}");
+    }
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }

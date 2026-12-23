@@ -1863,7 +1863,8 @@ impl Engine {
                     }
                     _ => members,
                 };
-                self.apply_value_members(inst, on, &members, &path, whole);
+                let before = self.members_given(at.obj, at.prop);
+                self.apply_value_members(inst, on, &members, &path, whole, Some(before));
                 at
             }
             Placed::Member { at, members, leaf } => {
@@ -2139,10 +2140,12 @@ impl Engine {
                     return Err("the component an object is made from gives the value");
                 }
                 if apply {
+                    let before = self.members_given(at.obj, at.prop);
                     self.in_place_reset_to_new(&at);
                     if let Some(g) = new.grouped.iter().find(|g| g.path[..] == p[..]) {
                         let whole = super::super::whole_binding(&new.members, &g.path);
-                        self.apply_value_members(inst, obj, &g.members, &g.path, whole);
+                        let members = &g.members;
+                        self.apply_value_members(inst, obj, members, &g.path, whole, Some(before));
                     }
                     self.reload_forget_assigned(&at);
                 }

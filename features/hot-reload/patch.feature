@@ -116,6 +116,86 @@ Feature: What a reload changes
       Then the property "font.pixelSize" of "label" is 24
       And the property "font.bold" of "label" is false
 
+    Scenario: The member keeps its value on a whole font of the same object
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          property var nothing
+          Text { id: other; font.italic: root.strong }
+          Text { objectName: "label"; font: other.font; font.pixelSize: root.n; font.bold: root.strong }
+        }
+        """
+      When the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          property var nothing
+          Text { id: other; font.italic: root.strong }
+          Text { objectName: "label"; font: other.font; font.pixelSize: root.nothing.x; font.bold: root.strong }
+        }
+        """
+      And a reload happens
+      Then the property "font.pixelSize" of "label" is 24
+      And the property "font.italic" of "label" is true
+      When the property "strong" of "root" is set to false
+      Then the property "font.pixelSize" of "label" is 24
+      And the property "font.bold" of "label" is false
+      And the property "font.italic" of "label" is false
+
+    Scenario: A member that fails keeps its value when another is no longer given
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          property var nothing
+          Text { id: other; font.italic: root.strong }
+          Text { objectName: "label"; font.pixelSize: root.n; font.bold: root.strong }
+        }
+        """
+      When the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          property var nothing
+          Text { id: other; font.italic: root.strong }
+          Text { objectName: "label"; font.pixelSize: root.nothing.x; font.bold: root.strong }
+        }
+        """
+      And a reload happens
+      And the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 24
+          property bool strong: true
+          property var nothing
+          Text { id: other; font.italic: root.strong }
+          Text { objectName: "label"; font.pixelSize: root.nothing.x }
+        }
+        """
+      And a reload happens
+      Then the property "font.pixelSize" of "label" is 24
+      And the property "font.bold" of "label" is false
+
   Rule: A changed handler or function runs its new body
 
     Background:

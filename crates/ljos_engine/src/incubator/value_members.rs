@@ -48,7 +48,26 @@ pub(crate) enum Give {
 enum Start {
     Value(Value),
     /// The binding of the whole property (`font: other.font`), run first.
-    Whole(Code),
+    Whole(Whole),
+}
+
+#[derive(Clone)]
+struct Whole {
+    code: Code,
+    /// As [`Bound::last`].
+    last: Option<Value>,
+    /// As [`Bound::refused`].
+    refused: Option<Value>,
+}
+
+impl Start {
+    fn whole(code: Code) -> Self {
+        Start::Whole(Whole {
+            code,
+            last: None,
+            refused: None,
+        })
+    }
 }
 
 struct Bound {
@@ -86,6 +105,15 @@ pub(crate) struct ValueMembers {
     // Qt 6.11: a bound member has the last word over one given as it is,
     // whichever was given later (`pixelSize: size` over `pointSize: 9`).
     bound: Vec<Bound>,
+}
+
+/// What the bindings of a value last gave, for those that take their place
+/// when the file is edited: one that fails from then on leaves its member
+/// what it was.
+#[derive(Default)]
+pub(super) struct Given {
+    whole: Option<Value>,
+    members: Vec<(Atom, Value)>,
 }
 
 pub(crate) type SharedMembers = Rc<RefCell<ValueMembers>>;
@@ -140,6 +168,47 @@ impl ValueMembers {
         });
     }
 
+    fn given(&self) -> Given {
+        let bound = self.bound.iter();
+        let bound = bound.filter_map(|b| Some((b.name.clone(), b.last.clone()?)));
+        Given {
+            whole: match &self.start {
+                Start::Value(_) => None,
+                Start::Whole(whole) => whole.last.clone(),
+            },
+            members: self.fixed.iter().cloned().chain(bound).collect(),
+        }
+    }
+
+    /// What has given nothing yet last gave what it did in `before`.
+    fn goes_on_from(&mut self, before: Given) {
+        if let Start::Whole(whole) = &mut self.start
+            && whole.last.is_none()
+        {
+            whole.last = before.whole;
+        }
+        for (name, v) in before.members {
+            if let Some(b) = self.bound.iter_mut().find(|b| b.name == name) {
+                b.last.get_or_insert(v);
+            }
+        }
+    }
+
+    /// The value as its last run left it, which nothing shows under a
+    /// cover. None where the whole has given none yet.
+    pub(crate) fn stands(&self) -> Option<Value> {
+        let start = match &self.start {
+            Start::Value(v) => v.clone(),
+            Start::Whole(whole) => whole.last.clone()?,
+        };
+        let bound = self.bound.iter();
+        let bound = bound.filter_map(|b| Some((&b.name, b.last.as_ref()?)));
+        let fixed = self.fixed.iter().map(|(name, v)| (name, v));
+        Some(fixed.chain(bound).fold(start, |on, (name, v)| {
+            on.with_member(&self.ty, name, v).unwrap_or(on)
+        }))
+    }
+
     /// What was bound whole is `v` from now on; the bound members stay.
     pub(crate) fn end_whole(&mut self, v: Value) {
         if matches!(self.start, Start::Whole(_)) {
@@ -164,6 +233,45 @@ impl ValueMembers {
         }
     }
 
+    /// What the members stand on, from one run of the binding of the whole
+    /// value. One that fails, or gives what the property does not take,
+    /// leaves it as it was, and the members are run all the same.
+    fn run_whole(
+        this: &RefCell<Self>,
+        e: &Engine,
+        (obj, prop): (ObjectId, PropIndex),
+        ty: &TypeTag,
+        was: Whole,
+        held: bool,
+    ) -> Value {
+        let (i, expr) = was.code.get();
+        let given = e.eval_expr(&i, expr, ty, &[]);
+        let taken = given.as_ref().map(|w| ty.coerce(&e.plain(w)));
+        // A script it ran may have written the property, which ends it.
+        let note = |last: Option<Value>, refused: Option<Value>| {
+            if let Start::Whole(now) = &mut this.borrow_mut().start {
+                now.last = last;
+                now.refused = refused;
+            }
+        };
+        match (given, taken) {
+            (_, Some(Ok(w))) => {
+                note(Some(w.clone()), None);
+                return w;
+            }
+            (Some(given), Some(Err(why))) if held || was.refused.as_ref() != Some(&given) => {
+                let why = e.refusal(&given, &why.into());
+                note(was.last.clone(), Some(given));
+                e.warn(match bound_at(&was.code) {
+                    Some(at) => format!("{at}: {why}"),
+                    None => why,
+                });
+            }
+            _ => {}
+        }
+        was.last.unwrap_or_else(|| e.peek(obj, prop))
+    }
+
     /// One run of the binding on `obj`'s `prop`, inside
     /// [`Engine::run_binding`]. Nothing is borrowed while a script runs: it
     /// may give the property another member.
@@ -178,10 +286,8 @@ impl ValueMembers {
         };
         let mut v = match start {
             Start::Value(v) => v,
-            Start::Whole(code) => {
-                let (i, expr) = code.get();
-                let w = e.eval_expr(&i, expr, &ty, &[])?;
-                let w = ty.coerce(&e.plain(&w)).ok()?;
+            Start::Whole(whole) => {
+                let w = Self::run_whole(this, e, (obj, prop), &ty, whole, held);
                 this.borrow()
                     .fixed
                     .iter()
@@ -286,7 +392,7 @@ impl Engine {
     pub(crate) fn members_bound(&self, obj: ObjectId, prop: PropIndex) -> Option<SharedMembers> {
         let node = self.node_if_any(obj, prop)?;
         let g = &self.inner.graph;
-        if !g.is_bound(node) {
+        if !g.written_is_bound(node) {
             return None;
         }
         self.extension::<BoundMembers>()
@@ -308,6 +414,15 @@ impl Engine {
             return None;
         }
         self.members_bound(obj, prop)
+    }
+
+    /// What the property's own members of `prop` last gave, for an edit of
+    /// the file that gives them again.
+    pub(super) fn members_given(&self, obj: ObjectId, prop: PropIndex) -> Given {
+        let (obj, prop) = self.redirect(obj, prop);
+        self.own_members_bound(obj, prop)
+            .map(|members| members.borrow().given())
+            .unwrap_or_default()
     }
 
     /// The override `id` let go of `at`: members bound over its value are
@@ -393,8 +508,8 @@ impl Engine {
     /// binding the same object gives the whole property (`font: other.font`),
     /// which replaces all the component gives; each run starts from the
     /// whole value as it is then, and the members written on their own go
-    /// on top. Returns false when `path` does not lead to a value-type
-    /// property.
+    /// on top. An edit of the file says what the members had `before`.
+    /// Returns false when `path` does not lead to a value-type property.
     pub(super) fn apply_value_members(
         &self,
         inst: &Rc<Instance>,
@@ -402,6 +517,7 @@ impl Engine {
         m: &Members,
         path: &[ljos_ir::Text],
         whole: Option<&PropertyBinding>,
+        before: Option<Given>,
     ) -> bool {
         let Some((Target { obj, prop }, ty)) = self.value_target(on, path) else {
             return false;
@@ -416,9 +532,9 @@ impl Engine {
             Some(live) => &**live,
             None => {
                 let start = match whole {
-                    Some(pb) => Start::Whole(self.reload_code(inst, pb.expr)),
+                    Some(pb) => Start::whole(self.reload_code(inst, pb.expr)),
                     None => match self.component_whole(inst, on, (obj, prop)) {
-                        Some(code) => Start::Whole(code),
+                        Some(code) => Start::whole(code),
                         None => Start::Value(self.untrack(|| self.read(obj, prop))),
                     },
                 };
@@ -428,6 +544,9 @@ impl Engine {
         let (gave, first) = self.give_members(inst, obj, m, path, &ty, members);
         if !gave && whole.is_none() {
             return true;
+        }
+        if let Some(before) = before {
+            members.borrow_mut().goes_on_from(before);
         }
         let settled = members.borrow().settled();
         if let Some(v) = settled {
