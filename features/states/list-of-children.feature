@@ -261,6 +261,68 @@ Feature: A state or a Binding gives an item other children for a while
       | RestoreValue          | other:1 two:1 two:1 two:1     |
       | RestoreBindingOrValue | other:1 two:1 other:1 own:1   |
 
+  Scenario Outline: Of two Bindings that give <form> with <mode> the <order> one lets go first of a list that <has>
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        width: 100; height: 100
+        property bool on: false
+        property bool second: false
+        property string seen: ""
+        // The names of the entries, then how many items have it for parent.
+        function note() {
+          let names = []
+          for (let i = 0; i < inner.children.length; ++i) names.push(inner.children[i].objectName)
+          const held = [own, two, other].filter(o => o.parent === inner).length
+          seen += (seen ? " " : "") + names + ":" + held
+        }
+        function move() {
+          <given>
+          on = true
+          second = true
+          note()
+          <first> = false
+          note()
+          <then> = false
+          note()
+        }
+        Item { id: own; objectName: "own" }
+        Item { id: two; objectName: "two" }
+        Item { id: other; objectName: "other" }
+        Item { id: inner<bound> }
+        <one>
+        <two>
+      }
+      """
+    When the method "move" of "root" is called
+    Then the property "seen" of "root" is "<seen>"
+
+    Examples:
+      | form      | mode                  | order   | has            | bound             | given                  | first  | then   | one                                                                                                                      | two                                                                                                                        | seen                  |
+      | a value   | RestoreNone           | earlier | has a binding  | ; children: [own] |                        | on     | second | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreNone }           | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreNone }           | two:1 two:1 two:1     |
+      | a value   | RestoreBinding        | earlier | has a binding  | ; children: [own] |                        | on     | second | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreBinding }        | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreBinding }        | two:1 two:1 two:1     |
+      | a value   | RestoreValue          | earlier | has a binding  | ; children: [own] |                        | on     | second | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreValue }          | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreValue }          | two:1 two:1 other:1   |
+      | a value   | RestoreBindingOrValue | earlier | has a binding  | ; children: [own] |                        | on     | second | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreBindingOrValue } | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreBindingOrValue } | two:1 two:1 other:1   |
+      | a value   | RestoreNone           | earlier | has no binding |                   | inner.children = [own] | on     | second | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreNone }           | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreNone }           | two:1 two:1 two:1     |
+      | a value   | RestoreBinding        | earlier | has no binding |                   | inner.children = [own] | on     | second | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreBinding }        | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreBinding }        | two:1 two:1 two:1     |
+      | a value   | RestoreValue          | earlier | has no binding |                   | inner.children = [own] | on     | second | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreValue }          | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreValue }          | two:1 two:1 other:1   |
+      | a value   | RestoreBindingOrValue | earlier | has no binding |                   | inner.children = [own] | on     | second | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreBindingOrValue } | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreBindingOrValue } | two:1 two:1 other:1   |
+      | a binding | RestoreNone           | earlier | has a binding  | ; children: [own] |                        | on     | second | Binding { when: root.on; restoreMode: Binding.RestoreNone; inner.children: [other] }                                     | Binding { when: root.second; restoreMode: Binding.RestoreNone; inner.children: [two] }                                     | two:1 two:1 two:1     |
+      | a binding | RestoreBinding        | earlier | has a binding  | ; children: [own] |                        | on     | second | Binding { when: root.on; restoreMode: Binding.RestoreBinding; inner.children: [other] }                                  | Binding { when: root.second; restoreMode: Binding.RestoreBinding; inner.children: [two] }                                  | two:1 two:1 other:1   |
+      | a binding | RestoreValue          | earlier | has a binding  | ; children: [own] |                        | on     | second | Binding { when: root.on; restoreMode: Binding.RestoreValue; inner.children: [other] }                                    | Binding { when: root.second; restoreMode: Binding.RestoreValue; inner.children: [two] }                                    | two:1 two:1 two:1     |
+      | a binding | RestoreBindingOrValue | earlier | has a binding  | ; children: [own] |                        | on     | second | Binding { when: root.on; restoreMode: Binding.RestoreBindingOrValue; inner.children: [other] }                           | Binding { when: root.second; restoreMode: Binding.RestoreBindingOrValue; inner.children: [two] }                           | two:1 two:1 other:1   |
+      | a value   | RestoreNone           | later   | has a binding  | ; children: [own] |                        | second | on     | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreNone }           | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreNone }           | two:1 two:1 two:1     |
+      | a value   | RestoreBinding        | later   | has a binding  | ; children: [own] |                        | second | on     | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreBinding }        | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreBinding }        | two:1 two:1 two:1     |
+      | a value   | RestoreValue          | later   | has a binding  | ; children: [own] |                        | second | on     | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreValue }          | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreValue }          | two:1 other:1 other:1 |
+      | a value   | RestoreBindingOrValue | later   | has a binding  | ; children: [own] |                        | second | on     | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreBindingOrValue } | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreBindingOrValue } | two:1 other:1 own:1   |
+      | a value   | RestoreNone           | later   | has no binding |                   | inner.children = [own] | second | on     | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreNone }           | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreNone }           | two:1 two:1 two:1     |
+      | a value   | RestoreBinding        | later   | has no binding |                   | inner.children = [own] | second | on     | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreBinding }        | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreBinding }        | two:1 two:1 two:1     |
+      | a value   | RestoreValue          | later   | has no binding |                   | inner.children = [own] | second | on     | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreValue }          | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreValue }          | two:1 other:1 own:1   |
+      | a value   | RestoreBindingOrValue | later   | has no binding |                   | inner.children = [own] | second | on     | Binding { target: inner; property: "children"; value: other; when: root.on; restoreMode: Binding.RestoreBindingOrValue } | Binding { target: inner; property: "children"; value: two; when: root.second; restoreMode: Binding.RestoreBindingOrValue } | two:1 other:1 own:1   |
+
   Scenario Outline: <what> lets go of what a Pane holds
     Given the QML:
       """qml

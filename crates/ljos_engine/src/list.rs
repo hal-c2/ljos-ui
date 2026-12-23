@@ -45,6 +45,9 @@ struct Givers {
 struct Cover {
     id: u32,
     live: Option<Live>,
+    /// `live` was given entries that follow nothing
+    /// ([`Engine::write_cover`]).
+    plain: bool,
     /// The list was assigned or bound since: `live` is what it was bound to.
     overruled: bool,
     /// The entries the list had when it was covered.
@@ -64,6 +67,13 @@ impl Givers {
         if let Some(c) = self.covers.last_mut() {
             c.overruled = true;
         }
+    }
+}
+
+impl Cover {
+    /// Whether what it gives is entries and no binding.
+    fn gives_entries(&self) -> bool {
+        self.plain && !self.overruled
     }
 }
 
@@ -457,6 +467,7 @@ impl Engine {
             givers.covers.push(Cover {
                 id,
                 live: None,
+                plain: false,
                 overruled: false,
                 had,
             });
@@ -480,6 +491,12 @@ impl Engine {
     /// other cover is over it, also where the list was assigned since.
     pub fn write_cover(&self, covered: CoveredList, value: Value) -> Result<(), EngineError> {
         let CoveredList { obj, prop, id } = covered;
+        let bound = self.extension::<ListBindings>();
+        if let Some(givers) = bound.of.borrow_mut().get_mut(&(obj, prop))
+            && let Some(cover) = givers.covers.iter_mut().find(|c| c.id == id)
+        {
+            cover.plain = true;
+        }
         self.bind_list_from(obj, prop, move |_| Some(value.clone()), Some(id))
     }
 
@@ -494,7 +511,12 @@ impl Engine {
     /// Takes a cover off as a `Binding` that lets go does, which is what
     /// [`Engine::let_go_override`] is to a layer: what was assigned or
     /// bound to the list since stays, and one that had no binding gets the
-    /// entries it had when `mode` restores values.
+    /// entries it had when `mode` restores values. The plain entries of a
+    /// cover under it are such entries and no binding.
+    ///
+    /// From under another cover it hands on what it was bound to in place
+    /// of what was under it: that is what the other one finds there when it
+    /// lets go in its turn, and nothing when these were plain entries.
     pub fn let_go_list(&self, covered: CoveredList, mode: RestoreMode) -> Result<(), EngineError> {
         self.take_cover_off(covered, mode, true)
     }
@@ -519,23 +541,43 @@ impl Engine {
             };
             let on_top = at + 1 == givers.covers.len();
             let mut cover = givers.covers.remove(at);
-            let under = givers.in_force();
-            if on_top && gives_way && cover.overruled {
-                stopped = core::mem::replace(under, cover.live.take());
-            } else if on_top && under.is_none() {
-                had = Some(cover.had).filter(|_| gives_way && values);
-            } else if on_top && bindings {
-                again = under.clone();
-            } else if on_top {
-                // Qt 6.11: `RestoreValue` puts back only what a list with no
-                // binding had; one that was bound keeps what it was given.
-                stopped = under.take();
-            }
-            if on_top
-                && again.is_none()
-                && let Some(c) = givers.covers.last_mut()
-            {
-                c.overruled = true;
+            if on_top {
+                let entries = gives_way && givers.covers.last().is_some_and(Cover::gives_entries);
+                let shows_under = if entries { values } else { bindings };
+                let under = givers.in_force();
+                if gives_way && cover.overruled {
+                    stopped = core::mem::replace(under, cover.live.take());
+                } else if under.is_none() {
+                    had = Some(cover.had).filter(|_| gives_way && values);
+                } else if shows_under {
+                    again = under.clone();
+                } else {
+                    // Qt 6.11: `RestoreValue` puts back only what a list with
+                    // no binding had; one that was bound keeps what it was
+                    // given.
+                    stopped = under.take();
+                }
+                if again.is_none() {
+                    givers.overrule();
+                }
+            } else if gives_way {
+                // Qt 6.11: a `Binding` that lets go from under another ends
+                // the binding it covered and leaves its own, whatever its
+                // `restoreMode`: the other one restores that.
+                let left = if cover.gives_entries() {
+                    None
+                } else {
+                    cover.live.take()
+                };
+                let under = match at.checked_sub(1) {
+                    Some(below) => {
+                        let below = &mut givers.covers[below];
+                        below.overruled = true;
+                        &mut below.live
+                    }
+                    None => &mut givers.own,
+                };
+                stopped = core::mem::replace(under, left);
             }
             cover.live
         };

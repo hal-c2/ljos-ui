@@ -289,3 +289,78 @@ fn a_cover_under_another_waits_for_it_to_go() {
     e.let_go_list(second, RestoreMode::Value).unwrap();
     assert_eq!(kids(&e, a), [d]);
 }
+
+/// Of two `Binding`s on a list, whichever lets go first, what the list ends
+/// with: that a `Binding` gives entries or follows something decides it, and
+/// whether the list had a binding.
+#[test]
+fn two_covers_let_go_in_either_order() {
+    use RestoreMode::{Binding, BindingOrValue, None as Nothing, Value as Values};
+
+    #[derive(Clone, Copy, Debug)]
+    enum Goes {
+        Under,
+        Top,
+    }
+    let e = Engine::new();
+    // The list has `own`, the first cover gives `a`, the second `b`.
+    let run = |plain: bool, is_bound: bool, first_to_go: Goes, mode: RestoreMode| {
+        let [list_of, own, a, b] = holders(&e);
+        let given = |o: ObjectId| {
+            if plain {
+                OverrideContent::Value(list(&[o]))
+            } else {
+                OverrideContent::Binding(Box::new(move |_| list(&[o])))
+            }
+        };
+        if is_bound {
+            e.bind(list_of, KIDS, move |_| list(&[own])).unwrap();
+        } else {
+            e.list_append(list_of, KIDS, own).unwrap();
+        }
+        let under = e.cover_list(list_of, KIDS, given(a)).unwrap();
+        let top = e.cover_list(list_of, KIDS, given(b)).unwrap();
+        let order = match first_to_go {
+            Goes::Under => [under, top],
+            Goes::Top => [top, under],
+        };
+        order.map(|cover| {
+            e.let_go_list(cover, mode).unwrap();
+            let now = kids(&e, list_of);
+            assert_eq!(e.visual_children(list_of), now);
+            match now[..] {
+                [o] if o == own => "own",
+                [o] if o == a => "a",
+                [o] if o == b => "b",
+                _ => panic!("the list has {now:?}"),
+            }
+        })
+    };
+
+    for (plain, first, mode, unbound, bound) in [
+        (true, Goes::Under, Nothing, ["b", "b"], ["b", "b"]),
+        (true, Goes::Under, Binding, ["b", "b"], ["b", "b"]),
+        (true, Goes::Under, Values, ["b", "a"], ["b", "a"]),
+        (true, Goes::Under, BindingOrValue, ["b", "a"], ["b", "a"]),
+        (false, Goes::Under, Nothing, ["b", "b"], ["b", "b"]),
+        (false, Goes::Under, Binding, ["b", "a"], ["b", "a"]),
+        (false, Goes::Under, Values, ["b", "b"], ["b", "b"]),
+        (false, Goes::Under, BindingOrValue, ["b", "a"], ["b", "a"]),
+        (true, Goes::Top, Nothing, ["b", "b"], ["b", "b"]),
+        (true, Goes::Top, Binding, ["b", "b"], ["b", "b"]),
+        (true, Goes::Top, Values, ["a", "own"], ["a", "a"]),
+        (true, Goes::Top, BindingOrValue, ["a", "own"], ["a", "own"]),
+        (false, Goes::Top, Nothing, ["b", "b"], ["b", "b"]),
+        (false, Goes::Top, Binding, ["a", "a"], ["a", "own"]),
+        (false, Goes::Top, Values, ["b", "b"], ["b", "b"]),
+        (false, Goes::Top, BindingOrValue, ["a", "own"], ["a", "own"]),
+    ] {
+        for (is_bound, seen) in [(false, unbound), (true, bound)] {
+            assert_eq!(
+                run(plain, is_bound, first, mode),
+                seen,
+                "plain: {plain}, {first:?} goes first, {mode:?}, bound: {is_bound}"
+            );
+        }
+    }
+}
