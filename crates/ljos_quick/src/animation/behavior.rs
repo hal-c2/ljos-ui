@@ -72,7 +72,7 @@ impl Default for Behavior {
 
 /// The `targetProperty` group of [`Behavior`]: what it was declared on.
 #[derive(Debug, Default, LjosObject)]
-#[ljos(name = "BehaviorTarget", uncreatable)]
+#[ljos(name = "BehaviorTarget", uncreatable, plain_object)]
 pub struct BehaviorTarget {
     #[ljos(notify, readonly)]
     pub name: Atom,

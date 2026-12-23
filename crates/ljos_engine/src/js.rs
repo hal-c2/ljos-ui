@@ -1272,20 +1272,22 @@ fn group_proxy<'js>(
     name: &str,
 ) -> rquickjs::Result<JsValue> {
     let prefix = format!("{name}.");
-    let leaves: Vec<JsValue> = engine
-        .meta_of(obj)
-        .map(|m| {
-            m.properties
-                .iter()
-                .filter_map(|p| p.name.strip_prefix(prefix.as_str()))
-                .map(|l| JsValue::String(l.to_owned()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut leaves = Vec::new();
+    // A group's own type says whether Qt has a value there (`button.icon`).
+    let mut value = false;
+    if let Some(m) = engine.meta_of(obj) {
+        for p in &m.properties {
+            if let Some(leaf) = p.name.strip_prefix(prefix.as_str()) {
+                leaves.push(JsValue::String(leaf.to_owned()));
+                value |=
+                    matches!(p.access, PropertyAccess::Group { meta, .. } if meta.plain_object);
+            }
+        }
+    }
     let make: rquickjs::Function = scope.globals().get("__ljos_group")?;
     let wrapper = scope.wrapper(obj_to_u64(obj))?;
     let leaves = scope.to_value(&JsValue::Array(leaves))?;
-    let v: rquickjs::Value = make.call((wrapper, prefix, leaves))?;
+    let v: rquickjs::Value = make.call((wrapper, prefix, leaves, value))?;
     scope.from_value(&v)
 }
 
@@ -2652,11 +2654,12 @@ const PRELUDE: &str = r##"
     throw new Error("Invalid attempt to destroy() an indestructible object");
   };
   const groups = new WeakSet();
-  // Asked of the set, as an object of a script's own may have any member.
+  // Those that are objects to Qt, not values. Asked of the set, as an object
+  // of a script's own may have any member.
   g.__ljos_isGroup = (v) => groups.has(v);
-  g.__ljos_group = function (obj, prefix, leaves) {
+  g.__ljos_group = function (obj, prefix, leaves, value) {
     const o = {};
-    groups.add(o);
+    if (!value) groups.add(o);
     // What assigning the group elsewhere copies.
     Object.defineProperty(o, "__ljosGroupOf", { value: obj });
     Object.defineProperty(o, "__ljosGroupPrefix", { value: prefix });
@@ -2668,8 +2671,8 @@ const PRELUDE: &str = r##"
       });
     }
     // An object of its owner's, as Qt has it, so no script's to destroy.
-    // `icon` is a value there, which has no such method.
-    if (prefix !== "icon." && !leaves.includes("destroy")) {
+    // One that is a value there (`icon`) has no such method.
+    if (!value && !leaves.includes("destroy")) {
       Object.defineProperty(o, "destroy", { value: groupStays });
     }
     return o;

@@ -427,7 +427,7 @@ impl Default for WheelEventObject {
 /// the pointer that presses it is. Empty, with `id` -1, while nothing
 /// presses the handler.
 #[derive(Debug, LjosObject)]
-#[ljos(name = "HandlerPoint", uncreatable)]
+#[ljos(name = "HandlerPoint", uncreatable, plain_object)]
 pub struct HandlerPoint {
     /// In the handler's item.
     #[ljos(notify, readonly)]

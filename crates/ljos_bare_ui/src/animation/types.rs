@@ -249,7 +249,7 @@ pub struct Easing {
 
 /// The `easing` group of a [`PropertyAnimation`].
 #[derive(Debug, LjosObject)]
-#[ljos(name = "EasingCurve", uncreatable, enums = easing_enums)]
+#[ljos(name = "EasingCurve", uncreatable, plain_object, enums = easing_enums)]
 pub struct EasingGroup {
     /// `Easing.Type`.
     #[ljos(notify, rename = "type", enumeration = "Type")]
