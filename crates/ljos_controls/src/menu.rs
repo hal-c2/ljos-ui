@@ -37,7 +37,7 @@ use crate::action::Action;
 use crate::button::{AbstractButton, Icon};
 use crate::containers::{Page, host_append, host_insert};
 use crate::control::{Control, focus_policy, takes_input};
-use crate::parts::{PartKind, manage_part};
+use crate::parts::{self, PartKind, manage_part};
 use crate::popup::{self, POPUP, Popup};
 use crate::rows;
 use crate::util::{bind_default, check, flag, is_a, num, object, set_computed};
@@ -174,6 +174,8 @@ pub(crate) struct MenuState {
     /// The delegate as it stood when the first declared child came, which
     /// makes the items of the declared actions and menus.
     declared_delegate: Cell<Option<Option<ObjectId>>>,
+    /// The content item the rows were last laid out in.
+    laid_in: Cell<Option<ObjectId>>,
 }
 
 /// `Menu`.
@@ -800,24 +802,51 @@ fn rows_home(e: &Engine, menu: ObjectId) -> Option<ObjectId> {
 /// Gives back to the menu the items [`lend_until_complete`] lent, and
 /// puts among the rows what joined the menu before it had them.
 fn home_early(e: &Engine, menu: ObjectId) -> Result<(), EngineError> {
-    let mut early = items(e, menu);
-    for &item in &early {
+    for item in items(e, menu) {
         if made_for(e, menu, item).is_some_and(|f| e.owner(item) == Some(f)) {
             e.set_owner(item, Some(menu))?;
         }
     }
+    home_strays(e, menu)
+}
+
+/// Puts among the menu's rows its items, and the repeaters of its items,
+/// that are nowhere.
+fn home_strays(e: &Engine, menu: ObjectId) -> Result<(), EngineError> {
     let Some(home) = rows_home(e, menu) else {
         return Ok(());
     };
+    let mut strays = items(e, menu);
     if let Some(st) = state_of(e, menu) {
-        early.extend(st.repeaters.borrow().iter().copied());
+        strays.extend(st.repeaters.borrow().iter().copied());
     }
-    for obj in early {
+    for obj in strays {
         if e.is_alive(obj) && e.untrack(|| e.visual_parent(obj)).is_none() {
             e.warn_if_inside(obj, set_parent_item(e, obj, Some(home)))?;
         }
     }
     Ok(())
+}
+
+/// Puts the items in a content item that is no view and took the place of
+/// `replaced`: a list in that one holds them still, and would take them
+/// along when it goes.
+fn bring_home(
+    e: &Engine,
+    menu: ObjectId,
+    st: &MenuState,
+    replaced: Option<ObjectId>,
+) -> Result<(), EngineError> {
+    // The popup's own item may hear of the change after the menu does.
+    if let Some((item, replaced)) = popup::item_of(e, menu).zip(replaced) {
+        parts::replaced(e, item, replaced);
+    }
+    if let Some(model) = st.model.get().filter(|m| e.is_alive(*m))
+        && let Some(rows) = object_model_rows(e, model)
+    {
+        rows.recall(e);
+    }
+    home_strays(e, menu)
 }
 
 /// The action or sub-menu the menu made `item` for.
@@ -1142,6 +1171,10 @@ fn layout(e: &Engine, menu: ObjectId) -> Result<(), EngineError> {
         return Ok(());
     };
     let in_view = placed_by_view(e, ci);
+    let before = st.laid_in.replace(Some(ci));
+    if before != Some(ci) && !in_view {
+        e.untrack(|| bring_home(e, menu, &st, before))?;
+    }
     let width = num(e, ci, Item::WIDTH.index);
     e.untrack(|| hold_places(e, &st, !in_view))?;
     // One item after the other, not a list of them all: this runs for each

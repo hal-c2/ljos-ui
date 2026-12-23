@@ -20,7 +20,7 @@ use std::rc::Rc;
 use ljos_a11y::Role;
 use ljos_engine::{
     Atom, ConnectionId, DelegateHost, DelegateRows, Delegates, Engine, EngineError, ItemModel,
-    ModelChange, ObjectId, Prop, PropIndex, RemovalOrder, Value, WriteKind,
+    ModelChange, ObjectId, OutOfUse, Prop, PropIndex, RemovalOrder, Value, WriteKind,
 };
 use ljos_quick::{
     DelegateModel, Item, ItemView, drive_delegate_model, follow_data, is_item, set_parent_item,
@@ -29,6 +29,7 @@ use ljos_quick::{
 
 use crate::button::AbstractButton;
 use crate::control::Control;
+use crate::parts;
 use crate::popup::{self, Popup};
 use crate::rows;
 use crate::util::{check, flag, is_a, num, object, set_computed, warn};
@@ -87,6 +88,9 @@ pub(crate) struct ListState {
     /// Whether the delegates the control places itself are as [`order`]
     /// leaves them.
     row_order: RowOrder,
+    /// The views inside that content item, itself no view, that show
+    /// `delegateModel` ([`look_for_lists`]).
+    inner_lists: RefCell<Vec<ObjectId>>,
 }
 
 /// What is known of the order of the rows among the children of the item
@@ -349,7 +353,7 @@ pub(crate) fn drop_unused_popups(k: &ListKind, engine: &Engine, owner: ObjectId)
     for child in engine.untrack(|| engine.children(owner)) {
         if is_a::<Popup>(engine, child)
             && Some(child) != current
-            && crate::parts::declared_by_style(engine, child)
+            && parts::declared_by_style(engine, child)
         {
             engine.destroy(child);
         }
@@ -369,6 +373,13 @@ fn popup_shown(k: &'static ListKind, engine: &Engine, owner: ObjectId) {
     engine.untrack(|| {
         ensure_delegates(k, engine, owner);
         let Some(view) = list_of(k, engine, owner) else {
+            // A list in the content item may have its model only while the
+            // popup is visible.
+            if let Some(st) = (k.state)(engine, owner)
+                && look_for_lists(k, engine, owner, &st)
+            {
+                resource(k, engine, owner, &st);
+            }
             return;
         };
         let at = int(engine, owner, k.shown_at);
@@ -390,8 +401,21 @@ fn wire_popup(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListS
         // The same popup with another content item: a view there shows
         // `delegateModel`, anything else gets the control's own rows.
         // Before the first opening there are none to make (lazy).
-        if st.content.replace(content) != content {
+        let before = st.content.replace(content);
+        if before != content {
+            // Said here, as the popup's own item may hear of the change
+            // after the control does.
+            if let Some((item, before)) = popup.and_then(|p| popup::item_of(engine, p)).zip(before)
+            {
+                parts::replaced(engine, item, before);
+            }
+            // A list given back takes its rows before the control lets
+            // go of them, which would be their end.
+            if let Some(content) = content {
+                engine.put_in_use(content);
+            }
             resource(k, engine, owner, st);
+            recall(k, engine, owner, st);
         }
         return;
     }
@@ -399,13 +423,16 @@ fn wire_popup(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListS
     if let Some((old, conn)) = st.wired.take() {
         engine.disconnect(conn);
         if engine.is_alive(old) {
-            popup::when_shown(engine, old, None);
             popup::set_flips(engine, old, popup::Flips::NONE);
+            retire(engine, old);
         }
     }
     let Some(popup) = popup else {
         return;
     };
+    if let Some(item) = popup::item_of(engine, popup) {
+        engine.put_in_use(item);
+    }
     popup::set_flips(engine, popup, popup::Flips::VERTICAL);
     popup::when_shown(
         engine,
@@ -425,6 +452,35 @@ fn wire_popup(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListS
     // The delegates live in the content item of the popup they were made
     // for.
     resource(k, engine, owner, st);
+    recall(k, engine, owner, st);
+}
+
+/// `popup` is the control's no more: a list in it leaves the rows to the
+/// one that is, until the application opens it by itself.
+fn retire(engine: &Engine, popup: ObjectId) {
+    let Some(item) = popup::item_of(engine, popup) else {
+        popup::when_shown(engine, popup, None);
+        return;
+    };
+    engine.put_out_of_use(item, OutOfUse::UntilPutBack);
+    popup::when_shown(
+        engine,
+        popup,
+        Some(Rc::new(move |e: &Engine| e.put_in_use(item))),
+    );
+}
+
+/// Has the lists the control had before let go of the rows, which the
+/// control shows itself now. A list it has now takes them from there when
+/// it asks for them, with what each row holds.
+fn recall(k: &ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
+    if content_of(k, engine, owner).is_none() || shown_in_list(k, engine, owner, st) {
+        return;
+    }
+    let rows = st.list_rows.borrow().clone();
+    if let Some(rows) = rows {
+        engine.untrack(|| rows.recall(engine));
+    }
 }
 
 /// Follows the popup: which one it is, its content item, and whether it
@@ -473,6 +529,35 @@ fn content_of(k: &ListKind, engine: &Engine, owner: ObjectId) -> Option<ObjectId
 /// the rows it shows, and puts each where its row is.
 fn list_of(k: &ListKind, engine: &Engine, owner: ObjectId) -> Option<ObjectId> {
     content_of(k, engine, owner).filter(|c| is_a::<ItemView>(engine, *c))
+}
+
+/// Looks for the views inside the popup's content item that show
+/// `delegateModel`, and says whether they are others than before.
+fn look_for_lists(k: &ListKind, engine: &Engine, owner: ObjectId, st: &ListState) -> bool {
+    let content = content_of(k, engine, owner).filter(|c| !is_a::<ItemView>(engine, *c));
+    let rows = st.list_rows.borrow().clone();
+    let mut lists: Vec<ObjectId> = match (content, rows) {
+        (Some(content), Some(rows)) => engine
+            .shown_models()
+            .into_iter()
+            .filter(|(view, model)| {
+                std::ptr::addr_eq(Rc::as_ptr(model), Rc::as_ptr(&rows))
+                    && is_a::<ItemView>(engine, *view)
+                    && popup::is_inside(engine, *view, content)
+            })
+            .map(|(view, _)| view)
+            .collect(),
+        _ => Vec::new(),
+    };
+    lists.sort_unstable();
+    let before = st.inner_lists.replace(lists);
+    before != *st.inner_lists.borrow()
+}
+
+/// Whether a list shows the rows: the popup's content item, or one in it.
+/// The control then makes none, as they would lie beside the list.
+fn shown_in_list(k: &ListKind, engine: &Engine, owner: ObjectId, st: &ListState) -> bool {
+    list_of(k, engine, owner).is_some() || !st.inner_lists.borrow().is_empty()
 }
 
 /// Where the delegates the control makes itself go: what the popup's
@@ -720,7 +805,15 @@ fn row_of(k: &ListKind, engine: &Engine, owner: ObjectId, delegate: ObjectId) ->
         // row's place.
         return view_row_of(engine, view, delegate).map(|at| at as i32);
     }
-    let delegates = (k.state)(engine, owner)?.delegates()?;
+    let st = (k.state)(engine, owner)?;
+    let lists = st.inner_lists.borrow().clone();
+    if !lists.is_empty() {
+        let at = lists
+            .iter()
+            .find_map(|v| view_row_of(engine, *v, delegate))?;
+        return Some(at as i32);
+    }
+    let delegates = st.delegates()?;
     let at = delegates.objects().iter().position(|o| *o == delegate)?;
     Some(at as i32)
 }
@@ -782,7 +875,8 @@ fn resource(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListSta
     let Some(delegates) = st.delegates() else {
         return;
     };
-    let in_view = list_of(k, engine, owner).is_some();
+    look_for_lists(k, engine, owner, st);
+    let in_view = shown_in_list(k, engine, owner, st);
     // The rows of `delegateModel`, so that a row is one object wherever
     // it is shown.
     let rows = st.list_rows.borrow().clone();
