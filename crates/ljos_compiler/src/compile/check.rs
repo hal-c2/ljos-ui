@@ -2722,7 +2722,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 .iter()
                 .any(|part| self.takes_in(target, *part, strict, loose))
             {
-                return true;
+                return parts.contains(&target)
+                    || self.optional_met(arena.kind(target), source, strict, loose);
             }
             if let Kind::Meet(_) = arena.kind(source) {
                 return self.takes_met(arena.kind(target), source, false, strict, loose);
@@ -2956,6 +2957,29 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             ways.iter()
                 .all(|way| self.way_met(target, way, part, strict, loose))
         })
+    }
+
+    /// Whether the members the object type `target` may lack take those the
+    /// intersection `source` has of their names, where one of its types goes
+    /// there alone: that one may lack a member another has of a type
+    /// `target` refuses (`{ t: number } & { s: number }` into
+    /// `{ t: number; s?: string }`).
+    fn optional_met(
+        &self,
+        target: &Kind,
+        source: Ty,
+        strict: bool,
+        loose: &mut Vec<(Ty, Ty)>,
+    ) -> bool {
+        let Some((fields, ..)) = target.shape() else {
+            return true;
+        };
+        let optional: Box<[Field]> = fields
+            .iter()
+            .filter(|field| field.optional)
+            .cloned()
+            .collect();
+        optional.is_empty() || self.takes_met(&Kind::Record(optional), source, true, strict, loose)
     }
 
     /// Whether the intersection `source` goes where `target` is by what a
