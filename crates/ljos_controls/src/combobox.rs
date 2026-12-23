@@ -1128,9 +1128,18 @@ pub(crate) fn register(engine: &Engine) {
 
 // --------------------------------------------------------- accessibility
 
-/// A combo box has a list it shows and hides. Runs inside the effect that
-/// describes the item, so the node follows the popup.
+/// A combo box holds the text it shows, and has a list it shows and hides.
+/// Runs inside the effect that describes the item, so the node follows the
+/// choice, what is typed and the popup.
 fn describe(engine: &Engine, combo: ObjectId, node: &mut NodeData) {
+    // Its name is this text too until the application gives it one: the
+    // value is told either way, so it is still there once it has.
+    let shown = if flag(engine, combo, ComboBox::EDITABLE.index) {
+        ComboBox::EDIT_TEXT.index
+    } else {
+        ComboBox::DISPLAY_TEXT.index
+    };
+    node.value_text = engine.read(combo, shown).to_js_string().to_string();
     // What the application said of it stays.
     if node.expanded.is_some() {
         return;

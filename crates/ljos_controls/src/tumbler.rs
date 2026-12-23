@@ -35,8 +35,8 @@ use ljos_engine::{
 use ljos_quick::flickable::{WheelItem, register_wheel_item};
 use ljos_quick::keys::{KeyItem, key, register_key_item};
 use ljos_quick::{
-    AccessibleAction, AccessibleItem, Flickable, Item, ItemView, KeyEvent, Loader, PathView,
-    WheelEvent, child_items, register_accessible_item,
+    Accessible, AccessibleAction, AccessibleAttached, AccessibleItem, Flickable, Item, ItemView,
+    KeyEvent, Loader, PathView, WheelEvent, child_items, register_accessible_item,
 };
 use ljos_render::kurbo;
 
@@ -682,6 +682,40 @@ fn describe(e: &Engine, me: ObjectId, data: &mut NodeData) {
         max: (n - 1.0).max(0.0),
         step: 1.0,
     });
+    // The place alone says little: a tumbler of months is at "May".
+    if let Some(row) = object(e, me, Tumbler::CURRENT_ITEM.index) {
+        let mut words = Vec::new();
+        words_of(e, row, &mut words);
+        data.value_text = words.join(" ");
+    }
+}
+
+/// What a person reads in a row: the accessible name its author gave it,
+/// or else the texts it shows, in order. Tracked, so the node follows them.
+fn words_of(e: &Engine, item: ObjectId, words: &mut Vec<String>) {
+    if !flag(e, item, Item::VISIBLE.index) {
+        return;
+    }
+    let name = e
+        .existing_attached_object(item, &MetaRef::Static(Accessible::static_meta()))
+        .map(|att| e.read(att, AccessibleAttached::NAME.index));
+    let text = || {
+        let p = e.untrack(|| e.property_index(item, "text")).ok()?;
+        Some(e.read(item, p))
+    };
+    let said = |v: Value| {
+        Some(v)
+            .filter(|v| !v.is_nullish())
+            .map(|v| v.to_js_string().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    if let Some(own) = name.and_then(said).or_else(|| text().and_then(said)) {
+        words.push(own);
+        return;
+    }
+    for child in child_items(e, item) {
+        words_of(e, child, words);
+    }
 }
 
 fn act(e: &Engine, me: ObjectId, action: AccessibleAction) -> bool {

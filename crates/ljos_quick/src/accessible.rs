@@ -1504,8 +1504,12 @@ fn describe(e: &Engine, obj: ObjectId, is_text: bool) -> Option<NodeData> {
     if data.range.is_none() && ranged(qt_role) {
         data.range = own_range(e, obj);
     }
-    if data.range.is_some() && data.value_text.is_empty() {
-        data.value_text = own_value_text(e, obj);
+    // What the author says of the value comes before what the control
+    // does, as every `Accessible` property of theirs does.
+    if (holds_value(qt_role) || data.range.is_some() || !data.value_text.is_empty())
+        && let Some(own) = own_value_text(e, obj)
+    {
+        data.value_text = own;
     }
     if data.position_in_set.is_none()
         && qt_role.in_set()
@@ -1553,6 +1557,12 @@ fn ranged(role: Role) -> bool {
     )
 }
 
+/// The roles of an item that has a value to tell: a number between two
+/// ends, or the choice of a combo box.
+fn holds_value(role: Role) -> bool {
+    ranged(role) || role == Role::ComboBox
+}
+
 /// The range an item says in properties of its own: `value`,
 /// `minimumValue` and `maximumValue`, and `stepSize` when it can be
 /// stepped. An item without the first three has no range to tell.
@@ -1570,16 +1580,16 @@ fn own_range(e: &Engine, obj: ObjectId) -> Option<Range> {
     })
 }
 
-/// What an item with a range says of its value, in a `valueText` of its
-/// own, as ARIA's `aria-valuetext` does; empty when it has none, and the
-/// number is said.
-fn own_value_text(e: &Engine, obj: ObjectId) -> String {
+/// What an item says of its value in a `valueText` of its own, as ARIA's
+/// `aria-valuetext` does. `None` when it says nothing: the control's own
+/// words are said then, or the number.
+fn own_value_text(e: &Engine, obj: ObjectId) -> Option<String> {
     e.untrack(|| e.property_index(obj, "valueText"))
         .ok()
         .map(|p| e.read(obj, p))
         .filter(|v| !v.is_nullish())
         .map(|v| v.to_js_string().to_string())
-        .unwrap_or_default()
+        .filter(|said| !said.is_empty())
 }
 
 /// Where the item is: the space it scrolls with, if any, and the

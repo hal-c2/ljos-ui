@@ -19,9 +19,9 @@ pub struct AccessibleNode {
     /// Whether this is the one node the keyboard is at: what a screen
     /// reader reads out. The top node when nothing below it has it.
     pub focused: bool,
-    /// What the node holds besides its name: the text of an editor, or
-    /// what a slider-like node says of its value when it says more than
-    /// the number.
+    /// What the node holds besides its name: the text of an editor, the
+    /// choice of a combo box, or what a slider-like node says of its value
+    /// when it says more than the number.
     pub value: String,
     /// The part of `value` that is selected.
     pub selected: String,
