@@ -159,6 +159,8 @@ pub(crate) struct FileRoot {
     /// when that is a number, `Infinity`, or `true` or `false` (`40`); a root
     /// nearer the type hides what one it is built on binds.
     pub bindings: Vec<(String, Option<String>)>,
+    /// Each name a value source or a `Behavior` of a root is written `on`.
+    pub animated: Vec<String>,
 }
 
 impl FileRoot {

@@ -96,6 +96,31 @@ Feature: Qt's QML lowered to Ljós's API
       Then the property "color" of "swatch" is "#336699"
       And the pixel at 20, 20 of the window is "#336699"
 
+    # Ljós's Column places a child across it too, where Qt's leaves it.
+    @ljos-only
+    Scenario Outline: A Column's child moved across it by <source> stays where that put it
+      Given Qt QML is lowered to the Ljós API
+      And the QML:
+        """qml
+        import QtQuick
+        Column {
+          objectName: "root"
+          Rectangle { id: box; objectName: "box"; width: 10; height: 10; <source> { <values> } }
+          Rectangle { objectName: "other"; width: 10; height: 10; visible: false }
+          function move() { box.x = 40 }
+        }
+        """
+      When the method "<call>" of "root" is called
+      And 200 milliseconds pass
+      And the property "visible" of "other" is set to true
+      And 100 milliseconds pass
+      Then the property "x" of "box" is 40
+
+      Examples:
+        | source               | values                             | call        |
+        | NumberAnimation on x | from: 0; to: 40; duration: 50      | forceLayout |
+        | Behavior on x        | NumberAnimation { duration: 50 }   | move        |
+
   Rule: `ljos run --compat lower` runs an application lowered, to be driven
 
     # As `ljos render --compat lower` renders it: the files are lowered as they

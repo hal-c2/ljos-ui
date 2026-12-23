@@ -894,7 +894,9 @@ measures both with budget cases.
 **Lowering.**
 
 - `Row`/`Column` → `Row`/`Column`. A positioner child with `Layout.*` keeps
-  the file, since Qt ignores it and Ljós would honour it.
+  the file, since Qt ignores it and Ljós would honour it. So does one that
+  gives itself a place across it (`x` in a `Column`), by a binding, a value
+  source or a `Behavior`: Qt leaves the child there, and Ljós places it.
 - `RowLayout`/`ColumnLayout` → `Row`/`Column`, unless a child sets an
   explicit size with no `preferred*` and an implicit size not statically 0.
   That child is the case where the rules differ, and its file is kept, with
