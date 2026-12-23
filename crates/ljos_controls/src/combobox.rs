@@ -24,8 +24,8 @@ use std::rc::Rc;
 
 use ljos_a11y::NodeData;
 use ljos_engine::{
-    Atom, ConnectionId, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId,
-    PropIndex, Value, WriteKind, ljos_impl,
+    Atom, ConnectionId, Cx, DelegateSource, Engine, EngineError, LjosObject, LjosType, MetaRef,
+    ObjectId, PropIndex, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::flickable::{WheelItem, register_wheel_item};
 use ljos_quick::focus::{
@@ -394,6 +394,10 @@ fn value_of(engine: &Engine, combo: ObjectId, row: usize) -> Value {
         return Value::Undefined;
     }
     let role = engine.untrack(|| engine.get(combo, ComboBox::VALUE_ROLE).unwrap_or_default());
+    if role.is_empty() && model.delegate_source() == DelegateSource::Rows {
+        // The items of an `ObjectModel` are no values (Qt 6.12).
+        return Value::Undefined;
+    }
     engine.row_value(&*model, row, role.as_str())
 }
 

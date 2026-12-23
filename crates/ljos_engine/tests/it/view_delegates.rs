@@ -10,9 +10,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use ljos_engine::{
-    Atom, DelegateHost, DelegateRows, DelegateSource, Delegates, Engine, ItemModel, LjosListModel,
-    Made, ModelChange, ModelSignals, ObjectId, ObjectRows, OutOfUse, QtObject, RemovalOrder,
-    Urgency, Value, ViewDelegates, ViewHost,
+    Atom, DelegateHost, DelegateNews, DelegateRows, DelegateSource, Delegates, Engine, ItemModel,
+    LjosListModel, Made, ModelChange, ModelSignals, ObjectId, ObjectRows, OutOfUse, QtObject,
+    RemovalOrder, Urgency, Value, ViewDelegates, ViewHost,
 };
 use support::{Harness, engine};
 
@@ -1335,9 +1335,23 @@ fn a_model_is_told_of_the_views_that_come_and_go() {
 fn views_told(rows: &DelegateRows) -> Rc<RefCell<Vec<ObjectId>>> {
     let told: Rc<RefCell<Vec<ObjectId>>> = Rc::default();
     let log = told.clone();
-    rows.on_views(Some(Rc::new(move |_: &Engine, view| {
-        log.borrow_mut().push(view);
-    })));
+    rows.listen_to_delegates(Rc::new(move |_: &Engine, news| {
+        if let DelegateNews::Views(view) = news {
+            log.borrow_mut().push(*view);
+        }
+    }));
+    told
+}
+
+/// What `rows` tells of its delegates, the views left out.
+fn news_of(rows: &dyn ItemModel) -> Rc<RefCell<Vec<DelegateNews>>> {
+    let told: Rc<RefCell<Vec<DelegateNews>>> = Rc::default();
+    let log = told.clone();
+    rows.listen_to_delegates(Rc::new(move |_: &Engine, news| {
+        if !matches!(news, DelegateNews::Views(_)) {
+            log.borrow_mut().push(*news);
+        }
+    }));
     told
 }
 
@@ -1479,6 +1493,118 @@ fn a_view_shows_the_delegates_a_proxy_gets_later() {
         each.set_source(e, None, None);
         list.set_source(e, None, None);
     }
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_model_of_objects_tells_of_each_that_becomes_a_row_and_is_one_no_more() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let object = || e.create_native(QtObject::default(), Some(root)).unwrap();
+    let (a, b, c) = (object(), object(), object());
+    let rows = Rc::new(ObjectRows::default());
+    let told = news_of(&*rows);
+    let news = || std::mem::take(&mut *told.borrow_mut());
+    for (i, o) in [a, b, c].into_iter().enumerate() {
+        rows.insert(e, i, o);
+    }
+    assert_eq!(news(), [], "no view has one yet");
+
+    let view = |owner| {
+        let d = ViewDelegates::new(owner, Rc::new(Told::default()));
+        d.set_source(e, Some(rows.clone()), None);
+        d
+    };
+    let (first, second) = (view(object()), view(object()));
+    first.request(e, 1, Urgency::Now);
+    second.request(e, 1, Urgency::Now);
+    assert_eq!(news(), [DelegateNews::Made(b)], "once, whoever has it");
+    rows.move_rows(e, 1, 0, 1);
+    assert_eq!(news(), []);
+    rows.remove(e, 0, 1);
+    assert_eq!(news(), [DelegateNews::Gone(b)]);
+    rows.clear(e);
+    assert_eq!(news(), [DelegateNews::Gone(a), DelegateNews::Gone(c)]);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_delegate_model_tells_everyone_who_listens_until_they_do_not() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let rows = shared_rows(&h, root, None);
+    let told = news_of(&*rows);
+    let count: Rc<Cell<u32>> = Rc::default();
+    let other = count.clone();
+    let id = rows.listen_to_delegates(Rc::new(move |_: &Engine, _| {
+        other.set(other.get() + 1);
+    }));
+    let (_, list) = view_of(&h, root, &rows);
+    let (one, _) = list.request(e, 1, Urgency::Now).expect("row 1");
+    assert_eq!(
+        *told.borrow(),
+        [DelegateNews::Allocated(one), DelegateNews::Made(one)]
+    );
+    assert_eq!(count.get(), 3, "the view as well");
+    rows.unlisten_to_delegates(id);
+    list.set_source(e, None, None);
+    e.process_deferred_deletes();
+    assert_eq!(told.borrow().last(), Some(&DelegateNews::Gone(one)));
+    assert_eq!(count.get(), 3);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// A proxy tells what its source tells of the rows, whichever source it
+/// has, and of the views that show the proxy itself.
+#[test]
+fn a_sort_filter_proxy_tells_of_its_sources_delegates() {
+    let h = engine();
+    let e = &h.engine;
+    let root = h.load(
+        r#"import QtQuick
+import QtQml.Models
+Item {
+  property Component mine: Component { QtObject { } }
+  SortFilterProxyModel { objectName: "pm" }
+}
+"#,
+    );
+    let pm = h.find(root, "pm");
+    let proxy = e.object_model(pm).expect("the proxy is a model");
+    let told = news_of(&*proxy);
+    let views = Rc::new(RefCell::new(Vec::new()));
+    let log = views.clone();
+    let id = proxy.listen_to_delegates(Rc::new(move |_: &Engine, news| {
+        if let DelegateNews::Views(view) = news {
+            log.borrow_mut().push(*view);
+        }
+    }));
+    let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
+    let list = ViewDelegates::new(owner, Rc::new(Told::default()));
+    let mut last = None;
+    for source in 0..2 {
+        let holder = e.create_native(QtObject::default(), Some(root)).unwrap();
+        e.set_object_model(holder, Some(shared_rows(&h, root, None)))
+            .unwrap();
+        h.set(pm, "model", Value::Object(holder));
+        list.set_source(e, Some(proxy.clone()), None);
+        told.borrow_mut().clear();
+        let (row, _) = list.request(e, 0, Urgency::Now).expect("row 0");
+        assert_eq!(
+            *told.borrow(),
+            [DelegateNews::Allocated(row), DelegateNews::Made(row)],
+            "source {source}"
+        );
+        last = Some(row);
+    }
+    assert_eq!(*views.borrow(), [owner], "the view shows the proxy, once");
+    proxy.unlisten_to_delegates(id);
+    list.set_source(e, None, None);
+    e.process_deferred_deletes();
+    assert_eq!(told.borrow().last().copied(), last.map(DelegateNews::Gone));
+    assert_eq!(*views.borrow(), [owner]);
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 

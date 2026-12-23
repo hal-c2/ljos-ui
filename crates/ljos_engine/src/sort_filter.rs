@@ -330,6 +330,9 @@ struct ProxyState {
     /// The views that take freed delegates, given to each source the
     /// proxy has in turn.
     takers: RefCell<HashMap<ObjectId, crate::DelegateFreed>>,
+    /// What hears of the source's delegates, and the ear it has there.
+    heard: Rc<crate::Listeners<crate::DelegateNews>>,
+    hears: Cell<u64>,
 }
 
 impl ProxyState {
@@ -345,6 +348,8 @@ impl ProxyState {
             listeners: ModelListeners::default(),
             held: RefCell::new(HashMap::new()),
             takers: RefCell::new(HashMap::new()),
+            heard: Rc::default(),
+            hears: Cell::new(0),
         })
     }
 
@@ -627,6 +632,7 @@ impl ProxyState {
             .collect();
         if let Some((m, id)) = self.source.replace(subscribed) {
             m.unsubscribe(id);
+            m.unlisten_to_delegates(self.hears.take());
             for (holder, _) in &takers {
                 m.take_freed_delegates(*holder, None);
             }
@@ -635,6 +641,7 @@ impl ProxyState {
             for (holder, take) in takers {
                 m.take_freed_delegates(holder, Some(take));
             }
+            self.hear_delegates(&m);
         }
         let (order, at) = self.build(engine);
         self.set_order(order, at);
@@ -667,6 +674,23 @@ impl ProxyState {
                 m.views_changed(engine, view);
             }
         }
+    }
+
+    /// Passes on what `source` says of its delegates, once something
+    /// listens here. The views that show the proxy are its own to tell of.
+    fn hear_delegates(&self, source: &Rc<dyn ItemModel>) {
+        if self.heard.is_empty() || self.hears.get() != 0 {
+            return;
+        }
+        let heard = Rc::downgrade(&self.heard);
+        let id = source.listen_to_delegates(Rc::new(move |e: &Engine, news| {
+            if let Some(heard) = heard.upgrade()
+                && !matches!(news, crate::DelegateNews::Views(_))
+            {
+                heard.emit(e, news);
+            }
+        }));
+        self.hears.set(id);
     }
 
     /// Watches the sorters and filters not watched yet, so a change
@@ -832,6 +856,7 @@ impl ItemModel for ProxyState {
     }
 
     fn views_changed(&self, engine: &Engine, view: ObjectId) {
+        self.heard.emit(engine, &crate::DelegateNews::Views(view));
         if let Some(m) = self.model() {
             m.views_changed(engine, view);
         }
@@ -843,6 +868,24 @@ impl ItemModel for ProxyState {
 
     fn row_behind(&self, row: usize) -> Option<usize> {
         self.source_at(row)
+    }
+
+    fn recall_delegates(&self, engine: &Engine) {
+        if let Some(m) = self.model() {
+            m.recall_delegates(engine);
+        }
+    }
+
+    fn listen_to_delegates(&self, listener: crate::DelegateListener) -> u64 {
+        let id = self.heard.add(listener);
+        if let Some(m) = self.model() {
+            self.hear_delegates(&m);
+        }
+        id
+    }
+
+    fn unlisten_to_delegates(&self, id: u64) {
+        self.heard.remove(id);
     }
 
     fn shows_delegate(&self, engine: &Engine, object: ObjectId, holder: ObjectId) -> bool {
