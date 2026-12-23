@@ -123,13 +123,18 @@ pub(crate) struct Ctx<'a> {
     /// Set when the run was stopped from inside (a script that calls
     /// `stop()`): nothing more of it may happen.
     pub cancelled: &'a Cell<bool>,
-    /// False while an `AnimationController` seeks: showing a moment of an
-    /// animation does not run its scripts.
-    pub scripts: bool,
+    /// An `AnimationController` is moved by hand: what has no duration for
+    /// its `progress` to be a part of ([`Timed::is_untimed`]) stays.
+    pub by_hand: bool,
     /// The run is brought up to date for a read of a property nothing
     /// observes: its values are given without a change notification
     /// ([`Engine::give_unobserved`]), where nothing would hear one.
     pub quiet: bool,
+    /// An `AnimationController` runs on under reduced motion: what moves
+    /// shows this end of its way (0 or 1) from its first moment. A run
+    /// of the animation's own is timed for it instead
+    /// ([`Timed::retime`]).
+    pub calm: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1739,11 +1744,250 @@ impl Timed {
         }
     }
 
-    /// Shows the moment `t` whatever was shown before, for a controller
-    /// that moves back and forth. Start values taken once are kept.
-    pub(crate) fn seek(&mut self, t: i64, cx: &Ctx<'_>) {
+    /// One pass of it, whatever its `loops` say: what the `progress` of an
+    /// `AnimationController` is a part of.
+    pub(crate) fn one_pass(mut self) -> Timed {
+        self.loops = 1;
+        self
+    }
+
+    pub(crate) fn pass(&self) -> i64 {
+        self.pass
+    }
+
+    /// Whether some of it has no duration of its own to be a part of the
+    /// way through: a SmoothedAnimation and a SpringAnimation, which are
+    /// over when they are there, and what repeats without end.
+    pub(crate) fn is_untimed(&self) -> bool {
+        self.pass >= FOREVER
+            || match &self.node {
+                Node::Smooth(_) | Node::Spring(_) => true,
+                Node::Seq(c) | Node::Par(c) => c.iter().any(Timed::is_untimed),
+                _ => false,
+            }
+    }
+
+    /// Ready to be shown from its beginning again. Start values taken once
+    /// are kept.
+    pub(crate) fn begin_again(&mut self) {
         self.reset(false);
-        self.advance(t, cx);
+    }
+
+    /// Brings it back to `t`, which is no later than the moment it shows:
+    /// what lies between happens in reverse, each script when the moment
+    /// it is due at is left. Below 0 is before its beginning, where also
+    /// what is due at its first moment has been left.
+    pub(crate) fn retreat(&mut self, t: i64, cx: &Ctx<'_>) {
+        if self.state == State::Idle
+            || cx.cancelled.get()
+            || (self.state == State::Done && t >= self.total())
+        {
+            return;
+        }
+        if self.loops == 0 {
+            self.state = State::Idle;
+            return;
+        }
+        let (d, n) = (self.pass, self.loops);
+        if self.state == State::Done {
+            self.state = State::Active;
+            self.iter = if d == 0 { 0 } else { n - 1 };
+        }
+        let before = t < 0;
+        let k = if d == 0 || before {
+            0
+        } else {
+            (t / d).min(n - 1)
+        };
+        while self.iter > k {
+            self.back_to(-1, cx);
+            if cx.cancelled.get() {
+                return;
+            }
+            // As in `advance`: one pass leaves things where every one does.
+            self.iter = if self.has_scripts() { self.iter - 1 } else { k };
+            self.wind();
+        }
+        let local = if before || d == 0 {
+            t.min(0)
+        } else {
+            (t - k * d).min(d)
+        };
+        self.back_to(local, cx);
+        if before && !cx.cancelled.get() {
+            self.state = State::Idle;
+            self.release(cx.engine);
+        }
+    }
+
+    /// Everything in it has been passed: a pass gone through backwards
+    /// starts there.
+    fn wind(&mut self) {
+        match &mut self.node {
+            Node::Script { fired, .. } | Node::Action { fired, .. } => *fired = true,
+            Node::Seq(children) | Node::Par(children) => {
+                for c in children {
+                    c.state = State::Done;
+                    c.iter = (c.loops - 1).max(0);
+                    c.wind();
+                }
+            }
+            Node::Prop(_) | Node::Smooth(_) | Node::Spring(_) | Node::Pause => {}
+        }
+    }
+
+    /// Brings the current pass back to `local`; below 0, to before it.
+    fn back_to(&mut self, local: i64, cx: &Ctx<'_>) {
+        let pass = self.pass;
+        let before = local < 0;
+        match &mut self.node {
+            Node::Prop(p) => p.show(pass, local.max(0), cx),
+            // Measured on Qt: they do not go back.
+            Node::Smooth(s) => s.begun &= !before,
+            Node::Spring(s) => s.begun &= !before,
+            Node::Pause => {}
+            Node::Script {
+                action,
+                prop,
+                fired,
+            } => {
+                if before && std::mem::take(fired) {
+                    cx.engine.run_script(*action, *prop);
+                }
+            }
+            Node::Action { node, fired } => {
+                if before && std::mem::take(fired) {
+                    node.set(cx.engine);
+                }
+            }
+            Node::Seq(children) => {
+                for c in children.iter_mut().rev() {
+                    if c.state == State::Idle {
+                        continue;
+                    }
+                    let here = local >= c.start;
+                    c.retreat(if here { local - c.start } else { -1 }, cx);
+                    if here || cx.cancelled.get() {
+                        break;
+                    }
+                }
+            }
+            Node::Par(children) => {
+                for c in children.iter_mut().rev() {
+                    c.retreat((local - c.start).max(-1), cx);
+                    if cx.cancelled.get() {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Sets out backwards from its very end: what is due there and takes
+    /// no time happens, and nothing has moved yet.
+    pub(crate) fn leave_end(&mut self, cx: &Ctx<'_>) {
+        if self.state != State::Done || cx.cancelled.get() {
+            return;
+        }
+        if self.total() == 0 {
+            self.retreat(-1, cx);
+            return;
+        }
+        self.state = State::Active;
+        self.iter = self.loops - 1;
+        let pass = self.pass;
+        match &mut self.node {
+            Node::Seq(children) => {
+                for c in children.iter_mut().rev() {
+                    c.leave_end(cx);
+                    if c.total() > 0 {
+                        break;
+                    }
+                }
+            }
+            Node::Par(children) => {
+                for c in children.iter_mut().rev() {
+                    if c.start + c.total() == pass {
+                        c.leave_end(cx);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Where `dt` microseconds take it from `t` under reduced motion, on to
+    /// its end or back to its beginning (`on` false). What moves takes no
+    /// time, a fade at most [`motion::REDUCED_FADE_MAX_MS`], a pause its
+    /// own; where several are under way the slowest has its time.
+    pub(crate) fn travel(&self, engine: &Engine, t: i64, dt: i64, on: bool) -> i64 {
+        let mut t = t.clamp(0, self.pass);
+        let mut left = dt as f64;
+        while t != if on { self.pass } else { 0 } {
+            let (way, pace) = self.stretch(engine, t, on);
+            let way = way.max(1);
+            let needs = way as f64 / pace;
+            let by = if needs > left {
+                (left * pace) as i64
+            } else {
+                way
+            };
+            t += if on { by } else { -by };
+            if needs > left {
+                break;
+            }
+            left -= needs;
+        }
+        t
+    }
+
+    /// How far from `t` on (or back) it goes at one pace under reduced
+    /// motion, and how many times its own that is.
+    fn stretch(&self, engine: &Engine, t: i64, on: bool) -> (i64, f64) {
+        let d = self.pass;
+        let way = if on { self.total() - t } else { t };
+        let timed = |calm: i64| {
+            let pace = if calm == 0 {
+                f64::INFINITY
+            } else {
+                d as f64 / calm as f64
+            };
+            (way, pace)
+        };
+        let children = match &self.node {
+            Node::Prop(p) => return timed(p.calm(engine, d).1),
+            Node::Smooth(s) => {
+                return timed(calm_pass(true, d, s.slots.iter().all(|s| s.jumps(engine))));
+            }
+            Node::Spring(s) => {
+                return timed(calm_pass(true, d, s.slots.iter().all(|s| s.jumps(engine))));
+            }
+            Node::Pause | Node::Script { .. } | Node::Action { .. } => return (way, 1.0),
+            Node::Seq(c) | Node::Par(c) => c,
+        };
+        let k = match (d, on) {
+            (0, _) => 0,
+            (_, true) => t / d,
+            (_, false) => (t - 1) / d,
+        };
+        let local = t - k * d;
+        let mut stretch = (if on { d - local } else { local }, f64::INFINITY);
+        for c in children {
+            let end = c.start + c.total();
+            let (way, pace) = if on && c.start <= local && local < end
+                || !on && c.start < local && local <= end
+            {
+                c.stretch(engine, local - c.start, on)
+            } else if on && c.start > local {
+                (c.start - local, f64::INFINITY)
+            } else if !on && end < local {
+                (local - end, f64::INFINITY)
+            } else {
+                continue;
+            };
+            stretch = (stretch.0.min(way), stretch.1.min(pace));
+        }
+        stretch
     }
 
     /// Brings the animation to `t` microseconds after its beginning: runs
@@ -1790,50 +2034,18 @@ impl Timed {
     fn pass_to(&mut self, local: i64, cx: &Ctx<'_>) {
         let pass = self.pass;
         match &mut self.node {
-            Node::Prop(p) => {
-                let resting = match p.lerps {
-                    None => p.begin(cx.engine),
-                    Some(_) => Vec::new(),
-                };
-                let progress = if pass == 0 {
-                    1.0
-                } else {
-                    local as f64 / pass as f64
-                };
-                let curved = p.curve.value(progress);
-                for (i, (slot, lerp)) in p.slots.iter().zip(p.lerps.iter().flatten()).enumerate() {
-                    let jumps = p.jumps.as_ref().is_some_and(|j| j.get(i) == Some(&true));
-                    let eased = if jumps { 1.0 } else { curved };
-                    // A Behavior's start shows the property where it is: a
-                    // write of the value it was given changes nothing.
-                    if eased == 0.0 && p.held.is_none() && resting.get(i) == Some(&true) {
-                        continue;
-                    }
-                    let Some(v) = lerp.at(eased) else {
-                        continue;
-                    };
-                    match &mut p.held {
-                        Some(held) => {
-                            let n = v.to_number();
-                            held[i] = Some(n);
-                            shown::show(cx.engine, slot.obj, slot.prop, Some(n));
-                        }
-                        None if cx.quiet => slot.give(cx.engine, v),
-                        None => slot.write(cx.engine, v),
-                    }
-                }
-            }
+            Node::Prop(p) => p.show(pass, local, cx),
             Node::Smooth(s) => {
-                // Measured on Qt: an AnimationController does not move a
-                // SmoothedAnimation.
-                if cx.scripts {
+                // Measured on Qt: an AnimationController moved by hand
+                // does not move a SmoothedAnimation.
+                if !cx.by_hand {
                     s.show(cx.engine, pass, local);
                 }
             }
             Node::Spring(s) => {
                 // Like a SmoothedAnimation it has no duration for a
                 // controller's progress to be a part of.
-                if cx.scripts {
+                if !cx.by_hand {
                     s.show(cx.engine, pass, local);
                 }
             }
@@ -1845,23 +2057,13 @@ impl Timed {
             } => {
                 if !*fired {
                     *fired = true;
-                    if cx.scripts {
-                        cx.engine.run_script(*action, *prop);
-                    }
+                    cx.engine.run_script(*action, *prop);
                 }
             }
             Node::Action { node, fired } => {
                 if !*fired {
                     *fired = true;
-                    for (slot, value) in node.slots.iter().zip(&node.values) {
-                        let Some(value) = value else {
-                            continue;
-                        };
-                        // Like an animated value, it leaves the property's
-                        // binding in place.
-                        let v = slot.ty.coerce(value).unwrap_or(value.clone());
-                        slot.write(cx.engine, v);
-                    }
+                    node.set(cx.engine);
                 }
             }
             Node::Seq(children) => {
@@ -2128,7 +2330,89 @@ fn calm_pass(on: bool, base: i64, moves: bool) -> i64 {
     if on && moves { 0 } else { base }
 }
 
+impl ActionNode {
+    fn set(&self, engine: &Engine) {
+        for (slot, value) in self.slots.iter().zip(&self.values) {
+            let Some(value) = value else {
+                continue;
+            };
+            // Like an animated value, it leaves the property's binding in
+            // place.
+            let v = slot.ty.coerce(value).unwrap_or(value.clone());
+            slot.write(engine, v);
+        }
+    }
+}
+
 impl PropNode {
+    /// Shows what `local` microseconds into a pass of `pass` look like.
+    fn show(&mut self, pass: i64, local: i64, cx: &Ctx<'_>) {
+        let resting = match self.lerps {
+            None => self.begin(cx.engine),
+            Some(_) => Vec::new(),
+        };
+        let progress = if pass == 0 {
+            1.0
+        } else {
+            local as f64 / pass as f64
+        };
+        let curved = self.curve.value(progress);
+        for (i, (slot, lerp)) in self
+            .slots
+            .iter()
+            .zip(self.lerps.iter().flatten())
+            .enumerate()
+        {
+            let jumps = self.jumps.as_ref().is_some_and(|j| j.get(i) == Some(&true));
+            let eased = match cx.calm {
+                Some(end) if self.slot_jumps(cx.engine, slot) => end,
+                _ if jumps => 1.0,
+                _ => curved,
+            };
+            // A Behavior's start shows the property where it is: a write of
+            // the value it was given changes nothing.
+            if eased == 0.0 && self.held.is_none() && resting.get(i) == Some(&true) {
+                continue;
+            }
+            let Some(v) = lerp.at(eased) else {
+                continue;
+            };
+            match &mut self.held {
+                Some(held) => {
+                    let n = v.to_number();
+                    held[i] = Some(n);
+                    shown::show(cx.engine, slot.obj, slot.prop, Some(n));
+                }
+                None if cx.quiet => slot.give(cx.engine, v),
+                None => slot.write(cx.engine, v),
+            }
+        }
+    }
+
+    /// Whether reduced motion takes `slot` to its end at once.
+    fn slot_jumps(&self, engine: &Engine, slot: &Slot) -> bool {
+        !matches!(self.kind, Kind::Color) && slot.jumps(engine)
+    }
+
+    /// What reduced motion makes of it: per slot, whether it shows its end
+    /// from the first moment, and how long the pass of `base` is then.
+    fn calm(&self, engine: &Engine, base: i64) -> (Vec<bool>, i64) {
+        let jumps: Vec<bool> = self
+            .slots
+            .iter()
+            .map(|s| self.slot_jumps(engine, s))
+            .collect();
+        let pass = if jumps.is_empty() {
+            // Moves nothing: a pause by another name.
+            base
+        } else if jumps.iter().all(|j| *j) {
+            0
+        } else {
+            motion::capped_fade(base)
+        };
+        (jumps, pass)
+    }
+
     /// The pass for reduced motion (`on`) or without it, from the one it
     /// was built with. With reduced motion what moves shows its end from
     /// the first moment, and the pass is only as long as a fade may be;
@@ -2142,19 +2426,7 @@ impl PropNode {
             }
             return base;
         }
-        let jumps: Vec<bool> = self
-            .slots
-            .iter()
-            .map(|s| !matches!(self.kind, Kind::Color) && s.jumps(engine))
-            .collect();
-        let pass = if jumps.is_empty() {
-            // Moves nothing: a pause by another name.
-            base
-        } else if jumps.iter().all(|j| *j) {
-            0
-        } else {
-            motion::capped_fade(base)
-        };
+        let (jumps, pass) = self.calm(engine, base);
         self.jumps = Some(jumps);
         self.pinned = false;
         pass

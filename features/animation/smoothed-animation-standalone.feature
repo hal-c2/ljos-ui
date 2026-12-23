@@ -100,3 +100,17 @@ Feature: SmoothedAnimation outside a Behavior
     Then the property "held" of "root" is 0
     When the property "progress" of "hand" is set to 1
     Then the property "held" of "root" is 0
+
+  Scenario: An AnimationController that runs on to the end moves it
+    When the method "completeToEnd" of "hand" is called
+    And 2 seconds pass
+    Then the property "held" of "root" is 100
+    And the property "progress" of "hand" is 1
+
+  Scenario: An AnimationController that goes back to the beginning leaves it where it is
+    When the method "completeToEnd" of "hand" is called
+    And 2 seconds pass
+    And the method "completeToBeginning" of "hand" is called
+    Then the property "progress" of "hand" is 0
+    When 500 milliseconds pass
+    Then the property "held" of "root" is 100

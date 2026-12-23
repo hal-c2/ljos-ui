@@ -209,6 +209,93 @@ fn a_paused_animation_asks_for_no_frames() {
     assert!(rig.idle());
 }
 
+/// A controller run on to an end moves frame by frame, and asks for nothing
+/// once it is there or something else has set its progress.
+#[test]
+fn a_controller_run_on_to_an_end_asks_for_frames_until_it_is_there() {
+    let mut rig = Rig::new(
+        r#"import QtQuick
+Item {
+  Rectangle { id: box; objectName: "box"; width: 10; height: 10 }
+  AnimationController {
+    objectName: "controller"
+    animation: NumberAnimation { target: box; property: "x"; from: 0; to: 100; duration: 100 }
+  }
+}
+"#,
+    );
+    assert!(rig.idle(), "nothing runs yet");
+    rig.call("controller", "completeToEnd");
+    rig.run_until(ms(50));
+    let midway = rig.num("box", "x");
+    assert!(midway > 0.0 && midway < 100.0, "{midway}");
+    rig.run_until(ms(200));
+    assert_eq!(rig.num("box", "x"), 100.0);
+    assert_eq!(rig.num("controller", "progress"), 1.0);
+    assert!(rig.idle(), "nothing is asked for at the end");
+    assert_eq!(rig.run_until(ms(10_000)), 0);
+
+    rig.call("controller", "completeToBeginning");
+    rig.run_until(ms(10_050));
+    rig.set("controller", "progress", Value::from(0.25));
+    rig.run_until(ms(10_200));
+    assert_eq!(rig.num("box", "x"), 25.0);
+    assert!(rig.idle(), "a progress that is set ends the run");
+}
+
+/// What repeats without end has no end to run on to, also where one of its
+/// own scripts asks for it, which is heard only when the step is over.
+#[test]
+fn a_controller_asked_by_its_script_for_an_end_there_is_none_of_asks_for_no_frames() {
+    let mut rig = Rig::new(
+        r#"import QtQuick
+Item {
+  Rectangle { id: box; objectName: "box"; width: 10; height: 10 }
+  AnimationController {
+    id: controller; objectName: "controller"
+    animation: SequentialAnimation {
+      ScriptAction { script: controller.completeToEnd() }
+      NumberAnimation { target: box; property: "x"; from: 0; to: 100; duration: 100; loops: Animation.Infinite }
+    }
+  }
+}
+"#,
+    );
+    rig.run_until(ms(50));
+    assert_eq!(rig.num("box", "x"), 0.0);
+    assert!(rig.idle(), "there is no end to go to");
+    assert_eq!(rig.run_until(ms(10_000)), 0);
+}
+
+/// A script that moves the controller it runs under each time it runs would
+/// never let the turn end.
+#[test]
+fn a_controller_its_own_script_keeps_moving_stops_and_says_so() {
+    let mut rig = Rig::new(
+        r#"import QtQuick
+Item {
+  AnimationController {
+    id: controller; objectName: "controller"
+    animation: SequentialAnimation {
+      PauseAnimation { duration: 100 }
+      ScriptAction { script: controller.progress = controller.progress < 0.5 ? 1 : 0 }
+      PauseAnimation { duration: 100 }
+    }
+  }
+}
+"#,
+    );
+    rig.set("controller", "progress", Value::from(1.0));
+    let said = rig.e.take_warnings();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("the animation's own scripts keep moving \"progress\""),
+        "{said:?}"
+    );
+    rig.run_until(ms(100));
+    assert!(rig.idle());
+}
+
 #[test]
 fn a_stopped_animation_asks_for_no_frames() {
     let mut rig = Rig::new(ONE);
