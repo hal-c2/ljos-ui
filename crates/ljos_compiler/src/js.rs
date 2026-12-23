@@ -300,7 +300,8 @@ fn breaks(text: &str, start: u32, end: u32) -> String {
 /// The type of a cast, as [`Reader::cast_to`] reads it: a name, and the
 /// member of it where it is one through a namespace.
 struct CastTo {
-    name: Span,
+    /// As it reads, and not as it is written: `\u0054` is `T`.
+    name: (String, Span),
     member: Option<(String, Span)>,
 }
 
@@ -807,7 +808,7 @@ impl Reader<'_, '_> {
             {
                 match &named.type_name {
                     TSTypeName::IdentifierReference(id) => Some(CastTo {
-                        name: id.span,
+                        name: (id.name.to_string(), id.span),
                         member: None,
                     }),
                     TSTypeName::QualifiedName(through) => {
@@ -816,7 +817,7 @@ impl Reader<'_, '_> {
                         };
                         let right = &through.right;
                         Some(CastTo {
-                            name: id.span,
+                            name: (id.name.to_string(), id.span),
                             member: Some((right.name.to_string(), right.span)),
                         })
                     }
@@ -834,27 +835,31 @@ impl Reader<'_, '_> {
             | TSType::TSStringKeyword(_)
             | TSType::TSSymbolKeyword(_)
             | TSType::TSUndefinedKeyword(_)
-            | TSType::TSUnknownKeyword(_) => Some(CastTo {
-                name: ty.span(),
-                member: None,
-            }),
+            | TSType::TSUnknownKeyword(_) => {
+                let at = ty.span();
+                let name = self.source[at.start as usize..at.end as usize].to_string();
+                Some(CastTo {
+                    name: (name, at),
+                    member: None,
+                })
+            }
             _ => None,
         }?;
-        let named = to.member.as_ref().map_or(to.name, |(_, at)| *at);
-        let small = self.source[named.start as usize..].starts_with(|c: char| c.is_lowercase());
+        let (named, _) = to.member.as_ref().unwrap_or(&to.name);
+        let small = named.starts_with(char::is_lowercase);
         (self.casts != As::CastToObjects || !small).then_some(to)
     }
 
     /// The name of a cast's type, which the running program reads as a
     /// value: a name of the script's own, or a free one.
     fn cast_name(&mut self, to: CastTo) {
-        let name = &self.source[to.name.start as usize..to.name.end as usize];
+        let (name, at) = to.name;
         let declared = self
             .scopes
             .last()
-            .and_then(|scope| self.scoping.find_binding(*scope, name.into()));
+            .and_then(|scope| self.scoping.find_binding(*scope, name.as_str().into()));
         if let Some(symbol) = declared {
-            self.uses(symbol, name);
+            self.uses(symbol, &name);
             return;
         }
         let (chain, chain_ends): (Vec<String>, Vec<u32>) = to
@@ -863,8 +868,8 @@ impl Reader<'_, '_> {
             .into_iter()
             .unzip();
         self.analysis.free.push(Free {
-            name: name.to_string(),
-            span: self.local(to.name),
+            name,
+            span: self.local(at),
             chain,
             chain_ends,
             written: false,
@@ -1544,10 +1549,11 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
             self.visit_expression(&it.expression);
             return;
         };
-        let end = to.member.as_ref().map_or(to.name.end, |(_, at)| at.end);
+        let at = to.name.1;
+        let end = to.member.as_ref().map_or(at.end, |(_, at)| at.end);
         self.analysis.casts.push(Cast {
             value: self.local(it.expression.span()),
-            name: self.local(Span::new(to.name.start, end)),
+            name: self.local(Span::new(at.start, end)),
             end: it.span.end - self.offset,
         });
         self.visit_expression(&it.expression);
@@ -1789,6 +1795,19 @@ mod tests {
                 vec![]
             )
         );
+        // A name written with escapes is the name it reads as.
+        assert_eq!(
+            cast(r"{ a as \u0049tem; b as \u0051.\u0054ext; const T = Item; c as \u0054 }"),
+            (
+                concat!(
+                    r"{ __ljos_as(a, \u0049tem); __ljos_as(b, \u0051.\u0054ext); ",
+                    r"const T = Item; __ljos_as(c, \u0054) }"
+                )
+                .into(),
+                "Item[] Q[\"Text\"]".into(),
+                vec![]
+            )
+        );
         // A name of the script's own, and one of its parameters.
         assert_eq!(
             cast("{ const T = Item; f(o => o as T); a as m }"),
@@ -1837,6 +1856,10 @@ mod tests {
         let analysis =
             analyze_with("[5 as int, a as Item]", Form::Expression, &[], &[], mode).unwrap();
         assert_eq!(analysis.casts.len(), 1);
+        // Small and large letters are the name's, not its escapes'.
+        let escaped = r"[5 as \u0069nt, a as \u0049tem, a as Q.\u0049tem]";
+        let analysis = analyze_with(escaped, Form::Expression, &[], &[], mode).unwrap();
+        assert_eq!(analysis.casts.len(), 2);
         // TypeScript's own `as` asks nothing.
         let analysis = analyze("a as Item", Form::Expression, &[]).unwrap();
         assert!(analysis.casts.is_empty() && analysis.free.len() == 1);
