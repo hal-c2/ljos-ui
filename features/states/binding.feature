@@ -4,6 +4,7 @@
 # What is written to a property after the Binding last gave it a value: found by ljos-fuzz
 # (connections), seed 303, bucket warning:assign(ljos-only):Unable_to_assign_QPointF_to_int, and
 # seed 101, bucket warning:binding-loop(ljos-only):step-set.
+# What outlives a Binding, or goes on when it lets go: verified on Qt 6.12.1.
 
 @qt-parity
 Feature: The Binding element
@@ -378,6 +379,314 @@ Feature: The Binding element
       Then the property "read" of "root" is 10
       And the property "given" of "root" is 10
       And the log has no warning matching "Binding loop detected"
+
+  Rule: What is given over a Binding's value outlives it, whatever else holds the property
+
+    # Each step of `run` turns a Binding (1, 2, 3) or the state (s) on or off, writes a value, or
+    # gives a binding on `k` (bind7: 7 * 10). `seen` has the value after each that is turned off,
+    # then the one once `base` and `k` have changed.
+    Background:
+      Given the file "Layered.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          property int base: 10; property int k
+          property int a: base
+          property alias lower: b1.restoreMode
+          property alias upper: b2.restoreMode
+          property string seen
+          Binding { id: b1; target: root; property: "a"; value: 50; when: false }
+          Binding { id: b2; target: root; property: "a"; value: 60; when: false }
+          Binding { id: b3; target: root; property: "a"; value: 80; when: false }
+          states: State { name: "s"; PropertyChanges { root.a: 90 } }
+          function take(step) {
+            const on = step[0] === "+"
+            if (step[0] === "b") { k = Number(step[4]); a = Qt.binding(() => k * 10) }
+            else if (!on && step[0] !== "-") a = Number(step)
+            else if (step[1] === "s") state = on ? "s" : ""
+            else [b1, b2, b3][step[1] - 1].when = on
+            return step[0] === "-" ? a + " " : ""
+          }
+          function run(steps) {
+            const each = steps.split(" ").map(step => take(step)).join("")
+            base = 11; k += 1; seen = each + a
+          }
+        }
+        """
+
+    Scenario Outline: <what>
+      Given the QML:
+        """qml
+        Layered { objectName: "root" }
+        """
+      When the method "run" of "root" is called with "<steps>"
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples: One Binding
+        | what                                               | steps       | seen  |
+        | The Binding's own value, written after another     | +1 77 50 -1 | 10 11 |
+        | A binding stays and goes on                        | +1 bind7 -1 | 70 80 |
+        | A binding that gives the Binding's own value goes  | +1 bind5 -1 | 10 11 |
+
+      Examples: Two Bindings
+        | what                                               | steps                | seen        |
+        | A value written under the second, first let go     | +1 77 +2 -1 -2       | 60 77 77    |
+        | A binding given under the second, first let go     | +1 bind7 +2 -1 -2    | 60 70 80    |
+        | A value written under the second, second let go    | +1 77 +2 -2 -1       | 77 77 77    |
+        | The first's own value under the second             | +1 77 50 +2 -2 -1    | 50 10 11    |
+        | A value written over both, first let go            | +1 +2 77 -1 -2       | 77 77 77    |
+        | A value written over both, second let go           | +1 +2 77 -2 -1       | 77 77 77    |
+
+      Examples: Three Bindings
+        | what                                               | steps                | seen        |
+        | Written over the first, let go 1 3 2               | +1 77 +2 +3 -1 -3 -2 | 80 60 77 77 |
+        | Written over the first, let go 3 1 2               | +1 77 +2 +3 -3 -1 -2 | 60 60 77 77 |
+        | Written over the first, let go 3 2 1               | +1 77 +2 +3 -3 -2 -1 | 60 77 77 77 |
+        | Written over the second, let go 1 2 3              | +1 +2 77 +3 -1 -2 -3 | 80 80 77 77 |
+        | Written over the second, let go 2 1 3              | +1 +2 77 +3 -2 -1 -3 | 80 80 77 77 |
+        | Written over the second, let go 2 3 1              | +1 +2 77 +3 -2 -3 -1 | 80 77 77 77 |
+        | Written over the second, let go 3 1 2              | +1 +2 77 +3 -3 -1 -2 | 77 77 77 77 |
+        | Written over the third, let go 2 1 3               | +1 +2 +3 77 -2 -1 -3 | 77 77 77 77 |
+
+      Examples: A Binding and a state
+        | what                                               | steps                | seen        |
+        | A value written under the state                    | +1 77 +s -1 -s       | 90 77 77    |
+        | A binding given under the state                    | +1 bind7 +s -1 -s    | 90 70 80    |
+        | The Binding's own value under the state            | +1 77 50 +s -s -1    | 50 10 11    |
+        | The Binding's own value over the state             | +s +1 77 50 -1 -s    | 90 10 11    |
+
+    @api-QtQml.Binding.restoreMode
+    Scenario Outline: With <lower> under <upper>, "<steps>" leaves "<seen>"
+      Given the QML:
+        """qml
+        import QtQml
+        Layered { objectName: "root"; lower: Binding.<lower>; upper: Binding.<upper> }
+        """
+      When the method "run" of "root" is called with "<steps>"
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples:
+        | lower                 | upper                 | steps             | seen     |
+        | RestoreNone           | RestoreNone           | +1 77 +2 -1 -2    | 60 60 60 |
+        | RestoreNone           | RestoreValue          | +1 77 +2 -1 -2    | 60 77 77 |
+        | RestoreBindingOrValue | RestoreBinding        | +1 77 +2 -1 -2    | 60 60 60 |
+        | RestoreNone           | RestoreBinding        | +1 bind7 +2 -1 -2 | 60 70 80 |
+        | RestoreBindingOrValue | RestoreValue          | +1 bind7 +2 -1 -2 | 60 60 60 |
+        | RestoreNone           | RestoreBindingOrValue | +1 +2 -1 -2       | 60 50 50 |
+        | RestoreValue          | RestoreBindingOrValue | +1 +2 -1 -2       | 60 50 50 |
+        | RestoreNone           | RestoreBindingOrValue | +1 77 50 -1       | 50 50    |
+        | RestoreBinding        | RestoreBindingOrValue | +1 77 50 -1       | 10 11    |
+        | RestoreValue          | RestoreBindingOrValue | +1 77 50 -1       | 50 50    |
+
+    # Each of Qt's Bindings keeps what the property had when it took it, so the last to let go
+    # gives back the value of one that has long let go, or of one that let go under it and not
+    # what was written there. In Ljós a value only a Binding gave goes with that Binding, in any
+    # order, and what was written stays.
+    @qt-diverges
+    Scenario Outline: A value only a Binding gave goes with it: "<steps>"
+      Given the QML:
+        """qml
+        Layered { objectName: "root" }
+        """
+      When the method "run" of "root" is called with "<steps>"
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples: Each ends on 50 or 60 in Qt
+        | steps                | seen        |
+        | +1 +2 -1 -2          | 60 10 11    |
+        | +1 +s -1 -s          | 90 10 11    |
+        | +1 +2 +3 -1 -2 -3    | 80 80 10 11 |
+        | +1 +2 +3 -1 -3 -2    | 80 60 10 11 |
+        | +1 +2 +3 -2 -1 -3    | 80 80 10 11 |
+        | +1 +2 +3 -2 -3 -1    | 80 50 10 11 |
+        | +1 +2 +3 -3 -1 -2    | 60 60 10 11 |
+        | +1 77 +2 +3 -1 -2 -3 | 80 80 77 77 |
+        | +1 77 +2 +3 -2 -1 -3 | 80 80 77 77 |
+        | +1 77 +2 +3 -2 -3 -1 | 80 77 77 77 |
+
+  Rule: Any property keeps it, whoever gives it
+
+    Scenario Outline: The property may be <what>
+      Given the QML:
+        """qml
+        import QtQuick
+        Rectangle {
+          id: root; objectName: "root"
+          property int own: 10
+          property int k: 7
+          property alias size: inner.width
+          property string seen
+          x: own; border.width: own
+          Item { id: inner; width: root.own }
+          Binding { id: b1; target: root; property: "<name>"; value: 50; when: false }
+          Binding { id: b2; target: root; property: "<name>"; value: 60; when: false }
+          function under(given) {
+            b1.when = true; given(); b2.when = true; b1.when = false
+            seen += root.<name> + " "; b2.when = false; seen += root.<name> + " "
+          }
+          function run() {
+            under(() => { root.<name> = 77; root.<name> = 50; b1.when = false })
+            under(() => { root.<name> = 77 })
+            under(() => { root.<name> = Qt.binding(() => k * 10) })
+            k = 8; seen += root.<name>
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "seen" of "root" is "60 10 60 77 60 70 80"
+
+      Examples:
+        | what                         | name         |
+        | one of the object's own      | x            |
+        | one of a group               | border.width |
+        | an alias of another object's | size         |
+
+    Scenario Outline: The property may be a value of which <what>
+      Given the QML:
+        """qml
+        import QtQuick
+        Text {
+          id: root; objectName: "root"
+          property int own: 10
+          property int k: 30
+          property alias px: root.font.pixelSize
+          property alias bold: root.font.bold
+          property string seen
+          font.pixelSize: own
+          Binding { id: b1; target: root; property: "font"; value: Qt.font({ pixelSize: 50 }); when: false }
+          Binding { id: b2; target: root; property: "font"; value: Qt.font({ pixelSize: 60 }); when: false }
+          function look() { seen += (seen ? " " : "") + px + (bold ? "b" : "") }
+          function run() {
+            b1.when = true; <given>; b2.when = true
+            b1.when = false; look(); b2.when = false; look()
+            k = 31; look(); bold = true; look(); k = 32; look()
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples:
+        | what                        | given                    | seen             |
+        | a member is written         | px = 77                  | 60 77 77 77b 77b |
+        | a member is given a binding | px = Qt.binding(() => k) | 60 30 31 31b 32b |
+
+    Scenario: What an animation, a Behavior, a positioner or the user gives over the value stays
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property bool on: true
+          property real moved: 10
+          property real eased: 10
+          readonly property string seen: [moved, eased, laid.x, typed.text].join(" ")
+          function change() { mover.start(); eased = 77; typed.insert(4, "x") }
+          Behavior on eased { NumberAnimation { duration: 20 } }
+          NumberAnimation { id: mover; target: root; property: "moved"; to: 100; duration: 20 }
+          Row {
+            Item { width: 30; height: 5 }
+            Item { id: laid; x: 7; width: 5; height: 5 }
+          }
+          TextInput { id: typed; text: "own" }
+          Binding { target: root; property: "moved"; value: 50; when: root.on }
+          Binding { target: root; property: "eased"; value: 50; when: root.on }
+          Binding { target: laid; property: "x"; value: 50; when: root.on }
+          Binding { target: typed; property: "text"; value: "held"; when: root.on }
+        }
+        """
+      When 100 milliseconds pass
+      And the method "change" of "root" is called
+      And 200 milliseconds pass
+      And the property "on" of "root" is set to false
+      Then the property "seen" of "root" is "100 77 30 heldx"
+
+    # Qt compares the two after conversion, so the number 2 written over the text "2" is the
+    # Binding's own there, and 7 comes back. In Ljós it is another value, as it is to ===.
+    @qt-diverges
+    Scenario: A value of another type than the Binding's is another value
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property var a: 7
+          property string seen
+          Binding { id: b; target: root; property: "a"; value: "2" }
+          function run() { a = 2; b.when = false; seen = typeof a + " " + a }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "seen" of "root" is "number 2"
+
+    # In Qt it is left at 60: the third gives back what the second gave, which has let go.
+    @qt-diverges
+    Scenario: Bindings that let go in one evaluation leave what the property had
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property bool on: true
+          property int base: 10
+          property int a: base
+          Binding { target: root; property: "a"; value: 50; when: root.on }
+          Binding { target: root; property: "a"; value: 60; when: root.on }
+          Binding { target: root; property: "a"; value: 80; when: root.on }
+        }
+        """
+      When the property "on" of "root" is set to false
+      And the property "base" of "root" is set to 11
+      Then the property "a" of "root" is 11
+
+  Rule: What a Binding's body binds goes on where the restore mode brings nothing back
+
+    @api-QtQml.Binding.restoreMode
+    Scenario Outline: With <mode> a property that had <had> has "<seen>"
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property int base: 10
+          property int n: 50
+          property string seen
+          Item { id: box; property int a: <own> }
+          Binding { id: b; restoreMode: Binding.<mode>; box.a: root.n }
+          function run() {
+            b.when = false; seen = String(box.a)
+            n = 51; base = 11; seen += " " + box.a
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples:
+        | mode                  | had       | own       | seen  |
+        | RestoreNone           | a binding | root.base | 50 51 |
+        | RestoreNone           | a value   | 10        | 50 51 |
+        | RestoreBinding        | a value   | 10        | 50 51 |
+        | RestoreValue          | a binding | root.base | 50 51 |
+        | RestoreBinding        | a binding | root.base | 10 11 |
+        | RestoreValue          | a value   | 10        | 10 10 |
+        | RestoreBindingOrValue | a binding | root.base | 10 11 |
+
+    Scenario: The value it gives, written over it, stays
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property int n: 50
+          Item { id: box; objectName: "box"; property int a: 10 }
+          Binding { id: b; box.a: root.n }
+          function run() { box.a = 50; b.when = false; n = 51 }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "a" of "box" is 50
 
   # A property QML cannot write, a Binding does not take either. One that
   # never changes after creation is read without a dependency, so a layer on
