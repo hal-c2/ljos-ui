@@ -260,7 +260,11 @@ impl WebEngineView {
             let e = cx.engine;
             let me = cx.this;
             let target = resolved.0.as_str().to_owned();
-            let _ = cx.with_mut(|v: &mut Self| v.run.heading = Some(target.clone()));
+            // A script runs in the page there is, and the address it gives
+            // that page is news, with no load to say it was heard.
+            // Qt 6.11: `url` is the script until the page has another.
+            let heading = (!is_script(&target)).then(|| target.clone());
+            let _ = cx.with_mut(|v: &mut Self| v.run.heading = heading);
             // After the write, so the browser reads the new URL.
             e.call_at(e.now(), move |e| navigate(e, me, &target));
         }
@@ -797,6 +801,13 @@ fn asked_to_go(e: &Engine, me: ObjectId, nav: Navigation) -> bool {
         .unwrap_or(0);
     e.destroy_at_turn_end(request);
     action != IGNORE_REQUEST
+}
+
+/// Whether `url` is a script for the page shown, not a page to load.
+fn is_script(url: &str) -> bool {
+    url.trim_start()
+        .get(.."javascript:".len())
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("javascript:"))
 }
 
 /// A URL given to the view was rejected: the load it would have been
@@ -1787,6 +1798,22 @@ mod tests {
         // From then on what it says is the view's again.
         apply(&e, view, Event::Url(C.to_owned()));
         assert_eq!(url_of(&e, view), C);
+    }
+
+    /// Android tells only of the address the script gave the page.
+    #[test]
+    fn a_script_written_as_the_url_hides_no_address_of_its_page_s() {
+        let e = Engine::new();
+        let (view, told) = view_at_a(&e);
+        let script = "JavaScript:void history.pushState(0, '', '/b')";
+        go(&e, view, script);
+        assert_eq!(went(&e, &told), [script]);
+        assert_eq!(url_of(&e, view), script);
+        apply(&e, view, Event::Url(B.to_owned()));
+        assert_eq!(url_of(&e, view), B);
+        assert_eq!(went(&e, &told), Vec::<String>::new());
+        assert!(!is_script("https://a.is/?javascript:"));
+        assert!(!is_script("þjóð"));
     }
 
     #[test]

@@ -33,7 +33,7 @@ use crate::backend::{
     Navigation, Sink, Start,
 };
 use crate::host::{HOST, POSTING, deliver_script};
-use crate::loads::{Loads, same_url};
+use crate::loads::{Loads, Reload, Reloading, same_url};
 use crate::types::{
     DEFERRED, DOCUMENT_CREATION, DOCUMENT_READY, ProfileSpec, Script, WebEngineProfile,
     permissions_policy,
@@ -4204,9 +4204,10 @@ fn adopt(e: &Engine, view: ObjectId, made: Made) -> Option<Adopted> {
 }
 
 impl CefPage {
-    /// Loads `url`, the view's first page that is not in yet, once more. The
+    /// Loads the view's first page, which is not in yet, once more. The
     /// browser, asked to reload, would load the blank page it shows.
-    fn reload_first(&self, url: &str) {
+    fn reload_first(&self, reload: &Reloading) {
+        let url = reload.url.as_str();
         let goes = engine_of(&self.shared).is_none_or(|e| {
             let nav = Navigation {
                 url: url.to_owned(),
@@ -4216,24 +4217,18 @@ impl CefPage {
             };
             crate::view::ask_navigation(&e, self.shared.sink.view(), nav)
         });
-        let (first, waiting) = {
-            let loads = Shared::lock(&self.shared.loads);
-            (loads.first_page(), loads.waiting())
-        };
-        // The handler sent the view elsewhere.
-        if first.as_deref() != Some(url) {
-            return;
-        }
-        match (goes, waiting) {
-            (true, false) => self.navigate(url),
+        let left = Shared::lock(&self.shared.loads).reload(reload, goes);
+        match left {
+            Reload::Nothing => {}
+            Reload::Go => self.navigate(url),
             // The browser was not asked for it yet.
-            (true, true) if self.shared.booting() => {}
-            (true, true) => {
+            Reload::Again if self.shared.booting() => {}
+            Reload::Again => {
                 Shared::lock(&self.shared.loads).again();
                 self.shared.load(url);
             }
-            (false, true) => self.stop(),
-            (false, false) => self.shared.load_step(|l| l.rejected(url, false)),
+            Reload::Stop => self.stop(),
+            Reload::Reject => self.shared.load_step(|l| l.rejected(url, false)),
         }
     }
 
@@ -4330,9 +4325,9 @@ impl Page for CefPage {
     }
 
     fn reload(&self) {
-        let first = Shared::lock(&self.shared.loads).first_page();
-        if let Some(url) = first {
-            self.reload_first(&url);
+        let first = Shared::lock(&self.shared.loads).reloading();
+        if let Some(first) = first {
+            self.reload_first(&first);
             return;
         }
         // A window's first page the browser has to load again, on its way or
@@ -4344,6 +4339,7 @@ impl Page for CefPage {
     }
 
     fn stop(&self) {
+        Shared::lock(&self.shared.loads).stopping();
         // A page still waiting for the blank one never loads.
         let held = Shared::lock(&self.shared.boot).url.take();
         if let Some(url) = held {
