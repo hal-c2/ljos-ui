@@ -2651,8 +2651,12 @@ const PRELUDE: &str = r##"
   const groupStays = function destroy() {
     throw new Error("Invalid attempt to destroy() an indestructible object");
   };
+  const groups = new WeakSet();
+  // Asked of the set, as an object of a script's own may have any member.
+  g.__ljos_isGroup = (v) => groups.has(v);
   g.__ljos_group = function (obj, prefix, leaves) {
     const o = {};
+    groups.add(o);
     // What assigning the group elsewhere copies.
     Object.defineProperty(o, "__ljosGroupOf", { value: obj });
     Object.defineProperty(o, "__ljosGroupPrefix", { value: prefix });
