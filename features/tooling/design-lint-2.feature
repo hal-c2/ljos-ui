@@ -164,6 +164,29 @@ Feature: More design rules a file's source can show
       And the answer's "/diagnostics/0/severity" is "warning"
       And the answer's "/diagnostics/0/line" is 9
 
+    Scenario: What a layout attaches animates as a size, whatever its module is imported as
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts as L
+
+        L.RowLayout {
+            width: 300
+            property bool open: false
+            Rectangle {
+                height: 40
+                L.Layout.preferredWidth: parent.open ? 120 : 0
+                Behavior on L.Layout.preferredWidth { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            }
+        }
+        """
+      When the agent calls the tool "qml_lint" with:
+        """json
+        {"paths": ["Main.qml"]}
+        """
+      Then the answer's "/diagnostics/0/code" is "motion-layout-property"
+      And the answer's "/diagnostics/0/line" is 10
+
     Scenario: An accordion's section that clips opens with no warning
       Given the file "Main.qml":
         """qml

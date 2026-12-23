@@ -9,7 +9,7 @@ use std::path::Path;
 
 use ljos_front::{
     QtType, QtTypeOracle,
-    scope::Tree,
+    scope::{Tree, unqualified},
     types::{Kind, Member, Types},
 };
 use ljos_syntax::{
@@ -332,8 +332,7 @@ fn strings<'a>(cx: &Cx<'_, 'a>, object: &LjosObject<'a>, index: usize, out: &mut
         if !text.chars().any(char::is_alphabetic) {
             continue;
         }
-        let parts: Vec<&str> = name.parts.iter().copied().collect();
-        let visible = match parts.as_slice() {
+        let visible = match unqualified(&name.parts) {
             [property @ ("text" | "title" | "placeholderText")] => {
                 (*property == "placeholderText" || !editable)
                     && matches!(

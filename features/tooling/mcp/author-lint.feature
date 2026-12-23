@@ -88,6 +88,51 @@ Feature: Linting QML with the authoring tools
         """
       Then the answer's "/diagnostics" is []
 
+    Scenario: A name is found whatever the module that attaches it is imported as
+      Given the file "Named.qml":
+        """qml
+        import QtQuick
+        import QtQuick as Q
+        import QtQuick.Controls
+        import QtQuick.Controls as C
+
+        Column {
+            Image {
+                source: "logo.png"
+                Q.Accessible.name: qsTr("The logo")
+            }
+            Button {
+                icon.source: "save.png"
+                Q.Accessible.name: qsTr("Save")
+                C.ToolTip.text: qsTr("Save")
+            }
+        }
+        """
+      When the agent calls the tool "qml_lint" with:
+        """json
+        {"paths": ["Named.qml"]}
+        """
+      Then the answer's "/diagnostics" is []
+
+    Scenario: A text is not translated whatever the module that attaches it is imported as
+      Given the file "Plain.qml":
+        """qml
+        import QtQuick
+        import QtQuick as Q
+
+        Image {
+            source: "logo.png"
+            Q.Accessible.name: "The logo"
+        }
+        """
+      When the agent calls the tool "qml_lint" with:
+        """json
+        {"paths": ["Plain.qml"]}
+        """
+      Then the answer's "/diagnostics" has 1 entries
+      And the answer's "/diagnostics/0/code" is "i18n-untranslated-string"
+      And the answer's "/diagnostics/0/line" is 6
+
   Rule: The command line applies the same rules
 
     Scenario: The findings a reader pays for are reported in the same places

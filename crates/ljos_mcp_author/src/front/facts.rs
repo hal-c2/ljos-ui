@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use ljos_front::scope::{handled, is_group, unqualified};
 use ljos_syntax::{
     ast::{LjosBinding, LjosBindingValue, LjosMember, LjosObject},
     js::{
@@ -60,8 +61,9 @@ impl<'a> Visit<'a> for Script<'a> {
 }
 
 /// The value of the binding `path` on `object`, found among its bindings and
-/// inside group notation (`icon { source: "x" }`, `Accessible { name: "x" }`)
-/// alike.
+/// inside group notation (`icon { source: "x" }`) alike. What a type attaches
+/// is found whatever its module is imported `as`: `Q.Accessible.name` is
+/// `Accessible.name`.
 pub(super) fn find_binding<'o, 'a>(
     object: &'o LjosObject<'a>,
     path: &[&str],
@@ -69,18 +71,14 @@ pub(super) fn find_binding<'o, 'a>(
     for member in &object.members {
         match member {
             LjosMember::Binding(LjosBinding { name, value, .. })
-                if name.parts.iter().copied().eq(path.iter().copied()) =>
+                if unqualified(&name.parts) == path =>
             {
                 return Some(value);
             }
             LjosMember::Object(child) if child.on.is_none() => {
-                let parts = &child.type_name.parts;
-                if parts.len() < path.len()
-                    && parts
-                        .iter()
-                        .copied()
-                        .eq(path[..parts.len()].iter().copied())
-                    && let Some(found) = find_binding(child, &path[parts.len()..])
+                if let Some(rest) = path.strip_prefix(unqualified(&child.type_name.parts))
+                    && !rest.is_empty()
+                    && let Some(found) = find_binding(child, rest)
                 {
                     return Some(found);
                 }
@@ -116,7 +114,7 @@ pub(super) fn string_literal<'e>(value: &'e LjosBindingValue<'_>) -> Option<&'e 
 
 /// `onClicked` is a handler; `once` is a property.
 pub(super) fn is_handler_name(name: &str) -> bool {
-    ljos_front::scope::handled(name).is_some()
+    handled(name).is_some()
 }
 
 /// Every object written in `object`, directly, in a group or in a value. Inline
@@ -125,7 +123,7 @@ pub(super) fn child_objects<'o, 'a>(object: &'o LjosObject<'a>) -> Vec<&'o LjosO
     let mut out = Vec::new();
     for member in &object.members {
         match member {
-            LjosMember::Object(child) if ljos_front::scope::is_group(child) => {
+            LjosMember::Object(child) if is_group(child) => {
                 out.extend(child_objects(child));
             }
             LjosMember::Object(child) => out.push(child),
