@@ -139,7 +139,7 @@ To combine animations or drive them manually:
 - **`SequentialAnimation` and `ParallelAnimation`**: `SequentialAnimation` runs its child animations one after another; `ParallelAnimation` runs them together and finishes with the longest child. Inside a sequence, `PauseAnimation` waits (`250` ms by default), `PropertyAction` sets a property immediately, and `ScriptAction` runs a script immediately.
 - **Loops**: set `loops: Animation.Infinite` (`-2`) to repeat endlessly, or a positive integer such as `loops: 2` to run twice and emit `finished` once at the end. Writing `running` and `loops` in either order works identically.
 - **Hidden items**: animations on an item with `visible: false` still reach their end, run any `PropertyAction` or `ScriptAction`, and emit `finished` (and endless animations keep running).
-- **`FrameAnimation`, `AnimationController` and `SpriteSequence`**: `FrameAnimation` (`frame`, `elapsedTime`, `reset()`) triggers once per frame while running; `AnimationController` drives a child `animation` to an explicit `progress` clamped between `0` and `1`; `SpriteSequence` steps through `Sprite` items towards `goal`.
+- **`FrameAnimation`, `AnimationController` and `SpriteSequence`**: `FrameAnimation` (`frame`, `elapsedTime`, `reset()`) triggers once per frame while running; `AnimationController` puts its `animation` (one written in it, or the `id` of another) at an explicit `progress` clamped between `0` and `1`; `SpriteSequence` steps through `Sprite` items towards `goal`.
 
 ```ljos
 import Ljos.Ui
