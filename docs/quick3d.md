@@ -377,7 +377,7 @@ The riskiest seam was rendering 3D with egui's own wgpu device and queue and com
 
 ## Effects and Timeline
 
-`QtQuick3D.Effects` has what the corpus uses, `HDRBloomTonemap` and `ColorMaster`, each QML over `Effect` with Ljós's own shaders; Qt deprecated the module in 6.5. `QtQuick.Timeline` is native and reads `.qad` files, locally at once and from the network when fetched; a keyframe's value overrides the property and is restored when a timeline is switched off.
+`QtQuick3D.Effects` (`Ljos.Scene3D.Effects` in Ljós's API) has what the corpus uses, `HDRBloomTonemap` and `ColorMaster`, each QML over `Effect` with Ljós's own shaders; Qt deprecated the module in 6.5. `QtQuick.Timeline` is native and reads `.qad` files, locally at once and from the network when fetched; a keyframe's value overrides the property and is restored when a timeline is switched off.
 
 ## Decisions
 

@@ -236,7 +236,8 @@ are quoted side by side below:
 | `Ljos.Models` | `ListModel`, `ListElement`, `Instantiator`, `DelegateChooser`, `TableModel`, `TreeModel`, `XmlModel`, `FolderModel` (Qt's `XmlListModel` and `FolderListModel` until those are built); keyed views | `QtQml.Models`, `Qt.labs.qmlmodels`, `QtQml.XmlListModel`, `Qt.labs.folderlistmodel` |
 | `Ljos.Core` | `Timer`, `Component`, `Connections`, `Binding`, `Synchronizer`, `Clock`, `Instant`, `Locale`, `App`, `Random`, value types (§4.3) | `QtQml`, `Qt.labs.synchronizer`, the `Qt` namespace |
 | `Ljos.Design` | `Theme` roles: colour, space, type, radius, motion (§4.12) | `palette`, `Material.*`, hand-rolled `Style` singletons |
-| `Ljos.Platform` | `Settings`, `StandardPaths`, the permissions (`NotificationPermission`, `CameraPermission`, `MicrophonePermission`, `LocationPermission`, `BluetoothPermission`, `CalendarPermission`, `ContactsPermission`); not yet `SystemInformation`, whose files keep importing `QtCore` | `QtCore`, `Qt.labs.platform` |
+| `Ljos.Platform` | `Settings`, `StandardPaths`, the permissions (`NotificationPermission`, `CameraPermission`, `MicrophonePermission`, `LocationPermission`, `BluetoothPermission`, `CalendarPermission`, `ContactsPermission`); not yet `SystemInformation`, whose files keep importing `QtCore` | `QtCore` |
+| `Ljos.Platform.Menus` | the system's own menus, under Qt's names: `MenuBar`, `Menu`, `MenuItem`, `MenuSeparator` | `Qt.labs.platform` |
 | `Ljos.Media` | of Qt's media types, under their own names: `MediaPlayer`, `AudioOutput`, `AudioInput`, `AudioDevice`, `VideoOutput`, `Video`, `VideoSink`, `SoundEffect`, `Camera`, `CameraDevice`, `CaptureSession`, `MediaDevices`, `MediaMetaData`; not yet `MediaRecorder`, `ImageCapture`, `ScreenCapture`, `WindowCapture`, whose files keep importing `QtMultimedia` | `QtMultimedia` |
 | `Ljos.Net` | `WebSocket` (`requestedSubprotocols`, `ping`, the change signals' values); `NetworkInformation`; not yet `WebSocketServer`, whose files keep importing `QtWebSockets` | `QtWebSockets`, `QtNetwork` |
 | `Ljos.Sensors` | of Qt's sensors, under their own names: `Sensor`, `SensorReading`, `Accelerometer`, `Gyroscope`, `Magnetometer`, `Compass`, `OrientationSensor`, `AmbientLightSensor`, `PressureSensor` and their readings; the others (`ProximitySensor`, `TiltSensor`, `RotationSensor`, …) not yet, whose files keep importing `QtSensors` | `QtSensors` |
@@ -247,12 +248,19 @@ are quoted side by side below:
 | `Ljos.Positioning` | of Qt's positioning, under their own names: `PositionSource`, `Position`, `PluginParameter` and the `QtPositioning` singleton; Qt's other types not yet, whose files keep importing `QtPositioning` | `QtPositioning` |
 | `Ljos.Particles` | of Qt's particles, under their own names: `ParticleSystem`, the emitters, painters, affectors and directions Ljós draws; Qt's others not yet, whose files keep importing `QtQuick.Particles` | `QtQuick.Particles` |
 | `Ljos.Scene3D` | of Qt's 3D scenes, under their own names: `View3D`, the nodes, cameras, lights, models, materials, textures, instancing, skinning, `Quaternion` | `QtQuick3D` |
-| `Ljos.Scene3D.Helpers`, `.Particles`, `.Physics` | of the scene's helpers (`AxisHelper`, `OrbitCameraController`, the geometries, …), particles and physics, under their own names | `QtQuick3D.Helpers`, `QtQuick3D.Particles3D`, `QtQuick3D.Physics` |
+| `Ljos.Scene3D.Helpers`, `.Particles`, `.Physics`, `.Effects` | of the scene's helpers (`AxisHelper`, `OrbitCameraController`, the geometries, …), particles, physics and ready-made effects (`ColorMaster`, `HDRBloomTonemap`; Qt's others not), under their own names | `QtQuick3D.Helpers`, `QtQuick3D.Particles3D`, `QtQuick3D.Physics`, `QtQuick3D.Effects` |
 | `Ljos.Blocks` | functional blocks and shells (ADR 0003) | (Ljós's own, already built) |
 
 A program's own modules, the types it registers from Rust, are neither
 Qt's nor Ljós's. A file imports them as it did, in Qt's API and in Ljós's
 alike (§4.4, §6.1).
+
+DECISION: the system's menus are a module of their own, not more of
+`Ljos.Platform`: they are called `Menu` and `MenuItem` as the controls are,
+and a file that imports `Ljos.Platform` for its settings after its controls
+would make the system's menu where it wrote the control. In
+`Ljos.Platform.Menus` the order of a file's imports says which is meant, as
+it did with `Qt.labs.platform`.
 
 DECISION: the module set is `Ljos.*`, one module per concern, named in the
 singular. `Ljos.Ui` was the first, and phase 1 built only it.
@@ -1416,6 +1424,12 @@ moves the picture and writes its property once, when it ends; a
 property meanwhile, a binding to it and its change handler would do
 something else (features/animation/ljos-animators.feature).
 
+DECISION: `AnimationController` is in `Ljos.Ui` as it is too. It puts an
+animation at a point of its run by hand, or where its `progress` is bound
+to (a finger's way along a drawer), and no animation has a member that does
+that; a new form would be a second name for the same thing
+(features/animation/ljos-animation-controller.feature).
+
 DECISION: a target that is not an id (a property, `parent`, a path) stays
 a target. The id form has no spelling for it, and `Ljos.Ui`'s
 `PropertyChanges` still has `target`, so the file is lowered rather than
@@ -1916,6 +1930,9 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `TableView`, `TreeView` | the same | none; `Ljos.Ui` has them as Qt's, with what they attach to a delegate, as it has `PathView` (#1090) |
 | `Image`, `Window`, `Screen`, `TextInput`, `TextEdit`, `TextMetrics`, `FontMetrics`, `Shortcut`, `StandardKey`, `FocusScope`, the `Application` singleton, attached `Keys` and `Accessible` | the same | none; a `QtQuick.Window` import leaves its line empty, since its types are `QtQuick`'s. `FocusScope` is Qt's explicit scope while §18's choice is open |
 | `SafeArea`, `Flipable`, `BorderImage`, `AnimatedImage`, `Sprite`, `SpriteSequence`, `FontInfo`, `SystemPalette`, `Shear`, `PlanarTransform`, `Vector3dAnimation`, `ItemGrabResult`, `TextDocument`, `TextSelection`, `ViewSection` | the same | none; `Ljos.Ui` has them as Qt's (#1378) |
+| `Matrix4x4`, `Palette`, `PaintedItem`, `ScreenInfo`, and the types of what a handler is given (`MouseEvent`, `WheelEvent`, `DragEvent`, `CloseEvent`) | the same | none; `Ljos.Ui` has them as Qt's (#1688) |
+| attached `Positioner` | the delegate's `index` | DECISION: kept. Only Qt's positioners tell an item its place, and a file of its own that asks would read -1 in a `Row` of `Ljos.Layout` |
+| `PointerHandler` | the gesture meant (`Tap`, `Drag`), or `Controller` | DECISION: kept. It is what Qt's handlers are built on and makes nothing itself |
 | `WindowContainer` | the same | none; the window it is given is drawn where the container is, as large as the container, and the container given no size is as large as its window |
 | `ListModel` of constants | `list<T>` | mechanical, with a generated row type in `<File>.rows.ts` (§4.8). Built |
 | `ListModel` edited | `ListModel` | none |
@@ -1926,6 +1943,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `StateGroup` | the same | none |
 | `AnchorChanges`, `ParentChange`, `StateChangeScript` | the same | none (§4.9), and `AnchorAnimation` and `ParentAnimation` with them |
 | `Animator`, `OpacityAnimator`, `XAnimator`, `YAnimator`, `ScaleAnimator`, `RotationAnimator`, `UniformAnimator` | the same | none (§4.9); `Ljos.Ui` has them as Qt's (#1640) |
+| `AnimationController` | the same | none (§4.9); `Ljos.Ui` has it as Qt's (#1688) |
 | `Loader { source: "X.qml" }` | `Loader { component: X }` | mechanical when the string is static and `X.qml` is beside the file; built |
 | `Loader { sourceComponent: c }` | `Loader { component: c }` | mechanical; built |
 | `Qt.createComponent(...).createObject` | `X.createObject` | mechanical when the string is static |
@@ -1944,7 +1962,8 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `Screen.primaryOrientation` | the window's aspect | DECISION: kept; the meaning differs on desktops |
 | `Screen.pixelDensity` | — | DECISION: kept; it is physical pixels per mm, not the logical DPI `Screen.points` uses, and the corpus has no use of it |
 | `property var` | `property unknown`, or a type | mechanical |
-| `Qt.labs.platform`, `StandardPaths` | `Ljos.Platform` | mechanical |
+| `Settings`, `StandardPaths`, the permissions (`QtCore`) | `Ljos.Platform` | mechanical, the import |
+| `Qt.labs.platform`'s `MenuBar`, `Menu`, `MenuItem`, `MenuSeparator` | `Ljos.Platform.Menus` | mechanical, the import; its other types keep the file (§4.1) |
 | `WorkerScript` | `Worker` (`Ljos.Core`, §4.28) | DECISION: kept as Qt's type, which a `.qml` file goes on using; a `.ljos` file writes `Worker`, whose module is typed. Not mechanical: a `.mjs` worker answers through `WorkerScript.sendMessage` and the module through what `onMessage` returns, so the port is by hand |
 | `Canvas`, `Shape` | the same | none; `QtQuick.Shapes` import lowered (§4.2) |
 | `ShaderEffect`, `ShaderEffectSource`, `GridMesh` | a shader file as a type (`import "ripple.wgsl" as Ripple`, then `Ripple { }`, a `ShaderItem`), `Capture`, `grid: size(…)` | `ShaderEffect` lowers to a `ShaderItem` whose `shader` is the source its `fragmentShader`'s `.qsb` was made of (`"wobble.frag.qsb"` is `"wobble.frag"`), its declared uniforms as they were, a `vertexShader` of the same name gone; `ShaderEffectSource` lowers to `Capture` (`sourceItem` `item`, `sourceRect` `area`, `textureSize` `size`, `hideSource` `hideItem`, `generateMipmap` `mipmap`). DECISION: what Qt writes as an enum value (`cullMode`, `wrapMode`), a `mesh`, `status`, `log`, `recursive`, `format`, `samples`, `textureMirroring` and `scheduleUpdate()` keep the file for now. A shader file's uniforms are its typed properties, a texture is a property any item is given to, and `state` (`{status: "compiling"}`, `{status: "ready"}`, `{status: "failed", log}`) is what a file reads to show something else where the shader did not compile. WGSL first, GLSL 440 as Qt writes it |
@@ -1954,8 +1973,16 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `QtQuick.Controls.Universal` | `Ljos.Controls.Universal` | mechanical, the import by its name. Kept under a name, as Material's is |
 | `QtQuick.Controls.Fusion`, `.macOS`, `.iOS`, `.Windows`, `.FluentWinUI3` | `Ljos.Controls.Fusion`, `.macOS`, `.iOS`, `.Windows`, `.Fluent` | mechanical, the import by its name (#1273). These looks have no attached API of their own, and `Appearance` says what a file asks of them. Kept under a name, as Material's is; Qt's style with no look of Ljós's (`.Imagine`) keeps its file |
 | `QtQuick.Templates`, `QtQuick.Controls.impl`, a style's `.impl` | the same | DECISION: stays as written, and the file around it is lowered. They are the parts a style is built from, not a program's API, and Ljós's own styles import them as Qt's do; their types keep Qt's names (`T.Label`'s `font.pixelSize`, not renamed to `font.size` as a `Text`'s is), under a qualifier or not, as the `.ljos` checker takes them (§4.23) |
+| `QtQuick.Studio.*` | the same | DECISION: kept. Qt Design Studio writes the files that import it and opens them again, so they stay `.qml` |
 | `QtQuick.Dialogs` | `Ljos.Controls.Basic` | mechanical, its five dialogs and their enums (§4.16) |
 | `QtQuick3D.AssetUtils` | `Ljos.Scene3D` | mechanical: its `RuntimeLoader`, with `status`, `RuntimeLoader.Success` and `errorString`, is `Ljos.Scene3D`'s, and a file that imports `QtQuick3D` as well has one `import Ljos.Scene3D` (#1379) |
+
+DECISION: every type Ljós implements under a Qt module has a name in
+`Ljos.*` that `ljos migrate` writes, or a reason to have none, which migrate
+says when it keeps a file for it. The reasons are in
+`crates/qml_compat/src/unnamed.rs`, and a test there fails on a type with
+neither: a type is never left without a name only because nobody gave it
+one (#1688).
 
 ### 4.15 What this changes for the engine
 
@@ -3838,8 +3865,10 @@ cannot read says so in its name, and so does a component that Qt cannot.
   `QtPositioning`: `Ljos.Positioning`'s; `QtQuick.Particles`:
   `Ljos.Particles`'; `QtCore`: `Ljos.Platform`'s;
   `QtQuick3D`, `QtQuick3D.Helpers`, `QtQuick3D.Particles3D`,
-  `QtQuick3D.Physics`: `Ljos.Scene3D`'s, `Ljos.Scene3D.Helpers`',
-  `Ljos.Scene3D.Particles`' and `Ljos.Scene3D.Physics`';
+  `QtQuick3D.Physics`, `QtQuick3D.Effects`: `Ljos.Scene3D`'s,
+  `Ljos.Scene3D.Helpers`', `Ljos.Scene3D.Particles`',
+  `Ljos.Scene3D.Physics`' and `Ljos.Scene3D.Effects`';
+  `Qt.labs.platform`: `Ljos.Platform.Menus`';
   `Qt.labs.qmlmodels`, `QtQml.XmlListModel`, `Qt.labs.folderlistmodel`:
   `Ljos.Models`'; `Qt.labs.synchronizer`: `Ljos.Core`'s) is taken out, or becomes that module's
   import where the file has none. One whose
@@ -3847,8 +3876,8 @@ cannot read says so in its name, and so does a component that Qt cannot.
   file `.qml`, and migrate names the import: what the file names of it is
   a person's to rewrite. One imported under a name (`import QtQuick as
   Q`) is taken out with the name when each `Q.Name` the file says is the
-  same type in a Ljós module it imports; where one is not (`Q.AnimationController`,
-  which Ljós's API has not yet), the file stays `.qml` and migrate names
+  same type in a Ljós module it imports; where one is not (`Q.WorkerScript`,
+  which has no name there), the file stays `.qml` and migrate names
   that type. A file is written for Ljós when it imports `Ljos.Ui`, or
   only modules of Ljós's API (a singleton of `Ljos.Core`, a file of
   `pragma Scripts`), or says `match` or `is`; one that imports `Ljos.Core`
@@ -5004,10 +5033,12 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
   `Ljos.*` module of its last name (`Ljos.Timeline`, `Ljos.Lottie`, …),
   and `QtCore` becomes `Ljos.Platform`'s; a type of one that Ljós's
   module has not yet keeps the file (`` `X` is not in Ljos.Particles yet
-  ``). `QtQuick3D`, `QtQuick3D.Helpers`,
-  `QtQuick3D.Particles3D` and `QtQuick3D.Physics` become `Ljos.Scene3D`,
-  `Ljos.Scene3D.Helpers`, `Ljos.Scene3D.Particles` and
-  `Ljos.Scene3D.Physics`, each on a line of its own, and their types keep
+  ``). `Qt.labs.platform` becomes `Ljos.Platform.Menus`' likewise, and
+  a file that has a `Menu` of the controls too names the one it imports
+  last, as in Qt. `QtQuick3D`, `QtQuick3D.Helpers`,
+  `QtQuick3D.Particles3D`, `QtQuick3D.Physics` and `QtQuick3D.Effects`
+  become `Ljos.Scene3D`, `Ljos.Scene3D.Helpers`, `Ljos.Scene3D.Particles`,
+  `Ljos.Scene3D.Physics` and `Ljos.Scene3D.Effects`, each on a line of its own, and their types keep
   their names. Two of those names are another module's too: `Camera` is
   `QtMultimedia`'s and `Material` the Material style's. A file that
   imports both names the type of the one it imports last, as in Qt, and
@@ -5088,7 +5119,10 @@ import that stays as written (`import "parts" as Q`), and `Name` another
 type once written without `Q.` (an inline component `Name`, or an import
 after Qt's that has it). So does a type of `QtQuick.Shapes` that
 `Ljos.Ui` doesn't have, made or read through (`` `X` is not in Ljos.Ui yet
-``). A file kept for a module Ljós's API has nothing of yet
+``). A type Ljós has and gives no name of its own says why instead, and
+what to write in its place (`` `WorkerScript` has no name in Ljós's API: a
+`Worker` takes its place, … ``), and so does a module of such types
+(`QtQuick.Studio.Components`; §4.14). A file kept for a module Ljós's API has nothing of yet
 (`QtLocation`, for maps) says what is missing. The
 modules a style is built from (`QtQuick.Templates`, `QtQuick.Controls.impl`,
 a style's `.impl`) keep no file: their import stays as written, and so do
@@ -5239,12 +5273,13 @@ reason says which and to what.
 
 | Kept because | Phase |
 |---|---|
-| A type or module the API has not taken (`Column`, `Behavior`, `AnimationController`, `QtQuick.Controls.Fusion`, …) | Lowered as the API grows (M1, M6) |
+| A type or module Ljós has not built (`MediaRecorder`, `QtLocation`, …) | Lowered once it is, under the name it gets then |
+| A type or module Ljós has and gives no name of its own (`WorkerScript`, `LayoutItemProxy`, `QtQuick.Studio.*`; §4.14) | Kept for good; the reason says what a person writes instead |
 | `import QtQuick.Controls` in a program that starts with a style other than Basic | Lowered once Ljós has that style's controls (M6) |
 | A module of the project whose types are native (C++ with no QML file here) | Kept while its types are not described to the pass |
 | A module of the project imported under a name (`import Gauges as G`) | Kept until the pass follows a qualified type |
 | A module of Qt's imported under a name whose uses cannot lose it (`Item` beside `Q.Item`, `Q` read as a value, `Name` another type without `Q.`; §6.1) | Kept until the author writes the file one way; the reason says which use |
-| A file in Ljós's API names a type of Qt's under an import's name (`Q.AnimationController`) that Ljós's API has not, has as a type of its own (`Q.Rectangle`), or has in a module the file does not import (`Q.Timer`, `Ljos.Core`'s) | Kept, `ljos migrate` naming the type; lowered once the API has it, or once a person writes Ljós's type (#788) |
+| A file in Ljós's API names a type of Qt's under an import's name (`Q.WorkerScript`) that Ljós's API has not, has as a type of its own (`Q.Rectangle`), or has in a module the file does not import (`Q.Timer`, `Ljos.Core`'s) | Kept, `ljos migrate` naming the type; lowered once the API has it, or once a person writes Ljós's type (#788) |
 | A Ljós module beside Qt's that has a type of its own under one of Qt's names (`Ljos.Ui` or `Ljos.Layout` beside `QtQuick`); `Ljos.Core` beside it is merged into the lowered imports | Kept until the author writes the file one way |
 | A file in Ljós's API binds on the file's type a name lowering renames (`color` on a `Rectangle`) | Lowered with that binding renamed to Ljós's name (`fill`) by hand, as the reason says |
 | `createQmlObject` read off something other than `Qt`, or `Qt.createComponent` with a mode, a parent or a module | Kept. `Qt.createQmlObject(t, p, place)` is `Component.createFromText`; its text runs as written, and is lowered only if the pass runs at that call too (M5) |
@@ -5361,7 +5396,7 @@ changed.
 ```
 ljos migrate [--write] [--style NAME] [--types FILE] PATH…
 would lower qml/SimpleButton.qml (5 edits)
-kept qml/Main.qml:12:5: `Column` is not in Ljos.Ui yet
+kept qml/Main.qml:12:5: `MediaRecorder` is not in Ljos.Media yet
 2 files, 1 lowered, 1 kept
 ```
 

@@ -19,14 +19,17 @@ Built:
   `QtQuick3D.Physics` in `Ljos.Scene3D.Physics`.
 - `QtQuick3D.AssetUtils`' `RuntimeLoader` in `Ljos.Scene3D`, its import
   lowered to `Ljos.Scene3D` (#1379).
-- The four imports lowered to their `Ljos.Scene3D` modules (§6.1). The
+- `QtQuick3D.Effects`' `ColorMaster` and `HDRBloomTonemap` in
+  `Ljos.Scene3D.Effects` (#1688).
+- The five imports lowered to their `Ljos.Scene3D` modules (§6.1). The
   family shares `Camera` with `Ljos.Media` and `Material` with
   `Ljos.Controls.Material`: as in Qt, a file names the type of the module it
   imports last.
 
 Remaining:
 
-- `QtQuick3D.Effects`, which has no Ljós name yet.
+- `QtQuick3D.Effects`' other effects, which Ljós has not built: Qt
+  deprecated the module in 6.5 ([quick3d.md](../../quick3d.md#effects-and-timeline)).
 - `QuadTextureProvider`, `RenderOutputProvider` and `SimpleQuadRenderer`
   of `QtQuick3D.Helpers`, which are not registered: Ljós has no
   `RenderPass` API for them to read or draw into
