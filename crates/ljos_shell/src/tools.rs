@@ -323,14 +323,17 @@ impl<M> ShellApp<M> {
         }
     }
 
-    /// After a pass over another window: the frames its scene ran.
+    /// After a pass over another window: the frames its scene ran, of
+    /// which there were `before` when the pass began.
     pub(crate) fn record_window_frames(
         &mut self,
         window: Option<ljos_engine::ObjectId>,
         view: &mut ljos_egui::LjosView,
+        before: u64,
     ) {
         if let Some(inspector) = self.tools.inspector_mut() {
-            inspector.record_window_frames(window, view.scene_mut());
+            let ran = view.stats().frames != before;
+            inspector.record_window_frames(window, view.scene_mut(), ran);
         }
     }
 

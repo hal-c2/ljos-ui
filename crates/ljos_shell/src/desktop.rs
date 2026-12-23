@@ -1383,11 +1383,13 @@ impl<M: Send + 'static> Desktop<M> {
             Some(view) => {
                 #[cfg(feature = "mcp")]
                 app.time_window(view);
+                #[cfg(feature = "mcp")]
+                let before = view.stats().frames;
                 let output = slot.ctx.run_ui(raw, |ui| {
                     view.show(ui);
                 });
                 #[cfg(feature = "mcp")]
-                app.record_window_frames(slot.window, view);
+                app.record_window_frames(slot.window, view, before);
                 output
             }
         };

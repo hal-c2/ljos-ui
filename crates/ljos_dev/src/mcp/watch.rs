@@ -52,8 +52,8 @@ const KEEP_ITEM: Duration = Duration::from_secs(60);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Topic {
-    /// Frames the application ran, including ones an inspector's request
-    /// asked for.
+    /// Frames the application ran in any of its windows, including ones
+    /// an inspector's request asked for.
     Frames,
     /// Passes of the primary window that presented a picture: the
     /// picture changed, and the window shows it.

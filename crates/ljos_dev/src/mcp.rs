@@ -1112,8 +1112,18 @@ impl Inspector {
 
     /// As [`Inspector::record_scene_frames`], for the scene of another
     /// window, which `app_frames` does not reach (see
-    /// [`Inspector::time_window`]).
-    pub fn record_window_frames(&mut self, window: Option<ObjectId>, scene: &mut QuickScene) {
+    /// [`Inspector::time_window`]). `ran` says whether the pass ran a frame
+    /// of that scene: it is counted for `app_watch` whether or not anyone
+    /// records, since what the frame changed is the application's.
+    pub fn record_window_frames(
+        &mut self,
+        window: Option<ObjectId>,
+        scene: &mut QuickScene,
+        ran: bool,
+    ) {
+        if ran {
+            self.changes.frame();
+        }
         if let Some(times) = scene.take_frame_times() {
             self.wakes.ran(&times, 0);
             self.timeline.record(times, 0, window);
