@@ -28,6 +28,7 @@ use ljos_quick::{Item, Passage, Transition, follows_implicit_size, is_item, set_
 
 use crate::control::Control;
 use crate::util::{check, is_a, num, object, set_computed, warn};
+use crate::window::Window;
 
 fn stack_view_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     vec![
@@ -267,8 +268,9 @@ fn is_number(v: &Value) -> bool {
 
 /// Reads pages and an operation from arguments as `push` takes them: an
 /// item, a component or a URL, each followed by its properties, or an
-/// array of those, then the operation.
-fn request(e: &Engine, me: ObjectId, args: &[Value]) -> Request {
+/// array of those, then the operation. `op` is what asks, for the warning
+/// about an object that is no page.
+fn request(e: &Engine, me: ObjectId, op: &str, args: &[Value]) -> Request {
     let mut out = Request::default();
     let mut flat: Vec<Value> = Vec::new();
     for a in args {
@@ -286,9 +288,21 @@ fn request(e: &Engine, me: ObjectId, args: &[Value]) -> Request {
                     Initial::Native,
                 ));
             }
-            Value::Object(o) if e.is_alive(*o) && is_item(e, *o) => {
+            Value::Object(o) if e.is_alive(*o) && is_page(e, *o) => {
                 out.pages
                     .push(Entry::new(Source::Given(*o), Vec::new(), Initial::Native));
+            }
+            Value::Object(o) if e.is_alive(*o) => {
+                let ty = e
+                    .meta_of(*o)
+                    .map_or_else(String::new, |m| m.name.to_string());
+                let ty = e.warning_type_name(*o, &ty);
+                say(
+                    e,
+                    me,
+                    op,
+                    &format!("{ty} is not supported. Must be Item or Component."),
+                );
             }
             Value::String(s) | Value::Url(s) => {
                 let url = e.resolve_url(me, s);
@@ -308,6 +322,13 @@ fn request(e: &Engine, me: ObjectId, args: &[Value]) -> Request {
         }
     }
     out
+}
+
+/// Whether `obj` can be a page: an item, and no `Window`, which Qt has as
+/// no item. The view would show one that is hidden, and take one that is
+/// shown out of the application's hands.
+fn is_page(e: &Engine, obj: ObjectId) -> bool {
+    is_item(e, obj) && !is_a::<Window>(e, obj)
 }
 
 fn state_of(e: &Engine, me: ObjectId) -> Option<Rc<StackState>> {
@@ -344,7 +365,7 @@ impl StackView {
     /// the other forms: the pages go on top, and the last is shown.
     #[ljos(invokable)]
     fn push(cx: &Cx, a: Value, b: Value, c: Value, d: Value) -> Result<Value, EngineError> {
-        let r = request(cx.engine, cx.this, &[a, b, c, d]);
+        let r = request(cx.engine, cx.this, "push", &[a, b, c, d]);
         push(cx.engine, cx.this, r)
     }
 
@@ -355,13 +376,13 @@ impl StackView {
         props: Value,
         operation: Value,
     ) -> Result<Value, EngineError> {
-        let r = request(cx.engine, cx.this, &[item, props, operation]);
+        let r = request(cx.engine, cx.this, "pushItem", &[item, props, operation]);
         push(cx.engine, cx.this, r)
     }
 
     #[ljos(invokable, name = "pushItems")]
     fn push_items(cx: &Cx, items: Value, operation: Value) -> Result<Value, EngineError> {
-        let r = request(cx.engine, cx.this, &[items, operation]);
+        let r = request(cx.engine, cx.this, "pushItems", &[items, operation]);
         push(cx.engine, cx.this, r)
     }
 
@@ -435,8 +456,11 @@ impl StackView {
             _ => None,
         };
         let (keep, r) = match target {
-            Some(keep) => (keep, request(e, me, &[b, c, d])),
-            None => (depth.saturating_sub(1), request(e, me, &[a, b, c, d])),
+            Some(keep) => (keep, request(e, me, "replace", &[b, c, d])),
+            None => (
+                depth.saturating_sub(1),
+                request(e, me, "replace", &[a, b, c, d]),
+            ),
         };
         replace(e, me, keep, r)
     }
@@ -445,7 +469,7 @@ impl StackView {
     fn replace_current_item(cx: &Cx, a: Value, b: Value, c: Value) -> Result<Value, EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let keep = depth_of(e, me).saturating_sub(1);
-        let r = request(e, me, &[a, b, c]);
+        let r = request(e, me, "replaceCurrentItem", &[a, b, c]);
         replace(e, me, keep, r)
     }
 
@@ -502,7 +526,7 @@ impl StackView {
             check(e, "StackView", e.untrack(|| fit(e, me, w, h)));
         })?;
         let initial = e.untrack(|| e.read(me, StackView::INITIAL_ITEM.index));
-        let r = request(e, me, &[initial]);
+        let r = request(e, me, "initialItem", &[initial]);
         let Some(st) = state_of(e, me) else {
             return Ok(());
         };
@@ -659,7 +683,7 @@ fn load(e: &Engine, me: ObjectId, index: usize) -> Result<Option<ObjectId>, Engi
         Source::Component(c) => (made_from(e, me, c, props, how)?, true, None),
         Source::Url(url) => (from_url(e, me, &url, props, how)?, true, None),
     };
-    if !is_item(e, item) {
+    if !is_page(e, item) {
         if owned {
             e.destroy(item);
         }
@@ -1228,10 +1252,14 @@ fn push(e: &Engine, me: ObjectId, r: Request) -> Result<Value, EngineError> {
 /// loaded warns, and the code that asked goes on.
 fn cannot_make(e: &Engine, me: ObjectId, op: &str, made: Result<Option<ObjectId>, EngineError>) {
     if let Err(err) = made {
-        let at = e.declared_at(me).unwrap_or_default();
-        let ty = e.warning_type_name(me, "StackView");
-        warn(e, format!("{at}QML {ty}: {op}: {err}"));
+        say(e, me, op, &err.to_string());
     }
+}
+
+fn say(e: &Engine, me: ObjectId, op: &str, what: &str) {
+    let at = e.declared_at(me).unwrap_or_default();
+    let ty = e.warning_type_name(me, "StackView");
+    warn(e, format!("{at}QML {ty}: {op}: {what}"));
 }
 
 /// Pops every page above the first `keep`, and returns the one that was

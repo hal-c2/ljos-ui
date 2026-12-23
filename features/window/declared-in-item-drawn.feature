@@ -131,47 +131,68 @@ Feature: A window with no screen is drawn as a window of its own
 
   Rule: Only the scene's own root is drawn without being shown
 
-    @api-QtQuick.Window.visible
-    Scenario: A hidden window declared in an item is not drawn
-      Given the QML:
+    Background:
+      Given the file "Tool.qml":
+        """qml
+        import QtQuick
+        Window {
+          objectName: "win"; width: 20; height: 10
+          Rectangle { width: 20; height: 10; color: "#ff0000" }
+        }
+        """
+      And the QML:
         """qml
         import QtQuick
         Rectangle {
           width: 120; height: 40; color: "#00ff00"
-          Item {
-            Window {
-              objectName: "win"; width: 20; height: 10
-              Rectangle { width: 20; height: 10; color: "#ff0000" }
-            }
-          }
+          Item { Tool { } }
         }
         """
       When 50 milliseconds pass
+
+    @api-QtQuick.Window.visible
+    Scenario: A hidden window declared in an item is not drawn
       Then the pixel at 5, 5 of the window is "#00ff00"
+
+    @api-QtQuick.Window.show-method
+    Scenario: A window declared in an item is drawn once it is shown
       When the method "show" of "win" is called
       And 50 milliseconds pass
       Then the pixel at 5, 5 of the window is "#ff0000"
-      When the method "hide" of "win" is called
+
+    @api-QtQuick.Window.hide-method
+    Scenario: A window declared in an item is not drawn any more once it is hidden
+      When the method "show" of "win" is called
+      And 50 milliseconds pass
+      And the method "hide" of "win" is called
       And 50 milliseconds pass
       Then the pixel at 5, 5 of the window is "#00ff00"
 
-    @api-QtQuick.Window.visible @api-QtQuick.Loader.sourceComponent
-    Scenario: A hidden window made by a Loader is not drawn
+    @api-QtQuick.Window.visible
+    Scenario Outline: A hidden window made or held by <what> is not drawn
       Given the QML:
         """qml
         import QtQuick
+        import QtQuick.Controls.Basic
+        import QtQuick.Layouts
+        import Ljos.Blocks
         Rectangle {
           width: 120; height: 40; color: "#00ff00"
-          Loader {
-            sourceComponent: Window {
-              width: 20; height: 10
-              Rectangle { width: 20; height: 10; color: "#ff0000" }
-            }
-          }
+          <item>
         }
         """
       When 50 milliseconds pass
       Then the pixel at 5, 5 of the window is "#00ff00"
+
+      Examples:
+        | what                      | item                                                                          |
+        | a Loader's component      | Loader { sourceComponent: Tool { } }                                          |
+        | a Loader's file           | Loader { source: "Tool.qml" }                                                 |
+        | a ShellLoader             | ShellLoader { source: "Tool.qml" }                                            |
+        | a StackView               | StackView { width: 40; height: 30; initialItem: Tool { } }                    |
+        | a StackView's file        | StackView { width: 40; height: 30; initialItem: "Tool.qml" }                  |
+        | a StackView's pushed file | StackView { width: 40; height: 30; Component.onCompleted: push("Tool.qml") } |
+        | a StackLayout             | StackLayout { Tool { } }                                                      |
 
     @api-QtQuick.Window.visible
     Scenario: A Window that is the scene's root is drawn, and a hidden window in it is not

@@ -987,6 +987,8 @@ fn measure(e: &Engine, obj: ObjectId, kind: Kind) -> Result<bool, EngineError> {
     let children: Vec<ObjectId> = child_items(e, obj)
         .into_iter()
         .filter(|c| e.is_alive(*c) && !is_a::<Repeater>(e, *c))
+        // A window goes by its own say, and is no page to show.
+        .filter(|c| kind != Kind::Stack || !crate::item::is_window(e, *c))
         .collect();
     let shown: Vec<ObjectId> = if kind == Kind::Stack {
         children.clone()

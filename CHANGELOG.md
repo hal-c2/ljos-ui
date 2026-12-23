@@ -19,9 +19,16 @@ The rest is in `git log`.
   inner one is not shown yet. `show()` still shows it at once, and
   `transientParent: null` makes it wait for none. A window in a
   `WindowContainer` is shown and hidden with the container.
+- `visibility: Window.AutomaticVisibility` no longer shows a hidden
+  `Window`: it leaves that to `visible`, as on Qt. A hidden window told
+  `Window.Hidden` stays hidden when its `visible` is set to true; give it
+  another `visibility`, or call `show()`.
+- A `Window` is no page of a `StackView` or a `StackLayout`, as on Qt. A
+  StackView given one warns and keeps the page it shows, and a StackLayout
+  leaves it out of its `count`.
 - Without a window host, only the scene's own root `Window` is drawn while
   it is not shown. A hidden `Window` declared in an `Item`, or made by a
-  `Loader`, is no longer drawn there: show it.
+  `Loader` or a `StackView`, is no longer drawn there: show it.
 - `section.property`, a DelegateChooser's `role` and a ComboBox's `textRole`
   and `valueRole` read a row the same way, whatever the row is: a JavaScript
   object's own fields, a value type's members, `modelData`. Sections now
