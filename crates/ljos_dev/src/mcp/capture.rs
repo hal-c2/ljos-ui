@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use ljos_a11y::{NodeKey, accesskit::Toggled, role_word};
 use ljos_engine::{Engine, ObjectId, Value};
-use ljos_mcp_core::{NodeValue, SnapNode, SnapTree};
+use ljos_mcp_core::{NodeValue, SnapNode, SnapTree, number};
 use ljos_quick::QuickScene;
 use ljos_runtime::Clock;
 use slotmap::Key as _;
@@ -150,6 +150,12 @@ pub(crate) fn hides_its_text(engine: &Engine, obj: ObjectId) -> bool {
 pub(crate) fn is_editor(engine: &Engine, obj: ObjectId) -> bool {
     engine.property_index(obj, "cursorPosition").is_ok()
         && engine.property_index(obj, "text").is_ok()
+}
+
+/// Whether a node's value is its number and no more: it says nothing in
+/// words, or the words are the number again, as a plain spin box's are.
+fn says_only_its_number(d: &ljos_a11y::NodeData) -> bool {
+    d.value_text.is_empty() || d.range.is_some_and(|r| number(r.value) == d.value_text)
 }
 
 fn states(d: &ljos_a11y::NodeData, focused: bool) -> Vec<&'static str> {
@@ -342,22 +348,31 @@ fn capture_untracked(
         node.actionable = d.actionable();
         let secret = obj.is_some_and(|o| secret_items.contains(&o))
             || d.role == ljos_a11y::accesskit::Role::PasswordInput;
-        node.value = if secret {
-            Some(NodeValue::Redacted)
-        } else if let Some(text) = &d.text {
-            Some(if secrets.contains(&text.value) && !text.value.is_empty() {
-                NodeValue::Redacted
-            } else {
-                NodeValue::Text(mask_part(&text.value))
-            })
-        } else {
-            d.range.map(|r| NodeValue::Number(r.value))
+        // What the node holds in words: its text, or what it says of its
+        // value (the choice of a combo box, "Medium" of a slider).
+        let words = match &d.text {
+            Some(text) => Some(&text.value),
+            None => Some(&d.value_text).filter(|said| !said.is_empty()),
         };
+        node.value = if secret || words.is_some_and(|w| secrets.contains(w)) {
+            Some(NodeValue::Redacted)
+        } else if d.text.is_none() && says_only_its_number(d) {
+            d.range.map(|r| NodeValue::Number(r.value))
+        } else {
+            words.map(|w| NodeValue::Text(mask_part(w)))
+        };
+        // The words are what a screen reader says; the number is what the
+        // item is set by, so it is told beside them unless they hide it.
+        if let (Some(NodeValue::Text(told)), Some(range)) = (&node.value, d.range)
+            && words == Some(told)
+        {
+            node.attrs.push(("now", number(range.value)));
+        }
         let masked = node.name != d.name
             || node.description != d.description
             || match &node.value {
                 Some(NodeValue::Redacted) => true,
-                Some(NodeValue::Text(t)) => d.text.as_ref().is_some_and(|x| *t != x.value),
+                Some(NodeValue::Text(told)) => words != Some(told),
                 _ => false,
             };
         node.hidden_below = hidden.get(&key.0).copied().unwrap_or(0);
