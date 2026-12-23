@@ -734,7 +734,8 @@ fn fit_handles(e: &Engine, me: ObjectId, st: &SplitState, want: usize) -> Result
         // The view owns it, but it is none of the view's items.
         let h = e.component_create_owned(c, me, |e, h| {
             if ljos_quick::is_item(e, h) {
-                check(e, "SplitView", set_parent_item(e, h, Some(me)));
+                let put = || set_parent_item(e, h, Some(me));
+                check(e, "SplitView", crate::taking::without(e, me, put));
             }
         })?;
         if !ljos_quick::is_item(e, h) {

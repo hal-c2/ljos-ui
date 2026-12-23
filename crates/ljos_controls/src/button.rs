@@ -288,7 +288,9 @@ impl AbstractButton {
 
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
-        init_button(cx.engine, cx.this)
+        init_button(cx.engine, cx.this)?;
+        crate::taking::completed(cx.engine, cx.this);
+        Ok(())
     }
 }
 

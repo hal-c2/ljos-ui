@@ -11,7 +11,7 @@
 //! were read off a running `qml6` (Qt 6.11.2); `features/controls/
 //! dialog.feature` and `dialog-button-box.feature` pin them.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
@@ -25,6 +25,7 @@ use crate::button::{AbstractButton, Button};
 use crate::containers::{Host, Page, host_append, host_complete, host_remove};
 use crate::control::Control;
 use crate::popup::{self, Popup};
+use crate::taking::{self, Watched};
 use crate::util::{bind_default, check, emit, is_a, num, object, set_computed};
 
 /// `DialogButtonBox.ButtonRole`.
@@ -244,6 +245,9 @@ pub(crate) struct BoxState {
     members: RefCell<Vec<Member>>,
     /// The same buttons in the order of the row.
     row: RefCell<Vec<ObjectId>>,
+    /// The box is making a standard button, which it puts in itself.
+    making: Cell<bool>,
+    watched: Rc<Watched>,
 }
 
 /// `DialogButtonBox`.
@@ -553,6 +557,27 @@ fn init_box(e: &Engine, bx: ObjectId) -> Result<(), EngineError> {
         };
         e.untrack(|| check(e, "buttons", place(e, bx, &m)));
     })?;
+    taking::accept(e, bx, "DialogButtonBox", take_child);
+    Ok(())
+}
+
+/// A button that becomes a child of the box is one of its buttons, once
+/// it has its role and its size; anything else is only a child (measured
+/// on Qt 6.12.1).
+fn take_child(e: &Engine, bx: ObjectId, button: ObjectId) -> Result<(), EngineError> {
+    let Some(st) = box_state(e, bx) else {
+        return Ok(());
+    };
+    let known = st.members.borrow().iter().any(|m| m.button == button);
+    if known || st.making.get() || !is_a::<AbstractButton>(e, button) {
+        return Ok(());
+    }
+    taking::when_complete(e, button, move |e| {
+        // What it was made with may have put it elsewhere.
+        if e.is_alive(bx) && e.untrack(|| e.visual_parent(button)) == Some(bx) {
+            check(e, "DialogButtonBox", insert(e, bx, Some(button), None));
+        }
+    });
     Ok(())
 }
 
@@ -608,6 +633,11 @@ fn join(
         let at = at.map_or(members.len(), |i| i.min(members.len()));
         members.insert(at, member);
     }
+    st.watched
+        .watch(e, bx, button, "DialogButtonBox", |e, bx, button| {
+            leave(e, bx, button)?;
+            sort(e, bx)
+        })?;
     set_box(e, button, Some(bx))
 }
 
@@ -625,6 +655,7 @@ fn leave(e: &Engine, bx: ObjectId, button: ObjectId) -> Result<bool, EngineError
         }
     };
     e.disconnect(member.clicked);
+    st.watched.unwatch(e, button);
     if !e.is_alive(button) {
         return Ok(true);
     }
@@ -746,7 +777,12 @@ fn make_standard(e: &Engine, bx: ObjectId) -> Result<(), EngineError> {
             continue;
         }
         let button = match delegate {
-            Some(d) => e.component_create(d, Some(bx), Vec::new())?,
+            Some(d) => {
+                st.making.set(true);
+                let made = e.component_create(d, Some(bx), Vec::new());
+                st.making.set(false);
+                made?
+            }
             None => {
                 // A box without a style: the template, which draws nothing.
                 let b = e.create_native_incomplete(Button::default(), Some(bx))?;

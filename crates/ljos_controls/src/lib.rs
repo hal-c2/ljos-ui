@@ -71,6 +71,7 @@ mod swipe_view;
 pub mod system_menu;
 pub mod system_toolbar;
 mod tab_bar;
+mod taking;
 mod text_area;
 mod text_control;
 mod text_field;
@@ -243,6 +244,7 @@ fn register_natives(engine: &Engine) {
     context_menu::register(engine);
     combobox::register(engine);
     menu_bar::register(engine);
+    taking::register(engine);
     // Qt.labs.platform's menus: the system's menu bar, for any window.
     // Ljós's API has them in a module of their own: a `Menu` is a control
     // too, and a file that imports `Ljos.Platform` for its settings must
