@@ -3,7 +3,8 @@
 //! lowered, and every item must be where it was and as large (#1657, #1661).
 //!
 //! Each layout is a file of one project, some with a second file that lays
-//! out what the first gives it. The whole project is one scene, which says
+//! out what the first gives it, and some of those with a third that keeps
+//! the second one Qt's. The whole project is one scene, which says
 //! where each item is, so the test runs the program three times however
 //! many layouts there are.
 //!
@@ -15,6 +16,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
+
+use tempfile::TempDir;
 
 /// How many layouts are made. Each is made from its own number, so one
 /// that fails is the same layout whatever this is.
@@ -170,8 +173,18 @@ enum Through {
     Inline,
 }
 
+/// A file `migrate` keeps, that gives the layout of `field` a child written
+/// for Qt's: Ljós's `Row`, `Column` and `Grid` round no size, and a
+/// positioner has no `Layout`.
+fn keeper(field: &str) -> String {
+    format!(
+        "{HEAD}Item {{\n    WorkerScript {{ }}\n    {field} {{ Rectangle {{ \
+         Layout.preferredWidth: 20.3; Layout.preferredHeight: 10 }} }}\n}}\n"
+    )
+}
+
 /// The files of the layout `n`: `Case7.qml`, and `Field7.qml` where another
-/// file lays out what it writes.
+/// file lays out what it writes, which `Keeper7.qml` may keep.
 fn files(n: u64) -> (Through, Vec<(String, String)>) {
     let mut r = Seeded(n);
     let item = Held {
@@ -201,7 +214,7 @@ fn files(n: u64) -> (Through, Vec<(String, String)>) {
     let aliased = format!(
         "Item {{ width: 150; height: 90; default property alias content: below.data; {below} }}"
     );
-    let files = match through {
+    let mut files = match through {
         Through::Inline => vec![case(format!(
             "component Within: {aliased}\n    Within {{ {given} }}"
         ))],
@@ -214,6 +227,9 @@ fn files(n: u64) -> (Through, Vec<(String, String)>) {
             (format!("{field}.qml"), format!("{HEAD}{below}\n")),
         ],
     };
+    if through != Through::Inline && r.percent(35) {
+        files.push((format!("Keeper{n}.qml"), keeper(&field)));
+    }
     (through, files)
 }
 
@@ -274,17 +290,69 @@ fn geometry(dir: &Path, compat: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// A project of `files`.
+fn project<'a>(files: impl IntoIterator<Item = &'a (String, String)>) -> TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text) in files {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    dir
+}
+
+/// What a file gives a layout that stays Qt's is written the same whoever
+/// keeps it Qt's: another file that gives it children, or itself. Written
+/// for the arrangement it would have been lowered to, it says what no one
+/// reads as it is meant.
+#[test]
+fn what_a_kept_layout_is_given_is_written_the_same_whoever_keeps_it() {
+    let kept: Vec<_> = (0..LAYOUTS)
+        .map(|n| (n, files(n).1))
+        .filter(|(_, files)| files.iter().any(|(name, _)| name.starts_with("Keeper")))
+        .collect();
+    let by_another = project(kept.iter().flat_map(|(_, files)| files));
+    // Text it makes objects from may bind Qt's names, so it stays Qt's.
+    let by_itself: Vec<(String, String)> = kept
+        .iter()
+        .flat_map(|(_, files)| files)
+        .filter(|(name, _)| !name.starts_with("Keeper"))
+        .map(|(name, text)| {
+            let own = "{\n    function made(o) { return o.createQmlObject(\"\", o) }\n   ";
+            let text = match name.starts_with("Field") {
+                true => text.replacen('{', own, 1),
+                false => text.clone(),
+            };
+            (name.clone(), text)
+        })
+        .collect();
+    let by_itself = project(&by_itself);
+    for dir in [&by_another, &by_itself] {
+        ljos(dir.path(), &["migrate", "--write", "."]);
+    }
+
+    let mut compared = 0;
+    for (n, files) in &kept {
+        for dir in [&by_another, &by_itself] {
+            let field = dir.path().join(format!("Field{n}.qml"));
+            assert!(field.is_file(), "Field{n} is kept: {files:?}");
+        }
+        let case = format!("Case{n}.ljos");
+        // One Ljós's arrangement could not take is kept for that.
+        let Ok(another) = std::fs::read_to_string(by_another.path().join(&case)) else {
+            continue;
+        };
+        compared += 1;
+        let itself = std::fs::read_to_string(by_itself.path().join(&case))
+            .unwrap_or_else(|e| panic!("{case}: {e}"));
+        assert_eq!(another, itself, "{case}: {files:?}");
+    }
+    println!("compared {compared} of {}", kept.len());
+    assert!(compared >= 20, "only {compared} files were compared");
+}
+
 #[test]
 fn a_lowered_layout_is_laid_out_as_the_layout_it_was() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut cases = Vec::new();
-    for n in 0..LAYOUTS {
-        let (through, files) = files(n);
-        for (name, text) in &files {
-            std::fs::write(dir.path().join(name), text).unwrap();
-        }
-        cases.push((through, files));
-    }
+    let cases: Vec<_> = (0..LAYOUTS).map(files).collect();
+    let dir = project(cases.iter().flat_map(|(_, files)| files));
     std::fs::write(dir.path().join("Main.qml"), scene()).unwrap();
 
     let told = ljos(dir.path(), &["migrate", "."]);
