@@ -329,16 +329,44 @@ impl Loads {
         self.told.is_some() || self.busy
     }
 
-    /// What reloading loads while no page was ever shown, which leaves the
-    /// browser nothing of the view's to load again.
-    pub(crate) fn reload_first(&self) -> Option<Reload> {
+    /// The page the view asked for last, while none was ever shown: a reload
+    /// is of that one, as the browser has nothing of the view's to load
+    /// again.
+    pub(crate) fn first_page(&self) -> Option<String> {
+        self.asked.clone().filter(|_| self.shown.is_none())
+    }
+
+    /// Whether a page of the view's was ever in the frame.
+    pub(crate) fn showing(&self) -> bool {
+        self.shown.is_some()
+    }
+
+    /// Whether a page is on its way and not in yet.
+    pub(crate) fn waiting(&self) -> bool {
+        self.told.as_ref().is_some_and(|t| !t.is_in)
+    }
+
+    /// The first page, if it is still on its way, is asked for once more. It
+    /// stays the one load it was: what comes of the request before is no end
+    /// of it, and it starts from its own address, not from where that one was
+    /// redirected to.
+    // Qt 6.11: a reload of a page that is not in yet sends its request again
+    // and tells of no other load.
+    pub(crate) fn again(&mut self) {
+        let Some(told) = self.told.as_mut().filter(|t| !t.is_in) else {
+            return;
+        };
         if self.shown.is_some() {
-            return None;
+            return;
         }
-        if self.told.is_some() {
-            return Some(Reload::UnderWay);
+        let at = std::mem::replace(&mut told.at, told.url.clone());
+        for url in [told.url.clone(), at] {
+            self.gone.push(Gone {
+                url,
+                may_come: true,
+            });
         }
-        self.asked.clone().map(Reload::Again)
+        self.status = None;
     }
 
     fn is_gone(&self, url: &str) -> bool {
@@ -416,15 +444,6 @@ impl Loads {
             self.tell(&next, false, out);
         }
     }
-}
-
-/// What a reload does while no page was ever shown.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Reload {
-    /// The first page is on its way, freshly asked for.
-    UnderWay,
-    /// It never came: it is asked for again.
-    Again(String),
 }
 
 impl Told {
@@ -937,18 +956,85 @@ mod tests {
     }
 
     #[test]
-    fn reloading_before_the_first_page_is_the_first_page_s_load() {
+    fn the_first_page_is_the_one_asked_for_last_until_one_is_in() {
         let mut loads = Loads::default();
-        assert_eq!(loads.reload_first(), None);
+        assert_eq!(loads.first_page(), None);
         loads.go(A);
         loads.loading(true, "");
-        assert_eq!(loads.reload_first(), Some(Reload::UnderWay));
+        assert_eq!(loads.first_page().as_deref(), Some(A));
+        // It never came: it is still the one to reload.
         loads.failed(A, -3, "");
         loads.loading(false, "");
-        assert_eq!(loads.reload_first(), Some(Reload::Again(A.to_owned())));
+        assert_eq!(loads.first_page().as_deref(), Some(A));
         loads.go(A);
         loads.came_in(A);
-        assert_eq!(loads.reload_first(), None);
+        assert_eq!(loads.first_page(), None);
+    }
+
+    /// The first page, asked for once more while it was on its way.
+    fn asked_again() -> Heard {
+        let mut heard = Heard::default();
+        heard.go(A).step(|l| l.loading(true, ""));
+        heard.loads.again();
+        heard
+    }
+
+    #[test]
+    fn a_first_page_reloaded_on_its_way_is_one_load() {
+        // How the request before ended is said late.
+        let mut heard = asked_again();
+        heard
+            .step(|l| l.failed(A, -3, ""))
+            .arrives(A)
+            .says(&["start a", "Succeeded a 200"]);
+        let mut heard = asked_again();
+        heard
+            .step(|l| l.failed(A, -3, ""))
+            .step(|l| l.failed(A, -102, ""))
+            .says(&["start a", "at a", "Failed a -102"]);
+        // Stopped after all.
+        let mut heard = asked_again();
+        heard
+            .step(|l| l.failed(A, -3, ""))
+            .step(|l| l.failed(A, -3, ""))
+            .step(|l| l.loading(false, ""))
+            .says(&["start a", "Stopped a -3"]);
+        assert!(!heard.loads.under_way());
+    }
+
+    #[test]
+    fn a_first_page_reloaded_after_a_redirect_starts_from_its_own_address() {
+        let mut heard = Heard::default();
+        heard.go(A).step(|l| l.loading(true, "")).step(|l| {
+            l.redirected(B);
+            Vec::new()
+        });
+        heard.loads.again();
+        heard
+            .step(|l| l.failed(B, -3, ""))
+            .step(|l| {
+                l.redirected(C);
+                Vec::new()
+            })
+            .arrives(C)
+            .says(&["start a", "Succeeded c 200"]);
+    }
+
+    /// A window a page opened loads its first page by itself; the view never
+    /// asked for it, and the browser asks before it reloads.
+    #[test]
+    fn a_window_s_first_page_reloaded_on_its_way_is_one_load() {
+        let mut heard = Heard::default();
+        heard
+            .step(|l| l.loading(true, ""))
+            .step(|l| l.leaving(A, false));
+        assert_eq!(heard.loads.first_page(), None);
+        heard.loads.again();
+        heard
+            .step(|l| l.leaving(A, false))
+            .step(|l| l.failed(A, -3, ""))
+            .arrives(A)
+            .says(&["start a", "Succeeded a 200"]);
     }
 
     /// A page that waited for a browser that was never made, or was stopped
