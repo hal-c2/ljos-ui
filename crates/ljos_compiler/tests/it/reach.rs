@@ -818,6 +818,57 @@ fn a_type_only_a_script_names_is_reached_and_a_computed_name_keeps_each() {
 }
 
 #[test]
+fn a_type_a_script_names_by_its_importers_imports_is_reached() {
+    let types = |script: &str| {
+        let (analysis, _) = analyse(&[
+            (
+                "Main.qml",
+                "import QtQuick\nimport QtQuick as Q\nimport \"kit\" as K\n\
+                 import \"kinds.js\" as Kinds\n\n\
+                 Item {\n    property bool plain: Kinds.is(this, \"Text\")\n}\n",
+            ),
+            ("kit/Dial.qml", "import QtQuick\n\nItem {\n}\n"),
+            ("kit/Knob.qml", "import QtQuick\n\nItem {\n}\n"),
+            ("kinds.js", script),
+        ]);
+        let names = analysis.reach.modules.values().flatten().cloned();
+        (
+            names.collect::<BTreeSet<_>>(),
+            analysis.reach.files.clone(),
+            keeps(&analysis, DynamicKind::Type),
+        )
+    };
+    let (names, files, kept) = types(
+        "function is(o) { return o instanceof Rectangle || o instanceof Q.Text\n\
+         || o instanceof K[\"Dial\"] || o instanceof Q.Nothing\n\
+         || o instanceof Q[\"ListView\"] }\n",
+    );
+    assert_eq!(names, set(&["Item", "ListView", "Rectangle", "Text"]));
+    assert_eq!(files, set(&["Main.qml", "kit/Dial.qml"]));
+    assert!(kept.is_empty(), "{kept:?}");
+
+    // A cast names its type as `instanceof` does.
+    let (names, files, _) = types("function is(o) { return (o as Text) ?? (o as K.Dial) }\n");
+    assert_eq!(names, set(&["Item", "Text"]));
+    assert_eq!(files, set(&["Main.qml", "kit/Dial.qml"]));
+
+    // Which one is not written: every type it may be, and nothing told.
+    let (_, files, kept) = types("function is(o, name) { return o instanceof K[name] }\n");
+    assert_eq!(files, set(&["Main.qml", "kit/Dial.qml", "kit/Knob.qml"]));
+    assert!(kept.is_empty(), "{kept:?}");
+    let (names, _, kept) = types("function is(o, name) { return o instanceof Q[name] }\n");
+    for name in ["Item", "Rectangle", "ListView", "Text"] {
+        assert!(names.contains(name), "{name} in {names:?}");
+    }
+    assert!(kept.is_empty(), "{kept:?}");
+
+    // One with an import of its own is given none of them.
+    let (names, _, _) =
+        types(".import QtQml as M\nfunction is(o) { return o instanceof Rectangle }\n");
+    assert_eq!(names, set(&["Item"]));
+}
+
+#[test]
 fn a_type_made_by_its_module_and_name_keeps_no_file() {
     let (analysis, _) = analyse(&[
         (

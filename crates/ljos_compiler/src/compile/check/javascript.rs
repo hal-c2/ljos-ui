@@ -141,7 +141,7 @@ fn left_out(key: &str, source: &str) -> LeftOut {
         (source.to_string(), SourceType::mjs())
     } else {
         (
-            crate::i18n::without_directives(source).0,
+            crate::script::without_directives(source),
             SourceType::script(),
         )
     };

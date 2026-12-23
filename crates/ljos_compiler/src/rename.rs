@@ -18,7 +18,10 @@ use oxc_ast::ast::Statement;
 use oxc_parser::Parser;
 use oxc_span::{SourceType, Span};
 
-use crate::script::module;
+use crate::script::{
+    directives::{Kind, directives},
+    module,
+};
 
 /// The name the module at `key`, a `.ts` one that uses Ljós syntax, is
 /// renamed to: `size.ts` → `size.lts`.
@@ -986,21 +989,15 @@ fn qml(text: &str, named: &dyn Fn(&str) -> bool) -> Vec<Span> {
 
 /// The written path of each `.import "…" as Name` line of a script.
 fn script(text: &str, named: &dyn Fn(&str) -> bool) -> Vec<Span> {
-    let mut spans = Vec::new();
-    let mut start = 0;
-    for line in text.split_inclusive('\n') {
-        if line.trim_start().starts_with(".import")
-            && let Some(open) = line.find(['"', '\''])
-            && let Some(len) = line[open + 1..].find(['"', '\''])
-        {
-            let path = &line[open + 1..open + 1 + len];
-            if named(path) {
-                spans.push(span_of(start + open + 1, path));
+    directives(text)
+        .into_iter()
+        .filter_map(|directive| match directive.kind {
+            Kind::Path { path, written, .. } if named(path) => {
+                Some(span_of(written.start as usize, path))
             }
-        }
-        start += line.len();
-    }
-    spans
+            _ => None,
+        })
+        .collect()
 }
 
 /// The written path of each `import … from`, `export … from` and

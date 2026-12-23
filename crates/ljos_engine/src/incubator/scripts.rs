@@ -14,7 +14,10 @@
 //! A script that is not a library runs in its importer's context, as in Qt:
 //! a name it does not declare is looked up as the importing document's own
 //! bindings look up a name they cannot place, its ids first, then the
-//! members of its root ([`SCOPE`]). A library sees no document.
+//! members of its root ([`SCOPE`]). One the document imports itself, with
+//! no import of its own, has the document's imports too: the types and
+//! what each import is named ([`Script::names`]). A library sees no
+//! document.
 //!
 //! A module that awaits at its top level gives a promise of what it
 //! exports. What imports it waits, as an ECMAScript module's importers
@@ -32,7 +35,7 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
-use ljos_ir::Script;
+use ljos_ir::{Arg, ImportSource, NamedType, NamedTypeKind, Script, TypeRef};
 use ljos_js::{HostFn, JsRef, JsValue, Scope};
 use ljos_reactive::NodeId;
 use slotmap::{Key, KeyData};
@@ -43,6 +46,7 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ContextId;
 use crate::js::JsState;
+use crate::loader::LoadedFile;
 use crate::log::LogLevel;
 use crate::value::Value;
 
@@ -94,6 +98,14 @@ enum Made {
     Object(JsRef),
     /// The promise of a module whose top level has not finished, or threw.
     Waiting(JsRef, Rc<Wait>),
+}
+
+/// What a name a script reads is among what its importer imports.
+enum Imported {
+    /// A type, a singleton, or another script.
+    Value(JsValue),
+    /// `import … as Alias`, whose types are asked for as `Alias.Type`.
+    Types,
 }
 
 /// What the message a binding that reads a module still running is
@@ -153,7 +165,7 @@ const STARTS: &str = r#"(o) => Object.keys(o).flatMap((k) => {
     return [k + "\t" + (j === undefined ? "?" + typeof v : j)];
 }).join("\n")"#;
 
-/// `__ljos_scriptScope(context)`: what a script that is not a library is
+/// `__ljos_scriptScope(context, key)`: what a script that is not a library is
 /// given for the names of the context it runs in (script.rs of the
 /// compiler reads every name it does not declare and no global has through
 /// it). `__ljos_scriptName` finds a name: `[false, value]` for an id or a
@@ -162,14 +174,58 @@ const STARTS: &str = r#"(o) => Object.keys(o).flatMap((k) => {
 /// object, as Qt calls it. What nothing has is a ReferenceError to read,
 /// as a global the script does not have is; to write, the error Qt gives.
 /// Setting `__ljos_ctx` moves it to another context.
+///
+/// `key` is the script's own when the document imports it itself, and
+/// empty otherwise. `__ljos_scriptType(context, key, name)` then finds what
+/// the document's file imports: `[0, value]` for a type, a singleton or
+/// another script, `[1]` for what an import of types is named, whose
+/// types are asked for as `Alias.Type`. A name that starts with no
+/// lower-case letter is looked for there before the document's members, as
+/// the document's own bindings look for it.
 const SCOPE: &str = r#"(() => {
   const g = globalThis;
   const find = g.__ljos_scriptName;
-  g.__ljos_scriptScope = function (ctx) {
+  const typeOf = g.__ljos_scriptType;
+  g.__ljos_scriptScope = function (ctx, key) {
+    const spaces = new Map();
+    // What `import … as alias` names: its types are its members, and it
+    // has no other. A write to it is ignored.
+    const space = (alias) => {
+      let made = spaces.get(alias);
+      if (made !== undefined) return made;
+      const own = Object.create(null, {
+        [Symbol.hasInstance]: { value: () => false },
+        toString: { value: () => "Unknown Type" },
+      });
+      const member = (name) => typeOf(ctx, key, alias + "." + name)?.[1];
+      made = new Proxy(own, {
+        get: (_, name) => (typeof name !== "string" || name in own ? own[name] : member(name)),
+        has: (_, name) => name in own || (typeof name === "string" && member(name) !== undefined),
+        set: () => true,
+      });
+      spaces.set(alias, made);
+      return made;
+    };
+    const imported = (name) => {
+      const found = key ? typeOf(ctx, key, name) : undefined;
+      if (found === undefined) return undefined;
+      return found[0] ? space(name) : found[1];
+    };
+    const capital = (name) => {
+      const c = name.charCodeAt(0);
+      return c < 97 || c > 122;
+    };
+    const late = (name) => {
+      const v = imported(name);
+      return v === undefined ? undefined : [false, v];
+    };
     const scope = new Proxy(Object.create(null), {
       get(_, name) {
         if (typeof name !== "string") return undefined;
-        const found = find(ctx, name);
+        const early = capital(name);
+        const type = early ? imported(name) : undefined;
+        if (type !== undefined) return type;
+        const found = find(ctx, name) ?? (early ? undefined : late(name));
         if (found === undefined) {
           if (name in g) return g[name];
           throw new ReferenceError(name + " is not defined");
@@ -188,7 +244,8 @@ const SCOPE: &str = r#"(() => {
         throw new Error("Invalid write to global property \"" + String(name) + "\"");
       },
       has(_, name) {
-        return typeof name === "string" && (find(ctx, name) !== undefined || name in g);
+        return typeof name === "string"
+          && (find(ctx, name) !== undefined || imported(name) !== undefined || name in g);
       },
     });
     return scope;
@@ -207,6 +264,9 @@ pub(crate) struct ScriptObjects {
     /// `__ljos_moduleSettled` is given.
     waits: RefCell<HashMap<u32, Rc<Wait>>>,
     next: Cell<u32>,
+    /// What is being made: a script that reads its own import name while it
+    /// runs is given nothing, not another of itself.
+    making: RefCell<Vec<(Option<ContextId>, String)>>,
     /// A binding read a module still running: what it is thrown for that
     /// is not told, as it runs again once the module is done.
     quiet: Cell<bool>,
@@ -237,6 +297,33 @@ impl Engine {
         });
         js.host
             .set_global_function("__ljos_scriptName", find)
+            .map_err(EngineError::js)?;
+        let w = Rc::downgrade(&self.inner);
+        let types: HostFn = Rc::new(move |s, args| {
+            let (
+                Some(inner),
+                [
+                    JsValue::String(ctx),
+                    JsValue::String(key),
+                    JsValue::String(name),
+                ],
+            ) = (w.upgrade(), args)
+            else {
+                return Ok(JsValue::Undefined);
+            };
+            let Ok(ctx) = ctx.parse::<u64>() else {
+                return Ok(JsValue::Undefined);
+            };
+            let ctx = KeyData::from_ffi(ctx).into();
+            let found = Engine::from_inner(inner).script_import(s, ctx, key, name);
+            Ok(match found {
+                Some(Imported::Value(value)) => JsValue::Array(vec![JsValue::Number(0.0), value]),
+                Some(Imported::Types) => JsValue::Array(vec![JsValue::Number(1.0)]),
+                None => JsValue::Undefined,
+            })
+        });
+        js.host
+            .set_global_function("__ljos_scriptType", types)
             .map_err(EngineError::js)?;
         js.host
             .eval_script("script-scope", SCOPE)
@@ -322,24 +409,30 @@ impl Engine {
 
     /// The object `import "path" as Name` is in `inst`'s file.
     pub(crate) fn script_object(&self, s: &Scope<'_>, inst: &Instance, path: &str) -> JsValue {
-        let Some(script) = inst.file.ir.scripts.iter().find(|sc| sc.path == path) else {
-            self.log(
-                LogLevel::Warning,
-                "qml",
-                format!("{}: the script \"{path}\" is not available", inst.file.url),
-            );
-            return JsValue::Undefined;
-        };
         // The delegates and templates of a component share its scripts.
         let mut root = inst;
         while let Some(outer) = root.outer.as_deref() {
             root = outer;
         }
-        let owner = (!script.library).then_some(root.context);
+        self.script_in(s, &inst.file, root.context, path)
+    }
+
+    /// The object `import "path" as Name` is in `file`, for the instance of
+    /// it whose context is `ctx`.
+    fn script_in(&self, s: &Scope<'_>, file: &LoadedFile, ctx: ContextId, path: &str) -> JsValue {
+        let Some(script) = file.ir.scripts.iter().find(|sc| sc.path == path) else {
+            self.log(
+                LogLevel::Warning,
+                "qml",
+                format!("{}: the script \"{path}\" is not available", file.url),
+            );
+            return JsValue::Undefined;
+        };
+        let owner = (!script.library).then_some(ctx);
         // Beside the file that imports it, as its own `path` says. Only a
         // script made now needs it: this runs at every call that reads it.
-        let url = || crate::loader::join_url(&inst.file.url, &script.path);
-        match self.made_script(s, &inst.file.ir.scripts, script, &url, owner) {
+        let url = || crate::loader::join_url(&file.url, &script.path);
+        match self.made_script(s, &file.ir.scripts, script, &url, owner) {
             Some(Made::Object(held)) => JsValue::Handle(held),
             Some(Made::Waiting(_, wait)) if wait.top.get() == Top::Running => {
                 self.read_while_running(s, &wait)
@@ -347,6 +440,64 @@ impl Engine {
             // Its top level threw, which was told then.
             Some(Made::Waiting(..)) | None => JsValue::Undefined,
         }
+    }
+
+    /// What `name` is to the script `key` of the file whose instance has
+    /// the context `ctx`, by that file's imports ([`Script::names`]).
+    fn script_import(
+        &self,
+        s: &Scope<'_>,
+        ctx: ContextId,
+        key: &str,
+        name: &str,
+    ) -> Option<Imported> {
+        let file = self.file_of_context(ctx)?;
+        let script = file.ir.scripts.iter().find(|script| script.key == key)?;
+        let named = |name: &str| script.names.iter().find(|import| import.name == name);
+        let of_type = |ty: &TypeRef| {
+            let meta = self.type_meta(&file, ty).ok()?;
+            Some(self.type_face(s, &meta, Some(&file.url), file.is_ljos_ui()))
+        };
+        let Some(import) = named(name) else {
+            // One of all the types behind an import the script keeps, or
+            // reads by a name it works out.
+            let (alias, ty) = name.split_once('.')?;
+            let Arg::Types { types, .. } = &named(alias)?.arg else {
+                return None;
+            };
+            let at = types.binary_search_by(|t| t.name.as_str().cmp(ty)).ok()?;
+            let NamedType { ty, kind, .. } = &types[at];
+            return Some(Imported::Value(match kind {
+                NamedTypeKind::Singleton => self.singleton_value_js(ty, ctx),
+                // Nothing attaches to a script.
+                NamedTypeKind::Type | NamedTypeKind::Attached => of_type(ty)?,
+            }));
+        };
+        Some(Imported::Value(match &import.arg {
+            Arg::Type(ty) => of_type(ty)?,
+            Arg::Singleton(ty) => self.singleton_value_js(ty, ctx),
+            Arg::Namespace {
+                source: ImportSource::Path(path),
+                ..
+            } if ljos_ir::is_script_path(path) => self.script_in(s, &file, ctx, path),
+            Arg::Namespace { .. } | Arg::Types { .. } => return Some(Imported::Types),
+            _ => return None,
+        }))
+    }
+
+    /// The file whose instance has the context `ctx`.
+    fn file_of_context(&self, ctx: ContextId) -> Option<Rc<LoadedFile>> {
+        if let Some(inst) = self.context_instance(ctx) {
+            return Some(inst.file.clone());
+        }
+        let url = self.context_file(ctx)?;
+        let loader = self.inner.loader.borrow();
+        loader
+            .files
+            .values()
+            .chain(loader.qml_types.loaded())
+            .find(|file| file.url == url)
+            .cloned()
     }
 
     /// What stands for a module whose top level still runs. A binding that
@@ -414,7 +565,13 @@ impl Engine {
             Some(Err(h)) => Some(h),
             None => None,
         };
-        let (object, scope) = self.load_script(s, all, script, &url(), owner)?;
+        if objects.making.borrow().contains(&key) {
+            return None;
+        }
+        objects.making.borrow_mut().push(key.clone());
+        let loaded = self.load_script(s, all, script, &url(), owner);
+        objects.making.borrow_mut().pop();
+        let (object, scope) = loaded?;
         let wait = self.module_wait(s, &object, &script.key);
         // A module still running has no variables to carry yet.
         let starts =
@@ -576,6 +733,13 @@ impl Engine {
         // is not a library is a promise too when something it imports, however
         // far down, awaits, and its importer must wait for it all the same.
         let mut waits = false;
+        // Qt 6.11: a script another script imports does not see the types
+        // of the document, though it sees the document's ids and members.
+        let key = if chain.is_empty() {
+            script.key.as_str()
+        } else {
+            ""
+        };
         chain.push(script.key.as_str().to_owned());
         for (index, import) in script.imports.iter().enumerate() {
             let at = crate::loader::join_url(url, &import.path);
@@ -626,7 +790,7 @@ impl Engine {
                 .ctx()
                 .globals()
                 .get::<_, ljos_js::rquickjs::Function>("__ljos_scriptScope")
-                .and_then(|f| f.call((context_key(ctx),)))
+                .and_then(|f| f.call((context_key(ctx), key)))
                 .unwrap_or_else(|_| undefined()),
             None => undefined(),
         };

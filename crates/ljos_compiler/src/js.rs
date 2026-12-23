@@ -284,14 +284,6 @@ impl Cast {
             },
         ]
     }
-
-    /// The edit that leaves the value alone, as [`As::Assertion`] does.
-    pub fn erased(&self, text: &str) -> Edit {
-        Edit {
-            span: Span::new(self.value.end, self.end),
-            text: breaks(text, self.value.end, self.end),
-        }
-    }
 }
 
 /// The ends of lines in a part of the script an edit writes over, so that

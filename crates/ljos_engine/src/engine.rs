@@ -4299,6 +4299,24 @@ impl Engine {
         }
     }
 
+    /// See [`Context::file`].
+    pub(crate) fn context_file(&self, ctx: ContextId) -> Option<Atom> {
+        self.inner.contexts.borrow().get(ctx)?.file.clone()
+    }
+
+    /// The instance `ctx` is made for; see [`Context::slots`].
+    pub(crate) fn context_instance(
+        &self,
+        ctx: ContextId,
+    ) -> Option<Rc<crate::incubator::Instance>> {
+        let contexts = self.inner.contexts.borrow();
+        contexts
+            .get(ctx)?
+            .slots
+            .as_ref()
+            .map(|slots| slots.0.clone())
+    }
+
     /// See [`Context::root`].
     pub(crate) fn set_context_root(&self, ctx: ContextId, obj: ObjectId) {
         if let Some(c) = self.inner.contexts.borrow_mut().get_mut(ctx) {

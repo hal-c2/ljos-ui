@@ -12,32 +12,96 @@ use oxc_ast::ast::{BindingPattern, Statement};
 use oxc_parser::Parser;
 use oxc_span::{SourceType, Span};
 
+use crate::attached::{Attached, attached_edits};
 use crate::compile::{HELD, PLACE, VALUE_AT, VALUE_HELD, VALUE_IN};
-use crate::i18n::without_directives;
 use crate::js::{Edit, ValueSource};
 
+pub(crate) mod directives;
 pub(crate) mod module;
+
+use directives::{Directive, Kind, directives};
 
 pub(crate) use module::is_module;
 
-/// `path` is the import's own, `key` where the file is from the root.
+/// What the file that imports a script can name, which a script that is no
+/// library and has no `.import` line of its own names as the file does.
+pub(crate) trait Importer {
+    /// `name` is a type or what an import is named.
+    fn has(&self, name: &str) -> bool;
+    /// The module and name of the type `path` names (`Layout`, or
+    /// `L.Layout`), when it attaches an object to others.
+    fn attaching(&self, path: &[&str]) -> Option<(String, String)>;
+}
+
+/// A name a script reads that is its importer's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Read {
+    pub name: String,
+    pub used: Used,
+}
+
+/// What a script does with an importer's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Used {
+    /// Reads this member of it: `Button` of `C.Button`.
+    Member(String),
+    /// Asks what it is (`typeof C`, `x instanceof C`), none of its members.
+    Asked,
+    /// Anything else (`C[name]`, `const { Button } = C`, `f(C)`), which may
+    /// come to read any member.
+    Whole,
+}
+
+/// A script as the file that imports it runs it.
+pub(crate) struct Lowered {
+    pub script: Script,
+    pub reads: Vec<Read>,
+    /// Where in its text it yields in a `?.` chain that reads an attached
+    /// object, which has no form it could run in.
+    pub yields: Vec<u32>,
+}
+
+/// `path` is the import's own, `key` where the file is from the root. A
+/// script no file imports, or that only other scripts do.
 pub(crate) fn lower(path: &str, key: &str, source: &str) -> Script {
+    lower_for(path, key, source, None).script
+}
+
+/// The script at `key`, which the file `importer` answers for imports as
+/// `path`.
+pub(crate) fn lower_for(
+    path: &str,
+    key: &str,
+    source: &str,
+    importer: Option<&dyn Importer>,
+) -> Lowered {
     // An ECMAScript module, by its name or by its syntax:
     // what it exports, not what it declares, is what its name reaches.
     if is_module(key) || module::is_javascript_module(key, source) {
-        return lower_module(path, key, source);
+        return Lowered {
+            script: lower_module(path, key, source),
+            reads: Vec::new(),
+            yields: Vec::new(),
+        };
     }
-    let (text, _) = without_directives(source);
-    let library = source.lines().any(|line| {
-        let line = line.trim_start();
-        line.starts_with(".pragma") && line.split_whitespace().any(|word| word == "library")
-    });
-    let names = declared(&text);
+    let directives = directives(source);
+    let library = directives
+        .iter()
+        .any(|directive| directive.kind == Kind::Library);
+    let names = declared(&directives::blanked(source, &directives));
     // Declared after the names are taken: what a script imports is its
     // own, not a member of the name it is imported as.
     let mut imports = Vec::new();
-    let text = with_imports(source, &text, key, &mut imports);
-    let text = in_context(&text, !library);
+    let text = with_imports(source, &directives, key, &mut imports);
+    // Qt 6.11: a script with an `.import` of its own is given none of its
+    // importer's types and imports, though it keeps the importer's ids and
+    // members. A library has neither, which `!library` leaves out below.
+    let importer = importer.filter(|_| directives.is_empty());
+    let InContext {
+        text,
+        reads,
+        yields,
+    } = in_context(&text, !library, importer);
     // Read and written through, so that a `var` the script changes is what
     // the importer reads next.
     let members: Vec<String> = names
@@ -61,53 +125,81 @@ pub(crate) fn lower(path: &str, key: &str, source: &str) -> Script {
         "(function (__ljos_url, __ljos_imports, {SCOPE}) {{{qt}{text}\n;return {{ {} }};\n}})",
         members.join(", ")
     );
-    Script {
-        path: path.to_string(),
-        key: key.to_string(),
-        library,
-        source,
-        imports,
+    Lowered {
+        script: Script {
+            path: path.to_string(),
+            key: key.to_string(),
+            library,
+            source,
+            imports,
+            names: Vec::new(),
+        },
+        reads,
+        yields,
     }
 }
 
 /// What a script that is not a library is given for the names of the
 /// document that imports it: its ids and the members of its root, looked up
-/// as the document's own bindings look up a name they cannot place
-/// (incubator/scripts.rs). A library is given `undefined`.
+/// as the document's own bindings look up a name they cannot place, and
+/// what the document's file imports (incubator/scripts.rs). A library is
+/// given `undefined`.
 const SCOPE: &str = "__ljos_scope";
+
+/// What [`in_context`] makes of a script's text.
+struct InContext {
+    text: String,
+    reads: Vec<Read>,
+    yields: Vec<u32>,
+}
 
 /// The script's text as it runs: a value type it reads off an object, or
 /// holds in a variable, is written back there when the script writes one of
 /// its members, as in a QML file (`var f = item.font; f.pixelSize = 31`).
 /// With `scoped`, a name the script does not declare and no global has is
-/// read and written through [`SCOPE`]. A script that does not parse is
-/// left as it is: running it tells what is wrong with it. No edit makes a
-/// line, so what the script throws is told at its own line.
-fn in_context(text: &str, scoped: bool) -> String {
+/// read and written through [`SCOPE`], and so is a name of `importer`'s;
+/// what a type of `importer`'s attached to an object is read off the object
+/// (`item.Layout.row`). A script that does not parse is left as it is:
+/// running it tells what is wrong with it. No edit makes a line, so what
+/// the script throws is told at its own line.
+fn in_context(text: &str, scoped: bool, importer: Option<&dyn Importer>) -> InContext {
+    use ljos_front::names::{CORE_GLOBALS, FETCH_GLOBALS, global};
     let form = crate::js::Form::Statement;
     let Ok(analysis) = crate::js::analyze_with(text, form, &[], &[], crate::js::As::Cast) else {
-        return text.to_string();
+        return InContext {
+            text: text.to_string(),
+            reads: Vec::new(),
+            yields: Vec::new(),
+        };
     };
     let mut edits = analysis.edits.clone();
+    // Qt 6.11: a cast to a type the script does not see is a ReferenceError,
+    // as any other read of the name is.
+    edits.extend(analysis.casts.iter().flat_map(|cast| cast.edits(text)));
+    // A type may have the name of a global Qt does not have (`Request`),
+    // which the file that imports the script reads as the type too.
+    let imported = |name: &str| {
+        importer.is_some_and(|importer| importer.has(name))
+            && (global(name).is_none() || FETCH_GLOBALS.contains(&name))
+    };
     let through = |name: &str| {
         scoped
-            && ljos_front::names::global(name).is_none()
-            && !ljos_front::names::CORE_GLOBALS.contains(&name)
             && !name.starts_with("__ljos")
+            && (imported(name) || (global(name).is_none() && !CORE_GLOBALS.contains(&name)))
     };
-    // The types a script sees are those it imports: a cast to another, which
-    // its importer may have, leaves the value as it is.
-    let mut unseen: HashSet<u32> = HashSet::new();
-    for cast in &analysis.casts {
-        let start = cast.name.start;
-        let named = analysis.free.iter().find(|free| free.span.start == start);
-        if named.is_some_and(|free| through(&free.name)) {
-            unseen.insert(start);
-            edits.push(cast.erased(text));
-        } else {
-            edits.extend(cast.edits(text));
-        }
-    }
+    let mut reads: Vec<Read> = analysis
+        .free
+        .iter()
+        .filter(|free| imported(&free.name))
+        .map(|free| Read {
+            name: free.name.clone(),
+            used: match free.chain.first() {
+                Some(member) => Used::Member(member.clone()),
+                None if free.asked || free.instance_type => Used::Asked,
+                None => Used::Whole,
+            },
+        })
+        .collect();
     let value_bases: HashSet<u32> = analysis
         .member_writes
         .iter()
@@ -117,9 +209,6 @@ fn in_context(text: &str, scoped: bool) -> String {
         })
         .collect();
     for free in analysis.free.iter().filter(|free| through(&free.name)) {
-        if unseen.contains(&free.span.start) {
-            continue;
-        }
         let name = &free.name;
         let text = if free.shorthand {
             format!("{name}: {SCOPE}.{name}")
@@ -232,7 +321,64 @@ fn in_context(text: &str, scoped: bool) -> String {
             ValueSource::Free(_) => {}
         }
     }
-    crate::js::apply(text, &edits)
+    let attached = importer.map_or_else(Vec::new, |importer| {
+        attached_reads(&analysis, importer, &mut reads)
+    });
+    // After the edits for value types: where both start at the same place,
+    // those are the outer call.
+    let (made, yields) = attached_edits(&analysis, &attached);
+    edits.extend(made);
+    InContext {
+        text: crate::js::apply(text, &edits),
+        reads,
+        yields,
+    }
+}
+
+/// The members of `analysis` that are what a type of `importer`'s attached
+/// to an object, the types added to `reads`: the program needs them.
+fn attached_reads<'m>(
+    analysis: &'m crate::js::Analysis,
+    importer: &dyn Importer,
+    reads: &mut Vec<Read>,
+) -> Vec<Attached<'m>> {
+    analysis
+        .type_members
+        .iter()
+        .filter_map(|member| {
+            // `Text.AlignLeft`, `C.Button`: a name that is a type or an
+            // import has no object a type could have attached to.
+            let named = member.base.is_some_and(|start| {
+                analysis
+                    .free
+                    .iter()
+                    .filter(|free| free.span.start == start)
+                    .any(|free| {
+                        ljos_front::names::global(&free.name).is_some() || importer.has(&free.name)
+                    })
+            });
+            if named {
+                return None;
+            }
+            // `item.L.Layout`: the type is named through an import, and what
+            // it attached to is `item`.
+            if let Some((alias, object)) = &member.through
+                && let Some(ty) = importer.attaching(&[alias, &member.name])
+            {
+                reads.push(Read {
+                    name: alias.clone(),
+                    used: Used::Member(member.name.clone()),
+                });
+                return Some((member, ty, *object));
+            }
+            let ty = importer.attaching(&[&member.name])?;
+            reads.push(Read {
+                name: member.name.clone(),
+                used: Used::Asked,
+            });
+            Some((member, ty, member.object))
+        })
+        .collect()
 }
 
 /// A TypeScript module, its types erased. It is made once, whoever
@@ -266,6 +412,7 @@ fn lower_module(path: &str, key: &str, source: &str) -> Script {
         library: true,
         source,
         imports: erased.imports,
+        names: Vec::new(),
     }
 }
 
@@ -383,35 +530,46 @@ fn module_key(name: &str) -> String {
     }
 }
 
-/// `text` with each `.import` line of `source` (blank in `text`) declaring
-/// its name, on the line it was, so lines stay put. `.import Module as Name`
+/// `source` with each `.import` declaring its name where it is written, so
+/// lines stay put, and its other directives blank. `.import Module as Name`
 /// is the module's types, each read as a script reads a type, by its enums;
 /// `.import "file.js" as Name` the object of that script, which the runtime
-/// hands the script in the order of `imports`.
-fn with_imports(source: &str, text: &str, key: &str, imports: &mut Vec<ScriptImport>) -> String {
+/// hands the script in the order of `imports`. Of a name declared twice the
+/// last is the one, as in Qt.
+fn with_imports(
+    source: &str,
+    directives: &[Directive<'_>],
+    key: &str,
+    imports: &mut Vec<ScriptImport>,
+) -> String {
     let directory = ljos_front::project::directory(key);
-    source
-        .split_inclusive('\n')
-        .zip(text.split_inclusive('\n'))
-        .map(|(line, blank)| {
-            let Some((module, alias)) = import_line(line) else {
-                return blank.to_string();
-            };
-            let end = if line.ends_with('\n') { "\n" } else { "" };
-            if let Some(path) = script_path(module) {
-                let index = imports.len();
+    let mut text = String::with_capacity(source.len());
+    let mut at = 0;
+    for (index, directive) in directives.iter().enumerate() {
+        text.push_str(&source[at..directive.span.start as usize]);
+        at = directive.span.end as usize;
+        let last = !directives[index + 1..]
+            .iter()
+            .any(|later| later.kind.alias() == directive.kind.alias());
+        match directive.kind {
+            Kind::Module { module, alias } if last => {
+                text.push_str(&format!("const {alias}{MODULE_OF}{module}\");"));
+            }
+            Kind::Path { path, alias, .. } if directive.kind.script().is_some() => {
+                if last {
+                    let index = imports.len();
+                    text.push_str(&format!("const {alias} = __ljos_imports[{index}];"));
+                }
                 imports.push(ScriptImport {
                     path: path.to_string(),
                     key: ljos_front::project::join(directory, path),
                 });
-                return format!("const {alias} = __ljos_imports[{index}];{end}");
             }
-            if module.starts_with('"') || !named(module) {
-                return blank.to_string();
-            }
-            format!("const {alias}{MODULE_OF}{module}\");{end}")
-        })
-        .collect()
+            Kind::Library | Kind::Module { .. } | Kind::Path { .. } => {}
+        }
+    }
+    text.push_str(&source[at..]);
+    text
 }
 
 /// Between the name and the module of what [`with_imports`] writes for
@@ -435,40 +593,15 @@ pub(crate) fn module_names(compiled: &str) -> HashMap<&str, &str> {
 /// a module a script imports is one the file that imports the script
 /// reaches.
 pub(crate) fn script_imports(source: &str) -> impl Iterator<Item = &str> {
-    source
-        .lines()
-        .filter_map(import_line)
-        .filter_map(|(module, _)| script_path(module))
+    directives(source)
+        .into_iter()
+        .filter_map(|directive| directive.kind.script())
 }
 
-/// `.import <module> [version] as <alias>`, its module and alias.
-fn import_line(line: &str) -> Option<(&str, &str)> {
-    let words: Vec<&str> = line
-        .trim_start()
-        .strip_prefix(".import")?
-        .split_whitespace()
-        .collect();
-    let (module, alias) = match words.as_slice() {
-        [module, "as", alias] | [module, _, "as", alias] => (*module, *alias),
-        _ => return None,
-    };
-    (named(alias) && !alias.contains('.')).then_some((module, alias))
-}
-
-/// A dotted name: `QtQuick.LocalStorage`.
-fn named(word: &str) -> bool {
-    !word.is_empty()
-        && word
-            .split('.')
-            .all(|p| p.chars().all(|c| c.is_alphanumeric() || c == '_'))
-}
-
-/// The path of a quoted script: `"file.js"`.
-fn script_path(module: &str) -> Option<&str> {
-    module
-        .strip_prefix('"')
-        .and_then(|m| m.strip_suffix('"'))
-        .filter(|p| ljos_front::project::is_script(p))
+/// A script's text with its `.pragma` and `.import` directives blank, which
+/// are not JavaScript: every position stays where it was.
+pub(crate) fn without_directives(source: &str) -> String {
+    directives::blanked(source, &directives(source))
 }
 
 /// Where and why a script does not parse: 1-based line and column (in
@@ -484,12 +617,12 @@ pub(crate) fn syntax_error(source: &str, key: &str) -> Option<(u32, u32, String)
     }
     let allocator = Allocator::default();
     let (text, kind) = if is_module(key) {
-        (without_directives(source).0, module::source_type())
+        (without_directives(source), module::source_type())
     } else if module::is_javascript_module(key, source) {
         // A module has no directives: one is the error it is.
         (source.to_string(), SourceType::mjs())
     } else {
-        (without_directives(source).0, SourceType::script())
+        (without_directives(source), SourceType::script())
     };
     let parsed = Parser::new(&allocator, &text, kind).parse();
     let error = parsed.diagnostics.first()?;
@@ -539,7 +672,12 @@ fn declared(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{in_context, lower, standalone_module, syntax_error};
+    use super::{Importer, Read, Used, lower, lower_for, standalone_module, syntax_error};
+
+    /// The text a script nothing but the runtime answers for runs as.
+    fn in_context(text: &str, scoped: bool) -> String {
+        super::in_context(text, scoped, None).text
+    }
 
     #[test]
     fn an_mjs_file_is_lowered_as_a_module() {
@@ -646,6 +784,143 @@ mod tests {
         assert_eq!(made.lines().count(), text.lines().count(), "{made}");
         // A library sees no document.
         assert!(!in_context(text, false).contains("__ljos_scope"));
+    }
+
+    #[test]
+    fn a_cast_reads_its_type_as_any_other_name() {
+        let text = "function f(o) { return (o as Text) ?? (o as\n Q.Item) }\n";
+        let made = in_context(text, true);
+        assert!(made.contains("__ljos_as(o, __ljos_scope.Text)"), "{made}");
+        assert!(made.contains("__ljos_scope.Q.Item)"), "{made}");
+        assert_eq!(made.lines().count(), text.lines().count(), "{made}");
+        // A library is given no types: the bare name throws.
+        let made = in_context(text, false);
+        assert!(made.contains("__ljos_as(o, Text)"), "{made}");
+    }
+
+    /// A file that imports `Button`, `Layout` and `Request`, and a module
+    /// as `C`.
+    struct Page;
+
+    impl Importer for Page {
+        fn has(&self, name: &str) -> bool {
+            ["Button", "Layout", "Request", "C"].contains(&name)
+        }
+
+        fn attaching(&self, path: &[&str]) -> Option<(String, String)> {
+            (path.last() == Some(&"Layout") && (path.len() == 1 || path[0] == "C"))
+                .then(|| ("QtQuick.Layouts".into(), "Layout".into()))
+        }
+    }
+
+    fn read(name: &str, used: Used) -> Read {
+        Read {
+            name: name.into(),
+            used,
+        }
+    }
+
+    #[test]
+    fn a_name_of_the_importers_is_read_through_the_scope() {
+        let reads = |text: &str| lower_for("a.js", "a.js", text, Some(&Page)).reads;
+        let made = lower_for(
+            "a.js",
+            "a.js",
+            "function f(o) { return o instanceof Button || new Request(o) }",
+            Some(&Page),
+        );
+        let text = &made.script.source;
+        assert!(text.contains("instanceof __ljos_scope.Button"), "{text}");
+        assert!(text.contains("new __ljos_scope.Request(o)"), "{text}");
+        assert_eq!(
+            made.reads
+                .iter()
+                .map(|read| read.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Button", "Request"]
+        );
+        for written in ["C.Button", "C[\"Button\"]"] {
+            assert_eq!(
+                reads(&format!(
+                    "function f(o) {{ return o instanceof {written} }}"
+                )),
+                [read("C", Used::Member("Button".into()))],
+                "{written}"
+            );
+        }
+        assert_eq!(
+            reads("function f() { return typeof C }"),
+            [read("C", Used::Asked)]
+        );
+        for whole in ["C[name]", "g(C)", "({ C })"] {
+            assert_eq!(
+                reads(&format!("function f(g, name) {{ return {whole} }}")),
+                [read("C", Used::Whole)],
+                "{whole}"
+            );
+        }
+        // The script's own name is its own.
+        assert_eq!(reads("function f(Button) { return Button }"), []);
+        assert_eq!(reads("function f(o) { return o.Button }"), []);
+    }
+
+    #[test]
+    fn what_a_type_attached_is_read_off_the_object() {
+        let lowered = |text: &str| lower_for("a.js", "a.js", text, Some(&Page));
+        let made = lowered("function f(o) { return o.box.Layout.row }");
+        let text = &made.script.source;
+        assert!(!text.contains("o.box.Layout"), "{text}");
+        assert!(text.contains("o.box"), "{text}");
+        assert_eq!(made.reads, [read("Layout", Used::Asked)]);
+
+        let made = lowered("function f(o) { return o.box.C.Layout.row }");
+        assert!(
+            !made.script.source.contains(".C."),
+            "{}",
+            made.script.source
+        );
+        assert_eq!(made.reads, [read("C", Used::Member("Layout".into()))]);
+
+        let simple = lowered("function* f(o) { yield o.box.Layout.row }");
+        assert!(simple.yields.is_empty(), "{:?}", simple.yields);
+        let text = "function* f(o) {\n  return o?.g(yield 1).Layout.row\n}";
+        assert_eq!(lowered(text).yields.len(), 1);
+    }
+
+    #[test]
+    fn a_script_with_imports_of_its_own_and_a_library_take_none_of_the_importers() {
+        let body = "function f(o) { return o instanceof Button || o.Layout.row }";
+        for head in [
+            ".pragma library",
+            ".import QtQuick as Q",
+            ".import \"b.js\" as B",
+        ] {
+            let made = lower_for("a.js", "a.js", &format!("{head}\n{body}"), Some(&Page));
+            assert_eq!(made.reads, [], "{head}");
+            assert!(made.script.source.contains("o.Layout.row"), "{head}");
+        }
+        let made = lower_for("a.mjs", "a.mjs", &format!("export {body}"), Some(&Page));
+        assert_eq!(made.reads, []);
+        // One that is no script's importer is asked of nothing.
+        let made = lower("a.js", "a.js", body);
+        assert!(made.source.contains("o.Layout.row"), "{}", made.source);
+    }
+
+    #[test]
+    fn the_last_import_under_a_name_is_the_one_it_names() {
+        let made = lower(
+            "a.js",
+            "a.js",
+            ".import \"b.js\" as B\n.import \"c.js\" as B\nfunction f() { return B.x }",
+        );
+        assert_eq!(made.source.matches(" B =").count(), 1, "{}", made.source);
+        assert!(
+            syntax_error(
+                ".import \"b.js\" as B\n.import \"c.js\" as B\nfunction f() {}",
+                "a.js"
+            )
+            .is_none()
+        );
     }
 
     #[test]

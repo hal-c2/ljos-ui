@@ -74,7 +74,7 @@ pub const PRELUDE: &[&str] = &["Ljos.Ui", "Ljos.Layout", "Ljos.Core"];
 /// Bumped whenever the serialised shape changes, or what the compiled
 /// functions ask of the engine, so a cache written by an older compiler is
 /// rebuilt instead of misread.
-pub const IR_VERSION: u32 = 24;
+pub const IR_VERSION: u32 = 25;
 
 macro_rules! index {
     ($(#[$doc:meta])* $name:ident) => {
@@ -189,6 +189,13 @@ pub struct Script {
     /// The scripts this one imports itself (`.import "other.js" as Other`),
     /// each among the file's [`CompiledFile::scripts`].
     pub imports: List<ScriptImport>,
+    /// What the script reads by the file's own imports: a type or a
+    /// singleton by its name, what an import is named, and `Alias.Type` for
+    /// a type read through one. An import read by a name the script works
+    /// out, or handed on, is [`Arg::Types`], every type behind it. Only a
+    /// script the file imports itself, that is no library and has no
+    /// `.import` line, sees them.
+    pub names: List<Param>,
 }
 
 /// One `.import "path" as Name` line of a script.
@@ -998,7 +1005,8 @@ pub enum Arg {
     /// itself: every type behind it, sorted by name, so that what a script
     /// may reach is written where a program is cut down to what it uses.
     /// `object` is the object the script is written in, which the types
-    /// attach to.
+    /// attach to; among [`Script::names`] it is the file's root, and
+    /// nothing attaches.
     Types {
         alias: Text,
         object: ObjRef,

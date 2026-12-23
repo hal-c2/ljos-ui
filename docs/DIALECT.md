@@ -4930,7 +4930,10 @@ level, `import.meta`, or an `await` at its top level, as Node tells them
 apart (#1472): what its name reaches is what it exports, and what it
 imports is loaded with it. Any other `.js` file is a classic script,
 with its `.pragma` and `.import` lines and the importer's names in
-reach. DECISION: a `.js` file is told by what it holds, unlike Qt
+reach: its ids and the members of its root and, unless the script has an
+`.import` of its own, the types and names the importer imports (#1758);
+a `.pragma library` script has none of these. DECISION: a `.js` file is
+told by what it holds, unlike Qt
 6.12.1, which loads nothing that imports a `.js` file with an `export`:
 a file written for a bundler or for Node runs as it does there, and no
 classic script changes what it is, since it can have none of them. A

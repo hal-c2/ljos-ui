@@ -16,6 +16,7 @@ use ljos_ir::{CompiledFile, SourceSpan};
 
 pub mod alias;
 pub mod aot;
+mod attached;
 pub mod baseline;
 mod compile;
 pub mod confine;
