@@ -294,6 +294,10 @@ impl core::fmt::Debug for OverrideContent {
 /// have it look forever.
 const LATE_ROUNDS: u32 = 1000;
 
+/// What [`Engine::owned_whole`] finds: the objects, children before their
+/// owner, and those of them that have yet to be told they go.
+type Owned = (SmallVec<[ObjectId; 8]>, SmallVec<[ObjectId; 2]>);
+
 /// The native properties that are bindable in Qt (type, property), found
 /// by running qml6 6.11.2. Qt reports a binding loop on one of them in its
 /// one-line form and first evaluates their bindings after all others.
@@ -983,10 +987,7 @@ impl Engine {
     ///
     /// A view's delegate is a handful of objects, which these hold without
     /// an allocation.
-    fn owned_whole(
-        &self,
-        obj: ObjectId,
-    ) -> Option<(SmallVec<[ObjectId; 8]>, SmallVec<[ObjectId; 2]>)> {
+    fn owned_whole(&self, obj: ObjectId) -> Option<Owned> {
         let store = self.inner.store.borrow();
         if !store.objects.contains_key(obj) {
             return None;
