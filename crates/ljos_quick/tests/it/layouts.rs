@@ -1267,3 +1267,89 @@ fn a_container_forced_in_the_change_measures_a_text_s_new_content() {
         }
     }
 }
+
+const REMEASURED: &str = r#"
+import Ljos.Ui
+import Ljos.Layout
+Item {
+    objectName: "root"
+    width: 400; height: 300
+    Box {
+        id: box; objectName: "box"; direction: Box.Column
+        property bool grow
+        property real seen
+        onImplicitWidthChanged: {
+            if (grow) {
+                grow = false
+                cell.implicitHeight = 30
+                box.forceLayout()
+                seen = box.implicitHeight
+            }
+        }
+        Item { id: cell; objectName: "cell"; implicitWidth: 30; implicitHeight: 10 }
+    }
+}
+"#;
+
+/// Faults and warnings logged since the last look.
+fn complaints(e: &Engine) -> Vec<String> {
+    e.take_log()
+        .into_iter()
+        .filter(|l| l.level >= ljos_engine::LogLevel::Warning)
+        .map(|l| l.message)
+        .collect()
+}
+
+/// A handler of the implicit width that changes the content and lays the
+/// box out again at once reads the newer height on its next line, and the
+/// box keeps it: the pass the frame began gives no older height after the
+/// handler's.
+#[test]
+fn a_layout_measured_again_from_its_implicit_width_handler_keeps_the_newer_height() {
+    let e = engine();
+    let root = load_ljos(&e, REMEASURED);
+    let mut s = scene(&e, root, 400.0, 300.0);
+    frame(&mut s, &e);
+    let (box_, cell) = (find(&e, root, "box"), find(&e, root, "cell"));
+    set(&e, box_, "grow", Value::Bool(true));
+    complaints(&e);
+    e.batch(|| {
+        set(&e, cell, "implicitWidth", Value::Real(40.0));
+        set(&e, cell, "implicitHeight", Value::Real(20.0));
+    });
+    frame(&mut s, &e);
+    assert!(!get(&e, box_, "grow").to_boolean(), "the handler ran");
+    assert_eq!(num(&e, box_, "seen"), 30.0, "measured again at once");
+    assert_eq!(num(&e, box_, "implicitWidth"), 40.0);
+    assert_eq!(num(&e, box_, "implicitHeight"), 30.0, "the handler's pass");
+    frame(&mut s, &e);
+    assert_eq!(num(&e, box_, "implicitHeight"), 30.0);
+    assert_eq!(complaints(&e), Vec::<String>::new());
+}
+
+/// The same, when the pass that gives the width is a script's
+/// `forceLayout()` and no frame's: the handler the width calls lays the
+/// box out again before that pass gives its height, and the older height
+/// it had worked out is not given after the newer one.
+#[test]
+fn a_layout_a_script_lays_out_keeps_the_height_its_width_handler_measured_since() {
+    let e = engine();
+    let root = load_ljos(&e, REMEASURED);
+    let mut s = scene(&e, root, 400.0, 300.0);
+    frame(&mut s, &e);
+    let (box_, cell) = (find(&e, root, "box"), find(&e, root, "cell"));
+    set(&e, box_, "grow", Value::Bool(true));
+    complaints(&e);
+    e.batch(|| {
+        set(&e, cell, "implicitWidth", Value::Real(40.0));
+        set(&e, cell, "implicitHeight", Value::Real(20.0));
+    });
+    e.invoke_by_name(box_, "forceLayout", &[])
+        .expect("forceLayout");
+    assert!(!get(&e, box_, "grow").to_boolean(), "the handler ran");
+    assert_eq!(num(&e, box_, "seen"), 30.0, "measured again at once");
+    assert_eq!(num(&e, box_, "implicitHeight"), 30.0, "the handler's pass");
+    frame(&mut s, &e);
+    assert_eq!(num(&e, box_, "implicitHeight"), 30.0, "and kept");
+    assert_eq!(complaints(&e), Vec::<String>::new());
+}

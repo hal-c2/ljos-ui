@@ -39,6 +39,7 @@ use ljos_compiler::{
     Severity, baseline, compile_project, compile_project_with, compile_roots_with, reach,
     tier1::{Counts, Coverage, Fell, Tally},
 };
+use ljos_mcp_author::LjosFrontEnd;
 
 use crate::stdout::{out, outln};
 
@@ -430,6 +431,16 @@ impl Checked {
         import_path: &[PathBuf],
     ) -> anyhow::Result<()> {
         let mut keys = Vec::new();
+        // The checks after the compiler go by the table of types, which has
+        // neither the program's own types nor the import path's modules.
+        let front = LjosFrontEnd::new(dir)
+            .with_types(
+                types
+                    .iter()
+                    .flat_map(EngineOracle::named_types)
+                    .map(|(uri, name)| (uri.to_owned(), name.to_owned())),
+            )
+            .with_import_path(import_path.iter().cloned());
         // This project's lines, the stand-in notes among them, which no
         // finding is the same as.
         let start = self.diagnostics.len();
@@ -588,7 +599,7 @@ impl Checked {
         // no member of the type it is written on. Where the compiler said
         // it too, the finding, which may name what was meant, stands for
         // both, as an error when the compiler's was one.
-        for finding in members::project(dir, label, &keys)? {
+        for finding in members::project(&front, dir, label, &keys)? {
             let said = self.diagnostics[start..]
                 .iter()
                 .position(|line| same_member(line, &finding));
@@ -607,7 +618,7 @@ impl Checked {
         if self.lint {
             // After the compiler's own: a file that does not parse has no
             // lints.
-            let linted = lint::project(dir, label, &keys, self.lint_warn)?;
+            let linted = lint::project(&front, dir, label, &keys, self.lint_warn)?;
             self.errors += linted.errors;
             self.warnings += linted.warnings;
             self.diagnostics.extend(linted.lines);

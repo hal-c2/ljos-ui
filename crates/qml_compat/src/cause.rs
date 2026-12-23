@@ -599,6 +599,7 @@ pub enum Layout {
         ljos: &'static str,
         root: bool,
         fill: &'static str,
+        maximum: &'static str,
     },
     /// A layout in a layout.
     Fills {
@@ -1192,6 +1193,7 @@ impl fmt::Display for Layout {
                 ljos,
                 root,
                 fill,
+                maximum,
             } => {
                 let sized_by = if *root {
                     " (a file that uses it may size it)"
@@ -1201,7 +1203,8 @@ impl fmt::Display for Layout {
                 write!(
                     f,
                     "`{qt}` spreads the room no child fills over its children, and Ljós's \
-                     `{ljos}` leaves it at the end{sized_by}; give a child `{fill}: true`"
+                     `{ljos}` leaves it at the end{sized_by}; give a child `{fill}: true` and no \
+                     `{maximum}`"
                 )
             }
             Layout::Fills { name, qt, ljos } => write!(

@@ -1417,6 +1417,33 @@ impl MetaBuilder {
         self
     }
 
+    /// Says that a property a base declares is read-only in this type and
+    /// its subtypes, or writable again: every item's `implicitWidth` may
+    /// be set, but a text or an image works its own out and a file that
+    /// binds it is refused, while a text field lets a program set it once
+    /// more. Native code still writes it ([`Engine::write_internal`]).
+    ///
+    /// [`Engine::write_internal`]: crate::Engine::write_internal
+    ///
+    /// # Panics
+    ///
+    /// If no base declares a property `name`.
+    #[inline(never)]
+    pub fn readonly_inherited(mut self, name: &str, readonly: bool) -> Self {
+        let type_name = self.meta.name.clone();
+        let inherited = self.meta.property_offset as usize;
+        let Some(p) = self.meta.properties[..inherited]
+            .iter_mut()
+            .rev()
+            .find(|p| p.name == name)
+            .map(Arc::make_mut)
+        else {
+            panic!("{type_name}: no base declares a property `{name}`");
+        };
+        p.flags.set(PropertyFlags::READONLY, readonly);
+        self
+    }
+
     /// Says where the list property just added keeps its items.
     #[inline(never)]
     pub fn list_field(mut self, f: ListField) -> Self {

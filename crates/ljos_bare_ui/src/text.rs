@@ -98,7 +98,13 @@ pub mod text_format {
 /// `Text` as `QtQuick` names it; `Ljos.Ui` has it as [`face`], with its
 /// alignment, wrapping and format called `align`, `wrap` and `format`.
 #[derive(Debug, LjosObject)]
-#[ljos(module = "QtQuick", name = "Text", extends = Item, enums = text_enums)]
+#[ljos(
+    module = "QtQuick",
+    name = "Text",
+    extends = Item,
+    enums = text_enums,
+    readonly_inherited(implicit_width, implicit_height)
+)]
 pub struct Text {
     #[ljos(base)]
     pub item: Item,

@@ -256,7 +256,6 @@ Feature: What anchors or a positioner place, a write does not move
     When the method "free" of "child" is called
     Then the property "x" of "child" is 10
 
-  @backlog
   Scenario Outline: A <type>'s implicit size cannot be written
     Given the QML:
       """qml

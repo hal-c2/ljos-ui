@@ -33,7 +33,12 @@ pub mod flow {
 
 /// `Row` (QtQuick).
 #[derive(Debug, Default, LjosObject)]
-#[ljos(module = "QtQuick", name = "Row", extends = Item)]
+#[ljos(
+    module = "QtQuick",
+    name = "Row",
+    extends = Item,
+    readonly_inherited(implicit_width, implicit_height)
+)]
 pub struct Row {
     #[ljos(base)]
     pub item: Item,
@@ -76,7 +81,12 @@ pub struct Row {
 
 /// `Column` (QtQuick).
 #[derive(Debug, Default, LjosObject)]
-#[ljos(module = "QtQuick", name = "Column", extends = Item)]
+#[ljos(
+    module = "QtQuick",
+    name = "Column",
+    extends = Item,
+    readonly_inherited(implicit_width, implicit_height)
+)]
 pub struct Column {
     #[ljos(base)]
     pub item: Item,
@@ -113,7 +123,13 @@ pub struct Column {
 
 /// `Grid` (QtQuick).
 #[derive(Debug, LjosObject)]
-#[ljos(module = "QtQuick", name = "Grid", extends = Item, enums = grid_enums)]
+#[ljos(
+    module = "QtQuick",
+    name = "Grid",
+    extends = Item,
+    enums = grid_enums,
+    readonly_inherited(implicit_width, implicit_height)
+)]
 pub struct Grid {
     #[ljos(base)]
     pub item: Item,
@@ -207,7 +223,13 @@ impl Default for Grid {
 
 /// `Flow` (QtQuick).
 #[derive(Debug, Default, LjosObject)]
-#[ljos(module = "QtQuick", name = "Flow", extends = Item, enums = flow_enums)]
+#[ljos(
+    module = "QtQuick",
+    name = "Flow",
+    extends = Item,
+    enums = flow_enums,
+    readonly_inherited(implicit_width, implicit_height)
+)]
 pub struct Flow {
     #[ljos(base)]
     pub item: Item,

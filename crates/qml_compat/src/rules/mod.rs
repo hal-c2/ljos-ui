@@ -156,7 +156,7 @@ pub(crate) struct FileRoot {
     /// follows them that far.
     pub qt: Option<&'static Type>,
     /// Each name a root binds, the nearest root's first, with its value
-    /// when that is a number or `true` or `false` (`40`, `true`); a root
+    /// when that is a number, `Infinity`, or `true` or `false` (`40`); a root
     /// nearer the type hides what one it is built on binds.
     pub bindings: Vec<(String, Option<String>)>,
 }

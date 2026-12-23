@@ -250,9 +250,9 @@ pub struct Root {
     /// The names it binds, with those of its groups (`anchors.left` for
     /// `anchors { left: … }`): what it says of how it is placed.
     pub bindings: Vec<String>,
-    /// Those of [`bindings`](Self::bindings) whose value is a number or
-    /// `true` or `false`, with that value as the pass writes it (`40`,
-    /// `2.5`, `true`): what a layout that holds the type can read of how it
+    /// Those of [`bindings`](Self::bindings) whose value is a number,
+    /// `Infinity`, or `true` or `false`, with that value as the pass writes
+    /// it (`40`, `2.5`, `true`): what a layout that holds the type can read of how it
     /// is sized.
     pub values: Vec<(String, String)>,
     /// The modules its file imports without a name (`QtQuick.Controls`),

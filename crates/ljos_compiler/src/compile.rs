@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 
 use ljos_front::{
-    Special, TypeOracle,
+    Property, Special, TypeOracle,
     names::{self, Names, Resolution, Target},
     project::Source,
     scope::{Tree, alias_target, handled, is_group},
@@ -32,6 +32,9 @@ use crate::{
     js::{self, ArgValue, Form},
     oracle::{Held, Written, is_color},
 };
+
+/// How many aliases of a file's objects may lead to one another.
+const ALIASES: usize = 16;
 
 mod check;
 pub(crate) use check::scripts_are_javascript;
@@ -860,6 +863,17 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     self.members(owner, child, &path);
                 }
                 LjosMember::Object(child) => {
+                    // `Behavior on implicitWidth`, `NumberAnimation on size`:
+                    // what is set on a read-only property refuses the file
+                    // there, as qml6 does. One written in a group (`font {
+                    // Behavior on pixelSize { } }`) names a member of the
+                    // group, not the object's own property of that name.
+                    if group.is_empty()
+                        && let Some(on) = &child.on
+                        && let [name] = on.parts.as_slice()
+                    {
+                        self.refuses_read_only(owner, name, child.span, true);
+                    }
                     if let Some(value) = self.object_value(owner, child, "default") {
                         self.def_mut(at).children.push(value);
                     }
@@ -1128,8 +1142,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     }
 
     /// Whether `path` gives a value to a read-only property a component in
-    /// the object's type declares, which is reported at the value, as qml6
-    /// refuses the file there.
+    /// the object's type declares, or a read-only value a builtin type has,
+    /// which is reported at the value, as qml6 refuses the file there.
     /// Only the declaration gives such a property its value; the file that
     /// writes it may not name the type that declares it, so the message does.
     /// A list is left out: its declaration fixes the list, not what is in it.
@@ -1140,29 +1154,31 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         value: &LjosBindingValue<'_>,
         name_span: Span,
     ) -> bool {
-        let [name] = path else { return false };
-        // A state changes its target's properties, which says nothing of
-        // the PropertyChanges' own.
-        if self.special(owner) == Some(Special::PropertyChanges) {
-            return false;
-        }
-        let object = &self.tree.objects[owner];
-        if object.declared.contains_key(name) {
-            return false;
-        }
-        let Some(kind) = &object.kind else {
-            return false;
-        };
-        let Lookup::Found(Member::Property(property)) = self.types.lookup(kind, name) else {
-            return false;
-        };
-        if !property.is_readonly || property.is_list {
-            return false;
-        }
-        // A builtin type's read-only group may be one Ljós gives whole
-        // (`icon: control.icon`), which its table marks read-only too.
-        let Some(declarer) = self.types.declaring_component(kind, name) else {
-            return false;
+        let (owner, name, own) = match path {
+            // A state changes its target's properties, which says nothing
+            // of the PropertyChanges' own; one it names by `target:` is
+            // refused as the state is entered, as qml6 refuses it.
+            [_] if self.special(owner) == Some(Special::PropertyChanges) => return false,
+            [name] => (owner, name, false),
+            // `label.implicitWidth` in a PropertyChanges or a Binding, where
+            // `label` is no member of its own but an id: the id's object is
+            // given the value, and qml6 refuses the file as it would a
+            // binding written in that object. Neither lists its members in
+            // full (the lookup is undecided), so an id in sight wins unless
+            // a member of the name is found, as `member_type` reads it. On
+            // any other object the group is its own, whatever ids are in
+            // sight.
+            [id, name]
+                if self.gives_through_ids(owner)
+                    && !matches!(self.tree.lookup(self.types, owner, id), Lookup::Found(_)) =>
+            {
+                match self.object_in_sight(owner, id) {
+                    // Its own declaration already gives it its value.
+                    Some(target) => (target, name, true),
+                    None => return false,
+                }
+            }
+            _ => return false,
         };
         let at = match value {
             LjosBindingValue::Expression(e) => e.span(),
@@ -1170,15 +1186,90 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             LjosBindingValue::Object(o) => o.span,
             LjosBindingValue::Objects(_) => name_span,
         };
+        self.refuses_read_only(owner, name, at, own)
+    }
+
+    /// Whether `name` is a read-only property of the object at `owner`, as
+    /// [`Self::read_only`] tells, which is then reported at `at`.
+    fn refuses_read_only(&mut self, owner: usize, name: &str, at: Span, own: bool) -> bool {
+        let Some(declarer) = self.read_only(owner, name, own, 0) else {
+            return false;
+        };
         let span = self.span(at);
-        self.diagnostics.push(Diagnostic::error(
-            Code::InvalidAssignment,
-            format!(
+        let message = match declarer {
+            Some(declarer) => format!(
                 "Invalid property assignment: \"{name}\" is a read-only property of `{declarer}`"
             ),
-            span,
-        ));
+            None => format!("Invalid property assignment: \"{name}\" is a read-only property"),
+        };
+        self.diagnostics
+            .push(Diagnostic::error(Code::InvalidAssignment, message, span));
         true
+    }
+
+    /// Whether `name` is a read-only property of the object at `owner`, and
+    /// then the component that declares it, where one does.
+    /// `own`: one the object declares `readonly` itself counts too, as it
+    /// does for what is set on the property (`Behavior on size`) or given
+    /// from elsewhere, which its declaration does not give it.
+    /// `aliases` is how many aliases led here: one may be of itself.
+    fn read_only(
+        &self,
+        owner: usize,
+        name: &str,
+        own: bool,
+        aliases: usize,
+    ) -> Option<Option<String>> {
+        let object = &self.tree.objects[owner];
+        if let Some(declared) = object.declared.get(name) {
+            let ljos_front::scope::Declared::Property { property, .. } = declared else {
+                return None;
+            };
+            if property.is_list {
+                return None;
+            }
+            if property.is_readonly {
+                return own.then_some(None);
+            }
+            // An alias is the property it leads to, and one of a whole
+            // object is never written.
+            let (target, path) = self.tree.alias(owner, name)?;
+            let read_only = match path.as_slice() {
+                [] => true,
+                [name] => {
+                    aliases < ALIASES && self.read_only(target, name, true, aliases + 1).is_some()
+                }
+                path => self
+                    .tree
+                    .property(self.types, target, path)
+                    .is_some_and(|property| {
+                        property.is_readonly && !property.is_list && !self.is_whole(&property)
+                    }),
+            };
+            return read_only.then_some(None);
+        }
+        let kind = object.kind.as_ref()?;
+        let Lookup::Found(Member::Property(property)) = self.types.lookup(kind, name) else {
+            return None;
+        };
+        if !property.is_readonly || property.is_list {
+            return None;
+        }
+        let declarer = self.types.declaring_component(kind, name);
+        if declarer.is_none() && self.is_whole(&property) {
+            return None;
+        }
+        Some(declarer)
+    }
+
+    /// Whether a builtin type's property holds an object. Its table marks one
+    /// read-only which Ljós gives whole (`icon: control.icon`); a read-only
+    /// value (an implicit size a text works out, a `real`) is refused as
+    /// qml6 refuses it.
+    fn is_whole(&self, property: &Property<O::Type>) -> bool {
+        property
+            .value
+            .is_some_and(|ty| !self.types.oracle.is_value(ty))
     }
 
     /// How a name `ty` lacks is reported where it is written, if it is
@@ -1203,6 +1294,35 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 Diagnostic::warning(code, format!("{message} in Ljós's table of types"), span)
             }
         });
+    }
+
+    /// Whether a group written in the object that starts with an id
+    /// (`label.implicitWidth`) gives that id's object its value, as a
+    /// PropertyChanges and a Binding do.
+    fn gives_through_ids(&self, owner: usize) -> bool {
+        if self.special(owner) == Some(Special::PropertyChanges) {
+            return true;
+        }
+        let oracle = self.types.oracle;
+        let base = self.tree.objects[owner]
+            .kind
+            .as_ref()
+            .and_then(|kind| self.types.base(kind));
+        std::iter::successors(base, |ty| oracle.prototype(*ty))
+            .any(|ty| oracle.name(ty) == "Binding")
+    }
+
+    /// The object `id` names where `owner` is written: in its context, or
+    /// one it is in.
+    fn object_in_sight(&self, owner: usize, id: &str) -> Option<usize> {
+        let mut context = Some(self.tree.objects[owner].context);
+        while let Some(at) = context {
+            if let Some(object) = self.tree.id_in(at, id) {
+                return Some(object);
+            }
+            context = self.tree.contexts[at].outer;
+        }
+        None
     }
 
     /// [`check_member`](Self::check_member) for a member of a group
@@ -1576,14 +1696,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     /// The object `id` names from the object `owner`, nearest context first.
     fn id_in_sight(&self, owner: usize, id: &str) -> Option<ObjRef> {
-        let mut context = Some(self.tree.objects[owner].context);
-        while let Some(at) = context {
-            if let Some(object) = self.tree.id_in(at, id) {
-                return Some(self.place[object]);
-            }
-            context = self.tree.contexts[at].outer;
-        }
-        None
+        self.object_in_sight(owner, id)
+            .map(|object| self.place[object])
     }
 
     /// Where a member written `path` goes, and its name there.

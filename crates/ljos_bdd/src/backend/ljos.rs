@@ -592,6 +592,10 @@ impl LjosBackend {
         fixtures::register(&engine);
         let clock = Arc::new(VirtualClock::new());
         engine.set_clock(Rc::new(clock.clone()));
+        // What the design audit finds is the scenario's application, not
+        // how fast this machine ran it. Not the scenario's clock, which
+        // the audit moves as it looks.
+        ljos_audit::steady_turns(&engine);
         let log: Rc<RefCell<Vec<LogEntry>>> = Rc::default();
         let sink = log.clone();
         engine.set_log_handler(move |e| {

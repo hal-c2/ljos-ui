@@ -36,7 +36,10 @@ use crate::util::{check, is_a, is_unset, num, object};
     module = "QtQuick.Templates",
     name = "TextArea",
     extends = TextEdit,
-    attached = TextAreaAttached
+    attached = TextAreaAttached,
+    // A control's implicit size takes in its padding and background, and a
+    // program may set it, as a text edit's own may not be.
+    writable_inherited(implicit_width, implicit_height)
 )]
 pub struct TextArea {
     #[ljos(base)]

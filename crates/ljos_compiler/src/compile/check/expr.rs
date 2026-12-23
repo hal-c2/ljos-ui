@@ -150,7 +150,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// is read, so that one may name a type parameter declared after it
     /// (`<T extends U, U>`); each is then made after those its `extends`
     /// names, so that it extends them and not what stood in for them.
-    fn bind_generics(&mut self, generics: Option<&TSTypeParameterDeclaration<'a>>) -> Vec<Ty> {
+    pub(super) fn bind_generics(
+        &mut self,
+        generics: Option<&TSTypeParameterDeclaration<'a>>,
+    ) -> Vec<Ty> {
         let declared: Vec<_> = generics.iter().flat_map(|g| g.params.iter()).collect();
         let index = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
         let mut standing = Vec::with_capacity(declared.len());
@@ -9927,9 +9930,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     return Ty::ERROR;
                 };
                 let (left, right) = (left.name.as_str(), qualified.right.name.as_str());
-                self.type_arguments(arguments);
+                let arguments = self.type_arguments(arguments);
                 if let Some(index) = self.named_module(left, qualified.span.start) {
-                    return self.exported_type(index, right, qualified.right.span);
+                    let ty = self.exported_type(index, right, qualified.right.span);
+                    let name = format!("{left}.{right}");
+                    return self.given_arguments(ty, &arguments, &name, qualified.span);
                 }
                 if self.module.is_some() {
                     return Ty::ERROR;
@@ -9955,10 +9960,36 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 
+    /// The generic interface or type alias `ty` read with the type
+    /// `arguments` written after its `name`: as many as it takes, else
+    /// said at the name as tsc's TS2314 and TS2707 say it, and then, as
+    /// in tsc, a type that lets anything by, so nothing more is said
+    /// where it is read.
+    fn given_arguments(&mut self, ty: Ty, arguments: &[Ty], name: &str, at: Span) -> Ty {
+        if let Some((least, most)) = self.arena.type_arity(ty)
+            && !(least..=most).contains(&arguments.len())
+        {
+            let takes = match (least, most) {
+                (1, 1) => "1 type argument".to_string(),
+                (least, most) if least == most => format!("{most} type arguments"),
+                (least, most) if least + 1 == most => format!("{least} or {most} type arguments"),
+                (least, most) => format!("{least} to {most} type arguments"),
+            };
+            let given = arguments.len();
+            self.report(
+                Code::TsAssignType,
+                format!("`{name}` takes {takes}, and is given {given}"),
+                at,
+            );
+            return Ty::ERROR;
+        }
+        self.arena.instantiate(ty, arguments)
+    }
+
     fn named_type(&mut self, name: &str, arguments: &[TSType<'a>], span: Span) -> Ty {
         if let Some(ty) = self.type_local(name) {
-            self.type_arguments(arguments);
-            return ty;
+            let arguments = self.type_arguments(arguments);
+            return self.given_arguments(ty, &arguments, name, span);
         }
         match (name, arguments) {
             ("Array", [elem]) => {
@@ -10538,10 +10569,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// (`Record<string, Row>`, a module's `Box<Row>`) for what they say,
     /// an unknown name among them above all, as tsc's TS2304 does: they
     /// are types written there, though the type they make is not known.
-    fn type_arguments(&mut self, arguments: &[TSType<'a>]) {
-        for argument in arguments {
-            self.annot(argument);
-        }
+    /// Gives each as the type it is, which a generic interface or type
+    /// alias a module declares is read with.
+    fn type_arguments(&mut self, arguments: &[TSType<'a>]) -> Vec<Ty> {
+        arguments
+            .iter()
+            .map(|argument| self.annot(argument))
+            .collect()
     }
 
     /// TypeScript's type of an array written empty, or holding only arrays

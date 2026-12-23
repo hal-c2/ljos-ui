@@ -77,6 +77,20 @@ impl App {
         self.engine.read_by_name(obj, prop).to_number()
     }
 
+    /// A string of the root's.
+    fn text(&self, prop: &str) -> String {
+        self.engine
+            .read_by_name(self.root, prop)
+            .to_js_string()
+            .to_string()
+    }
+
+    fn write(&self, obj: ObjectId, prop: &str, v: bool) {
+        self.engine
+            .write_by_name(obj, prop, Value::Bool(v))
+            .expect(prop);
+    }
+
     fn running(&self, name: &str) -> bool {
         self.engine
             .read_by_name(self.find(name), "running")
@@ -773,4 +787,477 @@ fn a_behavior_takes_its_property_to_an_empty_list() {
     }
     assert_eq!(length(&app, "shown"), Some(0), "from the binding");
     assert!(!app.running("fade"));
+}
+
+const TWICE: &str = r#"
+import Ljos.Ui
+
+Rectangle {
+    id: root
+    width: 100
+    height: 100
+    property real z2: 0
+    NumberAnimation {
+        objectName: "twice"
+        target: root
+        property: "z2"
+        from: 0
+        to: 100
+        duration: 200
+        loops: 2
+        alwaysRunToEnd: true
+    }
+}
+"#;
+
+/// Stopped and started again twice in the same pass, a run of two loops
+/// still has two from that pass: the loops it was given, not the ones the
+/// first start counted from there.
+#[test]
+fn an_animation_started_again_twice_in_one_pass_keeps_the_loops_it_was_given() {
+    let app = load(TWICE, false);
+    let twice = app.find("twice");
+    let set = |running: bool| {
+        app.engine
+            .write_by_name(twice, "running", Value::Bool(running))
+            .expect("running");
+    };
+    set(true);
+    app.frame(0);
+    app.frame(300);
+    for _ in 0..2 {
+        set(false);
+        set(true);
+    }
+    app.frame(590);
+    assert!(app.running("twice"), "in its last pass");
+    app.frame(610);
+    assert!(!app.running("twice"), "two passes from the one it was in");
+}
+
+const AGAIN: &str = r#"
+import Ljos.Ui
+
+Rectangle {
+    id: root
+    width: 100
+    height: 100
+    property real w: 0
+    property bool again: false
+    property string log: ""
+    NumberAnimation {
+        id: once
+        objectName: "once"
+        target: root
+        property: "w"
+        from: 0
+        to: 100
+        duration: 100
+        alwaysRunToEnd: true
+        onStopped: {
+            root.log += "stopped "
+            if (!root.again) {
+                root.again = true
+                once.running = true
+            }
+        }
+    }
+}
+"#;
+
+/// Started again after its end came but before the frame that would have
+/// seen it: catching up ends the run, and a `stopped` handler that starts
+/// it again owns the animation from there. The start that caught it up
+/// adds no run of its own.
+#[test]
+fn a_start_that_catches_up_a_run_its_handler_restarts_adds_no_second_run() {
+    let app = load(AGAIN, false);
+    let once = app.find("once");
+    let set = |running: bool| {
+        app.engine
+            .write_by_name(once, "running", Value::Bool(running))
+            .expect("running");
+    };
+    set(true);
+    app.frame(0);
+    app.frame(50);
+    set(false);
+    app.clock.set(Time::from_millis(T0 + 150));
+    set(true);
+    assert_eq!(running_count(&app.engine), 1, "the handler's run alone");
+    assert!(app.running("once"));
+    let log = app.engine.read_by_name(app.root, "log").to_js_string();
+    assert_eq!(log.as_str(), "stopped ");
+}
+
+/// An animation with no loops stopped to its end and started again
+/// before the next frame forgets the stop, though the clock moved on in
+/// between: its end is that frame, not a time.
+#[test]
+fn an_animation_with_no_loops_started_again_after_the_clock_moved_runs_on() {
+    let app = load(NEVER, false);
+    let never = app.find("never");
+    let set = |running: bool| {
+        app.engine
+            .write_by_name(never, "running", Value::Bool(running))
+            .expect("running");
+    };
+    app.engine
+        .write_by_name(never, "alwaysRunToEnd", Value::Bool(true))
+        .expect("alwaysRunToEnd");
+    set(true);
+    app.frame(0);
+    set(false);
+    app.clock.set(Time::from_millis(T0 + 50));
+    set(true);
+    app.frame(100);
+    assert!(app.running("never"));
+    let log = app.engine.read_by_name(app.root, "log").to_js_string();
+    assert_eq!(log.as_str(), "", "neither stopped nor finished");
+}
+
+const AGAIN_FROM_INSIDE: &str = r#"
+import Ljos.Ui
+
+Rectangle {
+    id: root
+    width: 100
+    height: 100
+    property real a: 0
+    property real b: 0
+    property bool againOff: false
+    property bool againMoved: false
+    property bool completeMoved: false
+    property bool replaceMoved: false
+    property bool stopMoved: false
+    property string log: ""
+    onBChanged: {
+        if (root.replaceMoved) {
+            root.replaceMoved = false
+            moved.complete()
+            moved.restart()
+        }
+        if (root.stopMoved) {
+            root.stopMoved = false
+            moved.complete()
+            moved.stop()
+        }
+        if (root.againMoved) {
+            root.againMoved = false
+            moved.running = true
+        }
+        if (root.completeMoved) {
+            root.completeMoved = false
+            moved.complete()
+        }
+    }
+    NumberAnimation {
+        id: off
+        objectName: "off"
+        target: root
+        property: "a"
+        from: 0
+        to: 100
+        duration: 200
+        loops: 2
+        alwaysRunToEnd: true
+        onRunningChanged: {
+            if (!off.running && root.againOff) {
+                root.againOff = false
+                off.running = true
+            }
+        }
+    }
+    NumberAnimation {
+        id: moved
+        objectName: "moved"
+        target: root
+        property: "b"
+        from: 0
+        to: 100
+        duration: 200
+        loops: 2
+        alwaysRunToEnd: true
+        onStarted: root.log += "started "
+        onStopped: root.log += "stopped "
+        onFinished: root.log += "finished "
+    }
+}
+"#;
+
+/// Started again from its own `running` handler, which the stop that cut
+/// its loops calls: it has all its loops again, counted from the pass it
+/// is in, as a start after the stop returns gives it.
+#[test]
+fn an_animation_started_again_from_its_running_handler_keeps_all_its_loops() {
+    let app = load(AGAIN_FROM_INSIDE, false);
+    let off = app.find("off");
+    app.engine
+        .write_by_name(off, "running", Value::Bool(true))
+        .expect("running");
+    app.frame(0);
+    app.frame(100);
+    app.engine
+        .write_by_name(app.root, "againOff", Value::Bool(true))
+        .expect("againOff");
+    app.engine
+        .write_by_name(off, "running", Value::Bool(false))
+        .expect("running");
+    assert!(app.running("off"), "the handler started it again");
+    app.frame(300);
+    assert!(app.running("off"), "two passes from the first");
+    app.frame(410);
+    assert!(!app.running("off"));
+}
+
+/// Started again from a handler of a value it writes while a pause brings
+/// it to now: the step that wrote the value holds its timeline, and gives
+/// it the loops again once it lets it go.
+#[test]
+fn an_animation_started_again_from_a_handler_of_its_value_keeps_all_its_loops() {
+    let app = load(AGAIN_FROM_INSIDE, false);
+    let moved = app.find("moved");
+    let write = |obj: ObjectId, prop: &str, v: bool| {
+        app.engine
+            .write_by_name(obj, prop, Value::Bool(v))
+            .expect(prop);
+    };
+    write(moved, "running", true);
+    app.frame(0);
+    app.frame(50);
+    write(moved, "running", false);
+    write(app.root, "againMoved", true);
+    app.clock.set(Time::from_millis(T0 + 100));
+    write(moved, "paused", true);
+    assert!(
+        !app.engine.read_by_name(app.root, "againMoved").to_boolean(),
+        "the handler ran"
+    );
+    write(moved, "paused", false);
+    // Resumed between frames, it goes on from the next one.
+    app.frame(100);
+    app.frame(250);
+    assert!(app.running("moved"), "two passes from the first");
+    app.frame(410);
+    assert!(!app.running("moved"));
+}
+
+/// `complete()` from a handler of a value it writes while a pause brings
+/// it to now: the step that wrote the value holds its timeline, and the
+/// run completes once it lets it go, as one completed from anywhere else.
+#[test]
+fn an_animation_completed_from_a_handler_of_its_value_ends_there() {
+    let app = load(AGAIN_FROM_INSIDE, false);
+    let moved = app.find("moved");
+    let write = |obj: ObjectId, prop: &str, v: bool| {
+        app.engine
+            .write_by_name(obj, prop, Value::Bool(v))
+            .expect(prop);
+    };
+    write(moved, "running", true);
+    app.frame(0);
+    app.frame(50);
+    write(app.root, "completeMoved", true);
+    app.clock.set(Time::from_millis(T0 + 100));
+    write(moved, "paused", true);
+    assert!(
+        !app.engine
+            .read_by_name(app.root, "completeMoved")
+            .to_boolean(),
+        "the handler ran"
+    );
+    assert!(!app.running("moved"), "completed");
+    assert_eq!(app.engine.read_by_name(app.root, "b").to_number(), 100.0);
+    assert!(!app.engine.read_by_name(moved, "paused").to_boolean());
+}
+
+/// `moved` begun, and at 50 ms a handler of its value told to do `what`
+/// the next time it hears one.
+fn told(what: &str) -> (App, ObjectId) {
+    let app = load(AGAIN_FROM_INSIDE, false);
+    let moved = app.find("moved");
+    app.write(moved, "running", true);
+    app.frame(0);
+    app.frame(50);
+    app.write(app.root, what, true);
+    (app, moved)
+}
+
+/// A handler that completes the run and starts it again leaves a new run,
+/// whether the value came in a frame, a pause or a stop: what it asked of
+/// the first is not done to the second.
+#[test]
+fn an_animation_completed_and_started_again_by_a_handler_of_its_value_runs_on() {
+    let (app, _) = told("replaceMoved");
+    app.frame(100);
+    assert!(app.running("moved"), "the frame leaves the new run going");
+    assert_eq!(app.text("log"), "started stopped finished started ");
+    app.frame(400);
+    assert!(app.running("moved"), "its two passes are from 100 ms");
+    app.frame(510);
+    assert!(!app.running("moved"));
+    assert_eq!(
+        app.text("log"),
+        "started stopped finished started stopped finished "
+    );
+
+    let (app, moved) = told("replaceMoved");
+    app.clock.set(Time::from_millis(T0 + 100));
+    app.write(moved, "paused", true);
+    assert!(app.running("moved"), "the pause leaves the new run going");
+    assert!(
+        app.engine.read_by_name(moved, "paused").to_boolean(),
+        "and it is what pauses"
+    );
+    assert_eq!(app.number(app.root, "b"), 0.0, "at its start");
+    app.write(moved, "paused", false);
+    app.frame(100);
+    app.frame(400);
+    assert!(app.running("moved"));
+    app.frame(510);
+    assert!(!app.running("moved"));
+    assert_eq!(app.number(app.root, "b"), 100.0);
+
+    let (app, moved) = told("replaceMoved");
+    app.clock.set(Time::from_millis(T0 + 100));
+    app.write(moved, "running", false);
+    assert!(!app.running("moved"), "the stop is the new run's");
+    assert_eq!(app.text("log"), "started stopped finished started ");
+    app.frame(100);
+    app.frame(310);
+    assert_eq!(
+        app.text("log"),
+        "started stopped finished started stopped finished ",
+        "which goes to the end of its first pass"
+    );
+}
+
+/// One completed and then stopped by a handler is over at its end value,
+/// with one `stopped`.
+#[test]
+fn an_animation_completed_and_stopped_by_a_handler_of_its_value_ends_at_its_end() {
+    for paused in [false, true] {
+        let (app, moved) = told("stopMoved");
+        if paused {
+            app.clock.set(Time::from_millis(T0 + 100));
+            app.write(moved, "paused", true);
+        } else {
+            app.frame(100);
+        }
+        assert!(!app.running("moved"));
+        assert!(!app.engine.read_by_name(moved, "paused").to_boolean());
+        assert_eq!(app.number(app.root, "b"), 100.0);
+        assert_eq!(app.text("log"), "started stopped finished ");
+    }
+}
+
+/// The value the cut run ends on starts it again: that end is none any
+/// more, in a frame as in a pause.
+#[test]
+fn an_animation_started_again_by_a_handler_of_its_last_value_runs_on() {
+    for paused in [false, true] {
+        let app = load(AGAIN_FROM_INSIDE, false);
+        let moved = app.find("moved");
+        app.write(moved, "running", true);
+        app.frame(0);
+        app.frame(50);
+        app.write(moved, "running", false);
+        app.write(app.root, "againMoved", true);
+        if paused {
+            app.clock.set(Time::from_millis(T0 + 200));
+            app.write(moved, "paused", true);
+            app.write(moved, "paused", false);
+        }
+        app.frame(200);
+        assert!(
+            !app.engine.read_by_name(app.root, "againMoved").to_boolean(),
+            "the handler ran"
+        );
+        assert!(app.running("moved"));
+        assert_eq!(app.text("log"), "started ", "neither stopped nor finished");
+        app.frame(350);
+        assert!(app.running("moved"));
+        app.frame(900);
+        assert!(!app.running("moved"));
+        assert_eq!(app.text("log"), "started stopped finished ");
+    }
+}
+
+const READ_ONLY_TARGETS: &str = r#"
+import Ljos.Ui
+
+Rectangle {
+    id: root
+    width: 100
+    height: 100
+    Item {
+        id: inner
+        objectName: "inner"
+        property int size: 10
+    }
+    Item {
+        id: holder
+        readonly property alias size: inner.size
+    }
+    NumberAnimation {
+        objectName: "aliased"
+        target: holder
+        property: "size"
+        from: 0
+        to: 500
+        duration: 50
+    }
+    NumberAnimation {
+        objectName: "nowhere"
+        target: holder
+        property: "size"
+        from: 0
+        duration: 50
+    }
+}
+"#;
+
+/// What a file may not assign, an animation that names it does not move
+/// either, as on the desktop: it warns and runs on.
+#[test]
+fn an_animation_that_names_a_read_only_property_leaves_it_and_warns() {
+    let app = load(READ_ONLY_TARGETS, false);
+    let aliased = app.find("aliased");
+    app.engine.take_log();
+    app.engine
+        .write_by_name(aliased, "running", Value::Bool(true))
+        .expect("running");
+    app.frame(0);
+    app.frame(25);
+    assert!(app.running("aliased"), "it runs all the same");
+    app.frame(100);
+    let inner = app.find("inner");
+    close(app.number(inner, "size"), 10.0, "size");
+    let warned: Vec<String> = app
+        .engine
+        .take_log()
+        .into_iter()
+        .map(|l| l.message)
+        .collect();
+    assert!(
+        warned
+            .iter()
+            .any(|w| w.contains("Cannot animate read-only property \"size\"")),
+        "{warned:?}"
+    );
+}
+
+/// Without a `to` it has nowhere to take the property, and Qt does not
+/// warn of it.
+#[test]
+fn an_animation_without_an_end_says_nothing_of_a_read_only_property() {
+    let app = load(READ_ONLY_TARGETS, false);
+    let nowhere = app.find("nowhere");
+    app.engine.take_log();
+    app.write(nowhere, "running", true);
+    app.frame(0);
+    app.frame(100);
+    close(app.number(app.find("inner"), "size"), 10.0, "size");
+    let said = app.engine.take_log();
+    assert!(said.is_empty(), "{said:?}");
 }

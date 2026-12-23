@@ -230,11 +230,32 @@ impl Timed {
     }
 
     /// Ends the run with the pass under way at `t`, as `alwaysRunToEnd`
-    /// has a stop do.
+    /// has a stop do. What it had is not given back: after a stop and a
+    /// start, `loops` counts from a pass of its own, so the run keeps the
+    /// loops it was given ([`Timed::loops`]) for [`Timed::loops_again`].
     pub(crate) fn end_after_pass(&mut self, t: i64) {
         if self.pass > 0 {
             self.loops = self.loops.min(t / self.pass + 1);
         }
+    }
+
+    /// Its loops now: when a run begins, the ones it was given.
+    pub(crate) fn loops(&self) -> i64 {
+        self.loops
+    }
+
+    /// Gives a run that [`Timed::end_after_pass`] cut the `loops` it was
+    /// given again, counted from the pass `t` is in: that pass is the first
+    /// of them. The end of the pass the stop let it finish is no end any
+    /// more; true if it is at its end all the same.
+    pub(crate) fn loops_again(&mut self, t: i64, loops: i64) -> bool {
+        self.loops = if self.pass > 0 && loops < FOREVER {
+            (t / self.pass).saturating_add(loops).min(FOREVER)
+        } else {
+            loops
+        };
+        self.ended &= t >= self.total();
+        self.ended
     }
 
     /// Whether it moves the property `defaults` names.
@@ -498,6 +519,35 @@ impl PropNode {
         self.named.clone()
     }
 
+    /// Whether it may move `prop` of `obj`: as on the desktop, not one a
+    /// file may not assign. That is warned of when it goes by a `name` the
+    /// animation gives it, once for each in `refused`.
+    fn movable(
+        &self,
+        engine: &Engine,
+        (obj, prop): (ObjectId, PropIndex),
+        name: Option<&str>,
+        refused: &mut Vec<(ObjectId, PropIndex)>,
+    ) -> bool {
+        if !engine.is_read_only(obj, prop) {
+            return true;
+        }
+        // Qt 6.12: only of one that has a `to` of its own to take it to.
+        // It runs on with the rest.
+        if let Some(name) = name
+            && self.to.is_some()
+            && !refused.contains(&(obj, prop))
+        {
+            refused.push((obj, prop));
+            super::driver::warn(
+                engine,
+                self.anim,
+                &alloc::format!("Cannot animate read-only property \"{name}\""),
+            );
+        }
+        false
+    }
+
     /// The properties it names, or the default one: `target` and
     /// `targets`, each with `property` and `properties`.
     fn resolve_now(&self, engine: &Engine) -> Vec<(ObjectId, PropIndex)> {
@@ -533,6 +583,7 @@ impl PropNode {
                 objects.push(d.obj);
             }
             let mut out = Vec::new();
+            let mut refused = Vec::new();
             for &o in &objects {
                 if names.is_empty() {
                     if let Some(d) = d.filter(|d| d.obj == o) {
@@ -542,7 +593,9 @@ impl PropNode {
                 }
                 for n in &names {
                     for name in n.to_js_string().as_str().split(',') {
-                        if let Ok(p) = engine.property_index(o, name.trim()) {
+                        if let Ok(p) = engine.property_index(o, name.trim())
+                            && self.movable(engine, (o, p), Some(name.trim()), &mut refused)
+                        {
                             out.push((o, p));
                         }
                     }
@@ -556,7 +609,8 @@ impl PropNode {
     /// what changed, what it names (every changed object when it names
     /// none, and without a property name every changed property of the
     /// kind it animates), and then a property it names outright that
-    /// nothing changed, with its own `to`.
+    /// nothing changed, with its own `to`. One a file may not assign it
+    /// moves in neither case ([`PropNode::movable`]).
     fn of_changes(
         &self,
         engine: &Engine,
@@ -576,10 +630,14 @@ impl PropNode {
             })
             .collect();
         let mut out: Vec<(ObjectId, PropIndex)> = Vec::new();
+        let mut refused = Vec::new();
         for c in changes {
             if !(objects.is_empty() || objects.contains(&c.obj)) {
                 continue;
             }
+            let name = names
+                .iter()
+                .find(|n| engine.property_index(c.obj, n).ok() == Some(c.prop));
             let wanted = if names.is_empty() {
                 match (self.kind, type_of(engine, c.obj, c.prop)) {
                     (Kind::Number, ty) => matches!(ty, TypeTag::Int | TypeTag::Real),
@@ -587,11 +645,17 @@ impl PropNode {
                     (Kind::Any, _) => true,
                 }
             } else {
-                names
-                    .iter()
-                    .any(|n| engine.property_index(c.obj, n).ok() == Some(c.prop))
+                name.is_some()
             };
-            if wanted && !out.contains(&(c.obj, c.prop)) {
+            if wanted
+                && !out.contains(&(c.obj, c.prop))
+                && self.movable(
+                    engine,
+                    (c.obj, c.prop),
+                    name.map(|n| n.as_str()),
+                    &mut refused,
+                )
+            {
                 out.push((c.obj, c.prop));
             }
         }
@@ -599,6 +663,7 @@ impl PropNode {
             for n in &names {
                 if let Ok(p) = engine.property_index(o, n)
                     && !out.contains(&(o, p))
+                    && self.movable(engine, (o, p), Some(n), &mut refused)
                 {
                     out.push((o, p));
                 }

@@ -136,7 +136,8 @@ fn image_enums() -> EnumTable {
     name = "ImageBase",
     extends = Item,
     enums = status_enums,
-    uncreatable
+    uncreatable,
+    readonly_inherited(implicit_width, implicit_height)
 )]
 pub struct ImageBase {
     #[ljos(base)]

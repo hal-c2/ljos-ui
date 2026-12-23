@@ -12,7 +12,9 @@ use std::collections::HashSet;
 use crate::{
     imports::{self, PRELUDE, Resolved},
     oracle::{Property, TypeOracle},
-    project::{BoundValue, ControlsStyle, Key, Project, Shape, Source, Summary, directory, join},
+    project::{
+        AliasEnd, BoundValue, ControlsStyle, Key, Project, Shape, Source, Summary, directory, join,
+    },
 };
 
 /// The module whose types are the chosen style's.
@@ -836,7 +838,9 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                         let aliased = shape.properties.get(name).and_then(|declaration| {
                             let (of, path) = declaration.alias.as_ref()?;
                             let (first, rest) = path.split_first()?;
-                            if aliases == ALIASES {
+                            // One the object declares itself hides its
+                            // type's of the same name.
+                            if aliases == ALIASES || declaration.alias_through.is_some() {
                                 return None;
                             }
                             let types = self.of(&key.file);
@@ -857,7 +861,17 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                             property.is_readonly |= declaration.is_readonly;
                             Some(Member::Property(property))
                         });
-                        return Lookup::Found(aliased.unwrap_or(member));
+                        let member = aliased.unwrap_or_else(|| match member {
+                            Member::Property(mut property) => {
+                                property.is_readonly |=
+                                    shape.properties.get(name).is_some_and(|declaration| {
+                                        self.ends_read_only(&key, &declaration.alias_end, aliases)
+                                    });
+                                Member::Property(property)
+                            }
+                            other => other,
+                        });
+                        return Lookup::Found(member);
                     }
                     // What a declaration the parser dropped would have said
                     // is not known.
@@ -872,6 +886,33 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             }
         }
         Lookup::Undecided
+    }
+
+    /// Whether an alias of the component `key` ends at a property nothing may
+    /// write. A list or an object of a builtin type may be marked read-only
+    /// for being given whole, which says nothing of what is in it.
+    fn ends_read_only(&self, key: &Key, end: &AliasEnd, aliases: usize) -> bool {
+        if end.is_readonly {
+            return true;
+        }
+        let Some((of, name)) = &end.of_type else {
+            return false;
+        };
+        if aliases == ALIASES {
+            return false;
+        }
+        let types = self.of(&key.file);
+        let parts: Vec<&str> = of.iter().map(String::as_str).collect();
+        let Some(found) = types.find(&parts) else {
+            return false;
+        };
+        matches!(
+            types.member_through(&found.kind, name, aliases + 1),
+            Lookup::Found(Member::Property(property))
+                if property.is_readonly
+                    && !property.is_list
+                    && property.value.is_none_or(|ty| self.oracle.is_value(ty))
+        )
     }
 
     /// The properties the components in the chain of `kind` declare,

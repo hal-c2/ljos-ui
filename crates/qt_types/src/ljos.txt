@@ -5492,6 +5492,8 @@ module Ljos.Ui
 	type Ljos.Ui.Loader Loader
 		prototype QtQuick.Item named
 		enum Status Null=0 Ready=1 Loading=2 Error=3
+		prop implicitWidth QtQml.real named readonly
+		prop implicitHeight QtQml.real named readonly
 		prop source QtQml.url named
 		prop component QtQml.Component named pointer reset was=sourceComponent
 		prop active QtQml.bool named
@@ -5803,6 +5805,8 @@ module Ljos.Ui
 		enum FontSizeMode FixedSize=0 HorizontalFit=1 VerticalFit=2 Fit=3
 		enum TextStyle Normal=0 Outline=1 Raised=2 Sunken=3
 		enum TextFormat PlainText=0 RichText=1 AutoText=2 MarkdownText=3 StyledText=4
+		prop implicitWidth QtQml.real named readonly
+		prop implicitHeight QtQml.real named readonly
 		prop text QtQml.string named
 		prop color QtQuick.color named
 		prop font QtQuick.font named
@@ -7830,6 +7834,8 @@ module QtQuick
 		prototype QtQuick.PropertyAnimation named
 	type QtQuick.Column Column
 		prototype QtQuick.Item named
+		prop implicitWidth QtQml.real named readonly
+		prop implicitHeight QtQml.real named readonly
 		prop spacing QtQml.real named
 		prop padding QtQml.real named reset
 		prop leftPadding QtQml.real named reset
@@ -8057,6 +8063,8 @@ module QtQuick
 	type QtQuick.Flow Flow
 		prototype QtQuick.Item named
 		enum Flow LeftToRight=0 TopToBottom=1
+		prop implicitWidth QtQml.real named readonly
+		prop implicitHeight QtQml.real named readonly
 		prop flow Flow
 		prop layoutDirection Qt::LayoutDirection
 		prop effectiveLayoutDirection Qt::LayoutDirection readonly
@@ -8204,6 +8212,8 @@ module QtQuick
 		enum Flow LeftToRight=0 TopToBottom=1
 		enum HAlignment AlignLeft=1 AlignRight=2 AlignHCenter=4
 		enum VAlignment AlignTop=32 AlignBottom=64 AlignVCenter=128
+		prop implicitWidth QtQml.real named readonly
+		prop implicitHeight QtQml.real named readonly
 		prop rows QtQml.int named
 		prop columns QtQml.int named
 		prop spacing QtQml.real named
@@ -8451,6 +8461,8 @@ module QtQuick
 	type QtQuick.Loader Loader
 		prototype QtQuick.Item named
 		enum Status Null=0 Ready=1 Loading=2 Error=3
+		prop implicitWidth QtQml.real named readonly
+		prop implicitHeight QtQml.real named readonly
 		prop source QtQml.url named
 		prop sourceComponent QtQml.Component named pointer reset
 		prop active QtQml.bool named
@@ -9076,6 +9088,8 @@ module QtQuick
 		signal directionChanged
 	type QtQuick.Row Row
 		prototype QtQuick.Item named
+		prop implicitWidth QtQml.real named readonly
+		prop implicitHeight QtQml.real named readonly
 		prop spacing QtQml.real named
 		prop padding QtQml.real named reset
 		prop leftPadding QtQml.real named reset
@@ -9530,6 +9544,8 @@ module QtQuick
 		enum FontSizeMode FixedSize=0 HorizontalFit=1 VerticalFit=2 Fit=3
 		enum TextStyle Normal=0 Outline=1 Raised=2 Sunken=3
 		enum TextFormat PlainText=0 RichText=1 AutoText=2 MarkdownText=3 StyledText=4
+		prop implicitWidth QtQml.real named readonly
+		prop implicitHeight QtQml.real named readonly
 		prop text QtQml.string named
 		prop color QtQuick.color named
 		prop font QtQuick.font named
@@ -9909,6 +9925,8 @@ module QtQuick
 		method startSystemResize returns:bool
 	type QtQuick.WindowContainer WindowContainer
 		prototype QtQuick.Item named
+		prop implicitWidth QtQml.real named readonly
+		prop implicitHeight QtQml.real named readonly
 		prop window QtQml.QtObject named pointer
 		signal windowChanged
 		signal containedWindowChanged window:QtObject
@@ -10027,6 +10045,8 @@ module QtQuick
 		prototype QtQuick.Item named
 		is uncreatable
 		enum Status Null=0 Ready=1 Loading=2 Error=3
+		prop implicitWidth QtQml.real named readonly
+		prop implicitHeight QtQml.real named readonly
 		prop source QtQml.url named
 		prop status Status readonly
 		prop progress QtQml.real named readonly
@@ -10518,6 +10538,8 @@ module QtQuick
 		enum WrapMode NoWrap=0 WordWrap=1 WrapAnywhere=3 WrapAtWordBoundaryOrAnywhere=4 Wrap=4
 		enum SelectionMode SelectCharacters=0 SelectWords=1
 		enum RenderType QtRendering=0 NativeRendering=1 CurveRendering=2
+		prop implicitWidth QtQml.real named readonly
+		prop implicitHeight QtQml.real named readonly
 		prop text QtQml.string named
 		prop color QtQuick.color named
 		prop font QtQuick.font named
@@ -16408,6 +16430,8 @@ module QtQuick.Templates
 	type QtQuick.Templates.TextArea TextArea
 		prototype QtQuick.TextEdit named
 		attached QtQuick.Templates.TextAreaAttached
+		prop implicitWidth QtQml.real named
+		prop implicitHeight QtQml.real named
 		prop background QtQuick.Item named pointer
 		prop topInset QtQml.real named reset
 		prop leftInset QtQml.real named reset
@@ -16439,6 +16463,8 @@ module QtQuick.Templates
 		signal pressAndHold event:QtObject
 	type QtQuick.Templates.TextField TextField
 		prototype QtQuick.TextInput named
+		prop implicitWidth QtQml.real named
+		prop implicitHeight QtQml.real named
 		prop background QtQuick.Item named pointer
 		prop topInset QtQml.real named reset
 		prop leftInset QtQml.real named reset
@@ -16806,6 +16832,8 @@ module QtQuick.VectorImage
 		prototype QtQuick.Image named
 		enum FillMode NoResize=0 PreserveAspectFit=1 PreserveAspectCrop=2 Stretch=3
 		enum RendererType GeometryRenderer=0 CurveRenderer=1
+		prop implicitWidth QtQml.real named
+		prop implicitHeight QtQml.real named
 		prop preferredRendererType RendererType
 		prop assumeTrustedSource QtQml.bool named
 		prop asynchronousShapes QtQml.bool named

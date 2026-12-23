@@ -225,66 +225,48 @@ selected() {
 if [ -n "$input" ] && [ -z "$(selected)" ]; then
   die "features:run: no feature file matches ${asked:-the paths given} (--input $input)"
 fi
-# A set on the shared runtime (runtime-modules.feature) is a release build of
-# the whole toolkit, and of each module library beside it: far longer than a
-# scenario's deadline, and nothing a scenario is about. They are built here,
-# before the ledger starts, as CI's features-build job builds them, so that a
-# scenario that lays out a program of its own only relinks it. A set named
-# by LJOS_DYLIB_SET, or programs by LJOS_DYLIB_PROGRAMS, are built already.
+# A set on the shared runtime is a release build of the whole toolkit, and of
+# each module library beside it: far longer than a scenario's deadline, and
+# nothing a scenario is about. They are built here, before the ledger starts,
+# as CI's features-build job builds them, so that a scenario that lays out a
+# program of its own only relinks it. A set named by LJOS_DYLIB_SET, or
+# programs by LJOS_DYLIB_PROGRAMS, are built already.
 # Which scenarios a tag or name filter keeps is the runner's to say, not
-# this script's: a filtered run builds nothing here, and a runtime-modules
-# scenario it keeps builds what it needs itself, as it did before.
+# this script's: a filtered run builds nothing here, and a scenario it keeps
+# builds what it needs itself, as it did before. LJOS_FEATURES_KEEP=1 says the
+# filter names the scenarios of these files that build a program and CI runs,
+# as scripts/ci-features-build.sh does to keep what they build: all they share
+# is built here then.
 filtered=''
 for a in ${args[@]+"${args[@]}"}; do
   case "$a" in -t | --tags | -n | --name) filtered=1 ;; esac
 done
-# The steps that need a set or its programs, which CI's selection of feature
-# files (scripts/ci_changes.py) reads as well.
-set_steps=scripts/set-steps.txt
-# The flags of each step of the kind $1 (set, programs) in the feature file $2, one a line,
-# but a backlog scenario's: it does not run, and its flags may name a part not there yet.
-set_flags_of() {
-  awk -v kind="$1" '
-    FNR == NR {
-      if ($1 == kind) { sub(/^[^[:space:]]+[[:space:]]+/, ""); steps[++n] = $0 }
-      next
-    }
-    /^[[:space:]]*@/ { tags = tags " " $0; next }
-    /^[[:space:]]*Feature:/ { feature = tags; tags = ""; next }
-    /^[[:space:]]*Rule:/ { rule = tags; tags = ""; next }
-    /^[[:space:]]*(Scenario|Scenario Outline|Scenario Template|Example|Background):/ {
-      skip = (feature " " rule " " tags) ~ /@backlog/; tags = ""; next
-    }
-    !skip {
-      for (i = 1; i <= n; i++) if ((at = index($0, steps[i])) > 0) {
-        flags = substr($0, at + length(steps[i]))
-        if ((end = index(flags, "\"")) > 1) print substr(flags, 1, end - 1)
-      }
-    }
-  ' "$set_steps" "$2"
-}
-if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && [ -z "$filtered" ]; then
-  # Without the list, no scenario would seem to need a set.
-  [ -s "$set_steps" ] || die "features: $set_steps, the steps that need a set, is missing or empty"
-  wants_set=''
+keeping=''
+[ "${LJOS_FEATURES_KEEP:-}" != 1 ] || keeping=1
+if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && { [ -z "$filtered" ] || [ -n "$keeping" ]; }; then
+  need_python3
+  # A run here may have a desktop, a phone or a web engine, which CI's has not.
+  surfaces=(--every-surface)
+  [ -z "$keeping" ] || surfaces=()
+  selection_files=()
+  while IFS= read -r f; do [ -z "$f" ] || selection_files+=("$f"); done < <(selected)
+  # The flags the selected scenarios' steps give (scripts/set-steps.txt), each once. Assigned
+  # before they are read, so that a list the script refuses ends the run: with none, no
+  # scenario would seem to need a set.
+  kept_flags() {
+    python3 scripts/kept_programs.py flags "$1" ${surfaces[@]+"${surfaces[@]}"} ${selection_files[@]+"${selection_files[@]}"} ||
+      die "features: cannot read which programs the scenarios need (scripts/kept_programs.py)"
+  }
+  wants_set="$(kept_flags set)"
   # Each set of flags a scenario's program is built with (`Given a program
   # built with "--dylib --inspector"…`), once: each is a runtime of its
   # own, since a flag such as --inspector turns on the runtime's features.
+  wants_programs="$(kept_flags programs)"
   program_flags=()
-  while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    [ -z "$(set_flags_of set "$f")" ] || wants_set=1
-    while IFS= read -r flags; do
-      known=''
-      for other in ${program_flags[@]+"${program_flags[@]}"}; do
-        [ "$other" != "$flags" ] || known=1
-      done
-      [ -n "$known" ] || program_flags+=("$flags")
-    done < <(set_flags_of programs "$f")
-  done < <(selected)
+  while IFS= read -r flags; do [ -z "$flags" ] || program_flags+=("$flags"); done <<<"$wants_programs"
   sets="$(checkout_dir features)/sets"
   if [ -n "$wants_set" ] && [ -z "${LJOS_DYLIB_SET:-}" ]; then
-    no_build "the set runtime-modules' scenarios read" "LJOS_DYLIB_SET (mise-tasks/bundle examples/packed-app/qml --dylib --out <dir>)"
+    no_build "the set the scenarios read" "LJOS_DYLIB_SET (mise-tasks/bundle examples/packed-app/qml --dylib --out <dir>)"
     echo "features: laying out the set the scenarios read, before they start"
     # The set's directory names its program, which the scenarios call <set>.
     mise-tasks/bundle examples/packed-app/qml --dylib --out "$sets/packed-app" ||

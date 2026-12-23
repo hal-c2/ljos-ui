@@ -69,6 +69,11 @@
 //! says which declaration each describes, reading the comments beside the
 //! tree, so the grammar has no part in it.
 //!
+//! # What a file names
+//!
+//! [`code`] gives a file's code apart from its comments and strings, for
+//! what asks which names a file has and not where they are.
+//!
 //! # Trees and arenas
 //!
 //! Every binding value, handler and function in the tree is an ordinary Oxc
@@ -91,6 +96,7 @@ pub use oxc_parser::qml::ast;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_parser::Parser;
 
+pub mod code;
 pub mod docs;
 mod globals;
 mod imports;

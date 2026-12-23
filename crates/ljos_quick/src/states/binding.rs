@@ -334,11 +334,15 @@ fn sync_members(engine: &Engine, me: ObjectId) {
     let _ = engine.with_mut::<Binding, _>(me, |b| b.holds = Some(holds));
 }
 
+/// What a file may not assign ([`Engine::is_read_only`], the check a
+/// direct write and a state make), or a constant even while the object
+/// is made: a layer on it would go unseen.
 fn read_only(engine: &Engine, target: ObjectId, prop: PropIndex) -> bool {
-    engine
-        .meta_of(target)
-        .and_then(|m| m.property(prop).map(|p| p.flags))
-        .is_some_and(|f| f.intersects(PropertyFlags::READONLY | PropertyFlags::CONSTANT))
+    engine.is_read_only(target, prop)
+        || engine
+            .meta_of(target)
+            .and_then(|m| m.property(prop).map(|p| p.flags))
+            .is_some_and(|f| f.contains(PropertyFlags::CONSTANT))
 }
 
 /// Why a Binding takes no property of its target.

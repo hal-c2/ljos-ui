@@ -1207,7 +1207,7 @@ Feature: Qt's QML lowered to Ljós's API
               TableModelColumn { display: "name" }
               rows: [ { name: "a.txt" }, { name: "b.txt" } ]
             }
-            delegate: Text { required property string display; text: display; implicitWidth: 100; implicitHeight: 20 }
+            delegate: Text { required property string display; text: display; width: 100; height: 20 }
           }
           TreeView {
             y: 60; width: 200; height: 60
@@ -1215,7 +1215,7 @@ Feature: Qt's QML lowered to Ljós's API
               TableModelColumn { display: "name" }
               rows: [ { name: "docs", rows: [ { name: "a" } ] } ]
             }
-            delegate: Text { required property string display; text: display; implicitWidth: 100; implicitHeight: 20 }
+            delegate: Text { required property string display; text: display; width: 100; height: 20 }
           }
         }
         """
@@ -1237,7 +1237,7 @@ Feature: Qt's QML lowered to Ljós's API
               TableModelColumn { display: "name" }
               rows: [ { name: "a.txt" }, { name: "b.txt" } ]
             }
-            delegate: Text { required property string display; text: display; implicitWidth: 100; implicitHeight: 20 }
+            delegate: Text { required property string display; text: display; width: 100; height: 20 }
           }
           TreeView {
             y: 60; width: 200; height: 60
@@ -1245,7 +1245,7 @@ Feature: Qt's QML lowered to Ljós's API
               TableModelColumn { display: "name" }
               rows: [ { name: "docs", rows: [ { name: "a" } ] } ]
             }
-            delegate: Text { required property string display; text: display; implicitWidth: 100; implicitHeight: 20 }
+            delegate: Text { required property string display; text: display; width: 100; height: 20 }
           }
         }
         """

@@ -334,6 +334,17 @@ impl EngineOracle {
         }
     }
 
+    /// The module and name of every native type a file can write: what a
+    /// reader that goes by the table of types alone has to be told besides,
+    /// as a name of one of these modules is this type and none of the
+    /// table's.
+    pub fn named_types(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.natives
+            .iter()
+            .filter(|ty| !ty.module.is_empty())
+            .map(|ty| (ty.module.as_str(), ty.name.as_str()))
+    }
+
     fn is_loadable(&self, uri: &str) -> bool {
         self.loadable.iter().any(|u| u == uri)
     }

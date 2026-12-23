@@ -36,7 +36,8 @@ use ljos_engine::{
 
 use crate::enums::{EnumTable, align, layout_direction};
 use crate::item::{
-    Item, is_a, is_unset, is_unset_tracked, num, write_computed, write_given_size, write_placed,
+    Item, is_a, is_unset, is_unset_tracked, num, write_computed, write_given_size,
+    write_layout_implicit, write_placed,
 };
 use crate::mirroring::mirrored;
 use crate::positioners::{self, flow};
@@ -570,6 +571,8 @@ struct State {
     lined: Option<u64>,
     /// The layout's own smallest, preferred and largest size.
     hints: [Total; 2],
+    /// The implicit width and height the layout last gave itself.
+    shown: Option<[f64; 2]>,
     /// The plan changed since it was last arranged.
     stale: bool,
     /// Measured again since the children were last looked at: one of them
@@ -1319,20 +1322,39 @@ fn measure(e: &Engine, obj: ObjectId, kind: Kind) -> Result<bool, EngineError> {
         s.hints = hints;
         changed
     })?;
-    write_computed(
-        e,
-        obj,
-        Item::IMPLICIT_WIDTH.index,
-        Value::Real(hints[H].pref),
-    )?;
-    write_computed(
-        e,
-        obj,
-        Item::IMPLICIT_HEIGHT.index,
-        Value::Real(hints[V].pref),
-    )?;
+    show_implicit_size(e, obj, &hints)?;
     show_own_minimum(e, obj, &hints)?;
     Ok(changed)
+}
+
+/// Gives the layout `obj` the implicit size along each axis whose preferred
+/// size changed since it last gave one. As in Qt, a binding the program put
+/// on the implicit size gives the value until the content asks for another:
+/// measuring again because the binding changed leaves its value
+/// (features/layouts/implicit-size-binding.feature).
+///
+/// Both are given before anyone hears of either, as Qt gives an item its
+/// implicit size: a handler of the width that lays the layout out again
+/// gives its newer height after this one, never before it, and what is
+/// recorded as given stays what the layout shows.
+pub(super) fn show_implicit_size(
+    e: &Engine,
+    obj: ObjectId,
+    hints: &[Total; 2],
+) -> Result<(), EngineError> {
+    let pref = [hints[H].pref, hints[V].pref];
+    let before = state(e, obj, |s| s.shown.replace(pref))?;
+    e.batch(|| {
+        for (axis, p) in [
+            (H, Item::IMPLICIT_WIDTH.index),
+            (V, Item::IMPLICIT_HEIGHT.index),
+        ] {
+            if before.is_none_or(|b| b[axis].to_bits() != pref[axis].to_bits()) {
+                write_layout_implicit(e, obj, p, Value::Real(pref[axis]))?;
+            }
+        }
+        Ok(())
+    })
 }
 
 /// The implicit sizes the box `obj` gives children it leaves out, along

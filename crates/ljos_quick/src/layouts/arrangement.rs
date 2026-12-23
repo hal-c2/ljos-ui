@@ -34,11 +34,12 @@ use ljos_engine::{
 };
 
 use super::distribute::{Total, Track, distribute, edges};
-use super::{Attached, H, Hint, Layout, Plan, V, give, given_to, show_own_minimum, state};
+use super::{
+    Attached, H, Hint, Layout, Plan, V, give, given_to, show_implicit_size, show_own_minimum, state,
+};
 use crate::enums::{EnumTable, align, layout_direction};
 use crate::item::{
-    Item, is_a, is_unset, num, size_follows_implicit, write_computed, write_given_size,
-    write_placed,
+    Item, is_a, is_unset, num, size_follows_implicit, write_given_size, write_placed,
 };
 use crate::mirroring::mirrored;
 use crate::positioners::{Moves, flow};
@@ -733,7 +734,7 @@ pub(super) fn line(
         }
     };
     let hints = [fixed(H), fixed(V)];
-    let changed = state(e, obj, |s| {
+    let (changed, runs) = state(e, obj, |s| {
         let changed = s.hints != hints;
         s.hints = hints;
         // Nothing of a plan is kept: a child given a `Layout` makes the box
@@ -751,21 +752,17 @@ pub(super) fn line(
         s.check = false;
         s.arranged = None;
         s.runs += 1;
-        changed
+        (changed, s.runs)
     })?;
-    write_computed(
-        e,
-        obj,
-        Item::IMPLICIT_WIDTH.index,
-        Value::Real(hints[H].pref),
-    )?;
-    write_computed(
-        e,
-        obj,
-        Item::IMPLICIT_HEIGHT.index,
-        Value::Real(hints[V].pref),
-    )?;
+    show_implicit_size(e, obj, &hints)?;
     show_own_minimum(e, obj, &hints)?;
+    // A handler of the size just given may have laid the box out again,
+    // from what its children are now: that pass placed them, and placing
+    // them here from the sizes read before would undo it (a child given
+    // its older height no longer follows its implicit one).
+    if state(e, obj, |s| s.runs)? != runs {
+        return Ok(changed);
+    }
     let sides = [Item::WIDTH.index, Item::HEIGHT.index];
     // Taken out while the transitions run, and put back after.
     let mut moves = match transitions(e, obj) {

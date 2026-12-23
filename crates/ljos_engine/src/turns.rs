@@ -34,6 +34,7 @@
 //! [`JournalKind::Host`]: crate::JournalKind::Host
 
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::{Cell, OnceCell, RefCell};
@@ -41,6 +42,7 @@ use core::fmt;
 use core::time::Duration;
 
 use ljos_runtime::time::Instant;
+use ljos_runtime::{Clock, Time};
 
 use crate::atom::Atom;
 use crate::engine::Engine;
@@ -325,6 +327,11 @@ pub(crate) struct TurnState {
     budget: Cell<Option<Duration>>,
     /// When the outermost turn began; `None` when it is not timed.
     started: Cell<Option<Instant>>,
+    /// What turns are timed on, when it is not the machine's clock.
+    clock: RefCell<Option<Rc<dyn Clock>>>,
+    /// The clock given that the turn in progress began on, and when: it
+    /// ends on the same one, whatever is set while it runs.
+    began: RefCell<Option<(Rc<dyn Clock>, Time)>>,
     /// The marker's number of the turn in progress.
     turn: Cell<u64>,
     /// What the turn in progress ran, for its warning.
@@ -368,6 +375,16 @@ impl Engine {
 
     pub fn turn_budget(&self) -> Option<Duration> {
         self.inner.turns.budget.get()
+    }
+
+    /// Times turns on `clock` instead of the machine's, from the next one
+    /// on; `None`, the default, is the machine's. For a test of what is said
+    /// of a turn's time, the budget's warning and [`TurnRecord`]'s times:
+    /// on a clock it moves, a turn takes as long as the test says on every
+    /// machine. The watchdog and the journal stay on the machine's clock,
+    /// and timers have their own ([`Engine::set_clock`]).
+    pub fn set_turn_clock(&self, clock: Option<Rc<dyn Clock>>) {
+        *self.inner.turns.clock.borrow_mut() = clock;
     }
 
     /// What a host's shell turns on: in a debug build a budget of
@@ -441,6 +458,11 @@ impl Engine {
         }
         let at = Instant::now();
         t.started.set(Some(at));
+        let clock = t.clock.borrow().clone();
+        *t.began.borrow_mut() = clock.map(|clock| {
+            let began = clock.now();
+            (clock, began)
+        });
         let mut c = Cause::of(cause, origin);
         if let Some(m) = marker {
             // Named now: the watchdog cannot ask the engine, and the
@@ -474,7 +496,10 @@ impl Engine {
         let Some(started) = t.started.take() else {
             return;
         };
-        let took = started.elapsed();
+        let took = match t.began.take() {
+            Some((clock, began)) => clock.now().saturating_since(began),
+            None => started.elapsed(),
+        };
         // This turn's state is taken before it is named, which can start
         // another turn that sets its own.
         let mut c = t.cause.take();

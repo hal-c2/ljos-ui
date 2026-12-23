@@ -164,6 +164,36 @@ Item {
     );
 }
 
+/// An alias is of the component's object with the id, not of one in a
+/// template of it: that has its ids to itself.
+#[test]
+fn an_alias_has_the_type_of_the_components_object_and_not_of_a_templates() {
+    let own = "Text { id: label }";
+    for template in [
+        "Component { Timer { id: label } }",
+        "ListView { delegate: Timer { id: label } }",
+        "Repeater { Timer { id: label } }",
+        "property Component made: Timer { id: label }",
+    ] {
+        for (one, two) in [(own, template), (template, own)] {
+            let source = format!(
+                "import QtQuick\nItem {{ {one}\n{two}\nproperty alias caption: label.text }}"
+            );
+            let project = project(&[("Card", &source), ("Panel", "import QtQuick\nCard {}")]);
+            let runtime = Runtime::new();
+            let types = Types::new(&project, &runtime, "Panel");
+            let card = types.find(&["Card"]).unwrap().kind;
+            assert!(
+                matches!(
+                    types.member(&card, "caption"),
+                    Some(TypeMember::Property(property)) if property.is_text
+                ),
+                "{source}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_component_has_what_the_type_of_its_root_has() {
     let project = project(&[
@@ -782,6 +812,45 @@ fn a_name_is_missing_when_every_member_is_known_and_undecided_when_not() {
     assert!(types.through_partial(&on_damaged));
     assert!(!types.through_partial(&card));
     assert!(!types.through_partial(&loose));
+}
+
+/// A type known by name alone hides one of the runtime's of that name where
+/// its module is the one imported last, and nothing is known to be missing
+/// from it; a type the module is known to have stays what it is.
+#[test]
+fn a_type_known_by_its_name_is_undecided_in_everything() {
+    let mut project = project(&[
+        ("Card", "import QtQuick\nRectangle { property int a: 1 }"),
+        ("Bare", "import QtQuick\nItem {}"),
+        ("Plain", "import QtQuick\nimport App\nRectangle {}"),
+        ("Aliased", "import QtQuick\nimport App as A\nA.Rectangle {}"),
+    ]);
+    project.add_type("App", "Card", "Card");
+    for name in ["Card", "Rectangle", "Dial"] {
+        project.add_named_type("App", name);
+    }
+    let runtime = Runtime::new();
+
+    let plain = Types::new(&project, &runtime, "Plain");
+    for name in ["Rectangle", "Dial"] {
+        let kind = plain.find(&[name]).unwrap().kind;
+        assert!(plain.base(&kind).is_none(), "{name}");
+        assert_eq!(plain.lookup(&kind, "colr"), Lookup::Undecided);
+        assert_eq!(plain.lookup_signal(&kind, "poked"), Lookup::Undecided);
+    }
+    let card = plain.find(&["Card"]).unwrap().kind;
+    assert!(matches!(plain.lookup(&card, "a"), Lookup::Found(_)));
+    assert_eq!(plain.lookup(&card, "b"), Lookup::Missing);
+    assert!(plain.find(&["Nothing"]).is_none());
+
+    let aliased = Types::new(&project, &runtime, "Aliased");
+    let own = aliased.find(&["A", "Rectangle"]).unwrap().kind;
+    assert_eq!(aliased.lookup(&own, "colr"), Lookup::Undecided);
+    let theirs = aliased.find(&["Rectangle"]).unwrap().kind;
+    assert_eq!(aliased.lookup(&theirs, "colr"), Lookup::Missing);
+
+    let bare = Types::new(&project, &runtime, "Bare");
+    assert!(bare.find(&["Dial"]).is_none(), "it does not import App");
 }
 
 #[test]

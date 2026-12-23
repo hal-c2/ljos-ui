@@ -40,10 +40,11 @@ pub struct Linted {
     pub warnings: usize,
 }
 
-/// Lints the files of the project in `dir`. `keys` are its files as the
-/// compiler names them, with their extensions (the path below `dir`), and `label`
-/// what their names are put under in a report.
+/// Lints the files of the project `front` reads, in `dir`. `keys` are its
+/// files as the compiler names them, with their extensions (the path below
+/// `dir`), and `label` what their names are put under in a report.
 pub fn project(
+    front: &LjosFrontEnd,
     dir: &Path,
     label: &str,
     keys: &[String],
@@ -51,7 +52,7 @@ pub fn project(
 ) -> anyhow::Result<Linted> {
     let (files, names) = super::project_files(dir, label, keys);
     // The compiler's findings are `ljos check`'s own already.
-    let found = LjosFrontEnd::new(dir).front_findings(&files, true);
+    let found = front.front_findings(&files, true);
     let mut linted = Linted::default();
     for d in found {
         if !reported(&d.code) {

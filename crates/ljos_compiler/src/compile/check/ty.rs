@@ -1732,8 +1732,27 @@ pub(crate) struct Arena {
     /// The name of each interface's type: a type of its own, apart from
     /// the type `{ … }` of the same members (see `interface`).
     interfaces: HashMap<Ty, Box<str>>,
-    /// Each interface's type by the object type of its members and its name.
-    declared: HashMap<(Ty, Box<str>), Ty>,
+    /// Each interface's type by the object type of its members, its name
+    /// and the type arguments it was given.
+    declared: HashMap<Declared, Ty>,
+    /// The type parameters of each generic interface and generic type
+    /// alias, by the type it declares (see `declare_generic`).
+    generic_declared: HashMap<Ty, Generic>,
+    /// Each interface given type arguments: the generic interface it is
+    /// of, and the arguments (see `instantiate`).
+    instances: HashMap<Ty, (Ty, Box<[Ty]>)>,
+}
+
+/// An interface by the object type of its members, its name and the
+/// type arguments it was given.
+type Declared = (Ty, Box<str>, Box<[Ty]>);
+
+/// What a generic interface or type alias declares its type parameters
+/// as: each parameter, and the default written for it.
+#[derive(Clone)]
+struct Generic {
+    params: Box<[Ty]>,
+    defaults: Box<[Option<Ty>]>,
 }
 
 impl Arena {
@@ -1753,6 +1772,8 @@ impl Arena {
             symbol_value_of: Ty::ERROR,
             interfaces: HashMap::new(),
             declared: HashMap::new(),
+            generic_declared: HashMap::new(),
+            instances: HashMap::new(),
         };
         for kind in [
             Kind::Error,
@@ -1927,21 +1948,138 @@ impl Arena {
     /// its members read. What is not an object type is itself. A type made
     /// again from its members (widened, mapped) is the type `{ … }`.
     pub(crate) fn interface(&mut self, ty: Ty, name: &str) -> Ty {
+        self.interface_of(ty, name, &[])
+    }
+
+    /// `interface`, of the interface `name` given the type `arguments`:
+    /// a type of its own for each list of them, which TypeScript writes
+    /// with them (`Box<string>`).
+    fn interface_of(&mut self, ty: Ty, name: &str, arguments: &[Ty]) -> Ty {
         if self.kind(ty).shape().is_none() {
             return ty;
         }
-        let key = (ty, Box::<str>::from(name));
+        let key = (ty, Box::<str>::from(name), Box::<[Ty]>::from(arguments));
         if let Some(found) = self.declared.get(&key) {
             return *found;
         }
         let interface = Ty(self.kinds.len() as u32);
         let kind = self.kind(ty).clone();
-        let generic = self.generic[ty.0 as usize];
+        // One whose argument is a type parameter is generic in it even
+        // where no member reads it, so that what stands in for it names
+        // the interface with what it is.
+        let generic = self.generic[ty.0 as usize] || arguments.iter().any(|a| self.is_generic(*a));
         self.kinds.push(kind);
         self.alone.push(interface);
         self.generic.push(generic);
         self.interfaces.insert(interface, key.1.clone());
         self.declared.insert(key, interface);
+        interface
+    }
+
+    /// The interface `name` whose members are `ty`, generic in `params`
+    /// with the `defaults` written for them: read with type arguments, it
+    /// is `instantiate`d.
+    pub(crate) fn generic_interface(
+        &mut self,
+        ty: Ty,
+        name: &str,
+        params: Vec<Ty>,
+        defaults: Vec<Option<Ty>>,
+    ) -> Ty {
+        if params.is_empty() {
+            return self.interface(ty, name);
+        }
+        let interface = self.interface_of(ty, name, &params);
+        if interface == ty {
+            return ty;
+        }
+        self.instances
+            .insert(interface, (interface, params.clone().into_boxed_slice()));
+        self.declare_generic(interface, params, defaults);
+        interface
+    }
+
+    /// Says the type alias that declares `ty` is generic in `params`, with
+    /// the `defaults` written for them. One whose type reads none of them
+    /// is that type whatever its arguments, so nothing is kept for it: a
+    /// type it would key is then no generic's own.
+    pub(crate) fn generic_alias(&mut self, ty: Ty, params: Vec<Ty>, defaults: Vec<Option<Ty>>) {
+        if !params.is_empty() && self.is_generic(ty) {
+            self.declare_generic(ty, params, defaults);
+        }
+    }
+
+    // Each type a generic declares reads type parameters made for it
+    // alone, so no other generic declares it.
+    fn declare_generic(&mut self, ty: Ty, params: Vec<Ty>, defaults: Vec<Option<Ty>>) {
+        self.generic_declared.insert(
+            ty,
+            Generic {
+                params: params.into_boxed_slice(),
+                defaults: defaults.into_boxed_slice(),
+            },
+        );
+    }
+
+    /// How many type arguments the generic interface or type alias `ty`
+    /// takes: from as many as come before its last without a default to
+    /// all of them (tsc's TS2314 and TS2707). None where it is no generic
+    /// kept here, as an alias whose type reads none of its parameters.
+    pub(crate) fn type_arity(&self, ty: Ty) -> Option<(usize, usize)> {
+        let generic = self.generic_declared.get(&ty)?;
+        let least = generic
+            .defaults
+            .iter()
+            .rposition(Option::is_none)
+            .map_or(0, |at| at + 1);
+        Some((least, generic.params.len()))
+    }
+
+    /// The generic interface or type alias `declared` given the type
+    /// `arguments`: each of its type parameters what the argument in its
+    /// place is, else its default, else what lets anything by (where the
+    /// type is written, too few are said, and the type lets anything by
+    /// whole). What is no generic is itself.
+    pub(crate) fn instantiate(&mut self, declared: Ty, arguments: &[Ty]) -> Ty {
+        let Some(generic) = self.generic_declared.get(&declared).cloned() else {
+            return declared;
+        };
+        let mut put: Vec<(Ty, Ty)> = Vec::with_capacity(generic.params.len());
+        for (at, &param) in generic.params.iter().enumerate() {
+            let argument = match (arguments.get(at), generic.defaults.get(at)) {
+                (Some(&argument), _) => argument,
+                // A default may read the parameters before it
+                // (`<A, B = A>`).
+                (None, Some(&Some(default))) => self.substitute(default, &|p| {
+                    put.iter().find(|(q, _)| *q == p).map(|(_, ty)| *ty)
+                }),
+                (None, _) => Ty::ERROR,
+            };
+            put.push((param, argument));
+        }
+        let name = self.interface_name(declared).map(Box::<str>::from);
+        // The members as the type `{ … }`, as `substitute` makes them.
+        let members = match name {
+            Some(_) => {
+                let kind = self.kind(declared).clone();
+                self.intern(kind)
+            }
+            None => declared,
+        };
+        let members = self.substitute(members, &|p| {
+            put.iter().find(|(q, _)| *q == p).map(|(_, ty)| *ty)
+        });
+        let Some(name) = name else {
+            return members;
+        };
+        // Each default is kept as an argument, as tsc names the type
+        // (`Labelled<number, string>` for `Labelled<number>`).
+        let arguments: Vec<Ty> = put.iter().map(|(_, ty)| *ty).collect();
+        let interface = self.interface_of(members, &name, &arguments);
+        if interface != members {
+            self.instances
+                .insert(interface, (declared, arguments.into_boxed_slice()));
+        }
         interface
     }
 
@@ -2076,6 +2214,15 @@ impl Arena {
     ) -> Ty {
         if !self.is_generic(ty) {
             return ty;
+        }
+        // An interface given type arguments is given them put so, and
+        // keeps its name.
+        if let Some((declared, arguments)) = self.instances.get(&ty).cloned() {
+            let arguments: Vec<Ty> = arguments
+                .iter()
+                .map(|argument| self.substitute_under(*argument, with, bound))
+                .collect();
+            return self.instantiate(declared, &arguments);
         }
         match self.kind(ty).clone() {
             Kind::Param { .. } if bound.contains(&ty) => ty,
@@ -2856,9 +3003,13 @@ impl Arena {
             return false;
         };
         *budget = left;
-        // An interface is written by its name.
+        // An interface is written by its name and its type arguments.
         if self.interface_name(ty).is_some() {
-            return true;
+            return self.instances.get(&ty).is_none_or(|(_, arguments)| {
+                arguments
+                    .iter()
+                    .all(|argument| self.written_within(*argument, budget))
+            });
         }
         match self.kind(ty) {
             Kind::Union(parts) => parts.iter().all(|&part| self.written_within(part, budget)),
@@ -2905,7 +3056,16 @@ impl Arena {
         // TypeScript names an interface, where its members would say
         // another type of the same shape (one that has index signatures).
         if let Some(name) = self.interface_name(ty) {
-            return name.to_string();
+            return match self.instances.get(&ty) {
+                Some((_, arguments)) => {
+                    let arguments: Vec<String> = arguments
+                        .iter()
+                        .map(|argument| self.display(*argument, object))
+                        .collect();
+                    format!("{name}<{}>", arguments.join(", "))
+                }
+                None => name.to_string(),
+            };
         }
         match self.kind(ty) {
             Kind::Error => "error".into(),
@@ -3185,10 +3345,15 @@ impl Arena {
     }
 
     /// A named object type's name and type arguments: `Array` and
-    /// `[number]` of `number[]`.
+    /// `[number]` of `number[]`, `Box` and `[string]` of the interface
+    /// `Box<string>`.
     fn written_name(&self, ty: Ty, object: &dyn Fn(u32) -> String) -> (String, Vec<Ty>) {
         if let Some(name) = self.interface_name(ty) {
-            return (name.to_string(), Vec::new());
+            let arguments = self.instances.get(&ty);
+            return (
+                name.to_string(),
+                arguments.map_or_else(Vec::new, |(_, arguments)| arguments.to_vec()),
+            );
         }
         match self.kind(ty) {
             Kind::Array {

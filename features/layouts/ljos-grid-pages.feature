@@ -487,6 +487,29 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
       And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
       Then the pictures "kept.png" and "lowered.png" have the same pixels
 
+    # Room past the maximum of every child that fills is spread as room no child fills is.
+    @ljos-only @headless
+    Scenario: A GridLayout whose fillers all have a maximum is lowered to a Grid that spreads the rest
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Rectangle {
+          width: 300; height: 200; color: "white"
+          GridLayout {
+            width: 260; height: 170
+            columns: 2
+            Rectangle { implicitWidth: 20; implicitHeight: 12; color: "#c03030"; Layout.fillWidth: true; Layout.maximumWidth: 45; Layout.fillHeight: true; Layout.maximumHeight: 45 }
+            Rectangle { implicitWidth: 20; implicitHeight: 12; color: "#30a050"; Layout.fillWidth: true; Layout.maximumWidth: 60 }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
     # A GridLayout at the root of its file is sized by whatever uses it; Qt's spreads room no child
     # fills, which Ljós's Grid does once told to `spread`, so the file is lowered with it written.
     @ljos-only @headless

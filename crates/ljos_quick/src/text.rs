@@ -181,7 +181,8 @@ pub fn fixed_font_family() -> String {
     module = "QtQuick",
     name = "Text",
     extends = Item,
-    enums = text_enums
+    enums = text_enums,
+    readonly_inherited(implicit_width, implicit_height)
 )]
 pub struct Text {
     #[ljos(base)]

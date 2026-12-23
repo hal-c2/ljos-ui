@@ -702,6 +702,8 @@ struct State {
     lined: Option<u64>,
     /// The box's own smallest, preferred and largest size.
     hints: [Total; 2],
+    /// The implicit width and height the box last gave itself.
+    shown: Option<[f64; 2]>,
     /// The plan changed since it was last arranged.
     stale: bool,
     /// Measured again since the children were last looked at.
@@ -859,13 +861,25 @@ fn polish_layout(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     arrange(e, obj)
 }
 
-/// Writes a property from native code without breaking a binding the user
-/// put on it later: the implicit sizes a box works out.
-fn write_computed(e: &Engine, obj: ObjectId, p: PropIndex, v: Value) -> Result<(), EngineError> {
-    if e.untrack(|| e.read(obj, p)).change_equals(&v) {
-        return Ok(());
+/// Gives the box `obj` the implicit size along each axis whose preferred
+/// size changed since it last gave one, leaving a binding the program put on
+/// it, as the desktop's layouts do: measuring again because the binding
+/// changed leaves its value (features/layouts/implicit-size-binding.feature).
+fn show_implicit_size(e: &Engine, obj: ObjectId, hints: &[Total; 2]) -> Result<(), EngineError> {
+    let pref = [hints[H].pref, hints[V].pref];
+    let before = state(e, obj, |s| s.shown.replace(pref))?;
+    for (axis, p) in [
+        (H, Item::IMPLICIT_WIDTH.index),
+        (V, Item::IMPLICIT_HEIGHT.index),
+    ] {
+        let v = Value::Real(pref[axis]);
+        let same = before.is_some_and(|b| b[axis].to_bits() == pref[axis].to_bits());
+        if same || e.untrack(|| e.read(obj, p)).change_equals(&v) {
+            continue;
+        }
+        e.write_internal(obj, p, v, WriteKind::Layout)?;
     }
-    e.write_internal(obj, p, v, WriteKind::Imperative)
+    Ok(())
 }
 
 /// Writes what a box chose for a child, its place or its size. As in Qt
@@ -1222,18 +1236,7 @@ fn measure(e: &Engine, obj: ObjectId) -> Result<bool, EngineError> {
         s.hints = hints;
         changed
     })?;
-    write_computed(
-        e,
-        obj,
-        Item::IMPLICIT_WIDTH.index,
-        Value::Real(hints[H].pref),
-    )?;
-    write_computed(
-        e,
-        obj,
-        Item::IMPLICIT_HEIGHT.index,
-        Value::Real(hints[V].pref),
-    )?;
+    show_implicit_size(e, obj, &hints)?;
     show_own_minimum(e, obj, &hints)?;
     Ok(changed)
 }
@@ -1603,18 +1606,7 @@ fn line(
         s.runs += 1;
         changed
     })?;
-    write_computed(
-        e,
-        obj,
-        Item::IMPLICIT_WIDTH.index,
-        Value::Real(hints[H].pref),
-    )?;
-    write_computed(
-        e,
-        obj,
-        Item::IMPLICIT_HEIGHT.index,
-        Value::Real(hints[V].pref),
-    )?;
+    show_implicit_size(e, obj, &hints)?;
     show_own_minimum(e, obj, &hints)?;
     let sides = [Item::WIDTH.index, Item::HEIGHT.index];
     let mut pass = crate::positioner::begin_pass(e, obj, transitions(e, obj));

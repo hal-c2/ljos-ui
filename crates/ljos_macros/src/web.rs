@@ -428,8 +428,15 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
         .and_then(last_segment)
         .or(base_name)
         .unwrap_or_else(|| "QtObject".to_owned());
+    // What it narrows or opens of its base's properties: the base's entry
+    // alone would leave a narrowed `implicitWidth` writable on the web.
+    let inherited: Vec<String> = c
+        .readonly_inherited
+        .iter()
+        .map(|(name, readonly)| format!("{{\"name\":{},\"readonly\":{readonly}}}", json(name)))
+        .collect();
     let line = metadata(&format!(
-        "{{\"rust\":{},\"name\":{},\"module\":{},\"base\":{},\"uncreatable\":{},\"default\":{},\"attached\":{},\"enums\":{},\"props\":[{}]}}",
+        "{{\"rust\":{},\"name\":{},\"module\":{},\"base\":{},\"uncreatable\":{},\"default\":{},\"attached\":{},\"enums\":{},\"props\":[{}],\"inherited\":[{}]}}",
         json(&ty.to_string()),
         json(&qml_name),
         json_opt(c.module.as_deref()),
@@ -439,6 +446,7 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
         json_opt(c.attached.as_ref().and_then(last_segment).as_deref()),
         c.enums.is_some(),
         props.join(","),
+        inherited.join(","),
     ));
 
     // A child declared inside, for the list property `name`: what the face
@@ -863,6 +871,22 @@ mod tests {
         };
         let out = derive(&input, &w()).unwrap().to_string();
         assert_eq!(out.matches(":: tell").count(), 1, "{out}");
+    }
+
+    /// A base's property a type narrows (`readonly_inherited`) is read-only
+    /// on the web as it is natively: the line says so, though the base's
+    /// own entry says it is writable.
+    #[test]
+    fn the_section_says_which_inherited_properties_are_narrowed() {
+        let input: DeriveInput = syn::parse_quote! {
+            #[ljos(name = "Box", extends = Item, readonly_inherited(implicit_width), writable_inherited(z))]
+            struct B { #[ljos(notify)] spacing: f64 }
+        };
+        let out = derive(&input, &w()).unwrap().to_string();
+        assert!(
+            out.contains(r#"\"inherited\":[{\"name\":\"implicitWidth\",\"readonly\":true},{\"name\":\"z\",\"readonly\":false}]"#),
+            "{out}"
+        );
     }
 
     #[test]

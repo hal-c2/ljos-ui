@@ -2120,12 +2120,50 @@ impl Engine {
         if p.flags.contains(PropertyFlags::GROUP) {
             return Err(EngineError::GroupProperty(p.name.to_string()));
         }
-        let constant =
-            p.flags.contains(PropertyFlags::CONSTANT) && h.flags.contains(ObjectFlags::COMPLETED);
-        if !internal && (p.is_readonly() || constant) {
+        if !internal && refuses_qml(h, p) {
             return Err(EngineError::ReadOnly(p.name.to_string()));
         }
         Ok(&p.ty)
+    }
+
+    /// Whether QML may not give `prop` a value: it is read-only, or a
+    /// constant once the object is made. A direct write, a state's
+    /// `PropertyChanges` and a `Binding` all ask this, so what a file may
+    /// not assign it may not take over either; native code writes it all
+    /// the same ([`Engine::write_internal`]).
+    ///
+    /// An alias is asked first and then what it stands for, hop by hop: a
+    /// `readonly property alias` is read-only whatever it stands for.
+    pub fn is_read_only(&self, obj: ObjectId, prop: PropIndex) -> bool {
+        self.refusing_hop(obj, prop).is_some()
+    }
+
+    /// The name of the first property QML may not give a value
+    /// ([`refuses_qml`]) on the way from `prop` through the aliases it is
+    /// to what they stand for.
+    fn refusing_hop(&self, obj: ObjectId, prop: PropIndex) -> Option<String> {
+        let mut cur = (obj, prop);
+        // Bounded as [`Engine::redirect`] is.
+        for _ in 0..32 {
+            let store = self.inner.store.borrow();
+            let h = store.objects.get(cur.0)?;
+            let p = h.meta.property(cur.1)?;
+            if refuses_qml(h, p) {
+                return Some(p.name.to_string());
+            }
+            if !p.is_alias() {
+                return None;
+            }
+            match h.alias(cur.1) {
+                Some(AliasTarget {
+                    object,
+                    prop: Some(tp),
+                    ..
+                }) => cur = (object, tp),
+                _ => return None,
+            }
+        }
+        None
     }
 
     pub(crate) fn write_impl(
@@ -2141,7 +2179,10 @@ impl Engine {
         // number to a number property with no setter of its own. One look
         // says so, and nothing between would change it.
         if internal
-            && matches!(how, WriteKind::Animation | WriteKind::Imperative)
+            && matches!(
+                how,
+                WriteKind::Animation | WriteKind::Imperative | WriteKind::Layout
+            )
             && let Some(at) = self.plain_number(obj, prop, &v, how)
         {
             return match at {
@@ -2153,6 +2194,11 @@ impl Engine {
         // nothing still to be made: one look says so.
         let (obj, prop) = match self.write_look(obj, prop) {
             WriteLook::Alias => {
+                // What it stands for may be writable where the alias is
+                // not ([`Engine::is_read_only`]).
+                if !internal && let Some(name) = self.refusing_hop(obj, prop) {
+                    return Err(EngineError::ReadOnly(name));
+                }
                 if let Some(target) = self.alias_member(obj, prop) {
                     return self.write_member(target, &v, how, internal);
                 }
@@ -4780,6 +4826,12 @@ impl Wrapped {
 // and `00` turn it on) turns it on (qml6).
 pub fn resolve_urls_on_assignment_asked(value: Option<&str>) -> bool {
     value.is_some_and(|v| !matches!(v, "" | "0" | "false"))
+}
+
+/// What [`Engine::is_read_only`] says, for a header already in hand.
+fn refuses_qml(h: &ObjectHeader, p: &crate::PropertyInfo) -> bool {
+    p.is_readonly()
+        || p.flags.contains(PropertyFlags::CONSTANT) && h.flags.contains(ObjectFlags::COMPLETED)
 }
 
 #[cfg(test)]

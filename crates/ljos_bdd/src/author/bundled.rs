@@ -13,7 +13,7 @@ use std::{
     time::SystemTime,
 };
 
-use super::set::{PROGRAMS_OUT_VAR, PROGRAMS_VAR, copy_runnable, files_below, key};
+use super::set::{KEPT_BY, PROGRAMS_OUT_VAR, PROGRAMS_VAR, copy_runnable, files_below, key};
 
 /// Where under [`PROGRAMS_VAR`] the bundle's own programs are, apart from
 /// the sets', whose directories are named by their flags.
@@ -24,6 +24,8 @@ const FILES: &str = "files";
 const OUTPUT: &str = "output";
 /// What the build printed on its output alone.
 const STDOUT: &str = "stdout";
+/// What the build exited with.
+const STATUS: &str = "status";
 
 /// Whether `line` runs the bundle to build a program: neither a dry run,
 /// which builds nothing, nor an update, which `ljos` makes.
@@ -39,6 +41,9 @@ pub fn builds_a_program(line: &str) -> bool {
 /// What the build printed, as the step keeps it.
 #[derive(Debug)]
 pub struct Said {
+    /// What it exited with: a build that fails is kept too, for the
+    /// scenario that says it does.
+    pub status: i32,
     pub output: String,
     pub stdout: String,
 }
@@ -103,12 +108,16 @@ pub fn copied(programs: &Path, line: &str, name: &str, project: &Path) -> Result
     if !kept.join(OUTPUT).is_file() {
         return Err(format!(
             "{PROGRAMS_VAR} has no program `{line}` built from these files ({}); the run that \
-             builds them sets {PROGRAMS_OUT_VAR} and runs this scenario",
+             builds them sets {PROGRAMS_OUT_VAR} and runs this scenario; {KEPT_BY}",
             kept.display()
         ));
     }
     let mut files = Vec::new();
-    files_below(&kept.join(FILES), "", &mut files)?;
+    // A build that fails may write no file, and an artifact has no empty
+    // directories: a runner that downloads that build has none for its files.
+    if kept.join(FILES).is_dir() {
+        files_below(&kept.join(FILES), "", &mut files)?;
+    }
     for file in files {
         let to = project.join(&file);
         if let Some(dir) = to.parent() {
@@ -122,7 +131,11 @@ pub fn copied(programs: &Path, line: &str, name: &str, project: &Path) -> Result
         fs::read_to_string(kept.join(what))
             .map_err(|e| format!("cannot read {}: {e}", kept.join(what).display()))
     };
+    let status = read(STATUS)?;
     Ok(Said {
+        status: status
+            .parse()
+            .map_err(|e| format!("{} says {status:?}: {e}", kept.join(STATUS).display()))?,
         output: read(OUTPUT)?,
         stdout: read(STDOUT)?,
     })
@@ -179,6 +192,7 @@ pub fn keep(
         fs::write(kept.join(what), text)
             .map_err(|e| format!("cannot write {}: {e}", kept.join(what).display()))
     };
+    write(STATUS, &said.status.to_string())?;
     write(STDOUT, &said.stdout)?;
     // Last: the one a copy looks for, so a keep cut short is no program.
     write(OUTPUT, &said.output)
@@ -249,6 +263,7 @@ mod tests {
         fs::create_dir(built.path().join("app.size")).unwrap();
         fs::write(built.path().join("app.size/app.size.json"), "{}").unwrap();
         let said = Said {
+            status: 3,
             output: "errors\nbuilt".to_owned(),
             stdout: "built".to_owned(),
         };
@@ -259,8 +274,8 @@ mod tests {
         fs::write(shard.path().join("Main.qml"), "Item {}").unwrap();
         let copy = copied(programs.path(), "mise-tasks/bundle", "n", shard.path()).unwrap();
         assert_eq!(
-            (copy.output.as_str(), copy.stdout.as_str()),
-            ("errors\nbuilt", "built")
+            (copy.status, copy.output.as_str(), copy.stdout.as_str()),
+            (3, "errors\nbuilt", "built")
         );
         assert_eq!(
             fs::read_to_string(shard.path().join("app")).unwrap(),
@@ -289,6 +304,30 @@ mod tests {
         }
     }
 
+    // The artifact a shard downloads has only files: the directory of a
+    // build that wrote none is not in it.
+    #[test]
+    fn a_build_that_failed_and_wrote_nothing_is_copied_from_an_artifact() {
+        let project = tempfile::tempdir().unwrap();
+        fs::write(project.path().join("Main.qml"), "Item {}").unwrap();
+        let before = files(project.path()).unwrap();
+        let said = Said {
+            status: 1,
+            output: "refused".to_owned(),
+            stdout: String::new(),
+        };
+        let programs = tempfile::tempdir().unwrap();
+        keep(programs.path(), "n", project.path(), &before, &said).unwrap();
+        fs::remove_dir(programs.path().join(BUNDLED).join("n").join(FILES)).unwrap();
+
+        let copy = copied(programs.path(), "mise-tasks/bundle", "n", project.path()).unwrap();
+        assert_eq!(
+            (copy.status, copy.output.as_str(), copy.stdout.as_str()),
+            (1, "refused", "")
+        );
+        assert_eq!(files(project.path()).unwrap(), before);
+    }
+
     #[test]
     fn a_build_no_run_kept_says_how_to_keep_it() {
         let programs = tempfile::tempdir().unwrap();
@@ -302,5 +341,12 @@ mod tests {
         .unwrap_err();
         assert!(err.contains("mise-tasks/bundle . --out app"), "{err}");
         assert!(err.contains(PROGRAMS_OUT_VAR), "{err}");
+        for said in [
+            "`features-build`",
+            "scripts/ci-features-build.sh",
+            "scripts/set-steps.txt",
+        ] {
+            assert!(err.contains(said), "{said}: {err}");
+        }
     }
 }

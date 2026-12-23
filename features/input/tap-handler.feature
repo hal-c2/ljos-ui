@@ -96,3 +96,59 @@ Feature: TapHandler
     And the user touches 55, 5
     Then the property "n" of "root" is 1
     And the property "declared" of "root" is 1
+
+  # With no target a handler taps as it would with its default one.
+  Scenario Outline: A tap with no target taps on its item under <policy>
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root; objectName: "root"
+        width: 200; height: 200
+        property int taps: 0
+        Item {
+          width: 100; height: 100
+          TapHandler { target: null; gesturePolicy: TapHandler.<policy>; onTapped: root.taps++ }
+        }
+      }
+      """
+    When the user touches 10, 10
+    Then the property "taps" of "root" is 1
+
+    Examples:
+      | policy              |
+      | DragThreshold       |
+      | WithinBounds        |
+      | ReleaseWithinBounds |
+      | DragWithinBounds    |
+
+  # Whether a bounded tap stays within bounds is measured against the item
+  # the handler is in, whatever its target. Qt 6.12.1's own test runner,
+  # which can press, says the same of these.
+  Scenario Outline: A tap with no target let go at <x> of its item's 100 is <taps> under <policy>
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root; objectName: "root"
+        width: 200; height: 200
+        property int taps: 0
+        Item {
+          width: 100; height: 100
+          TapHandler { target: null; gesturePolicy: TapHandler.<policy>; onTapped: root.taps++ }
+        }
+      }
+      """
+    When the user presses the pointer at 92, 10
+    And the user moves the pointer to <x>, 10
+    And the user releases the pointer at <x>, 10
+    Then the property "taps" of "root" is <taps>
+
+    Examples:
+      | policy              | x   | taps |
+      | WithinBounds        | 98  | 1    |
+      | WithinBounds        | 101 | 0    |
+      | ReleaseWithinBounds | 98  | 1    |
+      | ReleaseWithinBounds | 101 | 0    |
+      | DragWithinBounds    | 98  | 1    |
+      | DragWithinBounds    | 101 | 0    |

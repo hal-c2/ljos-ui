@@ -520,16 +520,20 @@ impl<'a, 'c> Module<'a, 'c> {
             })
             .collect();
         let faced = meta.face_of();
-        // An object property a base declares and this type narrows
-        // (`object_inherited`) is said again, with the class it holds here.
-        let narrowed = match (faced, meta.base.as_ref()) {
-            (None, Some(base)) => meta.properties[..meta.property_offset as usize]
+        // A property a base declares and this type narrows
+        // (`object_inherited`), or makes read-only or writable again
+        // (`readonly_inherited`), is said again as it is here. A face says
+        // what the type it faces changes, against the prototype it names.
+        let narrowed = match meta.prototype() {
+            Some(base) => meta.properties[..meta.property_offset as usize]
                 .iter()
                 .zip(base.properties.iter())
-                .filter(|(here, there)| here.ty != there.ty)
+                .filter(|(here, there)| {
+                    here.ty != there.ty || here.is_readonly() != there.is_readonly()
+                })
                 .map(|(here, _)| (None, here))
                 .collect(),
-            _ => Vec::new(),
+            None => Vec::new(),
         };
         let own = meta.own_properties().iter().enumerate();
         for (at, property) in narrowed.into_iter().chain(own.map(|(at, p)| (Some(at), p))) {

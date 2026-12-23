@@ -1,5 +1,6 @@
 # Sources:
 #   docs/ARCHITECTURE.md sections 5.5 (the type description feeds the compiler) and 12.1 (development)
+#   https://github.com/hal-c2/ljos-ui/issues/1645
 # `ljos check` and `ljostypes.json` are Ljós's own: Qt has nothing to compare them with.
 
 @ljos-only @headless
@@ -127,6 +128,136 @@ Feature: Checking a project whose types are described by its ljostypes.json
       When the author runs "ljos check --types absent.json ."
       Then the command exits with status 1
       And the command's output mentions "absent.json"
+
+  Rule: A module Ljós does not have hides nothing of the types described
+
+    Scenario Outline: A module that stands in is imported beside the program's own
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import <first>
+        import <second>
+
+        Item {
+            <name> { value: 3; onTapped: value = 0 }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+      And the command's output mentions "1 files, 0 errors"
+      And the command's output does not mention "unknown-property"
+      And the command's output does not mention "unknown-signal"
+
+      Examples:
+        | first               | second               | name        |
+        | App.Gauges          | QtWebEngine          | Gauge       |
+        | QtWebEngine         | App.Gauges           | Gauge       |
+        | App.Gauges 1.0      | QtWebEngine 1.10     | Gauge       |
+        | App.Gauges          | QtWebEngine as Web   | Gauge       |
+        | App.Gauges as Meter | QtWebEngine          | Meter.Gauge |
+        | App.Gauges as Both  | QtWebEngine as Both  | Both.Gauge  |
+        | App.Gauges          | QtQuick3D.Helpers    | Gauge       |
+        | App.Gauges          | QtQuick3D.AssetUtils | Gauge       |
+
+    Scenario: What a type that stands in is given is said once, at its import
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtWebEngine
+
+        Item {
+            WebEngineView { audioMuted: true; onLoadingChanged: console.log("loading") }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+      And the command's output mentions "1 files, 0 errors, 1 warnings"
+      And the command's output mentions "[stand-in]"
+
+    Scenario: A name no type of the file has is still a mistake
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import App.Gauges
+        import QtWebEngine
+
+        Item {
+            Gauge { valu: 3 }
+            Item { widht: 3 }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 1
+      And the command's output mentions "`valu` is not a property of `Gauge`"
+      And the command's output mentions "`widht` is not a property of `Item`"
+
+    Scenario: A component made of a type described is known by it
+      Given the file "Dial.qml":
+        """qml
+        import QtQuick
+        import App.Gauges
+        import QtWebEngine
+
+        Gauge { property int turns }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            Dial { value: 3; turns: 1; onTapped: value = 0 }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+      And the command's output does not mention "unknown-property"
+      And the command's output does not mention "unknown-signal"
+
+    Scenario: The program's own table describes a type of such a module
+      Given the file "own.json":
+        """json
+        {"format": 2, "modules": [{"uri": "QtWebEngine", "versions": ["1.0"], "types": [
+          {"name": "WebEngineView", "since": "1.0", "base": "Item", "baseModule": "QtQuick",
+           "creatable": true, "defaultProperty": null, "attached": null,
+           "properties": [{"name": "zoomed", "type": "real", "kind": "value", "readonly": false,
+             "final": true, "required": false, "constant": false, "group": false,
+             "notify": "zoomedChanged"}],
+           "signals": [], "methods": []}]}]}
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtWebEngine
+
+        WebEngineView { zoomed: 2 }
+        """
+      When the author runs "ljos check --types own.json ."
+      Then the command exits with status 0
+      And the command's output mentions "1 files, 0 errors, 0 warnings"
+
+  Rule: A type described is not one of Qt's of the same name
+
+    Scenario: A file means the type of the module it imports
+      Given the file "ljostypes.json":
+        """json
+        {"format": 2, "modules": [{"uri": "App.Gauges", "versions": ["1.0"], "types": [
+          {"name": "Text", "since": "1.0", "base": "Item", "baseModule": "QtQuick",
+           "creatable": true, "defaultProperty": null, "attached": null,
+           "properties": [{"name": "level", "type": "real", "kind": "value", "readonly": false,
+             "final": true, "required": false, "constant": false, "group": false,
+             "notify": "levelChanged"}],
+           "signals": [], "methods": []}]}]}
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import App.Gauges
+
+        Text { level: 3 }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+      And the command's output mentions "1 files, 0 errors, 0 warnings"
 
   Rule: A file that was found and cannot be read stops the check
 

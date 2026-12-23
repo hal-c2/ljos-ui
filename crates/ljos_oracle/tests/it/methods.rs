@@ -1,4 +1,6 @@
-use ljos_engine::{Engine, MetaBuilder, TypeTag, Version};
+use std::sync::OnceLock;
+
+use ljos_engine::{Engine, MetaBuilder, MetaRef, TypeTag, Version};
 use ljos_front::TypeOracle;
 use ljos_oracle::{EngineOracle, EngineType};
 
@@ -41,4 +43,43 @@ fn a_native_method_that_answers_later_gives_a_promise() {
         Some("Promise<var>")
     );
     assert_eq!(TypeTag::parse("Promise<var>"), TypeTag::Promise);
+}
+
+/// The types an app registers are listed by module and name. One with no
+/// module, which no file can import, is not, whether it is registered so or
+/// is only reached from another, as an attached type is.
+#[test]
+fn the_types_of_a_module_are_listed_by_name() {
+    fn attached() -> MetaRef {
+        static META: OnceLock<MetaRef> = OnceLock::new();
+        META.get_or_init(|| MetaBuilder::new("CounterAttached").build_shared())
+            .clone()
+    }
+    let engine = Engine::new();
+    engine.register_type(
+        "Example",
+        Version::new(1, 0),
+        MetaBuilder::new("Counter")
+            .attached(attached)
+            .build_shared(),
+    );
+    engine.register_type(
+        "",
+        Version::new(1, 0),
+        MetaBuilder::new("Nameless").build_shared(),
+    );
+    let oracle = EngineOracle::from_engine(&engine);
+    // The oracle has both of those with no module: they are left out of the
+    // list, not absent.
+    let counter = oracle
+        .module_type("Example", "Counter")
+        .expect("registered");
+    assert!(oracle.attached(counter).is_some());
+    assert!(oracle.module_type("", "Nameless").is_some());
+
+    let named: Vec<_> = oracle.named_types().collect();
+    assert!(named.contains(&("Example", "Counter")), "{named:?}");
+    for absent in ["Nameless", "CounterAttached"] {
+        assert!(named.iter().all(|(_, name)| *name != absent), "{named:?}");
+    }
 }

@@ -10,18 +10,21 @@
 //! the cases [`KNOWN_MISSES`] names, which the audit cannot see as it is
 //! built; one of them passing fails the run, so that it is taken off.
 
+use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::path::Path;
 
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ljos_audit::{Matrix, MatrixPoint, Options, Placement, Report, audit, rules};
-use ljos_design::{Check, fixture};
+use ljos_audit::{
+    Matrix, MatrixPoint, Options, Placement, Report, WALL_CLOCK_RULE, audit, rules, steady_turns,
+};
+use ljos_design::{Check, fixture, limits::health::POLL_MS};
 use ljos_engine::{Engine, ObjectId};
 use ljos_quick::{Item, QuickScene};
 use ljos_render::kurbo;
-use ljos_runtime::{Clock, VirtualClock};
+use ljos_runtime::{Clock, Time, VirtualClock};
 
 /// Bad cases of implemented rules the audit does not catch, and why.
 const KNOWN_MISSES: &[(&str, &str)] = &[
@@ -80,8 +83,43 @@ const WINDOW: (f64, f64) = (640.0, 480.0);
 const SETTLE_MS: u64 = 500;
 /// One frame of that time.
 const FRAME_MS: u64 = 16;
-/// The turn budget a good fixture is held to ([`run`]).
-const GOOD_TURN_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+
+thread_local! {
+    /// The engine whose script [`ScriptTime`] reads.
+    static TIMED: RefCell<Option<Engine>> = const { RefCell::new(None) };
+}
+
+/// The time the script run so far takes in an optimised build, by its
+/// polls: the clock of the fixtures of the rule that reads one, on which a
+/// long loop is as slow on every machine. A clock may be read from any
+/// thread and an engine may not, so the engine is the thread's.
+struct ScriptTime;
+
+/// Holds the thread's engine for [`ScriptTime`] while it lives, and lets it
+/// go however the fixture ends, a panic too.
+struct TimedByScript;
+
+impl TimedByScript {
+    fn new(engine: &Engine) -> Self {
+        TIMED.set(Some(engine.clone()));
+        engine.set_turn_clock(Some(Rc::new(ScriptTime)));
+        TimedByScript
+    }
+}
+
+impl Drop for TimedByScript {
+    fn drop(&mut self) {
+        // Taken out first: an engine going away can end turns, which read it.
+        drop(TIMED.take());
+    }
+}
+
+impl Clock for ScriptTime {
+    fn now(&self) -> Time {
+        let polls = TIMED.with_borrow(|e| e.as_ref().map_or(0, Engine::script_work));
+        Time::from_micros((polls as f64 * POLL_MS * 1000.0) as u64)
+    }
+}
 
 fn engine() -> Engine {
     let e = Engine::new();
@@ -171,17 +209,16 @@ fn holder(source: &str, line: u32) -> Option<u32> {
 const FIXTURE_HEAP_LIMIT: usize = 96 * 1024 * 1024;
 
 /// Mounts the fixture as a viewer does, the root filling the window, and
-/// audits it.
-fn run(source: &str, point: Option<MatrixPoint>, bad: bool) -> Result<Report, String> {
+/// audits it for `code`.
+fn run(source: &str, point: Option<MatrixPoint>, code: &str) -> Result<Report, String> {
     let e = engine();
-    if !bad {
-        // `health-turn-slow` reads the wall clock, on which loading a
-        // fixture and its first frames in a debug build on a busy runner
-        // can take most of a turn's budget. A good fixture is judged
-        // against one no runner misses: what it shows is that its script
-        // is light, which the counted rule says on any machine.
-        e.set_turn_budget(Some(GOOD_TURN_BUDGET));
-    }
+    // No fixture is judged by how fast this machine is.
+    let _timed = if code == WALL_CLOCK_RULE {
+        Some(TimedByScript::new(&e))
+    } else {
+        steady_turns(&e);
+        None
+    };
     // The default script heap follows the machine's memory (96 MiB on a
     // phone, up to 512 MiB on a desktop): a fixture is judged against the
     // phone's, so a heap fixture holds the same share of it on any runner.
@@ -242,7 +279,7 @@ fn check(path: &Path, code: &str) -> Option<String> {
         Ok(h) => h,
         Err(err) => return Some(err),
     };
-    let report = match run(&source, head.point, bad) {
+    let report = match run(&source, head.point, code) {
         Ok(r) => r,
         Err(err) => return Some(err),
     };

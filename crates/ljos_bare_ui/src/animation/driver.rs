@@ -48,6 +48,10 @@ struct Run {
     gone: Cell<bool>,
     /// Stopped with `alwaysRunToEnd`: runs to the end of its pass.
     finishing: Cell<bool>,
+    /// The loops it was given, for a start while it runs out after a
+    /// stop cut them: a second stop and start in the same pass must not
+    /// count from what the first start gave it.
+    cut: Cell<i64>,
     /// Reached its end in the step just taken.
     at_end: Cell<bool>,
     /// Started by a Behavior: shows `running`, emits nothing.
@@ -102,8 +106,9 @@ impl Driver {
 }
 
 impl Run {
-    /// Steps the timeline to `t`. A step asked for from inside one of its
-    /// own (a handler of what it wrote) waits for the next frame.
+    /// Steps the timeline to `t`. Its callers do it in a batch: a handler
+    /// of what it writes may start, stop or complete the run, so it runs
+    /// once the timeline is let go.
     fn step(&self, engine: &Engine, t: i64) {
         if self.inert {
             return;
@@ -113,6 +118,17 @@ impl Run {
         };
         if timeline.advance(engine, t) {
             self.at_end.set(true);
+        }
+    }
+
+    /// Gives a run that a stop cut the loops it was given again
+    /// ([`Timed::loops_again`]), counted from the pass it is in now. From
+    /// a handler of what the step to its end wrote, that is no end any
+    /// more.
+    fn loops_again(&self) {
+        if let Ok(mut t) = self.timeline.try_borrow_mut() {
+            let ended = t.loops_again(self.elapsed.get(), self.cut.get());
+            self.at_end.set(self.at_end.get() && ended);
         }
     }
 }
@@ -145,7 +161,7 @@ pub fn running_count(engine: &Engine) -> usize {
         .count()
 }
 
-fn warn(engine: &Engine, anim: ObjectId, message: &str) {
+pub(super) fn warn(engine: &Engine, anim: ObjectId, message: &str) {
     let name = engine
         .meta_of(anim)
         .map(|m| m.name.clone())
@@ -169,17 +185,42 @@ pub(crate) fn start(engine: &Engine, anim: ObjectId) {
         return;
     }
     if let Some(run) = d.find(anim) {
-        // Started again while running out after a stop: it is simply
-        // running again.
-        if run.finishing.replace(false) {
-            // One with no loops was put at its end by the stop: running
-            // again, it has no end.
-            if run.inert {
-                run.at_end.set(false);
-            }
-            show(engine, anim, Animation::RUNNING.index, true);
+        if !run.finishing.get() {
+            return;
         }
-        return;
+        if run.inert {
+            // The stop put it at its end, which is the next frame: started
+            // again before that, it has no end, however far the clock
+            // moved, so it is not caught up.
+            run.finishing.set(false);
+            run.at_end.set(false);
+            show(engine, anim, Animation::RUNNING.index, true);
+            return;
+        }
+        // Started again while running out after a stop: brought to now
+        // first, as it may have reached its end between two frames.
+        catch_up(engine, &run);
+        if run.gone.get() {
+            // It ended in the catch-up, and a handler of that end started
+            // it again: that run is the start asked for.
+            if d.find(anim).is_some() {
+                return;
+            }
+        } else {
+            let loops = run.cut.get();
+            // Qt 6.11: a run of one loop begins again from `from`, with
+            // `started` and no `stopped` for the run it replaces; one of
+            // more loops goes on where it is and has all of them again,
+            // counted from the one it is in.
+            if loops == 1 {
+                run.gone.set(true);
+            } else {
+                run.finishing.set(false);
+                run.loops_again();
+                show(engine, anim, Animation::RUNNING.index, true);
+                return;
+            }
+        }
     }
     let defaults = engine
         .with::<Animation, _>(anim, |a| a.on)
@@ -214,6 +255,7 @@ fn begin(
     done: Option<Done>,
 ) {
     let inert = timeline.is_inert();
+    let loops = timeline.loops();
     let driven = mode != Mode::Own;
     let silent = mode == Mode::Silent;
     let run = Rc::new(Run {
@@ -225,6 +267,7 @@ fn begin(
         paused: Cell::new(false),
         gone: Cell::new(false),
         finishing: Cell::new(false),
+        cut: Cell::new(loops),
         at_end: Cell::new(false),
         driven,
         silent,
@@ -244,11 +287,17 @@ fn begin(
         // The first moment: `from` values, and whatever takes no time.
         run.step(engine, 0);
     });
-    if run.at_end.get() && !run.gone.get() {
-        finish(engine, &run);
-    }
+    settle(engine, &run);
     if !run.gone.get() {
         engine.request_wake();
+    }
+}
+
+/// After a step: ends the run if that step was its last. One that a
+/// handler of the step stopped, completed or replaced is over already.
+fn settle(engine: &Engine, run: &Rc<Run>) {
+    if run.at_end.get() && !run.gone.get() {
+        finish(engine, run);
     }
 }
 
@@ -269,6 +318,14 @@ fn finish(engine: &Engine, run: &Rc<Run>) {
         return;
     }
     if run.finishing.get() {
+        emit(engine, anim, "stopped");
+    } else if engine
+        .untrack(|| engine.read(anim, Animation::ALWAYS_RUN_TO_END.index))
+        .to_boolean()
+    {
+        // Qt 6.11: one that always runs to its end shows `running` false
+        // before `stopped` when it gets there; any other after.
+        show(engine, anim, Animation::RUNNING.index, false);
         emit(engine, anim, "stopped");
     } else {
         engine.batch(|| {
@@ -299,10 +356,8 @@ fn catch_up(engine: &Engine, run: &Rc<Run>) {
         .saturating_add(micros(now.saturating_since(last)));
     run.elapsed.set(t);
     run.last.set(Some(now));
-    run.step(engine, t);
-    if run.at_end.get() {
-        finish(engine, run);
-    }
+    engine.batch(|| run.step(engine, t));
+    settle(engine, run);
 }
 
 /// `stop()`, or `running` set to false.
@@ -316,6 +371,11 @@ pub(crate) fn stop(engine: &Engine, anim: ObjectId) {
     }
     catch_up(engine, &run);
     if run.gone.get() {
+        // It ended in the catch-up. A run that a handler of that started in
+        // its place is the one to stop, begun now and so caught up.
+        if d.find(anim).is_some() {
+            stop(engine, anim);
+        }
         return;
     }
     if run.paused.replace(false) {
@@ -333,8 +393,15 @@ pub(crate) fn stop(engine: &Engine, anim: ObjectId) {
         engine.request_wake();
         return;
     }
-    if to_end && let Ok(mut timeline) = run.timeline.try_borrow_mut() {
-        timeline.end_after_pass(run.elapsed.get());
+    // The timeline is let go before `running` shows false: a handler of
+    // that which starts it again gives it its loops back at once.
+    let cut = to_end
+        && run
+            .timeline
+            .try_borrow_mut()
+            .map(|mut timeline| timeline.end_after_pass(run.elapsed.get()))
+            .is_ok();
+    if cut {
         run.finishing.set(true);
         show(engine, anim, Animation::RUNNING.index, false);
         engine.request_wake();
@@ -371,6 +438,10 @@ pub(crate) fn set_paused(engine: &Engine, anim: ObjectId, want: bool) {
     if want {
         catch_up(engine, &run);
         if run.gone.get() {
+            // As in [`stop`]: what a handler started in its place pauses.
+            if d.find(anim).is_some() {
+                set_paused(engine, anim, true);
+            }
             return;
         }
         run.paused.set(true);
@@ -387,8 +458,7 @@ pub(crate) fn set_paused(engine: &Engine, anim: ObjectId, want: bool) {
 /// `complete()`: at its end at once; one without end at the end of the
 /// pass it is in.
 pub(crate) fn complete(engine: &Engine, anim: ObjectId) {
-    let d = driver(engine);
-    let Some(run) = d.find(anim).filter(|r| !r.driven) else {
+    let Some(run) = driver(engine).find(anim).filter(|r| !r.driven) else {
         return;
     };
     let Ok(mut timeline) = run.timeline.try_borrow_mut() else {
@@ -403,7 +473,7 @@ pub(crate) fn complete(engine: &Engine, anim: ObjectId) {
     };
     drop(timeline);
     run.elapsed.set(end);
-    run.step(engine, end);
+    engine.batch(|| run.step(engine, end));
     if !run.gone.get() {
         finish(engine, &run);
     }
@@ -557,9 +627,7 @@ pub fn advance(engine: &Engine, now: Time) {
     let mut i = 0;
     while let Some(run) = d.run_at(i) {
         i += 1;
-        if run.at_end.get() && !run.gone.get() {
-            finish(engine, &run);
-        }
+        settle(engine, &run);
     }
     d.ticking.set(None);
 }

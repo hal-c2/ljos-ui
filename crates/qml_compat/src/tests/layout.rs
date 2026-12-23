@@ -97,6 +97,175 @@ fn a_layout_in_a_layout_is_told_to_fill_where_it_grows() {
     }
 }
 
+/// `Infinity` as a file may write it: the maximum of a child told none.
+const NO_MAXIMUM: [&str; 9] = [
+    "Infinity",
+    "(Infinity)",
+    "((Infinity))",
+    "+Infinity",
+    "Number.POSITIVE_INFINITY",
+    "(Number.POSITIVE_INFINITY)",
+    "(Number).POSITIVE_INFINITY",
+    "Number[\"POSITIVE_INFINITY\"]",
+    "1e999",
+];
+
+/// A maximum bounds only the child that has it: where another child of the
+/// nested layout fills with none, the layout grows, in Qt's as in Ljós's
+/// (#1646). Whichever layout is in whichever, on either axis.
+#[test]
+fn a_bounded_filler_beside_an_unbounded_one_lets_a_nested_layout_grow() {
+    let layouts = ["RowLayout", "ColumnLayout", "GridLayout"];
+    for (outer, inner) in layouts.iter().flat_map(|o| layouts.map(|i| (o, i))) {
+        for axis in ["Width", "Height"] {
+            let fills = format!("Layout.fill{axis}: true");
+            for bounded in [
+                format!("{fills}; Layout.maximum{axis}: 45"),
+                format!("{fills}; Layout.minimum{axis}: 15; Layout.maximum{axis}: 45"),
+                format!("{fills}; Layout.preferred{axis}: 30; Layout.maximum{axis}: 45"),
+            ] {
+                for unbounded in [
+                    fills.clone(),
+                    format!("{fills}; Layout.minimum{axis}: 25"),
+                    format!("{fills}; Layout.preferred{axis}: 40"),
+                    format!("{fills}; Layout.maximum{axis}: Infinity"),
+                    format!("{fills}; Layout.maximum{axis}: (Number.POSITIVE_INFINITY)"),
+                ] {
+                    for (a, b) in [(&bounded, &unbounded), (&unbounded, &bounded)] {
+                        for told in [String::new(), format!("{fills};")] {
+                            let body = format!(
+                                "Item {{ {outer} {{ {inner} {{ {told} Item {{ {a} }} Item {{ {b} }} }} }} }}"
+                            );
+                            let text = lowered(&format!("{LAYOUTS}{body}\n"));
+                            let nested = inner.trim_end_matches("Layout");
+                            // Written out where the file does not say it.
+                            let said = if told.is_empty() {
+                                format!("{nested} {{ {fills};")
+                            } else {
+                                format!("{fills}; Item {{")
+                            };
+                            assert!(text.contains(&said), "{body}: {text}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A child of a nested `GridLayout` over two columns grows them only where
+/// no other child is in one alone, so it grows the grid for certain only
+/// where all span or another child fills.
+#[test]
+fn a_filler_over_several_columns_grows_a_nested_grid_only_where_it_is_certain() {
+    let wide = "Item { Layout.fillWidth: true; Layout.columnSpan: 2 }";
+    let grid = |rest: &str| {
+        format!("{LAYOUTS}Item {{ RowLayout {{ GridLayout {{ columns: 2; {rest} }} }} }}\n")
+    };
+    for rest in [
+        wide.to_owned(),
+        format!("{wide} {wide}"),
+        format!("{wide} Item {{ Layout.fillWidth: true }}"),
+        "Item { } Item { Layout.fillWidth: true; Layout.columnSpan: 1 }".to_owned(),
+        // The rows it covers say nothing of its columns.
+        "Item { } Item { Layout.fillWidth: true; Layout.rowSpan: 2 }".to_owned(),
+        format!("{wide} Item {{ visible: false }}"),
+    ] {
+        let text = lowered(&grid(&rest));
+        assert!(
+            text.contains("Grid { Layout.fillWidth: true;"),
+            "{rest}: {text}"
+        );
+    }
+    for rest in [
+        format!("Item {{ }} Item {{ }} {wide}"),
+        format!("Item {{ }} {wide} Item {{ Layout.fillWidth: true; Layout.maximumWidth: 9 }}"),
+    ] {
+        let reason = kept_for(&grid(&rest));
+        assert!(reason.contains("grows only where"), "{rest}: {reason}");
+    }
+}
+
+/// Room past the maximum of every child that fills is spread by Qt's
+/// layouts as room no child fills is: a `Grid` is told to `spread` it, and
+/// a line layout keeps the file.
+#[test]
+fn room_past_every_maximum_is_spread() {
+    for (bounded, others) in [
+        ("Layout.maximumWidth: 45", ""),
+        ("Layout.maximumWidth: 45", "Item { implicitWidth: 8 }"),
+        ("Layout.maximumWidth: parent.width / 3", ""),
+    ] {
+        let children = format!("Item {{ Layout.fillWidth: true; {bounded} }} {others}");
+        let reason = kept_for(&format!(
+            "{LAYOUTS}RowLayout {{ width: 200; {children} }}\n"
+        ));
+        assert!(
+            reason.contains("give a child `Layout.fillWidth: true` and no `Layout.maximumWidth`"),
+            "{children}: {reason}"
+        );
+        let grid = |more: &str| {
+            lowered(&format!(
+                "{LAYOUTS}Item {{ GridLayout {{ width: 200; {children} {more} }} }}\n"
+            ))
+        };
+        assert!(grid("").contains("spread: true"), "{}", grid(""));
+        let filled = grid("Item { Layout.fillWidth: true }");
+        assert!(!filled.contains("spread"), "{filled}");
+    }
+    let text = lowered(&format!(
+        "{LAYOUTS}RowLayout {{ width: 200; Item {{ Layout.fillWidth: true; Layout.maximumWidth: 45 }} \
+         Item {{ Layout.fillWidth: true }} }}\n"
+    ));
+    assert!(text.contains("Row {"), "{text}");
+}
+
+/// A maximum of `Infinity` is none, however it is written and whether the
+/// child or the root of its file says it: the child takes all the room, no
+/// layout spreads any, and the maximum stays as it was written.
+#[test]
+fn an_infinite_maximum_is_none_however_it_is_written() {
+    for infinite in NO_MAXIMUM {
+        let child = format!("Item {{ Layout.fillWidth: true; Layout.maximumWidth: {infinite} }}");
+        let row = lowered(&format!("{LAYOUTS}RowLayout {{ width: 200; {child} }}\n"));
+        assert!(row.contains("Row {"), "{row}");
+        assert!(
+            row.contains(&format!("Layout.maximumWidth: {infinite} }}")),
+            "{row}"
+        );
+        let grid = lowered(&format!(
+            "{LAYOUTS}Item {{ GridLayout {{ width: 200; {child} }} }}\n"
+        ));
+        assert!(!grid.contains("spread"), "{grid}");
+
+        // The root's, as the pass reads it from the file.
+        let root = crate::root(&format!(
+            "import QtQuick\nimport QtQuick.Layouts\n\
+             Item {{ Layout.fillWidth: true; Layout.maximumWidth: {infinite} }}\n"
+        ))
+        .expect("the file parses");
+        let source = format!("{LAYOUTS}RowLayout {{ width: 200; Filler {{ }} }}\n");
+        let found = lower(&source, &|name: &str| {
+            (name == "Filler").then(|| root.clone())
+        });
+        assert!(
+            matches!(found, Outcome::Lowered(_)),
+            "{infinite}: {found:?}"
+        );
+    }
+    // What is no infinity, or none the pass can read, may bound.
+    for bound in [
+        "-Infinity",
+        "1e999 / 2",
+        "Number.MAX_VALUE",
+        "Other.POSITIVE_INFINITY",
+    ] {
+        kept_for(&format!(
+            "{LAYOUTS}RowLayout {{ width: 200; Item {{ Layout.fillWidth: true; Layout.maximumWidth: {bound} }} }}\n"
+        ));
+    }
+}
+
 /// A size a layout is told that is not a whole number is rounded up, as
 /// Qt's layouts round the cell they give it: a fraction written is written
 /// rounded, a binding is wrapped in `Math.ceil`.
@@ -356,6 +525,16 @@ fn where_a_layout_and_the_arrangement_disagree_the_file_is_kept() {
         ),
         (
             "Item { ColumnLayout { RowLayout { Item { Layout.fillWidth: true; Layout.maximumWidth: 9 } } } }",
+            "a `RowLayout` in a `ColumnLayout` grows only where",
+        ),
+        (
+            "Item { ColumnLayout { RowLayout { Item { Layout.fillWidth: true; Layout.maximumWidth: 9 } \
+             Item { implicitWidth: 4 } } } }",
+            "a `RowLayout` in a `ColumnLayout` grows only where",
+        ),
+        (
+            "Item { property bool on; ColumnLayout { RowLayout { Item { Layout.fillWidth: true; Layout.maximumWidth: 9 } \
+             Item { visible: on; Layout.fillWidth: true } } } }",
             "a `RowLayout` in a `ColumnLayout` grows only where",
         ),
         (

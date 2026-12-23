@@ -892,6 +892,187 @@ Feature: Ljós's one arrangement: Row, Column and Box
         }
         """
 
+    # A maximum bounds the child that has it: a nested layout grows where any other child of it fills
+    # with none (#1646). Its children are as large in Ljós's box, whichever layout is in whichever.
+    @ljos-only @headless
+    Scenario Outline: A bounded filler beside an unbounded one in a layout in a layout is lowered
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Rectangle {
+          width: 300; height: 200; color: "white"
+          <outer> {
+            width: 260; height: 170
+            <inner> {
+              <told>
+              Rectangle { implicitWidth: 20; implicitHeight: 12; color: "#c03030"; <bounded> }
+              Rectangle { implicitWidth: 20; implicitHeight: 12; color: "#30a050"; Layout.fillWidth: true; Layout.fillHeight: true }
+              Rectangle { implicitWidth: 20; implicitHeight: 12; color: "#c0a030" }
+            }
+            Rectangle { implicitWidth: 20; implicitHeight: 12; color: "#3030c0"; Layout.fillWidth: true; Layout.fillHeight: true }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
+      Examples:
+        | outer        | inner        | told                   | bounded                                                                                                              |
+        | ColumnLayout | RowLayout    | Layout.fillWidth: true | Layout.fillWidth: true; Layout.maximumWidth: 45                                                                      |
+        | ColumnLayout | ColumnLayout |                        | Layout.fillHeight: true; Layout.maximumHeight: 45                                                                    |
+        | ColumnLayout | GridLayout   |                        | Layout.fillWidth: true; Layout.minimumWidth: 15; Layout.maximumWidth: 45                                             |
+        | RowLayout    | RowLayout    |                        | Layout.fillWidth: true; Layout.preferredWidth: 30; Layout.maximumWidth: 45                                           |
+        | RowLayout    | ColumnLayout |                        | Layout.fillWidth: true; Layout.maximumWidth: 45; Layout.fillHeight: true; Layout.maximumHeight: 45                    |
+        | RowLayout    | GridLayout   |                        | Layout.fillHeight: true; Layout.minimumHeight: 15; Layout.maximumHeight: 45                                          |
+        | GridLayout   | RowLayout    |                        | Layout.fillWidth: true; Layout.maximumWidth: 45; Layout.fillHeight: true; Layout.maximumHeight: 45                    |
+        | GridLayout   | ColumnLayout |                        | Layout.fillHeight: true; Layout.preferredHeight: 30; Layout.maximumHeight: 45                                        |
+        | GridLayout   | GridLayout   |                        | Layout.fillWidth: true; Layout.maximumWidth: 45                                                                      |
+
+    # Where every filler has a maximum, Qt's nested layout grows only as far as they do, and Ljós's box
+    # told to fill would take the room past them.
+    @ljos-only @headless
+    Scenario: A layout in a layout whose fillers all have a maximum is kept
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        ColumnLayout {
+          width: 200
+          RowLayout {
+            Rectangle { implicitWidth: 30; implicitHeight: 20; Layout.fillWidth: true; Layout.maximumWidth: 45 }
+            Rectangle { implicitWidth: 30; implicitHeight: 20 }
+          }
+          Rectangle { Layout.fillWidth: true; Layout.fillHeight: true }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:5:3: a `RowLayout` in a `ColumnLayout` grows only where a child of it fills and is bounded by its children, and Ljós's `Column` reads what this one is given otherwise
+        1 files, 0 lowered, 1 kept
+        """
+
+    # A column two children are in alone does not grow for a third that fills across both, so a nested
+    # GridLayout stays as wide as it is where a Grid told to fill would take half the row.
+    @ljos-only @headless
+    Scenario: A GridLayout in a RowLayout whose only filler covers columns of others is kept
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          width: 260; height: 170
+          RowLayout {
+            anchors.fill: parent
+            GridLayout {
+              columns: 2
+              Rectangle { implicitWidth: 20; implicitHeight: 12 }
+              Rectangle { implicitWidth: 20; implicitHeight: 12 }
+              Rectangle { implicitHeight: 12; Layout.fillWidth: true; Layout.columnSpan: 2 }
+            }
+            Rectangle { Layout.fillWidth: true; Layout.fillHeight: true }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:7:5: a `GridLayout` in a `RowLayout` grows only where a child of it fills and is bounded by its children, and Ljós's `Row` reads what this one is given otherwise
+        1 files, 0 lowered, 1 kept
+        """
+
+    # Room past the maximum of the only child that fills is room no child fills: Qt's RowLayout widens
+    # its cells with it, and Ljós's Row leaves it at the end.
+    @ljos-only @headless
+    Scenario: A sized RowLayout whose only filler has a maximum is kept
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          width: 260; height: 60
+          RowLayout {
+            anchors.fill: parent
+            Rectangle { implicitHeight: 12; Layout.fillWidth: true; Layout.maximumWidth: 45 }
+            Rectangle { implicitWidth: 20; implicitHeight: 12 }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:5:3: `RowLayout` spreads the room no child fills over its children, and Ljós's `Row` leaves it at the end; give a child `Layout.fillWidth: true` and no `Layout.maximumWidth`
+        1 files, 0 lowered, 1 kept
+        """
+
+    # A maximum of Infinity is what a child has that is told none, however it is written: the child takes
+    # all the room, and there is none to spread.
+    @ljos-only @headless
+    Scenario Outline: A sized RowLayout whose only filler has a maximum of Infinity is lowered
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Rectangle {
+          width: 260; height: 60; color: "white"
+          RowLayout {
+            anchors.fill: parent
+            Rectangle { implicitHeight: 12; color: "#c03030"; Layout.fillWidth: true; Layout.maximumWidth: <infinite> }
+            Rectangle { implicitWidth: 20; implicitHeight: 12; color: "#30a050" }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
+      Examples:
+        | infinite                     |
+        | Infinity                     |
+        | (Infinity)                   |
+        | +Infinity                    |
+        | (Number.POSITIVE_INFINITY)   |
+        | Number["POSITIVE_INFINITY"]  |
+        | 1e999                        |
+
+    @ljos-only @headless
+    Scenario Outline: A maximum of Infinity the root of a child's file binds is none
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Rectangle {
+          width: 260; height: 60; color: "white"
+          RowLayout {
+            anchors.fill: parent
+            Filler { }
+            Rectangle { implicitWidth: 20; implicitHeight: 12; color: "#30a050" }
+          }
+        }
+        """
+      And the file "Filler.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Rectangle { implicitHeight: 12; color: "#c03030"; Layout.fillWidth: true; Layout.maximumWidth: <infinite> }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "2 files, 2 lowered, 0 kept"
+      When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
+      Examples:
+        | infinite                     |
+        | Infinity                     |
+        | (Number.POSITIVE_INFINITY)   |
+
     # Measured with qml6: told to fill, a RowLayout whose children neither fill nor grow stays as wide
     # as they are, where Ljós's Row told to fill would take the column's width.
     @ljos-only @headless

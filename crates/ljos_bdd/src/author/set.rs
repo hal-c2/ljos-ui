@@ -78,9 +78,19 @@ impl Set {
                 None => laid_out(),
             })
             .clone()?;
+        Self::at(dir)
+    }
+
+    /// The set laid out at `dir`.
+    fn at(dir: PathBuf) -> Result<Self, String> {
         let bin = dir.join("bin");
         let mut programs = fs::read_dir(&bin)
-            .map_err(|e| format!("the set {} has no bin/: {e}", dir.display()))?
+            .map_err(|e| {
+                format!(
+                    "the set {} (`mise-tasks/bundle {APP} --dylib`) has no bin/: {e}; {KEPT_BY}",
+                    dir.display()
+                )
+            })?
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
             .filter(|path| path.is_file());
         let program = programs
@@ -1007,6 +1017,12 @@ pub(super) const PROGRAMS_VAR: &str = "LJOS_DYLIB_PROGRAMS";
 /// The variable naming where a run that builds its programs keeps each
 /// as [`PROGRAMS_VAR`] reads them, before the scenario changes its set.
 pub(super) const PROGRAMS_OUT_VAR: &str = "LJOS_DYLIB_PROGRAMS_OUT";
+/// Which of CI's jobs should have built what a scenario does not find, and
+/// what tells it to: said with each such failure, as the job that fails
+/// has no Rust and is not the one to look at.
+pub(super) const KEPT_BY: &str = "in CI the job `features-build` keeps it (on a pull request, the \
+     job `features` before its scenarios), by scripts/ci-features-build.sh, which finds the \
+     scenarios that build by the steps scripts/set-steps.txt lists";
 
 /// Lays the set out at `set` from `project`, built with `flags` and with
 /// `root` its root: copied from [`PROGRAMS_VAR`] when that names
@@ -1027,11 +1043,7 @@ fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
         let built = PathBuf::from(programs).join(&flags_key);
         let program = built.join("bin").join(&files_key);
         if !program.is_file() {
-            return Err(format!(
-                "{PROGRAMS_VAR} has no program built with {flags:?} from these files ({}); \
-                 the run that lays them out sets {PROGRAMS_OUT_VAR} and runs this scenario",
-                program.display()
-            ));
+            return Err(not_kept(flags, &program));
         }
         // A static program has no libraries.
         if built.join("lib").exists() {
@@ -1062,6 +1074,16 @@ fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
         )?;
     }
     Ok(())
+}
+
+/// Why the program built with `flags`, which would be `program`, is not
+/// there to copy.
+fn not_kept(flags: &[String], program: &Path) -> String {
+    format!(
+        "{PROGRAMS_VAR} has no program built with {flags:?} from these files ({}); \
+         the run that lays them out sets {PROGRAMS_OUT_VAR} and runs this scenario; {KEPT_BY}",
+        program.display()
+    )
 }
 
 /// A name for `parts` that changes when any of them does: FNV-1a over
@@ -1562,8 +1584,8 @@ impl Thread {
 #[cfg(test)]
 mod tests {
     use super::{
-        Dynamic, MODULE_HEADER, RUNTIME, STD, Thread, Threads, is_library, key, laid_out,
-        loaded_in_log, of_another_build, pattern_of, provide,
+        Dynamic, MODULE_HEADER, RUNTIME, STD, Set, Thread, Threads, is_library, key, laid_out,
+        loaded_in_log, not_kept, of_another_build, pattern_of, provide,
     };
     use crate::backend::testrun;
 
@@ -1597,6 +1619,37 @@ mod tests {
             "{err}"
         );
         assert!(!set.path().join("bin").exists(), "nothing is laid out");
+    }
+
+    // A runner with no Rust that was given neither the set nor a program
+    // says which one, and the job that should have kept it (#1676).
+    #[test]
+    fn a_set_or_a_program_nothing_kept_names_itself_and_the_job_that_keeps_it() {
+        let nothing = tempfile::tempdir().unwrap();
+        let set = nothing.path().join("set/packed-app");
+        let no_set = Set::at(set.clone()).expect_err("there is no set");
+        assert!(no_set.contains(&set.display().to_string()), "{no_set}");
+        assert!(
+            no_set.contains("mise-tasks/bundle examples/packed-app/qml --dylib"),
+            "{no_set}"
+        );
+        let program = nothing.path().join("0/bin/1");
+        let flags = ["--dylib".to_owned(), "--inspector".to_owned()];
+        let no_program = not_kept(&flags, &program);
+        assert!(
+            no_program.contains(r#"["--dylib", "--inspector"]"#)
+                && no_program.contains(&program.display().to_string()),
+            "{no_program}"
+        );
+        for err in [no_set, no_program] {
+            for said in [
+                "`features-build`",
+                "scripts/ci-features-build.sh",
+                "scripts/set-steps.txt",
+            ] {
+                assert!(err.contains(said), "{said}: {err}");
+            }
+        }
     }
 
     #[test]
