@@ -83,14 +83,14 @@ Feature: Qt's QML lowered to Ljós's API
   Rule: A file the pass cannot lower whole is run as it is written
 
     @ljos-only
-    Scenario: A type Ljós's API has not taken yet keeps its file as written
+    Scenario: A type Ljós's API has no name for keeps its file as written
       Given Qt QML is lowered to the Ljós API
       And the QML:
         """qml
         import QtQuick
         Rectangle {
           objectName: "swatch"; width: 40; height: 40; color: "#336699"
-          AnimationController { progress: 0 }
+          WorkerScript { }
         }
         """
       Then the property "color" of "swatch" is "#336699"

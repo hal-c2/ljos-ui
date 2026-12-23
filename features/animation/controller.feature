@@ -72,3 +72,35 @@ Feature: AnimationController
       | 0.34     | 3     |
       | 0.35     | 4     |
       | 0.96     | 10    |
+
+  # On Qt 6.12.1: 35/1, 60/1, 75/0.5 and 80/0.
+  Scenario Outline: A group written in the controller is where a bound progress puts it at <pulled>
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: pull; objectName: "pull"
+        property real pulled: 0
+        Rectangle { id: knob; objectName: "knob"; width: 10; height: 10 }
+        AnimationController {
+          progress: pull.pulled
+          animation: ParallelAnimation {
+            NumberAnimation { target: knob; property: "x"; from: 0; to: 80; duration: 200; easing.type: Easing.OutQuad }
+            SequentialAnimation {
+              PauseAnimation { duration: 100 }
+              NumberAnimation { target: knob; property: "opacity"; from: 1; to: 0; duration: 100 }
+            }
+          }
+        }
+      }
+      """
+    When the property "pulled" of "pull" is set to <pulled>
+    Then the property "x" of "knob" is <x>
+    And the property "opacity" of "knob" is <opacity>
+
+    Examples:
+      | pulled | x  | opacity |
+      | 0.25   | 35 | 1       |
+      | 0.5    | 60 | 1       |
+      | 0.75   | 75 | 0.5     |
+      | 1      | 80 | 0       |

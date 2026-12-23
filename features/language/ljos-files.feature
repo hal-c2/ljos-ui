@@ -195,6 +195,8 @@ Feature: A file of Ljós's API ends in `.ljos`
       | QtQuick3D.Helpers     | Ljos.Scene3D.Helpers   |
       | QtQuick3D.Particles3D | Ljos.Scene3D.Particles |
       | QtQuick3D.Physics     | Ljos.Scene3D.Physics   |
+      | QtQuick3D.Effects     | Ljos.Scene3D.Effects   |
+      | Qt.labs.platform      | Ljos.Platform.Menus    |
 
   Scenario: One type name in two files is an error
     Given the file "Pad.qml":
@@ -576,7 +578,7 @@ Feature: A file of Ljós's API ends in `.ljos`
       }
       """
 
-  Scenario: Migrating keeps a file in Ljós's API that names a Qt type under a name, saying the type Ljós's API lacks
+  Scenario: Migrating keeps a file in Ljós's API that names a Qt type under a name, saying why Ljós's API has no name for it
     Given the file "Wave.qml" without its indentation:
       """qml
       import Ljos.Ui
@@ -584,13 +586,13 @@ Feature: A file of Ljós's API ends in `.ljos`
 
       Item {
           Rectangle { }
-          Q.AnimationController { }
+          Q.WorkerScript { }
       }
       """
     When the files are migrated and checked
     Then the check reports:
       """
-      kept Wave.qml:6:5: it names `Q.AnimationController`, which is not lowered yet: Ljós's API has no AnimationController yet; until it is, a `.qml` file of Qt's API of its own can hold it, for this file to name
+      kept Wave.qml:6:5: it names `Q.WorkerScript`, which has no name in Ljós's API: a `Worker` takes its place, whose module answers with what its `onMessage` returns, so the script is ported by hand; a `.qml` file of Qt's API of its own can hold it, for this file to name
       1 files, 0 lowered, 1 kept
       Wave.qml:1:1: error: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Wave.qml` to `Wave.ljos` [qml-ljos-syntax]
       1 files, 1 errors, 0 warnings
