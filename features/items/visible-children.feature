@@ -290,7 +290,8 @@ Feature: The children of an item that are visible
             alias: function() { through = [a] },
             push: function() { visibleChildren.push(a) },
             pop: function() { visibleChildren.pop() },
-            clear: function() { visibleChildren.length = 0 }
+            clear: function() { visibleChildren.length = 0 },
+            nothing: function() { if (a.visibleChildren.pop() !== undefined) throw "taken" }
           })
           function run(name) {
             try { code[name](); said = "ok" } catch (e) { said = String(e) }
@@ -322,6 +323,10 @@ Feature: The children of an item that are visible
         | push  | an Append    |
         | pop   | a RemoveLast |
         | clear | a RemoveLast |
+
+    Scenario: Taking the last of a list that is empty is no change, so it is not refused
+      When the method "run" of "root" is called with "nothing"
+      Then the property "said" of "root" is "ok; 1"
 
   # Qt says "Unable to assign QList<QObject*> to QQmlListProperty<QQuickItem>" where Ljós names the
   # property and says that it is read-only.
