@@ -43,6 +43,19 @@
 //! asks for a size as the item of Qt's its roots are built on does, and
 //! what those roots bind is read as the child's.
 //!
+//! A positioner in a layout that is told its size there may be smaller than
+//! its children in Qt's, and Ljós's box asks for the room they need; the
+//! pass writes a minimum of 0 for one.
+//!
+//! What is written in an object of a file's type may be laid out by an
+//! arrangement that file has: its root, or the one its default property is
+//! an alias to (`default property alias content: below.data`). Such a child
+//! is held to the rules of that arrangement, and given what they write,
+//! where it is written. Where the file of the arrangement stays Qt's, only a
+//! layout in it needs its fill written out. A file that stays Qt's keeps the
+//! files whose arrangements it gives children written for Qt's
+//! ([`crate::group()`]).
+//!
 //! A `GridLayout` is a `Grid` held to the same on both axes, with Qt's
 //! `columnSpacing` and `rowSpacing` of 5 written out, and `spread: true`
 //! where Qt's would share room no child fills over its cells. A child placed in a
@@ -90,9 +103,10 @@ use oxc_syntax::operator::{BinaryOperator, UnaryOperator};
 use qt_types::Type;
 
 use crate::cause::{Differs, Layout};
-use crate::rules::{File, FileRoot, Rule};
+use crate::group::laid_out;
+use crate::rules::{Content, File, FileRoot, Rule};
 use crate::words::{Receiver, bound_at, code_words, member_keys, read_off, receiver};
-use crate::{Kept, Ty, object_id};
+use crate::{Cause, Kept, Ty, object_id};
 
 /// The rule of what the pass lowers to an arrangement.
 pub(crate) struct ArrangeRule;
@@ -276,6 +290,75 @@ fn arrange(
     Ok(a.changes)
 }
 
+/// Children written in an object of a file's type that an arrangement of
+/// that file lays out ([`content`]).
+pub(crate) struct Filled {
+    pub content: Content,
+    /// What Ljós's arrangement calls itself.
+    pub ljos: &'static str,
+    /// What the children are to be written with, or why they keep the file.
+    pub done: Result<Vec<Change>, Kept>,
+}
+
+/// What is written in `object`, of a file's type, that an arrangement in
+/// that file lays out: its children, and the objects it binds a property
+/// to that is an alias to an arrangement's children.
+pub(crate) fn content(object: &LjosObject<'_>, types: &dyn File) -> Vec<Filled> {
+    let name = object.type_name.to_string();
+    let children = object.members.iter().filter_map(|member| match member {
+        LjosMember::Object(child) if !is_group(child) => Some(child),
+        _ => None,
+    });
+    let mut slots: Vec<(Option<&str>, Vec<&LjosObject<'_>>)> = vec![(None, children.collect())];
+    slots.extend(object.members.iter().filter_map(|member| {
+        let LjosMember::Binding(binding) = member else {
+            return None;
+        };
+        let given = match &binding.value {
+            LjosBindingValue::Object(child) => vec![child],
+            LjosBindingValue::Objects(children) => children.iter().collect(),
+            LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => return None,
+        };
+        Some((Some(binding.name.as_simple()?), given))
+    }));
+    slots
+        .into_iter()
+        .filter(|(_, children)| !children.is_empty())
+        .filter_map(|(slot, children)| {
+            let content = types.content_of(&name, slot)?;
+            let shape = Shape::of(content.qt)?;
+            let mut a = Arrange {
+                source: types.source(),
+                shape,
+                a_root: false,
+                types,
+                changes: Vec::new(),
+                roots: RefCell::default(),
+            };
+            let done = match a.given(object, &children, &content) {
+                Ok(()) => Ok(a.changes),
+                Err(Kept { cause, at }) => Err(Kept {
+                    cause: match cause {
+                        Cause::Layout(cause) => Layout::Content {
+                            name: name.clone(),
+                            qt: shape.qt(),
+                            cause: Box::new(cause),
+                        }
+                        .into(),
+                        other => other,
+                    },
+                    at,
+                }),
+            };
+            Some(Filled {
+                content,
+                ljos: shape.ljos(),
+                done,
+            })
+        })
+        .collect()
+}
+
 struct Arrange<'s, 't> {
     source: &'s str,
     shape: Shape,
@@ -393,26 +476,85 @@ impl Arrange<'_, '_> {
             ));
         }
         for child in self.laid_out(object)? {
-            for (name, binding) in bindings(child) {
-                self.placed(&name, None, binding.span.start as usize)?;
-            }
-            // `NumberAnimation on x` gives the child its place as a binding
-            // does, and a `Behavior` is there for what gives it one.
-            for (name, at) in animated(child) {
-                self.placed(&name, None, at)?;
-            }
-            // What a file's root binds places it as much as what the child
-            // binds; Qt's positioner ignores both alike.
-            let ty = child.type_name.to_string();
-            if let Some(root) = self.file_root(child) {
-                let at = child.type_name.span.start as usize;
-                let bound = root.bindings.iter().map(|(name, _)| name);
-                for name in bound.chain(&root.animated) {
-                    self.placed(name, Some(&ty), at)?;
-                }
+            self.place(child)?;
+        }
+        Ok(())
+    }
+
+    /// One child of a positioner.
+    fn place(&self, child: &LjosObject<'_>) -> Result<(), Kept> {
+        for (name, binding) in bindings(child) {
+            self.placed(&name, None, binding.span.start as usize)?;
+        }
+        // `NumberAnimation on x` gives the child its place as a binding
+        // does, and a `Behavior` is there for what gives it one.
+        for (name, at) in animated(child) {
+            self.placed(&name, None, at)?;
+        }
+        // What a file's root binds places it as much as what the child
+        // binds; Qt's positioner ignores both alike.
+        let ty = child.type_name.to_string();
+        if let Some(root) = self.file_root(child) {
+            let at = child.type_name.span.start as usize;
+            let bound = root.bindings.iter().map(|(name, _)| name);
+            for name in bound.chain(&root.animated) {
+                self.placed(name, Some(&ty), at)?;
             }
         }
         Ok(())
+    }
+
+    /// `children`, written in `object`, which the arrangement of `content`
+    /// lays out in another file or an inline component.
+    fn given<'a>(
+        &mut self,
+        object: &LjosObject<'a>,
+        children: &[&LjosObject<'a>],
+        content: &Content,
+    ) -> Result<(), Kept> {
+        let mut laid = Vec::new();
+        for child in children {
+            match self.lay(object, child, &mut laid) {
+                // Qt's layout reads a child of Qt's as it did, but a file
+                // it lays out may be lowered.
+                Err(why) if content.kept && laid_out(&why.cause).is_none() => {}
+                done => done?,
+            }
+        }
+        if content.kept {
+            // A layout in Qt's layout grows where a child of its own fills;
+            // the box it is lowered to, where it is told to.
+            if !self.shape.positions() {
+                for child in laid {
+                    self.nested(child)?;
+                }
+            }
+            return Ok(());
+        }
+        if content.counted
+            && let Some(child) = laid.first()
+        {
+            return Err(self.keep(
+                Layout::GridShown {
+                    why: "its other children are not in this file".into(),
+                },
+                child.type_name.span.start as usize,
+            ));
+        }
+        for child in laid {
+            if self.shape.positions() {
+                self.place(child)?;
+            } else {
+                self.child(child)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether files that use this one give `object` children, through an
+    /// alias of the file's.
+    fn is_given(&self, object: &LjosObject<'_>) -> bool {
+        object_id(object).is_some_and(|id| self.types.is_given(id))
     }
 
     /// Why a positioner's child binding `name` keeps the file, if it does;
@@ -488,7 +630,11 @@ impl Arrange<'_, '_> {
         let gaps = [gap("columnSpacing"), gap("rowSpacing")];
         let (along, across) = if top_to_bottom { (1, 0) } else { (0, 1) };
         let spaced = |axis: usize| gaps[axis] != Some(0.0);
-        let shown = self.shown(object);
+        let shown = if self.is_given(object) {
+            Shown::Unknown("files that use this one give it children".into())
+        } else {
+            self.shown(object)
+        };
         // How Qt's `Grid` counts its cells for `n` children: along its
         // flow, then across.
         let given = if top_to_bottom {
@@ -880,15 +1026,8 @@ impl Arrange<'_, '_> {
         // Whether Ljós's box may leave the child out, or keep a size from its
         // content as it is: one whose children have no `Layout` does both.
         let mut needs_layout = false;
-        if let Some(line) = self.nested_layout(&name) {
-            for axis in [W, H] {
-                if self.nested_fills(child, line, axis)?
-                    && bound(child, FILL[axis]).is_none()
-                    && let Some(at) = after_brace(self.source, child)
-                {
-                    self.insert(at, format!(" {}: true;", FILL[axis]));
-                }
-            }
+        if self.nested_layout(&name).is_some() {
+            self.nested(child)?;
         } else if self
             .types
             .qt_type(&name)
@@ -939,7 +1078,51 @@ impl Arrange<'_, '_> {
             // content up; Ljós's box does both once a child has a `Layout`.
             self.insert(at, " Layout.fillWidth: false;");
         }
+        self.unheld(child, &name, root.as_ref());
         Ok(())
+    }
+
+    /// Tells `child`, where it is a layout, to fill its cell on each axis
+    /// Qt's grows it along for a child of its own that fills.
+    fn nested(&mut self, child: &LjosObject<'_>) -> Result<(), Kept> {
+        let Some(shape) = self.nested_layout(&child.type_name.to_string()) else {
+            return Ok(());
+        };
+        for axis in [W, H] {
+            if self.nested_fills(child, shape, axis)?
+                && bound(child, FILL[axis]).is_none()
+                && let Some(at) = after_brace(self.source, child)
+            {
+                self.insert(at, format!(" {}: true;", FILL[axis]));
+            }
+        }
+        Ok(())
+    }
+
+    /// Lets a positioner told its size by the layout be smaller than its
+    /// children: Qt's asks for no least size, and Ljós's box for the one
+    /// its children need.
+    fn unheld(&mut self, child: &LjosObject<'_>, name: &str, root: Option<&FileRoot>) {
+        let qt = self.types.qt_type(name).or_else(|| root?.qt);
+        if !matches!(
+            qt.and_then(Shape::of),
+            Some(Shape::Positioner { .. } | Shape::Grid)
+        ) {
+            return;
+        }
+        for axis in [W, H] {
+            let told = self
+                .said(child, FILL[axis])
+                .is_some_and(|s| s.boolean() != Some(false))
+                || self.said(child, PREFERRED[axis]).is_some()
+                || self.said(child, MAXIMUM[axis]).is_some();
+            if told
+                && self.said(child, MINIMUM[axis]).is_none()
+                && let Some(at) = after_brace(self.source, child)
+            {
+                self.insert(at, format!(" {}: 0;", MINIMUM[axis]));
+            }
+        }
     }
 
     /// Whether `name` is a `RowLayout`, `ColumnLayout` or `GridLayout`, and
@@ -1073,7 +1256,19 @@ impl Arrange<'_, '_> {
         if maybe && !grows {
             return Err(fills(self));
         }
-        match bound(nested, FILL[axis]).map(boolean) {
+        let told = bound(nested, FILL[axis]).map(boolean);
+        // What fills it may be in the files that give it children.
+        if !grows && told != Some(Some(false)) && self.is_given(nested) {
+            return Err(self.keep(
+                Layout::Given {
+                    name,
+                    qt,
+                    fill: FILL[axis],
+                },
+                nested.type_name.span.start as usize,
+            ));
+        }
+        match told {
             Some(Some(true)) if !grows => Err(fills(self)),
             Some(Some(told)) => Ok(told && grows),
             Some(None) => Err(fills(self)),
@@ -1240,33 +1435,7 @@ impl Arrange<'_, '_> {
         for member in &object.members {
             match member {
                 LjosMember::Object(child) if !is_group(child) => {
-                    // A chooser a `Repeater` names by its id makes nothing
-                    // where it is written.
-                    if self.is_qt(child, "DelegateChooser") {
-                        continue;
-                    }
-                    let Some(ty) = self.types.qt_type(&child.type_name.to_string()) else {
-                        if self.file_child(child)? {
-                            out.push(child);
-                        }
-                        continue;
-                    };
-                    if ty.name == "Repeater" {
-                        // What a `Repeater` makes is a child of the layout
-                        // as one written there is.
-                        let (delegates, _) = self.delegates(object, child)?;
-                        for delegate in delegates {
-                            let of_qt = self
-                                .types
-                                .qt_type(&delegate.type_name.to_string())
-                                .is_some();
-                            if of_qt || self.file_child(delegate)? {
-                                out.push(delegate);
-                            }
-                        }
-                    } else if is_item(ty) {
-                        out.push(child);
-                    }
+                    self.lay(object, child, &mut out)?;
                 }
                 LjosMember::Binding(binding)
                     if matches!(binding.name.as_simple(), Some("children" | "data")) =>
@@ -1283,6 +1452,44 @@ impl Arrange<'_, '_> {
             }
         }
         Ok(out)
+    }
+
+    /// Adds to `out` what `child`, written in `object`, is laid out as:
+    /// itself where it is an item, its delegates for a `Repeater`.
+    fn lay<'o, 'a>(
+        &self,
+        object: &'o LjosObject<'a>,
+        child: &'o LjosObject<'a>,
+        out: &mut Vec<&'o LjosObject<'a>>,
+    ) -> Result<(), Kept> {
+        // A chooser a `Repeater` names by its id makes nothing where it is
+        // written.
+        if self.is_qt(child, "DelegateChooser") {
+            return Ok(());
+        }
+        let Some(ty) = self.types.qt_type(&child.type_name.to_string()) else {
+            if self.file_child(child)? {
+                out.push(child);
+            }
+            return Ok(());
+        };
+        if ty.name == "Repeater" {
+            // What a `Repeater` makes is a child of the layout as one
+            // written there is.
+            let (delegates, _) = self.delegates(object, child)?;
+            for delegate in delegates {
+                let of_qt = self
+                    .types
+                    .qt_type(&delegate.type_name.to_string())
+                    .is_some();
+                if of_qt || self.file_child(delegate)? {
+                    out.push(delegate);
+                }
+            }
+        } else if is_item(ty) {
+            out.push(child);
+        }
+        Ok(())
     }
 
     /// Whether `child`, of a type of the project's files, is an item the
@@ -1701,7 +1908,8 @@ fn bound<'o, 'a>(object: &'o LjosObject<'a>, name: &str) -> Option<&'o LjosBindi
 }
 
 /// Whether the layout is given its size along `axis` by the file, so that
-/// it can have room its children do not take.
+/// it can have room its children do not take. One told not to fill the
+/// layout it is in has what they ask for.
 fn sized(own: &[(String, &LjosBinding<'_>)], axis: usize) -> bool {
     let has = |n: &str| own.iter().any(|(m, _)| m == n);
     let (a, b) = if axis == W {
@@ -1709,7 +1917,10 @@ fn sized(own: &[(String, &LjosBinding<'_>)], axis: usize) -> bool {
     } else {
         ("anchors.top", "anchors.bottom")
     };
-    has(SIZE[axis]) || has("anchors.fill") || (has(a) && has(b)) || has(FILL[axis])
+    let fills = own
+        .iter()
+        .any(|(m, b)| m == FILL[axis] && boolean(&b.value) != Some(false));
+    has(SIZE[axis]) || has("anchors.fill") || (has(a) && has(b)) || fills
 }
 
 /// How [`literal_values`] writes an infinite value.

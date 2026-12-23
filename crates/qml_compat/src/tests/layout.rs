@@ -1694,3 +1694,186 @@ fn a_positioner_read_through_another_name_keeps_the_file() {
         assert!(reason.contains(why), "{body}: {reason}");
     }
 }
+
+/// A file whose default property is an alias to the children of the object
+/// `to` in it.
+fn giving(to: &str, bindings: &[&str]) -> Root {
+    Root {
+        takes: Some("content".to_owned()),
+        gives: vec![Gives {
+            name: "content".to_owned(),
+            to: to.to_owned(),
+            through: "data".to_owned(),
+        }],
+        imports: vec!["QtQuick".to_owned(), "QtQuick.Layouts".to_owned()],
+        ..root_of("Item", bindings)
+    }
+}
+
+/// The files the tests below give children to.
+fn holders(name: &str) -> Option<Root> {
+    let of = |ty: &str, bindings: &[&str]| Root {
+        imports: vec!["QtQuick".to_owned(), "QtQuick.Layouts".to_owned()],
+        ..root_of(ty, bindings)
+    };
+    match name {
+        "InRow" => Some(giving("RowLayout", &[])),
+        "InPlaces" => Some(giving("Row", &[])),
+        "Line" => Some(of("RowLayout", &[])),
+        "Longer" => Some(of("Line", &[])),
+        "Cells" => Some(of("Grid", &["spacing"])),
+        // Its file is kept, so its layout is Qt's still.
+        "Kept" => Some(Root {
+            kept: true,
+            kept_alone: true,
+            ..giving("RowLayout", &[])
+        }),
+        // Another file's default alias, not of the children.
+        "Titled" => Some(Root {
+            properties: vec!["content".to_owned()],
+            gives: Vec::new(),
+            ..giving("RowLayout", &[])
+        }),
+        _ => layout_files(name),
+    }
+}
+
+/// What a file gives the arrangement of another is written as that one lays
+/// it out: Qt's `RowLayout` centres it, wherever it is.
+#[test]
+fn what_a_file_gives_anothers_layout_is_written_for_it() {
+    for (body, out) in [
+        (
+            "InRow { Rectangle { } }",
+            "InRow { Rectangle { Layout.alignment: Align.VCenter; } }\n",
+        ),
+        (
+            "Line { Rectangle { } }",
+            "Line { Rectangle { Layout.alignment: Align.VCenter; } }\n",
+        ),
+        (
+            "Longer { Rectangle { } }",
+            "Longer { Rectangle { Layout.alignment: Align.VCenter; } }\n",
+        ),
+        // Bound by its name, as well as by being written there.
+        (
+            "InRow { content: Rectangle { } }",
+            "InRow { content: Rectangle { Layout.alignment: Align.VCenter; } }\n",
+        ),
+        (
+            "Item { component Mine: RowLayout { Item { Layout.fillWidth: true } } \
+             Mine { Rectangle { } } }",
+            " Mine { Rectangle { Layout.alignment: Align.VCenter; } } }\n",
+        ),
+        // A positioner is given what it is.
+        ("InPlaces { Rectangle { } }", "InPlaces { Rectangle { } }\n"),
+        // Qt's layout, of a kept file, centres it itself; a layout grows
+        // there where a child of its own fills.
+        ("Kept { Rectangle { } }", "Kept { Rectangle { } }\n"),
+        (
+            "Kept { ColumnLayout { Rectangle { Layout.fillWidth: true } } }",
+            "Kept { Column { Layout.fillWidth: true; spacing: 5; \
+             Rectangle { Layout.fillWidth: true } } }\n",
+        ),
+        ("Titled { Rectangle { } }", "Titled { Rectangle { } }\n"),
+    ] {
+        let source = format!("{LAYOUTS}{body}\n");
+        let Outcome::Lowered(lowered) = lower(&source, &holders) else {
+            panic!("{body}: {:?}", lower(&source, &holders));
+        };
+        assert!(lowered.text.ends_with(out), "{body}: {}", lowered.text);
+    }
+}
+
+/// What the rules of the arrangement keep a child in it for keeps the file
+/// that gives it the child, and says whose arrangement it is.
+#[test]
+fn what_a_file_cannot_give_anothers_layout_keeps_it() {
+    for (body, child, why) in [
+        (
+            "InRow { Text { width: 40; text: \"a\" } }",
+            "width",
+            "`InRow` puts it in its `RowLayout`, where `width` of a `Text`",
+        ),
+        (
+            "InPlaces { Text { Layout.fillWidth: true; text: \"a\" } }",
+            "Layout.fillWidth",
+            "`InPlaces` puts it in its `Row`, where ",
+        ),
+        (
+            "Cells { Rectangle { } }",
+            "Rectangle",
+            "`Cells` puts it in its `Grid`, where ",
+        ),
+        // A file Qt's layout lays out may be lowered, and be of another
+        // size then.
+        (
+            "Kept { Inner { } }",
+            "Inner",
+            "`Kept` puts it in its `RowLayout`, where ",
+        ),
+    ] {
+        let source = format!("{LAYOUTS}{body}\n");
+        let Outcome::Kept(kept) = lower(&source, &holders) else {
+            panic!("{body}: lowered");
+        };
+        assert!(kept.to_string().contains(why), "{body}: {kept}");
+        assert_eq!(kept.at, source.rfind(child).unwrap(), "{body}: {kept}");
+    }
+}
+
+/// A layout in a layout grows where a child of it fills, and the files that
+/// give it children may write that child.
+#[test]
+fn a_layout_given_children_says_whether_it_fills_or_keeps_the_file() {
+    let given = |says: &str| {
+        format!(
+            "{LAYOUTS}Item {{\n    default property alias content: below.data\n    \
+             RowLayout {{ ColumnLayout {{ id: below; {says} }} }}\n}}\n"
+        )
+    };
+    for (says, fill) in [
+        ("", "Layout.fillWidth"),
+        ("Layout.fillWidth: true", "Layout.fillWidth"),
+        ("Layout.fillWidth: false", "Layout.fillHeight"),
+    ] {
+        let reason = kept_for(&given(says));
+        assert!(
+            reason.contains("files that use this one give this `ColumnLayout` children")
+                && reason.contains(&format!("give it `{fill}: false`")),
+            "{says}: {reason}"
+        );
+    }
+    let text = lowered(&given("Layout.fillWidth: false; Layout.fillHeight: false"));
+    assert!(text.contains("Row { spacing: 5; Column { "), "{text}");
+}
+
+/// Ljós's box in a layout asks for the room its children need, and Qt's
+/// positioner for none.
+#[test]
+fn a_positioner_a_layout_sizes_is_given_no_least_size() {
+    for (says, out) in [
+        (
+            "Layout.fillWidth: true",
+            "Row { Layout.minimumWidth: 0; Layout.fillWidth: true",
+        ),
+        (
+            "Layout.preferredHeight: 10",
+            "Row { Layout.minimumHeight: 0; Layout.preferredHeight: 10",
+        ),
+        (
+            "Layout.maximumWidth: 10",
+            "Row { Layout.minimumWidth: 0; Layout.maximumWidth: 10",
+        ),
+        (
+            "Layout.fillWidth: true; Layout.minimumWidth: 5",
+            "Row { Layout.fillWidth: true; Layout.minimumWidth: 5",
+        ),
+        ("Layout.fillWidth: false", "Row { Layout.fillWidth: false"),
+    ] {
+        let text = lowered(&format!(
+            "{LAYOUTS}Item {{ ColumnLayout {{ Row {{ {says}; Rectangle {{ width: 9; height: 9 }} }} }} }}\n"
+        ));
+        assert!(text.contains(out), "{says}: {text}");
+    }
+}

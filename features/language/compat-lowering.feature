@@ -1506,6 +1506,77 @@ Feature: Qt's QML lowered to Ljós's API
         | width: 10               | Timer { interval: 100 }   |
         | color: Qt.darker("red") | width: 10                 |
 
+  Rule: A name of Ljós's that the file has for something else keeps it
+
+    # `component Row: RowLayout` lowered to `component Row: Row` is based on itself. Any type
+    # that is renamed can meet it, on the component's own root or on another object.
+    @ljos-only @headless
+    Scenario Outline: An inline component with the name a type is lowered to keeps the file
+      Given the file "names/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          <component>
+          <object> { }
+        }
+        """
+      When the author runs "ljos migrate names"
+      Then the command prints:
+        """
+        kept names/Main.qml:<at>: lowered, it names Ljós's `<name>` here, and `<name>` is an inline component of the file: give that another name
+        1 files, 0 lowered, 1 kept
+        """
+
+      Examples:
+        | component                                                           | object     | at   | name   |
+        | component Row: RowLayout { Item { Layout.fillWidth: true } }        | Row        | 4:18 | Row    |
+        | component Column: ColumnLayout { Item { Layout.fillHeight: true } } | Item       | 4:21 | Column |
+        | component Tap: TapHandler { }                                       | Item       | 4:18 | Tap    |
+        | component Grid: Item { }                                            | GridLayout | 5:3  | Grid   |
+
+    @ljos-only @headless
+    Scenario: Such a file draws what it did
+      Given the file "names/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Rectangle {
+          width: 200; height: 100
+          component Row: RowLayout {
+            Rectangle { implicitWidth: 20; implicitHeight: 20; color: "red" }
+            Rectangle { implicitHeight: 20; color: "blue"; Layout.fillWidth: true }
+          }
+          Row { width: parent.width }
+        }
+        """
+      When the author runs "ljos render names --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render names --out lowered.png --settle 0 --compat lower"
+      Then the command exits with status 0
+      And the pictures "kept.png" and "lowered.png" have the same pixels
+
+    # Qt finds the inline component before any import's type, so this `MouseArea` is no area of Qt's.
+    @ljos-only @headless
+    Scenario: An inline component named as a type of Qt's is not lowered as that type
+      Given the file "names/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          component MouseArea: Item { property int presses: 0 }
+          MouseArea { presses: 2 }
+        }
+        """
+      When the author runs "ljos migrate --write names"
+      Then the command exits with status 0
+      And the file "names/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        Item {
+          component MouseArea: Item { property int presses: 0 }
+          MouseArea { presses: 2 }
+        }
+        """
+
   Rule: Ljós's own modules are Ljós's API already
 
     # A file of Ljós's API has nothing to lower. One that imports a module of Ljós's beside Qt's has

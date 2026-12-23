@@ -311,11 +311,13 @@ impl Lowering {
         // the outcome gives, may say nothing of the files it uses that a
         // later one does ([`crate::group`]).
         let mut reasons = Vec::new();
+        let mut fills = Vec::new();
         let mut outcome = if file.ljos {
             Outcome::Unchanged
         } else {
             let locals = project.locals(key, self);
-            let outcome = crate::lower_parsed(
+            let outcome;
+            (outcome, fills) = crate::lower_parsed(
                 &file.text,
                 &parsed,
                 Some(stem),
@@ -324,7 +326,7 @@ impl Lowering {
                 None,
             );
             if let Outcome::Kept(_) = outcome {
-                crate::lower_parsed(
+                (_, fills) = crate::lower_parsed(
                     &file.text,
                     &parsed,
                     Some(stem),
@@ -372,6 +374,7 @@ impl Lowering {
         }
         let mut references = references_in(&parsed);
         references.reasons = reasons;
+        references.fills = fills;
         // Kept for a reason of its own, a file not named is still not
         // written: what names the files it uses stays as it is.
         if !file.named && !file.ljos {
@@ -669,7 +672,12 @@ impl Held for Lowering {
         // A file is kept as the last settle has it; one not settled yet is
         // taken to be lowered, and its users are lowered again if it is not.
         let kept = is_kept(self.lowered.get(key));
-        Some(root.clone().map(|root| Root { kept, ..root }))
+        let kept_alone = is_kept(self.alone.get(key).map(|alone| &alone.outcome));
+        Some(root.clone().map(|root| Root {
+            kept,
+            kept_alone,
+            ..root
+        }))
     }
 }
 

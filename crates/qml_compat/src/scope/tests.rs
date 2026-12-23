@@ -18,7 +18,10 @@ fn built_on_item() -> Root {
         properties: Vec::new(),
         declares: vec!["level".to_owned()],
         kept: false,
+        kept_alone: false,
         under: Vec::new(),
+        takes: None,
+        gives: Vec::new(),
     }
 }
 
@@ -271,4 +274,23 @@ fn an_import_that_only_brings_a_type_gives_way_to_one_that_has_it() {
     ] {
         assert_eq!(meaning(&imports, name), means, "{name} in {imports:?}");
     }
+}
+
+/// Of Ljós's type and an import's of the same name, the lowered file finds
+/// the one on the later line.
+#[test]
+fn a_new_name_an_import_after_ljoss_has_is_taken() {
+    let allocator = Allocator::default();
+    let taken = |imports: &str| scope_of(&allocator, imports).taken("Row", 0);
+    let layouts = "import QtQuick\nimport QtQuick.Layouts";
+    assert_eq!(taken(layouts), None);
+    assert_eq!(taken(&format!("import \"parts\"\n{layouts}")), None);
+    assert_eq!(
+        taken(&format!("{layouts}\nimport \"parts\"")),
+        Some(Taker::Import)
+    );
+    assert_eq!(
+        taken(&format!("{layouts}\nimport Gauges")),
+        Some(Taker::Import)
+    );
 }

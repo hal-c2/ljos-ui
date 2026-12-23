@@ -19,7 +19,7 @@ use qt_types::Type;
 use crate::modules::{self, Ljos, Modules, Qt};
 use crate::{
     CONTROLS_STYLE, Cause, Hider, Imported, Kept, Locals, Native, Natives, Owner, ProjectModule,
-    Root, Ty, group, not_in, renames_of, renames_on, rules, unnamed,
+    Root, Taker, Ty, group, not_in, renames_of, renames_on, rules, unnamed,
 };
 
 /// An import of the file, in the order written, that decides what a type
@@ -570,6 +570,18 @@ impl<'s> Scope<'s> {
     /// The type `name` is in this file: Qt's (and then one Ljos.Ui has),
     /// an inline component, or a file of the project.
     pub(crate) fn ty(&self, name: &str, at: usize, depth: usize) -> Result<Ty, Kept> {
+        // An inline component is what its name means before any import. Its
+        // root is written with this file's names.
+        if let Some((_, root)) = self.inline.iter().find(|(n, _)| n == name) {
+            self.beside
+                .borrow_mut()
+                .extend(root.declares.iter().cloned());
+            // One based on itself is of no type, and the compiler says so.
+            if depth > 16 || root.type_name == name {
+                return Ok(Ty::Unknown);
+            }
+            return Ok(built_on(self.ty(&root.type_name, at, depth + 1)?));
+        }
         if self.of_an_unread_import(name) {
             return Ok(Ty::Unknown);
         }
@@ -588,7 +600,6 @@ impl<'s> Scope<'s> {
         // before every other import that has the name.
         let written = self.as_written_type(name);
         if let Some((place, module, ty)) = written
-            && !self.inline.iter().any(|(n, _)| n == name)
             && project.map(Place::own) < Some(place)
             && modules::LOOKED_UP.iter().all(|group| {
                 self.qt_found(group, name)
@@ -620,6 +631,11 @@ impl<'s> Scope<'s> {
             let Some((qt, ty, place)) = self.qt_found(group, name) else {
                 continue;
             };
+            // `QtQuick`'s types are known to a file that does not import it,
+            // which finds the file beside it.
+            if place.is_none() && !self.imports.is_empty() && self.locals.root(name).is_some() {
+                continue;
+            }
             let (ljos, has) = self.lowered(qt, name);
             if self.project_first(name, project, place, (ljos.uri(), self.ljos_line(ljos)), at)? {
                 continue;
@@ -678,12 +694,10 @@ impl<'s> Scope<'s> {
         if depth > 16 {
             return Ok(Ty::Unknown);
         }
-        let inline = self.inline.iter().any(|(n, _)| n == name);
         // Past the first step the name is another file's, found among its
         // own imports, which this file's do not say. An import of the
         // project after the line the Ljós module takes is found before it.
         if depth == 0
-            && !inline
             && let Some((module, line)) = self.ljos_module_with(name, at)
             && !matches!((&imported, line), (Some((at, _)), Some(line)) if *at > line)
         {
@@ -708,11 +722,7 @@ impl<'s> Scope<'s> {
             }
         }
         match root {
-            // An inline component's root is written with this file's
-            // names; another file's with that file's own.
-            Some((root, Home::Here)) if root.type_name != name => {
-                Ok(built_on(self.ty(&root.type_name, at, depth + 1)?))
-            }
+            // Its root is written with that file's own names.
             Some((root, home)) if root.type_name != name => {
                 Ok(built_on(self.base_in(&home, &root, at, depth + 1)?))
             }
@@ -873,15 +883,42 @@ impl<'s> Scope<'s> {
     }
 
     /// What Ljós calls the type `name`, where that is Qt's and Ljós calls
-    /// it otherwise: a type of the same name of an import Qt finds first
-    /// is not Qt's, and keeps its name.
+    /// it otherwise: an inline component of the name, or a type of an import
+    /// Qt finds first, is not Qt's, and keeps its name.
     pub(crate) fn renamed_type(&self, name: &str) -> Option<&'static str> {
         let new = rules::new_name(name)?;
+        if self.inline.iter().any(|(n, _)| n == name) {
+            return None;
+        }
         let own_at = self
             .imported_root(name)
             .map(|(at, _)| at)
             .max(self.native_type(name).map(|(at, _)| at));
         (!self.shadows(own_at, &[Qt::Quick], name)).then_some(new)
+    }
+
+    /// What the lowered file would find for `new`, the name of a type of
+    /// Ljós's that the pass writes, before that type.
+    pub(crate) fn taken(&self, new: &str, at: usize) -> Option<Taker> {
+        if self.inline.iter().any(|(n, _)| n == new) {
+            return Some(Taker::Component);
+        }
+        if self.qualifiers.iter().any(|q| q == new) {
+            return Some(Taker::Qualifier);
+        }
+        // The lowered file has no second round for an import that only
+        // brings a type (`Place`): the last line that has the name is it.
+        let as_written = self.imports.iter().rposition(|import| {
+            matches!(import, Import::AsWritten(module) if module.type_named(new).is_some())
+        });
+        let own_at = self
+            .imported_root(new)
+            .map(|(at, _)| at)
+            .max(self.native_type(new).map(|(at, _)| at))
+            .max(as_written)?;
+        let line = self.ljos_module_with(new, at).and_then(|(_, line)| line);
+        line.is_none_or(|line| own_at > line)
+            .then_some(Taker::Import)
     }
 
     /// QtQuick's type `name`, where the file names it: no inline component,
