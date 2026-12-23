@@ -234,7 +234,7 @@ pub use instantiator::Instantiator;
 pub use introspect::{BindingTier, ObjectReport, PropertyReport, SourcePlace};
 pub use item_selection::{ItemSelectionModel, invalid_model_index, model_index};
 pub use journal::{Journal, JournalEntry, JournalKind, MAX_JOURNAL_RUNS};
-pub use list::LjosList;
+pub use list::{CoveredList, LjosList};
 pub use listmodel::{CarriedCell, CarriedRows, ListElement, ListModel};
 #[cfg(feature = "js")]
 pub use ljos_js::{JsClock, Timing as JsTiming};

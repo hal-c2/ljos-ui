@@ -55,6 +55,14 @@ The rest is in `git log`.
   none but the one `triggeredOnStart` asks for. A program that counted on
   it gives the timer an interval, or starts a single-shot one again from
   its handler.
+- `ljos_engine`: `Engine::list_push`, and a write of a whole list with
+  `write_internal` or `write_derived`, no longer put an item in the
+  `children` of one that is not its visual parent. A push is refused with
+  `EngineError::NotPlaced`, a whole write leaves such entries out. Use
+  `list_append` or `list_assign`, which place the item as QML's
+  `children.push()` does. A type of its own with such a list marks it
+  `#[ljos(placed)]`. An override layer (`push_override`) on a list with an
+  append hook is refused with `EngineError::HeldList`: use `cover_list`.
 - The network client, the validator's regular expressions and the
   Markdown reader are features now (`network`, `regex`, `markdown`), so
   that a shaken build links them only when its QML reaches them

@@ -124,6 +124,12 @@ bitflags::bitflags! {
         /// anything in it or takes anything out, a script that assigns it
         /// another list included, and a file that gives it objects is told.
         const FIXED = 1 << 9;
+        /// A list of the objects whose visual parent the owner is
+        /// (`Item.children`): it follows the tree and does not make it, so
+        /// a raw write of it takes no other object. Whoever walks the tree
+        /// down such a list then walks the engine's tree, which has no
+        /// ring ([`Engine::set_visual_parent`](crate::Engine::set_visual_parent)).
+        const PLACED = 1 << 10;
     }
 }
 

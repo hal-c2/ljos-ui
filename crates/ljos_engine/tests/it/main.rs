@@ -20,6 +20,7 @@ mod made_on_read;
 mod number_text;
 mod objects;
 mod placed;
+mod placed_lists;
 mod promise_jobs;
 mod property_map;
 mod qml_attached;

@@ -25,6 +25,21 @@ pub enum EngineError {
     /// `Rectangle`.
     #[error("{ty} is not a {expected}")]
     WrongType { ty: String, expected: String },
+    /// An item given itself, or something inside it, for its parent.
+    #[error("the parent is the item itself or inside it")]
+    InsideItself,
+    /// Native code put an object straight in a list of placed children
+    /// ([`PropertyFlags::PLACED`](crate::meta::PropertyFlags::PLACED))
+    /// whose owner is not its visual parent.
+    #[error(
+        "\"{0}\" lists the objects whose visual parent its owner is, and this one's is another: list_append places it"
+    )]
+    NotPlaced(String),
+    /// A layer (an override, a hold) on a list whose entries its append
+    /// hook places: [`Engine::cover_list`](crate::Engine::cover_list)
+    /// gives it another list for a while.
+    #[error("\"{0}\" cannot be held: each object goes in it through its append hook")]
+    HeldList(String),
     #[error("Invalid property assignment: \"{0}\" is a read-only property")]
     ReadOnly(String),
     /// A list its type works out ([`crate::PropertyFlags::FIXED`]) was
