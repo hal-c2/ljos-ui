@@ -55,8 +55,10 @@ Feature: What a view shows with the row it is brought to
         import QtQuick
         Item {
           id: root; objectName: "root"
+          // Where a view starts that has come past rows it never made is an estimate.
+          property real above: view.contentY - view.currentItem.y
           ListView {
-            id: view; objectName: "view"; width: 80; height: 100; model: 12
+            id: view; width: 80; height: 100; model: 12
             highlightMoveDuration: 0; highlightResizeDuration: 0
             delegate: Rectangle { required property int index; width: 40; height: index === 5 ? 250 : 40 }
           }
@@ -69,13 +71,13 @@ Feature: What a view shows with the row it is brought to
       And 50 milliseconds pass
       And the method "go" of "root" is called
       And 50 milliseconds pass
-      Then the property "contentY" of "view" is <at>
+      Then the property "above" of "root" is 0
 
       Examples:
-        | where       | from | at  |
-        | above it    | 0    | 200 |
-        | right below | 6    | 200 |
-        | far below   | 11   | 200 |
+        | where       | from |
+        | above it    | 0    |
+        | right below | 6    |
+        | far below   | 11   |
 
   Rule: A row comes with the section heading before it
 
@@ -95,11 +97,13 @@ Feature: What a view shows with the row it is brought to
             delegate: Rectangle { width: 40; height: 40 }
           }
           function put(y) { view.contentY = y }
-          property var modes: ({
-            Beginning: ListView.Beginning, Center: ListView.Center, End: ListView.End,
-            Visible: ListView.Visible, Contain: ListView.Contain
-          })
-          function to(row, mode) { view.positionViewAtIndex(row, modes[mode]) }
+          function to(row, mode) {
+            const modes = {
+              Beginning: ListView.Beginning, Center: ListView.Center, End: ListView.End,
+              Visible: ListView.Visible, Contain: ListView.Contain
+            }
+            view.positionViewAtIndex(row, modes[mode])
+          }
         }
         """
       When 50 milliseconds pass

@@ -56,6 +56,45 @@ Feature: A view is brought to a row before it has a length
       | upwards                  | the end of a row        | positionViewAtIndex(5, ListView.End)          | verticalLayoutDirection: ListView.BottomToTop | -240 -340 -240 -340 -300 -400 |
       | upwards                  | its end                 | positionViewAtEnd()                           | verticalLayoutDirection: ListView.BottomToTop | -480 -480 -380 -480 -440 -480 |
 
+  # Such rows have no length until the scene lays their text out. What is seen is the row at the
+  # top of the view at each length, and how many tenths of it are above.
+  Scenario Outline: A list of rows as long as their text, brought to <where>, shows it at every length
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root; objectName: "root"
+        property real room: 0
+        property var rooms: [100, 0, 100, 60, 160]
+        property string seen: ""
+        ListView {
+          id: view; width: 50; height: root.room; model: 40; <with>
+          delegate: <rows>
+        }
+        Timer {
+          interval: 50; running: true; repeat: true
+          onTriggered: {
+            const row = view.itemAt(1, view.contentY + 1)
+            const above = row ? Math.round((view.contentY - row.y) / row.height * 10) : ""
+            root.seen += (root.seen && " ") + (row ? row.index : "none") + ":" + above
+            if (root.rooms.length) root.room = root.rooms.shift()
+            else running = false
+          }
+        }
+      }
+      """
+    When 400 milliseconds pass
+    Then the property "seen" of "root" is "<places>"
+
+    Examples:
+      | where                      | rows                                                                                                       | with                                                                                | places                  |
+      | its current row            | Text { required property int index; text: "row"; width: 40 }                                               | currentIndex: 5                                                                     | 5:0 5:0 5:0 5:0 5:0 5:0 |
+      | its current row in an item | Item { required property int index; width: 40; height: t.implicitHeight + 8; Text { id: t; text: "row" } } | currentIndex: 5                                                                     | 5:0 5:0 5:0 5:0 5:0 5:0 |
+      | the start of a row         | Text { required property int index; text: "row"; width: 40 }                                               | currentIndex: -1; Component.onCompleted: positionViewAtIndex(5, ListView.Beginning) | 5:0 5:0 5:0 5:0 5:0 5:0 |
+      | the start of a row's item  | Item { required property int index; width: 40; height: t.implicitHeight + 8; Text { id: t; text: "row" } } | currentIndex: -1; Component.onCompleted: positionViewAtIndex(5, ListView.Beginning) | 5:0 5:0 5:0 5:0 5:0 5:0 |
+      | the middle of a row        | Text { required property int index; text: "row"; width: 40 }                                               | currentIndex: -1; Component.onCompleted: positionViewAtIndex(5, ListView.Center)    | 5:5 5:5 5:5 5:5 5:5 5:5 |
+      | the middle of a row's item | Item { required property int index; width: 40; height: t.implicitHeight + 8; Text { id: t; text: "row" } } | currentIndex: -1; Component.onCompleted: positionViewAtIndex(5, ListView.Center)    | 5:5 5:5 5:5 5:5 5:5 5:5 |
+
   Scenario Outline: A grid brought to <where> keeps that place
     Given the QML:
       """qml
