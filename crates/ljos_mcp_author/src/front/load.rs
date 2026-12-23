@@ -193,7 +193,7 @@ impl<'r> Loader<'r> {
             if !self.added.insert(shader.clone()) {
                 continue;
             }
-            let Ok(source) = std::fs::read_to_string(self.root.join(&shader)) else {
+            let Ok(source) = ljos_compiler::read_source(&self.root.join(&shader)) else {
                 continue;
             };
             for (key, text) in ljos_compiler::shader_type_files(&shader, &source) {

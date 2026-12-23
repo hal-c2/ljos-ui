@@ -5,6 +5,15 @@ The rest is in `git log`.
 
 ## Unreleased
 
+- `ljos test` follows no link, as a run, a build and `ljos check` do not: a
+  test that imports a script, a shader or a module that is a link, below the
+  tests or outside them, fails with `it is a link, which the compile does
+  not follow`. A component file that is a link is no type of the tests, and
+  is told as `left-out`. Import the file itself, by its own path.
+- A script, a shader or declarations that are there and cannot be read are
+  told as `left-out`, and a file that imports such a script or shader does
+  not compile. A `.ljos` file that is a link keeps its name: the `.qml` file
+  beside it is not read for it.
 - The items of a hidden `Window`, and of one in a hidden or disabled
   `WindowContainer`, keep their `visible` and `enabled`, as on Qt: hiding a
   window no longer makes them read `visible: false`. An animation of an

@@ -176,7 +176,7 @@ impl TestHost for Host {
             message,
         };
         let path = super::dir_of(&self.root, key);
-        let text = std::fs::read_to_string(&path)
+        let text = ljos_compiler::read_source(&path)
             .map_err(|e| fault(format!("{} cannot be read: {e}", path.display())))?;
         ljos_compiler::standalone_module(key, &text, &[MODULE])
             .map(|module| Module {

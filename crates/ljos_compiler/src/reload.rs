@@ -9,7 +9,7 @@ use std::{
 };
 
 use ljos_front::TypeOracle;
-use ljos_front::project::is_script;
+use ljos_front::project::{is_script, is_shader};
 use ljos_ir::{CompiledFile, ReloadPatch};
 
 use crate::alias::{self, AliasError, Aliases, Mount};
@@ -171,6 +171,10 @@ pub struct ReloadSession<O> {
     /// unreadable ([`Project::unread_file`]): no build is offered while one
     /// is, and what ran of it stays.
     unread: BTreeSet<String>,
+    /// The files of an earlier root that cannot be read while a later
+    /// root's of the same key is ([`taken`]), by key: told, and holding no
+    /// build.
+    passed: BTreeMap<String, CompileFault>,
     /// For a session [`open_reaching`](Self::open_reaching): the files
     /// the program was found to reach, which a rescan reaches again. None:
     /// every file of the directory is the session's.
@@ -200,8 +204,46 @@ pub struct ReloadSession<O> {
 struct OnDisk {
     path: PathBuf,
     dialect: ljos_ir::Dialect,
-    /// A file of the other extension is beside it, and is not read.
+    /// A file of the other extension is beside it, or beside one passed
+    /// over for it, and is not read.
     clashes: bool,
+    /// The file of an earlier root that cannot be read, passed over for
+    /// this one.
+    passed: Option<CompileFault>,
+}
+
+/// Which of the files that have one key is read, of `there`, one for each
+/// root that has it, the earlier first: the first that can be, as
+/// [`Project::load_roots`] finds it, and why the first of them was passed
+/// over where it was. The first where none can be read, or there is one
+/// only: whoever reads it says what is wrong with it.
+fn taken(there: &[&Path]) -> (usize, Option<String>) {
+    let [first, later @ ..] = there else {
+        return (0, None);
+    };
+    if later.is_empty() {
+        return (0, None);
+    }
+    let Err(e) = crate::project::read_source(first) else {
+        return (0, None);
+    };
+    match later
+        .iter()
+        .position(|path| crate::project::read_source(path).is_ok())
+    {
+        Some(at) => (at + 1, Some(crate::project::why_unread(&e))),
+        None => (0, None),
+    }
+}
+
+/// What is wrong with a whole file.
+fn whole_file(file: String, message: String) -> CompileFault {
+    CompileFault {
+        file,
+        line: 0,
+        column: 0,
+        message,
+    }
 }
 
 /// An application's own files with its user's directory over them.
@@ -239,6 +281,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             live_warnings: BTreeMap::new(),
             broken_scripts: BTreeMap::new(),
             unread: BTreeSet::new(),
+            passed: BTreeMap::new(),
             reached: None,
             seeds: BTreeMap::new(),
             seed_texts: BTreeMap::new(),
@@ -299,6 +342,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     ) -> Result<crate::Compiled, Vec<Diagnostic>> {
         let mut held = Vec::new();
         let mut scripts = Vec::new();
+        let unread = self.project.keep_unread_imports();
         // While a patch waits for its answer the application runs what it
         // ran before it: the texts the patch noted are older than the ones
         // noted since, and win.
@@ -327,6 +371,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
                 None => self.project.remove_script(at),
             }
         }
+        self.project.put_unread_imports(unread);
         compiled
     }
 
@@ -679,12 +724,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
 
     fn unread_fault(&self, key: &str) -> Option<CompileFault> {
         let (file, why) = self.project.unread_file(key)?;
-        Some(CompileFault {
-            file,
-            line: 0,
-            column: 0,
-            message: why.to_owned(),
-        })
+        Some(whole_file(file, why.to_owned()))
     }
 
     /// The file `path`, a component file which has the name `key` or the
@@ -1055,6 +1095,11 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         };
         let ran = std::mem::replace(&mut self.project, project);
         self.project.set_compat(self.lower);
+        // What a later root has a file for is told and holds no build.
+        self.passed.clear();
+        for key in self.passed_over() {
+            self.look_beside(&key);
+        }
         // A shader or declarations that cannot be read are said and hold
         // no build: no save of one is watched for, to say it is mended.
         let scripts = self.project.unread_imports().map(|(key, _)| key);
@@ -1162,37 +1207,61 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         self.roots.iter().map(|root| root.join(name)).collect()
     }
 
-    /// The first of [`paths_named`](Self::paths_named) that is there, else
-    /// where it would be.
-    fn path_named(&self, name: &str) -> Option<PathBuf> {
-        let mut paths = self.paths_named(name);
-        let links = self.layer.is_none();
-        let there = paths
-            .iter()
-            .position(|p| p.exists() || (links && p.is_symlink()))
-            .unwrap_or(0);
-        (there < paths.len()).then(|| paths.swap_remove(there))
+    /// Whether a file is at `path`. A link is one wherever it leads, as it
+    /// is not followed; a user's is, within their directory, so one that
+    /// leads nowhere is no file.
+    fn is_there(&self, path: &Path) -> bool {
+        path.is_file() || (self.layer.is_none() && path.is_symlink())
     }
 
-    /// The component file `key` as it is on the disk now: the first place
-    /// that has a file of either extension says which. A link has its name
-    /// wherever it leads, as it is not followed; a user's is, within their
-    /// directory, so one that leads nowhere is no file.
+    /// The one of [`paths_named`](Self::paths_named) that is read
+    /// ([`taken`]), else where it would be, and why the one before it is
+    /// passed over.
+    fn named_there(&self, name: &str) -> Option<(PathBuf, Option<String>)> {
+        let paths = self.paths_named(name);
+        let there: Vec<&Path> = paths
+            .iter()
+            .map(PathBuf::as_path)
+            .filter(|path| self.is_there(path))
+            .collect();
+        let (at, why) = taken(&there);
+        let path = there
+            .get(at)
+            .copied()
+            .or(paths.first().map(PathBuf::as_path));
+        path.map(|path| (path.to_owned(), why))
+    }
+
+    /// The path [`named_there`](Self::named_there) gives.
+    fn path_named(&self, name: &str) -> Option<PathBuf> {
+        self.named_there(name).map(|(path, _)| path)
+    }
+
+    /// The component file `key` as it is on the disk now: of the files of
+    /// either extension, the one that is read in each place
+    /// ([`ljos_ir::files`]), and of the places the one [`taken`].
     fn on_disk(&self, key: &str) -> Option<OnDisk> {
-        let links = self.layer.is_none();
         let named = ljos_ir::Dialect::READ_ORDER
             .map(|dialect| (dialect, self.paths_named(&dialect.file_name(key))));
-        (0..named[0].1.len()).find_map(|place| {
-            let mut here = named
-                .iter()
-                .map(|(dialect, paths)| (*dialect, &paths[place]))
-                .filter(|(_, path)| path.is_file() || (links && path.is_symlink()));
-            let (dialect, path) = here.next()?;
-            Some(OnDisk {
-                path: path.clone(),
-                dialect,
-                clashes: here.next().is_some(),
+        // Each place's file, and whether one is left for it.
+        let there: Vec<(ljos_ir::Dialect, &Path, bool)> = (0..named[0].1.len())
+            .filter_map(|place| {
+                let mut here = named
+                    .iter()
+                    .map(|(dialect, paths)| (*dialect, paths[place].as_path()))
+                    .filter(|(_, path)| self.is_there(path));
+                let (dialect, path) = here.next()?;
+                Some((dialect, path, here.next().is_some()))
             })
+            .collect();
+        let paths: Vec<&Path> = there.iter().map(|(_, path, _)| *path).collect();
+        let (at, why) = taken(&paths);
+        let (dialect, path, _) = *there.get(at)?;
+        Some(OnDisk {
+            path: path.to_owned(),
+            dialect,
+            clashes: there[..=at].iter().any(|(_, _, left)| *left),
+            passed: why.map(|why| whole_file(there[0].0.file_name(key), why)),
         })
     }
 
@@ -1209,11 +1278,29 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             .unwrap_or_else(|| self.project.dialect(key))
     }
 
-    /// Looks at what is beside the file `key` on the disk, for a save that
-    /// may be of a file no one reads: whether it is
+    /// The keys of the files that could not be read and that a later root
+    /// has a file for, as the project was just read.
+    fn passed_over(&self) -> Vec<String> {
+        let project = &self.project;
+        let components = project.unreadable_keys().filter(|key| project.holds(key));
+        // An import a later root has is no longer unread.
+        let imports = project
+            .left_out()
+            .filter(|(key, path, _)| {
+                ljos_ir::Dialect::of(&path.to_string_lossy()).is_none()
+                    && project.unread_import(key).is_none()
+            })
+            .map(|(key, ..)| key);
+        components.chain(imports).map(str::to_owned).collect()
+    }
+
+    /// Looks at what else has the name of the file `key` on the disk, for a
+    /// save that may be of a file no one reads: whether it is
     /// [`left_out`](Self::left_out) from here on.
     pub fn look_beside(&mut self, key: &str) {
-        if is_script(key) {
+        if is_script(key) || is_shader(key) || crate::is_declarations(key) {
+            let why = self.named_there(key).and_then(|(_, why)| why);
+            self.pass_over(key, why.map(|why| whole_file(key.to_owned(), why)));
             return;
         }
         let plain = crate::project::plain_of(key);
@@ -1221,7 +1308,14 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         if !self.project.has_read(dir) {
             return;
         }
-        let clashes = match (self.on_disk(key), &self.layer) {
+        let file = self.on_disk(key);
+        let passed = file.as_ref().and_then(|file| file.passed.clone());
+        if passed.is_some() {
+            // The key has a file that can be read.
+            self.project.set_unreadable(key, None);
+        }
+        self.pass_over(key, passed);
+        let clashes = match (file, &self.layer) {
             (Some(file), _) => file.clashes,
             // The user has none: the application's own.
             (None, Some(layer)) => ljos_ir::Dialect::READ_ORDER
@@ -1232,31 +1326,47 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         self.project.set_clash(key, clashes);
     }
 
+    /// Says what of `key` is [`passed`](Self::passed) over now.
+    fn pass_over(&mut self, key: &str, passed: Option<CompileFault>) {
+        match passed {
+            Some(fault) => self.passed.insert(key.to_owned(), fault),
+            None => self.passed.remove(key),
+        };
+    }
+
     /// The files that are not read, each with why, for the host to say:
-    /// `Card.qml` beside `Card.ljos` ([`ljos_ir::files`]), and a file that
-    /// could not be read when the session started. A layered session tells
-    /// the latter as faults ([`start_seeded`](Self::start_seeded)), and one
-    /// a save left unreadable is a fault of the build.
+    /// `Card.qml` beside `Card.ljos` ([`ljos_ir::files`]), a file that could
+    /// not be read when the session started, and one that cannot be while a
+    /// later root's of its name is read. A layered session tells the second
+    /// as faults ([`start_seeded`](Self::start_seeded)), and one a save left
+    /// unreadable, with no other of its name, is a fault of the build.
     pub fn left_out(&self) -> Vec<CompileFault> {
         let beside = self.project.clashes().map(|key| {
             let read = ljos_ir::Dialect::Ljos.file_name(key);
-            CompileFault {
-                file: ljos_ir::Dialect::Qml.file_name(key),
-                line: 0,
-                column: 0,
-                message: ljos_ir::files::left_for(
-                    &read,
-                    self.project.unreadable(key).map(|(_, why)| why),
-                ),
-            }
+            let unreadable = self.project.unreadable(key).map(|(_, why)| why);
+            let passed = self.passed.get(key).filter(|fault| fault.file == read);
+            let why = unreadable.or(passed.map(|fault| fault.message.as_str()));
+            whole_file(
+                ljos_ir::Dialect::Qml.file_name(key),
+                ljos_ir::files::left_for(&read, why),
+            )
         });
         let unread = self
             .project
             .unreadable_keys()
             .chain(self.project.unread_imports().map(|(key, _)| key))
             .filter(|key| self.layer.is_none() && !self.unread.contains(*key))
-            .filter_map(|key| self.unread_fault(key));
-        beside.chain(unread).collect()
+            .filter_map(|key| Some((key, self.unread_fault(key)?)));
+        let passed = self
+            .passed
+            .iter()
+            .map(|(key, fault)| (key.as_str(), fault.clone()));
+        // The components first, then what they import.
+        let whole: BTreeMap<(bool, &str), CompileFault> = unread
+            .chain(passed)
+            .map(|(key, fault)| ((ljos_ir::Dialect::of(&fault.file).is_none(), key), fault))
+            .collect();
+        beside.chain(whole.into_values()).collect()
     }
 
     /// As [`set_file`](Self::set_file) for a file on no disk whose name

@@ -174,9 +174,15 @@ struct Tree {
 #[error("{}", file_names::LINK)]
 struct NotFollowed;
 
-/// The text of a project's file. A link is a file that cannot be read: what
-/// it leads to may be outside the project's directory.
-pub(crate) fn read_source(path: &Path) -> std::io::Result<String> {
+/// The text of a project's file: the one way every reader of a project's
+/// sources takes it, so that none reads what the compile refuses. A link is
+/// a file that cannot be read: what it leads to may be outside the project's
+/// directory.
+///
+/// # Errors
+/// The file is not there, is a link, is not UTF-8, or the system refuses it
+/// ([`why_unread`] says which).
+pub fn read_source(path: &Path) -> std::io::Result<String> {
     if path.is_symlink() {
         return Err(std::io::Error::other(NotFollowed));
     }
@@ -394,6 +400,19 @@ impl<O: TypeOracle> Project<O> {
             Some(why) => self.unread_imports.insert(path.to_owned(), why),
             None => self.unread_imports.remove(path),
         };
+    }
+
+    /// Every [`unread_import`](Self::unread_import) as it is now, for
+    /// [`put_unread_imports`](Self::put_unread_imports) once what is added
+    /// for a moment is out again: adding one forgets why it was not read.
+    pub(crate) fn keep_unread_imports(&self) -> BTreeMap<String, String> {
+        self.unread_imports.clone()
+    }
+
+    /// Puts back what [`keep_unread_imports`](Self::keep_unread_imports)
+    /// gave.
+    pub(crate) fn put_unread_imports(&mut self, kept: BTreeMap<String, String>) {
+        self.unread_imports = kept;
     }
 
     /// The file of `key`, a component file's or an import's, that is there
