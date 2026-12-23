@@ -21,6 +21,34 @@ pub(crate) fn code_of(name: &str) -> Option<i32> {
     NAMES.iter().find(|(_, n)| *n == bare).map(|(c, _)| *c)
 }
 
+/// The code of a request of `url` that failed for `reason`, as Chromium's
+/// DevTools name it (`Network.ErrorReason`). They have names for the most
+/// common errors only; `None` for one it is not told apart by.
+#[cfg(any(test, web_cef))]
+pub(crate) fn code_of_reason(reason: &str, url: &str) -> Option<i32> {
+    Some(match reason {
+        "TimedOut" => -7,
+        "AccessDenied" => -10,
+        "BlockedByClient" => -20,
+        "BlockedByResponse" => -27,
+        "ConnectionClosed" => -100,
+        "ConnectionReset" => -101,
+        "ConnectionRefused" => -102,
+        "ConnectionAborted" => -103,
+        "ConnectionFailed" => -104,
+        "NameNotResolved" => -105,
+        "InternetDisconnected" => -106,
+        "AddressUnreachable" => -109,
+        // `Failed`, which a file that is not there is among.
+        _ => {
+            // `to_file_path` takes an address of any scheme.
+            let url = url::Url::parse(url).ok().filter(|u| u.scheme() == "file")?;
+            let file = url.to_file_path().ok()?;
+            return (!file.exists()).then_some(-6);
+        }
+    })
+}
+
 /// The `WebEngineLoadingInfo.ErrorDomain` of network error `code`, by the
 /// range Chromium keeps it in.
 pub(crate) fn domain(code: i32) -> i32 {
@@ -286,5 +314,26 @@ mod tests {
         assert_eq!(domain(-202), 3);
         assert_eq!(domain(-105), 2);
         assert_eq!(domain(-803), 6);
+    }
+
+    #[test]
+    fn an_error_devtools_name_has_chromium_s_code() {
+        let url = "http://localhost/a";
+        for (reason, name_of_it) in [
+            ("ConnectionRefused", "net::ERR_CONNECTION_REFUSED"),
+            ("NameNotResolved", "net::ERR_NAME_NOT_RESOLVED"),
+            ("InternetDisconnected", "net::ERR_INTERNET_DISCONNECTED"),
+            ("TimedOut", "net::ERR_TIMED_OUT"),
+        ] {
+            let code = code_of_reason(reason, url).expect(reason);
+            assert_eq!(name(code), name_of_it);
+        }
+        assert_eq!(code_of_reason("Failed", url), None);
+        // A file that is not there has no name of its own.
+        assert_eq!(
+            code_of_reason("Failed", "file:///no/such/page.html"),
+            Some(-6)
+        );
+        assert_eq!(code_of_reason("Failed", "file:///"), None);
     }
 }

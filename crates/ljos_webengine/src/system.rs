@@ -118,6 +118,7 @@ impl Loads {
                 code: f.code,
                 error: f.error,
                 domain: f.domain,
+                at: None,
             },
             // DECISION: Android's WebView says the HTTP status only of a
             // response that failed, so a load that succeeded reports 200,
@@ -129,6 +130,7 @@ impl Loads {
                 code: 200,
                 error: String::new(),
                 domain: HTTP_STATUS_DOMAIN,
+                at: None,
             },
         };
         vec![Event::Progress(1.0), event]
@@ -145,6 +147,7 @@ fn stopped(url: String) -> Event {
         code: ERR_ABORTED,
         error: crate::errors::name(ERR_ABORTED),
         domain: crate::errors::domain(ERR_ABORTED),
+        at: None,
     }
 }
 
