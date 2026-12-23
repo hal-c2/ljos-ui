@@ -18,6 +18,9 @@
 //!
 //! What would be done again for each object made, and only needs doing
 //! once they all are, waits the same way ([`Engine::after_creation`]).
+//! What only counts from when the objects of one creation are complete, and
+//! has to be there before their `Component.onCompleted` runs, waits for
+//! just that ([`Engine::once_completed`]).
 //! What judges a tree by its faults waits until they are told
 //! ([`Engine::after_creation_told`]), as a creation made inside another
 //! one tells nothing itself.
@@ -48,9 +51,13 @@ pub(crate) struct DelayedErrors {
     /// What runs once the creation it names is complete and what it held
     /// is told ([`Engine::after_creation_told`]).
     told: RefCell<Vec<(u64, AfterTold)>>,
+    /// What runs once all objects of a creation are complete, for each
+    /// creation that is completing its objects now, the innermost last
+    /// ([`Engine::once_completed`]).
+    completing: RefCell<Vec<Vec<AfterCreation>>>,
 }
 
-type AfterCreation = Box<dyn FnOnce(&Engine)>;
+pub(crate) type AfterCreation = Box<dyn FnOnce(&Engine)>;
 type AfterTold = Box<dyn FnOnce(&Engine, &[FaultReport])>;
 
 struct Held {
@@ -99,6 +106,38 @@ impl Drop for Capture<'_> {
     }
 }
 
+/// A creation completes its objects as long as this is there, also when one
+/// of them unwinds.
+pub(crate) struct Completing<'a> {
+    engine: &'a Engine,
+    /// How many creations were completing their objects around it.
+    around: usize,
+}
+
+impl Completing<'_> {
+    /// They are complete, or the slice ends: what waits for them.
+    pub(crate) fn end(self) -> Vec<AfterCreation> {
+        self.leave()
+    }
+
+    fn leave(&self) -> Vec<AfterCreation> {
+        let mut completing = self.engine.inner.delayed.completing.borrow_mut();
+        completing.truncate(self.around + 1);
+        if completing.len() > self.around {
+            completing.pop().unwrap_or_default()
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+impl Drop for Completing<'_> {
+    fn drop(&mut self) {
+        // What an unwinding creation leaves waiting is for objects that go.
+        drop(self.leave());
+    }
+}
+
 /// A creation whose bindings' warnings are held (see the module).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CreationErrors(u64);
@@ -140,6 +179,35 @@ impl Engine {
             f(self);
         } else {
             self.inner.delayed.after.borrow_mut().push(Box::new(f));
+        }
+    }
+
+    /// Runs `f` once every object of the creation that is completing its
+    /// objects now is complete, before any `Component.onCompleted` of it
+    /// runs: at once when none is. For a native type's completion hook
+    /// that has to tell what was made with its object from what comes
+    /// later.
+    pub fn once_completed(&self, f: impl FnOnce(&Engine) + 'static) {
+        let mut completing = self.inner.delayed.completing.borrow_mut();
+        match completing.last_mut() {
+            Some(waiting) => waiting.push(Box::new(f)),
+            None => {
+                drop(completing);
+                f(self);
+            }
+        }
+    }
+
+    /// A creation starts completing its objects, or goes on with it;
+    /// `waiting` is what [`Completing::end`] gave at the end of its last
+    /// slice.
+    pub(crate) fn completing(&self, waiting: Vec<AfterCreation>) -> Completing<'_> {
+        let mut completing = self.inner.delayed.completing.borrow_mut();
+        let around = completing.len();
+        completing.push(waiting);
+        Completing {
+            engine: self,
+            around,
         }
     }
 

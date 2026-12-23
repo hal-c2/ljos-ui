@@ -225,7 +225,7 @@ pub use fault::{FaultReport, StackFrame, TakenBy, fault_kind};
 #[cfg(feature = "std")]
 pub use followed_files::{FollowedFiles, file_identity};
 pub use foreign::{ForeignBinding, ForeignKeeper, ForeignMember, ForeignValue};
-pub use hooks::{Interception, Interceptor};
+pub use hooks::{Interception, Interceptor, Placement};
 pub use ids::{ConnectionId, ContextId, MethodIndex, ObjectId, PropIndex, PropKey, SignalIndex};
 pub use in_use::OutOfUse;
 pub use incubate::Incubator;

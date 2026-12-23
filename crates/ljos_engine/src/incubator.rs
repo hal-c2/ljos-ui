@@ -44,6 +44,7 @@ use crate::atom::Atom;
 use crate::engine::{Engine, Held};
 use crate::error::EngineError;
 use crate::foreign::{ForeignMember, ForeignValue};
+use crate::hooks::Placement;
 use crate::ids::{ContextId, ObjectId, PropIndex};
 use crate::introspect::SourcePlace;
 use crate::list::ListKept;
@@ -625,16 +626,33 @@ impl Engine {
         self.singleton_scope_enter(&inst, parent, host);
         // The instance (and so its contexts) lives as long as its root.
         self.keep_with(root, inst);
-        // A parent without a default property (a Loader) places what it
-        // makes itself, when it is done.
-        if append
-            && let Some(p) = parent
-            && self.default_property(p).is_ok()
-            && !self.offer_placed_under(root, p)
-        {
-            self.list_append_default(p, root)?;
+        if append && let Some(p) = parent {
+            match self.offer_placed_under(root, p) {
+                // A parent without a default property (a Loader) places
+                // what it makes itself, when it is done.
+                Placement::Default if self.default_property(p).is_ok() => {
+                    self.list_append_default(p, root)?;
+                }
+                Placement::OutOfScene if !host => self.warn_out_of_scene(root),
+                _ => {}
+            }
         }
         Ok(root)
+    }
+
+    /// Says of an item a script made that it is in no scene, at once and
+    /// whatever parent it is given later, as Qt does.
+    fn warn_out_of_scene(&self, made: ObjectId) {
+        let mut meta = self.meta_of(made);
+        while let Some(m) = meta.as_ref().filter(|m| m.declared.is_some()) {
+            meta = m.base.clone();
+        }
+        let native = meta.map_or_else(String::new, |m| crate::js_common::qt_class(&m));
+        let ty = self.warning_type_name(made, &native);
+        let at = self.declared_at(made).unwrap_or_default();
+        self.warn(format!(
+            "{at}QML {ty}: Created graphical object was not placed in the graphics scene."
+        ));
     }
 
     /// Every required property left unset, one line each, as Qt tells

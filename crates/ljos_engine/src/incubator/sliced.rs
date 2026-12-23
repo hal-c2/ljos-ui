@@ -16,7 +16,9 @@
 //!    its own.
 //! 3. **Check**: the required and assignable checks, and what a dev reload
 //!    keeps.
-//! 4. **Hooks**: the native completion hooks, the last made first.
+//! 4. **Hooks**: the native completion hooks, the last made first, and
+//!    then what they put off until all have run
+//!    ([`Engine::once_completed`]).
 //! 5. **Handlers**: `Component.onCompleted` and what listens to the
 //!    attached object, or `Component.onReloaded` for what a reload kept.
 //!
@@ -39,6 +41,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use super::{Creation, Initial};
+use crate::delayed_errors::AfterCreation;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ObjectId;
@@ -89,6 +92,8 @@ enum Stage {
     Hooks {
         kept: HashSet<ObjectId>,
         left: usize,
+        /// What the hooks run so far put off.
+        waiting: Vec<AfterCreation>,
     },
     Handlers {
         kept: HashSet<ObjectId>,
@@ -319,9 +324,15 @@ impl Making {
                     self.stage = Stage::Hooks {
                         kept: e.reload_adopt(&self.cr),
                         left: self.cr.all.len(),
+                        waiting: Vec::new(),
                     };
                 }
-                Stage::Hooks { kept, mut left } => {
+                Stage::Hooks {
+                    kept,
+                    mut left,
+                    waiting,
+                } => {
+                    let completing = e.completing(waiting);
                     // The last made first, so children are complete
                     // before the objects that lay them out.
                     while left > 0 {
@@ -332,7 +343,11 @@ impl Making {
                         }
                         if spent(&mut self.due, check) {
                             self.hush(e);
-                            self.stage = Stage::Hooks { kept, left };
+                            self.stage = Stage::Hooks {
+                                kept,
+                                left,
+                                waiting: completing.end(),
+                            };
                             return None;
                         }
                         left -= 1;
@@ -340,6 +355,9 @@ impl Making {
                             e.warn(err.to_string());
                         }
                         self.due = true;
+                    }
+                    for f in completing.end() {
+                        f(e);
                     }
                     e.note_scope_sizes(&self.cr);
                     self.stage = Stage::Handlers {

@@ -276,7 +276,7 @@ pub use wheel_handler::WheelHandler;
 /// The text engine's types, for hosts that configure fonts.
 pub use ljos_text::{FaceInfo, TextEngine, TextStyle};
 
-use ljos_engine::Engine;
+use ljos_engine::{Engine, Placement};
 
 /// Registers module `QtQuick` (contract item 3), and the platform's
 /// modules: every part of [`registration`] in its order. A build that
@@ -390,14 +390,21 @@ fn register_scene(engine: &Engine) {
         if !item::is_item(e, parent) {
             // A default `data` (a Window's, a 3D Node's) is how the parent
             // takes its children. Any other default is a list of its own,
-            // as a `Path`'s elements are: the object is only owned by it
-            // until something puts it in the list.
+            // as a `Path`'s elements or a `Menu`'s entries are: the object
+            // is only owned by it until something puts it in the list.
             let takes_children = e
                 .default_property(parent)
                 .ok()
                 .and_then(|p| Some(e.meta_of(parent)?.property(p)?.name.as_str() == "data"))
                 .unwrap_or(false);
-            return !takes_children && !item::is_item(e, made);
+            return match item::is_item(e, made) {
+                // A window has its items in its content, whatever its
+                // default property is.
+                true if takes_children || item::is_window(e, parent) => Placement::Default,
+                true => Placement::OutOfScene,
+                false if takes_children => Placement::Default,
+                false => Placement::Placed,
+            };
         }
         // The item's own `data`, which a Loader also hears of.
         if item::is_item(e, made)
@@ -409,7 +416,7 @@ fn register_scene(engine: &Engine) {
                 format!("cannot place a made item: {err}"),
             );
         }
-        true
+        Placement::Placed
     });
     // After the listener above: focus reads the lists it keeps.
     focus::register(engine);
