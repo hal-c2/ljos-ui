@@ -766,16 +766,22 @@ fn a_singleton_beside_the_file_is_read_as_its_root() {
     }
 }
 
+/// The plain controls only bring their style's types, so the project's
+/// `Label` is found before theirs wherever it is imported; a style's own
+/// module has its types, and there the last import is the one.
 #[test]
-fn a_type_of_the_project_imported_after_the_controls_is_the_projects() {
-    let lowered = |source: &str| match lower(
-        source,
-        &Styled {
-            locals: &Project,
-            style: CONTROLS_STYLE,
-            natives: None,
-        },
-    ) {
+fn a_type_of_the_project_is_found_before_the_plain_controls() {
+    let lower = |source: &str| {
+        lower(
+            source,
+            &Styled {
+                locals: &Project,
+                style: CONTROLS_STYLE,
+                natives: None,
+            },
+        )
+    };
+    let lowered = |source: &str| match lower(source) {
         Outcome::Lowered(lowered) => lowered.text,
         other => panic!("not lowered: {other:?}"),
     };
@@ -784,9 +790,18 @@ fn a_type_of_the_project_imported_after_the_controls_is_the_projects() {
         "import QtQuick\nimport QtQuick.Controls\nimport Gauges\nItem { Label { color: \"red\" } }\n",
     );
     assert!(text.contains("Label { fill: \"red\" }"), "{text}");
-    // Imported before the controls, the name is theirs.
-    let text = lowered(
+    // Lowered, `Ljos.Controls.Basic` would be after it.
+    let Outcome::Kept(kept) = lower(
         "import QtQuick\nimport Gauges\nimport QtQuick.Controls\nItem { Label { color: \"red\" } }\n",
+    ) else {
+        panic!("lowered");
+    };
+    assert_eq!(
+        kept.to_string(),
+        "`Label` is a file of the project, and Ljos.Controls.Basic, which the lowered file imports, has a `Label` that would be found first"
+    );
+    let text = lowered(
+        "import QtQuick\nimport Gauges\nimport QtQuick.Controls.Basic\nItem { Label { color: \"red\" } }\n",
     );
     assert!(text.contains("Label { color: \"red\" }"), "{text}");
 }

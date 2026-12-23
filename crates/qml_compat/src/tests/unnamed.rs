@@ -42,9 +42,10 @@ fn types_of(module: &Module) -> Vec<(&'static str, &'static Type)> {
 fn lowered_to(uri: &str, name: &str, ty: &'static Type) -> Option<(Ljos, bool)> {
     let row = modules::row(uri)?;
     let described = |uri: &str| qt_types::module(uri).unwrap_or_else(|| panic!("no {uri}"));
-    // Those of a module whose import names nothing are found as `QtQuick`'s
-    // are, which every file has.
-    let qt = if row.names_types && ![Qt::Quick, Qt::Qml].contains(&row.qt) {
+    // Those of a module that is looked up among `QtQuick`'s are found as
+    // `QtQuick`'s are, which every file has.
+    let quick = [Qt::Quick, Qt::Qml, Qt::Models, Qt::Window];
+    let qt = if !quick.contains(&row.qt) {
         row.qt
     } else if described("QtQml").has(ty) {
         Qt::Qml

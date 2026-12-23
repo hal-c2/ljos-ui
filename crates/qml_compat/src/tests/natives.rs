@@ -381,9 +381,8 @@ fn a_file_beside_it_imported_after_a_native_module_shadows_the_native_type() {
     assert!(done.text.contains("Text { text: fill }"), "{}", done.text);
 }
 
-/// `QtQuick` brings `QtQml`'s `Timer`, so the program's is found only
-/// after the last of the two. The lowered file finds `Ljos.Core`'s on
-/// `QtQml`'s line, which may come before the program's import.
+/// `Timer` is `QtQml`'s own, which `QtQuick` only brings: the program's is
+/// found before it unless `QtQml` itself is imported later.
 #[test]
 fn a_native_timer_is_found_by_its_place_among_qtquick_and_qtqml() {
     // The program's `Timer` has a `color`; Qt's has none, so the root's is
@@ -398,16 +397,34 @@ fn a_native_timer_is_found_by_its_place_among_qtquick_and_qtqml() {
     ));
     assert!(before.contains("Timer { interval: fill }"), "{before}");
     assert!(before.contains("import Ljos.Core"), "{before}");
-    // Qt's, as `QtQuick` is after it; lowered, `Ljos.Core` takes `QtQml`'s
-    // line, before it.
-    let Outcome::Kept(kept) = with_kit(&format!(
+    let brought = lowered_with_kit(&format!(
         "import QtQml\nimport Studio.Clock\nimport QtQuick\n{body}"
-    )) else {
+    ));
+    assert!(brought.contains("Timer { interval: color }"), "{brought}");
+    // Without `QtQml`, `Ljos.Core` takes `QtQuick`'s line, after it.
+    let Outcome::Kept(kept) = with_kit(&format!("import Studio.Clock\nimport QtQuick\n{body}"))
+    else {
         panic!("lowered");
     };
     assert_eq!(
         kept.to_string(),
-        "`Timer` is Qt's, but in the lowered file the program's `Timer`, imported after the line Ljos.Core takes, would be found first"
+        "`Timer` is one of the program's own types, and Ljos.Core, which the lowered file imports, has a `Timer` that would be found first"
+    );
+}
+
+/// The dialogs and the controls lower to one module, on the first one's
+/// line: a type of the program's own imported between them would be found
+/// before the control.
+#[test]
+fn a_native_type_between_two_imports_that_lower_to_one_keeps_the_file() {
+    let Outcome::Kept(kept) = with_kit(
+        "import QtQuick\nimport QtQuick.Dialogs\nimport Studio.Print\nimport QtQuick.Controls.Basic\nItem { Button { } }\n",
+    ) else {
+        panic!("lowered");
+    };
+    assert_eq!(
+        kept.to_string(),
+        "`Button` is Qt's, but in the lowered file the program's `Button`, imported after the line Ljos.Controls.Basic takes, would be found first"
     );
 }
 

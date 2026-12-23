@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use ljos_front::TypeOracle;
 use ljos_ir::{
-    Arg, Binding, CompIdx, CompiledFile, ComponentKind, ImportSource, Literal, Members, ObjectDef,
-    Resolved, SourceSpan, TypeRef, is_script_path,
+    Arg, Binding, CompIdx, CompiledFile, ComponentKind, Import, ImportSource, Literal, Members,
+    ObjectDef, Resolved, SourceSpan, TypeRef, is_script_path,
 };
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -1872,26 +1872,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
         let compiled = here.compiled();
         if let Some((alias, ty)) = name.split_once('.') {
-            for import in &compiled.imports {
-                if import.alias.as_deref() != Some(alias) {
-                    continue;
-                }
-                match &import.source {
-                    ImportSource::Module(uri) => {
-                        if let Some(found) = self.oracle.module_type(uri, ty) {
-                            self.native(uri, found, w);
-                            return;
-                        }
-                    }
-                    ImportSource::Path(path) if !is_script_path(path) => {
-                        if self.dir_type(here, path, ty, w) {
-                            return;
-                        }
-                    }
-                    ImportSource::Path(_) => {}
-                }
+            if !self.imported_type(here, Some(alias), ty, w) {
+                w.unresolved(here, name);
             }
-            w.unresolved(here, name);
             return;
         }
         if compiled
@@ -1912,26 +1895,58 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 return;
             }
         }
-        if self.dir_type(here, ".", name, w) {
-            return;
+        if !self.imported_type(here, None, name, w) {
+            w.unresolved(here, name);
         }
-        for import in compiled.imports.iter().filter(|i| i.alias.is_none()) {
-            match &import.source {
-                ImportSource::Module(uri) => {
-                    if let Some(found) = self.oracle.module_type(uri, name) {
-                        self.native(uri, found, w);
-                        return;
-                    }
+    }
+
+    /// The type `name` of what the file imports under `alias` is found:
+    /// reach it. The order is `ljos_front`'s `Types`': the imports the file
+    /// writes from the last to the first (in a `.qml` file those that only
+    /// bring the type after those that have it), the file's own directory,
+    /// then the prelude.
+    fn imported_type(
+        &self,
+        here: &Here<'r>,
+        alias: Option<&str>,
+        name: &str,
+        w: &mut Walk,
+    ) -> bool {
+        let compiled = here.compiled();
+        let imports = |implicit: bool| {
+            compiled
+                .imports
+                .iter()
+                .rev()
+                .filter(move |i| i.implicit == implicit && i.alias.as_deref() == alias)
+        };
+        let module = |import: &'r Import| match &import.source {
+            ImportSource::Module(uri) => Some((uri, self.oracle.module_type(uri, name)?)),
+            ImportSource::Path(_) => None,
+        };
+        let mut brought = None;
+        for import in imports(false) {
+            if let ImportSource::Path(path) = &import.source {
+                if !is_script_path(path) && self.dir_type(here, path, name, w) {
+                    return true;
                 }
-                ImportSource::Path(path) if !is_script_path(path) => {
-                    if self.dir_type(here, path, name, w) {
-                        return;
-                    }
+            } else if let Some((uri, found)) = module(import) {
+                if compiled.dialect == ljos_ir::Dialect::Ljos || !self.oracle.only_brings(uri, name)
+                {
+                    self.native(uri, found, w);
+                    return true;
                 }
-                ImportSource::Path(_) => {}
+                brought.get_or_insert((uri, found));
             }
         }
-        w.unresolved(here, name);
+        if brought.is_none() && alias.is_none() && self.dir_type(here, ".", name, w) {
+            return true;
+        }
+        let Some((uri, found)) = brought.or_else(|| imports(true).find_map(module)) else {
+            return false;
+        };
+        self.native(uri, found, w);
+        true
     }
 
     /// The type `name` of the directory `dir` (from the file's own) is a

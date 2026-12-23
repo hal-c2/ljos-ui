@@ -6,7 +6,7 @@ use crate::oracle;
 use ljos_front::{
     Code, Error, Span, TypeOracle,
     names::{Global, Names, Target},
-    project::{BoundValue, Project, Source, join, relative},
+    project::{BoundValue, Key, Project, Source, join, relative},
     scope::{Declared, Member, Own, Tree, classify, handled},
     types::{Kind, Lookup, Member as TypeMember, Origin, Types},
 };
@@ -162,6 +162,74 @@ Item {
         types.namespace("Q"),
         Some(&Source::Module("QtQuick".to_string()))
     );
+}
+
+/// Qt finds a type in the imports that have it themselves, from the last,
+/// then in those that only bring it (`QtQuick` `QtQml`'s `Timer`), and then
+/// beside the file. A file in Ljós's API finds it in the last that has it,
+/// whichever way.
+#[test]
+fn an_import_that_only_brings_a_type_gives_way_to_one_that_has_it() {
+    let kit = "import \"kit\"";
+    let file = |key: &str| Some(Origin::File(key.to_string()));
+    let module = |uri: &str| Some(Origin::Module(uri.to_string()));
+    for (imports, name, found) in [
+        (format!("import QtQuick\n{kit}"), "Timer", file("kit/Timer")),
+        (format!("{kit}\nimport QtQuick"), "Timer", file("kit/Timer")),
+        (
+            format!("{kit}\nimport QtQuick 2.15"),
+            "Timer",
+            file("kit/Timer"),
+        ),
+        (format!("import QtQml\n{kit}"), "Timer", file("kit/Timer")),
+        (format!("{kit}\nimport QtQml"), "Timer", module("QtQml")),
+        (
+            format!("import QtQuick\n{kit}"),
+            "Rectangle",
+            file("kit/Rectangle"),
+        ),
+        (
+            format!("{kit}\nimport QtQuick"),
+            "Rectangle",
+            module("QtQuick"),
+        ),
+        // What is only brought still comes before what is beside the file.
+        ("import QtQuick".to_string(), "Timer", module("QtQuick")),
+        ("import QtQuick".to_string(), "Rectangle", module("QtQuick")),
+    ] {
+        let source = format!("{imports}\nItem {{}}");
+        let item = "import QtQuick\nItem {}";
+        let project = project(&[
+            ("Main", &source),
+            ("Timer", item),
+            ("Rectangle", item),
+            ("kit/Timer", item),
+            ("kit/Rectangle", item),
+        ]);
+        let runtime = Runtime::new();
+        let types = Types::new(&project, &runtime, "Main");
+        let origin = types
+            .find(&name.split('.').collect::<Vec<_>>())
+            .map(|found| found.origin);
+        assert_eq!(origin, found, "{name} in {imports:?}");
+    }
+    // Under one alias the rule is the same.
+    let source = "import \"kit\" as K\nimport QtQuick as K\nItem {}";
+    let item = "import QtQuick\nItem {}";
+    let project = project(&[
+        ("Main", source),
+        ("kit/Timer", item),
+        ("kit/Rectangle", item),
+    ]);
+    let runtime = Runtime::new();
+    let types = Types::new(&project, &runtime, "Main");
+    let kind = |name: &str| types.find(&["K", name]).map(|found| found.kind);
+    let timer = Key {
+        file: "kit/Timer".to_string(),
+        inline: None,
+    };
+    assert_eq!(kind("Timer"), Some(Kind::Component(timer)));
+    assert!(matches!(kind("Rectangle"), Some(Kind::Builtin(_))));
 }
 
 /// An alias is of the component's object with the id, not of one in a

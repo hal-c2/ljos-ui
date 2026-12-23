@@ -2,10 +2,13 @@
 //!
 //! A name is looked up the way QML does: the file's inline components, then
 //! its imports from the last to the first, then the files next to it, then the
-//! modules the file is a type of. A `.ljos` file looks in what it imports by
-//! name before its other imports, and in its prelude after everything else
-//! (docs/DIALECT.md §4.24). What the runtime's own types have comes from the
-//! [`TypeOracle`]; what a component has, from the file that declares it.
+//! modules the file is a type of. In a `.qml` file an import that has the type
+//! itself comes before every import that only brings the module it is of
+//! ([`TypeOracle::only_brings`]). A `.ljos` file has no such second round: it
+//! looks in what it imports by name, then in its other imports from the last
+//! to the first, and in its prelude after everything else (docs/DIALECT.md
+//! §4.24). What the runtime's own types have comes from the [`TypeOracle`];
+//! what a component has, from the file that declares it.
 
 use std::collections::HashSet;
 
@@ -218,80 +221,25 @@ impl<'p, O: TypeOracle> Types<'p, O> {
         // The last such module the file imports, if the name is nothing
         // else.
         let mut stand_in = None;
+        // Qt 6.11: an import that has the type itself is found before one
+        // that only brings it with another module (`QtQuick.Controls` any
+        // control, `QtQuick` `QtQml`'s `Timer`), wherever the two are written
+        // (measured on 6.12.1).
+        let mut brought = None;
         for import in summary.imports.iter().rev() {
             if import.alias.as_deref() != qualifier {
                 continue;
             }
-            match &import.source {
-                Source::Module(uri)
-                    if self.oracle.stands_in(uri) && !self.project.has_module(uri) =>
-                {
-                    // Of a module the runtime has only part of, what it
-                    // has is itself, here or in the module it builds it in.
-                    let built = self
-                        .oracle
-                        .module_type(uri, name)
-                        .filter(|ty| self.oracle.is_built(*ty))
-                        .or_else(|| {
-                            let home = self.oracle.built_in(uri, name)?;
-                            self.oracle
-                                .module_type(home, name)
-                                .filter(|ty| self.oracle.is_built(*ty))
-                        });
-                    if let Some(ty) = built {
-                        let origin = match qualifier {
-                            Some(_) => Origin::Namespace,
-                            None => Origin::Module(uri.clone()),
-                        };
-                        return Some(Found {
-                            kind: Kind::Builtin(ty),
-                            origin,
-                        });
-                    }
-                    stand_in.get_or_insert(uri);
-                }
-                Source::Module(uri) => {
-                    if uri == CONTROLS
-                        && let Some(found) = self.styled_control(name, qualifier)
-                    {
-                        return Some(found);
-                    }
-                    // A module of the project's own: its types are files.
-                    if let Some(file) = self.project.module_type(uri, name) {
-                        let mut found = file_found(file);
-                        if qualifier.is_some() {
-                            found.origin = Origin::Namespace;
-                        }
-                        return Some(found);
-                    }
-                    if let Some(ty) = self.oracle.module_type(uri, name) {
-                        let origin = match qualifier {
-                            Some(_) => Origin::Namespace,
-                            None => Origin::Module(uri.clone()),
-                        };
-                        return Some(Found {
-                            kind: Kind::Builtin(ty),
-                            origin,
-                        });
-                    }
-                }
-                // A script's types are the Controllers a module exports,
-                // filed under it (`breakpoint.ts/Breakpoint`).
-                Source::Path(path) => {
-                    if let Some(file) =
-                        self.file_named(&self.project.import_dir(self.file, path), name)
-                    {
-                        let origin = match qualifier {
-                            Some(_) => Origin::Namespace,
-                            None => Origin::File(file.clone()),
-                        };
-                        return Some(Found {
-                            kind: Kind::Component(Key { file, inline: None }),
-                            origin,
-                        });
-                    }
-                }
+            let Some(found) = self.imported(&import.source, qualifier, name, &mut stand_in) else {
+                continue;
+            };
+            if summary.ljos || !self.only_brought(&import.source, name, &found) {
+                return Some(found);
             }
+            brought.get_or_insert(found);
+        }
+        if brought.is_some() {
+            return brought;
         }
         if let Some(qualifier) = qualifier {
             return self
@@ -325,6 +273,88 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             return Some(found);
         }
         stand_in.and_then(|uri| self.standing_in(uri))
+    }
+
+    /// The type `name` the import `source`, under the name `qualifier`,
+    /// gives the file. A module the runtime does not have gives none, and is
+    /// noted in `stand_in` when it is the first asked.
+    fn imported(
+        &self,
+        source: &'p Source,
+        qualifier: Option<&str>,
+        name: &str,
+        stand_in: &mut Option<&'p String>,
+    ) -> Option<Found<O::Type>> {
+        let builtin = |uri: &str, ty| Found {
+            kind: Kind::Builtin(ty),
+            origin: match qualifier {
+                Some(_) => Origin::Namespace,
+                None => Origin::Module(uri.to_string()),
+            },
+        };
+        match source {
+            Source::Module(uri) if self.oracle.stands_in(uri) && !self.project.has_module(uri) => {
+                // Of a module the runtime has only part of, what it has is
+                // itself, here or in the module it builds it in.
+                let built = self
+                    .oracle
+                    .module_type(uri, name)
+                    .filter(|ty| self.oracle.is_built(*ty))
+                    .or_else(|| {
+                        let home = self.oracle.built_in(uri, name)?;
+                        self.oracle
+                            .module_type(home, name)
+                            .filter(|ty| self.oracle.is_built(*ty))
+                    });
+                if built.is_none() {
+                    stand_in.get_or_insert(uri);
+                }
+                built.map(|ty| builtin(uri, ty))
+            }
+            Source::Module(uri) => {
+                if uri == CONTROLS
+                    && let Some(found) = self.styled_control(name, qualifier)
+                {
+                    return Some(found);
+                }
+                // A module of the project's own: its types are files.
+                if let Some(file) = self.project.module_type(uri, name) {
+                    let mut found = file_found(file);
+                    if qualifier.is_some() {
+                        found.origin = Origin::Namespace;
+                    }
+                    return Some(found);
+                }
+                self.oracle
+                    .module_type(uri, name)
+                    .map(|ty| builtin(uri, ty))
+            }
+            // A script's types are the Controllers a module exports, filed
+            // under it (`breakpoint.ts/Breakpoint`).
+            Source::Path(path) => {
+                let file = self.file_named(&self.project.import_dir(self.file, path), name)?;
+                Some(Found {
+                    origin: match qualifier {
+                        Some(_) => Origin::Namespace,
+                        None => Origin::File(file.clone()),
+                    },
+                    kind: Kind::Component(Key { file, inline: None }),
+                })
+            }
+        }
+    }
+
+    /// Whether the import `source`, which gives `found` for `name`, only
+    /// brings the module the type is of. A control is its style's, whether
+    /// the style is the runtime's or files of the project.
+    fn only_brought(&self, source: &Source, name: &str, found: &Found<O::Type>) -> bool {
+        match source {
+            Source::Module(uri) if uri == CONTROLS => true,
+            Source::Module(uri) => {
+                matches!(found.kind, Kind::Builtin(_)) && self.oracle.only_brings(uri, name)
+            }
+            Source::Path(_) => false,
+        }
     }
 
     /// The type of the prelude's named `name`, when the file has the prelude.

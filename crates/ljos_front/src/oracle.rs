@@ -24,6 +24,15 @@ pub trait TypeOracle {
     /// module's own, or of a module that comes with it.
     fn module_type(&self, uri: &str, name: &str) -> Option<Self::Type>;
 
+    /// Whether the module `uri` has its type `name` only through a module
+    /// that comes with it, as `QtQuick` has `QtQml`'s `Timer` and
+    /// `QtQuick.Controls` a style's `Button`: of two imports with a type of
+    /// one name, Qt takes the one that has it itself. An oracle that cannot
+    /// tell says each type is its module's own.
+    fn only_brings(&self, _uri: &str, _name: &str) -> bool {
+        false
+    }
+
     /// The type's name, for messages.
     fn name(&self, ty: Self::Type) -> &str;
 
@@ -404,6 +413,11 @@ impl TypeOracle for QtTypeOracle {
 
     fn module_type(&self, uri: &str, name: &str) -> Option<QtType> {
         qt_types::module(uri)?.type_named(name).map(QtType)
+    }
+
+    fn only_brings(&self, uri: &str, name: &str) -> bool {
+        qt_types::module(uri)
+            .is_some_and(|module| module.type_named(name).is_some() && module.only_brings(name))
     }
 
     fn name(&self, ty: QtType) -> &str {

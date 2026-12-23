@@ -21,19 +21,22 @@ fn each_qt_module_has_one_row() {
     }
 }
 
-/// A module whose import decides what a name is, is looked up, and one
-/// whose does not is not.
+/// Whether the types of `row`'s module are looked up as its own, rather
+/// than among `QtQuick`'s, which has them all.
+fn is_looked_up(row: &Row) -> bool {
+    LOOKED_UP.iter().any(|group| group.contains(&row.qt)) || row.qt == Qt::Qml
+}
+
+/// A module that is looked up is described, and one that is not has only
+/// types that are.
 #[test]
-fn what_is_looked_up_names_types() {
+fn what_is_looked_up_is_described() {
     for row in ROWS {
-        let looked_up = LOOKED_UP.iter().any(|group| group.contains(&row.qt))
-            // QtQml's types are looked up among QtQuick's.
-            || row.qt == Qt::Qml;
-        assert_eq!(looked_up, row.names_types, "{}", row.uri);
-    }
-    // A module whose types are looked up is described.
-    for row in ROWS.iter().filter(|row| row.names_types) {
-        assert_ne!(row.described, Described::No, "{}", row.uri);
+        if is_looked_up(row) {
+            assert_ne!(row.described, Described::No, "{}", row.uri);
+        } else {
+            assert!([Qt::Models, Qt::Window].contains(&row.qt), "{}", row.uri);
+        }
     }
 }
 
@@ -146,7 +149,10 @@ fn a_module_with_no_line_shares_one() {
 /// same type in whichever of them has it, so the order says nothing.
 #[test]
 fn no_two_qt_modules_have_a_name_for_two_types() {
-    let uris = ROWS.iter().filter(|row| row.names_types).map(|row| row.uri);
+    let uris = ROWS
+        .iter()
+        .filter(|row| is_looked_up(row))
+        .map(|row| row.uri);
     let described: Vec<(&str, &'static Module)> = uris
         .filter_map(|uri| Some((uri, qt_types::module(uri)?)))
         .collect();
@@ -161,8 +167,8 @@ fn no_two_qt_modules_have_a_name_for_two_types() {
     }
     // DECISION: Material's style by name has a type of its own for every
     // control (`ApplicationWindow` drawn in Material), as each style does.
-    // A file that imports it beside Qt's controls (QT_CONTROLS) names the one it
-    // imports last, as Qt does (LOOKED_UP); the order of PLACED, Material
+    // A file that imports it beside Qt's controls (QT_CONTROLS) names the one
+    // Qt does (LOOKED_UP); the order of PLACED, Material
     // first, is the one such files are written in, and only says which
     // type's members a binding is read against, which the two share.
     // Every other style by name is so too, and a file imports one style by
@@ -174,13 +180,13 @@ fn no_two_qt_modules_have_a_name_for_two_types() {
         .collect();
     // DECISION: Qt's 3D scenes have a `Camera` of their own, as its media
     // do, and a `Material`, as Material's style does. Those modules are one
-    // group of LOOKED_UP too, so the file names the type of the one it
-    // imports last, and the lowered file names the same or is not written
+    // group of LOOKED_UP too, so the file names the type of the one Qt
+    // does, and the lowered file names the same or is not written
     // (`Cause::AnotherIsLater`).
     // DECISION: `Qt.labs.platform`'s `Menu` is the system's, where the
     // controls' is drawn, and Qt's description gives the module dialogs and
     // `StandardPaths` too, as `QtQuick.Dialogs` and `QtCore` have them. A
-    // file that imports two of them names the one it imports last, or is
+    // file that imports two of them names the one Qt does, or is
     // kept where the lowered one would not (`Cause::AnotherIsLater`); the
     // pass finds `Ljos.Platform.Menus` no `StandardPaths`, and keeps the
     // file.

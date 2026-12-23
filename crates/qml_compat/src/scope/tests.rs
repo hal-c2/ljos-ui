@@ -1,6 +1,7 @@
 use ljos_syntax::Allocator;
 
 use super::*;
+use crate::CONTROLS;
 
 /// A project with the directory `parts` and the module `Gauges`, each of
 /// whose types is built on `Item`, and the file `Swatch.qml` beside it.
@@ -52,12 +53,16 @@ fn scope_of(allocator: &Allocator, imports: &str) -> Scope<'static> {
 
 /// What `name` means in a file with `imports`, said short: the module of
 /// the Qt type it is, `on T` for a file of the project built on `T`, or
-/// the cause the file is kept for.
+/// the cause the file is kept for. A type of a module whose import stays is
+/// the program's (Ljós's own are, to the pass) or as written (a style's
+/// parts).
 fn meaning(imports: &str, name: &str) -> String {
     let allocator = Allocator::default();
     match scope_of(&allocator, imports).ty(name, 0, 0) {
         Ok(Ty::Exact(t)) => format!("{}'s", t.module),
         Ok(Ty::Derived(t)) => format!("on {}", t.name),
+        Ok(Ty::Native(..)) => "the program's".to_owned(),
+        Ok(Ty::AsWritten(_)) => "as written".to_owned(),
         Ok(other) => format!("{other:?}"),
         Err(kept) => format!("{:?}", kept.cause),
     }
@@ -87,7 +92,13 @@ fn the_last_import_with_a_name_is_what_it_means() {
             "Button",
             "on Item",
         ),
-        // QtQml's types are brought by QtQuick too.
+        // QtQml's types are its own, and QtQuick only brings them, so the
+        // project's comes before those wherever QtQuick is written.
+        (
+            format!("import QtQml\n{parts}\nimport QtQuick"),
+            "Timer",
+            "on Item",
+        ),
         (
             format!("import QtQuick\n{parts}\nimport QtQml"),
             "Timer",
@@ -120,32 +131,31 @@ fn the_last_import_with_a_name_is_what_it_means() {
 fn a_name_the_lowered_file_finds_otherwise_keeps_the_file() {
     let parts = "import \"parts\"";
     for (imports, name, means) in [
-        // QtQml's line becomes Ljos.Core's, before the project's import,
-        // which QtQuick's import of the same type came after.
+        // QtQuick only brings QtQml's `Timer`, so in Qt the project's is
+        // found; the lowered file has Ljos.Core on QtQuick's line, after it.
         (
-            format!("import QtQml\n{parts}\nimport QtQuick"),
+            format!("{parts}\nimport QtQuick"),
             "Timer",
-            r#"ShadowedInLowered { name: "Timer", by: Project, module: "Ljos.Core" }"#,
+            r#"FoundFirst { name: "Timer", is: Some(Project), module: "Ljos.Core" }"#,
         ),
         // The file's own Ljos.Core import is the one the lowered file
-        // keeps, before the project's import, which QtQuick's import of
-        // the same type came after.
+        // keeps, before the project's import.
         (
             format!("import Ljos.Core\n{parts}\nimport QtQuick"),
             "Timer",
-            r#"ShadowedInLowered { name: "Timer", by: Project, module: "Ljos.Core" }"#,
+            "on Item",
         ),
-        // The file's own Ljos.Core import before Qt's is the one each file
-        // finds the name in: QtQml's `Timer` is Ljos.Core's.
+        // The file's own Ljos.Core import is where each file finds the
+        // name.
         (
             "import Ljos.Core\nimport QtQuick".to_owned(),
             "Timer",
-            "QtQml's",
+            "the program's",
         ),
         (
             format!("{parts}\nimport Ljos.Core\nimport QtQuick"),
             "Timer",
-            "QtQml's",
+            "the program's",
         ),
         // QtQuick.Shapes' line is emptied, and the project's import comes
         // before QtQuick's, which Ljos.Ui takes.
@@ -182,4 +192,82 @@ fn a_type_is_renamed_where_it_is_qts() {
         Some("PointerArea")
     );
     assert_eq!(renamed("import QtQuick\nimport \"parts\""), None);
+}
+
+/// Qt finds a name in an import that has the type itself before one that
+/// only brings it, whichever is written last. The lowered file takes the
+/// last, so it finds the same type or is not written.
+#[test]
+fn an_import_that_only_brings_a_type_gives_way_to_one_that_has_it() {
+    let parts = "import \"parts\"";
+    let theirs_later = |name: &str, module: &str| {
+        format!("FoundFirst {{ name: {name:?}, is: Some(Project), module: {module:?} }}")
+    };
+    let another_later = |qt: &str, module: &str| {
+        format!("AnotherIsLater {{ name: \"Button\", qt: {qt:?}, module: {module:?} }}")
+    };
+    let controls = "import QtQuick.Controls";
+    let basic = "import QtQuick.Controls.Basic";
+    let templates = "import QtQuick.Templates";
+    for (imports, name, means) in [
+        // The controls with no style named are the style's.
+        (format!("{controls}\n{parts}"), "Button", "on Item".into()),
+        (
+            format!("{parts}\n{controls}"),
+            "Button",
+            theirs_later("Button", CONTROLS),
+        ),
+        (
+            format!("{parts}\n{controls} 2.15"),
+            "Button",
+            theirs_later("Button", CONTROLS),
+        ),
+        // A style by name has its own.
+        (format!("{basic}\n{parts}"), "Button", "on Item".into()),
+        (
+            format!("{parts}\n{basic}"),
+            "Button",
+            "QtQuick.Controls.Basic's".into(),
+        ),
+        (
+            format!("{controls}\n{templates}"),
+            "Button",
+            "as written".into(),
+        ),
+        (
+            format!("{templates}\n{controls}"),
+            "Button",
+            another_later("QtQuick.Templates", CONTROLS),
+        ),
+        // The controls' first import takes the line.
+        (
+            format!("{basic}\n{templates}\n{basic}"),
+            "Button",
+            another_later("QtQuick.Controls.Basic", "QtQuick.Templates"),
+        ),
+        // `QtQuick.Window` has nothing of its own.
+        (
+            format!("import QtQuick\n{parts}\nimport QtQuick.Window"),
+            "Item",
+            "QtQuick's".into(),
+        ),
+        (
+            format!("import QtQuick\n{parts}\nimport QtQuick.Window"),
+            "Rectangle",
+            "on Item".into(),
+        ),
+        // A model is QtQml.Models' own.
+        (
+            format!("import QtQuick\n{parts}\nimport QtQml.Models"),
+            "ListModel",
+            "QtQml.Models's".into(),
+        ),
+        (
+            format!("import QtQuick\nimport QtQml.Models\n{parts}"),
+            "ListModel",
+            "on Item".into(),
+        ),
+    ] {
+        assert_eq!(meaning(&imports, name), means, "{name} in {imports:?}");
+    }
 }

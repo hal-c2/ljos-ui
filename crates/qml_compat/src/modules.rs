@@ -239,51 +239,6 @@ impl Qt {
             .find(|row| row.qt == self)
             .map_or("QtQuick", |row| row.uri)
     }
-
-    /// The imports that bring its types: `QtQuick` has `QtQml`'s.
-    pub(crate) fn brought_by(self) -> &'static [Qt] {
-        match self {
-            Qt::Qml => &[Qt::Quick, Qt::Qml],
-            Qt::Quick => &[Qt::Quick],
-            Qt::Models => &[Qt::Models],
-            Qt::Layouts => &[Qt::Layouts],
-            Qt::Shapes => &[Qt::Shapes],
-            Qt::Effects => &[Qt::Effects],
-            Qt::Window => &[Qt::Window],
-            Qt::Controls => &[Qt::Controls],
-            Qt::Dialogs => &[Qt::Dialogs],
-            Qt::Multimedia => &[Qt::Multimedia],
-            Qt::Network => &[Qt::Network],
-            Qt::WebSockets => &[Qt::WebSockets],
-            Qt::Timeline => &[Qt::Timeline],
-            Qt::LocalStorage => &[Qt::LocalStorage],
-            Qt::Lottie => &[Qt::Lottie],
-            Qt::Positioning => &[Qt::Positioning],
-            Qt::Particles => &[Qt::Particles],
-            Qt::Core => &[Qt::Core],
-            Qt::LabsPlatform => &[Qt::LabsPlatform],
-            Qt::Sensors => &[Qt::Sensors],
-            Qt::Pdf => &[Qt::Pdf],
-            Qt::QmlModels => &[Qt::QmlModels],
-            Qt::XmlListModel => &[Qt::XmlListModel],
-            Qt::FolderListModel => &[Qt::FolderListModel],
-            Qt::VectorImage => &[Qt::VectorImage],
-            Qt::Material => &[Qt::Material],
-            Qt::Quick3D => &[Qt::Quick3D],
-            Qt::Quick3DHelpers => &[Qt::Quick3DHelpers],
-            Qt::Particles3D => &[Qt::Particles3D],
-            Qt::Physics3D => &[Qt::Physics3D],
-            Qt::Effects3D => &[Qt::Effects3D],
-            Qt::AssetUtils3D => &[Qt::AssetUtils3D],
-            Qt::Universal => &[Qt::Universal],
-            Qt::Fusion => &[Qt::Fusion],
-            Qt::MacOs => &[Qt::MacOs],
-            Qt::Ios => &[Qt::Ios],
-            Qt::Windows => &[Qt::Windows],
-            Qt::FluentWinUI3 => &[Qt::FluentWinUI3],
-            Qt::Synchronizer => &[Qt::Synchronizer],
-        }
-    }
 }
 
 /// What becomes of an import of a Qt module the file imports under a name
@@ -330,9 +285,6 @@ pub(crate) struct Row {
     /// One that does not is emptied: `Ljos.Ui` has the shapes and what
     /// `QtQuick.Window` names, on `QtQuick`'s line.
     pub takes_the_line: bool,
-    /// Whether a name the file reads may be one of its types, and the import
-    /// is among those that decide what a name is.
-    pub names_types: bool,
 }
 
 /// The module of Ljós's that takes the place of the Qt module `uri`, when
@@ -486,7 +438,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::Always,
         lowers_to: Ljos::Ui,
         takes_the_line: true,
-        names_types: true,
     },
     Row {
         uri: "QtQml",
@@ -496,7 +447,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::Always,
         lowers_to: Ljos::Core,
         takes_the_line: true,
-        names_types: true,
     },
     // Its models are `Ljos.Models`'.
     Row {
@@ -507,7 +457,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::No,
         lowers_to: Ljos::Models,
         takes_the_line: true,
-        names_types: false,
     },
     // Its line layouts are lowered to Ljós's arrangement (`arrange`); its
     // other types keep the file.
@@ -519,7 +468,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WhereImported,
         lowers_to: Ljos::Layout,
         takes_the_line: true,
-        names_types: true,
     },
     // `Ljos.Ui` has its types as they are.
     Row {
@@ -530,7 +478,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WhereImported,
         lowers_to: Ljos::Ui,
         takes_the_line: false,
-        names_types: true,
     },
     // `Ljos.Ui` has its types as they are.
     Row {
@@ -541,7 +488,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WhereImported,
         lowers_to: Ljos::Ui,
         takes_the_line: false,
-        names_types: true,
     },
     // `Ljos.Ui` has its `VectorImage` as it is.
     Row {
@@ -552,7 +498,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WhereImported,
         lowers_to: Ljos::Ui,
         takes_the_line: false,
-        names_types: true,
     },
     // Its types are QtQuick's, and `Ljos.Ui` has them.
     Row {
@@ -563,7 +508,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::No,
         lowers_to: Ljos::Ui,
         takes_the_line: false,
-        names_types: false,
     },
     // Ljós's controls are Basic's; `QtQuick.Controls` is the style the
     // program starts with, which may be another.
@@ -575,7 +519,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Controls,
         takes_the_line: true,
-        names_types: true,
     },
     Row {
         uri: "QtQuick.Controls.Basic",
@@ -585,7 +528,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Controls,
         takes_the_line: true,
-        names_types: true,
     },
     // Its file, folder, colour, font and message dialogs are
     // `Ljos.Controls.Basic`'s, so its import is one of the controls'.
@@ -597,7 +539,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Controls,
         takes_the_line: true,
-        names_types: true,
     },
     // `Ljos.Models` has the chooser, the table and tree models, the XML
     // model and the folder model as they are (docs/DIALECT.md §4.8): the
@@ -610,7 +551,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Models,
         takes_the_line: true,
-        names_types: true,
     },
     Row {
         uri: "QtQml.XmlListModel",
@@ -620,7 +560,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Models,
         takes_the_line: true,
-        names_types: true,
     },
     Row {
         uri: "Qt.labs.folderlistmodel",
@@ -630,7 +569,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Models,
         takes_the_line: true,
-        names_types: true,
     },
     // `Ljos.Media` has its types as they are, on a line of its own.
     Row {
@@ -641,7 +579,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Media,
         takes_the_line: true,
-        names_types: true,
     },
     // `Ljos.Net` has `NetworkInformation` and the socket as they are, on
     // one line of its own: the last of the two imports' takes it.
@@ -653,7 +590,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Net,
         takes_the_line: true,
-        names_types: true,
     },
     Row {
         uri: "QtWebSockets",
@@ -663,7 +599,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Net,
         takes_the_line: true,
-        names_types: true,
     },
     // The modules of what Qt has in add-ons that Ljós's API has under
     // Qt's names, each on a line of its own: `Ljos.Timeline`,
@@ -679,7 +614,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Timeline,
         takes_the_line: true,
-        names_types: true,
     },
     Row {
         uri: "QtQuick.LocalStorage",
@@ -689,7 +623,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::LocalStorage,
         takes_the_line: true,
-        names_types: true,
     },
     Row {
         uri: "Qt.labs.lottieqt",
@@ -699,7 +632,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Lottie,
         takes_the_line: true,
-        names_types: true,
     },
     Row {
         uri: "QtPositioning",
@@ -709,7 +641,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Positioning,
         takes_the_line: true,
-        names_types: true,
     },
     Row {
         uri: "QtQuick.Particles",
@@ -719,7 +650,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Particles,
         takes_the_line: true,
-        names_types: true,
     },
     Row {
         uri: "QtCore",
@@ -729,7 +659,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Platform,
         takes_the_line: true,
-        names_types: true,
     },
     // `Ljos.Platform.Menus` has its menus as they are, apart from
     // `Ljos.Platform`: a file that imports that for its settings would find
@@ -742,7 +671,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::PlatformMenus,
         takes_the_line: true,
-        names_types: true,
     },
     // `Ljos.Core` has its `Synchronizer` as it is: the import takes
     // `Ljos.Core`'s line, as `QtQml`'s does.
@@ -754,7 +682,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Core,
         takes_the_line: true,
-        names_types: true,
     },
     // `Ljos.Sensors` has its types as they are, on a line of its own.
     Row {
@@ -765,7 +692,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Sensors,
         takes_the_line: true,
-        names_types: true,
     },
     // `Ljos.Pdf` has the document, its models and the viewers as they are,
     // on a line of its own.
@@ -777,7 +703,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Pdf,
         takes_the_line: true,
-        names_types: true,
     },
     // The `Ljos.Scene3D` family has Qt's 3D modules' types as they are,
     // each module on a line of its own.
@@ -789,7 +714,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Scene3D,
         takes_the_line: true,
-        names_types: true,
     },
     Row {
         uri: "QtQuick3D.Helpers",
@@ -799,7 +723,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Scene3DHelpers,
         takes_the_line: true,
-        names_types: true,
     },
     Row {
         uri: "QtQuick3D.Particles3D",
@@ -809,7 +732,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Scene3DParticles,
         takes_the_line: true,
-        names_types: true,
     },
     Row {
         uri: "QtQuick3D.Physics",
@@ -819,7 +741,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Scene3DPhysics,
         takes_the_line: true,
-        names_types: true,
     },
     Row {
         uri: "QtQuick3D.Effects",
@@ -829,7 +750,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Scene3DEffects,
         takes_the_line: true,
-        names_types: true,
     },
     // `RuntimeLoader` is `Ljos.Scene3D`'s, as it is: the import takes
     // a line of its own, which a file importing `QtQuick3D` too has once.
@@ -841,7 +761,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Scene3D,
         takes_the_line: true,
-        names_types: true,
     },
     // Qt's Material style by name is Ljós's: its controls are
     // `Ljos.Controls.Material`'s, and its attached theme the one an item
@@ -856,7 +775,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Material,
         takes_the_line: true,
-        names_types: true,
     },
     // Qt's Universal style by name is Ljós's: its controls are
     // `Ljos.Controls.Universal`'s, drawn from the appearance an item sets
@@ -870,7 +788,6 @@ pub(crate) const ROWS: &[Row] = &[
         described: Described::WithLjos,
         lowers_to: Ljos::Universal,
         takes_the_line: true,
-        names_types: true,
     },
     // Qt's other styles by name are Ljós's looks of the same name (#1273).
     // None has an attached theme of its own: what a file asks of them is
@@ -898,7 +815,6 @@ const fn by_name(uri: &'static str, qt: Qt, ljos: Ljos) -> Row {
         described: Described::WithLjos,
         lowers_to: ljos,
         takes_the_line: true,
-        names_types: true,
     }
 }
 
@@ -955,7 +871,6 @@ pub(crate) static CONTROLS_AS_MATERIAL: Row = Row {
     described: Described::WithLjos,
     lowers_to: Ljos::Material,
     takes_the_line: true,
-    names_types: true,
 };
 
 pub(crate) fn row(uri: &str) -> Option<&'static Row> {
@@ -963,13 +878,12 @@ pub(crate) fn row(uri: &str) -> Option<&'static Row> {
 }
 
 /// The Qt modules a type name is looked up in, in the order the pass looks.
-/// Of those in one group, the type is that of the last imported that has
-/// it. `QtQuick`'s, with `QtQml`'s, are last, and known whether the file
-/// imports `QtQuick` or not. Qt's 3D scenes have a `Camera` as its media
-/// do and a `Material` as Material's style does, and `Qt.labs.platform` a
-/// `Menu` as the controls do: those modules are one group, so a file that
-/// imports two of them names the one it imports last, as Qt does
-/// (`QtQuick.Controls` with no style named comes before them all), and is
+/// Of those in one group, the type is that of the import Qt finds it in
+/// (`scope::Place`). `QtQuick`'s, with `QtQml`'s, are last, and known
+/// whether the file imports `QtQuick` or not. Qt's 3D scenes have a
+/// `Camera` as its media do and a `Material` as Material's style does, and
+/// `Qt.labs.platform` a `Menu` as the controls do: those modules are one
+/// group, so a file that imports two of them names the one Qt does, and is
 /// kept where the lowered file would name the other.
 pub(crate) const LOOKED_UP: &[&[Qt]] = &[
     &[Qt::Layouts],

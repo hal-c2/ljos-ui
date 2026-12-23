@@ -1708,3 +1708,39 @@ fn a_state_writing_a_target_s_font_that_is_no_font_computes_nothing() {
         analysis.reach.dynamic
     );
 }
+
+/// A name two imports have reaches the type the file makes.
+#[test]
+fn a_type_is_reached_in_the_import_it_is_found_in() {
+    let item = "import QtQuick\nItem { }\n";
+    for (imports, name, of_the_kit) in [
+        ("import QtQuick\nimport \"kit\"", "Rectangle", true),
+        ("import \"kit\"\nimport QtQuick", "Rectangle", false),
+        // `QtQuick` only brings QtQml's `Timer`.
+        ("import QtQuick\nimport \"kit\"", "Timer", true),
+        ("import \"kit\"\nimport QtQuick", "Timer", true),
+        (
+            "import \"kit\"\nimport QtQml\nimport QtQuick",
+            "Timer",
+            false,
+        ),
+        // An import comes before the file beside it.
+        ("import QtQuick", "Timer", false),
+    ] {
+        let main = format!("{imports}\nItem {{\n    {name} {{ }}\n}}\n");
+        let (analysis, _) = analyse(&[
+            ("Main.qml", &main),
+            ("Timer.qml", item),
+            ("kit/Timer.qml", item),
+            ("kit/Rectangle.qml", item),
+        ]);
+        let types = analysis.reach.types();
+        assert_eq!(types.contains(name), !of_the_kit, "{main}: {types:?}");
+        let files = &analysis.reach.files;
+        assert_eq!(
+            files.len(),
+            1 + usize::from(of_the_kit),
+            "{main}: {files:?}"
+        );
+    }
+}
