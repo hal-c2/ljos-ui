@@ -4,9 +4,10 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-item.html#implicitWidth-prop
 #   https://doc.qt.io/qt-6/qtqml-syntax-objectattributes.html#read-only-properties
 #   https://doc.qt.io/qt-6/qml-qtquick-propertyanimation.html
+#   https://doc.qt.io/qt-6/qml-qtquick-viewtransition.html
 #   hal-c2/ljos-ui#1615 (a state takes over no implicit size a file may
 #   not assign, nor one behind a read-only alias; an animation moves
-#   neither)
+#   neither, on its own or in a transition)
 # Verified on Qt 6.12.1 (qml6, offscreen).
 
 @qt-parity
@@ -18,8 +19,10 @@ Feature: A state, a Binding or an animation takes over no property a file may no
   refused, as a binding written in the object is. Named through a
   target, it is warned of when the state is entered or the Binding takes
   hold, and the item keeps the size it works out. An animation that names
-  one is warned of when it starts, and moves only the rest; a Behavior
-  or an animation set on one refuses the file.
+  one is warned of when it starts, and moves only the rest, also in the
+  transition of a state, a positioner or a view. One that says no end of
+  its own, a `to` or a PropertyAction's `value`, leaves it without a
+  warning. A Behavior or an animation set on one refuses the file.
 
   Scenario Outline: A file that gives a <type>'s implicit width through its id in a <element> is refused
     Given the file "Taken.qml":
@@ -204,3 +207,88 @@ Feature: A state, a Binding or an animation takes over no property a file may no
       | what          | target | name          | shown | value | moved  |
       | implicit size | label  | implicitWidth | label | 0     | label  |
       | alias         | holder | size          | inner | 10    | holder |
+
+  Scenario Outline: A <view>'s <when> transition that names read-only properties moves the rest and leaves them
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        <view> {
+          width: 100; height: 100
+          <when>: Transition { NumberAnimation { properties: "shut,size,plain"; from: 0; to: 1; duration: 50 } }
+          <items> {
+            objectName: "held"; width: 10; height: 10
+            readonly property real shut: 5; property real plain: 5
+            readonly property alias size: inner.size
+            Item { id: inner; property real size: 10 }
+          }
+        }
+      }
+      """
+    When 300 milliseconds pass
+    Then the log has 1 warnings matching "NumberAnimation: Cannot animate read-only property .shut."
+    And the log has 1 warnings matching "NumberAnimation: Cannot animate read-only property .size."
+    And the property "plain" of "held" is 1
+    And the property "shut" of "held" is 5
+    And the property "size" of "held" is 10
+
+    Examples:
+      | view     | when     | items                                                   |
+      | Column   | populate | Item                                                    |
+      | Row      | populate | Item                                                    |
+      | Flow     | populate | Item                                                    |
+      | ListView | populate | model: 1; delegate: Item                                |
+      | GridView | populate | cellWidth: 20; cellHeight: 20; model: 1; delegate: Item |
+
+  Scenario Outline: A ListView's add transition <that> leaves a read-only property and <says>
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        ListModel { id: rows; objectName: "rows"; function more() { append({ n: 1 }) } }
+        ListView {
+          width: 100; height: 100; model: rows
+          add: Transition { NumberAnimation { properties: "shut,plain"; from: 0; <to> duration: 50 } }
+          delegate: Item {
+            objectName: "held"; width: 10; height: 10
+            readonly property real shut: 5; property real plain: 5
+          }
+        }
+      }
+      """
+    When the method "more" of "rows" is called
+    And 300 milliseconds pass
+    Then the log has <n> warnings matching "Cannot animate read-only property .shut."
+    And the property "shut" of "held" is 5
+    And the property "plain" of "held" is <plain>
+
+    Examples:
+      | that       | says         | to     | n | plain |
+      | with a to  | warns of it  | to: 1; | 1 | 1     |
+      | with no to | says nothing |        | 0 | 5     |
+
+  Scenario Outline: A state's transition with a <animation> on a read-only property leaves it with <n> warnings
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root; objectName: "root"
+        Text { id: label; objectName: "label" }
+        states: State { name: "on"; PropertyChanges { label.x: 9 } }
+        transitions: Transition {
+          <animation> { target: label; property: "implicitWidth"; <end> }
+        }
+      }
+      """
+    When the property "state" of "root" is set to "on"
+    And 500 milliseconds pass
+    Then the log has <n> warnings matching "<animation>: Cannot animate read-only property .implicitWidth."
+    And the property "implicitWidth" of "label" is 0
+    And the property "x" of "label" is 9
+
+    Examples:
+      | animation       | end      | n |
+      | NumberAnimation | to: 40   | 1 |
+      | NumberAnimation | from: 40 | 0 |
+      | PropertyAction  | value: 7 | 1 |
+      | PropertyAction  |          | 0 |

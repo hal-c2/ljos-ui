@@ -778,7 +778,8 @@ fn slots(engine: &Engine, anim: ObjectId, defaults: Option<&Defaults>, quiet: bo
 }
 
 /// [`slots`], and whether every property named was there: one that is not
-/// is warned of unless `quiet`.
+/// is warned of unless `quiet`, and so is one that may not be assigned
+/// ([`refuse`]).
 fn slots_of(
     engine: &Engine,
     anim: ObjectId,
@@ -818,11 +819,7 @@ fn slots_of(
                     // moves either; it runs on with the rest.
                     all = false;
                     if !quiet {
-                        warn(
-                            engine,
-                            anim,
-                            format_args!("Cannot animate read-only property \"{n}\""),
-                        );
+                        refuse(engine, anim, *t, p);
                     }
                 }
                 Ok(p) => out.push(slot(*t, p)),
@@ -907,10 +904,11 @@ fn animated(engine: &Engine, anim: ObjectId) -> Vec<String> {
 /// every changed object when it names none, and without a property name
 /// every changed property of the kind it animates. A property it names
 /// outright that no state changed is its own to move, with its own `to`.
-fn of_changes(
+/// One a file may not assign it moves in neither case ([`refuse`]).
+fn of_changes<'a>(
     engine: &Engine,
     anim: ObjectId,
-    list: &[Change],
+    list: impl IntoIterator<Item = &'a Change>,
     reparented: bool,
     kind: Kind,
 ) -> (Vec<Slot>, Vec<Option<Value>>) {
@@ -921,6 +919,7 @@ fn of_changes(
     }
     let mut slots: Vec<Slot> = Vec::new();
     let mut tos = Vec::new();
+    let mut refused: Vec<(ObjectId, PropIndex)> = Vec::new();
     for c in list {
         let mine = match c.kind {
             ChangeKind::Property => true,
@@ -943,10 +942,18 @@ fn of_changes(
                 .iter()
                 .any(|n| engine.property_index(c.obj, n).ok() == Some(c.prop))
         };
-        if wanted && !slots.iter().any(|s| s.obj == c.obj && s.prop == c.prop) {
-            slots.push(slot);
-            tos.push(Some(c.to.clone()));
+        if !wanted || slots.iter().any(|s| s.obj == c.obj && s.prop == c.prop) {
+            continue;
         }
+        if engine.is_read_only(c.obj, c.prop) {
+            if outright && !refused.contains(&(c.obj, c.prop)) {
+                refused.push((c.obj, c.prop));
+                refuse(engine, anim, c.obj, c.prop);
+            }
+            continue;
+        }
+        slots.push(slot);
+        tos.push(Some(c.to.clone()));
     }
     if outright {
         for t in &targets {
@@ -958,11 +965,10 @@ fn of_changes(
                     continue;
                 }
                 if engine.is_read_only(*t, p) {
-                    warn(
-                        engine,
-                        anim,
-                        format_args!("Cannot animate read-only property \"{n}\""),
-                    );
+                    if !refused.contains(&(*t, p)) {
+                        refused.push((*t, p));
+                        refuse(engine, anim, *t, p);
+                    }
                     continue;
                 }
                 slots.push(Slot::of(engine, *t, p));
@@ -971,6 +977,31 @@ fn of_changes(
         }
     }
     (slots, tos)
+}
+
+/// Warns that an animation names a property a file may not assign, and so
+/// leaves it.
+fn refuse(engine: &Engine, anim: ObjectId, obj: ObjectId, prop: PropIndex) {
+    // Qt 6.12: only of one that has an end of its own to take it to.
+    let own_end = if is_a::<PropertyAction>(engine, anim) {
+        given(engine, anim, PropertyAction::VALUE.index).is_some()
+    } else if is_a::<Animator>(engine, anim) {
+        !is_unset(engine, anim, Animator::TO.index)
+    } else {
+        property_ends(engine, anim, None).1.is_some()
+    };
+    if !own_end {
+        return;
+    }
+    let name = engine
+        .meta_of(obj)
+        .and_then(|m| m.property(prop).map(|p| p.name.clone()))
+        .unwrap_or_default();
+    warn(
+        engine,
+        anim,
+        format_args!("Cannot animate read-only property \"{name}\""),
+    );
 }
 
 /// What an `AnchorAnimation` moves: the place and size of the items a
@@ -1385,27 +1416,17 @@ impl Timed {
                 0,
             )
         } else if is_a::<PropertyAction>(engine, anim) {
-            let (mut slots, mut tos) = aimed(Kind::Any);
-            if let Some(changes) = env.changes {
-                let (more, ends) =
-                    of_changes(engine, anim, &changes.kept, env.reparented, Kind::Any);
-                for (slot, to) in more.into_iter().zip(ends) {
-                    match slots
-                        .iter()
-                        .position(|s| s.obj == slot.obj && s.prop == slot.prop)
-                    {
-                        Some(i) => {
-                            if tos[i].is_none() {
-                                tos[i] = to;
-                            }
-                        }
-                        None => {
-                            slots.push(slot);
-                            tos.push(to);
-                        }
-                    }
-                }
-            }
+            // It sets what the state keeps as it is too.
+            let (slots, tos) = match env.changes {
+                Some(changes) => of_changes(
+                    engine,
+                    anim,
+                    changes.list.iter().chain(&changes.kept),
+                    env.reparented,
+                    Kind::Any,
+                ),
+                None => aimed(Kind::Any),
+            };
             // Without a value of its own it sets what the Behavior it is
             // in was given, or what the state gives the property.
             // One given `undefined` sets the property to what its type has
@@ -1615,23 +1636,27 @@ impl Timed {
 
     /// Gives a run that [`Timed::end_after_pass`] cut the `loops` it was
     /// given again, counted from the pass `t` is in: that pass is the first
-    /// of them.
+    /// of them. The end of the pass the stop let it finish is no end any
+    /// more.
     pub(crate) fn loops_again(&mut self, t: i64, loops: i64) {
         self.loops = if self.pass > 0 && loops < FOREVER {
             (t / self.pass).saturating_add(loops).min(FOREVER)
         } else {
             loops
         };
+        if self.state == State::Done && t < self.total() {
+            self.state = State::Active;
+        }
     }
 
     /// [`Timed::loops_again`] for a start that came from inside an
-    /// advance to `t` (one of its scripts, a handler of what it wrote):
-    /// the end that advance reached, after the pass a stop let it finish,
-    /// is no end any more, and it goes on to `t` with the loops given.
+    /// advance to `t` (one of its scripts):
+    /// where that advance ended the run, it goes on to `t` with the loops
+    /// given.
     pub(crate) fn loops_again_after(&mut self, at: i64, loops: i64, t: i64, cx: &Ctx<'_>) {
+        let ended = self.is_done();
         self.loops_again(at, loops);
-        if self.state == State::Done && (self.loops >= FOREVER || t < self.total()) {
-            self.state = State::Active;
+        if ended && !self.is_done() {
             self.advance(t, cx);
         }
     }

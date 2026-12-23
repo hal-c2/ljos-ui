@@ -52,13 +52,6 @@ struct Run {
     /// stop cut them: a second stop and start in the same pass must not
     /// count from what the first start gave it.
     cut: Cell<i64>,
-    /// Started again from inside its own step (a handler of what it
-    /// wrote), where the timeline is out of reach: the time the start
-    /// came at, for [`Timed::loops_again`] once the step is done with it.
-    again: Cell<Option<i64>>,
-    /// `complete()` came from a handler of what its own step wrote: done
-    /// when that step returns.
-    want_complete: Cell<bool>,
     /// Reached its end in the step just taken.
     at_end: Cell<bool>,
     /// Started by a Behavior: shows `running`, emits nothing.
@@ -113,8 +106,9 @@ impl Driver {
 }
 
 impl Run {
-    /// Steps the timeline to `t`. A step asked for from inside one of its
-    /// own (a handler of what it wrote) waits for the next frame.
+    /// Steps the timeline to `t`. Its callers do it in a batch: a handler
+    /// of what it writes may start, stop or complete the run, so it runs
+    /// once the timeline is let go.
     fn step(&self, engine: &Engine, t: i64) {
         if self.inert {
             return;
@@ -122,30 +116,19 @@ impl Run {
         let Ok(mut timeline) = self.timeline.try_borrow_mut() else {
             return;
         };
-        if let Some(at) = self.again.take() {
-            timeline.loops_again(at, self.cut.get());
-        }
-        let mut end = timeline.advance(engine, t);
-        // A start from a handler of what this step wrote: the end it may
-        // have reached is no end any more, and the run goes on to `t`.
-        while let Some(at) = self.again.take()
-            && !self.gone.get()
-        {
-            end = timeline.loops_again_after(engine, at, self.cut.get(), t);
-        }
-        if end {
+        if timeline.advance(engine, t) {
             self.at_end.set(true);
         }
     }
 
     /// Gives a run that a stop cut the loops it was given again
-    /// ([`Timed::loops_again`]), counted from the pass it is in now; from
-    /// inside its own step, once that step is done with the timeline.
+    /// ([`Timed::loops_again`]), counted from the pass it is in now. From
+    /// a handler of what the step to its end wrote, that is no end any
+    /// more.
     fn loops_again(&self) {
-        let at = self.elapsed.get();
-        match self.timeline.try_borrow_mut() {
-            Ok(mut t) => t.loops_again(at, self.cut.get()),
-            Err(_) => self.again.set(Some(at)),
+        if let Ok(mut t) = self.timeline.try_borrow_mut() {
+            let ended = t.loops_again(self.elapsed.get(), self.cut.get());
+            self.at_end.set(self.at_end.get() && ended);
         }
     }
 }
@@ -285,8 +268,6 @@ fn begin(
         gone: Cell::new(false),
         finishing: Cell::new(false),
         cut: Cell::new(loops),
-        again: Cell::new(None),
-        want_complete: Cell::new(false),
         at_end: Cell::new(false),
         driven,
         silent,
@@ -306,11 +287,17 @@ fn begin(
         // The first moment: `from` values, and whatever takes no time.
         run.step(engine, 0);
     });
-    if run.at_end.get() && !run.gone.get() {
-        finish(engine, &run);
-    }
+    settle(engine, &run);
     if !run.gone.get() {
         engine.request_wake();
+    }
+}
+
+/// After a step: ends the run if that step was its last. One that a
+/// handler of the step stopped, completed or replaced is over already.
+fn settle(engine: &Engine, run: &Rc<Run>) {
+    if run.at_end.get() && !run.gone.get() {
+        finish(engine, run);
     }
 }
 
@@ -369,12 +356,8 @@ fn catch_up(engine: &Engine, run: &Rc<Run>) {
         .saturating_add(micros(now.saturating_since(last)));
     run.elapsed.set(t);
     run.last.set(Some(now));
-    run.step(engine, t);
-    if run.want_complete.take() {
-        complete(engine, run.anim);
-    } else if run.at_end.get() {
-        finish(engine, run);
-    }
+    engine.batch(|| run.step(engine, t));
+    settle(engine, run);
 }
 
 /// `stop()`, or `running` set to false.
@@ -388,6 +371,11 @@ pub(crate) fn stop(engine: &Engine, anim: ObjectId) {
     }
     catch_up(engine, &run);
     if run.gone.get() {
+        // It ended in the catch-up. A run that a handler of that started in
+        // its place is the one to stop, begun now and so caught up.
+        if d.find(anim).is_some() {
+            stop(engine, anim);
+        }
         return;
     }
     if run.paused.replace(false) {
@@ -450,6 +438,10 @@ pub(crate) fn set_paused(engine: &Engine, anim: ObjectId, want: bool) {
     if want {
         catch_up(engine, &run);
         if run.gone.get() {
+            // As in [`stop`]: what a handler started in its place pauses.
+            if d.find(anim).is_some() {
+                set_paused(engine, anim, true);
+            }
             return;
         }
         run.paused.set(true);
@@ -466,13 +458,10 @@ pub(crate) fn set_paused(engine: &Engine, anim: ObjectId, want: bool) {
 /// `complete()`: at its end at once; one without end at the end of the
 /// pass it is in.
 pub(crate) fn complete(engine: &Engine, anim: ObjectId) {
-    let d = driver(engine);
-    let Some(run) = d.find(anim).filter(|r| !r.driven) else {
+    let Some(run) = driver(engine).find(anim).filter(|r| !r.driven) else {
         return;
     };
     let Ok(mut timeline) = run.timeline.try_borrow_mut() else {
-        // From a handler of what its own step wrote: when that returns.
-        run.want_complete.set(true);
         return;
     };
     let end = if timeline.is_endless() {
@@ -484,7 +473,7 @@ pub(crate) fn complete(engine: &Engine, anim: ObjectId) {
     };
     drop(timeline);
     run.elapsed.set(end);
-    run.step(engine, end);
+    engine.batch(|| run.step(engine, end));
     if !run.gone.get() {
         finish(engine, &run);
     }
@@ -638,9 +627,7 @@ pub fn advance(engine: &Engine, now: Time) {
     let mut i = 0;
     while let Some(run) = d.run_at(i) {
         i += 1;
-        if run.at_end.get() && !run.gone.get() {
-            finish(engine, &run);
-        }
+        settle(engine, &run);
     }
     d.ticking.set(None);
 }

@@ -1268,6 +1268,8 @@ Item {
   property bool againOff
   property bool againMoved
   property bool againScript
+  property string ask
+  property string log
   Rectangle { id: box; objectName: "box"; width: 10; height: 10 }
   NumberAnimation {
     id: off; objectName: "off"; target: box; property: "x"; from: 0; to: 100
@@ -1277,10 +1279,30 @@ Item {
   NumberAnimation {
     id: moved; objectName: "moved"; target: box; property: "y"; from: 0; to: 100
     duration: 200; loops: 2; alwaysRunToEnd: true
+    onStarted: log += "started "
+    onStopped: log += "stopped "
+    onFinished: log += "finished "
+  }
+  function tell(anim) {
+    const asked = ask.split(" ")
+    ask = ""
+    for (const one of asked) if (one) anim[one]()
   }
   Connections {
     target: box
-    function onYChanged() { if (againMoved) { againMoved = false; moved.start() } }
+    function onYChanged() {
+      if (againMoved) { againMoved = false; moved.start() }
+      root.tell(moved)
+    }
+  }
+  SequentialAnimation {
+    id: asking; objectName: "asking"
+    onStarted: log += "started "
+    onStopped: log += "stopped "
+    onFinished: log += "finished "
+    NumberAnimation { target: box; property: "z"; from: 0; to: 100; duration: 100 }
+    ScriptAction { script: root.tell(asking) }
+    NumberAnimation { target: box; property: "z"; to: 200; duration: 100 }
   }
   SequentialAnimation {
     id: scripted; objectName: "scripted"; loops: 2; alwaysRunToEnd: true
@@ -1327,6 +1349,154 @@ fn an_animation_started_again_from_a_handler_of_its_value_keeps_all_its_loops() 
     // Resumed between frames, it went on from the next one.
     rig.run_until(ms(450));
     assert!(!rig.flag("moved", "running"));
+}
+
+/// `moved` begun, and at 50 ms a handler of its value told to call `ask`
+/// on it the next time it hears one.
+fn told(ask: &str) -> Rig {
+    let mut rig = Rig::new(AGAIN_FROM_INSIDE);
+    rig.call("moved", "start");
+    rig.run_until(ms(50));
+    rig.set("root", "ask", Value::from(ask));
+    rig
+}
+
+/// A handler that completes the run and starts it again leaves a new run,
+/// whether the value came in a frame, a pause or a stop: what it asked of
+/// the first is not done to the second.
+#[test]
+fn an_animation_completed_and_started_again_by_a_handler_of_its_value_runs_on() {
+    for ask in ["complete restart", "complete start"] {
+        let mut rig = told(ask);
+        rig.run_until(ms(100));
+        assert!(rig.flag("moved", "running"), "{ask}: the new run");
+        assert_eq!(
+            rig.text("root", "log"),
+            "started stopped finished started ",
+            "{ask}"
+        );
+        rig.run_until(ms(430));
+        assert!(rig.flag("moved", "running"), "{ask}: two passes of its own");
+        rig.run_until(ms(500));
+        assert!(!rig.flag("moved", "running"), "{ask}");
+        assert_eq!(rig.num("box", "y"), 100.0, "{ask}");
+
+        let mut rig = told(ask);
+        rig.clock.set(ms(100));
+        rig.call("moved", "pause");
+        assert!(rig.flag("moved", "running"), "{ask}: the new run, paused");
+        assert!(rig.flag("moved", "paused"), "{ask}");
+        assert_eq!(rig.num("box", "y"), 0.0, "{ask}: at its start");
+        rig.call("moved", "resume");
+        rig.run_until(ms(450));
+        assert!(rig.flag("moved", "running"), "{ask}");
+        rig.run_until(ms(550));
+        assert!(!rig.flag("moved", "running"), "{ask}");
+        assert_eq!(rig.num("box", "y"), 100.0, "{ask}");
+
+        let mut rig = told(ask);
+        rig.clock.set(ms(100));
+        rig.call("moved", "stop");
+        assert!(!rig.flag("moved", "running"), "{ask}: the new run stopped");
+        assert_eq!(
+            rig.text("root", "log"),
+            "started stopped finished started ",
+            "{ask}"
+        );
+        rig.run_until(ms(350));
+        assert_eq!(
+            rig.text("root", "log"),
+            "started stopped finished started stopped finished ",
+            "{ask}: at the end of its first pass"
+        );
+    }
+}
+
+/// One completed and then stopped by a handler is over at its end value,
+/// with one `stopped`.
+#[test]
+fn an_animation_completed_and_stopped_by_a_handler_of_its_value_ends_at_its_end() {
+    for ask in ["complete", "complete stop"] {
+        for paused in [false, true] {
+            let mut rig = told(ask);
+            if paused {
+                rig.clock.set(ms(100));
+                rig.call("moved", "pause");
+            } else {
+                rig.run_until(ms(100));
+            }
+            assert!(!rig.flag("moved", "running"), "{ask}");
+            assert!(!rig.flag("moved", "paused"), "{ask}");
+            assert_eq!(rig.num("box", "y"), 100.0, "{ask}");
+            assert_eq!(
+                rig.text("root", "log"),
+                "started stopped finished ",
+                "{ask}"
+            );
+        }
+    }
+}
+
+/// The value the cut run ends on starts it again: that end is none any
+/// more, in a frame as in a pause.
+#[test]
+fn an_animation_started_again_by_a_handler_of_its_last_value_runs_on() {
+    for paused in [false, true] {
+        let mut rig = Rig::new(AGAIN_FROM_INSIDE);
+        rig.call("moved", "start");
+        rig.run_until(ms(150));
+        rig.call("moved", "stop");
+        rig.set("root", "againMoved", Value::Bool(true));
+        // Past the end of the pass, so that the value heard is its last.
+        rig.clock.set(ms(260));
+        if paused {
+            rig.call("moved", "pause");
+            rig.call("moved", "resume");
+        }
+        rig.frames_now();
+        assert!(!rig.flag("root", "againMoved"), "the handler ran");
+        assert!(rig.flag("moved", "running"));
+        assert_eq!(
+            rig.text("root", "log"),
+            "started ",
+            "neither stopped nor finished"
+        );
+        rig.run_until(ms(1000));
+        assert!(!rig.flag("moved", "running"));
+        assert_eq!(rig.text("root", "log"), "started stopped finished ");
+    }
+}
+
+/// What an animation's own script asks of it, as qml6 6.12.1 does it:
+/// completed, it is over there, and started again after that it is a new
+/// run.
+#[test]
+fn an_animation_its_own_script_completes_is_over_and_may_start_again() {
+    for (ask, again) in [
+        ("complete", false),
+        ("complete stop", false),
+        ("complete start", true),
+        ("complete restart", true),
+    ] {
+        let mut rig = Rig::new(AGAIN_FROM_INSIDE);
+        rig.set("root", "ask", Value::from(ask));
+        rig.call("asking", "start");
+        rig.run_until(ms(120));
+        assert_eq!(rig.text("root", "ask"), "", "{ask}: the script ran");
+        assert_eq!(rig.flag("asking", "running"), again, "{ask}");
+        let once = "started stopped finished ";
+        if again {
+            assert_eq!(rig.text("root", "log"), format!("{once}started "), "{ask}");
+        }
+        rig.run_until(ms(500));
+        assert!(!rig.flag("asking", "running"), "{ask}");
+        assert_eq!(rig.num("box", "z"), 200.0, "{ask}");
+        assert_eq!(
+            rig.text("root", "log"),
+            once.repeat(1 + usize::from(again)),
+            "{ask}"
+        );
+    }
 }
 
 /// Started again by one of its own scripts while it runs out: the step
@@ -1392,6 +1562,13 @@ Item {
   PropertyAction {
     objectName: "tall"; target: label; property: "implicitHeight"; value: 77
   }
+  NumberAnimation {
+    objectName: "nowhere"; target: label; property: "implicitWidth"
+    from: 0; duration: 50
+  }
+  PropertyAction {
+    objectName: "nothing"; target: label; property: "implicitHeight"
+  }
 }
 "#;
 
@@ -1430,5 +1607,125 @@ fn an_animation_that_names_a_read_only_property_moves_the_rest_and_warns() {
             warned.iter().any(|w| w.contains(&want)),
             "{want} in {warned:?}"
         );
+    }
+}
+
+/// Without an end of its own to take the property to, it says nothing.
+#[test]
+fn an_animation_without_an_end_says_nothing_of_a_read_only_property() {
+    let mut rig = Rig::new(READ_ONLY_TARGETS);
+    let width = rig.num("label", "implicitWidth");
+    let height = rig.num("label", "implicitHeight");
+    rig.e.take_log();
+    for name in ["nowhere", "nothing"] {
+        rig.call(name, "start");
+    }
+    rig.run_until(ms(200));
+    assert_eq!(rig.num("label", "implicitWidth"), width);
+    assert_eq!(rig.num("label", "implicitHeight"), height);
+    let said = rig.e.take_log();
+    assert!(said.is_empty(), "{said:?}");
+}
+
+/// In a transition too, whether it is a state's, a positioner's or a
+/// view's, and however what it names came to be in it: Qt 6.12 warns only
+/// where the animation has an end of its own.
+#[test]
+fn a_transition_that_names_a_read_only_property_moves_the_rest() {
+    let state = |animation: &str| {
+        format!(
+            r#"import QtQuick
+Item {{
+  id: root; objectName: "root"
+  Item {{ id: held; objectName: "held"; readonly property real shut: 5 }}
+  states: State {{ name: "on"; PropertyChanges {{ target: held; opacity: 0.5 }} }}
+  transitions: Transition {{ {animation} }}
+}}
+"#
+        )
+    };
+    let positioner = |when: &str, animation: &str| {
+        format!(
+            r#"import QtQuick
+Item {{
+  objectName: "root"
+  Column {{
+    {when}: Transition {{ {animation} }}
+    Item {{
+      objectName: "held"; width: 9; height: 9; visible: {}
+      readonly property real shut: 5
+    }}
+  }}
+}}
+"#,
+            when == "populate"
+        )
+    };
+    let view = |animation: &str| {
+        format!(
+            r#"import QtQuick
+Item {{
+  objectName: "root"
+  ListView {{
+    width: 99; height: 99; model: 1
+    populate: Transition {{ {animation} }}
+    delegate: Item {{ objectName: "held"; width: 9; height: 9; readonly property real shut: 5 }}
+  }}
+}}
+"#
+        )
+    };
+    let number = |to: &str| {
+        format!(r#"NumberAnimation {{ properties: "shut,opacity"; from: 0; {to}duration: 50 }}"#)
+    };
+    for (source, warnings) in [
+        (
+            state(r#"NumberAnimation { target: held; property: "shut"; to: 9; duration: 50 }"#),
+            1,
+        ),
+        (
+            state(r#"NumberAnimation { target: held; property: "shut"; duration: 50 }"#),
+            0,
+        ),
+        (
+            state(r#"PropertyAction { target: held; property: "shut"; value: 9 }"#),
+            1,
+        ),
+        (
+            state(r#"PropertyAction { target: held; property: "shut" }"#),
+            0,
+        ),
+        (positioner("add", &number("to: 0.5; ")), 1),
+        (positioner("populate", &number("to: 0.5; ")), 1),
+        (positioner("add", &number("")), 0),
+        (view(&number("to: 0.5; ")), 1),
+        (view(&number("")), 0),
+    ] {
+        let mut rig = Rig::new(&source);
+        if source.contains("states:") {
+            rig.set("root", "state", Value::from("on"));
+        } else if !rig.flag("held", "visible") {
+            rig.frames_now();
+            rig.set("held", "visible", Value::Bool(true));
+        }
+        rig.run_until(ms(30));
+        assert_eq!(rig.num("held", "shut"), 5.0, "midway: {source}");
+        rig.run_until(ms(300));
+        assert_eq!(rig.num("held", "shut"), 5.0, "{source}");
+        let ends = if warnings == 1 || source.contains("states:") {
+            0.5
+        } else {
+            1.0
+        };
+        assert_eq!(rig.num("held", "opacity"), ends, "{source}");
+        let log = rig.e.take_log();
+        let said = log
+            .iter()
+            .filter(|l| {
+                l.message
+                    .contains("Cannot animate read-only property \"shut\"")
+            })
+            .count();
+        assert_eq!(said, warnings, "{source}: {log:?}");
     }
 }
