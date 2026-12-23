@@ -1372,14 +1372,15 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             }
 
             if matches!(kind, Kind::As | Kind::Satisfies) {
-                if self.cur_token().is_on_new_line() {
+                if self.cur_token().is_on_new_line() && !self.at_qml_cast() {
                     break;
                 }
                 self.bump_any();
                 let type_annotation = self.parse_ts_type();
                 let span = self.end_span(lhs_start);
                 lhs = if kind == Kind::As {
-                    if !self.is_ts {
+                    // Qt casts in the plain JavaScript a document imports too.
+                    if !self.is_ts && !self.lexer.qml {
                         self.error(diagnostics::as_in_ts(span));
                     }
                     Expression::new_ts_as_expression(span, lhs, type_annotation, self)

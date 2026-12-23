@@ -75,7 +75,8 @@ pub struct Edit {
     pub span: Span,
     pub pieces: Vec<Piece>,
     /// The keyword of the `match`, `is` or `|>` the edit writes away; None for
-    /// what an `is` declares at the start of its statement.
+    /// what an `is` declares at the start of its statement, and for the `;`
+    /// of a typed document's statement that a line starting with `as` ends.
     pub keyword: Option<Span>,
 }
 
@@ -408,6 +409,16 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
     fn sugar_unlowered(&mut self, span: Span, keyword: Span) {
         let pieces = vec![text("(undefined)", keyword)];
         self.sugar.edits.push(Edit { span, pieces, keyword: Some(keyword) });
+    }
+
+    /// Writes the `;` a statement was left without, before the token that
+    /// starts the next one. Each operand that ends there comes here.
+    pub(crate) fn sugar_end_statement(&mut self) {
+        let span = Span::empty(self.cur_start());
+        if !self.sugar.edits.iter().any(|edit| edit.span == span) {
+            let pieces = vec![text(";", Span::empty(self.prev_token_end))];
+            self.sugar.edits.push(Edit { span, pieces, keyword: None });
+        }
     }
 
     /// The end of a clause: `;`, which may be left out before `}`.

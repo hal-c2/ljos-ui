@@ -19,13 +19,14 @@ use oxc_ast::ast::{
 use oxc_diagnostics::Diagnostics;
 use oxc_span::{GetSpan, Span};
 use oxc_str::Str;
+use oxc_syntax::precedence::Precedence;
 
 use crate::{
     ParserImpl,
     config::ParserConfig,
     context::{Context, StatementContext},
     diagnostics::{self, ParserDiagnostic},
-    js::FunctionKind,
+    js::{FunctionKind, operator::kind_to_precedence},
     lexer::{Kind, Token},
 };
 
@@ -63,7 +64,54 @@ pub type QmlParserReturn<'a> = LjosParserReturn<'a>;
 // rename-qml: keep-end
 
 impl<'a, C: ParserConfig> ParserImpl<'a, C> {
-    pub(crate) fn parse_qml(mut self) -> LjosParserReturn<'a> {
+    /// Whether the `as` that starts a line of QML's script casts the operand
+    /// before it, as it does in Qt. TypeScript ends the statement there, and
+    /// so does a typed document, where an edit writes the `;`: its scripts are
+    /// parsed again out of the document, with nothing to say they are typed.
+    ///
+    /// DECISION: only where a type's name follows, alone or in parentheses,
+    /// and what comes after the parentheses, on that line or the next, does
+    /// not go on as a call does. Any other line is the statement JavaScript
+    /// makes of it (`as = 2`, `as(4)`, `as(a).b`), though Qt refuses the
+    /// first and casts in the others, to what `(a).b` gives. A line break
+    /// before the `.b` changes nothing, there or here.
+    pub(crate) fn at_qml_cast(&mut self) -> bool {
+        let casts = self.lexer.qml
+            && self.at(Kind::As)
+            && self.lookahead(|p| {
+                p.bump_any(); // `as`
+                let parenthesized = p.eat(Kind::LParen);
+                if !p.cur_kind().is_identifier() || matches!(p.cur_kind(), Kind::As | Kind::Satisfies) {
+                    return false;
+                }
+                if !parenthesized {
+                    return true;
+                }
+                p.bump_any();
+                while p.eat(Kind::Dot) {
+                    p.bump_any();
+                }
+                p.eat(Kind::RParen)
+                    && !(matches!(
+                        p.cur_kind(),
+                        Kind::Dot
+                            | Kind::QuestionDot
+                            | Kind::LParen
+                            | Kind::LBrack
+                            | Kind::NoSubstitutionTemplate
+                            | Kind::TemplateHead
+                    ) || kind_to_precedence(p.cur_kind())
+                        .is_some_and(|next| next > Precedence::Compare))
+            });
+        if casts && self.typed {
+            self.sugar_end_statement();
+            return false;
+        }
+        casts
+    }
+
+    pub(crate) fn parse_qml(mut self, typed: bool) -> LjosParserReturn<'a> {
+        self.typed = typed;
         let document = self.parse_qml_document();
 
         let mut panicked = false;
@@ -165,6 +213,11 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             }
         };
         self.qml_end_statement(start);
+        // As `ljos_syntax::pragma_says` reads it: a name or a string, and the
+        // last of a list.
+        if name == "Scripts" && values.last().is_some_and(|last| last.text == "JavaScript") {
+            self.typed = false;
+        }
         LjosPragma { span: self.end_span(start), name, value, values }
     }
 

@@ -254,6 +254,48 @@ Feature: ljos migrate writes qsTr as a tagged template
       Item { property string open: t({ message: "Open", context: "My Page" }) }
       """
 
+  Scenario: A text whose value is cast keeps its translation
+    A typed script has no `as`, so the file's scripts stay JavaScript.
+    Given the file "Door.qml":
+      """qml
+      import QtQuick
+      Item {
+        property var n: 3
+        property string close: qsTr("Close %1").arg(n as int)
+      }
+      """
+    And the file "app_is.ts":
+      """xml
+      <TS version="2.1" language="is">
+      <context><name>Door</name>
+        <message><source>Close %1</source><translation>Loka %1</translation></message></context>
+      </TS>
+      """
+    When the author runs "ljos migrate --write --catalogue app_is.ts ."
+    Then the file "Door.ljos" is:
+      """ljos
+      pragma Scripts: JavaScript
+      import Ljos.Ui
+      import Ljos.Core
+      Item {
+        property unknown n: 3
+        property string close: t`Close ${n as int}`
+      }
+      """
+    And the file "is.po" is:
+      """po
+      msgid ""
+      msgstr ""
+      "MIME-Version: 1.0\n"
+      "Content-Type: text/plain; charset=UTF-8\n"
+      "Content-Transfer-Encoding: 8bit\n"
+      "Language: is\n"
+      "X-Generator: ljos i18n extract\n"
+
+      msgid "Close {0}"
+      msgstr "Loka {0}"
+      """
+
   Scenario: A file migrated in a later run finds the text still in its own context
     A project migrated a file at a time asks the whole catalogue, not only the
     files of one run, whether a text is translated two ways.

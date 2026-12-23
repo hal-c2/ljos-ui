@@ -225,12 +225,17 @@ fn same_module(a: &str, b: &str) -> Result<(), String> {
 fn document(source: &str, ljos: bool) -> Result<String, Error> {
     let source = normalise(source);
     let allocator = ljos_syntax::Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, &source);
+    let scripts = if ljos {
+        ljos_syntax::Scripts::Typed
+    } else {
+        ljos_syntax::Scripts::Qml
+    };
+    let parsed = ljos_syntax::parse_as(&allocator, &source, scripts);
     if !parsed.is_ok() {
         return Err(Error::Syntax(syntax_errors(&parsed, &source)));
     }
     let out = layout::print(&source, &parsed, ljos);
-    let again = ljos_syntax::parse(&allocator, &out);
+    let again = ljos_syntax::parse_as(&allocator, &out, scripts);
     if !again.is_ok() {
         let first = syntax_errors(&again, &out)
             .first()

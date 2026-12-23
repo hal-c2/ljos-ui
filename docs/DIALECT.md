@@ -3696,7 +3696,10 @@ read it:
   calls, from `ljos_syntax`, which builds to wasm:
   - `ljos_syntax::parse_lowered(allocator, source)` for a QML file: the
     tree of the desugared text, which is `source` itself when nothing
-    in it needs the desugar, and the `SpanMap` back to `source`;
+    in it needs the desugar, and the `SpanMap` back to `source`. A
+    `.ljos` file is `parse_lowered_as(allocator, source,
+    Scripts::Typed)`, which ends a statement at a line break before
+    `as` (§4.24), as `parse_as` does where `parse` keeps the syntax;
   - `ljos_syntax::desugar(text)` for an `.lts` module, or a `.ts` one,
     before it is run or given to TypeScript: plain TypeScript, line for
     line, with its `SpanMap` and the syntax errors at the input's spans;
@@ -4049,6 +4052,17 @@ as §6 describes it.
   file under it still has typed properties, bound components, the prelude
   and no `Qt`, so a migrated file is in Ljós's API at once and its scripts
   are typed later (§8).
+
+  DECISION: a line may start with the `as` of a cast (`label`, and `as Text`
+  on the next line) in Qt's QML and the `.js` scripts it imports, where Qt
+  reads it so, and under that pragma, whose scripts are that QML's. What
+  reads such a script without running it (`ljos check`, a save while the
+  program runs, `ljos i18n extract`, `ljos migrate`) takes the cast too. A
+  typed `.ljos` file, a `.ts` and an `.lts` keep TypeScript's rule, by which
+  the line before has ended: `as Text` is an error there, and `as(value)`
+  calls a function named `as`. Where the cast is allowed, `as(value)` is one
+  too, unless it goes on as a call does (`as(value).trim()`), on the same
+  line or the next: then it calls the function there as well.
 
 **The prelude.** A `.ljos` file sees `Ljos.Ui`, `Ljos.Core` and
 `Ljos.Layout` without importing them, as a Rust file sees `std`'s prelude

@@ -411,6 +411,19 @@ mod parser_parse {
         /// TypeScript source type to accept QML's type annotations on functions.
         /// Spans in the result are offsets into `source_text`.
         pub fn parse_qml(self) -> qml::LjosParserReturn<'a> {
+            self.parse_document(false)
+        }
+
+        /// Parse a document whose scripts are TypeScript, unless it says
+        /// `pragma Scripts: JavaScript`: a line that starts with `as` starts a
+        /// statement there, where [`parse_qml`](Self::parse_qml) reads QML's cast.
+        /// Its edits write the `;` before such a line, so what they make reads the
+        /// same whichever way it is parsed.
+        pub fn parse_typed_qml(self) -> qml::LjosParserReturn<'a> {
+            self.parse_document(true)
+        }
+
+        fn parse_document(self, typed: bool) -> qml::LjosParserReturn<'a> {
             if let Some(config) = self.runtime_config() {
                 parse_qml_with_runtime_config(
                     self.allocator,
@@ -418,6 +431,7 @@ mod parser_parse {
                     self.source_type,
                     self.options,
                     config,
+                    typed,
                 )
             } else {
                 ParserImpl::<C>::new(
@@ -428,7 +442,7 @@ mod parser_parse {
                     self.config,
                     UniquePromise::new(),
                 )
-                .parse_qml()
+                .parse_qml(typed)
             }
         }
 
@@ -583,6 +597,7 @@ mod parser_parse {
         source_type: SourceType,
         options: ParseOptions,
         config: RuntimeParserConfig,
+        typed: bool,
     ) -> qml::LjosParserReturn<'a> {
         ParserImpl::<RuntimeParserConfig>::new(
             allocator,
@@ -592,7 +607,7 @@ mod parser_parse {
             config,
             UniquePromise::new(),
         )
-        .parse_qml()
+        .parse_qml(typed)
     }
 
     #[inline(never)]
@@ -708,6 +723,10 @@ struct ParserImpl<'a, C: ParserConfig> {
 
     /// Ljós: `match`, `is` and `|>`, read as text edits (see `qml/sugar.rs`).
     sugar: qml::sugar::Sugar,
+
+    /// Ljós: the scripts of the document are TypeScript, which ends the
+    /// statement where a line starts with `as`.
+    typed: bool,
 }
 
 impl<'a, C: ParserConfig> ParserImpl<'a, C> {
@@ -741,6 +760,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             module_record_builder: ModuleRecordBuilder::new(allocator, source_type),
             is_ts: source_type.is_typescript(),
             sugar: qml::sugar::Sugar::default(),
+            typed: false,
         }
     }
 

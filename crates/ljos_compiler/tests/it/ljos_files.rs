@@ -1,7 +1,7 @@
 //! A session's files keep the extension they have on disk (docs/DIALECT.md
 //! §4.23) as they are renamed while it runs.
 
-use ljos_compiler::ReloadSession;
+use ljos_compiler::{Code, Project, ReloadSession, compile_file};
 use ljos_front::QtTypeOracle;
 use ljos_ir::Dialect;
 
@@ -89,4 +89,42 @@ fn a_save_in_one_of_two_directories_comes_with_its_text_and_its_extension() {
     // What was read is Qt's QML, whatever the disk has by now.
     s.set_file_read("Gauge", Dialect::Qml, "import QtQuick\nItem { width: 1 }\n");
     assert_eq!(s.dialect("Gauge"), Dialect::Qml);
+}
+
+// TypeScript has the line before `as` ended at each of JavaScript's line
+// ends, in a comment too, so there is no cast to refuse.
+#[test]
+fn a_typed_file_ends_the_line_before_as_at_every_line_end() {
+    let codes = |between: &str| {
+        let mut project = Project::new(QtTypeOracle);
+        project.add_ljos(
+            "Main",
+            format!(
+                "import Ljos.Ui\nItem {{\n  function f(n: number): number {{ return n{between}as number }}\n}}\n"
+            ),
+        );
+        let found = match compile_file(&project, "Main") {
+            Ok(compiled) => compiled.diagnostics,
+            Err(found) => found,
+        };
+        let codes: Vec<Code> = found.into_iter().map(|d| d.code).collect();
+        (
+            codes.contains(&Code::Syntax),
+            codes.contains(&Code::TsNoCast),
+        )
+    };
+    assert_eq!(codes(" "), (false, true));
+    for end in ["\n", "\r", "\r\n", "\u{2028}", "\u{2029}"] {
+        assert_eq!(codes(end), (true, false), "{end:?}");
+        assert_eq!(
+            codes(&format!(" // the count{end}")),
+            (true, false),
+            "{end:?}"
+        );
+        assert_eq!(
+            codes(&format!(" /* the{end}count */ ")),
+            (true, false),
+            "{end:?}"
+        );
+    }
 }

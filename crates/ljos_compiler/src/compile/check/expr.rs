@@ -25,6 +25,7 @@ use ljos_syntax::{
 };
 use oxc_ast_visit::Visit;
 
+use super::super::past_comments;
 use super::duplicates::Twice;
 use super::members::{Member, Members};
 use super::module::{Space, bases_first, is_value, listed};
@@ -5974,17 +5975,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let constant = is_const(&cast.type_annotation);
                 self.const_literal = constant;
                 let ty = self.expr(&cast.expression, None);
+                let end = cast.expression.span().end;
+                let after = self.text(Span::new(end, cast.type_annotation.span().start));
+                let before = after.len() - past_comments(after).len();
+                let at = end + before as u32;
                 if constant {
                     return ty;
                 }
-                let (end, start) = (
-                    cast.expression.span().end,
-                    cast.type_annotation.span().start,
-                );
-                let at = self
-                    .text(Span::new(end, start))
-                    .find("as")
-                    .map_or(end, |at| end + at as u32);
                 self.cast("as", Span::new(at, at + 2));
                 self.level(cast.span);
                 self.annot(&cast.type_annotation)

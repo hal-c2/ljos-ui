@@ -108,12 +108,11 @@ pub fn extract_js(source: &str, stem: &str) -> Extraction {
         (without_directives(source), scripts)
     };
     let allocator = Allocator::default();
-    let source_type = if module {
-        SourceType::mjs()
+    let parsed = if module {
+        Parser::new(&allocator, &text, SourceType::mjs()).parse()
     } else {
-        SourceType::script()
+        crate::script::parse_script(&allocator, &text)
     };
-    let parsed = Parser::new(&allocator, &text, source_type).parse();
     if module {
         scripts = module_scripts(&parsed.program.body);
     }
@@ -846,6 +845,16 @@ mod tests {
             ),
             ("util", "JS", 5, Some("from a script"))
         );
+    }
+
+    #[test]
+    fn a_js_file_that_casts_gives_its_texts() {
+        let found = extract_js(
+            "function f(n) { return qsTr(\"JS %1\").arg(n\n  as int) }\n",
+            "util",
+        );
+        assert_eq!(found.syntax_errors, 0);
+        assert_eq!(found.messages[0].source, "JS %1");
     }
 
     #[test]
