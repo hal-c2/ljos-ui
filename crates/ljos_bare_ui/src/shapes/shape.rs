@@ -7,11 +7,10 @@
 //!   is taken to reach;
 //! - the implicit size reaches from the Shape's origin to the far corner
 //!   of `boundingRect`;
-//! - with `Shape.FillContains`, `contains()` takes a point only where a
-//!   path encloses it.
+//! - with `Shape.FillContains`, `contains()` and a finger take a point only
+//!   where a path encloses it.
 //!
-//! Left out: the pointer's use of `containsMode`, as a device has no
-//! pointer handling yet, and picture fills (see `shape_path`).
+//! Left out: picture fills (see `shape_path`).
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -150,13 +149,8 @@ impl Shape {
     /// inside it, by `containsMode`.
     #[ljos(invokable)]
     fn contains(cx: &Cx, point: Point) -> bool {
-        let (engine, obj) = (cx.engine, cx.this);
-        if num(engine, obj, Shape::CONTAINS_MODE.index) as i32 == FILL_CONTAINS {
-            return fill_holds(engine, obj, kurbo::Point::new(point.x, point.y));
-        }
-        let width = num(engine, obj, Item::WIDTH.index);
-        let height = num(engine, obj, Item::HEIGHT.index);
-        point.x >= 0.0 && point.y >= 0.0 && point.x < width && point.y < height
+        let p = kurbo::Point::new(point.x, point.y);
+        crate::containment::contains(cx.engine, cx.this, p)
     }
 }
 
@@ -239,6 +233,14 @@ fn fill_holds(engine: &Engine, shape: ObjectId, p: kurbo::Point) -> bool {
         .into_iter()
         .filter_map(|path| geometry(engine, path))
         .any(|g| encloses(&g.path, p))
+}
+
+/// Whether `obj`, a Shape that takes points by its fill, holds `p`; none
+/// for any other item, which is its rectangle (tracked).
+pub(crate) fn fill_contains(engine: &Engine, obj: ObjectId, p: kurbo::Point) -> Option<bool> {
+    (engine.inherits(obj, Shape::static_meta())
+        && num(engine, obj, Shape::CONTAINS_MODE.index) as i32 == FILL_CONTAINS)
+        .then(|| fill_holds(engine, obj, p))
 }
 
 /// Paints `obj`, a `Shape` (tracked: the scene's paint effect for the item

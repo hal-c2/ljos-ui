@@ -22,8 +22,8 @@ pub use path::{
     Path, PathAngleArc, PathArc, PathAttribute, PathCubic, PathCurve, PathLine, PathMove,
     PathMultiline, PathPercent, PathPolyline, PathQuad, PathRectangle, PathSvg,
 };
-pub(crate) use shape::takes_pointer;
 pub use shape::{Shape, ShapePaint};
+pub(crate) use shape::{fill_contains, takes_pointer};
 pub use shape_path::ShapePath;
 pub(crate) use shape_path::dashes;
 

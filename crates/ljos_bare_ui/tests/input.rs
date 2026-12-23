@@ -515,6 +515,109 @@ fn a_finger_lifted_where_the_item_no_longer_is_is_no_tap() {
     }
 }
 
+/// Two chips that overlap, each with a `containmentMask` that gives the
+/// other its half; a dot with a wide target of its own, in a box that clips
+/// or not.
+const MASKED: &str = r#"
+import Ljos.Core
+import Ljos.Ui
+
+Item {
+    id: root
+    objectName: "root"
+    width: 200
+    height: 200
+    property string log: ""
+
+    Item {
+        id: left
+        objectName: "left"
+        x: 20
+        y: 20
+        width: 24
+        height: 24
+        containmentMask: Item { width: 18; height: 24 }
+        Tap { onTapped: root.log += "left " }
+    }
+
+    Item {
+        id: right
+        objectName: "right"
+        x: 32
+        y: 20
+        width: 24
+        height: 24
+        containmentMask: Object {
+            function contains(p: point): bool { return p.x >= 6 && p.x < 24 }
+        }
+        Tap { onTapped: root.log += "right " }
+    }
+
+    Item {
+        objectName: "box"
+        x: 100
+        y: 100
+        width: 20
+        height: 20
+
+        Item {
+            id: dot
+            objectName: "dot"
+            width: 20
+            height: 20
+            containmentMask: Item { x: -20; y: -20; width: 60; height: 60 }
+            Tap {
+                gesturePolicy: Tap.ReleaseWithinBounds
+                onTapped: root.log += "dot "
+            }
+        }
+    }
+}
+"#;
+
+#[test]
+fn a_finger_finds_an_item_where_its_containment_mask_says() {
+    for (x, y, heard) in [
+        (22, 30, "left "),
+        (37, 30, "left "),
+        (38, 30, "right "),
+        (54, 30, "right "),
+        (110, 110, "dot "),
+        (85, 110, "dot "),
+        (135, 135, "dot "),
+        (75, 110, ""),
+        (145, 110, ""),
+    ] {
+        let app = load(MASKED);
+        app.tap(x, y);
+        let log = app.read("root", "log").to_js_string();
+        assert_eq!(log.as_str(), heard, "at {x}, {y}");
+    }
+}
+
+/// What an item is in clips by its rectangle, whatever the item's mask, and
+/// a mask that is gone leaves the rectangle.
+#[test]
+fn a_containment_mask_reaches_no_further_than_a_clip() {
+    let app = load(MASKED);
+    let log = || app.read("root", "log").to_js_string().as_str().to_owned();
+    app.engine
+        .write_by_name(app.find("box"), "clip", Value::Bool(true))
+        .expect("clip");
+    app.tap(85, 110);
+    assert_eq!(log(), "");
+    app.tap(110, 110);
+    assert_eq!(log(), "dot ");
+    app.engine
+        .write_by_name(app.find("left"), "containmentMask", Value::Null)
+        .expect("containmentMask");
+    app.engine
+        .write_by_name(app.find("right"), "visible", Value::Bool(false))
+        .expect("visible");
+    app.tap(42, 30);
+    assert_eq!(log(), "dot left ");
+}
+
 /// A `Tap` waiting for a mouse, for a pointer that is no finger, or for
 /// Control held takes no finger: the panel is a touch screen and no key is
 /// held on it.

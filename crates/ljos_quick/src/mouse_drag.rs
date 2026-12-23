@@ -28,6 +28,7 @@ use std::collections::HashMap;
 use ljos_engine::{Engine, LjosType, LogLevel, ObjectId, PropIndex, Value, WriteKind};
 use ljos_render::kurbo;
 
+use crate::containment::contains_point;
 use crate::input::{MouseArea, MouseButtons, PointerEvent};
 use crate::item::{Item, is_a, is_item, num, scene_transform};
 use crate::scene::{self, SCENE_CATEGORY};
@@ -276,7 +277,7 @@ fn filters(engine: &Engine, m: ObjectId, p: &Props, ev: &PointerEvent) -> bool {
         && target(engine, m, p).is_some()
         && scene::mouse_area_enabled(engine, m)
         && num(engine, m, MouseArea::ACCEPTED_BUTTONS.index) as i32 & button != 0
-        && scene::contains_local(engine, m, local(engine, m, ev.pos))
+        && contains_point(engine, m, local(engine, m, ev.pos))
 }
 
 /// `child` is about to take a press. The areas around it that filter
@@ -399,7 +400,7 @@ fn unpress_watcher(engine: &Engine, m: ObjectId) {
 
 fn watcher_moved(engine: &Engine, m: ObjectId, ev: &PointerEvent) {
     let at = scene::local_point(engine, m, ev.pos);
-    let inside = scene::contains_local(engine, m, at);
+    let inside = contains_point(engine, m, at);
     if scene::set_contains(engine, m, inside) {
         scene::emit(engine, m, if inside { "entered" } else { "exited" }, &[]);
     }
@@ -409,7 +410,7 @@ fn watcher_moved(engine: &Engine, m: ObjectId, ev: &PointerEvent) {
 
 fn watcher_released(engine: &Engine, m: ObjectId, ev: &PointerEvent, click: bool) {
     let at = scene::local_point(engine, m, ev.pos);
-    let click = click && scene::contains_local(engine, m, at);
+    let click = click && contains_point(engine, m, at);
     scene::set_mouse_pos(engine, m, at);
     scene::set_pressed(engine, m, false);
     scene::set(engine, m, MouseArea::PRESSED_BUTTONS.index, Value::Int(0));

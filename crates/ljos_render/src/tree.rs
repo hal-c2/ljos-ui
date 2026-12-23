@@ -118,6 +118,18 @@ pub enum TreeError {
     WouldCycle,
 }
 
+bitflags! {
+    /// What hit testing does with a node. One byte: a node's small fields
+    /// fill their words, and one more makes every node 8 bytes larger.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) struct Hits: u8 {
+        /// It may be hit.
+        const TESTED = 1 << 0;
+        /// It may be hit outside its rectangle too.
+        const BEYOND = 1 << 1;
+    }
+}
+
 /// One node. Read through accessors; mutate through [`RenderTree`] setters so
 /// the dirty flags stay correct.
 #[derive(Debug)]
@@ -148,7 +160,7 @@ pub struct RenderNode {
     /// composed, so it is hit tested and an effect can draw it.
     pub(crate) drawn: bool,
     pub(crate) z: f32,
-    pub(crate) hit_testable: bool,
+    pub(crate) hits: Hits,
     pub(crate) content: Option<Arc<DisplayList>>,
     pub(crate) dirty: Dirty,
     pub(crate) last_visible_frame: u64,
@@ -184,7 +196,7 @@ impl RenderNode {
             visible: true,
             drawn: true,
             z: 0.0,
-            hit_testable: true,
+            hits: Hits::TESTED,
             content: None,
             // CONTENT is opt-in: items that paint call `mark_content_dirty`.
             // Everything else is stale until the first compose.
@@ -251,7 +263,12 @@ impl RenderNode {
     }
     /// Whether hit testing may return this node.
     pub fn hit_testable(&self) -> bool {
-        self.hit_testable
+        self.hits.contains(Hits::TESTED)
+    }
+    /// Whether the node may be hit outside its rectangle too
+    /// ([`RenderTree::set_hit_beyond`]).
+    pub fn hit_beyond(&self) -> bool {
+        self.hits.contains(Hits::BEYOND)
     }
     /// Cached display list.
     pub fn content(&self) -> Option<&Arc<DisplayList>> {
@@ -808,8 +825,21 @@ impl RenderTree {
     /// input layer decides). Does not change what is painted.
     pub fn set_hit_testable(&mut self, id: NodeId, hit_testable: bool) {
         if let Some(n) = self.nodes.get_mut(id) {
-            n.hit_testable = hit_testable;
+            n.hits.set(Hits::TESTED, hit_testable);
             // Hit testing reads the snapshot, so it must be rebuilt.
+            self.touch(id);
+        }
+    }
+
+    /// Whether this node may be hit outside its rectangle too, for one that
+    /// says itself which points are its own (QML's `containmentMask`):
+    /// [`hit_test_beyond`](crate::hit_test_beyond) then gives it for every
+    /// point its clips let through.
+    pub fn set_hit_beyond(&mut self, id: NodeId, hit_beyond: bool) {
+        if let Some(n) = self.nodes.get_mut(id)
+            && n.hit_beyond() != hit_beyond
+        {
+            n.hits.set(Hits::BEYOND, hit_beyond);
             self.touch(id);
         }
     }

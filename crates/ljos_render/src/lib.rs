@@ -76,8 +76,8 @@ pub use blend::{BLEND_UNIFORMS_SIZE, BLEND_WGSL, BlendMode, blend_uniforms};
 #[cfg(feature = "std")]
 pub use canvas::{CanvasPaint, CanvasPainter, CanvasShadow, DrawState};
 pub use compose::{
-    ClipEntry, ClipId, ComposeStats, FrameSnapshot, PaintItem, hit_test, hit_test_seen,
-    is_axis_aligned,
+    ClipEntry, ClipId, ComposeStats, FrameSnapshot, Hit, PaintItem, hit_test, hit_test_beyond,
+    hit_test_seen, is_axis_aligned,
 };
 pub use damage::{PixelRect, frame_damage, merge as merge_damage};
 pub use display_list::{

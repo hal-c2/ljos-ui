@@ -292,7 +292,7 @@ fn in_shown_window(engine: &Engine, item: ObjectId) -> Result<(), GrabRefused> {
 
 /// The type of `item` its warnings name when it was declared in no file:
 /// its first native type.
-fn native_name(engine: &Engine, item: ObjectId) -> String {
+pub(crate) fn native_name(engine: &Engine, item: ObjectId) -> String {
     let mut meta = engine.meta_of(item);
     while let Some(m) = meta {
         if m.declared.is_none() {

@@ -46,6 +46,7 @@ use ljos_render::kurbo::{Affine, Point, Vec2};
 use ljos_runtime::sync::OnceLock;
 use ljos_runtime::{Time, TimerId};
 
+use crate::containment::{contains, in_bounds};
 use crate::item::{Item, is_item, is_unset};
 
 /// Qt's key numbers for the keys a device sends or a program names for
@@ -806,29 +807,18 @@ fn flag(engine: &Engine, obj: ObjectId, p: PropIndex) -> bool {
     engine.read(obj, p).to_boolean()
 }
 
-fn size(engine: &Engine, item: ObjectId) -> (f64, f64) {
-    (
-        engine.read_number(item, Item::WIDTH.index),
-        engine.read_number(item, Item::HEIGHT.index),
-    )
-}
-
-fn inside(engine: &Engine, item: ObjectId, local: Point) -> bool {
-    within(engine, item, local, 0.0)
-}
-
-/// Whether `local` is in `item` or no more than `margin` outside it.
-// Qt 6.12.1: the far edge is outside an item and inside a margin.
-fn within(engine: &Engine, item: ObjectId, local: Point, margin: f64) -> bool {
-    let (w, h) = size(engine, item);
-    let (right, bottom) = (w + margin, h + margin);
-    local.x >= -margin
-        && local.y >= -margin
-        && if margin == 0.0 {
-            local.x < right && local.y < bottom
-        } else {
-            local.x <= right && local.y <= bottom
-        }
+/// Whether `at`, in `item`'s coordinates, is in `item`, as its
+/// `containmentMask` says where it has one, or in the `margin`, 0 or more,
+/// around its rectangle.
+// Qt 6.12.1: the far edge is outside an item and inside a margin, and a
+// margin takes in the whole rectangle, whatever the mask.
+fn within(engine: &Engine, item: ObjectId, at: Point, margin: f64) -> bool {
+    contains(engine, item, at)
+        || (margin > 0.0
+            && at.x >= -margin
+            && at.y >= -margin
+            && at.x <= engine.read_number(item, Item::WIDTH.index) + margin
+            && at.y <= engine.read_number(item, Item::HEIGHT.index) + margin)
 }
 
 fn objects(v: Value) -> Vec<ObjectId> {
@@ -839,7 +829,8 @@ fn objects(v: Value) -> Vec<ObjectId> {
 }
 
 /// The items under the scene point `pos`, topmost first: shown and
-/// enabled, inside the clip of the items they are in.
+/// enabled, inside the clip of the items they are in, and holding the
+/// point themselves (their `containmentMask` says, where they have one).
 pub fn items_at(engine: &Engine, root: ObjectId, pos: Point) -> Vec<ObjectId> {
     let mut out = Vec::new();
     let parent = engine
@@ -867,8 +858,7 @@ fn collect(
     }
     let to_scene = parent * own_transform(engine, item);
     let local = to_scene.inverse() * pos;
-    let here = inside(engine, item, local);
-    if here || !flag(engine, item, Item::CLIP.index) {
+    if in_bounds(engine, item, local) || !flag(engine, item, Item::CLIP.index) {
         // Drawn last is on top: by `z`, then in the order of `children`.
         let mut kids: Vec<(f64, ObjectId)> = objects(engine.read(item, Item::CHILDREN.index))
             .into_iter()
@@ -879,7 +869,7 @@ fn collect(
             collect(engine, k, to_scene, pos, depth + 1, out);
         }
     }
-    if here {
+    if contains(engine, item, local) {
         out.push(item);
     }
 }
@@ -1020,11 +1010,10 @@ fn over_target(engine: &Engine, h: ObjectId, pos: Point) -> bool {
         .or_else(|| engine.owner(h))
         .filter(|t| engine.is_alive(*t) && is_item(engine, *t))
         .is_some_and(|item| {
-            let at = scene_transform(engine, item).inverse() * pos;
             // Qt 6.12.1: a margin below 0 takes nothing from where a tap may
             // be let go.
             let margin = engine.read_number(h, PointerHandler::MARGIN.index).max(0.0);
-            within(engine, item, at, margin)
+            within(engine, item, local(engine, item, pos), margin)
         })
 }
 
@@ -1223,9 +1212,7 @@ fn local(engine: &Engine, item: ObjectId, pos: Point) -> Point {
 /// begins.
 fn snaps(engine: &Engine, h: ObjectId, target: ObjectId, press: Point) -> bool {
     let at = local(engine, target, press);
-    let w = engine.read_number(target, Item::WIDTH.index);
-    let ht = engine.read_number(target, Item::HEIGHT.index);
-    let outside = !(at.x >= 0.0 && at.y >= 0.0 && at.x < w && at.y < ht);
+    let outside = !contains(engine, target, at);
     match engine.read_number(h, DragHandler::SNAP_MODE.index) as i32 {
         snap_mode::SNAP_ALWAYS => true,
         snap_mode::SNAP_IF_PRESSED_OUTSIDE_TARGET => outside,
@@ -1459,7 +1446,8 @@ fn turn(engine: &Engine, root: ObjectId, detents: i16) -> bool {
     if detents == 0 {
         return false;
     }
-    let (w, h) = size(engine, root);
+    let w = engine.read_number(root, Item::WIDTH.index);
+    let h = engine.read_number(root, Item::HEIGHT.index);
     let centre = scene_transform(engine, root) * Point::new(w / 2.0, h / 2.0);
     let angle = IntPoint {
         x: 0,

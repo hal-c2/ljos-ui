@@ -35,7 +35,7 @@ use ljos_engine::{Engine, EngineError, ObjectId};
 
 /// Why an item got (or lost) active focus: Qt's `Qt.FocusReason`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[repr(i32)]
+#[repr(u8)] // every item holds one
 pub enum FocusReason {
     /// A pointer press.
     Mouse = 0,

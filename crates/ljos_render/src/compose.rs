@@ -111,6 +111,8 @@ pub struct PaintItem {
     pub clip: Option<ClipId>,
     /// Whether hit testing may return the node.
     pub hit_testable: bool,
+    /// Whether it may be hit outside its hit rectangle too.
+    pub hit_beyond: bool,
 }
 
 /// Counters from one compose, for tests and `LJOS_VISUALIZE=changes`.
@@ -185,26 +187,52 @@ impl FrameSnapshot {
 /// A node at opacity 0 is there with nothing to draw.
 /// Clips are honoured exactly, rotated ones included.
 pub fn hit_test(snapshot: &FrameSnapshot, point: Point) -> impl Iterator<Item = NodeId> + '_ {
-    under(snapshot, point).map(|item| item.node)
+    under(snapshot, point)
+        .filter(|(_, inside)| *inside)
+        .map(|(item, _)| item.node)
+}
+
+/// A node the pointer may be on ([`hit_test_beyond`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hit {
+    /// The node.
+    pub node: NodeId,
+    /// Whether the point is inside its rectangle.
+    pub inside: bool,
+}
+
+/// [`hit_test`] with the nodes among them that may be hit outside their
+/// rectangle ([`RenderTree::set_hit_beyond`](crate::RenderTree::set_hit_beyond))
+/// wherever the point is within their clips: whether such a node takes the
+/// point is for the caller to ask it.
+pub fn hit_test_beyond(snapshot: &FrameSnapshot, point: Point) -> impl Iterator<Item = Hit> + '_ {
+    under(snapshot, point).map(|(item, inside)| Hit {
+        node: item.node,
+        inside,
+    })
 }
 
 /// [`hit_test`] without what opacity 0 leaves unseen, for a tool that asks
 /// what is shown at a point rather than what the pointer would find.
 pub fn hit_test_seen(snapshot: &FrameSnapshot, point: Point) -> impl Iterator<Item = NodeId> + '_ {
     under(snapshot, point)
-        .filter(|item| item.opacity > 0.0)
-        .map(|item| item.node)
+        .filter(|(item, inside)| *inside && item.opacity > 0.0)
+        .map(|(item, _)| item.node)
 }
 
-fn under(snapshot: &FrameSnapshot, point: Point) -> impl Iterator<Item = &PaintItem> + '_ {
-    snapshot.items.iter().rev().filter(move |item| {
+/// The nodes whose clips let `point` through, topmost first, and whether it
+/// is inside their rectangle: it is, but for the ones that may be hit
+/// beyond it.
+fn under(snapshot: &FrameSnapshot, point: Point) -> impl Iterator<Item = (&PaintItem, bool)> + '_ {
+    snapshot.items.iter().rev().filter_map(move |item| {
         if !item.hit_testable {
-            return false;
+            return None;
         }
         let local = item.world.inverse() * point;
         let hit_rect = Rect::from_origin_size((0.0, 0.0), item.size);
-        if !rect_contains(hit_rect, local) {
-            return false;
+        let inside = rect_contains(hit_rect, local);
+        if !inside && !item.hit_beyond {
+            return None;
         }
         // The clip of the node's own drawing is not of where it is.
         let clip = item
@@ -212,7 +240,7 @@ fn under(snapshot: &FrameSnapshot, point: Point) -> impl Iterator<Item = &PaintI
             .map(|c| snapshot.clip(c))
             .filter(|c| c.content)
             .map_or(item.clip, |c| c.parent);
-        snapshot.clip_chain_contains(clip, point)
+        (snapshot.clip_chain_contains(clip, point)).then_some((item, inside))
     })
 }
 
@@ -457,6 +485,7 @@ impl RenderTree {
             list: n.content.clone(),
             clip: content_clip(walk, &here, world, n.content_clip),
             hit_testable: false,
+            hit_beyond: false,
         };
         for c in &order[..neg] {
             self.subtree_node(*c, here, false, walk);
@@ -646,7 +675,8 @@ impl RenderTree {
                     .clone()
                     .filter(|_| parent.drawn && n.drawn && n.opacity > 0.0),
                 clip,
-                hit_testable: n.hit_testable,
+                hit_testable: n.hit_testable(),
+                hit_beyond: n.hit_beyond(),
             });
             return;
         }
@@ -703,7 +733,8 @@ impl RenderTree {
                 size: n.size,
                 list: n.content.clone().filter(|_| here.drawn),
                 clip,
-                hit_testable: n.hit_testable,
+                hit_testable: n.hit_testable(),
+                hit_beyond: n.hit_beyond(),
             });
             return;
         }
@@ -723,7 +754,8 @@ impl RenderTree {
             size: n.size,
             list: n.content.clone().filter(|_| here.drawn),
             clip,
-            hit_testable: n.hit_testable,
+            hit_testable: n.hit_testable(),
+            hit_beyond: n.hit_beyond(),
         });
         for c in &order[neg..] {
             self.compose_node(*c, &here, walk);
@@ -953,7 +985,7 @@ mod tests {
             let changes = 1 + next(3);
             for _ in 0..changes {
                 let id = ids[1 + next(ids.len() as u64 - 1) as usize];
-                let (k, v) = (next(10), next(100) as f64);
+                let (k, v) = (next(11), next(100) as f64);
                 for t in &mut trees {
                     match k {
                         0 => t.set_pos(id, v, v / 2.0),
@@ -971,6 +1003,7 @@ mod tests {
                             Affine::rotate(v / 30.0).then_translate((v, 3.0).into()),
                         ),
                         8 => t.set_hit_testable(id, v > 50.0),
+                        9 => t.set_hit_beyond(id, v > 50.0),
                         _ => t.set_alone(id, v > 60.0),
                     }
                 }
@@ -991,6 +1024,7 @@ mod tests {
                     (y.node, y.world, y.opacity, y.size, y.clip, y.hit_testable),
                     "frame {frame}"
                 );
+                assert_eq!(x.hit_beyond, y.hit_beyond, "frame {frame}");
                 assert_eq!(
                     x.list.as_ref().map(Arc::as_ptr),
                     y.list.as_ref().map(Arc::as_ptr)

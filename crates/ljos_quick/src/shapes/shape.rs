@@ -144,13 +144,8 @@ impl Shape {
     /// inside it, by `containsMode`.
     #[ljos(invokable)]
     fn contains(cx: &Cx, point: Point) -> bool {
-        let (engine, obj) = (cx.engine, cx.this);
-        if fills_contain(engine, obj) {
-            return fill_holds(engine, obj, kurbo::Point::new(point.x, point.y));
-        }
-        let width = num(engine, obj, Item::WIDTH.index);
-        let height = num(engine, obj, Item::HEIGHT.index);
-        point.x >= 0.0 && point.y >= 0.0 && point.x < width && point.y < height
+        let p = kurbo::Point::new(point.x, point.y);
+        crate::containment::contains(cx.engine, cx.this, p)
     }
 }
 
@@ -231,6 +226,12 @@ pub(crate) fn takes_pointer(
         return true;
     }
     engine.untrack(|| !fills_contain(engine, obj) || fill_holds(engine, obj, local()))
+}
+
+/// Whether `obj`, a Shape that takes points by its fill, holds `p`; none
+/// for any other item, which is its rectangle (tracked).
+pub(crate) fn fill_contains(engine: &Engine, obj: ObjectId, p: kurbo::Point) -> Option<bool> {
+    (is_a::<Shape>(engine, obj) && fills_contain(engine, obj)).then(|| fill_holds(engine, obj, p))
 }
 
 /// What a Shape paints. Built by the scene's content effect.
