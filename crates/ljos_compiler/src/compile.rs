@@ -483,19 +483,6 @@ fn dotted<'a>(expression: &Expression<'a>) -> Option<Vec<&'a str>> {
     }
 }
 
-/// What every JavaScript object has from `Object.prototype`, an item read
-/// through its id too, which no table of QML types lists.
-const JS_OBJECT_MEMBERS: &[&str] = &[
-    "constructor",
-    "hasOwnProperty",
-    "isPrototypeOf",
-    "propertyIsEnumerable",
-    "toLocaleString",
-    "toString",
-    "valueOf",
-    "__proto__",
-];
-
 /// Byte offsets to lines and columns.
 struct Lines {
     starts: Vec<u32>,
@@ -1487,8 +1474,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         // attaches; what every object has, of QML or of JavaScript, is not
         // in the table.
         if member.starts_with(|c: char| c.is_ascii_uppercase())
-            || member == ljos_front::names::DESTROY
-            || JS_OBJECT_MEMBERS.contains(&member.as_str())
+            || qt_types::on_every_object(member)
+            || matches!(member.as_str(), "constructor" | "__proto__")
         {
             return;
         }

@@ -696,6 +696,23 @@ impl Type {
             .is_some()
     }
 
+    /// Whether what a script holds by this type has the method `name` as
+    /// every object has it ([`on_every_object`]), no type listing it. A value
+    /// and a name that stands for enums alone have no [`DESTROY`], and nor
+    /// has Ljós's `Qt`, an object of the script's and not one of QML's.
+    pub fn has_unlisted_method(&'static self, name: &str) -> bool {
+        OBJECT_METHODS.contains(&name)
+            || (name == DESTROY
+                && self.class != "QtQml.Qt"
+                && self.find(false, &|ty| ty.is_value.then_some(())).is_none()
+                && (self.is_creatable
+                    || self.prototype.is_some()
+                    || self.attached.is_some()
+                    || !self.properties.is_empty()
+                    || !self.signals.is_empty()
+                    || !self.methods.is_empty()))
+    }
+
     /// What the method `name` gives, as the table writes a type (`real`),
     /// when it says: from the nearest type that has a method of that name.
     pub fn method_returns(&'static self, name: &str) -> Option<&'static str> {
@@ -1530,16 +1547,14 @@ fn new_type(class: &'static str, name: &'static str, is_own: bool, module: &'sta
     }
 }
 
-/// The methods every object has, whatever its type: QML's `destroy`, and what
-/// JavaScript's `Object.prototype` gives. The compiler knows them by name.
-///
-/// Qt's table lists `destroy` and `toString` on `QObject`, and `toString` on
-/// its value types, without what they give; Ljós's own table lists none. A
-/// member found here hides what the compiler knows of the name, so reading
-/// those lines made a file check one way beside Qt's table and another
-/// without it (#1724).
-const ON_EVERY_OBJECT: &[&str] = &[
-    "destroy",
+/// The method QML gives every object and no type lists. A value type
+/// (`font`, `point`) has none.
+pub const DESTROY: &str = "destroy";
+
+/// What JavaScript gives every object, so an object of QML's too, though no
+/// type lists it: by the bare name it is the scope object's, as a member of
+/// a type is. (`constructor` is left out: as a bare name it means nothing.)
+pub const OBJECT_METHODS: &[&str] = &[
     "hasOwnProperty",
     "isPrototypeOf",
     "propertyIsEnumerable",
@@ -1547,6 +1562,19 @@ const ON_EVERY_OBJECT: &[&str] = &[
     "toString",
     "valueOf",
 ];
+
+/// Whether `name` is a method every object has whatever its type, which the
+/// readers of a table know by its name: [`DESTROY`] or one of
+/// [`OBJECT_METHODS`].
+///
+/// Qt's table lists `destroy` and `toString` on `QObject`, and `toString` on
+/// its value types, without what they give; Ljós's own table lists none. A
+/// member found in a table hides what the compiler knows of the name, so
+/// those lines are not read: with them a file checked one way beside Qt's
+/// table and another without it (#1724).
+pub fn on_every_object(name: &str) -> bool {
+    name == DESTROY || OBJECT_METHODS.contains(&name)
+}
 
 /// Reads a member of a type, the `enum`, `flags`, `prop`, `signal` or
 /// `method` line `member` begins and `words` goes on with, into `ty`. True
@@ -1616,7 +1644,7 @@ fn read_member(
         "method" => {
             let name = word();
             let returns = words.find_map(|w| w.strip_prefix("returns:"));
-            if returns.is_none() && ON_EVERY_OBJECT.contains(&name) {
+            if returns.is_none() && on_every_object(name) {
                 return false;
             }
             ty.methods.push(name);

@@ -69,21 +69,9 @@ pub enum Target<T> {
 /// What every delegate's context is given, whatever its model.
 pub const GIVEN: &[&str] = &["index", "model", "modelData"];
 
-/// The method QML gives every object and no type lists. A value type
-/// (`font`, `point`) has none.
-pub const DESTROY: &str = "destroy";
-
-/// What JavaScript gives every object, so an object of QML's too, though no
-/// type lists it: by the bare name it is the scope object's, as a member of
-/// a type is. (`constructor` is left out: as a bare name it means nothing.)
-pub const OBJECT_METHODS: &[&str] = &[
-    "hasOwnProperty",
-    "isPrototypeOf",
-    "propertyIsEnumerable",
-    "toLocaleString",
-    "toString",
-    "valueOf",
-];
+/// What every object has though no type lists it. The list is beside the table
+/// of types, whose reader leaves the names out.
+pub use qt_types::{DESTROY, OBJECT_METHODS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Global {
@@ -184,8 +172,7 @@ impl<O: TypeOracle> Names<'_, '_, '_, O> {
     /// table does not list, [`DESTROY`], or one of [`OBJECT_METHODS`].
     fn has(&self, object: usize, name: &str) -> bool {
         let tree = self.tree;
-        name == DESTROY
-            || OBJECT_METHODS.contains(&name)
+        qt_types::on_every_object(name)
             || tree.member(self.types, object, name).is_some()
             || tree.objects[object]
                 .kind
