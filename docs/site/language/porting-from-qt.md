@@ -254,6 +254,8 @@ ljos check --port --deny-missing --ledger port-ledger.toml path/to/qml
 
 When `distinct.missing > 0`, the command prints the report, writes `ljos: N types or members Ljós lacks` to stderr, and exits with code `1`. Unknown items (`cannot place`) do not fail the check.
 
+Types your program registers from Rust are not gaps: those `ljostypes.json` (or the file named with `--types`) describes are left out, and so are those of modules on the import path (`-I DIR`), with what your files write on them. A type of a Qt module Ljós does not build, such as `QtWebEngine`, is missing from that module. A name that may be of either of two modules nothing describes is unknown, not missing.
+
 ## What to do about a missing type or member
 
 When `ljos check --port` reports a missing type or member, you have five options:
