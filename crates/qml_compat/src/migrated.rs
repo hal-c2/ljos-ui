@@ -11,6 +11,11 @@
 //! so it is laid out as a file written in Ljós's API is, and says its
 //! scripts are JavaScript only where they are.
 
+use std::ops::Range;
+
+use ljos_edit::Change;
+use ljos_syntax::Allocator;
+
 use crate::JAVASCRIPT;
 
 /// `lowered`, the text the pass made of `written`, with each import of the
@@ -20,82 +25,60 @@ use crate::JAVASCRIPT;
 /// emptied is taken out and each binding it wrote after a `{` or a `]` is
 /// put on a line of its own.
 ///
+/// The imports end where the parser says the root object starts. A pragma
+/// written over several lines is put on one, as `ljos fmt` has it, unless a
+/// comment stands inside it.
+///
 /// A line is taken out only where it was not empty as written, so an empty
 /// line a person left is kept. Below the imports a line is read beside the
 /// line it was only while the two files have as many lines, which the pass
 /// keeps; where they do not, the rest is left as the pass made it.
 #[must_use]
 pub fn migrated(written: &str, lowered: &str, typed: bool) -> String {
+    // Both, so that a line is still read beside the line it was.
+    let (written, lowered) = (&pragmas_on_one_line(written), &pragmas_on_one_line(lowered));
     let mut out = String::with_capacity(lowered.len());
     let mut as_written = written.split_inclusive('\n');
     let mut lines = lowered.split_inclusive('\n');
-    // Inside a `/* */` comment that began on a line above: its lines are
-    // the header's too, whatever they start with.
-    let mut in_comment = false;
+    let header = Header::of(lowered);
     // The first line below the imports, and the line it was.
     let mut body = None;
+    let mut next = 0;
     for line in lines.by_ref() {
         let was = as_written.next().unwrap_or("");
+        let start = next;
+        next += line.len();
         let content = line.trim_end_matches(['\n', '\r']);
-        let end = &line[content.len()..];
-        // A file indented as a whole is QML too; each line it is laid out
-        // to keeps the indent of the line it came from.
-        let rest = content.trim_start();
-        let indent = &content[..content.len() - rest.len()];
-        if in_comment {
-            out.push_str(line);
-            match header(rest, true) {
-                Some(open) => in_comment = open,
-                None => break,
-            }
+        // A Qt import whose module another's line has, or the comment above
+        // one taken out, which goes with it (`crate::unalias`).
+        if content.trim().is_empty() && !was.trim().is_empty() {
             continue;
         }
-        if let Some(imports) = rest.strip_prefix(JAVASCRIPT) {
-            if !typed {
-                out.push_str(indent);
-                out.push_str(JAVASCRIPT);
-                out.push_str(end_or_newline(end));
-            }
-            // A comment the import of Qt's had stays at the end of the
-            // last.
-            let (statements, comment, open) = statements(imports);
-            for (at, statement) in statements.iter().enumerate() {
-                out.push_str(indent);
-                out.push_str(statement);
-                if let Some(comment) = comment.filter(|_| at + 1 == statements.len()) {
-                    out.push(' ');
-                    out.push_str(comment);
+        if header.ends_before(start..next) {
+            body = Some((line, was));
+            break;
+        }
+        match header.laid_out(lowered, start..start + content.len(), typed) {
+            Some(statements) => {
+                // A file indented as a whole is QML too; each line it is
+                // laid out to keeps the indent of the line it came from.
+                let indent = &content[..content.len() - content.trim_start().len()];
+                let end = &line[content.len()..];
+                for (at, statement) in statements.iter().enumerate() {
+                    out.push_str(indent);
+                    out.push_str(statement);
+                    // The last keeps the line's own ending, so a file that
+                    // ends on its imports ends as it did.
+                    out.push_str(if at + 1 == statements.len() {
+                        end
+                    } else {
+                        end_or_newline(end)
+                    });
                 }
-                // The last keeps the line's own ending, so a file that
-                // ends on its imports ends as it did.
-                out.push_str(if at + 1 == statements.len() {
-                    end
-                } else {
-                    end_or_newline(end)
-                });
             }
-            in_comment = open;
-            continue;
-        }
-        // The comment above an import taken out goes with it
-        // (`crate::unalias`), and leaves its lines empty too.
-        let trimmed = content.trim();
-        if trimmed.is_empty() && (is_import(was) || was.trim_start().starts_with("//")) {
-            continue;
-        }
-        match header(rest, false) {
-            Some(open) => {
-                out.push_str(line);
-                in_comment = open;
-            }
-            None => {
-                body = Some((line, was));
-                break;
-            }
+            None => out.push_str(line),
         }
     }
-    // A line that ends a comment and goes on with code is the header's,
-    // so the lines below it are read from the next.
     let (first, was) = body.unzip();
     let lowered: Vec<&str> = first.into_iter().chain(lines).collect();
     let written: Vec<&str> = was.into_iter().chain(as_written).collect();
@@ -225,39 +208,141 @@ fn brackets(line: &str) -> Vec<u8> {
     found
 }
 
-/// Whether a line, read from its start (inside a `/* */` comment where
-/// `in_comment`), is the header's: empty, a comment, an import or a
-/// pragma, with whatever follows a comment's `*/` read as well. `Some`
-/// says whether it leaves a `/* */` comment open; `None` is code, where
-/// the header ends.
-fn header(mut text: &str, in_comment: bool) -> Option<bool> {
-    // What follows the `*/` that ends the comment the line is in or opens,
-    // or `None` while the comment goes on.
-    fn past(text: &str) -> Option<&str> {
-        text.find("*/").map(|close| &text[close + 2..])
+/// `text` with each pragma its author wrote over several lines on one, as
+/// `ljos fmt` has it: its value may be on the line below its name, and its
+/// list go on over several. One with a comment inside it is left as it is.
+fn pragmas_on_one_line(text: &str) -> String {
+    let allocator = Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, text);
+    let changes: Vec<Change> = parsed
+        .document
+        .pragmas
+        .iter()
+        .filter_map(|pragma| {
+            let as_written = ljos_syntax::text(text, pragma.span);
+            let commented = parsed.comments.iter().any(|comment| {
+                comment.span.start < pragma.span.end && comment.span.end > pragma.span.start
+            });
+            if commented || !as_written.contains('\n') {
+                return None;
+            }
+            let values: Vec<&str> = pragma
+                .values
+                .iter()
+                .map(|value| ljos_syntax::text(text, value.span))
+                .collect();
+            let mut replacement = format!("pragma {}", pragma.name);
+            if !values.is_empty() {
+                replacement.push_str(": ");
+                replacement.push_str(&values.join(", "));
+            }
+            if as_written.ends_with(';') {
+                replacement.push(';');
+            }
+            Some(Change {
+                range: pragma.span.start as usize..pragma.span.end as usize,
+                replacement,
+            })
+        })
+        .collect();
+    ljos_edit::splice(text, &changes)
+}
+
+/// Where the parser says a file's pragmas and imports are, and where its
+/// root object starts below them.
+struct Header {
+    /// In order.
+    statements: Vec<Range<usize>>,
+    root: usize,
+}
+
+impl Header {
+    fn of(text: &str) -> Self {
+        let allocator = Allocator::default();
+        let document = ljos_syntax::parse(&allocator, text).document;
+        let pragmas = document.pragmas.iter().map(|pragma| pragma.span);
+        let imports = document.imports.iter().map(|import| import.span);
+        let modules = document.module_imports.iter().map(|import| import.span);
+        let mut statements: Vec<Range<usize>> = pragmas
+            .chain(imports)
+            .chain(modules)
+            .map(|span| span.start as usize..span.end as usize)
+            .collect();
+        statements.sort_by_key(|statement| (statement.start, statement.end));
+        // A script's import is there twice, as TC39's and as QML's.
+        statements.dedup();
+        Self {
+            statements,
+            root: document.root.span.start as usize,
+        }
     }
-    if in_comment {
-        let Some(after) = past(text) else {
-            return Some(true);
+
+    /// Whether `line` is below the header: the root object starts on it or
+    /// above it, and no pragma or import is on it.
+    fn ends_before(&self, line: Range<usize>) -> bool {
+        self.root < line.end
+            && self
+                .statements
+                .last()
+                .is_none_or(|statement| statement.end <= line.start)
+    }
+
+    /// The lines that `line` of `text` is laid out to where the pass wrote
+    /// its pragma on it, `None` where it did not: each statement on one of
+    /// its own without its `;`, the pragma left out where `typed`. A comment
+    /// stays with what comes after it, one that ends the line with the last
+    /// statement.
+    fn laid_out(&self, text: &str, line: Range<usize>, typed: bool) -> Option<Vec<String>> {
+        let bare = |text: &str| text.trim().trim_end_matches(';').trim_end().to_owned();
+        // One that began on a line above, or goes on below, has its part
+        // here.
+        let here: Vec<Range<usize>> = self
+            .statements
+            .iter()
+            .filter(|statement| statement.start < line.end && statement.end > line.start)
+            .map(|statement| statement.start.max(line.start)..statement.end.min(line.end))
+            .collect();
+        if !here
+            .iter()
+            .any(|statement| bare(&text[statement.clone()]) == JAVASCRIPT)
+        {
+            return None;
+        }
+        let mut out: Vec<String> = Vec::new();
+        // The comment before the next statement.
+        let mut before = String::new();
+        let comment = |between: &str, before: &mut String| {
+            let between = between.trim();
+            if !between.is_empty() {
+                before.push_str(between);
+                before.push(' ');
+            }
         };
-        text = after;
-    }
-    loop {
-        let trimmed = text.trim();
-        if trimmed.is_empty() || trimmed.starts_with("//") {
-            return Some(false);
+        let mut read = line.start;
+        for statement in here {
+            comment(&text[read..statement.start], &mut before);
+            read = statement.end;
+            let statement = bare(&text[statement]);
+            if !(typed && statement == JAVASCRIPT) {
+                out.push(std::mem::take(&mut before) + &statement);
+            }
         }
-        if let Some(opened) = trimmed.strip_prefix("/*") {
-            let Some(after) = past(opened) else {
-                return Some(true);
-            };
-            text = after;
-            continue;
+        if line.contains(&self.root) {
+            comment(&text[read..self.root], &mut before);
+            out.push(before + text[self.root..line.end].trim_end());
+            return Some(out);
         }
-        if is_import(trimmed) || trimmed.starts_with("pragma ") {
-            return Some(statements(trimmed).2);
+        comment(&text[read..line.end], &mut before);
+        let after = before.trim_end();
+        match out.last_mut() {
+            _ if after.is_empty() => {}
+            Some(last) => {
+                last.push(' ');
+                last.push_str(after);
+            }
+            None => out.push(after.to_owned()),
         }
-        return None;
+        Some(out)
     }
 }
 
@@ -364,58 +449,6 @@ fn is_binding(text: &str) -> bool {
         })
         && !value.is_empty()
         && !value.contains(['"', '\'', '`', '{', '}', '[', ']', '(', ')', ':', ';'])
-}
-
-/// The statements of the pragma's line, split at each `;`, the `//`
-/// comment that ends it, and whether a `/* */` comment it opens goes on to
-/// a later line. A `;` or `//` in a quoted import (`import "http://…"`) or
-/// in a `/* */` comment is neither: such a comment stays with the statement
-/// it is in.
-fn statements<'a>(line: &'a str) -> (Vec<&'a str>, Option<&'a str>, bool) {
-    let bytes = line.as_bytes();
-    let mut statements = Vec::new();
-    let mut push = |text: &'a str| {
-        let text = text.trim();
-        if !text.is_empty() {
-            statements.push(text);
-        }
-    };
-    let (mut start, mut at) = (0, 0);
-    let mut quote = None;
-    // Every byte compared is ASCII, so each index sliced at is a character's
-    // start, whatever the strings between hold.
-    while at < bytes.len() {
-        let byte = bytes[at];
-        if let Some(open) = quote {
-            if byte == b'\\' {
-                at += 1;
-            } else if byte == open {
-                quote = None;
-            }
-        } else if byte == b'"' || byte == b'\'' {
-            quote = Some(byte);
-        } else if bytes[at..].starts_with(b"//") {
-            push(&line[start..at]);
-            return (statements, Some(line[at..].trim_end()), false);
-        } else if bytes[at..].starts_with(b"/*") {
-            let Some(close) = line[at + 2..].find("*/") else {
-                push(&line[start..]);
-                return (statements, None, true);
-            };
-            at += 2 + close + 2;
-            continue;
-        } else if byte == b';' {
-            push(&line[start..at]);
-            start = at + 1;
-        }
-        at += 1;
-    }
-    push(&line[start..]);
-    (statements, None, false)
-}
-
-fn is_import(line: &str) -> bool {
-    line.trim_start().starts_with("import ")
 }
 
 /// A line's ending, or `\n` for the last line of a file without one.
@@ -556,6 +589,129 @@ mod tests {
         assert_eq!(
             migrated(written, lowered, true),
             "/* c */ import A /* x\n y */\nimport B\nimport C\nItem {}\n"
+        );
+    }
+
+    /// A pragma whose value, or the rest of whose list, is on a line below
+    /// its name is the header's: it goes on one line, and the imports under
+    /// it are laid out.
+    #[test]
+    fn a_pragma_over_several_lines_goes_on_one() {
+        let (bound, both) = (
+            "pragma ComponentBehavior: Bound",
+            "pragma ValueTypeBehavior: Addressable, Assertable",
+        );
+        let commented =
+            "pragma ValueTypeBehavior: // both\n\n  Addressable,\n  /* and */ Assertable // end";
+        for (pragma, one_line) in [
+            (bound, bound),
+            ("pragma ComponentBehavior:\n  Bound", bound),
+            ("pragma ComponentBehavior\n  : Bound", bound),
+            ("pragma\n  ComponentBehavior\n  :\n\n  Bound", bound),
+            ("pragma ValueTypeBehavior: Addressable,\n  Assertable", both),
+            (
+                "pragma ValueTypeBehavior\n  : Addressable\n  , Assertable",
+                both,
+            ),
+            (
+                "pragma Translator:\n  \"import A; {\" // why",
+                "pragma Translator: \"import A; {\" // why",
+            ),
+            (commented, commented),
+        ] {
+            let written = format!("{pragma}\nimport QtQuick\nimport QtQuick.Layouts\n\nRow {{}}\n");
+            let lowered = format!(
+                "{pragma}\npragma Scripts: JavaScript; import Ljos.Ui; import Ljos.Layout\n\n\nRow {{}}\n"
+            );
+            assert_eq!(
+                migrated(&written, &lowered, true),
+                format!("{one_line}\nimport Ljos.Ui\nimport Ljos.Layout\n\nRow {{}}\n")
+            );
+            assert_eq!(
+                migrated(&written, &lowered, false),
+                format!(
+                    "{one_line}\npragma Scripts: JavaScript\nimport Ljos.Ui\nimport Ljos.Layout\n\nRow {{}}\n"
+                )
+            );
+        }
+    }
+
+    /// The bindings below such a pragma are still laid out, by the step the
+    /// file's objects are indented by and not a comment's above them.
+    #[test]
+    fn the_bindings_below_a_pragma_over_several_lines_are_laid_out() {
+        let written =
+            "pragma ComponentBehavior:\n  Bound\nimport QtQuick\n/*\n * A grid.\n */\nGrid {\n}\n";
+        let lowered = "pragma ComponentBehavior:\n  Bound\npragma Scripts: JavaScript; import Ljos.Ui\n/*\n * A grid.\n */\nGrid { columns: 4;\n}\n";
+        assert_eq!(
+            migrated(written, lowered, true),
+            "pragma ComponentBehavior: Bound\nimport Ljos.Ui\n/*\n * A grid.\n */\nGrid {\n    columns: 4\n}\n"
+        );
+    }
+
+    /// The pass's line where the import was not the first thing on it: what
+    /// stood before it is kept, a comment with the import and a statement on
+    /// a line of its own.
+    #[test]
+    fn what_stands_before_the_import_on_its_line_is_kept() {
+        for (before, typed, javascript) in [
+            (
+                "/* c */ ",
+                "/* c */ import Ljos.Ui\n",
+                "/* c */ pragma Scripts: JavaScript\nimport Ljos.Ui\n",
+            ),
+            (
+                "pragma Singleton; ",
+                "pragma Singleton\nimport Ljos.Ui\n",
+                "pragma Singleton\npragma Scripts: JavaScript\nimport Ljos.Ui\n",
+            ),
+            (
+                "pragma ComponentBehavior:\n  Bound; ",
+                "pragma ComponentBehavior: Bound\nimport Ljos.Ui\n",
+                "pragma ComponentBehavior: Bound\npragma Scripts: JavaScript\nimport Ljos.Ui\n",
+            ),
+        ] {
+            let written = format!("{before}import QtQuick\nItem {{}}\n");
+            let lowered =
+                format!("{before}pragma Scripts: JavaScript; import Ljos.Ui\nItem {{}}\n");
+            assert_eq!(
+                migrated(&written, &lowered, true),
+                format!("{typed}Item {{}}\n")
+            );
+            assert_eq!(
+                migrated(&written, &lowered, false),
+                format!("{javascript}Item {{}}\n")
+            );
+        }
+    }
+
+    /// Two imports written on one line, whose `;` went with the first, and
+    /// the root object after one.
+    #[test]
+    fn what_stands_after_the_import_on_its_line_goes_on_its_own() {
+        assert_eq!(
+            migrated(
+                "import QtQuick; import QtQuick.Layouts\nRow {}\n",
+                "pragma Scripts: JavaScript; import Ljos.Ui import Ljos.Layout\nRow {}\n",
+                true
+            ),
+            "import Ljos.Ui\nimport Ljos.Layout\nRow {}\n"
+        );
+        assert_eq!(
+            migrated(
+                "import QtQuick; Item {}\n",
+                "pragma Scripts: JavaScript; import Ljos.Ui Item {}\n",
+                true
+            ),
+            "import Ljos.Ui\nItem {}\n"
+        );
+        assert_eq!(
+            migrated(
+                "import QtQuick; /* a */ Item {}\n",
+                "pragma Scripts: JavaScript; import Ljos.Ui /* a */ Item {}\n",
+                true
+            ),
+            "import Ljos.Ui\n/* a */ Item {}\n"
         );
     }
 

@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// An import written over two lines, by itself or with the name it brings
+/// its types under below it, lowers to as many: an error in the lowered
+/// file is on the line it is on in the file as written.
+#[test]
+fn an_import_over_two_lines_keeps_the_lines_below() {
+    assert_eq!(
+        lowered("import\n  QtQuick // items\nimport\n  QtQuick.Layouts\nItem { }\n"),
+        "\npragma Scripts: JavaScript; import Ljos.Ui // items\n\nimport Ljos.Layout\nItem { }\n"
+    );
+}
+
 #[test]
 fn a_script_reads_the_new_name_off_an_id() {
     let text = lowered(
