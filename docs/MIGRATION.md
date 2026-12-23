@@ -64,7 +64,10 @@ table of Qt's types was compiled in, it says what Qt has that Ljós has
 not. On a build without Qt's table (`LJOS_QT_TYPES=none`, or a checkout
 where `mise run types` never ran), a name Ljós lacks is counted missing
 with the note `not in Ljós's type table (this build has no Qt table to
-confirm it)` instead of unknown.
+confirm it)` instead of unknown. That holds for a type when the file
+imports one module it can be of: with `import QtQuick` alone, a name no
+table has is missing from `QtQuick`. When it can be of several (`QtQuick`
+and `QtWebEngine`), the build cannot tell which, and it is unknown.
 
 The command exits 0 after printing the report, missing items or not,
 unless reading a directory or the ledger fails, or `--deny-missing`
@@ -152,14 +155,21 @@ missing count is above zero. Unknown items do not fail it.
 
 What the program has of its own is never missing. The types its
 `ljostypes.json` describes (or the file `--types` names) are left out of
-the report, and so are those of a module below a directory of its import
-path (`-I DIR`), with what a file writes on one. A type of a Qt module Ljós does
-not build is missing from that module (`QtWebEngine`), not from
-`QtQuick`. A name that may be of either of two modules that nothing
-describes is unknown, so it does not fail the build: describe the
-program's types and it is placed. So a build that failed for a type of
-its own before passes now, and one that ledgered `QtQuick` rows for a
-type of `QtWebEngine` has to name that module.
+the report, with what a file writes on one. A component is what it is
+built on, whether it is the project's or of a module below a directory of
+the import path (`-I DIR`): where a file writes
+`Badge { scrollGestureEnabled: false }` and `Badge` is a `MouseArea`, the
+report counts a use of `MouseArea.scrollGestureEnabled`. A member the
+component declares itself is its own, whatever Qt's type has by that
+name. The files of the import path are read only for that: what they use
+is not in the report, so check their directory as a project of its own.
+
+A type of a Qt module Ljós does not build is missing from that module
+(`QtWebEngine`), not from `QtQuick`. A name that may be of either of two
+modules that nothing describes is unknown, so it does not fail the build:
+describe the program's types and it is placed. So a build that failed for
+a type of its own before passes now, and one that ledgered `QtQuick` rows
+for a type of `QtWebEngine` has to name that module.
 
 Because `dropped`/`unsupported` ledger rows are still missing, a ledger does
 not turn the ratchet off: in CI it passes only when every use is
@@ -195,6 +205,9 @@ Unknown items are usually the app's own types from a module the front
 end was not given, or name slips. Resolve them by giving the types
 (`ljostypes.json`, or `--types FILE`) and the import path (`-I DIR`), and
 by checking the import and the spelling, before treating them as gaps.
+A module whose `qmldir` names a `plugin` or a `typeinfo` file may have
+types no file here shows, so a name its files do not have is unknown too:
+describe those in `ljostypes.json`.
 
 ## 6. Bridging native state from Rust
 
