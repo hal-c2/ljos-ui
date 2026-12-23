@@ -45,7 +45,7 @@ ljos mcp --project . --caps fs,run
 | `module_rename_lts` | Rename a `.ts` module that uses Ljós's syntax, such as `match`, to `.lts`, with every import that names it; answers the rename, or makes it when `write: true` is passed | `fs` to write |
 | `file_rename_ljos` | Rename a `.qml` file in Ljós's API to `.ljos`, with what names it by file name (`qmldir`, `QML_FILES` and whole-string paths such as a `Loader`'s `source`); answers the rename, or makes it when `write: true` is passed | `fs` to write |
 | `blocks_list` | List the project's functional blocks and their contracts (state, inputs, actions, events, slots, and the MCP tools and resources a block offers), read from `# block` qmldir comments and `ljostypes.json` without running the app | — |
-| `type_lookup` | Inspect a type's properties, signals with each argument's name and type, methods, enums, base chain, default property and attached types, including types in the project's `ljostypes.json` | — |
+| `type_lookup` | Inspect a type's properties, signals with each argument's name and type, methods, enums, base chain, default property and attached types, and the methods every object has (`destroy`, `toString`), including types in the project's `ljostypes.json` | — |
 | `api_status` | Check the support status of `Module.Type[.member]` (`supported`, `partial`, `dropped` or `unsupported`), with the reason and proving `@api-` scenario | — |
 | `docs_search` | Search Ljós documentation and ledger notes (links out go only to published documentation, never source code) | — |
 | `binding_tier_explain` | Show which tier a binding expression runs in (`0` for property paths, `1` for the binding VM, or `JS` for JavaScript), why, and how to rewrite it for a cheaper tier | — |

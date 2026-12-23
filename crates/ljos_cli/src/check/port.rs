@@ -477,6 +477,40 @@ mod tests {
         assert!(missing.is_empty(), "{missing:?}");
     }
 
+    /// No table lists `destroy`, which every object has: it is had without a
+    /// row, and a row that drops it is heeded.
+    #[test]
+    fn a_method_every_object_has_is_weighed_against_the_ledger() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("Main.qml"),
+            "import QtQuick\nItem {\n    Rectangle { id: box }\n    \
+             Component.onCompleted: { box.toString(); box.destroy() }\n}\n",
+        )
+        .unwrap();
+        let dropped = ledger(
+            "[[row]]\nmodule='QtQuick'\ntype='Rectangle'\nmember='destroy'\nkind='method'\n\
+             status='dropped'\nreason='use a Loader'\n",
+        );
+        let of = |member: &str, ledger: Option<&Ledger>| {
+            let mut report = Report::default();
+            report.project(&front_end(dir.path(), None, &[]), "", ledger);
+            let key = |(_, ty, m): &Key| ty == "Rectangle" && m.as_deref() == Some(member);
+            let found = report.items.iter().find(|(at, _)| key(at));
+            found.map(|(_, item)| (item.kind, item.verdict.clone()))
+        };
+        let had = Some((MemberKind::Method, Verdict::Have));
+        assert_eq!(of("destroy", None), had);
+        assert_eq!(of("toString", Some(&dropped)), had);
+        assert_eq!(
+            of("destroy", Some(&dropped)),
+            Some((
+                MemberKind::Method,
+                Verdict::Missing("use a Loader".to_owned())
+            ))
+        );
+    }
+
     /// Only with Qt's table can a type Ljós lacks be had at all; the name
     /// is found from the tables rather than fixed, as in `api`'s own tests,
     /// so implementing the type does not break the test.

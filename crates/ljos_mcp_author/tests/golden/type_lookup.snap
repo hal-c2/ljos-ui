@@ -9,7 +9,7 @@ expression: value
     "open_world": false,
     "read_only": true
   },
-  "description": "Describe a QML type: base chain, default property, own properties, signals, methods, enums and attached type. Inherited members are in the types of base_chain.",
+  "description": "Describe a QML type: base chain, default property, own properties, signals, methods, enums and attached type, and the methods every object has. Inherited members are in the types of base_chain.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
@@ -74,6 +74,13 @@ expression: value
       "name": {
         "type": "string"
       },
+      "object_methods": {
+        "description": "Methods an object of the type has as every object has them, whatever\nits type: no type of `base_chain` lists one.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
       "properties": {
         "description": "`name: type`, with `list`, `readonly` or `required` when they apply.",
         "items": {
@@ -96,6 +103,7 @@ expression: value
       "properties",
       "signals",
       "methods",
+      "object_methods",
       "enums"
     ],
     "title": "TypeInfo",

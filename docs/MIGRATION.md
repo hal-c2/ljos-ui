@@ -56,6 +56,9 @@ How to read it:
 - The `missing` and `unknown` sections list each item with its kind
   (`type`, `property`, `signal`, `method`, `enum`), use and file counts,
   and the reason. Supported items are counted, never listed.
+- A method every object has (`destroy()`, `toString()`) is a use of the
+  type it is called on, though no table lists it. Ljós has it, unless
+  the ledger (section 3) has a row that says otherwise.
 
 What decides "has" is the same function that answers the authoring MCP
 server's `api_status` tool (`ljos mcp`), so the two agree on every name
