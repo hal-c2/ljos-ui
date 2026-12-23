@@ -64,6 +64,11 @@ for (const g of ['ljos', 'lts']) {
 const qml = grammars.ljos.repository['qml-structure'].patterns;
 const hit = (text) => qml.findIndex((p) => new RegExp(p.match).test(text));
 assert.ok(hit('pragma Singleton') >= 0);
+// A pragma's value is names and strings, and a string may have a space.
+const pragma = new RegExp(qml.find((p) => p.match && p.match.includes('(pragma)')).match);
+for (const value of ['Bound', '"My Context"', "'My; \\'own\\''", '"A b", C , \'D\'']) {
+  assert.strictEqual(pragma.exec(`pragma Translator: ${value}; // c`)[4], value);
+}
 assert.ok(hit('import "logic/dial.ts" as Dial') >= 0);
 assert.ok(hit('    readonly property real cx: width / 2') >= 0);
 assert.ok(hit('    signal picked(node: string)') >= 0);
