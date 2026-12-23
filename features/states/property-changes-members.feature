@@ -2,7 +2,7 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-propertychanges.html
 #   https://doc.qt.io/qt-6/qml-font.html
 #   https://doc.qt.io/qt-6/qml-qtquick-image.html#sourceSize-prop
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.11.2 (qml6, offscreen), and members whose bindings fail on 6.12.1.
 
 @qt-parity
 Feature: PropertyChanges of one member of a value
@@ -69,3 +69,34 @@ Feature: PropertyChanges of one member of a value
       | object | property          | value |
       | pic    | sourceSize.height | 50    |
       | label  | font.pixelSize    | 12    |
+
+  Scenario: A member whose binding fails stays as it was, and the others go on
+    Given the file "Tag.qml":
+      """qml
+      import QtQuick
+      Item {
+        id: tag
+        property var o: ({ x: 11 })
+        property bool b: true
+        property string is: [named.font.pixelSize, named.font.bold].join()
+        Text { id: named; font.pixelSize: 10 }
+        states: State {
+          name: "on"
+          PropertyChanges { named.font.pixelSize: tag.o.x; named.font.bold: tag.b }
+        }
+        function steps() {
+          state = "on"; const all = [is]
+          o = null; all.push(is)
+          b = false; all.push(is)
+          o = { x: 13 }; all.push(is)
+          state = ""; all.push(is)
+          return all.join(" ")
+        }
+      }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      Tag { objectName: "tag"; property string did; Component.onCompleted: did = steps() }
+      """
+    Then the property "did" of "tag" is "11,true 11,true 11,false 13,false 10,false"
