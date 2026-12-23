@@ -128,6 +128,9 @@ bitflags::bitflags! {
         /// A script may `destroy()` it: a file declares it inside another
         /// object, or a script made it.
         const SCRIPT_MAY_DESTROY = 1 << 8;
+        /// The root of a file that native code loaded, not one a script, a
+        /// `Component` or a `Loader` made: what an application shows.
+        const LOADED = 1 << 9;
     }
 }
 

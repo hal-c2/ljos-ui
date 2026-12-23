@@ -3914,6 +3914,9 @@ impl CreationJob {
                             // Before `allocated`: if it panics, the step's
                             // unwind finds the root to destroy.
                             self.handle.0.root.set(Some(root));
+                            if req.loads_a_root() {
+                                e.mark_loaded(root);
+                            }
                             if let (Some(allocated), Some(top)) = (self.allocated.take(), &cr.top) {
                                 allocated(&e, root, top.context);
                             }

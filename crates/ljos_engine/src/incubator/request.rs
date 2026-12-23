@@ -249,6 +249,13 @@ impl Request {
         matches!(self.source, Source::Component { .. }) && self.by == By::Script
     }
 
+    /// Whether the object is the root of a file native code loads for
+    /// itself ([`ObjectFlags::LOADED`]). A `Loader` asks for a file too,
+    /// but in a scope of its own.
+    pub(super) fn loads_a_root(&self) -> bool {
+        matches!(self.source, Source::Url(_)) && self.scope.is_none() && self.by == By::Native
+    }
+
     /// The request again, for a reload to ask with.
     pub(super) fn copy(&self) -> Self {
         Self {
@@ -380,6 +387,7 @@ impl Engine {
         let (mut req, allocated) = req.split();
         let record = self.reload_asked(&mut req);
         let scripted = record.as_ref().is_some_and(Request::remade_as_script);
+        let loaded = req.loads_a_root();
         let Request {
             source,
             parent,
@@ -407,6 +415,9 @@ impl Engine {
                         }
                     })?;
                 allocated_root.set(Some(root));
+                if loaded {
+                    self.mark_loaded(root);
+                }
                 if let Some(ctx) = ctx {
                     self.add_context(root, ctx);
                 }
@@ -477,6 +488,31 @@ mod tests {
                 .remade_as_script()
         );
         assert!(!Request::url("Page").remade_as_script());
+    }
+
+    /// Only what native code loads for itself is a root an application
+    /// shows; it is known as one before anything in it runs.
+    #[test]
+    fn a_file_native_code_loads_is_marked_as_loaded() {
+        use crate::object::ObjectFlags;
+        let e = engine();
+        let loaded = |o| e.flags(o).is_some_and(|f| f.contains(ObjectFlags::LOADED));
+        let early = Rc::new(Cell::new(false));
+        let seen = early.clone();
+        let (root, _) = e
+            .make(Request::url("Main").placed(move |e, o| {
+                seen.set(e.flags(o).is_some_and(|f| f.contains(ObjectFlags::LOADED)));
+            }))
+            .unwrap();
+        assert!(loaded(root) && early.get());
+        let kid = e.read_by_name(root, "kid").as_object().expect("the kid");
+        assert!(!loaded(kid), "what is declared in it is no root");
+        let (owned, _) = e.make(Request::url("Main").parent(Some(root))).unwrap();
+        assert!(loaded(owned), "whoever owns it");
+        let (scoped, _) = e.make(Request::url("Main").in_scope(root)).unwrap();
+        assert!(!loaded(scoped), "a Loader's");
+        let (scripts, _) = e.make(Request::url("Main").by(By::Script)).unwrap();
+        assert!(!loaded(scripts), "a script's");
     }
 
     use alloc::rc::Rc;
