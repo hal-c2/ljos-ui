@@ -21,7 +21,7 @@ use std::collections::VecDeque;
 use ljos_engine::{Atom, Engine, Made, ObjectId, PropIndex, RowKey, Urgency, Value, ViewDelegates};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::state::{Extra, Geo, Slot, Steady, ViewState, average};
+use super::state::{Extra, Geo, Sent, Slot, Steady, ViewState, average, position_target};
 use super::{
     GridView, ItemView, ListView, Part, ViewAttached, attached_of, changes, current, enrol,
     grid_flow, orientation, put, section_criteria, stack, state_of, strike,
@@ -467,6 +467,8 @@ struct Fill<'a> {
     /// What is shown: rows here have their delegate before the pass ends.
     zone: (f64, f64),
     current: Option<usize>,
+    /// See [`ViewState::asked`].
+    asked: Option<usize>,
     sections: Option<Sections>,
     /// How long a row that was never measured is taken to be.
     guess: f64,
@@ -491,6 +493,11 @@ struct Fill<'a> {
 }
 
 impl Fill<'_> {
+    /// Whether `row` has its delegate at once wherever it is.
+    fn needed(&self, row: usize) -> bool {
+        Some(row) == self.current || Some(row) == self.asked
+    }
+
     fn lay(&mut self, line: usize, at: At) -> Slot {
         if self.g.grid {
             self.lay_cells(line)
@@ -505,7 +512,7 @@ impl Fill<'_> {
         let shown = pos < self.zone.1 && pos + g.cell_main.max(1.0) > self.zone.0;
         let first = line * g.per_line;
         for row in first..(first + g.per_line).min(self.rows) {
-            let urgency = if shown || Some(row) == self.current {
+            let urgency = if shown || self.needed(row) {
                 Urgency::Now
             } else {
                 Urgency::Later
@@ -582,7 +589,7 @@ impl Fill<'_> {
             At::End(end) => (end - block, end),
         };
         let shown = top < self.zone.1 && end > self.zone.0;
-        let urgency = if shown || Some(row) == self.current {
+        let urgency = if shown || self.needed(row) {
             Urgency::Now
         } else {
             Urgency::Later
@@ -1085,6 +1092,7 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         }
     }
 
+    let sent = st.sent.get().filter(|s| over.is_none() && s.row < rows);
     let mut fill = Fill {
         e,
         view,
@@ -1095,6 +1103,7 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         rows,
         zone,
         current,
+        asked: st.asked.get().or(sent.map(|s| s.row)),
         sections: Sections::read(e, view, st),
         guess: st.avg.get(),
         waiting: false,
@@ -1110,6 +1119,25 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
     let avg_before = st.avg.get();
     let mut slots: VecDeque<Slot> = VecDeque::new();
     if lines > 0 {
+        // No row was ever measured. In a view without a length none is made
+        // to be seen either, and the current one, or the one the view was
+        // sent to, says how long they are: taken to be 0 long, those before
+        // it would leave it at the beginning.
+        let unseen = current.filter(|_| over.is_none() && !g.sized());
+        if let Some(row) = sent.map(|s| s.row).or(unseen)
+            && !g.grid
+            && (fill.guess <= 0.0 || sent.is_some())
+        {
+            fill.lay_row(row, At::Top(0.0));
+            fill.items.clear();
+            fill.heads.clear();
+            fill.used_heads.clear();
+            if avg_before <= 0.0 {
+                // Nor was any row anywhere.
+                st.anchor.set((0, 0.0));
+                st.places.borrow_mut().clear();
+            }
+        }
         let (a, t) = fill.anchor(lines, v0, window);
         slots.push_back(fill.lay(a, At::Top(t)));
         let mut budget = MAX_LINES;
@@ -1207,28 +1235,33 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
 
     // The current row has a delegate wherever it is: `currentItem` is
     // never a row that was scrolled away.
-    let mut current_span = None;
-    if let Some(ci) = current {
-        if let Some(found) = fill.items.iter().find(|i| i.0 == ci) {
-            current_span = Some((found.2, found.3));
-        } else if let Some((o, made)) = d.request(e, ci, Urgency::Now) {
-            if made == Made::Reused {
-                revive(e, view, st, o);
-            }
-            if is_item(e, o) {
-                let line = g.line_of(ci);
-                let (pos, size) = if g.grid {
-                    (line as f64 * g.cell_main, g.cell_main)
-                } else {
-                    (
-                        place_outside(&slots, line, per, g.spacing),
-                        rd(e, o, size_p),
-                    )
-                };
-                fill.items.push((ci, o, pos, size));
-                current_span = Some((pos, size));
-            }
+    let mut span_of = |row: usize| {
+        if let Some(found) = fill.items.iter().find(|i| i.0 == row) {
+            return Some((found.2, found.3));
         }
+        let (o, made) = d.request(e, row, Urgency::Now)?;
+        if made == Made::Reused {
+            revive(e, view, st, o);
+        }
+        if !is_item(e, o) {
+            return None;
+        }
+        let line = g.line_of(row);
+        let (pos, size) = if g.grid {
+            (line as f64 * g.cell_main, g.cell_main)
+        } else {
+            (
+                place_outside(&slots, line, per, g.spacing),
+                rd(e, o, size_p),
+            )
+        };
+        fill.items.push((row, o, pos, size));
+        Some((pos, size))
+    };
+    let current_span = current.and_then(&mut span_of);
+    // Nor is the row the view was sent to, until it has a length.
+    if let Some(sent) = sent {
+        span_of(sent.row);
     }
 
     // Everything else outside the window goes.
@@ -1237,12 +1270,12 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         matches!((slots.front(), slots.back()), (Some(f), Some(l)) if line >= f.line && line <= l.line)
     };
     for (row, o) in d.live() {
-        if !in_run(row) && Some(row) != current {
+        if !in_run(row) && !fill.needed(row) {
             release(e, view, st, &d, o, reuse);
         }
     }
     for row in d.pending() {
-        if !in_run(row) && Some(row) != current {
+        if !in_run(row) && !fill.needed(row) {
             d.cancel(e, row);
         }
     }
@@ -1448,6 +1481,35 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         }
         st.at_edge.set((kept && !settled).then_some((end, edge)));
     }
+    if let Some(sent) = sent {
+        // Whether something else moved it is seen by where this pass found
+        // it: the pass may just have brought it back itself, inside a
+        // content whose rows have no length yet.
+        let kept = (position - sent.at).abs() < 0.5;
+        let b = flickable::bounds(e, view, g.main);
+        let known = d
+            .key_at(sent.row)
+            .and_then(|k| st.sizes.borrow().get(&k).copied());
+        let mut at = b.position;
+        if kept && avg > 0.0 {
+            let (top, block) = match slots.iter().find(|s| s.line == sent.row) {
+                Some(s) => (s.top(), s.lead + s.size),
+                None => (
+                    place_outside(&slots, sent.row, per, g.spacing),
+                    known.unwrap_or(avg),
+                ),
+            };
+            let to = position_target(sent.mode, top, block, sent.from, sent.length);
+            let to = g.content_position(to.unwrap_or(sent.from));
+            at = to.clamp(b.min.min(b.max), b.max);
+            if at != b.position {
+                flickable::scroll_to(e, view, g.main, at);
+                st.bounds.set((b.min, b.max, 0.0));
+            }
+        }
+        st.sent
+            .set((kept && known.is_none()).then_some(Sent { at, ..sent }));
+    }
     let v_now = match over {
         Some(v) => v,
         None => g.viewport(rd(e, view, dir.position)),
@@ -1626,6 +1688,7 @@ fn keep_rows(e: &Engine, view: ObjectId, st: &ViewState) -> bool {
         || d.count() != s.rows
         || trigger != Some(s.trigger)
         || st.at_edge.get().is_some()
+        || st.sent.get().is_some()
         || !d.pending().is_empty()
     {
         return false;

@@ -12,7 +12,7 @@
 
 use ljos_engine::{Engine, ObjectId, Value, WriteKind};
 
-use super::state::{Geo, KEY_STEPPING, ViewState, follow_target};
+use super::state::{Geo, KEY_STEPPING, Sent, ViewState, follow_target};
 use super::{ItemView, ListView, Part, enrol, pass, put, state_of, warn};
 use crate::animation::{Animation, PropertyAnimation, SmoothedAnimation};
 use crate::flickable::{self, Flickable, X, Y};
@@ -56,6 +56,9 @@ pub(crate) fn normalise(e: &Engine, view: ObjectId, st: &ViewState, rows: usize)
             let said = !first_pass || !is_unset(e, view, p);
             st.cleared.set(ci < 0 && said);
             st.follow.set(said);
+            if said {
+                st.sent.set(None);
+            }
             st.auto_index.set(false);
         }
     }
@@ -483,6 +486,8 @@ pub(crate) fn resume(e: &Engine, view: ObjectId, st: &ViewState, g: &Geo) {
         if let Some((end, _)) = st.at_edge.get() {
             st.at_edge.set(Some((end, b.position)));
         }
+        let sent_to = |at| st.sent.set(st.sent.get().map(|s| Sent { at, ..s }));
+        sent_to(b.position);
         if !g.reversed || left.length == g.view_main {
             return;
         }
@@ -502,6 +507,7 @@ pub(crate) fn resume(e: &Engine, view: ObjectId, st: &ViewState, g: &Geo) {
             None => to,
         };
         st.leave(g, to);
+        sent_to(to);
         flickable::scroll_to(e, view, g.main, to);
     });
 }

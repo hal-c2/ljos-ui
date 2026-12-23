@@ -8,7 +8,7 @@
 
 use ljos_engine::{Engine, ObjectId, Value};
 
-use super::state::{Geo, position_mode, position_target, snap_target};
+use super::state::{Geo, Sent, position_mode, position_target, snap_target};
 use super::{GridView, ListView, pass, put, state_of};
 use crate::flickable::{self, Y};
 use crate::item::Item;
@@ -87,6 +87,9 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
             (found.measured || !measured).then_some((found.top(), found.lead + found.size))
         };
         let mut guessed = false;
+        let mut unmeasured = false;
+        st.asked.set(Some(row));
+        st.sent.set(None);
         let span = if g.grid {
             Some((line as f64 * g.cell_main, g.cell_main))
         } else {
@@ -94,16 +97,32 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
         };
         let span = span.or_else(|| {
             guessed = true;
+            let first = st.avg.get() <= 0.0;
             // The first row starts the content, wherever the view was;
             // another is where rows of the average length put it.
             let guess = if line == 0 {
                 0.0
-            } else {
+            } else if !first {
                 st.place_of(line, g.spacing)
+            } else {
+                // No row was ever measured, as in a view that had no length
+                // to show one: this one says how long those before it are.
+                st.anchor.set((line, 0.0));
+                pass::pass(e, view, &st, Some(0.0));
+                st.places.borrow_mut().clear();
+                line as f64 * (st.avg.get() + g.spacing)
             };
             st.anchor.set((line, guess));
-            let around = position_target(mode, guess, st.avg.get(), v0, g.view_main);
+            let around = if g.sized() {
+                position_target(mode, guess, st.avg.get(), v0, g.view_main)
+            } else {
+                None
+            };
             pass::pass(e, view, &st, Some(around.unwrap_or(guess)));
+            unmeasured = first
+                && !d
+                    .key_at(row)
+                    .is_some_and(|k| st.sizes.borrow().contains_key(&k));
             known(false)
         });
         let Some((pos, size)) = span else {
@@ -155,8 +174,18 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
             st.leave(&g, at);
             flickable::scroll_to(e, view, g.main, at);
             st.at_edge.set(edge.map(|end| (end, at)));
+            if unmeasured && edge.is_none() {
+                st.sent.set(Some(Sent {
+                    row,
+                    mode,
+                    from: v0,
+                    length: g.view_main,
+                    at,
+                }));
+            }
         });
     });
+    st.asked.set(None);
     // What is shown now has its delegates when this returns. The layout
     // effect has laid them out again if the view moved. If it did not,
     // it is run for the delegates the pass made, unless the pass laid
