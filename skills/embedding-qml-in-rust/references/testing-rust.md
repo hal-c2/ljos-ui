@@ -191,7 +191,7 @@ With the `render` feature enabled on `ljos`, a Rust test can render the scene re
 
 1. Install `ljos::render::Picture` before creating the root so the root's timers and animations run on the virtual clock.
 2. Call `ljos::render::set_fonts` to select the bundled font (so text renders identically on every machine) or the system's fonts.
-3. Call `ljos::render::render_png(&engine, root, (width, height), settle_ms)` to advance the virtual clock by `settle_ms` milliseconds and render the scene to a PNG.
+3. Call `ljos::render::render_png(&engine, root, (width, height), settle_ms)` to advance the virtual clock by `settle_ms` milliseconds and render the scene to a PNG. The engine is back on the clock it had when the call returns, so a `TestWindow` can go on after it.
 
 This is the same renderer that powers the `ljos render` CLI command.
 
