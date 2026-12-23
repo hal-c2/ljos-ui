@@ -119,6 +119,25 @@ fn a_module_has_what_it_and_its_imports_describe() {
     assert!(super::module("QtQuick").expect("QtQuick").has(item));
 }
 
+#[test]
+fn a_module_names_each_type_a_file_that_imports_it_has() {
+    let ui = super::module("Ljos.Ui").expect("Ljós's own module");
+    let names = ui.type_names();
+    assert!(
+        names.is_sorted() && names.contains(&"ListView"),
+        "{names:?}"
+    );
+    for name in &names {
+        assert!(ui.type_named(name).is_some(), "{name}");
+    }
+    let mut once = names.clone();
+    once.dedup();
+    assert_eq!(names, once);
+    // A module that comes with it has its types named too.
+    let quick = super::module("QtQuick").expect("QtQuick").type_names();
+    assert!(quick.contains(&"Timer") && quick.contains(&"ListView"));
+}
+
 /// Which of a module's types are its own is Qt's to say, and both tables
 /// say it alike, though Ljós's lists some of them under another module.
 #[test]

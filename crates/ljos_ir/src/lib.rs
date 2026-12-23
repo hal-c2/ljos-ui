@@ -74,7 +74,7 @@ pub const PRELUDE: &[&str] = &["Ljos.Ui", "Ljos.Layout", "Ljos.Core"];
 /// Bumped whenever the serialised shape changes, or what the compiled
 /// functions ask of the engine, so a cache written by an older compiler is
 /// rebuilt instead of misread.
-pub const IR_VERSION: u32 = 23;
+pub const IR_VERSION: u32 = 24;
 
 macro_rules! index {
     ($(#[$doc:meta])* $name:ident) => {
@@ -993,6 +993,17 @@ pub enum Arg {
     Attached { ty: TypeRef, object: ObjRef },
     /// What the file imports as `alias`.
     Namespace { alias: Text, source: ImportSource },
+    /// What the file imports as `alias`, where the script reads a type of
+    /// it by a name it works out (`Q[type]`) or keeps the import's name
+    /// itself: every type behind it, sorted by name, so that what a script
+    /// may reach is written where a program is cut down to what it uses.
+    /// `object` is the object the script is written in, which the types
+    /// attach to.
+    Types {
+        alias: Text,
+        object: ObjRef,
+        types: List<NamedType>,
+    },
     /// What the context of `component` is given (`index`, `modelData`, a
     /// role), or with no component, what the context the instance is made in
     /// has at run time. When it has nothing of the name, `fallback`, and
@@ -1046,6 +1057,25 @@ pub enum Arg {
         fallback: Option<One<Arg>>,
         writes: Option<ObjRef>,
     },
+}
+
+/// A type behind the name of an import ([`Arg::Types`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedType {
+    pub name: Text,
+    pub ty: TypeRef,
+    pub kind: NamedTypeKind,
+}
+
+/// What the name of a type gives a script that wrote it alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NamedTypeKind {
+    /// [`Arg::Type`].
+    Type,
+    /// [`Arg::Singleton`].
+    Singleton,
+    /// [`Arg::Attached`].
+    Attached,
 }
 
 /// A free name an expression uses.

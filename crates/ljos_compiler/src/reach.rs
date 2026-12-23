@@ -20,8 +20,9 @@ use ljos_ir::{
 };
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, CallExpression, Expression, IdentifierReference, NewExpression, Program, Statement,
-    StaticMemberExpression, StringLiteral, TaggedTemplateExpression, TemplateLiteral,
+    Argument, CallExpression, ComputedMemberExpression, Expression, IdentifierReference,
+    NewExpression, Program, Statement, StaticMemberExpression, StringLiteral,
+    TaggedTemplateExpression, TemplateLiteral,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -30,7 +31,7 @@ use oxc_syntax::operator::{BinaryOperator, LogicalOperator};
 use serde::{Deserialize, Serialize};
 
 use crate::script::module_names;
-use crate::{Code, Diagnostic, Severity};
+use crate::{Code, Diagnostic, Severity, js};
 
 mod styles;
 pub use styles::{PointSize, TextStyle};
@@ -1000,7 +1001,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 }
                 w.pictures(&script.key, SourceSpan::default(), &read.pictures);
                 for (module, ty) in &read.types {
-                    self.script_type(&script.key, module, ty.as_deref(), w);
+                    self.script_type(module, ty.as_deref(), w);
                 }
                 // DECISION: a script's strings name the files beside the
                 // QML it loads; a component file a script names is not
@@ -1055,46 +1056,34 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
     }
 
-    /// A type the script `key` names through a module it imports
-    /// (`.import QtQuick.Controls as C`, then `C.Button`), or, with no
-    /// `ty`, any of the module's.
-    fn script_type(&self, key: &str, module: &str, ty: Option<&str>, w: &mut Walk) {
-        if let Some(ty) = ty {
-            // Looked up where the running script looks: in the module, then
-            // in QtQml. What neither has is undefined in a build that does
-            // not shake as well, so it is not an unresolved name.
-            for uri in [module, "QtQml"] {
-                if let Some(found) = self.oracle.module_type(uri, ty) {
-                    self.native(uri, found, w);
-                    return;
-                }
+    /// A type a script names through a module it imports (`.import
+    /// QtQuick.Controls as C`, then `C.Button` or `C["Button"]`), or, with
+    /// no `ty`, any of the module's.
+    fn script_type(&self, module: &str, ty: Option<&str>, w: &mut Walk) {
+        // Looked up where the running script looks: in the module, then in
+        // QtQml. What neither has is undefined in a build that does not
+        // shake as well, so it is not an unresolved name.
+        let homes = [module, "QtQml"];
+        let keep = |ty: &str, w: &mut Walk| {
+            let found = |uri| Some((uri, self.oracle.module_type(uri, ty)?));
+            if let Some((uri, found)) = homes.into_iter().find_map(found) {
+                self.native(uri, found, w);
             }
+        };
+        if let Some(ty) = ty {
+            keep(ty, w);
             return;
         }
-        let keep = vec![format!("{module}.*")];
-        let flags = keep_flags(&keep);
-        // The script's text is the compiler's making of it, so it is told
-        // of as a whole.
-        let span = SourceSpan::default();
-        w.reach.dynamic.push(Dynamic {
-            file: key.to_owned(),
-            line: span.line,
-            column: span.column,
-            kind: DynamicKind::Type,
-            keep,
-        });
-        w.findings.push(Finding {
-            file: key.to_owned(),
-            diagnostic: Diagnostic::warning(
-                Code::DynamicReach,
-                format!(
-                    "this script takes a type of `{module}` by a computed name, or hands the \
-                     module on; a shaken build cannot see which types it names. Write each out \
-                     (`Name.Button`) or keep the types it may name (`{flags}`)"
-                ),
-                span,
-            ),
-        });
+        // DECISION: which one a script takes by a name it works out, or of
+        // a module it hands on, is known only as it runs: each is kept, as
+        // for the name of a file's import (`Arg::Types`), and none is
+        // warned of, as nothing is missing then.
+        for ty in homes
+            .into_iter()
+            .flat_map(|uri| self.oracle.type_names(uri))
+        {
+            keep(&ty, w);
+        }
     }
 
     /// The texts a file's text marks for translation, written out:
@@ -2242,6 +2231,14 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         match arg {
             Arg::Type(ty) | Arg::Singleton(ty) | Arg::Attached { ty, .. } => {
                 self.type_edge(here, ty, w);
+            }
+            // DECISION: which of an import's types a script reads by a name
+            // it works out is known only as it runs: each of them is kept,
+            // and none is warned of, as nothing is missing then.
+            Arg::Types { types, .. } => {
+                for named in types {
+                    self.type_edge(here, &named.ty, w);
+                }
             }
             Arg::Context {
                 fallback: Some(fallback),
@@ -4256,6 +4253,20 @@ struct Scanner<'n> {
 }
 
 impl Scanner<'_> {
+    /// Notes `object.name`, or `object["name"]`, as a read of one of the
+    /// names the text was given, if `object` is one.
+    fn namespace_member(&mut self, object: &Expression<'_>, name: &str) -> bool {
+        let Expression::Identifier(object) = object else {
+            return false;
+        };
+        if !self.namespaces.contains_key(object.name.as_str()) {
+            return false;
+        }
+        self.reads
+            .push((object.name.to_string(), Some(name.to_owned())));
+        true
+    }
+
     fn call(&mut self, call: &CallExpression<'_>) {
         // A canvas's `loadImage(url)`, called on the canvas or, in its own
         // handler, bare: the only way it decodes a picture (`drawImage`
@@ -4463,14 +4474,20 @@ impl<'a> Visit<'a> for Scanner<'_> {
         if COLLATING.contains(&it.property.name.as_str()) {
             self.collates = true;
         }
-        if let Expression::Identifier(object) = &it.object
-            && self.namespaces.contains_key(object.name.as_str())
-        {
-            self.reads
-                .push((object.name.to_string(), Some(it.property.name.to_string())));
+        if self.namespace_member(&it.object, &it.property.name) {
             return;
         }
         walk::walk_static_member_expression(self, it);
+    }
+
+    fn visit_computed_member_expression(&mut self, it: &ComputedMemberExpression<'a>) {
+        if let Some(name) = js::constant_key(&it.expression)
+            && self.namespace_member(&it.object, name)
+        {
+            self.visit_expression(&it.expression);
+            return;
+        }
+        walk::walk_computed_member_expression(self, it);
     }
 
     fn visit_identifier_reference(&mut self, it: &IdentifierReference<'a>) {

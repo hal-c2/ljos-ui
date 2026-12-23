@@ -1762,7 +1762,9 @@ impl Engine {
             return None;
         }
         match s.from_value(o.as_value()).ok()? {
-            JsValue::Handle(r) => self.face_list(&r),
+            JsValue::Handle(r) => self
+                .face_list(&r)
+                .or_else(|| Some(Value::Object(crate::js::u64_to_obj(s.wrapped(&r)?)))),
             v @ (JsValue::Object(_)
             | JsValue::LiveList { .. }
             | JsValue::Color(_)

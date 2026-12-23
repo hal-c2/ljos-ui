@@ -14,11 +14,12 @@ use std::collections::HashMap;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, AssignmentTargetPropertyIdentifier, BinaryExpression, BindingPattern, CallExpression,
-    ChainElement, ChainExpression, Expression, IdentifierReference, NewExpression, ObjectProperty,
-    Program, SimpleAssignmentTarget, Statement, StaticMemberExpression, StringLiteral,
-    TSAsExpression, TSNonNullExpression, TSSatisfiesExpression, TSType, TSTypeAnnotation,
-    TSTypeAssertion, TSTypeName, TSTypeParameterDeclaration, TSTypeParameterInstantiation,
-    TaggedTemplateExpression, UnaryExpression, VariableDeclaration, VariableDeclarationKind,
+    ChainElement, ChainExpression, ComputedMemberExpression, Expression, IdentifierReference,
+    NewExpression, ObjectProperty, Program, SimpleAssignmentTarget, Statement,
+    StaticMemberExpression, StringLiteral, TSAsExpression, TSNonNullExpression,
+    TSSatisfiesExpression, TSType, TSTypeAnnotation, TSTypeAssertion, TSTypeName,
+    TSTypeParameterDeclaration, TSTypeParameterInstantiation, TaggedTemplateExpression,
+    UnaryExpression, VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_ast_visit::{Visit, walk};
 
@@ -76,8 +77,8 @@ pub(crate) struct Free {
     pub name: String,
     /// Offsets into the script's text.
     pub span: Span,
-    /// The members read off the name: `["AlignLeft"]` of `Text.AlignLeft`,
-    /// up to two.
+    /// The members read off the name: `["AlignLeft"]` of `Text.AlignLeft`
+    /// and of `Text["AlignLeft"]`, up to two.
     pub chain: Vec<String>,
     /// Where each member of `chain` ends in the script's text.
     pub chain_ends: Vec<u32>,
@@ -99,7 +100,8 @@ pub(crate) struct Free {
     pub instance_type: bool,
 }
 
-/// `object.Name`: a member that is named as a type is, read off a value.
+/// `object.Name`, or `object["Name"]`: a member that is named as a type is,
+/// read off a value.
 /// When the name is a type that attaches, this is what the type attached
 /// to the value (`other.Layout` of `other.Layout.row`).
 #[derive(Debug, Clone)]
@@ -107,7 +109,7 @@ pub(crate) struct TypeMember {
     pub name: String,
     /// What the member is read off, whole.
     pub object: Span,
-    /// Where the member's name ends.
+    /// Where the member ends: with its name, or with the bracket after it.
     pub end: u32,
     /// Where `object` starts when it is nothing but a name.
     pub base: Option<u32>,
@@ -155,8 +157,8 @@ pub(crate) enum LinkKind {
 /// function is called with that as `this`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum This {
-    /// `a` of `a.f?.()`, whole, and where the callee's name ends when it
-    /// is one (`f`).
+    /// `a` of `a.f?.()`, whole, and where the callee ends when it is a
+    /// member with a name (`f`, `["f"]`).
     Value { object: Span, name_end: Option<u32> },
     /// `super.f?.()`: `super` cannot be read alone.
     Super,
@@ -590,12 +592,59 @@ fn arg_value(expression: &Expression<'_>) -> ArgValue {
     }
 }
 
+/// A member whose name is written out, however it is written.
+#[derive(Clone, Copy)]
+struct Named<'b, 'a> {
+    object: &'b Expression<'a>,
+    name: &'b str,
+    /// Where what names the member starts.
+    starts: u32,
+    /// Where the member ends: with its name, or with the bracket after it.
+    end: u32,
+    span: Span,
+    optional: bool,
+}
+
+impl<'b, 'a> Named<'b, 'a> {
+    fn of_static(it: &'b StaticMemberExpression<'a>) -> Self {
+        Self {
+            object: &it.object,
+            name: it.property.name.as_str(),
+            starts: it.property.span.start,
+            end: it.property.span.end,
+            span: it.span,
+            optional: it.optional,
+        }
+    }
+}
+
+/// The text of a key that is a string and nothing else: `"view"`, or a
+/// template with nothing to work out.
+pub(crate) fn constant_key<'b>(key: &'b Expression<'_>) -> Option<&'b str> {
+    match key {
+        Expression::StringLiteral(text) => Some(text.value.as_str()),
+        Expression::TemplateLiteral(text) if text.expressions.is_empty() => {
+            let [only] = text.quasis.as_slice() else {
+                return None;
+            };
+            only.value.cooked.as_ref().map(|text| text.as_str())
+        }
+        _ => None,
+    }
+}
+
+/// `other["Layout"]`: a key written out that may name a type, as
+/// `other.Layout` does.
+fn names_a_type(key: &Expression<'_>) -> bool {
+    constant_key(key).is_some_and(|key| key.starts_with(|c: char| c.is_ascii_uppercase()))
+}
+
 /// One step of an `a?.b` chain's spine, outermost first.
 enum Step<'b, 'a> {
     Member {
         object: &'b Expression<'a>,
         optional: bool,
-        /// Where the member's name starts, when it has one.
+        /// Where what names the member starts, when that is no `#name`.
         name: Option<u32>,
         /// `a[key]`.
         element: bool,
@@ -620,7 +669,7 @@ impl<'b, 'a> Step<'b, 'a> {
             ChainElement::ComputedMemberExpression(m) => Step::Member {
                 object: &m.object,
                 optional: m.optional,
-                name: None,
+                name: Some(m.expression.span().start),
                 element: true,
             },
             ChainElement::PrivateFieldExpression(m) => Step::Member {
@@ -648,7 +697,7 @@ impl<'b, 'a> Step<'b, 'a> {
             Expression::ComputedMemberExpression(m) => Step::Member {
                 object: &m.object,
                 optional: m.optional,
-                name: None,
+                name: Some(m.expression.span().start),
                 element: true,
             },
             Expression::PrivateFieldExpression(m) => Step::Member {
@@ -998,7 +1047,9 @@ impl Reader<'_, '_> {
                 }
             }
             Expression::ComputedMemberExpression(member)
-                if !member.optional && !matches!(member.object, Expression::Super(_)) =>
+                if !member.optional
+                    && !matches!(member.object, Expression::Super(_))
+                    && !names_a_type(&member.expression) =>
             {
                 ValueSource::Element {
                     object: self.local(member.object.span()),
@@ -1056,7 +1107,9 @@ impl Reader<'_, '_> {
                 }
             }
             Expression::ComputedMemberExpression(member)
-                if !member.optional && !matches!(member.object, Expression::Super(_)) =>
+                if !member.optional
+                    && !matches!(member.object, Expression::Super(_))
+                    && !names_a_type(&member.expression) =>
             {
                 ValueSource::Element {
                     object: self.local(member.object.span()),
@@ -1224,7 +1277,7 @@ impl Reader<'_, '_> {
             }
             Expression::ComputedMemberExpression(m) => {
                 parens.extend(around.iter().map(|p| self.local(*p)));
-                (&m.object, None)
+                (&m.object, Some(m.span.end))
             }
             Expression::PrivateFieldExpression(m) => {
                 parens.extend(around.iter().map(|p| self.local(*p)));
@@ -1234,7 +1287,7 @@ impl Reader<'_, '_> {
             // one, parentheses and all (see `chain_spine`).
             Expression::ChainExpression(inner) => match &inner.expression {
                 ChainElement::StaticMemberExpression(m) => (&m.object, Some(m.property.span.end)),
-                ChainElement::ComputedMemberExpression(m) => (&m.object, None),
+                ChainElement::ComputedMemberExpression(m) => (&m.object, Some(m.span.end)),
                 ChainElement::PrivateFieldExpression(m) => (&m.object, None),
                 _ => return None,
             },
@@ -1249,33 +1302,80 @@ impl Reader<'_, '_> {
         })
     }
 
+    /// `expression` as a member whose name is written out: `a.b`, and
+    /// `a["b"]`, which is the same read.
+    fn named_member<'b, 'a>(&self, expression: &'b Expression<'a>) -> Option<Named<'b, 'a>> {
+        match expression {
+            Expression::StaticMemberExpression(it) => Some(Named::of_static(it)),
+            Expression::ComputedMemberExpression(it) => self.named_element(it),
+            _ => None,
+        }
+    }
+
+    fn named_element<'b, 'a>(&self, it: &'b ComputedMemberExpression<'a>) -> Option<Named<'b, 'a>> {
+        let key = it.expression.span();
+        let name = constant_key(&it.expression)?;
+        // A break in the string is rewritten (`visit_string_literal`), and
+        // no edit runs across another: such a key is read as it runs.
+        if self.source[key.start as usize..key.end as usize].contains(['\n', '\r']) {
+            return None;
+        }
+        Some(Named {
+            object: &it.object,
+            name,
+            starts: key.start,
+            end: it.span.end,
+            span: it.span,
+            optional: it.optional,
+        })
+    }
+
+    /// A member with a name, read: what it is of the free name it starts at,
+    /// and whether it may be an attached object.
+    fn member(&mut self, it: Named<'_, '_>) {
+        // `A.b.c` is visited from the outside in: the outermost sees the
+        // longest chain, and the first to record it wins.
+        let mut chain = vec![it.name.to_string()];
+        let mut ends = vec![it.end];
+        let mut object = it.object;
+        while let Some(inner) = self.named_member(object) {
+            chain.push(inner.name.to_string());
+            ends.push(inner.end);
+            object = inner.object;
+        }
+        if let Expression::Identifier(base) = object {
+            chain.reverse();
+            chain.truncate(2);
+            ends.reverse();
+            ends.truncate(2);
+            self.chains.entry(base.span.start).or_insert((chain, ends));
+        }
+        self.type_member(it);
+    }
+
     /// `object.Name`, where it is a value the script reads.
-    fn type_member(&mut self, it: &StaticMemberExpression<'_>) {
-        let name = it.property.name.as_str();
-        if !name.starts_with(|c: char| c.is_ascii_uppercase())
+    fn type_member(&mut self, it: Named<'_, '_>) {
+        if !it.name.starts_with(|c: char| c.is_ascii_uppercase())
             || it.span.start < self.offset
             || self.not_values.contains(&it.span)
         {
             return;
         }
-        let base = match &it.object {
+        let base = match it.object {
             Expression::Identifier(id) => Some(id.span.start - self.offset),
             _ => None,
         };
-        let through = match &it.object {
-            Expression::StaticMemberExpression(inner) if !inner.optional => Some((
-                inner.property.name.to_string(),
-                self.local(inner.object.span()),
-            )),
-            _ => None,
-        };
+        let through = self
+            .named_member(it.object)
+            .filter(|inner| !inner.optional)
+            .map(|inner| (inner.name.to_string(), self.local(inner.object.span())));
         self.analysis.type_members.push(TypeMember {
-            name: name.to_string(),
+            name: it.name.to_string(),
             object: self.local(it.object.span()),
-            end: it.property.span.end - self.offset,
+            end: it.end - self.offset,
             base,
             through,
-            chain: self.chain_of.get(&it.property.span.start).copied(),
+            chain: self.chain_of.get(&it.starts).copied(),
         });
     }
 }
@@ -1387,25 +1487,15 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
     }
 
     fn visit_static_member_expression(&mut self, it: &StaticMemberExpression<'a>) {
-        // `A.b.c` is visited from the outside in: the outermost sees the
-        // longest chain, and the first to record it wins.
-        let mut chain = vec![it.property.name.to_string()];
-        let mut ends = vec![it.property.span.end];
-        let mut object = &it.object;
-        while let Expression::StaticMemberExpression(inner) = object {
-            chain.push(inner.property.name.to_string());
-            ends.push(inner.property.span.end);
-            object = &inner.object;
-        }
-        if let Expression::Identifier(base) = object {
-            chain.reverse();
-            chain.truncate(2);
-            ends.reverse();
-            ends.truncate(2);
-            self.chains.entry(base.span.start).or_insert((chain, ends));
-        }
-        self.type_member(it);
+        self.member(Named::of_static(it));
         walk::walk_static_member_expression(self, it);
+    }
+
+    fn visit_computed_member_expression(&mut self, it: &ComputedMemberExpression<'a>) {
+        if let Some(named) = self.named_element(it) {
+            self.member(named);
+        }
+        walk::walk_computed_member_expression(self, it);
     }
 
     fn visit_simple_assignment_target(&mut self, it: &SimpleAssignmentTarget<'a>) {
@@ -1465,10 +1555,10 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
                 of = &inner.expression;
             }
             // `C.ToolTip`: the type through a namespace the file imports.
-            if let Expression::StaticMemberExpression(member) = of
+            if let Some(member) = self.named_member(of)
                 && !member.optional
             {
-                of = &member.object;
+                of = member.object;
             }
             if let Expression::Identifier(id) = of {
                 self.instance_types.push(id.span.start);
@@ -1742,6 +1832,45 @@ mod tests {
     }
 
     #[test]
+    fn a_key_written_out_is_a_member_of_the_chain() {
+        let text = "Text['AlignLeft'] | Q[\"Image\"].Fill[`Stretch`] | Q?.['Text']?.Wrap \
+                    | A[k].b | B.c[k] | C[`${k}`] | D['a\nb']";
+        assert_eq!(
+            free(text, Form::Expression, &[]),
+            [
+                "Text[\"AlignLeft\"]",
+                "Q[\"Image\", \"Fill\"]",
+                "Q[\"Text\", \"Wrap\"]",
+                "A[]",
+                "k[]",
+                "B[\"c\"]",
+                "k[]",
+                "C[]",
+                "k[]",
+                "D[]",
+            ]
+        );
+        let analysis = analyze(text, Form::Expression, &[]).unwrap();
+        let ends: Vec<Vec<&str>> = analysis.free[..3]
+            .iter()
+            .map(|free| {
+                free.chain_ends
+                    .iter()
+                    .map(|end| &text[free.span.start as usize..*end as usize])
+                    .collect()
+            })
+            .collect();
+        assert_eq!(
+            ends,
+            [
+                vec!["Text['AlignLeft']"],
+                vec!["Q[\"Image\"]", "Q[\"Image\"].Fill"],
+                vec!["Q?.['Text']", "Q?.['Text']?.Wrap"],
+            ]
+        );
+    }
+
+    #[test]
     fn typescript_is_stripped() {
         let text = "function f(a: int, b: string, c: Item): bool { return (a as any)! + <int>b }";
         let analysis = analyze(text, Form::Function, &[]).unwrap();
@@ -1775,7 +1904,7 @@ mod tests {
     #[test]
     fn a_type_right_of_instanceof_is_marked_alone_or_through_a_namespace() {
         let analysis = analyze(
-            "a instanceof B || c instanceof (D) || E instanceof F.G || h instanceof I.J.K || l instanceof m.n",
+            "a instanceof B || c instanceof (D) || E instanceof F.G || h instanceof I.J.K || l instanceof m.n || o instanceof P['Q']",
             Form::Expression,
             &[],
         )
@@ -1788,7 +1917,7 @@ mod tests {
             .collect();
         // `I.J.K` is a member of a type, `m.n` of a value; `m` is marked,
         // and resolving it as a type changes nothing, as for `B`.
-        assert_eq!(typed, ["B", "D", "F", "m"]);
+        assert_eq!(typed, ["B", "D", "F", "m", "P"]);
     }
 
     #[test]
@@ -2001,6 +2130,20 @@ mod tests {
                 ("d", "d?.Layout", true, Some("d?.Layout.row")),
             ]
         );
+        let text =
+            "a['Layout'].row + d?.['Layout'].row + e['Run']() + (f['Layout'] = 1) + g[Layout]";
+        let analysis = analyze(text, Form::Expression, &[]).unwrap();
+        let found: Vec<(&str, bool)> = analysis
+            .type_members
+            .iter()
+            .map(|m| {
+                (
+                    &text[m.object.start as usize..m.end as usize],
+                    m.chain.is_some(),
+                )
+            })
+            .collect();
+        assert_eq!(found, [("a['Layout']", false), ("d?.['Layout']", true)]);
     }
 
     #[test]

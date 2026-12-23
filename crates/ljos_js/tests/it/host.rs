@@ -3777,3 +3777,120 @@ fn a_jobs_refusal_with_no_room_for_its_words_is_running_out_of_memory() {
     });
     assert_eq!(others, 0, "{others} of 400, the first at {first}");
 }
+
+/// Two types' keys, and object 1 named by the first of them.
+fn host_with_named_types() -> (JsHost, Rc<Store>) {
+    let (host, store) = host_with_store();
+    store.insert(1, 10.0, 20.0);
+    store.insert(2, 30.0, 40.0);
+    store.named.borrow_mut().insert(1, 0);
+    let made = host
+        .enter("statics", host.config().slice, |s| {
+            let first = s.eval::<ljos_js::rquickjs::Value, _>(
+                "Object.freeze({ Contain: 4, width: 99, [Symbol.for('mark')]: 'first' })",
+            )?;
+            let second =
+                s.eval::<ljos_js::rquickjs::Value, _>("Object.freeze({ Contain: 4, Near: 9 })")?;
+            for (name, id) in [("named", 1), ("other", 2)] {
+                s.globals().set(name, s.wrapper(id)?)?;
+            }
+            Ok([s.keep(first), s.keep(second)])
+        })
+        .unwrap();
+    store.statics.borrow_mut().extend(made);
+    (host, store)
+}
+
+/// What a type attached is read by the type's name, and so are the type's
+/// keys: a name the object does not have is looked for among them.
+#[test]
+fn an_object_named_by_its_type_has_the_types_keys() {
+    let (host, store) = host_with_named_types();
+    let read = |src: &str| {
+        host.enter("read", host.config().slice, |s| s.eval::<String, _>(src))
+            .unwrap()
+    };
+    assert_eq!(
+        read("const k = 'Contain'; `${named.Contain} ${named[k]}`"),
+        "4 4"
+    );
+    assert_eq!(
+        read("(({ Contain, height }) => `${Contain} ${height}`)(named)"),
+        "4 20"
+    );
+    assert_eq!(read("named[Symbol.for('mark')]"), "first");
+    // Its own members come first, and `Object.prototype`'s too.
+    assert_eq!(
+        read("`${named.width} ${typeof named.hasOwnProperty}`"),
+        "10 function"
+    );
+    assert_eq!(
+        read("`${'Contain' in named} ${'width' in named} ${'Nowhere' in named}`"),
+        "true true false"
+    );
+    assert_eq!(
+        read("`${typeof named.Nowhere} ${typeof other.Contain}`"),
+        "undefined undefined"
+    );
+    assert_eq!(
+        read("`${'Contain' in other} ${'width' in other}`"),
+        "false true"
+    );
+    // Listing the object lists what it has itself.
+    assert_eq!(
+        read(
+            "const seen = []; for (const k in named) seen.push(k); String(seen.includes('Contain'))"
+        ),
+        "false"
+    );
+    // A member the object has is found with nothing asked about its type.
+    store.asked.set(0);
+    assert_eq!(
+        read("`${named.width} ${named.add(1, 2)} ${'height' in named}`"),
+        "10 3 true"
+    );
+    assert_eq!(store.asked.get(), 0);
+}
+
+#[test]
+fn a_key_of_the_type_is_not_written_through_the_object() {
+    let (host, _store) = host_with_named_types();
+    let run = |src: &str| {
+        host.enter("write", host.config().slice, |s| {
+            s.eval::<String, _>(format!("'use strict'; {src}"))
+        })
+        .unwrap()
+    };
+    let caught =
+        run("let e; try { named.Contain = 9 } catch (x) { e = x } `${e.name}: ${e.message}`");
+    assert_eq!(caught, "TypeError: property is read-only");
+    assert_eq!(run("`${delete named.Contain} ${named.Contain}`"), "true 4");
+}
+
+/// `Rows`, over a type that attaches, reads what that attached and its own
+/// keys. What keeps the value keeps the name.
+#[test]
+fn a_second_wrapper_goes_by_the_name_it_was_made_for() {
+    let (host, store) = host_with_named_types();
+    let slice = host.config().slice;
+    host.enter("named", slice, |s| {
+        let rows = s.named_wrapper(1, 1)?;
+        assert_eq!(s.wrapped(&rows), Some(1));
+        s.globals().set("rows", s.restore(&rows)?)?;
+        let text: String = s.eval(
+            "`${rows.Near} ${rows.Contain} ${rows.width} ${typeof named.Near} ${rows === named}`",
+        )?;
+        assert_eq!(text, "9 4 10 undefined false");
+        s.eval::<(), _>("rows.width = 12")?;
+        let back = s.eval::<ljos_js::rquickjs::Value, _>("rows")?;
+        assert_eq!(s.from_value(&back)?, JsValue::Handle(rows));
+        let own = s.eval::<ljos_js::rquickjs::Value, _>("named")?;
+        assert_eq!(s.from_value(&own)?, JsValue::Object(1));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        store.objects.borrow()[&1].props[&WIDTH],
+        JsValue::Number(12.0)
+    );
+}

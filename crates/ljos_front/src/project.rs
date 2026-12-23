@@ -813,6 +813,26 @@ impl Project {
             .flat_map(|types| types.values().map(String::as_str))
     }
 
+    /// The names of the types of the project's module `uri`.
+    pub(crate) fn module_type_names(&self, uri: &str) -> impl Iterator<Item = &str> {
+        self.modules
+            .get(uri)
+            .into_iter()
+            .flat_map(|types| types.keys().map(String::as_str))
+    }
+
+    /// The names the files of `directory` are types by: `Badge` for
+    /// `Badge.qml` and for the `Badge.ui.qml` Qt Design Studio writes.
+    pub(crate) fn directory_type_names<'a>(
+        &'a self,
+        directory: &'a str,
+    ) -> impl Iterator<Item = &'a str> {
+        self.files.keys().filter_map(move |key| {
+            let (dir, name) = key.rsplit_once('/').unwrap_or(("", key));
+            (dir == directory).then(|| name.strip_suffix(".ui").unwrap_or(name))
+        })
+    }
+
     /// The file the type `name` of the project's module `uri` is.
     pub fn module_type(&self, uri: &str, name: &str) -> Option<&str> {
         self.modules.get(uri)?.get(name).map(String::as_str)

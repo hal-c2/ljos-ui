@@ -29,7 +29,10 @@ use crate::{
     MethodFace, PlainValue, PropDef, SignalDef, Slice, SourceMapper, SourceText, TypeDef,
     ValueKind,
     heap::{Counted, HeapCount, MallocOwners, MallocPeak, ObjectDigest, is_oom_error},
-    objects::{HostWrapper, new_wrapper, register_wrapper_class, wrapper_id, wrapper_listing},
+    objects::{
+        HostWrapper, new_wrapper, register_wrapper_class, wrapper_id, wrapper_listing,
+        wrapper_named,
+    },
     value::{Pending, WeakRef},
 };
 
@@ -394,6 +397,8 @@ pub(crate) struct HostState {
     /// they are given with the first host type, so a host without objects
     /// is left as QuickJS makes it.
     signal_class: rquickjs::qjs::JSClassID,
+    /// The class of what a script reads of a signal's handler.
+    handler_class: rquickjs::qjs::JSClassID,
     connect_installed: Cell<bool>,
     /// The functions of [`JsHost::set_global_function`], by the `magic`
     /// QuickJS calls them with.
@@ -1122,7 +1127,7 @@ impl<'js> Scope<'js> {
         }
         // Its collection is told too: only once the Engine dropped it
         // ([`JsHost::drop_wrapper`]) and no script held it any more.
-        let obj_handle = self.instantiate(obj, Some(self.state.released.clone()))?;
+        let obj_handle = self.instantiate(obj, Some(self.state.released.clone()), None)?;
         let kept = Kept {
             raw: obj_handle.as_raw(),
             held: Persistent::save(&self.ctx, obj_handle.clone()),
@@ -1166,7 +1171,36 @@ impl<'js> Scope<'js> {
     /// by script, such as `Component.createObject`.
     pub fn new_owned(&self, obj: u64) -> rquickjs::Result<Object<'js>> {
         let q = self.state.released.clone();
-        self.instantiate(obj, Some(q))
+        self.instantiate(obj, Some(q), None)
+    }
+
+    /// A second wrapper of `obj`, for a script that names it by the type
+    /// `ty` ([`HostObjects::named_type`]) where the object's own wrapper
+    /// goes by another: `Rows`, declared over a `ListView`, attaches what
+    /// `ListView` does and has keys of its own. It reads and writes `obj`
+    /// as the first does, is another object to the script, and crosses back
+    /// as a [`JsValue::Handle`], so what keeps it keeps the name it has
+    /// ([`Scope::wrapped`] says which object it is).
+    pub fn named_wrapper(&self, obj: u64, ty: u32) -> rquickjs::Result<JsRef> {
+        let wrapper = self.instantiate(obj, None, Some(ty))?;
+        Ok(self.keep(wrapper.into_value()))
+    }
+
+    /// The object `r` is a wrapper of ([`Scope::named_wrapper`]).
+    pub fn wrapped(&self, r: &JsRef) -> Option<u64> {
+        let held = self.live_value(r.key()?)?;
+        // SAFETY: the class is this runtime's, and `held` is live.
+        unsafe { wrapper_id(self.state.wrapper_class, held.as_raw()) }
+    }
+
+    /// The object `v` is, by its own wrapper or by one made for the name of
+    /// a type.
+    pub fn object_of(&self, v: &JsValue) -> Option<u64> {
+        match v {
+            JsValue::Object(o) => Some(*o),
+            JsValue::Handle(r) => self.wrapped(r),
+            _ => None,
+        }
     }
 
     fn owned_wrapper(&self, obj: u64) -> rquickjs::Result<Object<'js>> {
@@ -1209,6 +1243,7 @@ impl<'js> Scope<'js> {
         &self,
         obj: u64,
         release_queue: Option<Rc<RefCell<Vec<u64>>>>,
+        named: Option<u32>,
     ) -> rquickjs::Result<Object<'js>> {
         let host = self.state.host()?;
         let Some(ty) = host.type_of(obj).map_err(|e| e.into_js(&self.ctx))? else {
@@ -1238,6 +1273,15 @@ impl<'js> Scope<'js> {
             .get(ty.0 as usize)
             .cloned()
             .flatten();
+        // A list of its own for the few made for a name, so that every
+        // other wrapper is no larger for them.
+        let listing = match named {
+            Some(_) => Some(Rc::new(Listing {
+                named,
+                ..listing.as_deref().cloned().unwrap_or_default()
+            })),
+            None => listing,
+        };
         let w = HostWrapper {
             id: obj,
             release_queue,
@@ -1662,7 +1706,12 @@ impl<'js> Scope<'js> {
             Type::Object => {
                 let o = v.as_object().expect("object");
                 // SAFETY: the class is this runtime's.
-                match unsafe { wrapper_id(self.state.wrapper_class, o.as_raw()) } {
+                let class = self.state.wrapper_class;
+                match unsafe { wrapper_id(class, o.as_raw()) } {
+                    // SAFETY: as above.
+                    Some(_) if unsafe { wrapper_named(class, o.as_raw()) }.is_some() => {
+                        JsValue::Handle(self.keep(v.clone()))
+                    }
                     Some(id) => JsValue::Object(id),
                     None => match self.live_list_of(v) {
                         Some(list) => list,
@@ -2033,7 +2082,7 @@ impl JsHost {
         let list_class = unsafe { live_list::register(rquickjs::qjs::JS_GetRuntime(raw.as_ptr())) }
             .ok_or(rquickjs::Error::Allocation)?;
         // SAFETY: as above.
-        let signal_class =
+        let (signal_class, handler_class) =
             unsafe { signal_fn::register(rquickjs::qjs::JS_GetRuntime(raw.as_ptr())) }
                 .ok_or(rquickjs::Error::Allocation)?;
         // One of the atoms QuickJS is made with, so it is never freed.
@@ -2068,6 +2117,7 @@ impl JsHost {
             list_proto: RefCell::default(),
             length_atom,
             signal_class,
+            handler_class,
             connect_installed: Cell::new(false),
         });
         // SAFETY: the context is alive; the raw accessors read it back as a
@@ -2575,7 +2625,7 @@ impl JsHost {
             let outside_share = def.engine_owned.then(|| self.peak.outside_share());
             let proto = Object::new(scope.ctx.clone())?;
             if !scope.state.connect_installed.get() {
-                signal_fn::install_connect(ctx)?;
+                signal_fn::install_connect(ctx, scope.state.handler_class)?;
                 scope.state.connect_installed.set(true);
             }
             let mut own_props: Vec<Option<&PropDef>> = def.props.iter().map(Some).collect();
@@ -4834,7 +4884,7 @@ fn panic_message(p: &(dyn Any + Send)) -> String {
 
 /// The names a type's prototype was given: its properties, then its
 /// signals and methods, each a base's first.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Listing {
     props: Vec<String>,
     members: Vec<String>,
@@ -4846,6 +4896,8 @@ pub(crate) struct Listing {
     pub(crate) closed: bool,
     /// `TypeDef::engine_owned`, for the name the type is given later.
     engine_owned: bool,
+    /// [`HostWrapper::named`], in the list of a wrapper that has one.
+    pub(crate) named: Option<u32>,
 }
 
 impl Listing {

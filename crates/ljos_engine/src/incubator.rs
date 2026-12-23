@@ -64,6 +64,8 @@ pub(crate) mod aot;
 pub(crate) mod direct_methods;
 pub(crate) mod dynamic;
 pub(crate) mod initial;
+#[cfg(feature = "js")]
+pub(crate) mod named;
 pub(crate) mod outcome;
 pub(crate) mod reload;
 pub(crate) mod request;
@@ -2898,7 +2900,19 @@ impl Engine {
         planned: &[ArgPlan],
     ) -> Option<Option<Value>> {
         let param = &b.params.get(t0.param)?.arg;
-        let mut cur = self.arg_value_at(inst, param, planned.get(t0.param))?;
+        let plan = planned.get(t0.param);
+        // The name of a type kept by itself keeps the type's keys, which the
+        // object it attached has not: JavaScript's wrapper has both.
+        #[cfg(feature = "js")]
+        if t0.path.is_empty()
+            && let Arg::Attached { ty, .. } = param
+            && self
+                .attacher(inst, ty, plan)
+                .is_some_and(|meta| named::adds_keys(&meta))
+        {
+            return None;
+        }
+        let mut cur = self.arg_value_at(inst, param, plan)?;
         let mut i = 0;
         let path = &t0.path;
         while i < path.len() {
@@ -3024,13 +3038,7 @@ impl Engine {
             }
             Arg::Attached { ty, object } => {
                 let o = inst.resolve(*object)?;
-                let meta = match plan {
-                    Some(p) => p
-                        .meta
-                        .get_or_init(|| self.type_meta(&inst.file, ty).ok())
-                        .clone()?,
-                    None => self.type_meta(&inst.file, ty).ok()?,
-                };
+                let meta = self.attacher(inst, ty, plan)?;
                 let attached = self.attached_object(o, &meta).ok()?;
                 Some(Value::Object(attached))
             }
@@ -3040,6 +3048,17 @@ impl Engine {
                 .singleton_object(ty, Some(inst.context))
                 .map(Value::Object),
             _ => None,
+        }
+    }
+
+    /// The type of [`Arg::Attached`], as `plan` linked it.
+    fn attacher(&self, inst: &Instance, ty: &TypeRef, plan: Option<&ArgPlan>) -> Option<MetaRef> {
+        match plan {
+            Some(p) => p
+                .meta
+                .get_or_init(|| self.type_meta(&inst.file, ty).ok())
+                .clone(),
+            None => self.type_meta(&inst.file, ty).ok(),
         }
     }
 
@@ -3122,9 +3141,18 @@ impl Engine {
                     .flatten();
                 face.unwrap_or_else(|| self.to_js(&v))
             }
-            Arg::Object(_) | Arg::Attached { .. } => self
+            Arg::Object(_) => self
                 .arg_value_at(inst, arg, plan)
                 .map_or(JsValue::Undefined, |v| self.to_js(&v)),
+            // Where nothing is attached (the object is going) the name is
+            // still the type's, and has its keys.
+            Arg::Attached { ty, .. } => match self.attacher(inst, ty, plan) {
+                Some(meta) => match self.arg_value_at(inst, arg, plan) {
+                    Some(Value::Object(attached)) => self.attached_js(s, &meta, attached),
+                    _ => self.type_face(s, &meta, Some(&inst.file.url), inst.file.is_ljos_ui()),
+                },
+                None => JsValue::Undefined,
+            },
             Arg::Type(t) => match self.type_meta(&inst.file, t) {
                 Ok(m) => self.type_face(s, &m, Some(&inst.file.url), inst.file.is_ljos_ui()),
                 Err(_) => JsValue::Undefined,
@@ -3143,6 +3171,11 @@ impl Engine {
                 ..
             } if ljos_ir::is_script_path(path) => self.script_object(s, inst, path),
             Arg::Namespace { .. } => JsValue::Map(Vec::new()),
+            Arg::Types {
+                alias,
+                object,
+                types,
+            } => self.types_behind(s, inst, alias, *object, types),
             Arg::Context {
                 component,
                 name,

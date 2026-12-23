@@ -215,6 +215,14 @@ impl TypeOracle for Runtime {
             .position(|ty| ty.name == name && !ty.module.is_empty() && modules.contains(&ty.module))
     }
 
+    fn type_names(&self, uri: &str) -> Vec<String> {
+        self.types
+            .iter()
+            .filter(|ty| self.module_type(uri, ty.name).is_some())
+            .map(|ty| ty.name.to_string())
+            .collect()
+    }
+
     fn only_brings(&self, uri: &str, name: &str) -> bool {
         uri == "QtQuick"
             && self

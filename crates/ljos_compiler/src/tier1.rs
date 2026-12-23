@@ -46,7 +46,10 @@ use oxc_syntax::operator::{
     AssignmentOperator, BinaryOperator, LogicalOperator, UnaryOperator, UpdateOperator,
 };
 
-use crate::compile::{ATTACHED, CAST, PLACE, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN};
+use crate::{
+    compile::{ATTACHED, CAST, PLACE, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN},
+    js,
+};
 
 /// Functions of the file inlined inside one another, at most.
 const MAX_INLINE_DEPTH: usize = 4;
@@ -357,6 +360,12 @@ enum Slot {
         reg: Reg,
         object: Option<ObjRef>,
     },
+    /// What a type attached: its members are read off the register. The
+    /// name alone is the type's as well (`rows["Near"]` of a `rows` that
+    /// was given `Rows`), and a register holds the object only.
+    Attached {
+        reg: Reg,
+    },
     /// A type, by the index [`Op::EnumKey`] names it with: only its enum
     /// keys can be read. `singleton` when the name is a singleton's.
     Type {
@@ -375,6 +384,9 @@ enum Name {
     Param {
         reg: Reg,
         object: Option<ObjRef>,
+    },
+    Attached {
+        reg: Reg,
     },
     Type {
         param: u16,
@@ -638,6 +650,7 @@ impl<'p, 'a> Gen<'p, 'a> {
                 reg: *reg,
                 object: *object,
             }),
+            Some(Slot::Attached { reg }) => Ok(Name::Attached { reg: *reg }),
             Some(Slot::Type { param, singleton }) => Ok(Name::Type {
                 param: *param,
                 singleton: *singleton,
@@ -700,7 +713,9 @@ impl<'p, 'a> Gen<'p, 'a> {
                         name.clone(),
                     ));
                 }
-                Arg::Namespace { .. } => Slot::Unusable(Reason::new("import namespace")),
+                Arg::Namespace { .. } | Arg::Types { .. } => {
+                    Slot::Unusable(Reason::new("import namespace"))
+                }
                 Arg::Type(_) => Slot::Type {
                     param: number,
                     singleton: false,
@@ -725,7 +740,10 @@ impl<'p, 'a> Gen<'p, 'a> {
                         Arg::Object(object) => Some(*object),
                         _ => None,
                     };
-                    Slot::Reg { reg, object }
+                    match &param.arg {
+                        Arg::Attached { .. } => Slot::Attached { reg },
+                        _ => Slot::Reg { reg, object },
+                    }
                 }
             };
             frame.params.insert(param.name.clone(), slot);
@@ -1122,7 +1140,7 @@ impl<'p, 'a> Gen<'p, 'a> {
         // `object.group.member` where it is written.
         let (obj, group, old) = match value_at(&target.object) {
             Some((object, through)) => {
-                let object = self.expr(object, None)?;
+                let object = self.object(object)?;
                 let dst = self.alloc()?;
                 let grouped = self.alloc()?;
                 let through_name = self.name(through)?;
@@ -1150,7 +1168,7 @@ impl<'p, 'a> Gen<'p, 'a> {
                 (dst, Some((grouped, through_name)), old)
             }
             None => {
-                let object = self.expr(&target.object, None)?;
+                let object = self.object(&target.object)?;
                 let old = if old_wanted {
                     let old = self.alloc()?;
                     self.emit(Op::Get {
@@ -1231,7 +1249,9 @@ impl<'p, 'a> Gen<'p, 'a> {
     fn named(&self, reg: Reg) -> bool {
         self.frames.iter().any(|frame| {
             let var = |var: &Var| matches!(var, Var::Reg { reg: it, .. } if *it == reg);
-            let slot = |slot: &Slot| matches!(slot, Slot::Reg { reg: it, .. } if *it == reg);
+            let slot = |slot: &Slot| {
+                matches!(slot, Slot::Reg { reg: it, .. } | Slot::Attached { reg: it } if *it == reg)
+            };
             frame.scopes.iter().any(|scope| scope.values().any(var))
                 || frame.params.values().any(slot)
         })
@@ -1243,6 +1263,17 @@ impl<'p, 'a> Gen<'p, 'a> {
     fn operand(&mut self, expression: &'p Expression<'a>, dst: Reg) -> Result<Reg, Reason> {
         if self.register_of(expression).is_none() && !self.named(dst) {
             return self.expr(expression, Some(dst));
+        }
+        self.expr(expression, None)
+    }
+
+    /// The object a member is read from or written to; as [`Self::expr`]
+    /// without a register for it.
+    fn object(&mut self, expression: &'p Expression<'a>) -> Result<Reg, Reason> {
+        if let Expression::Identifier(id) = expression.without_parentheses()
+            && let Name::Attached { reg } = self.lookup(&id.name)?
+        {
+            return Ok(reg);
         }
         self.expr(expression, None)
     }
@@ -1285,12 +1316,16 @@ impl<'p, 'a> Gen<'p, 'a> {
                 self.emit(Op::This { dst })?;
                 Ok(())
             }
-            Expression::StaticMemberExpression(it) => self.member(it, dst),
+            Expression::StaticMemberExpression(it) => {
+                self.member(&it.object, &it.property.name, it.optional, dst)
+            }
             Expression::ComputedMemberExpression(it) => self.element(it, dst),
             Expression::ChainExpression(it) => {
                 self.chains.push(Vec::new());
                 let done = match &it.expression {
-                    ChainElement::StaticMemberExpression(it) => self.member(it, dst),
+                    ChainElement::StaticMemberExpression(it) => {
+                        self.member(&it.object, &it.property.name, it.optional, dst)
+                    }
                     ChainElement::ComputedMemberExpression(it) => self.element(it, dst),
                     ChainElement::CallExpression(it) => self.call(it, dst),
                     _ => Err(Reason::with("expression", "a private or typed member")),
@@ -1452,6 +1487,7 @@ impl<'p, 'a> Gen<'p, 'a> {
                 }
                 Ok(())
             }
+            Name::Attached { .. } => Err(Reason::new("attached object as a value")),
             Name::Type {
                 singleton: true, ..
             } => Err(Reason::new("singleton as a value")),
@@ -1521,15 +1557,30 @@ impl<'p, 'a> Gen<'p, 'a> {
     }
 
     /// `base.a.b.c`: one read of the whole path.
-    fn member(&mut self, it: &'p StaticMemberExpression<'a>, dst: Reg) -> Result<(), Reason> {
-        let mut names = vec![it.property.name.as_str()];
-        let mut optional = it.optional;
-        let mut base = &it.object;
+    fn member(
+        &mut self,
+        mut base: &'p Expression<'a>,
+        name: &'p str,
+        mut optional: bool,
+        dst: Reg,
+    ) -> Result<(), Reason> {
+        let mut names = vec![name];
         // Not through parentheses: `(a?.b).c` is not part of the chain.
-        while !optional && let Expression::StaticMemberExpression(inner) = base {
-            names.push(inner.property.name.as_str());
-            optional = inner.optional;
-            base = &inner.object;
+        while !optional {
+            (base, optional) = match base {
+                Expression::StaticMemberExpression(inner) => {
+                    names.push(inner.property.name.as_str());
+                    (&inner.object, inner.optional)
+                }
+                Expression::ComputedMemberExpression(inner) => {
+                    let Some(key) = type_key(&inner.expression) else {
+                        break;
+                    };
+                    names.push(key);
+                    (&inner.object, inner.optional)
+                }
+                _ => break,
+            };
         }
         names.reverse();
         if let Expression::Identifier(id) = base {
@@ -1561,7 +1612,7 @@ impl<'p, 'a> Gen<'p, 'a> {
                 _ => {}
             }
         }
-        let obj = self.expr(base, None)?;
+        let obj = self.object(base)?;
         if optional {
             self.leave_chain(obj)?;
         }
@@ -1638,6 +1689,9 @@ impl<'p, 'a> Gen<'p, 'a> {
 
     /// `object[index]`.
     fn element(&mut self, it: &'p ComputedMemberExpression<'a>, dst: Reg) -> Result<(), Reason> {
+        if let Some(key) = type_key(&it.expression) {
+            return self.member(&it.object, key, it.optional, dst);
+        }
         let obj = self.expr(&it.object, None)?;
         if it.optional {
             self.leave_chain(obj)?;
@@ -2095,6 +2149,12 @@ fn is_known_global(name: &str) -> bool {
             | CAST
             | SINGLETON
     )
+}
+
+/// The key of `ListView["Contain"]` when it is written out and may be an
+/// enum's: it is read as `ListView.Contain` is.
+pub(crate) fn type_key<'b>(key: &'b Expression<'_>) -> Option<&'b str> {
+    js::constant_key(key).filter(|key| is_key_name(key))
 }
 
 fn is_key_name(name: &str) -> bool {

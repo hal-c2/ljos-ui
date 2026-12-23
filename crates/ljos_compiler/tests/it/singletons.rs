@@ -4,7 +4,7 @@
 use crate::oracle;
 
 use ljos_compiler::{Project, compile_file, tier1::Outcome, tier1::analyze};
-use ljos_ir::{Arg, BindingKind, CompiledFile, Op, Tier1};
+use ljos_ir::{Arg, BindingKind, CompiledFile, NamedTypeKind, Op, Tier1};
 use oracle::Runtime;
 
 const THEME: &str = r#"pragma Singleton
@@ -91,4 +91,50 @@ fn a_function_that_writes_or_is_tier_2_is_not() {
 fn a_file_that_reads_no_singleton_takes_nothing_of_one() {
     let file = compile("import QtQuick\nItem { property int a: 1 + 2 }\n");
     assert!(file.invocable.is_empty(), "{:?}", file.invocable);
+}
+
+#[test]
+fn a_singleton_behind_an_import_name_a_script_works_out_may_be_asked() {
+    let file = compile(
+        "import QtQuick\nimport \".\" as Here\n\
+         Item { property string which: \"Theme\"; property var a: Here[which] }\n",
+    );
+    let types = file
+        .exprs
+        .iter()
+        .flat_map(|binding| &binding.params)
+        .find_map(|param| match &param.arg {
+            Arg::Types { alias, types, .. } if alias.as_str() == "Here" => Some(types),
+            _ => None,
+        })
+        .expect("the types behind the name");
+    let named: Vec<_> = types.iter().map(|ty| (ty.name.as_str(), ty.kind)).collect();
+    assert_eq!(
+        named,
+        [
+            ("Main", NamedTypeKind::Type),
+            ("Theme", NamedTypeKind::Singleton)
+        ]
+    );
+    let asked: Vec<_> = file
+        .invocable
+        .iter()
+        .map(|asked| &asked.functions)
+        .collect();
+    assert_eq!(asked, [&["scaled"]]);
+}
+
+#[test]
+fn a_key_written_in_brackets_is_compiled_as_its_dotted_member() {
+    let source =
+        |member: &str| format!("import QtQuick\nItem {{ property int a: 1 + {member} }}\n");
+    let dotted = program(&compile(&source("Text.AlignRight")), 0);
+    assert!(dotted.is_some(), "a key is a number tier 1 reads");
+    let named = program(&compile(&source("Text[\"AlignRight\"]")), 0);
+    assert_eq!(
+        named.map(|program| program.code),
+        dotted.map(|program| program.code)
+    );
+    let theme = |member: &str| format!("import QtQuick\nItem {{ property int a: {member} }}\n");
+    assert!(program(&compile(&theme("Theme[\"base\"]")), 0).is_some());
 }

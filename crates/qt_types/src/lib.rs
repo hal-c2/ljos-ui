@@ -392,12 +392,33 @@ pub enum ImportKind {
 }
 
 impl Module {
+    /// The imports that bring their modules' types with this one's.
+    fn followed(&self) -> impl Iterator<Item = &Import> {
+        let chooses = self
+            .imports
+            .iter()
+            .any(|import| import.kind == ImportKind::Optional);
+        self.imports.iter().filter(move |import| match import.kind {
+            ImportKind::Always => true,
+            ImportKind::Default => chooses,
+            ImportKind::Optional => false,
+        })
+    }
+
     /// The type `name` is in a file that imports this module: one of its own
     /// or of a module that comes with it.
     pub fn type_named(&self, name: &str) -> Option<&'static Type> {
         let table = table();
         let index = table.type_named(self.uri, name, &mut Vec::new())?;
         Some(&table.types[index])
+    }
+
+    /// The names a file that imports this module has types by: those
+    /// [`type_named`](Self::type_named) finds, each once, in order.
+    pub fn type_names(&self) -> Vec<&'static str> {
+        let mut names = std::collections::BTreeSet::new();
+        table().names_of(self.uri, &mut names, &mut Vec::new());
+        names.into_iter().collect()
     }
 
     /// Whether a file that imports this module has `ty` by its name. Which
@@ -1003,19 +1024,30 @@ impl Table {
         if let Some(index) = module.exports.get(name) {
             return Some(*index);
         }
-        let chooses = module
-            .imports
-            .iter()
-            .any(|import| import.kind == ImportKind::Optional);
         module
-            .imports
-            .iter()
-            .filter(|import| match import.kind {
-                ImportKind::Always => true,
-                ImportKind::Default => chooses,
-                ImportKind::Optional => false,
-            })
+            .followed()
             .find_map(|import| self.type_named(import.module, name, seen))
+    }
+
+    /// The names of the module `uri`'s types and of those that come with
+    /// it, which is what [`type_named`](Self::type_named) looks through.
+    fn names_of(
+        &self,
+        uri: &str,
+        names: &mut std::collections::BTreeSet<&'static str>,
+        seen: &mut Vec<&'static str>,
+    ) {
+        let Some(module) = self.modules.get(uri) else {
+            return;
+        };
+        if seen.contains(&module.uri) {
+            return;
+        }
+        seen.push(module.uri);
+        names.extend(module.exports.keys());
+        for import in module.followed() {
+            self.names_of(import.module, names, seen);
+        }
     }
 
     /// The type a description means by `Module.Name`: what `Name` is in a

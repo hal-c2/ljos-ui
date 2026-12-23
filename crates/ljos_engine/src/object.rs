@@ -131,6 +131,9 @@ bitflags::bitflags! {
         /// The root of a file that native code loaded, not one a script, a
         /// `Component` or a `Loader` made: what an application shows.
         const LOADED = 1 << 9;
+        /// The object a singleton type is: scripts read the type's keys
+        /// through it, by any name (incubator/named.rs).
+        const SINGLETON = 1 << 10;
     }
 }
 

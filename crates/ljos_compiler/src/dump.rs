@@ -316,6 +316,17 @@ fn arg(arg: &Arg) -> String {
             format!("attached {} of {}", type_ref(ty), obj(*object))
         }
         Arg::Namespace { alias, source } => format!("ns {alias}={source:?}"),
+        Arg::Types {
+            alias,
+            object,
+            types,
+        } => {
+            let types: Vec<String> = types
+                .iter()
+                .map(|named| format!("{}={:?} {}", named.name, named.kind, type_ref(&named.ty)))
+                .collect();
+            format!("types {alias} of {} [{}]", obj(*object), types.join(", "))
+        }
         Arg::Context {
             component,
             name,

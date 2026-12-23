@@ -222,6 +222,72 @@ fn an_asset_written_out_is_reached() {
     assert!(analysis.findings.is_empty(), "{:?}", analysis.findings);
 }
 
+/// The native types of `module` the program reaches.
+fn natives(analysis: &Analysis, module: &str) -> BTreeSet<String> {
+    let types = analysis.reach.modules.get(module);
+    types.map_or_else(BTreeSet::new, |types| types.iter().cloned().collect())
+}
+
+#[test]
+fn a_type_read_by_its_name_in_brackets_is_reached_and_no_other() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\nimport QtQuick as Q\n\nItem {\n    \
+         property var a: Q[\"ListView\"][\"Contain\"]\n    \
+         property var b: Text[\"AlignRight\"]\n}\n",
+    )]);
+    let types = natives(&analysis, "QtQuick");
+    assert!(
+        types.contains("ListView") && types.contains("Text"),
+        "{types:?}"
+    );
+    assert!(!types.contains("Flickable"), "{types:?}");
+}
+
+#[test]
+fn an_import_read_by_a_name_worked_out_reaches_each_of_its_types() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\nimport QtQuick as Q\nimport \"parts\" as Parts\n\nItem {\n    \
+             property string type: \"Badge\"\n    \
+             property var a: Q[type]\n    property var b: Parts[type]\n}\n",
+        ),
+        ("parts/Badge.qml", "import QtQuick\nItem { }\n"),
+        ("other/Unread.qml", "import QtQuick\nItem { }\n"),
+    ]);
+    let types = natives(&analysis, "QtQuick");
+    for name in ["ListView", "Text", "Flickable"] {
+        assert!(types.contains(name), "{name} in {types:?}");
+    }
+    let files = &analysis.reach.files;
+    assert!(files.contains("parts/Badge.qml"), "{files:?}");
+    assert!(!files.contains("other/Unread.qml"), "{files:?}");
+}
+
+#[test]
+fn a_script_reaches_the_types_it_reads_of_a_module_it_imports() {
+    let main = "import QtQuick\nimport \"read.js\" as Read\nItem { property var a: Read.own(\"Contain\") }\n";
+    let reached = |script: &str| {
+        let (analysis, _) = analyse(&[("Main.qml", main), ("read.js", script)]);
+        natives(&analysis, "QtQuick")
+    };
+    let written = reached(
+        ".import QtQuick as Quick\nfunction own(n) { return Quick.ListView[n] || Quick[\"Text\"][n] }\n",
+    );
+    assert!(
+        written.contains("ListView") && written.contains("Text"),
+        "{written:?}"
+    );
+    assert!(!written.contains("Flickable"), "{written:?}");
+    let worked_out =
+        reached(".import QtQuick as Quick\nfunction own(n) { return Quick[\"List\" + n] }\n");
+    assert!(
+        worked_out.contains("ListView") && worked_out.contains("Flickable"),
+        "{worked_out:?}"
+    );
+}
+
 #[test]
 fn a_native_type_made_by_its_module_and_name_is_reached() {
     let (analysis, _) = analyse(&[(
@@ -716,7 +782,7 @@ fn a_kept_file_only_a_component_of_is_used_still_reaches_from_its_root() {
 }
 
 #[test]
-fn a_type_only_a_script_names_is_reached_and_a_computed_one_is_told() {
+fn a_type_only_a_script_names_is_reached_and_a_computed_name_keeps_each() {
     let main = "import QtQuick\nimport \"kinds.js\" as Kinds\n\nItem {\n    \
                 property bool named: Kinds.is(parent, \"Text\")\n}\n";
     let types = |script: &str| {
@@ -742,11 +808,13 @@ fn a_type_only_a_script_names_is_reached_and_a_computed_one_is_told() {
     assert_eq!(names, set(&["Item", "Rectangle"]));
     assert!(kept.is_empty() && told.is_empty(), "{kept:?} {told:?}");
 
+    // Nothing is missing then, so nothing is told.
     let (names, kept, told) =
         types(".import QtQuick as Q\nfunction is(o, name) { return o instanceof Q[name] }\n");
-    assert_eq!(names, set(&["Item"]));
-    assert_eq!(kept, [["QtQuick.*"]]);
-    assert_eq!(told, ["kinds.js"]);
+    for name in ["Item", "Rectangle", "ListView", "Text"] {
+        assert!(names.contains(name), "{name} in {names:?}");
+    }
+    assert!(kept.is_empty() && told.is_empty(), "{kept:?} {told:?}");
 }
 
 #[test]

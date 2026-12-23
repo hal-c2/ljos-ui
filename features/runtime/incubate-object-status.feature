@@ -22,6 +22,7 @@ Feature: An incubator while its object is made
         property int atCall: -1
         property bool emptyAtCall: false
         property string events: ""
+        property var unset: []
         Component { id: comp; Item { objectName: "kid"; Component.onCompleted: root.events += "made " } }
         Component { id: needy; Item { required property int n } }
         function start(c) {
@@ -29,6 +30,7 @@ Feature: An incubator while its object is made
           atCall = inc.status; emptyAtCall = inc.object === null
           inc.onStatusChanged = function(status) { root.events += "status" + status + " " }
         }
+        function before() { inc = comp.incubateObject(root); unset = [typeof inc.onStatusChanged, typeof inc["onStatusChanged"]] }
         function good() { start(comp) }
         function bad() { start(needy) }
         function forced() { start(comp); inc.forceCompletion(); events += "returned " }
@@ -57,3 +59,9 @@ Feature: An incubator while its object is made
     When the method "forced" of "root" is called
     And 1 second passes
     Then the property "events" of "root" is "made status1 returned "
+
+  # As on Qt: an incubator is no object of the scene, whose signal handlers
+  # read as objects to connect through.
+  Scenario: onStatusChanged is undefined until a function is assigned
+    When the method "before" of "root" is called
+    Then the property "unset" of "root" is ["undefined", "undefined"]

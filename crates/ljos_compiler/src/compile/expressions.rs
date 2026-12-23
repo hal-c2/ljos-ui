@@ -229,8 +229,14 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 .entry(key(free))
                 .or_insert_with(|| {
                     let is_written = written.contains(free.name.as_str());
-                    let plan =
-                        self.resolve(&free.name, offset, &free.chain, scope, is_written, &taken);
+                    let read = Read {
+                        name: &free.name,
+                        offset,
+                        chain: &free.chain,
+                        first_ends: free.chain_ends.first().map(|end| span.start + end),
+                        is_written,
+                    };
+                    let plan = self.resolve(read, scope, &taken);
                     let plan = if free.instance_type {
                         the_type(plan)
                     } else {
@@ -676,18 +682,17 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         (params, refs, body_args, code)
     }
 
-    /// What a free name at `offset` is, and how the function gets it.
-    /// `is_written` when the script assigns to it; `taken` is true of a
-    /// name the script may bind itself, which a name made for it avoids.
-    fn resolve(
-        &mut self,
-        name: &str,
-        offset: u32,
-        chain: &[String],
-        scope: usize,
-        is_written: bool,
-        taken: &dyn Fn(&str) -> bool,
-    ) -> Plan {
+    /// What a free name is, and how the function gets it. `taken` is true
+    /// of a name the script may bind itself, which a name made for it
+    /// avoids.
+    fn resolve(&mut self, read: Read<'_>, scope: usize, taken: &dyn Fn(&str) -> bool) -> Plan {
+        let Read {
+            name,
+            offset,
+            chain,
+            first_ends,
+            is_written,
+        } = read;
         let context = self.tree.objects[self.tree.object_at(offset)].context;
         let Some(mut resolution) = self.lookup(name, offset) else {
             if self.project.dynamic_names().contains(name) {
@@ -736,7 +741,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 ..
             }) = self.types.find(&[name, ty.as_str()])
         {
-            let span = Span::new(offset, offset + (name.len() + 1 + ty.len()) as u32);
+            let span = Span::new(offset, first_ends.unwrap_or(offset + name.len() as u32));
             self.stood_in_at(&[name, ty.as_str()], &uri, span);
         }
         // A role of the delegate's model was the only guess left for a name
@@ -920,6 +925,26 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 {
                     return plan.clone();
                 }
+                // `Q[type]`, `const { ListView } = Q`, `Q` handed on: which
+                // of the import's types is read is known only as it runs,
+                // so the script is given them all. A script has no types.
+                if chain.is_empty()
+                    && !matches!(&source, ImportSource::Path(path) if ljos_front::project::is_script(path))
+                {
+                    return Plan {
+                        resolved: Resolved::ImportNs(source),
+                        param: Some(Param {
+                            name: format!("$n_{name}"),
+                            arg: Arg::Types {
+                                alias: name.to_string(),
+                                object: self.place[scope],
+                                types: self.named_types(name),
+                            },
+                        }),
+                        rewrite: None,
+                        replace: Some((format!("$n_{name}"), 0)),
+                    };
+                }
                 Plan {
                     resolved: through
                         .map_or_else(|| Resolved::ImportNs(source.clone()), |plan| plan.resolved),
@@ -975,6 +1000,32 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 }
             }
         }
+    }
+
+    /// The types the file has behind the import name `alias`, each with
+    /// what its name alone gives a script ([`type_plan`](Self::type_plan)).
+    fn named_types(&self, alias: &str) -> Vec<NamedType> {
+        let behind = self.types.types_behind(alias).into_iter();
+        behind
+            .map(|(name, found)| {
+                let attaches = || {
+                    let base = self.types.base(&found.kind)?;
+                    self.types.oracle.attached(base)
+                };
+                let kind = if self.types.is_singleton(&found.kind) {
+                    NamedTypeKind::Singleton
+                } else if attaches().is_some() {
+                    NamedTypeKind::Attached
+                } else {
+                    NamedTypeKind::Type
+                };
+                NamedType {
+                    name,
+                    ty: self.type_ref(&found, Some(alias)),
+                    kind,
+                }
+            })
+            .collect()
     }
 
     /// The parameter a script the file imports names from by `specifier`
@@ -1130,6 +1181,19 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             },
         }
     }
+}
+
+/// A free name as a script reads it.
+struct Read<'n> {
+    name: &'n str,
+    /// Where the name starts in the file.
+    offset: u32,
+    /// The members read off it.
+    chain: &'n [String],
+    /// Where the first of them ends in the file.
+    first_ends: Option<u32>,
+    /// The script assigns to the name.
+    is_written: bool,
 }
 
 /// A member read as an attached object, the module and type that attach

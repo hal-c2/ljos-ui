@@ -10,7 +10,7 @@
 
 use rquickjs::{Exception, Object, Value, qjs};
 
-use super::{Scope, SignalDef, raw_accessor, raw_entry, raw_in, raw_out};
+use super::{HostState, Scope, SignalDef, raw_accessor, raw_entry, raw_in, raw_out};
 use crate::{JsRef, JsValue};
 
 /// The signal an object of the class emits: its opaque.
@@ -19,30 +19,40 @@ struct Target {
     signal: u32,
 }
 
-/// Registers the class in `rt` and gives its id.
+/// Registers in `rt` the class of a signal read and the one of a handler
+/// read ([`handler`]), and gives their ids.
 ///
 /// # Safety
 /// `rt` is a live runtime.
-pub(super) unsafe fn register(rt: *mut qjs::JSRuntime) -> Option<qjs::JSClassID> {
-    let mut id: qjs::JSClassID = 0;
-    let def = qjs::JSClassDef {
-        class_name: c"Function".as_ptr(),
-        finalizer: Some(finalize),
-        gc_mark: None,
-        call: Some(call),
-        exotic: std::ptr::null_mut(),
+pub(super) unsafe fn register(rt: *mut qjs::JSRuntime) -> Option<(qjs::JSClassID, qjs::JSClassID)> {
+    let class = |class_name: &'static std::ffi::CStr, call| {
+        let mut id: qjs::JSClassID = 0;
+        let def = qjs::JSClassDef {
+            class_name: class_name.as_ptr(),
+            finalizer: Some(finalize),
+            gc_mark: None,
+            call,
+            exotic: std::ptr::null_mut(),
+        };
+        // SAFETY: as the caller's; QuickJS copies the definition.
+        unsafe {
+            qjs::JS_NewClassID(rt, &mut id);
+            (qjs::JS_NewClass(rt, id, &def) == 0).then_some(id)
+        }
     };
-    // SAFETY: as the caller's; QuickJS copies the definition.
-    unsafe {
-        qjs::JS_NewClassID(rt, &mut id);
-        (qjs::JS_NewClass(rt, id, &def) == 0).then_some(id)
-    }
+    Some((class(c"Function", Some(call))?, class(c"Object", None)?))
 }
 
 /// Gives `Function.prototype` of the entered context `connect` and
 /// `disconnect`, which act on a signal read and throw on any other `this`.
-pub(super) fn install_connect(ctx: &rquickjs::Ctx<'_>) -> rquickjs::Result<()> {
+/// What a handler reads as ([`handler`], of the class `handlers`) has the
+/// same two of a prototype of its own.
+pub(super) fn install_connect(
+    ctx: &rquickjs::Ctx<'_>,
+    handlers: qjs::JSClassID,
+) -> rquickjs::Result<()> {
     let raw = ctx.as_raw().as_ptr();
+    let of_handlers = Object::new(ctx.clone())?;
     // SAFETY: the context is alive and entered; the prototype taken is
     // freed by the Value, and each function is taken by its property.
     unsafe {
@@ -52,11 +62,20 @@ pub(super) fn install_connect(ctx: &rquickjs::Ctx<'_>) -> rquickjs::Result<()> {
             if qjs::JS_IsException(f) {
                 return Err(rquickjs::Error::Exception);
             }
+            // A `for in` over a handler lists both, as it does on Qt.
+            let listed = qjs::JS_PROP_C_W_E as std::ffi::c_int;
+            let shared = qjs::JS_DupValue(raw, f);
+            let own = of_handlers.as_raw();
+            if qjs::JS_DefinePropertyValueStr(raw, own, name.as_ptr(), shared, listed) < 0 {
+                qjs::JS_FreeValue(raw, f);
+                return Err(rquickjs::Error::Exception);
+            }
             let flags = (qjs::JS_PROP_CONFIGURABLE | qjs::JS_PROP_WRITABLE) as std::ffi::c_int;
             if qjs::JS_DefinePropertyValueStr(raw, proto.as_raw(), name.as_ptr(), f, flags) < 0 {
                 return Err(rquickjs::Error::Exception);
             }
         }
+        qjs::JS_SetClassProto(raw, handlers, qjs::JS_DupValue(raw, of_handlers.as_raw()));
     }
     Ok(())
 }
@@ -123,15 +142,54 @@ unsafe extern "C" fn get(
     }
 }
 
-/// The signal `v` emits, if it is a signal read.
+/// The signal `v` emits, if it is a signal read, or the one it is the
+/// handler of ([`handler`]).
 ///
 /// # Safety
-/// `class` is the class's id in `v`'s runtime.
-unsafe fn target(class: qjs::JSClassID, v: qjs::JSValue) -> Option<(u64, u32)> {
-    // SAFETY: the opaque of the class is a live `Target`.
+/// `v` is a live value of `state`'s runtime.
+unsafe fn target(state: &HostState, v: qjs::JSValue) -> Option<(u64, u32)> {
+    // SAFETY: the opaque of either class is a live `Target`.
     unsafe {
-        let p = qjs::JS_GetOpaque(v, class).cast::<Target>();
-        (!p.is_null()).then(|| ((*p).obj, (*p).signal))
+        [state.signal_class, state.handler_class]
+            .into_iter()
+            .map(|class| qjs::JS_GetOpaque(v, class).cast::<Target>())
+            .find(|p| !p.is_null())
+            .map(|p| ((*p).obj, (*p).signal))
+    }
+}
+
+/// The name of the signal `name` is the handler of, as it is written on an
+/// object: `onMoved` is `moved`'s and `on_Moved` is `_moved`'s.
+pub(super) fn handled(name: &str) -> Option<String> {
+    let signal = name.strip_prefix("on")?;
+    let at = signal.find(|c: char| c != '_')?;
+    let (under, rest) = signal.split_at(at);
+    let mut rest = rest.chars();
+    let first = rest.next().filter(|c| c.is_uppercase())?;
+    Some(format!("{under}{}{}", first.to_lowercase(), rest.as_str()))
+}
+
+/// What a script reads of an object by the name of a signal's handler
+/// (`item.onMoved`), given the signal it read there: an object that is no
+/// function, a new one each read, with the signal's `connect` and
+/// `disconnect` on its prototype. `undefined` for anything but a signal.
+///
+/// # Safety
+/// A live context; `signal` is borrowed, and what is given is the caller's.
+pub(super) unsafe fn handler(ctx: *mut qjs::JSContext, signal: qjs::JSValue) -> qjs::JSValue {
+    // SAFETY: as the caller's; the new object owns the box from here.
+    unsafe {
+        raw_entry(ctx, |scope| {
+            let Some((obj, signal)) = target(&scope.state, signal) else {
+                return Ok(qjs::JS_UNDEFINED);
+            };
+            let o = qjs::JS_NewObjectClass(ctx, scope.state.handler_class);
+            if qjs::JS_IsException(o) {
+                return Err(rquickjs::Error::Exception);
+            }
+            qjs::JS_SetOpaque(o, Box::into_raw(Box::new(Target { obj, signal })).cast());
+            Ok(o)
+        })
     }
 }
 
@@ -148,7 +206,7 @@ unsafe extern "C" fn call(
     // borrowed, so each is duplicated for the Value that frees it.
     unsafe {
         raw_entry(ctx, |scope| {
-            let Some((obj, signal)) = target(scope.state.signal_class, func) else {
+            let Some((obj, signal)) = target(&scope.state, func) else {
                 return Err(Exception::throw_type(&scope.ctx, "not a signal"));
             };
             let host = scope.state.host()?;
@@ -185,7 +243,7 @@ unsafe extern "C" fn connect(
     // SAFETY: as `call`'s.
     unsafe {
         raw_entry(ctx, |scope| {
-            let Some((obj, signal)) = target(scope.state.signal_class, this) else {
+            let Some((obj, signal)) = target(&scope.state, this) else {
                 let verb = if magic == 1 { "connect" } else { "disconnect" };
                 return Err(Exception::throw_type(
                     &scope.ctx,
@@ -219,8 +277,8 @@ impl<'js> Scope<'js> {
         // SAFETY: both values are live in this context's runtime.
         unsafe {
             match (
-                target(self.state.signal_class, a.as_raw()),
-                target(self.state.signal_class, b.as_raw()),
+                target(&self.state, a.as_raw()),
+                target(&self.state, b.as_raw()),
             ) {
                 (Some(a), Some(b)) => a == b,
                 _ => false,
@@ -231,8 +289,8 @@ impl<'js> Scope<'js> {
 
 unsafe extern "C" fn finalize(_rt: *mut qjs::JSRuntime, val: qjs::JSValue) {
     let mut class = 0;
-    // SAFETY: QuickJS finalises only objects of the class, whose opaque is
-    // the box `get` made.
+    // SAFETY: QuickJS finalises only objects of the two classes, whose
+    // opaque is the box `get` or `handler` made.
     unsafe {
         let p = qjs::JS_GetAnyOpaque(val, &mut class).cast::<Target>();
         if !p.is_null() {

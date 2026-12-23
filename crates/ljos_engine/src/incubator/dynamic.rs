@@ -576,8 +576,16 @@ impl Engine {
         let weak = Rc::downgrade(&self.inner);
         let host = |f: fn(&Engine, &[JsValue]) -> Result<JsValue, HostError>| -> HostFn {
             let weak = weak.clone();
-            Rc::new(move |_scope, args| match weak.upgrade() {
-                Some(inner) => f(&Engine::from_inner(inner), args),
+            Rc::new(move |scope, args| match weak.upgrade() {
+                Some(inner) => {
+                    // An object by the name of a type (named.rs) is that
+                    // object.
+                    let args = args.iter().map(|a| match scope.object_of(a) {
+                        Some(o) => JsValue::Object(o),
+                        None => a.clone(),
+                    });
+                    f(&Engine::from_inner(inner), &args.collect::<Vec<_>>())
+                }
                 None => Ok(JsValue::Undefined),
             })
         };

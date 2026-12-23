@@ -4095,6 +4095,9 @@ impl Engine {
         self.inner.store.borrow_mut().objects[obj]
             .attached
             .push((key, a));
+        #[cfg(feature = "js")]
+        self.extension::<crate::incubator::named::NamedTypes>()
+            .attached(key, attacher);
         // Called unborrowed: a listener may attach something itself. Most
         // are for one type, so only a few are picked out.
         let listeners: SmallVec<[AttachedListener; 4]> = {

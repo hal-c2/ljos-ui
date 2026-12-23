@@ -511,6 +511,13 @@ impl TypeOracle for EngineOracle {
             .or(qt.map(EngineType::Qt))
     }
 
+    fn type_names(&self, uri: &str) -> Vec<String> {
+        let mut names = QtTypeOracle.type_names(uri);
+        let registered = self.natives.iter().filter(|n| n.module == uri);
+        names.extend(registered.map(|n| n.name.clone()));
+        names
+    }
+
     /// A type only the program registers under the module is that module's.
     fn only_brings(&self, uri: &str, name: &str) -> bool {
         QtTypeOracle.only_brings(uri, name)

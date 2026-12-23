@@ -1,0 +1,333 @@
+//! What a script reaches by the name of a type that is more than the
+//! type's keys: an object a type attached (`ListView.view`), a
+//! singleton (`Theme.base`), and the types behind the name of an import
+//! (`Q[type]`).
+//!
+//! `ListView["view"]` and `ListView["Contain"]` read one name, so what the
+//! name stands for has both: the object, and behind its own members the
+//! keys of the type ([`HostObjects::named_type`](ljos_js::HostObjects)).
+//! The compiler reads `ListView.Contain` as the number it is, and nothing
+//! here is asked for it.
+
+use alloc::rc::{Rc, Weak};
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
+
+use ljos_ir::{NamedType, NamedTypeKind, ObjRef};
+use ljos_js::{JsRef, JsValue, Scope, rquickjs};
+
+use super::Instance;
+use crate::collections::FxHashMap;
+use crate::engine::Engine;
+use crate::ids::{ContextId, ObjectId};
+use crate::loader::LoadedFile;
+use crate::meta::{AttachedTypeId, MetaRef};
+use crate::object::ObjectFlags;
+use crate::value::Value;
+
+/// The types objects are named by. The index of one is the number the
+/// script host knows it by.
+#[derive(Default)]
+pub(crate) struct NamedTypes {
+    types: RefCell<Vec<MetaRef>>,
+    /// The type that attached an object, by the key the object is kept
+    /// under.
+    attachers: RefCell<FxHashMap<AttachedTypeId, MetaRef>>,
+}
+
+impl NamedTypes {
+    /// `attacher` attached an object under `key`.
+    pub(crate) fn attached(&self, key: AttachedTypeId, attacher: &MetaRef) {
+        let mut attachers = self.attachers.borrow_mut();
+        if !attachers.contains_key(&key)
+            && let Some(ty) = at(attacher, key)
+        {
+            attachers.insert(key, ty);
+        }
+    }
+
+    fn index(&self, meta: &MetaRef) -> u32 {
+        let mut types = self.types.borrow_mut();
+        let found = types.iter().position(|m| MetaRef::ptr_eq(m, meta));
+        let index = found.unwrap_or_else(|| {
+            types.push(meta.clone());
+            types.len() - 1
+        });
+        index as u32
+    }
+}
+
+/// `meta` or the base of it whose identity is `key`.
+fn at(meta: &MetaRef, key: AttachedTypeId) -> Option<MetaRef> {
+    core::iter::successors(Some(meta), |m| m.base.as_ref())
+        .find(|m| m.type_id() == key)
+        .cloned()
+}
+
+/// The name of an import as one object reads it: the object, and the number
+/// of the import's [`Table`].
+type Space = (Option<ObjectId>, u32);
+
+/// What scripts hold by names of types, until the object it is for goes.
+#[derive(Default)]
+pub(crate) struct NamedValues {
+    /// The wrappers of attached objects that go by another type than the
+    /// one that attached them.
+    wrappers: RefCell<FxHashMap<(ObjectId, u32), JsRef>>,
+    /// The types behind the name of an import, as each object reads them.
+    spaces: RefCell<FxHashMap<Space, (u32, JsRef)>>,
+    /// Where the types behind a name are read from, by the number a script
+    /// asks with.
+    readers: RefCell<FxHashMap<u32, Reader>>,
+    given: Cell<u32>,
+    tables: RefCell<Vec<Table>>,
+}
+
+/// Who reads the types behind a name.
+#[derive(Clone, Copy)]
+struct Reader {
+    object: Option<ObjectId>,
+    context: ContextId,
+}
+
+/// The types behind the name of one import of a file.
+struct Table {
+    file: Weak<LoadedFile>,
+    alias: ljos_ir::Text,
+    types: Rc<[NamedType]>,
+}
+
+impl NamedValues {
+    pub(crate) fn forget(&self, objects: &[ObjectId]) {
+        if !self.wrappers.borrow().is_empty() {
+            self.wrappers
+                .borrow_mut()
+                .retain(|(o, _), _| !objects.contains(o));
+        }
+        if self.spaces.borrow().is_empty() {
+            return;
+        }
+        let mut readers = self.readers.borrow_mut();
+        self.spaces.borrow_mut().retain(|(o, _), (reader, _)| {
+            let stays = o.is_none_or(|o| !objects.contains(&o));
+            if !stays {
+                readers.remove(reader);
+            }
+            stays
+        });
+    }
+
+    /// The number of the table of what `file` imports as `alias`.
+    fn table(&self, file: &Rc<LoadedFile>, alias: &str, types: &[NamedType]) -> u32 {
+        let mut tables = self.tables.borrow_mut();
+        let found = tables
+            .iter()
+            .position(|t| core::ptr::eq(t.file.as_ptr(), Rc::as_ptr(file)) && t.alias == alias);
+        let index = found.unwrap_or_else(|| {
+            // A file a reload replaced is asked for no more; its number
+            // stays its own, since a script may still hold it.
+            for t in tables.iter_mut().filter(|t| t.file.strong_count() == 0) {
+                t.types = Rc::from([]);
+            }
+            tables.push(Table {
+                file: Rc::downgrade(file),
+                alias: alias.into(),
+                types: types.into(),
+            });
+            tables.len() - 1
+        });
+        index as u32
+    }
+}
+
+/// The types behind the name of an import, for a script that reads one by
+/// a name it worked out or keeps the import's name itself: each is looked
+/// up when it is read. A frozen object stands behind it, so nothing is
+/// written to it and it still has what any object has (`toString`).
+pub(crate) const NAMED_TYPES: &str = r#"
+globalThis.__ljos_types = (table, reader) => new Proxy(Object.freeze({}), {
+  get: (none, name) => (typeof name === "string"
+    ? __ljos_typeIn(table, reader, name) : undefined) ?? none[name],
+  has: (none, name) =>
+    (typeof name === "string" && __ljos_hasTypeIn(table, name)) || name in none,
+});
+"#;
+
+impl Engine {
+    /// The type a script names `obj` by, by its number: the one that
+    /// attached it, or a singleton's own.
+    pub(crate) fn named_type(&self, obj: ObjectId) -> Option<u32> {
+        let named = self.extension::<NamedTypes>();
+        let meta = {
+            let store = self.inner.store.borrow();
+            let h = store.objects.get(obj)?;
+            if h.flags.contains(ObjectFlags::SINGLETON) {
+                h.meta.clone()
+            } else {
+                let owner = store.objects.get(h.owner?)?;
+                let (key, _) = owner.attached.iter().find(|(_, a)| *a == obj)?;
+                named.attachers.borrow().get(key)?.clone()
+            }
+        };
+        Some(named.index(&meta))
+    }
+
+    /// What stands for the type numbered `ty` ([`Engine::named_type`]) in a
+    /// script.
+    pub(crate) fn type_statics(&self, s: &Scope<'_>, ty: u32) -> Option<JsRef> {
+        let named = self.extension::<NamedTypes>();
+        let meta = named.types.borrow().get(ty as usize)?.clone();
+        match self.type_face(s, &meta, None, false) {
+            JsValue::Handle(face) => Some(face),
+            _ => None,
+        }
+    }
+
+    /// `obj` is the object a singleton type is.
+    pub(crate) fn mark_singleton(&self, obj: ObjectId) {
+        if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(obj) {
+            h.flags |= ObjectFlags::SINGLETON;
+        }
+    }
+
+    /// What `meta` attached, `attached`, as a script that wrote the name of
+    /// `meta` has it. A type made from one that attaches names the same
+    /// object, and may have keys that one does not: the object goes by both
+    /// names then.
+    pub(crate) fn attached_js(&self, s: &Scope<'_>, meta: &MetaRef, attached: ObjectId) -> JsValue {
+        let whole = || self.to_js(&Value::Object(attached));
+        if !adds_keys(meta) {
+            return whole();
+        }
+        let Some(js) = self.inner.js.borrow().clone() else {
+            return whole();
+        };
+        let key = (attached, self.extension::<NamedTypes>().index(meta));
+        if let Some(held) = js.named.wrappers.borrow().get(&key) {
+            return JsValue::Handle(held.clone());
+        }
+        let Ok(made) = s.named_wrapper(crate::js::obj_to_u64(attached), key.1) else {
+            return whole();
+        };
+        js.named.wrappers.borrow_mut().insert(key, made.clone());
+        JsValue::Handle(made)
+    }
+
+    /// The types `inst`'s file imports as `alias`, as the object `object`
+    /// reads them.
+    pub(crate) fn types_behind(
+        &self,
+        s: &Scope<'_>,
+        inst: &Instance,
+        alias: &str,
+        object: ObjRef,
+        types: &[NamedType],
+    ) -> JsValue {
+        let Some(js) = self.inner.js.borrow().clone() else {
+            return JsValue::Undefined;
+        };
+        let object = inst.resolve(object);
+        let table = js.named.table(&inst.file, alias, types);
+        if let Some((_, held)) = js.named.spaces.borrow().get(&(object, table)) {
+            return JsValue::Handle(held.clone());
+        }
+        let reader = js.named.given.get();
+        js.named.given.set(reader + 1);
+        let made = s
+            .globals()
+            .get::<_, rquickjs::Function>("__ljos_types")
+            .and_then(|f| f.call::<_, rquickjs::Value>((table, reader)));
+        let Ok(made) = made else {
+            return JsValue::Undefined;
+        };
+        let made = s.keep(made);
+        js.named.readers.borrow_mut().insert(
+            reader,
+            Reader {
+                object,
+                context: inst.context,
+            },
+        );
+        js.named
+            .spaces
+            .borrow_mut()
+            .insert((object, table), (reader, made.clone()));
+        JsValue::Handle(made)
+    }
+
+    /// `__ljos_hasTypeIn(table, name)`: whether the import has a type of
+    /// that name.
+    pub(crate) fn has_type_in(&self, table: u32, name: &str) -> bool {
+        self.type_in(table, name).is_some()
+    }
+
+    fn type_in(&self, table: u32, name: &str) -> Option<(Rc<LoadedFile>, Rc<[NamedType]>, usize)> {
+        let js = self.inner.js.borrow().clone()?;
+        let tables = js.named.tables.borrow();
+        let table = tables.get(table as usize)?;
+        let at = table
+            .types
+            .binary_search_by(|t| t.name.as_str().cmp(name))
+            .ok()?;
+        Some((table.file.upgrade()?, table.types.clone(), at))
+    }
+
+    /// `__ljos_typeIn(table, reader, name)`: the type as its bare name
+    /// gives it where the script is written, or `undefined` for a name the
+    /// import does not have. Once the object that read the import's name is
+    /// gone nothing is attached to it, and the type is its keys.
+    pub(crate) fn named_type_js(
+        &self,
+        s: &Scope<'_>,
+        table: u32,
+        reader: u32,
+        name: &str,
+    ) -> JsValue {
+        let Some((file, types, at)) = self.type_in(table, name) else {
+            return JsValue::Undefined;
+        };
+        let NamedType { ty, kind, .. } = &types[at];
+        let reader = self
+            .inner
+            .js
+            .borrow()
+            .as_ref()
+            .and_then(|js| js.named.readers.borrow().get(&reader).copied());
+        if *kind == NamedTypeKind::Singleton {
+            let handle = self.singleton_handle(ty, reader.map(|r| r.context));
+            return self.singleton_js(handle);
+        }
+        let Ok(meta) = self.type_meta(&file, ty) else {
+            return JsValue::Undefined;
+        };
+        let attached = (*kind == NamedTypeKind::Attached)
+            .then(|| self.attached_object(reader?.object?, &meta).ok())
+            .flatten();
+        match attached {
+            Some(attached) => self.attached_js(s, &meta, attached),
+            None => self.type_face(s, &meta, Some(&file.url), file.is_ljos_ui()),
+        }
+    }
+}
+
+/// Whether a type has keys that the type it attaches by does not.
+pub(super) fn adds_keys(meta: &MetaRef) -> bool {
+    meta.class::<AddsKeys>(find_added).0
+}
+
+#[derive(Clone, Copy)]
+struct AddsKeys(bool);
+
+fn find_added(meta: &crate::meta::MetaObject) -> AddsKeys {
+    let attaches = meta
+        .chain()
+        .find(|m| m.face_of().is_none() && m.attached.is_some());
+    AddsKeys(attaches.is_some_and(|by| {
+        !core::ptr::eq(by, meta)
+            && meta.enums.iter().any(|e| {
+                !by.enums
+                    .iter()
+                    .any(|b| b.name == e.name && b.keys == e.keys)
+            })
+    }))
+}

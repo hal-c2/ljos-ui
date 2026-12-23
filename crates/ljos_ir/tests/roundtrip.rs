@@ -248,6 +248,25 @@ fn sample() -> CompiledFile {
                 },
             },
             Param {
+                name: "Q".into(),
+                arg: Arg::Types {
+                    alias: "Q".into(),
+                    object: scope,
+                    types: [
+                        ("ListView", NamedTypeKind::Attached),
+                        ("Text", NamedTypeKind::Type),
+                        ("Theme", NamedTypeKind::Singleton),
+                    ]
+                    .into_iter()
+                    .map(|(name, kind)| NamedType {
+                        name: name.into(),
+                        ty: native(name),
+                        kind,
+                    })
+                    .collect(),
+                },
+            },
+            Param {
                 name: "modelData".into(),
                 arg: Arg::Context {
                     component: Some(CompIdx(1)),

@@ -17,12 +17,10 @@ Feature: A member of a type is the same however it is named
   Rule: A native type has its keys by name
 
     Background:
-      Given the QML:
+      Given the file "Direct.qml":
         """qml
         import QtQuick
-        import QtQuick.Controls
         Item {
-          objectName: "root"
           property string key: "Contain"
           property string scope: "PositionMode"
           property string unknown: "Nowhere"
@@ -38,6 +36,14 @@ Feature: A member of a type is the same however it is named
           property var optional: ListView?.["Contain"]
           property var optionalComputed: ListView?.[key]
           property var inherited: ListView["BottomRight"]
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        Direct {
+          objectName: "root"
           property var destructured: { const { Contain } = ListView; return Contain }
           property var renamed: { const { "Contain": c, Nowhere = 12 } = ListView; return [c, Nowhere] }
           property var variable: { const t = ListView; return [t.Contain, t["Contain"], t[key]] }
@@ -293,6 +299,62 @@ Feature: A member of a type is the same however it is named
     Scenario: A member written by name is written to the attached object
       When the method "stop" of "row" is called
       Then the property "enabledKeys" of "row" is [false]
+
+  Rule: What a type attached to another object is read off that object by name
+
+    Scenario: The attached object of an item beside the script's
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        GridLayout {
+          objectName: "root"
+          property var rows: [first.Layout.row, first["Layout"].row, first["Layout"]["row"], first?.["Layout"].row]
+          property int follows: first["Layout"].column
+          function move() { first["Layout"]["column"] = 4 }
+          Item { id: first; Layout.row: 3; Layout.column: 1 }
+        }
+        """
+      Then the property "rows" of "root" is [3, 3, 3, 3]
+      And the property "follows" of "root" is 1
+      When the method "move" of "root" is called
+      Then the property "follows" of "root" is 4
+
+  # Reading `onPoke` gives an object a script connects through, of an attached
+  # type's signal and of an item's own alike. It is no function to call.
+  Rule: The handler of a signal is read by name as it is with a dot
+
+    Scenario: Of what a type attached and of an item's own signals
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property int hits: 0
+          property var attached: [typeof Component.onCompleted, typeof Component["onCompleted"], typeof Keys["onPressed"]]
+          property var own: [typeof other.onPoke, typeof other["onPoke"], typeof other["onTallyChanged"]]
+          property var none: [typeof other["onNowhere"], typeof other["onpoke"], typeof other["on"], typeof Text["onLinkActivated"]]
+          property var has: ["onPoke" in other, "onNowhere" in other]
+          property string method: typeof other["onReal"]
+          function hit() { hits++ }
+          function listen() { other["onPoke"].connect(hit) }
+          function leave() { other.onPoke.disconnect(hit) }
+          function poke() { other.poke() }
+          Item { id: other; property int tally: 0; signal poke(); function onReal() { } }
+        }
+        """
+      Then the property "attached" of "root" is ["object", "object", "object"]
+      And the property "own" of "root" is ["object", "object", "object"]
+      And the property "none" of "root" is ["undefined", "undefined", "undefined", "undefined"]
+      And the property "has" of "root" is [true, false]
+      And the property "method" of "root" is "function"
+      And the log has no warnings
+      When the method "listen" of "root" is called
+      And the method "poke" of "root" is called
+      Then the property "hits" of "root" is 1
+      When the method "leave" of "root" is called
+      And the method "poke" of "root" is called
+      Then the property "hits" of "root" is 1
 
   Rule: An imported script reads a type by name
 

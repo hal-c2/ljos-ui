@@ -2,7 +2,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use rquickjs::{Ctx, Exception, qjs};
 
-use crate::{JsValue, Scope};
+use crate::{JsRef, JsValue, Scope};
 
 /// Identifies a registered host type (a prototype with accessors).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -174,6 +174,22 @@ pub trait HostObjects {
         None
     }
 
+    /// The type a script names `obj` by, as a number of the host's own:
+    /// what a type attached and a singleton are written with the name of
+    /// their type (`ListView.view`, `Theme.base`), and the type's keys are
+    /// read off the same name. `None` for any other object. Asked where a
+    /// script reads a name `obj` does not have; it runs no script.
+    fn named_type(&self, _obj: u64) -> Option<u32> {
+        None
+    }
+
+    /// What stands for the type `ty` ([`named_type`](Self::named_type)) in
+    /// a script. An object named by the type has that value's own entries
+    /// beside its own members, which come first.
+    fn type_statics<'js>(&self, _scope: &Scope<'js>, _ty: u32) -> Option<JsRef> {
+        None
+    }
+
     /// How many entries the list the property `prop` of `obj` holds has
     /// now, for a script's [`JsValue::LiveList`] of it; 0 once the object
     /// is gone. A read, which a binding follows.
@@ -306,6 +322,15 @@ pub(crate) struct HostWrapper {
     pub(crate) listing: Option<Rc<crate::host::Listing>>,
 }
 
+impl HostWrapper {
+    /// The type a script named the object by, for a wrapper made with
+    /// [`Scope::named_wrapper`](crate::Scope::named_wrapper); the object's
+    /// own wrapper asks the host ([`HostObjects::named_type`]).
+    pub(crate) fn named(&self) -> Option<u32> {
+        self.listing.as_ref()?.named
+    }
+}
+
 impl Drop for HostWrapper {
     fn drop(&mut self) {
         if let Some(q) = &self.release_queue {
@@ -389,6 +414,19 @@ pub(crate) unsafe fn wrapper_id(class: qjs::JSClassID, v: qjs::JSValue) -> Optio
     unsafe {
         let p = qjs::JS_GetOpaque(v, class).cast::<HostWrapper>();
         (!p.is_null()).then(|| (*p).id)
+    }
+}
+
+/// The type the wrapper `v` was made for the name of
+/// ([`HostWrapper::named`]).
+///
+/// # Safety
+/// As [`wrapper_id`].
+pub(crate) unsafe fn wrapper_named(class: qjs::JSClassID, v: qjs::JSValue) -> Option<u32> {
+    // SAFETY: as in `wrapper_id`.
+    unsafe {
+        let p = qjs::JS_GetOpaque(v, class).cast::<HostWrapper>();
+        if p.is_null() { None } else { (*p).named() }
     }
 }
 

@@ -92,6 +92,35 @@ fn component(file: &str) -> Option<(Origin, Option<String>)> {
 }
 
 #[test]
+fn the_types_behind_an_import_name_are_those_it_finds_by_name() {
+    let files = [
+        (
+            "app/Main.qml",
+            "import QtQuick as Q\nimport \"parts\" as Parts\nimport Nowhere as N\n\
+             Q.Item { }\n",
+        ),
+        ("app/parts/Dial.qml", "import QtQuick\nItem { }\n"),
+        ("app/parts/Badge.qml", "import QtQuick\nItem { }\n"),
+        ("app/Other.qml", "import QtQuick\nItem { }\n"),
+    ];
+    let project = project(&files);
+    let runtime = Runtime::new();
+    let types = Types::new(&project, &runtime, "app/Main");
+    let names = |alias: &str| -> Vec<String> {
+        let behind = types.types_behind(alias).into_iter();
+        behind.map(|(name, _)| name).collect()
+    };
+    assert_eq!(names("Parts"), ["Badge", "Dial"]);
+    let native = names("Q");
+    assert!(native.contains(&"ListView".to_string()), "{native:?}");
+    assert!(native.is_sorted(), "{native:?}");
+    for name in &native {
+        assert!(types.find(&["Q", name]).is_some(), "{name}");
+    }
+    assert!(names("N").is_empty() && names("Missing").is_empty());
+}
+
+#[test]
 fn a_component_imported_by_name_is_the_one_its_file_exports() {
     let files = [
         (
