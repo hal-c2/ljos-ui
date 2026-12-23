@@ -24,6 +24,7 @@ pub mod anchors;
 pub mod animation;
 pub mod attached;
 pub mod budget;
+mod containment;
 pub mod effect;
 pub mod flow;
 pub mod input;

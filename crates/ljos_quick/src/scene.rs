@@ -56,8 +56,8 @@ use ljos_engine::{
     ObjectId, OverrideContent, OverrideId, PropIndex, Provenance, RestoreMode, Value,
 };
 use ljos_render::{
-    ClipSpec, DisplayList, FrameSnapshot, ImageHandle, NodeId, RenderTree, hit_test, hit_test_seen,
-    kurbo,
+    ClipSpec, DisplayList, FrameSnapshot, ImageHandle, NodeId, RenderTree, hit_test_beyond,
+    hit_test_seen, kurbo,
 };
 use ljos_runtime::{FrameBudget, Scheduler, Time};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -67,6 +67,7 @@ use smallvec::SmallVec;
 use crate::accessible::A11yPass;
 use crate::anchors;
 use crate::animation::shown::Shown;
+use crate::containment::{contains_point, takes_pointer};
 use crate::enums::gesture_policy;
 use crate::handlers::{grab_transition, point_state};
 use crate::input::{
@@ -283,11 +284,15 @@ struct Geom {
     clip: bool,
     rotation: f64,
     scale: f64,
-    origin: i32,
+    /// A `TransformOrigin`, in a byte so that the flags fit beside it.
+    origin: i8,
     /// The item's `transform` list has entries. What they make is followed
     /// by an effect of its own ([`list_effect`]), so an entry that moves
     /// (a `Rotation`'s angle) does not read all of the above again.
     listed: bool,
+    /// The item has a `containmentMask`, which may take the pointer beyond
+    /// its bounds.
+    masked: bool,
 }
 
 /// What an item with geometry `g` and `size` clips what is in it to: its
@@ -319,7 +324,16 @@ fn local_transform(
         let s = f64::from(scale);
         (x, y) = ((x * s).round() / s, (y * s).round() / s);
     }
-    crate::transform::compose(x, y, g.w, g.h, g.rotation, g.scale, g.origin, list)
+    crate::transform::compose(
+        x,
+        y,
+        g.w,
+        g.h,
+        g.rotation,
+        g.scale,
+        i32::from(g.origin),
+        list,
+    )
 }
 
 impl Geom {
@@ -339,9 +353,14 @@ impl Geom {
                 ],
             )
             .unwrap_or_default();
-        let [visible, clip, transform] = e.read_values(
+        let [visible, clip, transform, mask] = e.read_values(
             obj,
-            [Item::VISIBLE.index, Item::CLIP.index, Item::TRANSFORM.index],
+            [
+                Item::VISIBLE.index,
+                Item::CLIP.index,
+                Item::TRANSFORM.index,
+                Item::CONTAINMENT_MASK.index,
+            ],
         );
         let shown = |p: PropIndex, v: f64| shown.get(obj, p).unwrap_or(v);
         Geom {
@@ -354,8 +373,9 @@ impl Geom {
             clip: clip.to_boolean(),
             rotation: shown(Item::ROTATION.index, rotation),
             scale: shown(Item::SCALE.index, scale),
-            origin: origin as i32,
+            origin: origin as i8,
             listed: matches!(transform, Value::List(l) if !l.is_empty()),
+            masked: mask.as_object().is_some(),
         }
     }
 }
@@ -3075,6 +3095,7 @@ impl QuickScene {
                 _ => {}
             }
             self.tree.set_z(node, g.z as f32);
+            self.tree.set_hit_beyond(node, g.masked);
         }
         // What only moved or turned: its transform, and nothing else.
         for obj in moved {
@@ -4338,11 +4359,15 @@ impl QuickScene {
         let Some(snap) = &self.snapshot else {
             return Vec::new();
         };
-        let mut hits: Vec<ObjectId> = hit_test(snap, pos)
-            .filter_map(|n| self.by_node.get(n).copied())
-            .filter(|o| engine.is_alive(*o))
-            // A Shape that takes points by its fill lets the rest through.
-            .filter(|o| crate::shapes::takes_pointer(engine, *o, || local_point(engine, *o, pos)))
+        let mut hits: Vec<ObjectId> = hit_test_beyond(snap, pos)
+            .filter_map(|h| Some((*self.by_node.get(h.node)?, h.inside)))
+            .filter(|(o, _)| engine.is_alive(*o))
+            // A Shape that takes points by its fill lets the rest through,
+            // as an item does with what its `containmentMask` leaves out.
+            .filter(|(o, inside)| {
+                takes_pointer(engine, *o, *inside, || local_point(engine, *o, pos))
+            })
+            .map(|(o, _)| o)
             .collect();
         // What was hidden since the frame is still in its picture: a tool
         // tip that closed as the pointer moved off what it was shown for,
@@ -4678,7 +4703,7 @@ impl QuickScene {
                 // the area where it went.
                 crate::mouse_drag::moved(engine, m, ev);
                 let local = local_point(engine, m, ev.pos);
-                let inside = contains_local(engine, m, local);
+                let inside = contains_point(engine, m, local);
                 // As in Qt, crossing the edge is told before the position
                 // changes: `entered` and `exited` read the last one.
                 if set_contains(engine, m, inside) {
@@ -4751,7 +4776,7 @@ impl QuickScene {
                 let local = local_point(engine, m, ev.pos);
                 // A press that became a drag is no click.
                 let inside =
-                    contains_local(engine, m, local) && !crate::mouse_drag::dragged(engine, m);
+                    contains_point(engine, m, local) && !crate::mouse_drag::dragged(engine, m);
                 set_mouse_pos(engine, m, local);
                 let was_held = crate::press_and_hold::ended(engine, m);
                 let released = MouseEvent {
@@ -5601,12 +5626,6 @@ pub(crate) fn local_point(engine: &Engine, obj: ObjectId, pos: kurbo::Point) -> 
     engine.untrack(|| scene_transform(engine, obj)).inverse() * pos
 }
 
-pub(crate) fn contains_local(engine: &Engine, obj: ObjectId, p: kurbo::Point) -> bool {
-    let w = num(engine, obj, Item::WIDTH.index);
-    let h = num(engine, obj, Item::HEIGHT.index);
-    p.x >= 0.0 && p.y >= 0.0 && p.x < w && p.y < h
-}
-
 /// How a TapHandler that held the point alone let go of it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LetGo {
@@ -5643,18 +5662,15 @@ fn mouse_canceled(engine: &Engine, m: ObjectId) {
 /// its `target`. Every gesture policy asks for that; they differ in when a
 /// press that left it is given up.
 // Qt 6.12.1: so with DragThreshold too, whose documentation speaks of the
-// distance only. A `margin` makes it the item's rectangle with that much
-// around it, for a Shape that takes points by its fill as well. One below 0
-// makes it no smaller.
+// distance only. The item is where its `containmentMask` says or, for a
+// Shape that takes points by its fill, its paths; a `margin` makes it the
+// rectangle with that much around it for them as well. One below 0 makes it
+// no smaller.
 fn over_tap_target(engine: &Engine, h: ObjectId, pos: kurbo::Point) -> bool {
     engine.is_alive(h)
         && crate::input::tap_handler_target(engine, h).is_some_and(|item| {
             let margin = num(engine, h, TapHandler::MARGIN.index).max(0.0);
             crate::handlers::reaches(engine, item, pos, margin)
-                && (margin > 0.0
-                    || crate::shapes::takes_pointer(engine, item, || {
-                        local_point(engine, item, pos)
-                    }))
         })
 }
 

@@ -649,6 +649,8 @@ fn bytes_a_thousand_instances_keep() {
     // for one for every property, 8 bytes each (21.2, 23.3 and 11.2 kB
     // before, #1585). An item's own anchor lines hold the item alone, 28
     // bytes less an item, and `visibleChildren` is 8 of them (#1662).
+    // The reason an item has focus is a byte, not a word, which pays for
+    // its `containmentMask` (#1729).
     assert_eq!(
         kept,
         Kept {

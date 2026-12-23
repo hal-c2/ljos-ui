@@ -774,9 +774,7 @@ fn handle_at(e: &Engine, st: &SplitState, at: kurbo::Point) -> Option<(usize, Ob
                 }
                 let x = num(e, *h, Item::X.index);
                 let y = num(e, *h, Item::Y.index);
-                let w = num(e, *h, Item::WIDTH.index);
-                let ht = num(e, *h, Item::HEIGHT.index);
-                at.x >= x && at.x < x + w && at.y >= y && at.y < y + ht
+                ljos_quick::contains_point(e, *h, at - kurbo::Vec2::new(x, y))
             })
     })
 }

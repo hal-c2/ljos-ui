@@ -11,6 +11,7 @@
 use std::rc::Rc;
 
 use ljos_engine::{Engine, LogLevel, ModelChange, ObjectId, Urgency, Value, ViewHost};
+use ljos_render::kurbo;
 
 use super::track::Track;
 use super::{
@@ -327,15 +328,13 @@ pub(crate) fn hit(e: &Engine, view: ObjectId, x: f64, y: f64) -> Option<(usize, 
     live.into_iter().find(|(_, o)| contains(e, *o, x, y))
 }
 
-/// Whether a delegate covers a point of its view: its left and top edges
-/// do, its right and bottom ones do not (qml6).
+/// Whether a delegate covers a point of its view, as its `contains` has it
+/// from where the delegate lies (qml6).
 pub(crate) fn contains(e: &Engine, obj: ObjectId, x: f64, y: f64) -> bool {
     if !e.is_alive(obj) {
         return false;
     }
     let ix = rd(e, obj, Item::X.index);
     let iy = rd(e, obj, Item::Y.index);
-    let w = rd(e, obj, Item::WIDTH.index);
-    let h = rd(e, obj, Item::HEIGHT.index);
-    x >= ix && x < ix + w && y >= iy && y < iy + h
+    crate::containment::contains(e, obj, kurbo::Point::new(x - ix, y - iy))
 }

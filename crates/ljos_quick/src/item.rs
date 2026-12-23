@@ -153,6 +153,11 @@ pub struct Item {
     pub transform: LjosList,
     #[ljos(group, sealed)]
     pub layer: ItemLayer,
+    /// What says which points are in the item, in place of its rectangle:
+    /// another item, or an object with a `contains(point)` function (see
+    /// [`crate::containment`]).
+    #[ljos(notify, write = crate::containment::mask_written, change = crate::scene::reshaped)]
+    pub containment_mask: Option<ObjectId>,
     /// Made when a colour is first set: most items never set one, and
     /// read the colours of their look until then.
     #[ljos(group, lazy, unset = crate::palette::item_unset, reset)]
@@ -174,9 +179,9 @@ pub struct Item {
     /// which focus scope the item left.
     #[ljos(skip)]
     pub(crate) focus_parent: Option<ObjectId>,
-    /// Why the item last gained active focus (a `Qt.FocusReason`).
+    /// Why the item last gained or lost active focus.
     #[ljos(skip)]
-    pub(crate) focus_reason: i32,
+    pub(crate) focus_reason: crate::focus::FocusReason,
     /// The item last gained active focus by a key that moves within a
     /// group (an arrow in a tab bar or a radio group): its reason is
     /// `Other`, as in Qt, but the keyboard brought it.
@@ -227,12 +232,13 @@ impl Default for Item {
             transitions: LjosList::new(),
             transform: LjosList::new(),
             layer: ItemLayer::default(),
+            containment_mask: None,
             palette: None,
             palette_look: crate::palette::Look::default(),
             synced_parent: None,
             follows_implicit: [Weak::new(), Weak::new()],
             focus_parent: None,
-            focus_reason: crate::focus::FocusReason::Other as i32,
+            focus_reason: crate::focus::FocusReason::Other,
             focus_by_key: false,
         }
     }
@@ -837,10 +843,12 @@ impl Item {
     }
 
     /// `contains(point)`: whether a point in local coordinates is inside
-    /// the item's bounding rectangle.
+    /// the item: its bounding rectangle, or where its `containmentMask`
+    /// says.
     #[ljos(invokable)]
-    fn contains(&self, point: Point) -> bool {
-        point.x >= 0.0 && point.y >= 0.0 && point.x < self.width && point.y < self.height
+    fn contains(cx: &Cx, point: Point) -> bool {
+        let p = kurbo::Point::new(point.x, point.y);
+        crate::containment::contains_point(cx.engine, cx.this, p)
     }
 
     /// `childAt(x, y)`: the visible child under a point in this item's
@@ -855,9 +863,7 @@ impl Item {
                 return false;
             }
             let p = map_point(e, Some(me), Some(c), Point { x, y });
-            let w = e.read(c, Item::WIDTH.index).to_number();
-            let h = e.read(c, Item::HEIGHT.index).to_number();
-            p.x >= 0.0 && p.y >= 0.0 && p.x < w && p.y < h
+            crate::containment::contains(e, c, kurbo::Point::new(p.x, p.y))
         };
         crate::tree::child_items(e, me)
             .into_iter()

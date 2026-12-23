@@ -19,7 +19,6 @@ use crate::by_type::ByType;
 use ljos_render::kurbo;
 
 use crate::input::PointerEvent;
-use crate::item::Item;
 
 /// What an item type does with the pointer. Positions are in the item's
 /// own coordinates.
@@ -211,17 +210,6 @@ pub(crate) fn hover_moved(
             hook(engine, *o, local(*o));
         }
     }
-}
-
-/// Whether the point is inside the item's rectangle.
-pub fn contains_point(engine: &Engine, obj: ObjectId, local: kurbo::Point) -> bool {
-    let (w, h) = engine.untrack(|| {
-        (
-            engine.read(obj, Item::WIDTH.index).to_number(),
-            engine.read(obj, Item::HEIGHT.index).to_number(),
-        )
-    });
-    local.x >= 0.0 && local.y >= 0.0 && local.x < w && local.y < h
 }
 
 /// Whether nothing has given the item a size along one axis: it still

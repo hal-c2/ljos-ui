@@ -8475,6 +8475,7 @@ module QtQuick
 		prop transitions QtQml.var named list
 		prop transform QtQml.var named list final
 		prop layer QtQuick.ItemLayer pointer readonly final
+		prop containmentMask QtQml.QtObject named pointer
 		prop palette QtQuick.Palette named pointer reset
 		signal xChanged
 		signal yChanged
@@ -8511,6 +8512,7 @@ module QtQuick
 		signal stateChanged
 		signal transitionsChanged
 		signal transformChanged
+		signal containmentMaskChanged
 		method mapToItem
 		method mapFromItem
 		method mapToGlobal

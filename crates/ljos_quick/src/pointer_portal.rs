@@ -73,7 +73,7 @@ fn walk(engine: &Engine, obj: ObjectId, pos: kurbo::Point, out: &mut Vec<ObjectI
         return;
     }
     let local = crate::scene::local_point(engine, obj, pos);
-    let inside = crate::scene::contains_local(engine, obj, local);
+    let inside = crate::containment::in_bounds(engine, obj, local);
     if !inside && engine.read(obj, Item::CLIP.index).to_boolean() {
         return;
     }
@@ -84,7 +84,7 @@ fn walk(engine: &Engine, obj: ObjectId, pos: kurbo::Point, out: &mut Vec<ObjectI
     for c in children.into_iter().rev() {
         walk(engine, c, pos, out, depth + 1);
     }
-    if inside {
+    if crate::containment::takes_pointer(engine, obj, inside, || local) {
         out.push(obj);
     }
 }

@@ -597,7 +597,7 @@ pub fn focus_by_key(engine: &Engine, item: ObjectId) -> bool {
 /// Why `item` last gained or lost active focus.
 pub fn focus_reason(engine: &Engine, item: ObjectId) -> FocusReason {
     engine
-        .with(item, |i: &Item| FocusReason::from_qt(i.focus_reason))
+        .with(item, |i: &Item| i.focus_reason)
         .unwrap_or_default()
 }
 
@@ -779,14 +779,14 @@ pub(crate) fn apply_all(engine: &Engine) {
                 Step::Lose(o) => {
                     // Before the flag, as for a gain: a handler of the
                     // change reads why.
-                    let reason = t.state.borrow().reason as i32;
+                    let reason = t.state.borrow().reason;
                     let _ = engine.with_mut(o, |i: &mut Item| i.focus_reason = reason);
                     write_flag(engine, o, Item::ACTIVE_FOCUS.index, false);
                 }
                 Step::Gain(o) => {
                     let (reason, by_key) = {
                         let st = t.state.borrow();
-                        (st.reason as i32, st.by_key == Some(o))
+                        (st.reason, st.by_key == Some(o))
                     };
                     let _ = engine.with_mut(o, |i: &mut Item| {
                         i.focus_reason = reason;

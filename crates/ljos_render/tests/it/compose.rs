@@ -5,6 +5,7 @@ use std::sync::Arc;
 use ljos_render::kurbo::{Affine, Point, Rect, Size};
 use ljos_render::{
     ClipSpec, Dirty, DisplayListBuilder, NodeId, RenderTree, Rgba, TreeError, hit_test,
+    hit_test_beyond,
 };
 
 const VP: Rect = Rect::new(0.0, 0.0, 100.0, 100.0);
@@ -410,6 +411,45 @@ fn hit_test_returns_topmost_first_and_honours_z() {
     assert_eq!(hit_test(&snap, p).collect::<Vec<_>>(), vec![b, r, a]);
     assert!(hit_test(&snap, Point::new(75.0, 75.0)).eq([r]));
     assert!(hit_test(&snap, Point::new(150.0, 150.0)).next().is_none());
+}
+
+/// A node that may be hit beyond its rectangle is given with whether the
+/// point is in it, wherever its clips let the point through, and is no
+/// more than its rectangle to everyone who asks for that.
+#[test]
+fn a_node_hit_beyond_its_rectangle_is_given_as_outside_it_within_its_clips() {
+    let mut t = RenderTree::new();
+    let r = t.root();
+    t.set_size(r, Size::new(100.0, 100.0));
+    let clipper = sized(&mut t, r, 0.0, 0.0, 50.0, 50.0);
+    let wide = sized(&mut t, clipper, 10.0, 10.0, 10.0, 10.0);
+    t.set_hit_beyond(wide, true);
+    let hits = |t: &mut RenderTree, frame, x, y| -> Vec<(NodeId, bool)> {
+        hit_test_beyond(&t.compose(VP, frame), Point::new(x, y))
+            .map(|h| (h.node, h.inside))
+            .collect()
+    };
+    assert_eq!(
+        hits(&mut t, 1, 15.0, 15.0),
+        [(wide, true), (clipper, true), (r, true)]
+    );
+    assert_eq!(
+        hits(&mut t, 2, 60.0, 60.0),
+        [(wide, false), (r, true)],
+        "beyond its parent too, which does not clip"
+    );
+    let snap = t.compose(VP, 3);
+    assert!(hit_test(&snap, Point::new(60.0, 60.0)).eq([r]));
+
+    t.set_clip(clipper, Some(ClipSpec::bounds(Size::new(50.0, 50.0))));
+    assert_eq!(
+        hits(&mut t, 4, 40.0, 40.0),
+        [(wide, false), (clipper, true), (r, true)]
+    );
+    assert_eq!(hits(&mut t, 5, 60.0, 60.0), [(r, true)], "clipped");
+
+    t.set_hit_beyond(wide, false);
+    assert_eq!(hits(&mut t, 6, 40.0, 40.0), [(clipper, true), (r, true)]);
 }
 
 #[test]

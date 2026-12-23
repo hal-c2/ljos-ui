@@ -104,20 +104,25 @@ pub struct Item {
     pub anchors: Anchors,
     #[ljos(group)]
     pub layer: ItemLayer,
+    /// What says which points are in the item, in place of its rectangle:
+    /// another item, or an object with a `contains(point)` function (see
+    /// [`crate::containment`]).
+    #[ljos(notify, write = crate::containment::mask_written)]
+    pub containment_mask: Option<ObjectId>,
     #[ljos(notify, readonly)]
-    pub left: LineOf,
+    pub left: LineOf<{ Edge::Left as i32 }>,
     #[ljos(notify, readonly)]
-    pub right: LineOf,
+    pub right: LineOf<{ Edge::Right as i32 }>,
     #[ljos(notify, readonly)]
-    pub top: LineOf,
+    pub top: LineOf<{ Edge::Top as i32 }>,
     #[ljos(notify, readonly)]
-    pub bottom: LineOf,
+    pub bottom: LineOf<{ Edge::Bottom as i32 }>,
     #[ljos(notify, readonly)]
-    pub horizontal_center: LineOf,
+    pub horizontal_center: LineOf<{ Edge::HorizontalCenter as i32 }>,
     #[ljos(notify, readonly)]
-    pub vertical_center: LineOf,
+    pub vertical_center: LineOf<{ Edge::VerticalCenter as i32 }>,
     #[ljos(rename = "baseline", notify, readonly)]
-    pub baseline_line: LineOf,
+    pub baseline_line: LineOf<{ Edge::Baseline as i32 }>,
     /// Alive while `width` (0) and `height` (1) still follow the implicit
     /// size: the fallback binding holds it, and the engine drops that
     /// binding when the size is given.
@@ -159,6 +164,7 @@ impl Default for Item {
             active_focus_on_tab: false,
             anchors: Anchors::default(),
             layer: ItemLayer::default(),
+            containment_mask: None,
             left: LineOf::default(),
             right: LineOf::default(),
             top: LineOf::default(),
@@ -534,26 +540,18 @@ fn follow_margins(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
 /// An anchor edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Edge {
-    Left,
-    Right,
-    Top,
-    Bottom,
-    HorizontalCenter,
-    VerticalCenter,
-    Baseline,
+    Left = 0x01,
+    Right = 0x02,
+    Top = 0x04,
+    Bottom = 0x08,
+    HorizontalCenter = 0x10,
+    VerticalCenter = 0x20,
+    Baseline = 0x40,
 }
 
 impl Edge {
-    fn code(self) -> i32 {
-        match self {
-            Edge::Left => 0x01,
-            Edge::Right => 0x02,
-            Edge::Top => 0x04,
-            Edge::Bottom => 0x08,
-            Edge::HorizontalCenter => 0x10,
-            Edge::VerticalCenter => 0x20,
-            Edge::Baseline => 0x40,
-        }
+    const fn code(self) -> i32 {
+        self as i32
     }
 
     fn from_code(c: i32) -> Option<Edge> {
@@ -586,18 +584,23 @@ pub struct AnchorLine {
 }
 
 /// One of an item's own anchor lines, as its field holds it.
+/// Which edge it is of is in the type: every item has seven.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LineOf(pub Option<AnchorLine>);
+pub struct LineOf<const EDGE: i32>(pub Option<ObjectId>);
 
-impl LjosValue for LineOf {
+impl<const EDGE: i32> LjosValue for LineOf<EDGE> {
     fn type_tag() -> TypeTag {
         TypeTag::Var
     }
     fn to_value(&self) -> Value {
-        self.0.map_or(Value::Undefined, AnchorLine::to_value)
+        match (self.0, Edge::from_code(EDGE)) {
+            (Some(item), Some(edge)) => AnchorLine { item, edge }.to_value(),
+            _ => Value::Undefined,
+        }
     }
     fn from_value(v: &Value) -> Result<Self, ConvertError> {
-        Ok(LineOf(AnchorLine::from_value(v)))
+        let line = AnchorLine::from_value(v).filter(|l| l.edge.code() == EDGE);
+        Ok(LineOf(line.map(|l| l.item)))
     }
 }
 
@@ -647,28 +650,29 @@ impl Item {
     }
 
     /// `contains(point)`: whether a point in local coordinates is inside
-    /// the item's bounding rectangle.
+    /// the item: its bounding rectangle, or where its `containmentMask`
+    /// says.
     #[ljos(invokable)]
-    fn contains(&self, point: ljos_engine::Point) -> bool {
-        point.x >= 0.0 && point.y >= 0.0 && point.x < self.width && point.y < self.height
+    fn contains(cx: &Cx, point: ljos_engine::Point) -> bool {
+        let p = ljos_render::kurbo::Point::new(point.x, point.y);
+        (cx.engine).untrack(|| crate::containment::contains(cx.engine, cx.this, p))
     }
 }
 
 /// What completion does: anchor lines, margins, the implicit-size fallback
 /// and the declared parent. Idempotent.
 pub fn init_item(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
-    let line = |edge| LineOf(Some(AnchorLine { item: obj, edge }));
     let already = engine.with_mut(obj, |i: &mut Item| {
         if i.left.0.is_some() {
             return true;
         }
-        i.left = line(Edge::Left);
-        i.right = line(Edge::Right);
-        i.top = line(Edge::Top);
-        i.bottom = line(Edge::Bottom);
-        i.horizontal_center = line(Edge::HorizontalCenter);
-        i.vertical_center = line(Edge::VerticalCenter);
-        i.baseline_line = line(Edge::Baseline);
+        i.left = LineOf(Some(obj));
+        i.right = LineOf(Some(obj));
+        i.top = LineOf(Some(obj));
+        i.bottom = LineOf(Some(obj));
+        i.horizontal_center = LineOf(Some(obj));
+        i.vertical_center = LineOf(Some(obj));
+        i.baseline_line = LineOf(Some(obj));
         false
     })?;
     if already {
