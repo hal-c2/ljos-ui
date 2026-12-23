@@ -2391,6 +2391,31 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 2 errors
         """
 
+    # TypeScript 7.0.2: TS2322 at 4:18. The other lines are accepted. Every value of a string with
+    # members is a string, so a hole takes it; a function with members is none.
+    Scenario: A template's hole takes a string that is also of an object type
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Px = string & { unit: "px" };
+        type Key = `w-${Px}`;
+        type Loud = Uppercase<Px>;
+        type Call = `f-${(() => void) & { tag: 1 }}`;
+
+        export const count = 1;
+        export const text = (key: Key): string => key;
+        export const any = (key: Key): `w-${string}` => key;
+        export const loud = (px: Loud): Uppercase<string> => px;
+        export const made = (px: Px): Key => `w-${px}`;
+        export const sized = <T extends Px>(px: T): `w-${T}` => `w-${px}`;
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:18: error: a template's hole is a string, a number, a bigint, a boolean, null or undefined; this is `(() => void) & { tag: 1 }` [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     # TypeScript: TS2590 at 6; 2, 4, 5 and 7 are accepted. A template of no hole is a string
     # literal, which `let` widens and `const` keeps. tsc makes a union of at most 100 000 strings.
     Scenario: A template of no hole is a string, and one of too many strings is an error
