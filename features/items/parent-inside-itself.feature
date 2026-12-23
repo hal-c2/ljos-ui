@@ -185,6 +185,43 @@ Feature: An item cannot be put inside itself
     When the method "move" of "root" is called
     Then the property "seen" of "root" is "2 true true"
 
+  Scenario Outline: The push of an array, over the <list> of an item, throws at a refused item and leaves the list
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        width: 100; height: 100
+        property string seen: ""
+        function move() {
+          let threw = false
+          try {
+            Array.prototype.push.call(inner.<list>, outer, other)
+          } catch (e) {
+            threw = e instanceof TypeError
+          }
+          seen = threw + " " + inner.<list>.length + " " + (inner.<list>[0] === own) + " "
+            + (outer.parent === root) + " " + (other.parent === root)
+        }
+        Item { id: other }
+        Item {
+          id: outer
+          Item {
+            id: inner
+            Item { id: own }
+          }
+        }
+      }
+      """
+    When the method "move" of "root" is called
+    Then the property "seen" of "root" is "true 1 true true true"
+
+    Examples:
+      | list     |
+      | children |
+      | data     |
+
   Scenario Outline: <what> gives an item inside another that other item
     Given the QML:
       """qml

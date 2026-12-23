@@ -63,7 +63,7 @@ static EXOTIC: qjs::JSClassExoticMethods = qjs::JSClassExoticMethods {
 /// would only fail if an entry had to move. `push` puts each item at the
 /// length there is by then: a list may refuse one, and
 /// `Array.prototype.push`, which counts from the length it began with,
-/// would lose every item after it.
+/// has to stop at that one.
 const PROTO: &str = r#"
 (function () {
   const p = Object.create(Array.prototype);
@@ -84,6 +84,8 @@ const PROTO: &str = r#"
 "#;
 
 const REPLACE: &str = "an entry of a list of objects cannot be replaced";
+const REFUSED: &str = "the list of objects did not take the item";
+const PAST_END: &str = "an entry cannot be put past the end of a list of objects";
 
 impl<'js> Scope<'js> {
     /// A new list object reading the list `prop` of `obj`.
@@ -312,6 +314,9 @@ unsafe extern "C" fn set(
                 qjs::JS_PROP_C_W_E as c_int,
             );
         }
+        // As the functions of `Array.prototype` ask, and no assignment does:
+        // they count what they put, so what is not in the list is an error.
+        let must = flags & qjs::JS_PROP_THROW as c_int != 0;
         let mut done = 1;
         let r = raw_entry(ctx, |scope| {
             let host = scope.state.host()?;
@@ -333,16 +338,25 @@ unsafe extern "C" fn set(
             if i == now {
                 let v = Value::from_raw(scope.ctx.clone(), qjs::JS_DupValue(ctx, value));
                 let item = scope.script_value(&v)?;
+                let given = must.then(|| item.clone());
                 let out = host.list_append(scope, o, p, item);
                 scope.back(out.map_err(|e| e.into_js(&scope.ctx)))?;
+                // The host warns of an item the list refuses and goes on.
+                if given.is_some() && host.list_len(o, p) <= now {
+                    let mut held = 0..host.list_len(o, p);
+                    if !held.any(|at| host.list_entry(o, p, at) == given) {
+                        return Err(rquickjs::Exception::throw_type(&scope.ctx, REFUSED));
+                    }
+                }
                 return Ok(qjs::JS_UNDEFINED);
             }
-            // An entry is not replaced: `list[0] = x` leaves the list as
-            // it is, and what asks for the change to stick (`sort`) hears
-            // that it did not.
+            // An entry is not replaced, nor put past the end: `list[0] = x`
+            // leaves the list as it is, and what asks for the change to
+            // stick (`sort`) hears that it did not.
             done = 0;
-            if i < now && flags & qjs::JS_PROP_THROW as c_int != 0 {
-                return Err(rquickjs::Exception::throw_type(&scope.ctx, REPLACE));
+            if must {
+                let why = if i < now { REPLACE } else { PAST_END };
+                return Err(rquickjs::Exception::throw_type(&scope.ctx, why));
             }
             Ok(qjs::JS_UNDEFINED)
         });
