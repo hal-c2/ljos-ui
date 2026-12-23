@@ -413,3 +413,60 @@ Feature: An alias of a member of a value property
         }
         """
       Then the property "is" of "root" is "6,11,23,9,7 8,12,25"
+
+  Rule: A member bound while a Binding holds the whole value stays when it lets go
+
+    # What was given over the Binding's value takes the place of all that was under it, the
+    # bindings of the members it did not give among them.
+
+    Background:
+      Given the file "Held.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: held
+          property int own: 10
+          property int given: 30
+          property bool slant: true
+          property bool low: false
+          property bool high: false
+          property alias px: label.font.pixelSize
+          property alias bold: label.font.bold
+          property alias italic: label.font.italic
+          readonly property string is: [px, bold, italic].join()
+          Text { id: label; font.pixelSize: held.own }
+          Binding { target: label; property: "font"; value: Qt.font({ pixelSize: 50 }); when: held.low }
+          Binding { target: label; property: "font"; value: Qt.font({ pixelSize: 60 }); when: held.high }
+        }
+        """
+
+    Scenario Outline: <what>
+      Given the QML:
+        """qml
+        import QtQuick
+        Held {
+          id: held
+          objectName: "held"
+          property string did
+          Component.onCompleted: {
+            <held>; const all = [is]
+            <let go> = false; all.push(is)
+            own = 11; all.push(is)
+            given = 31; all.push(is)
+            bold = true; all.push(is)
+            given = 32; slant = false; all.push(is)
+            px = Qt.binding(() => held.own); all.push(is)
+            own = 12; slant = true; all.push(is)
+            px = 7; own = 13; all.push(is)
+            did = all.join(" ")
+          }
+        }
+        """
+      Then the property "did" of "held" is "<did>"
+
+      Examples:
+        | what                                 | held                                                                                              | let go | did                                                                                                                              |
+        | The member the object binds too      | low = true; px = Qt.binding(() => held.given)                                                     | low    | 30,false,false 30,false,false 30,false,false 31,false,false 31,true,false 32,true,false 11,true,false 12,true,false 7,true,false |
+        | Another member than the object binds | low = true; italic = Qt.binding(() => held.slant)                                                 | low    | 50,false,true 50,false,true 50,false,true 50,false,true 50,true,true 50,true,false 11,true,false 12,true,true 7,true,true        |
+        | The same member over two Bindings    | low = true; px = Qt.binding(() => held.given); high = true; px = Qt.binding(() => held.given + 5) | high   | 35,false,false 35,false,false 35,false,false 36,false,false 36,true,false 37,true,false 11,true,false 12,true,false 7,true,false |
+        | Another member over two Bindings     | low = true; px = Qt.binding(() => held.given); high = true; italic = Qt.binding(() => held.slant) | high   | 60,false,true 60,false,true 60,false,true 60,false,true 60,true,true 60,true,false 11,true,false 12,true,true 7,true,true        |
