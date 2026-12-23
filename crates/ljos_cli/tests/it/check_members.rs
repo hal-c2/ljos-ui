@@ -191,6 +191,17 @@ fn members(files: &[(&str, &str)], more: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// How a name one of Qt's types lacks is reported: as an error where Qt's
+/// table describes the type, and as a warning where only Ljós's own does,
+/// which may lack what Qt has.
+fn severity() -> &'static str {
+    if qt_types::has_qt_table() {
+        "error"
+    } else {
+        "warning"
+    }
+}
+
 /// A module Ljós does not have, or has part of, hides nothing of the types
 /// of the program's own table, however either is imported.
 #[test]
@@ -203,6 +214,10 @@ fn a_module_that_stands_in_hides_no_member_of_the_program_s_types() {
         "QtQuick3D.AssetUtils",
         "QtQuick3D.SpatialAudio",
     ];
+    let told = format!(
+        "{}: `widht` is not a property of `Item`; did you mean `width`? [unknown-property]",
+        severity()
+    );
     for uri in stands_in {
         for (gauges, module, name) in [
             ("App.Gauges", uri.to_owned(), "Gauge"),
@@ -222,11 +237,9 @@ fn a_module_that_stands_in_hides_no_member_of_the_program_s_types() {
                          Item {{ widht: 4 }}\n}}\n"
                     )
                 };
-                let told = "warning: `widht` is not a property of `Item`; did you mean `width`? \
-                            [unknown-property]";
                 let table = ("ljostypes.json", GAUGES);
                 let found = members(&[table, ("Main.qml", &main("value"))], &[]);
-                assert_eq!(found, [told], "{imports}");
+                assert_eq!(found, [told.as_str()], "{imports}");
                 // What the type does not have is still an error, from the
                 // compiler, which reads the table.
                 let found = members(&[table, ("Main.qml", &main("valu"))], &[]);
@@ -253,6 +266,9 @@ fn a_type_of_the_program_s_is_not_qt_s_of_the_same_name() {
     let files = [("types.json", GAUGES), ("Main.qml", both)];
     assert_eq!(
         members(&files, &["--types", "types.json"]),
-        ["warning: `level` is not a property of `Text` [unknown-property]"]
+        [format!(
+            "{}: `level` is not a property of `Text` [unknown-property]",
+            severity()
+        )]
     );
 }
