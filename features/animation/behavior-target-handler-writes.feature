@@ -3,7 +3,8 @@
 #   https://doc.qt.io/qt-6/qtqml-syntax-propertybinding.html
 #   hal-c2/ljos-ui#1542 (the device's Behavior, which re-reads its target
 #   after the handlers of `targetValue` have run)
-# Verified on Qt 6.12.1 (qml6, offscreen).
+# Verified on Qt 6.12.1 (qml6, offscreen), but for the scenario tagged @ljos-only: qml6's
+# clock under the runner does not stop at an exact instant, so a value on its way is not told there.
 
 @qt-parity
 Feature: A Behavior's target handler that writes the property again
@@ -55,6 +56,7 @@ Feature: A Behavior's target handler that writes the property again
     Then the property "spot" of "root" is 50
     And the property "spotTarget" of "root" is 80
 
+  @ljos-only
   Scenario: The property is animated to where it was sent
     When the property "spot" of "root" is set to 50
     And 50 milliseconds pass

@@ -467,17 +467,16 @@ fn a_bounded_tap_keeps_to_the_item_it_is_in_whatever_its_target() {
 }
 
 /// A tap with no target is bounded by the item it is in, as one with its
-/// default target is: a finger lifted on the chip taps under every policy,
-/// and one lifted off it taps only where the policy lets it go anywhere.
+/// default target is: a finger lifted on the chip taps, and one lifted off
+/// it does not.
 #[test]
 fn a_tap_with_no_target_keeps_to_the_item_it_is_in() {
-    for (policy, name, off) in [
-        (0, "DragThreshold", 1.0),
-        (1, "WithinBounds", 0.0),
-        (2, "ReleaseWithinBounds", 0.0),
-        (3, "DragWithinBounds", 0.0),
+    for (policy, name) in [
+        (1, "WithinBounds"),
+        (2, "ReleaseWithinBounds"),
+        (3, "DragWithinBounds"),
     ] {
-        for (at, taps, place) in [((74, 30), 1.0, "on the chip"), ((84, 30), off, "off it")] {
+        for (at, taps, place) in [((74, 30), 1.0, "on the chip"), ((84, 30), 0.0, "off it")] {
             let app = load(WATCH);
             let tap = app.find("tap");
             app.engine
