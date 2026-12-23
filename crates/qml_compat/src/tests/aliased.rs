@@ -636,6 +636,10 @@ fn a_name_on_the_next_line_goes_and_its_line_stays() {
             "import QtQuick as\n  Q\nQ.Item { Q.Text { } }\n",
             "import QtQuick\n  \nItem { Text { } }\n",
         ),
+        (
+            "import QtQuick as // as in Qt\n  /* a */ Q\nQ.Item { Q.Text { } }\n",
+            "import QtQuick // as in Qt\n  /* a */ \nItem { Text { } }\n",
+        ),
     ] {
         same(aliased, plain);
     }
