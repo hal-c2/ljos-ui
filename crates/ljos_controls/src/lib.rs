@@ -112,7 +112,9 @@ pub use menu::{Menu, MenuItem, MenuSeparator};
 pub use menu_bar::{MenuBar, MenuBarItem};
 pub use page_indicator::PageIndicator;
 pub use platform_menu::{PlatformMenu, PlatformMenuBar, PlatformMenuItem, PlatformMenuSeparator};
-pub use popup::{Drawer, Overlay, OverlayAttached, Popup, PopupAnchors, item_popup, popup_item};
+pub use popup::{
+    Drawer, Overlay, OverlayAttached, Popup, PopupAnchors, item_popup, popup_closes_at, popup_item,
+};
 pub use scroll_bar::{
     ScrollBar, ScrollBarAttached, ScrollIndicator, ScrollIndicatorAttached, scrolled_by_bar,
 };

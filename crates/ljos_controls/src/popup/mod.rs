@@ -59,7 +59,7 @@ pub(crate) use kind::{PopupKind, kind_of};
 use lifecycle::{Event, Phase};
 pub(crate) use lifecycle::{close, dismiss, is_going, open, visible_written};
 use lifecycle::{close_at_once, hold, settle_open, show_still};
-pub use overlay::{Overlay, OverlayAttached};
+pub use overlay::{Overlay, OverlayAttached, popup_closes_at};
 pub(crate) use overlay::{content_keyboard, last_pointer};
 pub(crate) use placement::Flips;
 

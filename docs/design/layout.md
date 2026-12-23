@@ -38,7 +38,7 @@ Sources: https://www.w3.org/WAI/WCAG22/Understanding/reflow.html , https://devel
 
 **Error, runtime.** Something a user can operate is covered by another item drawn above it: a toast over the send button, a banner over the first row. The click lands on the cover.
 
-A popup may cover controls while it is there only for now: one whose `closePolicy` closes it on a press or release outside it, a menu, a tool tip, a combo box's list, a dialog or a drawer. A `Popup` with `NoAutoClose`, or that only Escape closes, is reported, since no press on the page uncovers what is under it.
+A popup may cover controls while it is there only for now: one whose `closePolicy` closes it on a press or release outside it, a menu, a tool tip, a combo box's list, a dialog or a drawer. A `Popup` with `NoAutoClose`, or that only Escape closes, is reported, since no press on the page uncovers what is under it. So is one that leaves no such place to press: it fills the window, or it closes outside its parent and the parent fills the window. What covers a control in the same popup is reported whatever the popup is, since the two close together.
 
 ```qml
 // Bad: a notice anchored over the footer's buttons

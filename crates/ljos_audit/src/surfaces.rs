@@ -2,12 +2,15 @@
 //! (menus, dialogs, drawers, tool tips), each with the item that draws it
 //! and its background.
 
+use std::collections::HashSet;
+
 use ljos_controls::{ComboBox, Dialog, Drawer, Menu, ToolTip};
 use ljos_design::color::{Srgb, Srgba};
 use ljos_engine::{Engine, ObjectId};
+use ljos_render::kurbo::Point;
 use ljos_render::{DrawOp, FrameSnapshot, Paint, Rgba};
 
-use crate::cx::{Cx, ancestors, is_a, number, shown_items};
+use crate::cx::{Cx, ancestors, is_a, number, scene_rect, shown_items, within};
 
 pub(crate) struct Surface {
     pub popup: ObjectId,
@@ -37,42 +40,92 @@ pub(crate) fn open_surfaces(cx: &Cx) -> Vec<Surface> {
     out
 }
 
-/// Whether a press or a release beside the popup closes it:
-/// `Popup.ClosePolicy`'s four pointer flags, outside the popup or outside
-/// its parent (doc.qt.io/qt-6/qml-qtquick-controls-popup.html).
-pub(crate) fn closes_on_pointer(e: &Engine, popup: ObjectId) -> bool {
-    const POINTER: i32 = 0x01 | 0x02 | 0x04 | 0x08;
-    close_policy(e, popup) & POINTER != 0
+/// Whether a click somewhere in the window closes the popup. Its
+/// `closePolicy` alone does not say so: a popup that fills the window
+/// leaves no place beside it to press, and one that closes only outside
+/// its parent leaves none when the parent fills the window. So the overlay
+/// is asked about a point in each part of the window that the edges of the
+/// popup and of its parent divide it into.
+///
+/// Asked as if no other popup were above it: one that is covers it for
+/// reasons of its own.
+pub(crate) fn closes_on_pointer(cx: &Cx, popup: ObjectId) -> bool {
+    let e = cx.engine;
+    let window = cx.scene.viewport();
+    let (mut xs, mut ys) = (vec![window.x0, window.x1], vec![window.y0, window.y1]);
+    let edges = [
+        ljos_controls::popup_item(e, popup),
+        object(e, popup, "parent"),
+    ];
+    for r in edges.into_iter().flatten().filter_map(|i| scene_rect(e, i)) {
+        xs.extend([r.x0, r.x1]);
+        ys.extend([r.y0, r.y1]);
+    }
+    let (xs, ys) = (
+        middles(xs, window.x0, window.x1),
+        middles(ys, window.y0, window.y1),
+    );
+    xs.iter().any(|x| {
+        ys.iter()
+            .any(|y| ljos_controls::popup_closes_at(e, popup, Point::new(*x, *y)))
+    })
+}
+
+/// The middle of each part `cuts` divide `from` to `to` into. A part under
+/// a pixel wide is left out: nobody presses there.
+fn middles(mut cuts: Vec<f64>, from: f64, to: f64) -> Vec<f64> {
+    for c in &mut cuts {
+        *c = c.clamp(from, to);
+    }
+    cuts.sort_by(f64::total_cmp);
+    cuts.windows(2)
+        .filter(|w| w[1] - w[0] >= 1.0)
+        .map(|w| (w[0] + w[1]) / 2.0)
+        .collect()
 }
 
 /// Whether Escape closes the popup by its `closePolicy`.
 pub(crate) fn closes_on_escape(e: &Engine, popup: ObjectId) -> bool {
     const ESCAPE: i32 = 0x10;
-    close_policy(e, popup) & ESCAPE != 0
+    number(e, popup, "closePolicy") as i32 & ESCAPE != 0
 }
 
-fn close_policy(e: &Engine, popup: ObjectId) -> i32 {
-    number(e, popup, "closePolicy") as i32
-}
+/// The open popups that cover the window only for now, as the items that
+/// draw them: a popup that a click beside it closes, that closes as the
+/// user moves on, or that is there to be answered and closed. The popups
+/// of a module's own and of the application are such by what the overlay
+/// does. A menu, a tooltip, a dialog, a drawer and a combo box's list are
+/// by what they are: one that only Escape or a button closes is still not
+/// there to stay.
+pub(crate) struct ForNow(HashSet<ObjectId>);
 
-/// Whether what `item` is part of covers the window only for now: a popup
-/// that a press beside it closes, that closes as the user moves on, or
-/// that is there to be answered and closed. The popups of a module's own
-/// and of the application are such by their policy. A menu, a tooltip, a
-/// dialog, a drawer and a combo box's list are by what they are: one that
-/// only Escape or a button closes is still not there to stay.
-pub(crate) fn covers_for_now(e: &Engine, item: ObjectId) -> bool {
-    std::iter::once(item)
-        .chain(ancestors(e, item))
-        .filter_map(|a| ljos_controls::item_popup(e, a))
-        .any(|p| {
-            closes_on_pointer(e, p)
-                || is_a::<Menu>(e, p)
+impl ForNow {
+    pub(crate) fn of(cx: &Cx) -> ForNow {
+        let e = cx.engine;
+        let passes = |p: ObjectId| {
+            is_a::<Menu>(e, p)
                 || is_a::<ToolTip>(e, p)
                 || is_a::<Dialog>(e, p)
                 || is_a::<Drawer>(e, p)
                 || object(e, p, "parent").is_some_and(|o| is_a::<ComboBox>(e, o))
-        })
+                || closes_on_pointer(cx, p)
+        };
+        ForNow(
+            open_surfaces(cx)
+                .into_iter()
+                .filter(|s| passes(s.popup))
+                .map(|s| s.item)
+                .collect(),
+        )
+    }
+
+    /// Whether `cover` goes away from over `covered` with a popup it is
+    /// in. What is in that popup too goes with it, and is never uncovered.
+    pub(crate) fn covers(&self, e: &Engine, cover: ObjectId, covered: ObjectId) -> bool {
+        std::iter::once(cover)
+            .chain(ancestors(e, cover))
+            .any(|a| self.0.contains(&a) && !within(e, covered, a))
+    }
 }
 
 /// An object property, `None` when it holds none.
@@ -145,6 +198,16 @@ pub(crate) fn dominant(colours: impl Iterator<Item = Srgb>) -> Option<(Srgb, f32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_is_divided_where_the_popup_and_its_parent_end() {
+        let parts = |cuts: &[f64]| middles([&[0.0, 400.0][..], cuts].concat(), 0.0, 400.0);
+        assert_eq!(parts(&[100.0, 300.0]), [50.0, 200.0, 350.0]);
+        // Edges beyond the window's divide nothing of it.
+        assert_eq!(parts(&[-20.0, 500.0]), [200.0]);
+        // Half a pixel beside the popup is no place to press.
+        assert_eq!(parts(&[0.5, 400.0]), [200.25]);
+    }
 
     #[test]
     fn of_colours_that_cover_as_much_the_same_one_wins_every_time() {

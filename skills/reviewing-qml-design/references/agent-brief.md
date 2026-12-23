@@ -58,7 +58,7 @@ Follow every line. `[code]` is the rule that finds the mistake; its section is `
 
 ## Layout
 - Keep every control inside the window at every size and font scale; scroll or overflow. [layout-offscreen]
-- Never cover a control with a toast, a banner or a popup that no press outside it closes. [layout-occluded]
+- Never cover a control with a toast, a banner or a popup that no press or release outside it closes. [layout-occluded]
 - Let layouts place text and controls, so they never overlap. [layout-overlap]
 - Make the window's minimum size add up to its parts' minimums. [layout-under-minimum]
 - Give a filling column a minimum, or cap the panel beside it, so the panel cannot crush it. [layout-fill-crushed]

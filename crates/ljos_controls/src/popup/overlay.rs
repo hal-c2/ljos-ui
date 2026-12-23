@@ -640,6 +640,40 @@ fn declared_in(engine: &Engine, window: ObjectId, obj: ObjectId) -> bool {
     })
 }
 
+/// The policies that close a popup on one half of a click: anywhere beside
+/// the popup, and only outside its parent too.
+struct Closing {
+    outside: i32,
+    outside_parent: i32,
+}
+
+const ON_PRESS: Closing = Closing {
+    outside: close_policy::ON_PRESS_OUTSIDE,
+    outside_parent: close_policy::ON_PRESS_OUTSIDE_PARENT,
+};
+
+const ON_RELEASE: Closing = Closing {
+    outside: close_policy::ON_RELEASE_OUTSIDE,
+    outside_parent: close_policy::ON_RELEASE_OUTSIDE_PARENT,
+};
+
+/// Whether `popup` closes on a press or a release at `at`, a point beside
+/// it.
+fn closes(engine: &Engine, popup: ObjectId, at: kurbo::Point, on: &Closing) -> bool {
+    let policy = policy(engine, popup);
+    policy & on.outside != 0
+        || (policy & on.outside_parent != 0 && outside_parent(engine, popup, at))
+}
+
+/// Whether a click at `at`, a point of the window, closes `popup` where no
+/// other popup is above it, for a tool that reads the scene (the design
+/// audit): the overlay's own answer to a press and a release there, without
+/// either.
+pub fn popup_closes_at(engine: &Engine, popup: ObjectId, at: kurbo::Point) -> bool {
+    item_of(engine, popup).is_some_and(|item| !point_in(engine, item, at))
+        && (closes(engine, popup, at, &ON_PRESS) || closes(engine, popup, at, &ON_RELEASE))
+}
+
 /// Walks the shown popups from the top one down to the first the point
 /// is in, or the first modal one: those are the ones a press or release
 /// beside them can close.
@@ -669,11 +703,7 @@ fn press(engine: &Engine, overlay: ObjectId, ev: &PointerEvent) {
         if let Some(s) = state_of(engine, popup) {
             s.pressed_outside.set(true);
         }
-        let policy = policy(engine, popup);
-        if policy & close_policy::ON_PRESS_OUTSIDE != 0
-            || (policy & close_policy::ON_PRESS_OUTSIDE_PARENT != 0
-                && outside_parent(engine, popup, at))
-        {
+        if closes(engine, popup, at, &ON_PRESS) {
             check(engine, "close", dismiss(engine, popup));
         }
     });
@@ -692,11 +722,7 @@ fn release(engine: &Engine, overlay: ObjectId, ev: &PointerEvent) {
         if !began_outside {
             return;
         }
-        let policy = policy(engine, popup);
-        if policy & close_policy::ON_RELEASE_OUTSIDE != 0
-            || (policy & close_policy::ON_RELEASE_OUTSIDE_PARENT != 0
-                && outside_parent(engine, popup, at))
-        {
+        if closes(engine, popup, at, &ON_RELEASE) {
             check(engine, "close", dismiss(engine, popup));
         }
     });

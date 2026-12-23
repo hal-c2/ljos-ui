@@ -8,7 +8,7 @@
 //! started has run. If it closed, it is opened again.
 //!
 //! Only a popup that has another way to close is held to it: a press
-//! outside in its `closePolicy`, a dialog's standard buttons, or a button
+//! somewhere outside it, a dialog's standard buttons, or a button
 //! in it that says close, cancel, done or the like. One with no way out
 //! at all is one the application closes itself (a busy overlay, say).
 //! Pressing Escape runs what the application binds to it, as a user's
@@ -37,7 +37,7 @@ fn is_open(act: &Act, popup: ObjectId) -> bool {
 /// Whether the popup can be closed some way other than Escape.
 fn closes_otherwise(cx: &Cx, s: &Surface) -> bool {
     let e = cx.engine;
-    if closes_on_pointer(e, s.popup) {
+    if closes_on_pointer(cx, s.popup) {
         return true;
     }
     if is_a::<Dialog>(e, s.popup) && number(e, s.popup, "standardButtons") != 0.0 {

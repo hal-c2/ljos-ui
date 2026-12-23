@@ -961,6 +961,44 @@ Feature: The design audit acts on the window to check colour, focus and motion
         """
       Then the design audit reports "focus-escape-dismiss"
 
+    # Its policy names a press outside it, and it leaves none: the
+    # application closes it itself.
+    Scenario: A popup that fills the window has no other way to close
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Rectangle {
+          width: 400; height: 400
+          color: "white"
+          Popup {
+            width: 400; height: 400
+            closePolicy: Popup.CloseOnPressOutside
+            contentItem: Label { text: "Restoring your files" }
+            Component.onCompleted: open()
+          }
+        }
+        """
+      Then the design audit does not report "focus-escape-dismiss"
+
+    Scenario: A popup that a press beside it closes and Escape does not
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Rectangle {
+          width: 400; height: 400
+          color: "white"
+          Popup {
+            width: 300; height: 200
+            closePolicy: Popup.CloseOnPressOutside
+            contentItem: Label { text: "Restoring your files" }
+            Component.onCompleted: open()
+          }
+        }
+        """
+      Then the design audit reports "focus-escape-dismiss"
+
     Scenario: A dialog that closes on Escape is open after the audit
       Given the QML:
         """qml
