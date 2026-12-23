@@ -224,3 +224,84 @@ Feature: ShaderEffectSource
         | recursive |
         | true      |
         | false     |
+
+    # Measured against qml6 6.11 on GL: what the source has in it is in the
+    # picture, however it comes by it.
+    Scenario Outline: A source that is not live and holds its ShaderEffectSource has <what> in it
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Effects
+        import QtQuick.Shapes
+        Rectangle {
+          width: 200; height: 100; color: "#000000"
+          Rectangle { id: inner; width: 20; height: 20; color: "#f0c020"; visible: false; layer.enabled: true }
+          Item { id: lit; width: 20; height: 20; visible: false; Rectangle { width: 20; height: 20; color: "#f0c020" } }
+          Item { id: middle; width: 20; height: 30; visible: false; layer.enabled: true
+            Shape { ShapePath { strokeWidth: -1; fillColor: "red"; fillItem: inner; PathRectangle { x: 5; y: 5; width: 10; height: 20 } } } }
+          Rectangle {
+            id: panel; width: 80; height: 30; color: "#205030"
+            <in it>
+            ShaderEffectSource { x: 40; width: 40; height: 30; sourceItem: panel; sourceRect: Qt.rect(0, 0, 40, 30); live: false }
+          }
+        }
+        """
+      When 50 milliseconds pass
+      Then the pixel at 8, 15 of the window is "#f0c020"
+      And the pixel at 42, 15 of the window is "#205030"
+      And the pixel at 48, 15 of the window is "#f0c020"
+
+      Examples:
+        | what                              | in it                                                                                                                            |
+        | a layer's picture                 | Shape { ShapePath { strokeWidth: -1; fillColor: "red"; fillItem: inner; PathRectangle { x: 5; y: 5; width: 10; height: 20 } } }  |
+        | a layer's in a layer's            | ShaderEffect { width: 20; height: 30; property var source: middle }                                                              |
+        | an effect                         | MultiEffect { x: 5; y: 5; width: 10; height: 20; source: lit }                                                                   |
+        | another ShaderEffectSource's      | ShaderEffectSource { x: 5; y: 5; width: 10; height: 20; sourceItem: lit }                                                        |
+
+    # Measured against qml6 6.11 on GL, where one that is live is a tunnel.
+    Scenario: A source that is not live and holds its ShaderEffectSource is drawn without it
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Shapes
+        Rectangle {
+          width: 200; height: 100; color: "#000000"
+          Rectangle { id: inner; objectName: "inner"; width: 40; height: 20; color: "#f0c020"; visible: false; layer.enabled: true }
+          Rectangle {
+            id: panel; width: 160; height: 30; color: "#205030"
+            Shape { ShapePath { strokeWidth: -1; fillColor: "red"; fillItem: inner; PathRectangle { width: 40; height: 30 } } }
+            ShaderEffectSource { x: 80; width: 80; height: 30; sourceItem: panel; live: false; recursive: true }
+          }
+        }
+        """
+      When 200 milliseconds pass
+      Then the pixel at 90, 15 of the window is "#f0c020"
+      And the pixel at 110, 15 of the window is "#205030"
+      And the pixel at 125, 15 of the window is "#205030"
+      When the property "color" of "inner" is set to "#ffffff"
+      And 200 milliseconds pass
+      Then the pixel at 10, 15 of the window is "#ffffff"
+      And the pixel at 90, 15 of the window is "#f0c020"
+
+    Scenario: A source that is live and holds its ShaderEffectSource follows a layer's picture in it
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Shapes
+        Rectangle {
+          width: 200; height: 100; color: "#000000"
+          Rectangle { id: inner; objectName: "inner"; width: 40; height: 20; color: "#f0c020"; visible: false; layer.enabled: true }
+          Rectangle {
+            id: panel; width: 160; height: 30; color: "#205030"
+            Shape { ShapePath { strokeWidth: -1; fillColor: "red"; fillItem: inner; PathRectangle { width: 40; height: 30 } } }
+            ShaderEffectSource { x: 80; width: 80; height: 30; sourceItem: panel }
+          }
+        }
+        """
+      When 200 milliseconds pass
+      Then the pixel at 90, 15 of the window is "#f0c020"
+      And the pixel at 125, 15 of the window is "#f0c020"
+      When the property "color" of "inner" is set to "#ffffff"
+      And 200 milliseconds pass
+      Then the pixel at 90, 15 of the window is "#ffffff"
+      And the pixel at 125, 15 of the window is "#ffffff"

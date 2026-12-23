@@ -521,8 +521,8 @@ Feature: A program runs on a small device in the runtime's 256 KB
       And 300 milliseconds pass
       Then a device draws the window as the desktop does
 
-    # A layer that is not live has the other pictures in it as the first
-    # frame shows them, whichever is declared first. The colours here are
+    # A layer that is not live has the other pictures in it as they are when
+    # it is first shown, whichever is declared first. The colours here are
     # those Qt draws: that a device draws what the desktop does would not
     # tell when both leave a picture out.
     Scenario Outline: A layer that is not live on a device has another layer's picture in it, declared <when>
@@ -668,6 +668,124 @@ Feature: A program runs on a small device in the runtime's 256 KB
       Then the pixel at 8, 15 of the window is "#ffffff"
       And the pixel at 28, 15 of the window is "#205030"
       And a device draws the window as the desktop does
+
+    # Both Shapes draw the one path, so what it is filled with is in the
+    # layer whichever of them is declared last.
+    Scenario Outline: A layer <kind> on a device has the picture of a path another Shape draws too, declared <when>
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          id: root
+          property real on: 0
+          fill: "black"
+          <before>
+          Rectangle {
+            id: outer; width: 40; height: 30; fill: "#205030"; visible: false
+            layer.enabled: true; layer.live: <live>
+            Shape { data: [path] }
+          }
+          Rectangle { id: inner; width: 20; height: 20; fill: root.on > 0 ? "#f0c020" : "#3060e0"; visible: false; layer.enabled: true }
+          <after>
+          ShapePath { id: path; strokeWidth: -1; fillColor: "red"; fillItem: inner; PathRectangle { x: 5; y: 5; width: 10; height: 20 } }
+          Shape { ShapePath { strokeWidth: -1; fillColor: "magenta"; fillItem: outer; PathRectangle { width: 40; height: 30 } } }
+          SequentialAnimation {
+            running: true
+            PauseAnimation { duration: 100 }
+            NumberAnimation { target: root; property: "on"; to: 1; duration: 0 }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 80 by 60 pixels
+      Then the pixel at 8, 15 of the window is "#3060e0"
+      And the pixel at 68, 15 of the window is "#3060e0"
+      And a device draws the window as the desktop does
+      When 300 milliseconds pass
+      Then the pixel at 8, 15 of the window is "<later>"
+      And the pixel at 68, 15 of the window is "#f0c020"
+      And a device draws the window as the desktop does
+
+      Examples:
+        | kind             | live  | when   | before                        | after                         | later   |
+        | that is not live | false | before | Shape { x: 60; data: [path] } |                               | #3060e0 |
+        | that is not live | false | after  |                               | Shape { x: 60; data: [path] } | #3060e0 |
+        | that is live     | true  | before | Shape { x: 60; data: [path] } |                               | #f0c020 |
+        | that is live     | true  | after  |                               | Shape { x: 60; data: [path] } | #f0c020 |
+
+    Scenario Outline: An effect <n> effects deep on a device shows what the first is of
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          id: root
+          property real on: 0
+          fill: "black"
+          Rectangle { id: e0; width: 30; height: 30; fill: root.on > 0 ? "#f0c020" : "#3060e0"; visible: false; Item {} }
+          MultiEffect { id: e1; width: 30; height: 30; visible: false; source: e0 }
+          MultiEffect { id: e2; width: 30; height: 30; visible: false; source: e1 }
+          MultiEffect { id: e3; width: 30; height: 30; visible: false; source: e2 }
+          MultiEffect { id: e4; width: 30; height: 30; visible: false; source: e3 }
+          MultiEffect { id: e5; width: 30; height: 30; visible: false; source: e4 }
+          MultiEffect { id: e6; width: 30; height: 30; visible: false; source: e5 }
+          MultiEffect { x: 40; width: 30; height: 30; source: e<n> }
+          SequentialAnimation {
+            running: true
+            PauseAnimation { duration: 100 }
+            NumberAnimation { target: root; property: "on"; to: 1; duration: 0 }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 80 by 60 pixels
+      Then the pixel at 60, 15 of the window is "#3060e0"
+      And a device draws the window as the desktop does
+      When 300 milliseconds pass
+      Then the pixel at 60, 15 of the window is "#f0c020"
+      And a device draws the window as the desktop does
+
+      Examples:
+        | n |
+        | 2 |
+        | 6 |
+
+    Scenario Outline: A layer <kind> on a device has an effect <n> effects deep in it
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          id: root
+          property real on: 0
+          fill: "black"
+          Rectangle { id: e0; width: 30; height: 30; fill: root.on > 0 ? "#f0c020" : "#3060e0"; visible: false; Item {} }
+          MultiEffect { id: e1; width: 30; height: 30; visible: false; source: e0 }
+          MultiEffect { id: e2; width: 30; height: 30; visible: false; source: e1 }
+          MultiEffect { id: e3; width: 30; height: 30; visible: false; source: e2 }
+          MultiEffect { id: e4; width: 30; height: 30; visible: false; source: e3 }
+          Rectangle { id: outer; width: 40; height: 30; fill: "#205030"; visible: false; layer.enabled: true; layer.live: <live>
+            MultiEffect { width: 30; height: 30; source: e<n> } }
+          Shape { ShapePath { strokeWidth: -1; fillColor: "magenta"; fillItem: outer; PathRectangle { width: 40; height: 30 } } }
+          SequentialAnimation {
+            running: true
+            PauseAnimation { duration: 100 }
+            NumberAnimation { target: root; property: "on"; to: 1; duration: 0 }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      And the window is 80 by 60 pixels
+      Then the pixel at 8, 15 of the window is "#3060e0"
+      And the pixel at 38, 15 of the window is "#205030"
+      And a device draws the window as the desktop does
+      When 300 milliseconds pass
+      Then the pixel at 8, 15 of the window is "<later>"
+      And a device draws the window as the desktop does
+
+      Examples:
+        | kind             | live  | n | later   |
+        | that is not live | false | 2 | #3060e0 |
+        | that is not live | false | 4 | #3060e0 |
+        | that is live     | true  | 4 | #f0c020 |
 
     # What a layer that is not live was taken without stays out of it, as in
     # Qt, also when it stops being live with the change that brings it.

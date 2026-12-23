@@ -273,6 +273,61 @@ Feature: MultiEffect
       Then the pixel at 80, 20 of the window is "#ff0000"
       And the pixel at 20, 20 of the window is "#000000"
 
+    # Measured on qml6 drawing with OpenGL: the last effect shows what the
+    # first is of, and follows it at once.
+    Scenario Outline: An effect of an effect shows what the first is of, <n> effects deep
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Effects
+        Rectangle {
+          width: 200; height: 100; color: "#000000"
+          Rectangle { id: e0; objectName: "first"; width: 30; height: 30; color: "#3060e0"; visible: false; Item {} }
+          MultiEffect { id: e1; width: 30; height: 30; visible: false; source: e0 }
+          MultiEffect { id: e2; width: 30; height: 30; visible: false; source: e1 }
+          MultiEffect { id: e3; width: 30; height: 30; visible: false; source: e2 }
+          MultiEffect { id: e4; width: 30; height: 30; visible: false; source: e3 }
+          MultiEffect { id: e5; width: 30; height: 30; visible: false; source: e4 }
+          MultiEffect { id: e6; width: 30; height: 30; visible: false; source: e5 }
+          MultiEffect { x: 60; width: 30; height: 30; source: e<n> }
+        }
+        """
+      When 50 milliseconds pass
+      Then the pixel at 70, 15 of the window is "#3060e0"
+      When the property "color" of "first" is set to "#f0c020"
+      Then the pixel at 70, 15 of the window is "#f0c020"
+
+      Examples:
+        | n |
+        | 1 |
+        | 2 |
+        | 4 |
+        | 6 |
+
+    # Each hidden item has the effect of the one before it in it, so none of
+    # the effects is another's source.
+    Scenario: An effect of an item with an effect in it follows a change six items down
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Effects
+        Rectangle {
+          width: 200; height: 100; color: "#000000"
+          Item { id: h0; width: 30; height: 30; visible: false; Rectangle { objectName: "first"; width: 30; height: 30; color: "#3060e0" } }
+          Item { id: h1; width: 30; height: 30; visible: false; MultiEffect { width: 30; height: 30; source: h0 } }
+          Item { id: h2; width: 30; height: 30; visible: false; MultiEffect { width: 30; height: 30; source: h1 } }
+          Item { id: h3; width: 30; height: 30; visible: false; MultiEffect { width: 30; height: 30; source: h2 } }
+          Item { id: h4; width: 30; height: 30; visible: false; MultiEffect { width: 30; height: 30; source: h3 } }
+          Item { id: h5; width: 30; height: 30; visible: false; MultiEffect { width: 30; height: 30; source: h4 } }
+          Item { id: h6; width: 30; height: 30; visible: false; MultiEffect { width: 30; height: 30; source: h5 } }
+          MultiEffect { x: 60; width: 30; height: 30; source: h6 }
+        }
+        """
+      When 50 milliseconds pass
+      Then the pixel at 70, 15 of the window is "#3060e0"
+      When the property "color" of "first" is set to "#f0c020"
+      Then the pixel at 70, 15 of the window is "#f0c020"
+
     # Formula (documented range [-1, 1]; additive shift chosen):
     #   c' = clamp(c + brightness, 0, 1) for c in (r, g, b).
     # Source #ff0000 = (1, 0, 0):

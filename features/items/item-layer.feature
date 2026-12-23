@@ -142,10 +142,10 @@ Feature: Item layer
       Then the pixel at 105, 15 of the window is "#ff0000"
       And the pixel at 150, 15 of the window is "#00ff00"
 
-    # Measured against qml6 6.11: the frame that first takes a picture has
+    # Measured against qml6 6.11: the first time a layer is shown it has
     # every picture in it, however they are declared and nested, and nothing
     # that comes later gets into one that is not live.
-    Scenario Outline: A layer that is not live has the pictures in it from its first frame, <what>
+    Scenario Outline: A layer that is not live has the pictures in it from the start, <what>
       Given the QML:
         """qml
         import QtQuick
@@ -181,7 +181,7 @@ Feature: Item layer
         | an effect's of another layer's  | MultiEffect { x: 5; y: 5; width: 30; height: 20; source: lit }                                                                   |
         | an effect's of another effect's | MultiEffect { x: 5; y: 5; width: 30; height: 20; source: twice }                                                                 |
 
-    Scenario: A layer that is live has a change of the picture two layers down in the frame that shows it
+    Scenario: A layer that is live has a change of the picture two layers down at once
       Given the QML:
         """qml
         import QtQuick
@@ -202,6 +202,45 @@ Feature: Item layer
       Then the pixel at 8, 15 of the window is "#f0c020"
       When the property "color" of "spot" is set to "#ffffff"
       Then the pixel at 8, 15 of the window is "#ffffff"
+
+    # Each effect is of the one before it, and only the layer shows the
+    # last of them.
+    Scenario Outline: A layer that is not live has an effect <n> effects deep in it
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Effects
+        import QtQuick.Shapes
+        Rectangle {
+          width: 200; height: 100; color: "#000000"
+          Rectangle { id: e0; objectName: "first"; width: 30; height: 30; color: "#f0c020"; visible: false; Item {} }
+          MultiEffect { id: e1; width: 30; height: 30; visible: false; source: e0 }
+          MultiEffect { id: e2; width: 30; height: 30; visible: false; source: e1 }
+          MultiEffect { id: e3; width: 30; height: 30; visible: false; source: e2 }
+          MultiEffect { id: e4; width: 30; height: 30; visible: false; source: e3 }
+          MultiEffect { id: e5; width: 30; height: 30; visible: false; source: e4 }
+          MultiEffect { id: e6; width: 30; height: 30; visible: false; source: e5 }
+          Rectangle {
+            id: outer; width: 40; height: 30; color: "#205030"; visible: false
+            layer.enabled: true; layer.live: false
+            MultiEffect { width: 30; height: 30; source: e<n> }
+          }
+          Shape { ShapePath { strokeWidth: -1; fillColor: "magenta"; fillItem: outer; PathRectangle { width: 40; height: 30 } } }
+        }
+        """
+      When 50 milliseconds pass
+      Then the pixel at 38, 15 of the window is "#205030"
+      And the pixel at 8, 15 of the window is "#f0c020"
+      When the property "color" of "first" is set to "#ffffff"
+      And 50 milliseconds pass
+      Then the pixel at 8, 15 of the window is "#f0c020"
+
+      Examples:
+        | n |
+        | 1 |
+        | 2 |
+        | 4 |
+        | 6 |
 
     # Without the other layer's picture the mask would cover all of the
     # effect, not its left half.
