@@ -383,6 +383,29 @@ fn a_pragma_with_a_value_missing_loses_only_itself() {
     }
 }
 
+/// A line that starts with what no statement starts with is the rest of
+/// the broken one.
+#[test]
+fn a_broken_header_line_takes_the_rest_of_it_on_the_next_lines() {
+    for header in [
+        "pragma ValueTypeBehavior: Addressable\n  ,",
+        "pragma ValueTypeBehavior: Addressable\n  ,\n  ,",
+        "pragma ValueTypeBehavior:\n  : Addressable",
+        "pragma Translator: \"a\" +\n  \"b\"",
+        "import QtQuick.\n  .Controls",
+        "import QtQuick 2.\n  \"15\"",
+    ] {
+        let source = format!("{header}\nimport QtQuick\nItem {{ a: 1 }}\n");
+        let r = recover(&source);
+        assert_eq!(r.positions.len(), 1, "{source}: {:?}", r.messages);
+        assert!(r.pragmas.is_empty(), "{source}");
+        assert_eq!(r.imports, vec!["import QtQuick"], "{source}");
+        assert_eq!(r.root, "Item", "{source}");
+        assert_eq!(r.outline, strs(&["binding a"]), "{source}");
+        assert!(!r.panicked, "{source}");
+    }
+}
+
 #[test]
 fn a_pragma_with_a_value_missing_leaves_a_file_of_components() {
     let r = recover("pragma ValueTypeBehavior: Addressable,\nexport component A: Item { }\n");
