@@ -5006,14 +5006,16 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
   module has not yet keeps the file (`` `X` is not in Ljos.Particles yet
   ``). `Qt.labs.platform` becomes `Ljos.Platform.Menus`' likewise, and
   a file that has a `Menu` of the controls too names the one it imports
-  last, as in Qt. `QtQuick3D`, `QtQuick3D.Helpers`,
+  last, as in Qt, where `QtQuick.Controls` with no style named comes
+  before the others wherever it is written. `QtQuick3D`, `QtQuick3D.Helpers`,
   `QtQuick3D.Particles3D`, `QtQuick3D.Physics` and `QtQuick3D.Effects`
   become `Ljos.Scene3D`, `Ljos.Scene3D.Helpers`, `Ljos.Scene3D.Particles`,
   `Ljos.Scene3D.Physics` and `Ljos.Scene3D.Effects`, each on a line of its own, and their types keep
   their names. Two of those names are another module's too: `Camera` is
   `QtMultimedia`'s and `Material` the Material style's. A file that
-  imports both names the type of the one it imports last, as in Qt, and
-  the lowered file keeps that order. `Qt.labs.synchronizer` becomes `Ljos.Core`'s, whose
+  imports both names the type of the one it imports last, as in Qt. Where
+  the lowered file's imports would find the other one, as two of Qt's
+  imports may become one line, the file is kept. `Qt.labs.synchronizer` becomes `Ljos.Core`'s, whose
   `Synchronizer` it is, on the last of its and `QtQml`'s lines. A module imported twice is lowered on the last import's line
   (the first, for the controls), and the other import is left an empty
   line: no import of Qt's is left in a lowered file;

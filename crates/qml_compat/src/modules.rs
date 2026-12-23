@@ -233,6 +233,13 @@ impl Qt {
             .map_or(Ljos::Ui, |row| row.lowers_to)
     }
 
+    /// The module's URI, as its first row says it.
+    pub(crate) fn uri(self) -> &'static str {
+        ROWS.iter()
+            .find(|row| row.qt == self)
+            .map_or("QtQuick", |row| row.uri)
+    }
+
     /// The imports that bring its types: `QtQuick` has `QtQml`'s.
     pub(crate) fn brought_by(self) -> &'static [Qt] {
         match self {
@@ -961,7 +968,9 @@ pub(crate) fn row(uri: &str) -> Option<&'static Row> {
 /// imports `QtQuick` or not. Qt's 3D scenes have a `Camera` as its media
 /// do and a `Material` as Material's style does, and `Qt.labs.platform` a
 /// `Menu` as the controls do: those modules are one group, so a file that
-/// imports two of them names the one it imports last, as Qt does.
+/// imports two of them names the one it imports last, as Qt does
+/// (`QtQuick.Controls` with no style named comes before them all), and is
+/// kept where the lowered file would name the other.
 pub(crate) const LOOKED_UP: &[&[Qt]] = &[
     &[Qt::Layouts],
     &[
