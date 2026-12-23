@@ -1214,7 +1214,7 @@ One route tree serves a window's pages, the web's URLs and the links that open a
 
 Sources: 02 §3.1.6; 05 §3.2.
 
-- **`InputRouter`** takes egui `RawInput` and hit-tests in reverse paint order. It accounts for inverse world transforms, ancestor clips and `containmentMask`. egui's `Sense` and `ScrollArea` are not used for QML content. Keys that Ljós accepts are removed from egui's input.
+- **`InputRouter`** takes egui `RawInput` and hit-tests in reverse paint order. It accounts for inverse world transforms, ancestor clips and `containmentMask`. As built, whether a point is in an item is one question, `ljos_quick::containment` (`ljos_bare_ui::containment` on a device), asked by the hit test, `contains()`, `childAt`, drops, popups and the handlers. The render tree marks an item with a mask as one that may be hit beyond its rectangle, so its mask is asked there too; clips are always the rectangle. An item without a mask pays one read. egui's `Sense` and `ScrollArea` are not used for QML content. Keys that Ljós accepts are removed from egui's input.
 - **`FocusTree`** holds FocusScopes, each with its own focus child. It also holds `activeFocusItem` per window.
   - `activeFocus` is recomputed only along the old and new focus chains.
   - Tab order is precomputed per scope, honouring `KeyNavigation`, and invalidated when the structure changes. As built it is one flat order per window, built lazily on the first Tab after a change.
