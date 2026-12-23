@@ -601,6 +601,13 @@ impl TypeOracle for EngineOracle {
         }
     }
 
+    fn template(&self, ty: EngineType) -> Option<EngineType> {
+        match ty {
+            EngineType::Qt(ty) => QtTypeOracle.template(ty).map(EngineType::Qt),
+            EngineType::Native(_) => None,
+        }
+    }
+
     fn toolkit_base(&self, ty: EngineType) -> Option<EngineType> {
         match ty {
             EngineType::Qt(_) => None,

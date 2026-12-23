@@ -10873,6 +10873,7 @@ module QtQuick.Controls.Basic
 	WeekNumberColumn QtQuick/Controls/Basic/WeekNumberColumn.qml
 	type QtQuick/Controls/Basic/AbstractButton.qml AbstractButton
 		prototype QtQuick.Templates.AbstractButton named
+		is template
 	type QtQuick/Controls/Basic/ApplicationWindow.qml ApplicationWindow
 		prototype QtQuick.Templates.ApplicationWindow named
 	type QtQuick/Controls/Basic/BusyIndicator.qml BusyIndicator
@@ -10887,6 +10888,7 @@ module QtQuick.Controls.Basic
 		prototype QtQuick.Templates.ComboBox named
 	type QtQuick/Controls/Basic/Container.qml Container
 		prototype QtQuick.Templates.Container named
+		is template
 	type QtQuick/Controls/Basic/Control.qml Control
 		prototype QtQuick.Templates.Control named
 	type QtQuick/Controls/Basic/DayOfWeekRow.qml DayOfWeekRow

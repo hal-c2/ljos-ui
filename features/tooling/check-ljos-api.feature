@@ -867,6 +867,91 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 2 errors
         """
 
+    # An `AbstractButton` and a `Container` look the same in every style, so each names the kind of
+    # control it is: any button, anything that holds a row of items.
+    Scenario Outline: Any button of <module> goes where its `AbstractButton` is wanted, and any container where its `Container` is
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        import <module> as Controls
+        Item {
+          Controls.Button { id: button }
+          Controls.CheckBox { id: check }
+          Controls.ItemDelegate { id: delegate }
+          Controls.TabBar { id: bar; Controls.TabButton { id: tab } }
+          Controls.SwipeView { id: pages }
+          property Controls.AbstractButton pressed: button
+          property Controls.AbstractButton second: check
+          property Controls.AbstractButton third: delegate
+          property Controls.Container holder: bar
+          property Item item: button
+          function down(of: Controls.AbstractButton): boolean { return of.down }
+          function any(): Controls.Container { return pages }
+          function show(): void { pressed = tab; holder = pages; item = bar; console.log(down(check), any().count) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+      Examples:
+        | module                  |
+        | Ljos.Controls           |
+        | Ljos.Controls.Basic     |
+        | Ljos.Controls.Fluent    |
+        | Ljos.Controls.Fusion    |
+        | Ljos.Controls.Material  |
+        | Ljos.Controls.Universal |
+        | Ljos.Controls.Windows   |
+        | Ljos.Controls.iOS       |
+        | Ljos.Controls.macOS     |
+
+    Scenario: Buttons of any kind go in a list of `AbstractButton`s, and containers in one of `Container`s
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls as Controls
+        Item {
+          Controls.Button { id: button }
+          Controls.TabBar { id: bar; Controls.TabButton { id: tab } }
+          Controls.SwipeView { id: pages }
+          property list<Controls.AbstractButton> buttons: [button, tab]
+          property list<Controls.Container> holders: [bar, pages]
+          property list<Item> items: [button, tab, bar, pages]
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+    Scenario: A control that is no button is refused where an `AbstractButton` is wanted
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls as Controls
+        Item {
+          Controls.Slider { id: slider }
+          Controls.Button { id: button }
+          Controls.AbstractButton { id: bare }
+          property Controls.AbstractButton pressed: slider
+          property Controls.Container holder: button
+          property Controls.Button named: bare
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:7:53: error: `pressed` is a Controls.AbstractButton; this gives it a Controls.Slider [ts-assign-type]
+        Gauge.ljos:8:47: error: `holder` is a Controls.Container; this gives it a Controls.Button [ts-assign-type]
+        Gauge.ljos:9:43: error: `named` is a Controls.Button; this gives it a Controls.AbstractButton [ts-assign-type]
+        1 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
     # TypeScript's own form for what a host gives a script: ambient declarations in a `.d.ts`.
     Scenario: What the program puts in the root context is declared in `context.d.ts`
       Given the file "context.d.ts":

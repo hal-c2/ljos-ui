@@ -74,6 +74,7 @@
 //!         default data                  the property that takes its children
 //!         is singleton uncreatable value namespace parser
 //!         is unsealed                   what it inherits is not `final` here
+//!         is template                   as a type, it is the one it inherits
 //!         enum TransformOrigin TopLeft Top ...        `flags` when the keys combine
 //!         prop anchors QQuickAnchors readonly pointer   also `list`, `required`, `reset`, `script`, `final`
 //!         signal clicked mouse:QQuickMouseEvent   the arguments by name, `_` for one
@@ -434,6 +435,9 @@ pub struct Type {
     /// What the type inherits is not `final` in it (`is unsealed`): Ljós's
     /// `Window` is a `Rectangle` underneath, Qt's is no item.
     pub unseals_base: bool,
+    /// As a type, it is the one it inherits (`is template`):
+    /// [`Type::template`].
+    is_template: bool,
     /// The type's own members; the lookups below also see inherited ones.
     pub enums: Vec<Enum>,
     pub properties: Vec<Property>,
@@ -559,6 +563,19 @@ impl Type {
     /// `QtQuick.Image`), so whoever asks names both.
     pub fn is_a(&self, classes: &[&str]) -> bool {
         classes.contains(&self.class) || self.prototype().is_some_and(|ty| ty.is_a(classes))
+    }
+
+    /// The type this one is as a type, where that is the one it inherits: a
+    /// style's `AbstractButton.qml` only sizes the template it is built on,
+    /// so what is built on that template (every button) goes where an
+    /// `AbstractButton` of the style is wanted. Ljós's to say, of a type of
+    /// Qt's table too.
+    ///
+    /// A `Button` is no `instanceof` it all the same, as in Qt.
+    pub fn template(&'static self) -> Option<&'static Type> {
+        // Qt 6.11: a file of a style is a type of its own, and a `Button`
+        // is refused where the style's `AbstractButton` is wanted.
+        self.is_template.then(|| self.prototype()).flatten()
     }
 
     /// The property an object written inside this one is put in (`data` for
@@ -1128,6 +1145,7 @@ fn read(qt: &'static str, own: &'static str) -> Table {
                 match member {
                     "attached" => ty.attached = Some(word()),
                     "prototype" => ty.prototype = Some((word(), word() == "named")),
+                    "is" => ty.ty.is_template |= words.any(|flag| flag == "template"),
                     _ => {
                         if read_member(&mut ty.ty, member, words) {
                             over.named.push((at, ty.ty.properties.len() - 1));
@@ -1174,6 +1192,10 @@ fn read(qt: &'static str, own: &'static str) -> Table {
                         for flag in words {
                             if flag == "unsealed" {
                                 ty.unseals_base = true;
+                                continue;
+                            }
+                            if flag == "template" {
+                                ty.is_template = true;
                                 continue;
                             }
                             match flag {
@@ -1293,6 +1315,7 @@ fn read(qt: &'static str, own: &'static str) -> Table {
         let Some(own) = over.classes.get(class) else {
             continue;
         };
+        table.types[index].is_template |= described[*own].is_template;
         let (attached, prototype) = over_links[*own];
         add(&mut table.types[index], *own);
         if table.types[index].qml_file.is_some() && table.types[index].prototype.is_none() {
@@ -1484,6 +1507,7 @@ fn new_type(class: &'static str, name: &'static str, is_own: bool, module: &'sta
         is_value: false,
         has_custom_parser: false,
         unseals_base: false,
+        is_template: false,
         enums: Vec::new(),
         properties: Vec::new(),
         signals: Vec::new(),

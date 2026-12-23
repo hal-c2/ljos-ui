@@ -3515,7 +3515,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         {
             return true;
         }
-        self.chain(source).contains(wanted)
+        let chain = self.chain(source);
+        // A file that is its template as a type takes what the template
+        // does: every button goes where a style's `AbstractButton` is
+        // wanted, though none is built on that file.
+        chain.contains(wanted)
+            || matches!(wanted, Obj::Native(ty)
+                if self.c.types.oracle.template(*ty)
+                    .is_some_and(|of| chain.contains(&Obj::Native(of))))
     }
 
     /// Why the element read by `x[key]` at `span` may be undefined, where

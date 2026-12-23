@@ -108,7 +108,8 @@ pub const OWN_BASIC: &str = "Ljos/Controls/Basic";
 ///
 /// An `AbstractButton` and a `Container` draw nothing either, but take
 /// their size from the parts an author gives them, as `Control` does:
-/// that is Basic's file to say, so they are in [`DRAWN`].
+/// that is Basic's file to say, so they are in [`DRAWN`]. As types they
+/// are still the templates: any button is an `AbstractButton`.
 pub const TEMPLATES: &[fn() -> &'static MetaObject] = &[
     ButtonGroup::static_meta,
     Overlay::static_meta,

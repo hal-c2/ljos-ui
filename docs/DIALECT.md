@@ -2103,9 +2103,11 @@ a property that takes a control of any kind is typed with (`property
 Controls.AbstractControl held: button`). `AbstractButton` and
 `Container` draw nothing in either, and are as big as the parts an
 application gives them: a bare `AbstractButton` with a content item of
-120 by 40 has that room in a layout. As `Control` they are the module's
-own, so a `Button` is no kind of its `AbstractButton`. `Label`, `TextField` and
-`TextArea` are text items, as they are in Qt, so they are not of it. The module's `Control` is a
+120 by 40 has that room in a layout. Any button of the module goes where
+its `AbstractButton` is wanted, and a `TabBar` or a `SwipeView` where its
+`Container` is (`// Qt 6.11:` refuses both). `Label`, `TextField` and
+`TextArea` are text items, as they are in Qt, so they are no
+`AbstractControl`. The module's `Control` is a
 styled one that sizes by its content, as Qt's is, and a `Button` is no
 kind of it (`// Qt 6.11:` refuses `property Control held: button` too).
 A dialog's buttons are the style's own `DialogButtonBox`, whose button

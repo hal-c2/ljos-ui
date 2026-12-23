@@ -266,6 +266,14 @@ pub trait TypeOracle {
         None
     }
 
+    /// The type `ty` is as a type, where that is the one it is built on
+    /// (a style's `AbstractButton` file only sizes the template every
+    /// button is built on): an object of that type goes where a `ty` is
+    /// wanted.
+    fn template(&self, _ty: Self::Type) -> Option<Self::Type> {
+        None
+    }
+
     /// The type of the table a native type is built on, whose members it
     /// has under the table's names (an application's `Item` subclass
     /// extends `Item`). None for a type of the table, and where the oracle
@@ -676,6 +684,10 @@ impl TypeOracle for QtTypeOracle {
 
     fn prototype(&self, ty: QtType) -> Option<QtType> {
         ty.0.prototype().map(QtType)
+    }
+
+    fn template(&self, ty: QtType) -> Option<QtType> {
+        ty.0.template().map(QtType)
     }
 
     fn signal_types(&self, ty: QtType, name: &str) -> Option<Vec<String>> {

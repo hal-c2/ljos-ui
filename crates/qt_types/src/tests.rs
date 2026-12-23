@@ -960,6 +960,45 @@ fn a_style_has_basic_from_the_table_that_describes_it() {
     }
 }
 
+/// Basic's `AbstractButton` as Qt's table describes it, beside the
+/// template it is built on.
+const QT_ABSTRACT_BUTTON: &str = "\
+module QtQuick.Templates
+\tAbstractButton QQuickAbstractButton
+\ttype QQuickAbstractButton AbstractButton
+module QtQuick.Controls.Basic
+\tAbstractButton QtQuick/Controls/Basic/AbstractButton.qml
+\ttype QtQuick/Controls/Basic/AbstractButton.qml AbstractButton
+\t\tprototype QQuickAbstractButton
+";
+
+/// A style's `AbstractButton` and `Container` files only size the
+/// templates, so as types they are those; beside Qt's table too, which
+/// says nothing of it. A `Control` file is a type of its own.
+#[test]
+fn a_file_that_only_sizes_its_template_is_that_type() {
+    let template = |table: &'static Table, uri: &str, name: &str| {
+        let at = table.type_named(uri, name, &mut Vec::new());
+        let ty = &table.types[at.unwrap_or_else(|| panic!("no {name} in {uri}"))];
+        ty.is_template
+    };
+    for uri in [
+        "QtQuick.Controls",
+        "QtQuick.Controls.Material",
+        "Ljos.Controls",
+    ] {
+        for name in ["AbstractButton", "Container"] {
+            assert!(template(own(), uri, name), "{uri} {name}");
+        }
+        for name in ["Control", "Button", "TabBar"] {
+            assert!(!template(own(), uri, name), "{uri} {name}");
+        }
+    }
+    let beside: &'static Table = Box::leak(Box::new(read(QT_ABSTRACT_BUTTON, OWN)));
+    assert!(template(beside, "QtQuick.Controls.Basic", "AbstractButton"));
+    assert!(!template(beside, "QtQuick.Templates", "AbstractButton"));
+}
+
 /// Qt's 3D modules as its table describes them: `RuntimeLoader` is
 /// `QtQuick3D.AssetUtils`' alone.
 const QT_3D: &str = "\

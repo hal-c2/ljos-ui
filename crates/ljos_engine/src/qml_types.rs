@@ -45,6 +45,9 @@ pub(crate) struct QmlTypes {
     /// the file read again later makes no other types, so an object of it
     /// is of the type the registry already gives the file.
     released: HashMap<String, crate::collections::FxHashMap<(u32, u32), MetaRef>>,
+    /// The library files whose type is the one they are built on, by key
+    /// ([`Engine::file_type_is_its_template`]).
+    templates: crate::collections::FxHashSet<String>,
     /// Whether each library file read says `pragma Singleton`, by key:
     /// asked of every type a dump names, after the files it read were let
     /// go of, and reading them again to answer kept them all.
@@ -136,6 +139,25 @@ impl Engine {
             .or_default()
             .insert(name.to_owned(), key.to_owned());
         Ok(())
+    }
+
+    /// Says that the library file `key` only sizes or arranges the type it
+    /// is built on, and adds no kind of object: as a type it is that one,
+    /// so every object built on it is of the file's type too. A style's
+    /// `AbstractButton.qml` is `QtQuick.Templates`' `AbstractButton` so,
+    /// and a `Button`, which is built on the template and not on the file,
+    /// is one still.
+    pub fn file_type_is_its_template(&self, key: &str) {
+        let mut l = self.inner.loader.borrow_mut();
+        l.qml_types.templates.insert(key.to_owned());
+    }
+
+    /// Whether `meta` is the type of such a file
+    /// ([`Engine::file_type_is_its_template`]).
+    pub fn is_its_template(&self, meta: &MetaRef) -> bool {
+        let l = self.inner.loader.borrow();
+        let key = l.qml_types.keys.get(&meta_address(meta));
+        key.is_some_and(|key| l.qml_types.templates.contains(key.as_str()))
     }
 
     /// The description of a registered type, made now for a QML type that
