@@ -313,7 +313,7 @@ Item {
         assert_eq!(is(), "24,true,true", "{give}");
         h.set(root, "on", Value::Bool(false));
         let bold = if give == "writeIt" { "true" } else { "false" };
-        assert_eq!(is(), format!("24,false,{bold}"), "{give}");
+        assert_eq!(is().as_str(), format!("24,false,{bold}"), "{give}");
     }
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
