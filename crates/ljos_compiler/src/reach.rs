@@ -29,6 +29,7 @@ use oxc_span::{GetSpan, SourceType};
 use oxc_syntax::operator::{BinaryOperator, LogicalOperator};
 use serde::{Deserialize, Serialize};
 
+use crate::script::module_names;
 use crate::{Code, Diagnostic, Severity};
 
 mod styles;
@@ -998,6 +999,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                         .push(glyph(script.key.clone(), SourceSpan::default()));
                 }
                 w.pictures(&script.key, SourceSpan::default(), &read.pictures);
+                for (module, ty) in &read.types {
+                    self.script_type(&script.key, module, ty.as_deref(), w);
+                }
                 // DECISION: a script's strings name the files beside the
                 // QML it loads; a component file a script names is not
                 // followed, as a script's addresses never were.
@@ -1049,6 +1053,48 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 }
             }
         }
+    }
+
+    /// A type the script `key` names through a module it imports
+    /// (`.import QtQuick.Controls as C`, then `C.Button`), or, with no
+    /// `ty`, any of the module's.
+    fn script_type(&self, key: &str, module: &str, ty: Option<&str>, w: &mut Walk) {
+        if let Some(ty) = ty {
+            // Looked up where the running script looks: in the module, then
+            // in QtQml. What neither has is undefined in a build that does
+            // not shake as well, so it is not an unresolved name.
+            for uri in [module, "QtQml"] {
+                if let Some(found) = self.oracle.module_type(uri, ty) {
+                    self.native(uri, found, w);
+                    return;
+                }
+            }
+            return;
+        }
+        let keep = vec![format!("{module}.*")];
+        let flags = keep_flags(&keep);
+        // The script's text is the compiler's making of it, so it is told
+        // of as a whole.
+        let span = SourceSpan::default();
+        w.reach.dynamic.push(Dynamic {
+            file: key.to_owned(),
+            line: span.line,
+            column: span.column,
+            kind: DynamicKind::Type,
+            keep,
+        });
+        w.findings.push(Finding {
+            file: key.to_owned(),
+            diagnostic: Diagnostic::warning(
+                Code::DynamicReach,
+                format!(
+                    "this script takes a type of `{module}` by a computed name, or hands the \
+                     module on; a shaken build cannot see which types it names. Write each out \
+                     (`Name.Button`) or keep the types it may name (`{flags}`)"
+                ),
+                span,
+            ),
+        });
     }
 
     /// The texts a file's text marks for translation, written out:
@@ -3394,14 +3440,23 @@ struct ScriptRead {
     glyphs: bool,
     /// The addresses its canvas `loadImage` calls may ask for.
     pictures: Vec<Parts>,
+    /// The types it names through the modules it imports, as (module,
+    /// type); a module it may take any type of as (module, none).
+    types: BTreeSet<(String, Option<String>)>,
 }
 
 /// Reads a script module's text as an expression, which is what the
 /// compiler makes of it; one that does not parse is taken from its words
 /// and its quotes.
 fn read_script(source: &str) -> ScriptRead {
-    match scan(source, &HashMap::new()) {
+    let modules = module_names(source);
+    match scan(source, &modules) {
         Some(scanned) => ScriptRead {
+            types: scanned
+                .reads
+                .into_iter()
+                .map(|(alias, ty)| (modules[alias.as_str()].to_owned(), ty))
+                .collect(),
             network: scanned.network,
             strings: scanned.strings,
             texts: scanned.texts,
@@ -3417,6 +3472,12 @@ fn read_script(source: &str) -> ScriptRead {
         None => {
             let strings = quoted(source);
             ScriptRead {
+                // DECISION: one the pass cannot read may take any type of
+                // what it imports, as a binding it cannot read does.
+                types: modules
+                    .into_values()
+                    .map(|module| (module.to_owned(), None))
+                    .collect(),
                 network: mentions_network(source),
                 texts: strings.clone(),
                 strings,
@@ -4066,7 +4127,8 @@ struct Scanned {
     calls: Vec<Call>,
     /// Every string written out, which may name a file.
     strings: Vec<String>,
-    /// `Calc.add` as (`Calc`, `add`); a namespace used whole as
+    /// `Calc.add` as (`Calc`, `add`), of the names it was given (a file's
+    /// script imports, a script's modules); a namespace used whole as
     /// (`Calc`, none).
     reads: Vec<(String, Option<String>)>,
     /// The values the text may have, when it is an expression.
@@ -4908,6 +4970,37 @@ mod tests {
         assert_eq!(scanned("String.fromCodePoint(0xe88a)").glyphs, [21]);
         assert!(scanned("text.charCodeAt(0)").glyphs.is_empty());
         assert_eq!(scanned("`${n} \u{20ac}`").texts, ["", " \u{20ac}"]);
+    }
+
+    #[test]
+    fn a_script_says_which_types_it_names_of_the_modules_it_imports() {
+        let types = |text: &str| {
+            let read = read_script(&crate::script::lower("k.js", "k.js", text).source);
+            let named = |(module, ty): (String, Option<String>)| {
+                format!("{module}.{}", ty.as_deref().unwrap_or("*"))
+            };
+            read.types.into_iter().map(named).collect::<Vec<_>>()
+        };
+        // Whether the import is on the script's first line or not.
+        assert_eq!(
+            types(
+                ".import QtQuick.Controls 2.15 as C\n.import QtQuick as Q\n\
+                 function is(o) { return o instanceof C.Button || o instanceof Q.Item }\n"
+            ),
+            ["QtQuick.Item", "QtQuick.Controls.Button"]
+        );
+        // The type is what is named, not its enum's key.
+        assert_eq!(
+            types(".pragma library\n.import QtQuick as Q\nvar mid = Q.Text.AlignHCenter\n"),
+            ["QtQuick.Text"]
+        );
+        assert_eq!(
+            types(".import QtQuick as Q\nfunction is(o, name) { return o instanceof Q[name] }\n"),
+            ["QtQuick.*"]
+        );
+        // One it only imports, and one that does not parse.
+        assert!(types(".import QtQuick as Q\nvar n = 1\n").is_empty());
+        assert_eq!(types(".import QtQuick as Q\nvar = Q.Item\n"), ["QtQuick.*"]);
     }
 
     #[test]
