@@ -417,6 +417,11 @@ pub(crate) struct ViewState {
     /// laid rows out at a place the view is not at: whoever moves the
     /// view there writes them with its place.
     pub laid: Cell<Option<(f64, f64)>>,
+    /// The row a method is on its way to: the passes it runs make the
+    /// delegate, shown or not, for the place of the row and its length.
+    pub asked: Cell<Option<usize>>,
+    /// Where a method sent the view before any row had a length.
+    pub sent: Cell<Option<Sent>>,
     /// Rows that arrived since the last pass.
     pub added: RefCell<FxHashSet<RowKey>>,
     /// The first rows of a model are still to be shown.
@@ -463,6 +468,21 @@ pub(crate) struct Left {
     pub position: f64,
     /// See [`Geo::sized`].
     pub sized: bool,
+}
+
+/// A view sent to a row while no row had a length: the row could be put
+/// nowhere but at the beginning. Rows that take their length from what is
+/// in them have one after the next polish, and the view goes there then,
+/// unless something else moves it first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Sent {
+    pub row: usize,
+    pub mode: i32,
+    /// Where the view was, logically, and how long, when it was sent.
+    pub from: f64,
+    pub length: f64,
+    /// Where it has been put for now.
+    pub at: f64,
 }
 
 /// How a view stood towards its current row when a reload replaced it.
@@ -542,6 +562,8 @@ impl Default for ViewState {
             last_main: Cell::new(None),
             bounds: Cell::new((0.0, 0.0, 0.0)),
             laid: Cell::new(None),
+            asked: Cell::new(None),
+            sent: Cell::new(None),
             added: RefCell::default(),
             populate: Cell::new(false),
             leaving: RefCell::default(),
@@ -623,6 +645,7 @@ impl ViewState {
         self.added.borrow_mut().clear();
         self.last_places.borrow_mut().clear();
         *self.pending.borrow_mut() = None;
+        self.sent.set(None);
         self.avg.set(0.0);
     }
 
