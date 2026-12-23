@@ -10,7 +10,7 @@
 //! §4.24). What the runtime's own types have comes from the [`TypeOracle`];
 //! what a component has, from the file that declares it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::{
     imports::{self, PRELUDE, Resolved},
@@ -182,21 +182,23 @@ impl<'p, O: TypeOracle> Types<'p, O> {
     /// its name means before any import, as [`find`](Self::find) has it.
     pub fn inline_cycle(&self, name: &str) -> Option<Vec<&'p str>> {
         let summary = self.project.summary(self.file)?;
-        let base = |name: &str| {
-            let shape = summary
-                .shapes
-                .iter()
-                .find(|shape| shape.inline.as_deref() == Some(name))?;
-            match shape.root.as_slice() {
-                [base] => Some(base.as_str()),
-                _ => None,
+        let mut bases = HashMap::new();
+        for shape in &summary.shapes {
+            if let Some(inline) = shape.inline.as_deref() {
+                // Of two of one name, the first is the one it names.
+                bases.entry(inline).or_insert(shape.root.as_slice());
             }
+        }
+        let base = |name: &str| match bases.get(name)? {
+            [base] => Some(base.as_str()),
+            _ => None,
         };
         let mut through = Vec::new();
+        let mut passed = HashSet::new();
         let mut at = base(name)?;
         while at != name {
             // A cycle further on, which `name` is based on and not part of.
-            if through.contains(&at) {
+            if !passed.insert(at) {
                 return None;
             }
             let next = base(at)?;
