@@ -164,6 +164,36 @@ Item {
     );
 }
 
+/// An alias is of the component's object with the id, not of one in a
+/// template of it: that has its ids to itself.
+#[test]
+fn an_alias_has_the_type_of_the_components_object_and_not_of_a_templates() {
+    let own = "Text { id: label }";
+    for template in [
+        "Component { Timer { id: label } }",
+        "ListView { delegate: Timer { id: label } }",
+        "Repeater { Timer { id: label } }",
+        "property Component made: Timer { id: label }",
+    ] {
+        for (one, two) in [(own, template), (template, own)] {
+            let source = format!(
+                "import QtQuick\nItem {{ {one}\n{two}\nproperty alias caption: label.text }}"
+            );
+            let project = project(&[("Card", &source), ("Panel", "import QtQuick\nCard {}")]);
+            let runtime = Runtime::new();
+            let types = Types::new(&project, &runtime, "Panel");
+            let card = types.find(&["Card"]).unwrap().kind;
+            assert!(
+                matches!(
+                    types.member(&card, "caption"),
+                    Some(TypeMember::Property(property)) if property.is_text
+                ),
+                "{source}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_component_has_what_the_type_of_its_root_has() {
     let project = project(&[

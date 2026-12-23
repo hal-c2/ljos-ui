@@ -279,3 +279,55 @@ fn a_behavior_in_a_group_is_on_the_groups_property() {
                   font { Behavior on pixelSize { NumberAnimation { duration: 100 } } }\n}\n";
     assert!(!refuses("Item {}", source, "pixelSize"));
 }
+
+/// The object `id: target` of a component and that of a template in it,
+/// one of them with a read-only `level`.
+fn with_a_template(own: &str, inner: &str, template: &str, first: bool) -> String {
+    let own = format!("Item {{ id: target; {own} real level: 1 }}");
+    let inner = format!("Item {{ id: target; {inner} real level: 1 }}");
+    let template = template.replace("ITEM", &inner);
+    let (one, two) = if first {
+        (template, own)
+    } else {
+        (own, template)
+    };
+    format!(
+        "import QtQuick\nItem {{\n    id: root\n    property alias level: target.level\n    \
+         {one}\n    {two}\n}}\n"
+    )
+}
+
+/// A template's ids are its own: an alias of the component is of the
+/// component's object, wherever a template with an object of the same id
+/// is written.
+#[test]
+fn an_alias_is_read_only_as_the_components_object_and_not_a_templates() {
+    for template in [
+        "Component { ITEM }",
+        "Component { Item { ITEM } }",
+        "ListView { delegate: ITEM }",
+        "ListView { delegate: Component { ITEM } }",
+        "ListView { delegate: Item { ITEM } }",
+        "property Component made: ITEM",
+        "property Component made: Component { ITEM }",
+    ] {
+        for first in [false, true] {
+            for (own, inner, expected) in [
+                ("property", "readonly property", false),
+                ("readonly property", "property", true),
+            ] {
+                let held = with_a_template(own, inner, template, first);
+                for source in writes("level") {
+                    assert_eq!(
+                        refuses(&held, &source, "level"),
+                        expected,
+                        "{source}\nbeside\n{held}"
+                    );
+                }
+                let end = held.rfind('}').expect("the root object ends");
+                let within = format!("{}Binding {{ root.level: 9 }}\n}}\n", &held[..end]);
+                assert_eq!(refuses("Item {}", &within, "level"), expected, "{within}");
+            }
+        }
+    }
+}

@@ -6,7 +6,7 @@
 //! what each of its components declares (its [`Shape`]), so that any file can
 //! ask what another one's types have without parsing it again.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, hash_map::Entry};
 
 use ljos_syntax::{
     Allocator, Span,
@@ -872,7 +872,7 @@ pub fn summarize(document: &LjosDocument<'_>) -> Summary {
 
 fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
     let mut names = Names::default();
-    names.object(root);
+    names.object(root, false);
     let mut shape = Shape {
         inline: inline.map(str::to_string),
         root: root
@@ -941,10 +941,11 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
                 if let Some(type_name) = &property.type_name {
                     let path = alias_path(property);
                     let path = path.as_deref().and_then(|path| path.split_first());
-                    let alias = path
-                        .and_then(|(id, rest)| Some((names.typed.get(id)?.clone(), rest.to_vec())));
+                    let alias = path.and_then(|(id, rest)| {
+                        Some((names.held(id)?.typed.clone(), rest.to_vec()))
+                    });
                     let alias_through = path.and_then(|(id, rest)| {
-                        let own = names.own_properties.get(id)?.get(rest.first()?)?;
+                        let own = names.held(id)?.properties.get(rest.first()?)?;
                         Some((own.type_name.clone(), own.is_list))
                     });
                     let alias_end = path
@@ -1064,21 +1065,68 @@ struct OwnProperty {
     alias: Option<Vec<String>>,
 }
 
+/// An object with an id.
+struct Held {
+    /// Its type, as written.
+    typed: Vec<String>,
+    /// The properties it declares itself.
+    properties: HashMap<String, OwnProperty>,
+}
+
 /// The ids of a component's objects and the names its scripts use. An inline
 /// component is one of its own.
 #[derive(Default)]
 struct Names {
     ids: HashSet<String>,
-    /// The type each id is the id of, as written.
-    typed: HashMap<String, Vec<String>>,
-    /// The properties each id's object declares itself.
-    own_properties: HashMap<String, HashMap<String, OwnProperty>>,
+    /// The object each id is the id of, and whether that is in a template.
+    /// `None` where two are as likely.
+    held: HashMap<String, (bool, Option<Held>)>,
     /// What any of its objects declares.
     declared: HashSet<String>,
     mentions: HashSet<String>,
 }
 
+/// Whether an object written inside one of the type goes to a property that
+/// takes a Component, by the name alone: no type is known here.
+fn holds_templates(type_name: &[&str]) -> bool {
+    type_name.last().is_some_and(|name| {
+        matches!(
+            *name,
+            "Component" | "Instantiator" | "DelegateModel" | "DelegateChoice"
+        ) || name.contains("Repeater")
+    })
+}
+
 impl Names {
+    /// The object an alias of the component means by `id`.
+    fn held(&self, id: &str) -> Option<&Held> {
+        self.held.get(id)?.1.as_ref()
+    }
+
+    /// Keeps the object `id` is the id of. A template has ids of its own,
+    /// which an alias outside it does not see, so one of them gives way to
+    /// the component's.
+    ///
+    /// DECISION: a component has an id once, so of two that both seem its
+    /// own, one is in a template that takes the file's types to tell (a
+    /// `default property Component` of another file). Nothing is said of
+    /// either: a wrong one refuses a file that Qt loads.
+    fn hold(&mut self, id: &str, in_template: bool, held: Held) {
+        match self.held.entry(id.to_string()) {
+            Entry::Vacant(entry) => {
+                entry.insert((in_template, Some(held)));
+            }
+            Entry::Occupied(mut entry) => {
+                let had = entry.get().0;
+                if had && !in_template {
+                    entry.insert((false, Some(held)));
+                } else if had == in_template {
+                    entry.insert((had, None));
+                }
+            }
+        }
+    }
+
     /// Where an alias given `id` and `path` ends. A member of a value
     /// (`font.pixelSize`) is left to the type that has it.
     fn alias_end<'n>(&'n self, mut id: &'n String, mut path: &'n [String]) -> AliasEnd {
@@ -1093,10 +1141,11 @@ impl Names {
                 [name] => name,
                 _ => break,
             };
-            let Some(own) = self.own_properties.get(id).and_then(|own| own.get(name)) else {
+            let Some(held) = self.held(id) else { break };
+            let Some(own) = held.properties.get(name) else {
                 return AliasEnd {
                     is_readonly: false,
-                    of_type: self.typed.get(id).map(|ty| (ty.clone(), name.clone())),
+                    of_type: Some((held.typed.clone(), name.clone())),
                 };
             };
             // A list's declaration fixes the list, not what is in it.
@@ -1114,7 +1163,9 @@ impl Names {
         AliasEnd::default()
     }
 
-    fn object(&mut self, object: &LjosObject<'_>) {
+    /// `in_template`: the object is in one, so its id is not the component's.
+    fn object(&mut self, object: &LjosObject<'_>, in_template: bool) {
+        let holds = holds_templates(&object.type_name.parts);
         for member in &object.members {
             match member {
                 LjosMember::Property(property) => {
@@ -1130,22 +1181,15 @@ impl Names {
                 _ => {}
             }
             match member {
-                LjosMember::Object(child) => self.object(child),
+                LjosMember::Object(child) => {
+                    self.object(child, in_template || (holds && child.on.is_none()));
+                }
                 LjosMember::Binding(LjosBinding {
                     name,
                     value: LjosBindingValue::Expression(Expression::Identifier(id)),
                     ..
                 }) if name.as_simple() == Some("id") => {
                     self.ids.insert(id.name.to_string());
-                    self.typed.insert(
-                        id.name.to_string(),
-                        object
-                            .type_name
-                            .parts
-                            .iter()
-                            .map(|part| (*part).to_string())
-                            .collect(),
-                    );
                     let declares = object
                         .members
                         .iter()
@@ -1165,21 +1209,32 @@ impl Names {
                             _ => None,
                         })
                         .collect();
-                    self.own_properties.insert(id.name.to_string(), declares);
+                    let typed = object
+                        .type_name
+                        .parts
+                        .iter()
+                        .map(|part| (*part).to_string())
+                        .collect();
+                    let held = Held {
+                        typed,
+                        properties: declares,
+                    };
+                    self.hold(id.name.as_str(), in_template, held);
                 }
-                LjosMember::Binding(LjosBinding { value, .. })
-                | LjosMember::Property(LjosPropertyDeclaration {
-                    value: Some(value), ..
-                }) => match value {
-                    LjosBindingValue::Expression(expression) => self.visit_expression(expression),
-                    LjosBindingValue::Statement(statement) => self.visit_statement(statement),
-                    LjosBindingValue::Object(child) => self.object(child),
-                    LjosBindingValue::Objects(children) => {
-                        for child in children {
-                            self.object(child);
-                        }
-                    }
-                },
+                LjosMember::Binding(binding) => {
+                    let template = crate::scope::takes_component(&binding.name.parts);
+                    self.value(&binding.value, in_template, template);
+                }
+                LjosMember::Property(LjosPropertyDeclaration {
+                    value: Some(value),
+                    type_name,
+                    ..
+                }) => {
+                    let template = type_name.as_ref().is_some_and(|type_name| {
+                        type_name.name.as_simple() == Some("Component") && !type_name.is_list
+                    });
+                    self.value(value, in_template, template);
+                }
                 LjosMember::Function(function) => {
                     if let Some(body) = &function.body {
                         self.visit_function_body(body);
@@ -1187,6 +1242,22 @@ impl Names {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// `template`: what has the value takes a Component. An object made one
+    /// for it is in a template; one written as a `Component` is not, only
+    /// what is in it.
+    fn value(&mut self, value: &LjosBindingValue<'_>, in_template: bool, template: bool) {
+        let mut object = |child: &LjosObject<'_>| {
+            let made_one = template && child.type_name.parts.last() != Some(&"Component");
+            self.object(child, in_template || made_one);
+        };
+        match value {
+            LjosBindingValue::Object(child) => object(child),
+            LjosBindingValue::Objects(children) => children.iter().for_each(object),
+            LjosBindingValue::Expression(expression) => self.visit_expression(expression),
+            LjosBindingValue::Statement(statement) => self.visit_statement(statement),
         }
     }
 }
