@@ -663,6 +663,7 @@ impl Tree {
                         runs: Vec::new(),
                         space: None,
                         local,
+                        forgotten: false,
                     },
                 );
             }
