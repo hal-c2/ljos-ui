@@ -180,3 +180,37 @@ fn a_module_that_asks_for_files_by_address_has_a_qt_of_its_own() {
     let source = &plain.js.source;
     assert!(!source.contains("__ljos_at"), "{source}");
 }
+
+/// What a text brings beside it takes the place of an import that cannot be
+/// read only while the text compiles: what is said of the project's own is
+/// said afterwards too.
+#[test]
+fn a_text_with_files_beside_it_leaves_what_could_not_be_read_as_it_was() {
+    let mut project = project();
+    for path in ["calc.js", "calc.d.ts", "glow.wgsl"] {
+        project.set_unread_import(path, Some("not UTF-8".to_owned()));
+    }
+    let beside = [
+        (
+            "calc.js".to_owned(),
+            "function side() { return 1 }\n".to_owned(),
+        ),
+        (
+            "glow.wgsl".to_owned(),
+            "@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }\n".to_owned(),
+        ),
+    ];
+    let text = "import QtQuick\nimport \"calc.js\" as Calc\nItem { width: Calc.side() }\n";
+    let compiled = compile_text_beside(&mut project, "inline", text, &beside).expect("compiles");
+    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    assert_eq!(project.script("calc.js"), None);
+    assert_eq!(project.shader("glow.wgsl"), None);
+    assert_eq!(
+        project.unread_imports().collect::<Vec<_>>(),
+        [
+            ("calc.d.ts", "not UTF-8"),
+            ("calc.js", "not UTF-8"),
+            ("glow.wgsl", "not UTF-8"),
+        ]
+    );
+}

@@ -77,13 +77,17 @@ fn cases(scenario: &Scenario) -> Vec<(usize, Vec<(String, String)>)> {
     out
 }
 
-/// The files a scenario gives in one of its cases: each `the file`, and
-/// `the QML` as `Main.qml`, with the case's values put in.
+/// What `the file "…" with bytes that are not text` holds.
+const NOT_TEXT: &[u8] = b"Item { \xff\xfe }";
+
+/// The files a scenario gives in one of its cases: each `the file`, one that
+/// is no text too, as the checker refuses what imports it, and `the QML` as
+/// `Main.qml`, with the case's values put in.
 fn given(
     background: &[&Step],
     scenario: &Scenario,
     values: &[(String, String)],
-) -> Option<Vec<(String, String)>> {
+) -> Option<Vec<(String, Vec<u8>)>> {
     if skipped(&scenario.tags) {
         return None;
     }
@@ -95,15 +99,20 @@ fn given(
     let mut files = Vec::new();
     for step in background.iter().copied().chain(&scenario.steps) {
         let value = put(&step.value);
-        if let Some(name) = value
+        let file = value
             .strip_prefix("the file \"")
-            .and_then(|rest| rest.split_once('"'))
-            .filter(|(_, rest)| matches!(*rest, ":" | " without its indentation:"))
-            .map(|(name, _)| name)
-        {
-            files.push((name.to_owned(), put(&docstring(step)?)));
-        } else if value == "the QML:" {
-            files.push(("Main.qml".to_owned(), put(&docstring(step)?)));
+            .and_then(|rest| rest.split_once('"'));
+        match file {
+            Some((name, ":" | " without its indentation:")) => {
+                files.push((name.to_owned(), put(&docstring(step)?).into_bytes()));
+            }
+            Some((name, " with bytes that are not text")) => {
+                files.push((name.to_owned(), NOT_TEXT.to_vec()));
+            }
+            _ if value == "the QML:" => {
+                files.push(("Main.qml".to_owned(), put(&docstring(step)?).into_bytes()));
+            }
+            _ => {}
         }
     }
     Some(files)
@@ -129,11 +138,12 @@ fn check(dir: &Path, args: &[&str]) -> (bool, String) {
 }
 
 /// Whether any of `files` has Ljós's syntax in it.
-fn desugared(files: &[(String, String)]) -> bool {
-    files.iter().any(|(name, text)| {
+fn desugared(files: &[(String, Vec<u8>)]) -> bool {
+    files.iter().any(|(name, bytes)| {
         name.ends_with(".lts")
             || ((name.ends_with(".qml") || name.ends_with(".ts") || name.ends_with(".js"))
-                && ljos_syntax::desugar(text).text != *text)
+                && std::str::from_utf8(bytes)
+                    .is_ok_and(|text| ljos_syntax::desugar(text).text != *text))
     })
 }
 
@@ -180,10 +190,10 @@ fn typescript_accepts_every_desugared_file_the_checker_accepts() {
                 }
                 candidates += 1;
                 let dir = root.path().join(format!("{candidates}-{line}"));
-                for (name, text) in &files {
+                for (name, bytes) in &files {
                     let file = dir.join(name);
                     fs::create_dir_all(file.parent().unwrap()).unwrap();
-                    fs::write(file, text).unwrap();
+                    fs::write(file, bytes).unwrap();
                 }
                 // Only what the checker accepts: a scenario may show it
                 // refusing a file.

@@ -681,3 +681,140 @@ fn a_ljos_link_put_beside_a_qml_file_is_a_fault_and_the_qml_one_is_not_read_for_
     assert!(r.touch(&ljos, false));
     assert_eq!(told(&mut r), Build::UpToDate);
 }
+
+const LINK: &str = "a link, which the compile does not follow";
+
+/// The faults the next build of `r` fails with, by file and why.
+fn failed(r: &mut Reloader<QtTypeOracle>) -> Vec<(String, String)> {
+    match told(r) {
+        Build::Failed(faults) => faults.into_iter().map(|f| (f.file, f.message)).collect(),
+        other => panic!("expected a fault, got {other:?}"),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_script_link_put_into_a_running_project_is_a_fault_and_is_not_followed() {
+    // One in the place of the script that runs, and one of a name nothing
+    // has had.
+    for name in ["logic.js", "calc.js"] {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().canonicalize().unwrap();
+        let root = top.join("app");
+        fs::create_dir(&root).unwrap();
+        fs::write(top.join("outside.js"), LOGIC.replace("10", "99")).unwrap();
+        fs::write(root.join("Main.qml"), USES).unwrap();
+        fs::write(root.join("logic.js"), LOGIC).unwrap();
+        let mut r = Reloader::open(&root, QtTypeOracle).unwrap();
+        r.start();
+
+        let link = root.join(name);
+        if link.exists() {
+            fs::remove_file(&link).unwrap();
+        }
+        std::os::unix::fs::symlink(top.join("outside.js"), &link).unwrap();
+        assert!(r.touch(&link, false));
+        assert_eq!(failed(&mut r), [(name.to_owned(), LINK.to_owned())]);
+        assert_eq!(left_out(&mut r), [], "{name}: told as a fault");
+
+        // The text that ran, in a file of its own: nothing is to patch, so
+        // the link's was never taken.
+        fs::remove_file(&link).unwrap();
+        fs::write(&link, LOGIC).unwrap();
+        assert!(r.touch(&link, false));
+        let mended = told(&mut r);
+        assert!(
+            matches!(mended, Build::UpToDate | Build::NoChange),
+            "{name}: {mended:?}"
+        );
+    }
+}
+
+/// A script and a component file, each with a `Main.qml` that uses it, what
+/// it says and what a save of it says.
+fn used() -> [(&'static str, &'static str, &'static str, String); 2] {
+    [
+        ("logic.js", USES, LOGIC, LOGIC.replace("10", "20")),
+        (
+            "Card.qml",
+            "import QtQuick\nCard { }\n",
+            MAIN,
+            MAIN.replace("10", "20"),
+        ),
+    ]
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_an_earlier_directory_is_said_and_the_later_ones_file_is_read() {
+    for (name, main, text, saved) in used() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().canonicalize().unwrap();
+        let (over, app) = (top.join("over"), top.join("app"));
+        fs::create_dir(&over).unwrap();
+        fs::create_dir(&app).unwrap();
+        fs::write(app.join("Main.qml"), main).unwrap();
+        fs::write(app.join(name), text).unwrap();
+        let roots = [over.as_path(), app.as_path()];
+        let mut r = Reloader::open_roots(&roots, QtTypeOracle).unwrap();
+        r.start();
+        assert_eq!(left_out(&mut r), []);
+
+        let link = (name.to_owned(), LINK.to_owned());
+        std::os::unix::fs::symlink(top.join("nowhere"), over.join(name)).unwrap();
+        assert!(r.touch(&over.join(name), false));
+        assert_eq!(told(&mut r), Build::NoChange, "{name}: what ran is read");
+        assert_eq!(left_out(&mut r), std::slice::from_ref(&link));
+
+        fs::write(app.join(name), &saved).unwrap();
+        assert!(r.touch(&app.join(name), false));
+        assert_eq!(patch_of(&mut r), 1, "{name}");
+        r.ack(1);
+        assert_eq!(r.take_left_out(), None, "{name}: it was said");
+
+        // The directories read whole find the same, running or anew.
+        r.touch_all();
+        assert_eq!(told(&mut r), Build::NoChange, "{name}");
+        assert_eq!(r.take_left_out(), None, "{name}");
+        let mut anew = Reloader::open_roots(&roots, QtTypeOracle).unwrap();
+        anew.start();
+        assert_eq!(left_out(&mut anew), std::slice::from_ref(&link));
+
+        // With no other of the name, the link is what cannot be read.
+        fs::remove_file(app.join(name)).unwrap();
+        assert!(r.touch(&app.join(name), false));
+        assert_eq!(failed(&mut r), [link]);
+        assert_eq!(left_out(&mut r), [], "{name}: told as a fault");
+    }
+}
+
+#[test]
+fn a_save_that_leaves_an_earlier_directorys_file_unreadable_reads_the_later_ones() {
+    for (name, main, text, other) in used() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().canonicalize().unwrap();
+        let (over, app) = (top.join("over"), top.join("app"));
+        fs::create_dir(&over).unwrap();
+        fs::create_dir(&app).unwrap();
+        fs::write(app.join("Main.qml"), main).unwrap();
+        fs::write(over.join(name), text).unwrap();
+        fs::write(app.join(name), &other).unwrap();
+        let mut r = Reloader::open_roots(&[&over, &app], QtTypeOracle).unwrap();
+        r.start();
+        assert_eq!(left_out(&mut r), []);
+
+        fs::write(over.join(name), NOT_TEXT).unwrap();
+        assert!(r.touch(&over.join(name), false));
+        assert_eq!(patch_of(&mut r), 1, "{name}: as a start reads it");
+        r.ack(1);
+        assert_eq!(
+            left_out(&mut r),
+            [(name.to_owned(), "not UTF-8".to_owned())]
+        );
+
+        fs::write(over.join(name), text).unwrap();
+        assert!(r.touch(&over.join(name), false));
+        assert_eq!(patch_of(&mut r), 2, "{name}: mended");
+        assert_eq!(r.take_left_out(), Some(Vec::new()), "{name}");
+    }
+}
