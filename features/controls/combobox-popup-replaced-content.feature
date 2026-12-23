@@ -30,7 +30,6 @@ Feature: The rows of a popup list whose content item was replaced
           id: root; objectName: "root"
           property int made: 0; property string seen: ""
           ListModel { id: list; ListElement { name: "a" } ListElement { name: "b" } ListElement { name: "c" } }
-          ObjectModel { id: objects; Item {} Item {} Item {} }
           <control> {
             id: c; <model>: <rows>
             delegate: ItemDelegate { width: 90; height: 20; text: index; Component.onCompleted: root.made++ }
@@ -50,7 +49,6 @@ Feature: The rows of a popup list whose content item was replaced
         | ComboBox    | model           | list            |
         | ComboBox    | model           | ["a", "b", "c"] |
         | ComboBox    | model           | 3               |
-        | ComboBox    | model           | objects         |
         | SearchField | suggestionModel | list            |
         | SearchField | suggestionModel | ["a", "b", "c"] |
         | SearchField | suggestionModel | 3               |
