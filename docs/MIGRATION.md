@@ -148,8 +148,20 @@ ljos check --port --deny-missing --ledger port-ledger.toml path/to/qml
 
 `--deny-missing` prints the report as usual and then exits with an
 error (`ljos: N types or members Ljós lacks`, exit code 1) when the
-missing count is above zero. Unknown items do not fail it. Because
-`dropped`/`unsupported` ledger rows are still missing, a ledger does
+missing count is above zero. Unknown items do not fail it.
+
+What the program has of its own is never missing. The types its
+`ljostypes.json` describes (or the file `--types` names) are left out of
+the report, and so are those of a module below a directory of its import
+path (`-I DIR`), with what a file writes on one. A type of a Qt module Ljós does
+not build is missing from that module (`QtWebEngine`), not from
+`QtQuick`. A name that may be of either of two modules that nothing
+describes is unknown, so it does not fail the build: describe the
+program's types and it is placed. So a build that failed for a type of
+its own before passes now, and one that ledgered `QtQuick` rows for a
+type of `QtWebEngine` has to name that module.
+
+Because `dropped`/`unsupported` ledger rows are still missing, a ledger does
 not turn the ratchet off: in CI it passes only when every use is
 supported — by Ljós, or by a `supported`/`partial` row for something
 the app itself provides. Use the ledger without `--deny-missing` while
@@ -180,8 +192,9 @@ is used.
    `--deny-missing`, which is the point.
 
 Unknown items are usually the app's own types from a module the front
-end was not given, or name slips. Resolve them by checking the import
-and the spelling before treating them as gaps.
+end was not given, or name slips. Resolve them by giving the types
+(`ljostypes.json`, or `--types FILE`) and the import path (`-I DIR`), and
+by checking the import and the spelling, before treating them as gaps.
 
 ## 6. Bridging native state from Rust
 
@@ -728,7 +741,8 @@ variant field by field adds `value` (or `..`); the same holds for
 - [ ] Run `ljos check --port` and read the module table top-down.
 - [ ] For each gap: rewrite, provide it in the app, drop it, or record
       it `unsupported` with a reason in the ledger.
-- [ ] Give types the app provides itself `supported` ledger rows.
+- [ ] Describe the types the app registers itself in `ljostypes.json`;
+      give any it does not describe `supported` ledger rows.
 - [ ] Add `--deny-missing` to CI once the missing count is zero.
 - [ ] Move native controllers to `LjosObject` types and list data to
       `LjosListModel`.

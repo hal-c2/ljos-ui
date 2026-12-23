@@ -849,6 +849,14 @@ Row { Rectangle { width: 50; implicitWidth: 80 }            -> 50   (explicit wi
   padding, and across it the largest. A `Row` of children of least width
   60 and 30 with spacing 4 and padding 2 in a `Column` 50 wide is 98 wide,
   not 50.
+- **Across it, a layout is never less than its children need.** A child
+  that fills gets the layout's own size across it, or the largest least
+  size of its children (with their margins) where that is more: in a `Row`
+  40 high with a child 46 high that does not fill, one that fills is 46
+  high, as in Qt's `RowLayout` (qml6).
+- **A Box that only places its children** (a positioner) is an ordinary
+  item to a Qt layout or a `Pages` it is in, as Qt's `Row` is: it has the
+  size its children take and no least size of its own.
 - `spacing` and `padding` (with sides) are on the container. A child's
   `Layout.margins` are its own.
 - **Anchors are for a free parent only:** an `Item`, a `Rectangle`, or any
@@ -952,6 +960,19 @@ measures both with budget cases.
   nothing where it is written. A chooser whose choices are a list
   (`choices:`), or a choice whose delegate is a `Component` or an
   expression, keeps the file, as such a delegate of a `Repeater` does.
+- A `Row`, `Column`, `Grid` or `Flow` of Qt's in a layout is as small as
+  the layout makes it, where a Box asks for its children's least size, so
+  the pass writes `Layout.minimumWidth: 0` or `Layout.minimumHeight: 0`
+  on it where it fills.
+- What a file gives an object of another file's type goes where that file
+  puts it: through a default property or an alias (`default property alias
+  content: below.data`), or into a root that is a layout. It is lowered as
+  a child of that layout, in the file that writes it. Where that takes
+  another size than a line can say, that file is kept, and with it the one
+  whose layout it is in, since that would lay the other out by Ljós's
+  rules. A layout in a layout that other files give its children to keeps
+  its file too, unless it says for itself whether it fills or a child of
+  its own makes it grow: which of theirs fill, its file cannot say.
 - `GridLayout` → `Grid`, kept when a child sets an explicit size with no
   `preferred*` and an implicit size not statically 0, as `RowLayout` is.
   The pass writes out Qt's `columnSpacing: 5` and `rowSpacing: 5`, and
@@ -5084,6 +5105,14 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
   (§4.9);
 - `property var` / `variant` → `property unknown`.
 
+A name the pass writes has to mean Ljós's type where it is written. A file
+that has the name for something else keeps it, with the reason: an inline
+component (`component Row: RowLayout { }` would be a `Row` based on
+itself), a name it imports something under, a type of an import after
+Ljós's, or a variable of the script it is in.
+DECISION: the file is kept rather than the name written with a qualifier,
+since that takes an import under a name, and no edit adds a line.
+
 `QtQuick.Layouts`, `QtQuick.Shapes`, `QtQuick.Effects`,
 `QtQuick.VectorImage`, `QtMultimedia`, `QtNetwork`, `QtWebSockets`,
 `QtSensors`, `QtQuick.Timeline`, `QtQuick.LocalStorage`,
@@ -5336,6 +5365,7 @@ reason says which and to what.
 | A module of the project imported under a name (`import Gauges as G`) | Kept until the pass follows a qualified type |
 | A module of Qt's imported under a name whose uses cannot lose it (`Item` beside `Q.Item`, `Q` read as a value, `Name` another type without `Q.`; §6.1) | Kept until the author writes the file one way; the reason says which use |
 | A file in Ljós's API names a type of Qt's under an import's name (`Q.WorkerScript`) that Ljós's API has not, has as a type of its own (`Q.Rectangle`), or has in a module the file does not import (`Q.Timer`, `Ljos.Core`'s) | Kept, `ljos migrate` naming the type; lowered once the API has it, or once a person writes Ljós's type (#788) |
+| A name the pass writes (`Row` for `RowLayout`, `PointerArea` for `MouseArea`) that the file has for something else: an inline component, an import's name, a type of a later import, a variable of the script (§6.1) | Kept until the author gives that another name; the reason says which name and what has it |
 | A Ljós module beside Qt's that has a type of its own under one of Qt's names (`Ljos.Ui` or `Ljos.Layout` beside `QtQuick`); `Ljos.Core` beside it is merged into the lowered imports | Kept until the author writes the file one way |
 | A file in Ljós's API binds on the file's type a name lowering renames (`color` on a `Rectangle`) | Lowered with that binding renamed to Ljós's name (`fill`) by hand, as the reason says |
 | `createQmlObject` read off something other than `Qt`, or `Qt.createComponent` with a mode, a parent or a module | Kept. `Qt.createQmlObject(t, p, place)` is `Component.createFromText`; its text runs as written, and is lowered only if the pass runs at that call too (M5) |

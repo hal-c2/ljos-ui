@@ -66,7 +66,7 @@ ljos check [OPTIONS] <DIRS>...
 - `--no-lint`: Leave the static lints out (unnamed interactive items for assistive technologies, and translation calls whose text is not written out).
 - `--port`: Report the types and members the project uses that Ljós does not yet support, grouped by module and ordered by frequency.
 - `--json`: Emit the `--port` report as JSON.
-- `--deny-missing`: Exit with status `1` if `--port` finds any unsupported or dropped APIs.
+- `--deny-missing`: Exit with status `1` if `--port` finds any unsupported or dropped APIs. Types described by the project's `ljostypes.json` or the file `--types` names, and modules below `-I DIR`, are the program's own and never missing.
 - `--ledger <FILE>`: Path to `ledger/qtquick.toml` (auto-detected from the working directory by default).
 - `--limit <N>`: Works with `--port`'s text report only (`--json` lists every item): list at most `<N>` missing items per module.
 - `--kept <FILE>`: With `--reaches`, also write the kept set a build of the directory would carry (what `ljos update DIR --for FILE` checks an update against), compiled as the build compiles, against Ljós's own types. `--with <PARTS>` names the dependencies the program is built with besides those its QML needs (`--with markdown,monospace`), and `--sources` makes it the kept set of a program its users may change, which takes any update. The program's own binary, or the `kept.json` its build wrote, is the surer one to check against.
