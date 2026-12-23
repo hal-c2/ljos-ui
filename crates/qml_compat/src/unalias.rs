@@ -213,16 +213,19 @@ fn unalias_as(
         };
         let module = qt_types::module(&uri)?;
         let at = alias.span.start as usize;
-        let through_as = source[..at].trim_end().len();
+        let through_as = before_trivia(source, at, comments);
         let before = source[..through_as].strip_suffix("as")?;
         let start = before.trim_end_matches([' ', '\t']).len();
-        // Where the name is on a line below its `as`, the lines between are
-        // kept, as every line is.
-        let name_at = if source[through_as..at].contains('\n') {
-            vec![start..through_as, at..alias.span.end as usize]
-        } else {
-            vec![start..alias.span.end as usize]
-        };
+        // A comment or a line break between `as` and the name is kept, as
+        // every line is.
+        let end = alias.span.end as usize;
+        let name_at: Vec<_> = match source[through_as..at].trim_matches([' ', '\t']).is_empty() {
+            true => [Some(start..end), None],
+            false => [Some(start..through_as), Some(at..end)],
+        }
+        .into_iter()
+        .flatten()
+        .collect();
         let controls = whole.is_none()
             && !controls_bare
             && row.is_some_and(|row| row.lowers_to == Ljos::Controls);
@@ -302,6 +305,16 @@ fn unalias_as(
         every: every.then(Vec::new),
     };
     Some(walk.document(document).map(|()| walk.finish()))
+}
+
+/// Where what stands before `at` ends, the space and comments between left
+/// out.
+fn before_trivia(source: &str, at: usize, comments: &[Comment]) -> usize {
+    let mut end = source[..at].trim_end().len();
+    while let Some(comment) = comments.iter().find(|c| c.span.end as usize == end) {
+        end = source[..comment.span.start as usize].trim_end().len();
+    }
+    end
 }
 
 /// The `//` lines right above the import at `from`, which say why it is
