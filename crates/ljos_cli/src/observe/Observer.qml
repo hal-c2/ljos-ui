@@ -2,7 +2,7 @@
 // value it shows comes from an inspector tool through `client.call`.
 //
 // It follows the application with `app_watch`, which the inspector
-// answers on its server's thread when a pass is drawn, a line is logged or
+// answers on its server's thread when a frame runs, a line is logged or
 // a reload happens, and holds otherwise: while the application rests,
 // neither it nor this window does any work. Each answer brings the page
 // shown up to date and adds a point to the charts.
@@ -324,6 +324,10 @@ ApplicationWindow {
         refresh()
     }
 
+    // What a frame ran or changed can show on a page whether or not the
+    // frame drew anything: a page is asked anew when `frames` moves, and
+    // not only when `paints` does. Asking must then run no frame in the
+    // application, or the observer would wake itself.
     function refresh(changed) {
         var all = changed === undefined
         overview.sample()
@@ -331,16 +335,20 @@ ApplicationWindow {
             processes.load()
         else if (page === 2)
             mailboxes.load()
+        // Looking at the object picked runs a frame, so only a pass drawn
+        // asks for it. The objects made and let go of are followed by
+        // their count, which every sample brings.
         else if (page === 3 && (all || changed.indexOf("paints") >= 0 || changed.indexOf("items") >= 0
                                 || changed.indexOf("reloads") >= 0))
             objects.load(all || changed.indexOf("reloads") >= 0)
         // Every fault is logged, so a new one is a new log line.
         else if (page === 6 && (all || changed.indexOf("logs") >= 0))
             supervision.load()
-        // A frame recorded that drew something is a pass drawn.
-        else if (page === 7 && (all || changed.indexOf("paints") >= 0))
+        else if (page === 7 && (all || changed.indexOf("frames") >= 0))
             timeline.load()
-        else if (page === 8 && (all || changed.indexOf("paints") >= 0 || changed.indexOf("reloads") >= 0))
+        // What the renderer holds changes in a pass drawn without a frame.
+        else if (page === 8 && (all || changed.indexOf("frames") >= 0 || changed.indexOf("paints") >= 0
+                                || changed.indexOf("reloads") >= 0))
             memory.load()
         // Only the model picked is followed, so a change is of it.
         else if (page === 9 && (all || changed.indexOf("models") >= 0 || changed.indexOf("reloads") >= 0))
@@ -350,16 +358,13 @@ ApplicationWindow {
         // what will wake it next changes in a frame, recorded or not.
         else if (page === 10 && (all || changed.indexOf("wakes") >= 0 || changed.indexOf("frames") >= 0))
             wakes.load()
-        else if (page === 11 && (all || changed.indexOf("paints") >= 0 || changed.indexOf("reloads") >= 0))
+        else if (page === 11 && (all || changed.indexOf("frames") >= 0 || changed.indexOf("reloads") >= 0))
             components.load()
-        // Bindings run, and instances are made and let go of, in a frame
-        // whether or not it draws anything.
         else if (page === 12 && (all || changed.indexOf("frames") >= 0 || changed.indexOf("reloads") >= 0))
             hot.load()
         else if (page === 13 && (all || changed.indexOf("frames") >= 0 || changed.indexOf("reloads") >= 0))
             growth.load()
-        // A navigation shows another page, which is drawn.
-        else if (page === 14 && (all || changed.indexOf("paints") >= 0 || changed.indexOf("reloads") >= 0))
+        else if (page === 14 && (all || changed.indexOf("frames") >= 0 || changed.indexOf("reloads") >= 0))
             routes.load()
         // A library loaded stays loaded, and each load is logged: the log
         // asks again when one is (`logs.add`).
@@ -375,7 +380,7 @@ ApplicationWindow {
     // again when it answers. A busy application is shown once a second:
     // each showing costs a handful of calls, and the inspector takes
     // twenty a second from everyone. An item picked on the Objects page
-    // is followed instead of every pass, so that an application busy
+    // is followed instead of every frame, so that an application busy
     // elsewhere asks nothing of the observer.
     QtObject {
         id: watcher
@@ -389,10 +394,6 @@ ApplicationWindow {
         // too: no other page asks for it. The Wakes page likewise.
         property bool followsModels: false
         property bool followsWakes: false
-        // Whether it waits for every frame, drawn or not: the Bindings and
-        // Growth pages follow what runs in one, the Wakes page what a
-        // frame started or stopped.
-        property bool followsFrames: false
         // When the last answer said nothing changed.
         property string quietSince: ""
 
@@ -410,14 +411,12 @@ ApplicationWindow {
             var item = wanted()
             var withModels = page === 9
             var withWakes = page === 10
-            var withFrames = page === 10 || page === 12 || page === 13
             if (out > 0 && following === item && followsModels === withModels
-                    && followsWakes === withWakes && followsFrames === withFrames)
+                    && followsWakes === withWakes)
                 return
             following = item
             followsModels = withModels
             followsWakes = withWakes
-            followsFrames = withFrames
             out += 1
             var args = {}
             if (counts !== null) {
@@ -426,12 +425,11 @@ ApplicationWindow {
                     since.models = counts.models
                 if (withWakes && counts.wakes !== undefined)
                     since.wakes = counts.wakes
-                if (withFrames)
-                    since.frames = counts.frames
                 var known = item !== "" && counts.items !== undefined && counts.items[item] !== undefined
-                if (item === "")
+                if (item === "") {
+                    since.frames = counts.frames
                     since.paints = counts.paints
-                else if (known) {
+                } else if (known) {
                     since.items = {}
                     since.items[item] = counts.items[item]
                 }
@@ -4645,7 +4643,7 @@ ApplicationWindow {
                 // Where the application's memory is, as an allocator view
                 // shows it: the parts beside what the process holds, the
                 // objects by type, and each window. Asked when shown and
-                // when a pass is drawn, at most once a second as the watch
+                // when a frame runs, at most once a second as the watch
                 // settles; nothing is asked while another page is shown.
                 // Scrolls where the window is too short for the page.
                 Flickable {
@@ -6235,8 +6233,8 @@ ApplicationWindow {
                 // shows it: each component of each file, how it is
                 // written, how many instances of it live and what they
                 // hold. The one picked lists its instances; each opens
-                // on the Objects page. Asked when shown and when a pass
-                // is drawn or a file reloaded, at most once a second as
+                // on the Objects page. Asked when shown and when a frame
+                // runs or a file is reloaded, at most once a second as
                 // the watch settles.
                 ColumnLayout {
                     id: components
@@ -6680,7 +6678,7 @@ ApplicationWindow {
                 // off. A heading sorts by it; a row opens the object on
                 // the Objects page. The binding loops the engine broke
                 // are listed whether or not anyone records. Asked when
-                // shown and when a pass is drawn, at most once a second
+                // shown and when a frame runs, at most once a second
                 // as the watch settles.
                 ColumnLayout {
                     id: hot
@@ -7047,7 +7045,7 @@ ApplicationWindow {
                 // the application rests, is marked and shown first. The
                 // application samples at its own passes at most once a
                 // second and at each answer, so one at rest is not woken
-                // for it. Asked when shown and when a pass is drawn.
+                // for it. Asked when shown and when a frame runs.
                 ColumnLayout {
                     id: growth
                     spacing: Spacing.xs
