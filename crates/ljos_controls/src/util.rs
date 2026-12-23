@@ -1,7 +1,7 @@
 //! Small things every part of the crate uses.
 
 use ljos_engine::{
-    Engine, EngineError, LjosType, LogLevel, ObjectId, PropIndex, Provenance, Value,
+    Engine, EngineError, LjosType, LogLevel, ObjectFlags, ObjectId, PropIndex, Provenance, Value,
 };
 
 /// The category of this crate's log lines.
@@ -49,6 +49,13 @@ pub(crate) fn is_a<T: LjosType>(engine: &Engine, obj: ObjectId) -> bool {
     engine
         .meta_of(obj)
         .is_some_and(|m| m.inherits(T::static_meta()))
+}
+
+/// Whether `obj` has everything it was made with and its hooks have run.
+pub(crate) fn is_complete(engine: &Engine, obj: ObjectId) -> bool {
+    engine
+        .flags(obj)
+        .is_some_and(|f| f.contains(ObjectFlags::COMPLETED))
 }
 
 pub(crate) fn warn(engine: &Engine, what: impl Into<String>) {

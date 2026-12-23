@@ -32,6 +32,7 @@ use crate::containers::{Host, host_complete};
 use crate::control::{Control, focus_policy, no_key, takes_input};
 use crate::menu::Menu;
 use crate::popup::{self, Popup, close_policy};
+use crate::taking::{self, Watched};
 use crate::util::{bind_default, check, flag, is_a, is_unset, num, object, set_computed};
 
 /// What a menu of a bar closes on: a press on its own item is the item's
@@ -182,8 +183,9 @@ pub(crate) struct BarState {
     slots: RefCell<Vec<Slot>>,
     /// What was declared in the bar and is no item of it.
     others: RefCell<Vec<ObjectId>>,
-    /// The bar is making an item from its delegate, which appends it.
+    /// The bar is making an item, which is put in it as it is made.
     making: Cell<bool>,
+    watched: Rc<Watched>,
     /// What was declared in the bar is taken in: from here on what comes
     /// is taken in as it comes.
     declared_in: Cell<bool>,
@@ -520,7 +522,22 @@ fn init_bar(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
             set_current(e, bar, None);
         }
     })?;
+    taking::accept(e, bar, "menu bar", take_child);
     Ok(())
+}
+
+/// A menu bar item that becomes a child of the bar is its last item;
+/// anything else is only a child (measured on Qt 6.12.1).
+fn take_child(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), EngineError> {
+    let Some(st) = state_of(e, bar) else {
+        return Ok(());
+    };
+    let known = st.slots.borrow().iter().any(|s| s.item == item);
+    if known || st.making.get() || !is_a::<MenuBarItem>(e, item) {
+        return Ok(());
+    }
+    join(e, bar, item, None, false)?;
+    changed(e, bar)
 }
 
 /// Takes in what was declared in the bar, once: when the bar is complete,
@@ -682,6 +699,10 @@ fn join(
         let at = at.map_or(slots.len(), |i| i.min(slots.len()));
         slots.insert(at, slot);
     }
+    st.watched.watch(e, bar, item, "menu bar", |e, bar, item| {
+        leave(e, bar, item)?;
+        changed(e, bar)
+    })?;
     wire(e, bar, item)
 }
 
@@ -750,6 +771,7 @@ fn leave(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<Option<Slot>, Engi
     for c in slot.conns.drain(..) {
         e.disconnect(c);
     }
+    st.watched.unwatch(e, item);
     if let Some((menu, conns)) = slot.menu.take() {
         for c in conns {
             e.disconnect(c);

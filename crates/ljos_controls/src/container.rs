@@ -28,6 +28,7 @@ use crate::containers::own_size;
 use crate::control::Control;
 use crate::popup::is_inside;
 use crate::rows;
+use crate::taking::{self, Watched};
 use crate::util::{bind_default, check, is_a, num, object, set_computed};
 
 /// What a container remembers that QML does not see.
@@ -46,6 +47,7 @@ pub(crate) struct ContainerState {
     /// The rows of the model are being brought in step: what the view
     /// does to its current row meanwhile is not a swipe to follow.
     syncing: Cell<bool>,
+    watched: Rc<Watched>,
 }
 
 /// `Container`.
@@ -374,6 +376,30 @@ fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
         check(e, "currentIndex", current_changed(e, me));
     })?;
     rehome(e, me)?;
+    changed(e, me, Change::Added)?;
+    taking::accept(e, me, "container", take_child);
+    Ok(())
+}
+
+/// An item that becomes a child of the container is its last item. A tab
+/// bar takes only its buttons, and a container with no content item has
+/// nowhere to put one (measured on Qt 6.12.1).
+fn take_child(e: &Engine, me: ObjectId, child: ObjectId) -> Result<(), EngineError> {
+    let Some(st) = state_of(e, me) else {
+        return Ok(());
+    };
+    let part = |prop: PropIndex| object(e, me, prop);
+    let content = part(Control::CONTENT_ITEM.index);
+    if content.is_none()
+        || content == Some(child)
+        || part(Control::BACKGROUND.index) == Some(child)
+        || st.items.borrow().contains(&child)
+        || st.repeaters.borrow().contains(&child)
+        || !crate::tab_bar::takes(e, me, child)
+    {
+        return Ok(());
+    }
+    take_in(e, me, child, None)?;
     changed(e, me, Change::Added)
 }
 
@@ -411,6 +437,13 @@ fn take_in(e: &Engine, me: ObjectId, obj: ObjectId, at: Option<usize>) -> Result
         }
     }
     keep(e, me, obj)?;
+    st.watched.watch(e, me, obj, "container", |e, me, item| {
+        let at = items(e, me).iter().position(|i| *i == item);
+        match at {
+            Some(at) => take(e, me, at).map(|_| ()),
+            None => Ok(()),
+        }
+    })?;
     let mut list = st.items.borrow_mut();
     if let Some(from) = list.iter().position(|i| *i == obj) {
         // Already an item: it moves.
@@ -559,6 +592,7 @@ fn take(e: &Engine, me: ObjectId, at: usize) -> Result<Option<ObjectId>, EngineE
         }
         list.remove(at)
     };
+    st.watched.unwatch(e, item);
     let left = count(e, me);
     let cur = current_index(e, me);
     e.list_remove(me, Container::CONTENT_DATA.index, item)?;

@@ -23,7 +23,7 @@ use ljos_quick::{Flickable, Item, ItemView};
 
 use crate::container::{self, Container};
 use crate::control::Control;
-use crate::util::{check, is_a, num, object, set_computed};
+use crate::util::{check, is_a, is_complete, num, object, set_computed};
 
 /// `Qt.Horizontal`.
 const HORIZONTAL: i32 = 1;
@@ -272,6 +272,10 @@ pub(crate) fn items_changed(e: &Engine, me: ObjectId) {
         match r {
             Ok(held) => {
                 st.held.borrow_mut().insert(item, held);
+                if !is_complete(e, item) {
+                    // It rests once it is made, whatever is current then.
+                    e.after_creation_told(move |e, _| sync_frozen(e, me));
+                }
             }
             Err(err) => check(e, "SwipeView", Err(err)),
         }
@@ -343,7 +347,7 @@ fn sync_frozen(e: &Engine, me: ObjectId) {
     }
     if !moving {
         for (i, item) in container::each(e, me).enumerate() {
-            if i as i32 != cur {
+            if i as i32 != cur && is_complete(e, item) {
                 check(e, "SwipeView", e.set_frozen(item, true));
             }
         }
@@ -387,7 +391,7 @@ pub(crate) fn current_changed(e: &Engine, me: ObjectId) {
             )
         });
         check(e, "SwipeView", r);
-        if !moving && i != cur {
+        if !moving && i != cur && is_complete(e, item) {
             check(e, "SwipeView", e.set_frozen(item, true));
         }
     }

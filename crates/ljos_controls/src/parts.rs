@@ -319,7 +319,8 @@ fn make_part(engine: &Engine, control: ObjectId, name: &str) {
     let made = engine.component_create_owned(component, control, |e, root| {
         // Its bindings may ask for its parent as they first run.
         if is_item(e, root) && is_item(e, control) {
-            check(e, name, set_parent_item(e, root, Some(control)));
+            let put = || set_parent_item(e, root, Some(control));
+            check(e, name, crate::taking::without(e, control, put));
         }
     });
     let value = match made {

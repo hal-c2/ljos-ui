@@ -22,8 +22,8 @@ use std::rc::Rc;
 
 use ljos_a11y::Role;
 use ljos_engine::{
-    Atom, ConnectionId, Cx, Engine, EngineError, LjosObject, ObjectFlags, ObjectId,
-    OverrideContent, OverrideId, PropIndex, RestoreMode, Timer, Value, WriteKind, ljos_impl,
+    Atom, ConnectionId, Cx, Engine, EngineError, LjosObject, ObjectId, OverrideContent, OverrideId,
+    PropIndex, RestoreMode, Timer, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::focus::FocusReason;
 use ljos_quick::keys::key;
@@ -40,7 +40,8 @@ use crate::control::{Control, focus_policy, takes_input};
 use crate::parts::{self, PartKind, manage_part};
 use crate::popup::{self, POPUP, Popup};
 use crate::rows;
-use crate::util::{bind_default, check, flag, is_a, num, object, set_computed};
+use crate::taking::Watched;
+use crate::util::{bind_default, check, flag, is_a, is_complete, num, object, set_computed};
 
 /// How long the pointer rests on an item before its sub-menu opens
 /// (measured on Qt 6.11.2).
@@ -164,6 +165,7 @@ pub(crate) struct MenuState {
     waiting_for: Cell<Option<ObjectId>>,
     /// The menu is making an item from its delegate, which appends it.
     making: Cell<bool>,
+    watched: Rc<Watched>,
     /// The repeaters whose items are items of the menu.
     repeaters: RefCell<Vec<ObjectId>>,
     /// The `ObjectModel` that `contentModel` reads.
@@ -684,11 +686,6 @@ fn take_in(
     join(e, menu, item, at, Some(obj))
 }
 
-fn is_complete(e: &Engine, obj: ObjectId) -> bool {
-    e.flags(obj)
-        .is_some_and(|f| f.contains(ObjectFlags::COMPLETED))
-}
-
 /// Before the menu completes, the item made for `stands_for` is owned by
 /// it rather than by the menu. When the menu completes, the control
 /// clears away the items its style declared that nothing shows
@@ -969,10 +966,15 @@ fn join(
             sub_state.parent_menu.set(Some(menu));
         }
     }
-    let mut entries = st.entries.borrow_mut();
-    let at = at.map_or(entries.len(), |i| i.min(entries.len()));
-    entries.insert(at, entry);
-    Ok(())
+    {
+        let mut entries = st.entries.borrow_mut();
+        let at = at.map_or(entries.len(), |i| i.min(entries.len()));
+        entries.insert(at, entry);
+    }
+    st.watched.watch(e, menu, item, "menu", |e, menu, item| {
+        leave(e, menu, item)?;
+        changed(e, menu)
+    })
 }
 
 /// Holds what `prop` of `item` reads now in a layer of the menu's own, so
@@ -1014,6 +1016,7 @@ fn leave(e: &Engine, menu: ObjectId, item: ObjectId) -> Result<Option<Entry>, En
     for conn in &entry.conns {
         e.disconnect(*conn);
     }
+    st.watched.unwatch(e, item);
     // While the item is alive: a view lets go of its row.
     sync_model(e, &st);
     if st.waiting_for.get() == Some(item) {

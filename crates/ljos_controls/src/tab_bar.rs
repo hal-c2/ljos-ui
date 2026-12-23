@@ -16,12 +16,13 @@ use ljos_engine::{
     ConnectionId, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId,
     OverrideContent, OverrideId, PropIndex, QtObject, RestoreMode, Value, WriteKind, ljos_impl,
 };
-use ljos_quick::{Item, follows_implicit_size};
+use ljos_quick::{Item, Repeater, follows_implicit_size};
 
 use crate::button::AbstractButton;
 use crate::container::{self, Container};
 use crate::control::Control;
-use crate::util::{check, flag, is_a, num, set_computed};
+use crate::taking;
+use crate::util::{check, flag, is_a, is_complete, num, set_computed};
 
 fn tab_bar_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     vec![("Position", vec![("Header", 0), ("Footer", 1)])]
@@ -132,6 +133,13 @@ fn attacher() -> MetaRef {
 /// bar shares its width out (qml6).
 fn tabs(engine: &Engine, bar: ObjectId) -> impl Iterator<Item = ObjectId> + '_ {
     container::each(engine, bar).filter(move |i| is_a::<TabButton>(engine, *i))
+}
+
+/// Whether an item that becomes a child of the container `me` is taken in
+/// as far as a tab bar goes, which takes no item but its buttons. What a
+/// repeater makes is taken in one by one.
+pub(crate) fn takes(e: &Engine, me: ObjectId, child: ObjectId) -> bool {
+    !is_a::<TabBar>(e, me) || is_a::<TabButton>(e, child) || is_a::<Repeater>(e, child)
 }
 
 /// What the bar's tab buttons ask for together along one axis (tracked):
@@ -247,13 +255,10 @@ pub(crate) fn items_changed(e: &Engine, bar: ObjectId) {
             continue;
         }
         let mut held = Held::default();
+        let complete = is_complete(e, item);
         let r = (|| -> Result<(), EngineError> {
-            let is_tab = is_a::<TabButton>(e, item);
-            if is_tab && e.untrack(|| follows_implicit_size(e, item, true)) {
-                held.width = Some(hold(e, item, Item::WIDTH.index)?);
-            }
-            if is_tab && e.untrack(|| follows_implicit_size(e, item, false)) {
-                held.height = Some(hold(e, item, Item::HEIGHT.index)?);
+            if complete {
+                hold_size(e, item, &mut held)?;
             }
             if is_a::<AbstractButton>(e, item) {
                 held.checked = Some(e.connect_by_name(item, "checkedChanged", move |e, _| {
@@ -264,8 +269,45 @@ pub(crate) fn items_changed(e: &Engine, bar: ObjectId) {
         })();
         check(e, "TabBar", r);
         st.held.borrow_mut().insert(item, held);
+        if !complete && is_a::<AbstractButton>(e, item) {
+            taking::when_complete(e, item, move |e| button_completed(e, bar, item));
+        }
     }
     attach_all(e, bar);
+}
+
+/// Holds the width and the height that a tab button was not given.
+fn hold_size(e: &Engine, item: ObjectId, held: &mut Held) -> Result<(), EngineError> {
+    if !is_a::<TabButton>(e, item) {
+        return Ok(());
+    }
+    if e.untrack(|| follows_implicit_size(e, item, true)) {
+        held.width = Some(hold(e, item, Item::WIDTH.index)?);
+    }
+    if e.untrack(|| follows_implicit_size(e, item, false)) {
+        held.height = Some(hold(e, item, Item::HEIGHT.index)?);
+    }
+    Ok(())
+}
+
+/// A button that was put in the bar as it was made has what it was made
+/// with: whether it has a size of its own, and whether it is checked.
+fn button_completed(e: &Engine, bar: ObjectId, item: ObjectId) {
+    let Some(st) = state_of(e, bar) else {
+        return;
+    };
+    // It may have left meanwhile.
+    let Some(mut held) = st.held.borrow_mut().remove(&item) else {
+        return;
+    };
+    let r = hold_size(e, item, &mut held);
+    st.held.borrow_mut().insert(item, held);
+    check(e, "TabBar", r);
+    if e.untrack(|| flag(e, item, AbstractButton::CHECKED.index)) {
+        checked_changed(e, bar, item);
+    }
+    current_changed(e, bar);
+    check(e, "TabBar", e.untrack(|| layout(e, bar)));
 }
 
 /// `item` left the bar: what the bar held on it goes.
@@ -313,7 +355,8 @@ pub(crate) fn current_changed(e: &Engine, bar: ObjectId) {
     }
     let cur = container::current_index(e, bar);
     for (i, item) in container::each(e, bar).enumerate() {
-        if !is_a::<AbstractButton>(e, item) {
+        // One that is still being made is seen to when it is complete.
+        if !is_a::<AbstractButton>(e, item) || !is_complete(e, item) {
             continue;
         }
         let on = i as i32 == cur;
