@@ -679,7 +679,7 @@ Item {
     id: comp
     Item {
       property Component own: Component {
-        Leaf { Item {} Item {} Item {} Item {} Item {} Item {} Item {} Item {} }
+        Leaf { Leaf {} Leaf {} Item {} Item {} Item {} Item {} Item {} }
       }
     }
   }
@@ -755,7 +755,7 @@ fn what_a_handler_gives_to_an_owner_that_stays_is_not_told() {
     assert_eq!(h.get(root, "told"), Value::from(1));
 }
 
-/// A job that makes `page.own` for `root`, `steps` in.
+/// A job that makes `page.own` for `root.stays`, `steps` in or done.
 fn half_made(
     h: &support::Harness,
     root: ObjectId,
@@ -763,47 +763,96 @@ fn half_made(
     steps: usize,
 ) -> (CreationJob, CreationHandle) {
     let own = h.get(page, "own").as_object().unwrap();
+    let stays = h.get(root, "stays").as_object().unwrap();
     let (mut job, handle) = h.engine.make_later(
-        ljos_engine::Request::component(own).parent(Some(root)),
+        ljos_engine::Request::component(own).parent(Some(stays)),
         Lane::Visible,
         ProcId::new(0, 0),
     );
-    for step in 0..steps {
-        let poll = job.step(&|| true);
-        assert!(matches!(poll, ljos_runtime::JobPoll::Yield), "{step}");
+    for _ in 0..steps {
+        if matches!(job.step(&|| true), ljos_runtime::JobPoll::Done) {
+            break;
+        }
     }
     (job, handle)
 }
 
+/// Lets go of a half-made object by `let_go` at every pause of its job,
+/// and says how each ended. However it ends, a `Leaf` is told that it
+/// goes exactly when it has heard that it is complete.
+fn at_every_pause(
+    let_go: impl Fn(&support::Harness, ObjectId, ObjectId, &CreationHandle),
+) -> Vec<Result<(), EngineError>> {
+    let mut ends = Vec::new();
+    let mut applying = 0;
+    for steps in 0.. {
+        let h = engine();
+        let root = h.load(LATE);
+        let page = h.get(root, "page").as_object().unwrap();
+        let stays = h.get(root, "stays").as_object().unwrap();
+        let (mut job, handle) = half_made(&h, root, page, steps);
+        if handle.result().is_some() {
+            break;
+        }
+        applying += usize::from(handle.progress() > 0.0);
+        let_go(&h, page, stays, &handle);
+        while matches!(job.step(&|| true), ljos_runtime::JobPoll::Yield) {}
+        let end = handle.result().unwrap();
+        if end.is_err() && h.engine.is_alive(stays) {
+            assert!(h.engine.visual_children(stays).is_empty(), "{steps}");
+        }
+        h.engine.destroy_now(stays);
+        assert_eq!(h.get(root, "told"), h.get(root, "made"), "{steps} {end:?}");
+        ends.push(end.map(|_| ()));
+    }
+    assert!(applying > 2, "{applying} of {}", ends.len());
+    ends
+}
+
 #[test]
 fn a_job_ends_with_the_tree_its_component_is_written_in() {
-    // Not begun, allocating, and applying what it allocated.
-    for steps in [0, 4, 12] {
-        // Told that it goes, and gone.
-        for gone in [false, true] {
-            let h = engine();
-            let root = h.load(LATE);
-            let page = h.get(root, "page").as_object().unwrap();
-            let kept = h.engine.visual_children(root);
-            let (mut job, handle) = half_made(&h, root, page, steps);
+    for gone in [false, true] {
+        let ends = at_every_pause(|h, page, _, _| {
             if gone {
                 h.engine.destroy_now(page);
             } else {
                 h.engine.announce_destruction(page);
             }
-            let before = h.engine.object_count();
-            assert!(matches!(job.step(&|| true), ljos_runtime::JobPoll::Done));
-            assert_eq!(
-                handle.result(),
-                Some(Err(EngineError::InvalidContext)),
-                "{steps} {gone}"
-            );
-            assert_eq!(h.get(root, "made"), Value::from(0));
-            assert!(h.engine.object_count() <= before);
-            let left = h.engine.visual_children(root);
-            assert!(left.iter().all(|c| kept.contains(c)), "{steps} {gone}");
+        });
+        // What has begun to hear that it is complete goes on.
+        let ended = ends.iter().take_while(|r| r.is_err()).count();
+        assert!(ended > 9, "{gone} {ends:?}");
+        assert!(ends[ended..].iter().all(Result::is_ok), "{gone} {ends:?}");
+        for r in &ends[..ended] {
+            assert_eq!(r, &Err(EngineError::InvalidContext), "{gone}");
         }
     }
+}
+
+#[test]
+fn a_job_ends_with_the_owner_of_what_it_makes() {
+    for gone in [false, true] {
+        let ends = at_every_pause(|h, _, stays, _| {
+            if gone {
+                h.engine.destroy_now(stays);
+            } else {
+                h.engine.announce_destruction(stays);
+            }
+        });
+        // Told before any of it was there, it is made in the tree that
+        // goes, and told with it.
+        let made = ends.iter().take_while(|r| r.is_ok()).count();
+        assert!(if gone { made == 0 } else { made < 4 }, "{gone} {ends:?}");
+        for r in &ends[made..] {
+            assert!(matches!(r, Err(EngineError::DeadObject(_))), "{gone} {r:?}");
+        }
+    }
+}
+
+#[test]
+fn a_job_called_off_tells_only_what_was_complete() {
+    let ends = at_every_pause(|_, _, _, handle| handle.cancel());
+    assert!(ends.iter().all(Result::is_err), "{ends:?}");
 }
 
 #[test]
@@ -816,7 +865,7 @@ fn a_job_goes_on_without_its_component_while_the_tree_stands() {
     h.engine.destroy_now(own);
     while matches!(job.step(&|| true), ljos_runtime::JobPoll::Yield) {}
     assert!(handle.result().unwrap().is_ok());
-    assert_eq!(h.get(root, "made"), Value::from(1));
+    assert_eq!(h.get(root, "made"), Value::from(3));
 }
 
 #[test]

@@ -59,6 +59,9 @@ pub(super) struct Making {
     /// An initial property was not set, and the object is not to be had
     /// ([`super::initial::Verdict::Withhold`]).
     withheld: bool,
+    /// How many of `cr.units` are kept from hearing that they go
+    /// ([`Making::hush`]).
+    hushed: usize,
 }
 
 enum Stage {
@@ -127,6 +130,7 @@ impl Making {
             },
             due: false,
             withheld: false,
+            hushed: 0,
         }
     }
 
@@ -141,6 +145,41 @@ impl Making {
 
     pub(super) fn withheld(&self) -> bool {
         self.withheld
+    }
+
+    /// Before a pause: the first `to` objects are not told that they go
+    /// until they have heard that they are complete ([`Making::hear`]). As
+    /// in Qt, nobody hears of an object that is called off half made, or
+    /// that goes with its parent or with the tree it is written in. A
+    /// creation that never pauses never gets here.
+    fn hush(&mut self, e: &Engine, to: usize) {
+        for unit in self.cr.units.get(self.hushed..to).unwrap_or_default() {
+            e.hush_destruction(unit.inst.objects[unit.obj], true);
+        }
+        self.hushed = self.hushed.max(to);
+    }
+
+    /// [`Making::hush`] for a first pause among the handlers: what is under
+    /// `stack` has yet to hear that it is complete.
+    fn hush_under(&mut self, e: &Engine, stack: &[ObjectId]) {
+        if self.hushed > 0 {
+            return;
+        }
+        let mut left = stack.to_vec();
+        while let Some(o) = left.pop() {
+            e.hush_destruction(o, true);
+            if let Some(node) = self.cr.nodes.get(&o) {
+                left.extend_from_slice(&node.children);
+            }
+        }
+        self.hushed = self.cr.units.len();
+    }
+
+    /// What was hushed is told again when it goes.
+    fn hear(&mut self, e: &Engine) {
+        for unit in &self.cr.units[..core::mem::take(&mut self.hushed)] {
+            e.hush_destruction(unit.inst.objects[unit.obj], false);
+        }
     }
 
     /// Applied objects over all objects, while they are being applied.
@@ -227,6 +266,7 @@ impl Making {
                         e.run_held_from(cr, order, next, due, check)
                     });
                     if stopped {
+                        self.hush(e, next);
                         self.stage = Stage::Settle {
                             aliased,
                             next,
@@ -248,6 +288,7 @@ impl Making {
                 }
                 Stage::Release { order, mut next } => {
                     if e.release_held_from(&self.cr, &order, &mut next, &mut self.due, check) {
+                        self.hush(e, self.cr.units.len());
                         self.stage = Stage::Release { order, next };
                         return None;
                     }
@@ -261,6 +302,7 @@ impl Making {
                         .and_then(|()| e.check_required(&self.cr))
                         .and_then(|()| e.check_assignable())
                     {
+                        self.hear(e);
                         e.discard_creation(self.root);
                         return Some(Err(err));
                     }
@@ -283,6 +325,7 @@ impl Making {
                             continue;
                         }
                         if spent(&mut self.due, check) {
+                            self.hush(e, self.cr.units.len());
                             self.stage = Stage::Hooks { kept, left };
                             return None;
                         }
@@ -308,6 +351,7 @@ impl Making {
                         let Some(node) = self.cr.nodes.get(&o) else {
                             continue;
                         };
+                        let hushed = self.hushed > 0;
                         // An object a dev reload kept is told it was
                         // reloaded and is not completed a second time.
                         let (handlers, completed) = match (reloaded, kept.contains(&o)) {
@@ -332,12 +376,18 @@ impl Making {
                             if spent(&mut self.due, check) {
                                 // Its turn again in the next slice.
                                 stack.push(o);
+                                if !reloaded {
+                                    self.hush_under(e, &stack);
+                                }
                                 self.stage = Stage::Handlers {
                                     kept,
                                     stack,
                                     reloaded,
                                 };
                                 return None;
+                            }
+                            if hushed {
+                                e.hush_destruction(o, false);
                             }
                             for (inst, expr) in handlers {
                                 if e.is_alive(o) {
@@ -352,9 +402,12 @@ impl Making {
                                 let _ = e.emit_by_name(att, "completed", &[]);
                             }
                             self.due = true;
+                        } else if hushed {
+                            e.hush_destruction(o, false);
                         }
                         stack.extend(node.children.iter().copied());
                     }
+                    self.hear(e);
                     if reloaded || kept.is_empty() {
                         return Some(Ok(self.root));
                     }

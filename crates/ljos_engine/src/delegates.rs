@@ -762,10 +762,12 @@ impl Shared {
         }
         let weak = Rc::downgrade(s);
         engine.incubate(job.on_done(move |e, r| {
-            // A job whose owner went ends with an error nobody is to
-            // hear of: the view is gone, not the delegate wrong.
+            // A job whose owner went, or was told it goes, ends with an
+            // error nobody is to hear of: the view is gone, not the
+            // delegate wrong.
             if let Some(s) = weak.upgrade()
                 && e.is_alive(s.owner)
+                && (r.is_ok() || !e.past_making(s.owner))
             {
                 let r = whole(e, r.clone(), faulted.resource_fault(), |_| {});
                 Shared::finish_row(&s, e, id, component, r);
@@ -2156,10 +2158,11 @@ impl ViewDelegates {
                 let faulted = handle.clone();
                 let (job, shared) = job
                     .on_done(move |e, r| {
-                        // A job whose owner went ends with an error
-                        // nobody is to hear of.
+                        // A job whose owner went, or was told it goes, ends
+                        // with an error nobody is to hear of.
                         if let Some(s) = weak.upgrade()
                             && e.is_alive(s.owner)
+                            && (r.is_ok() || !e.past_making(s.owner))
                         {
                             let tell = !s.forcing.get();
                             let r = whole(e, r.clone(), faulted.resource_fault(), |o| {

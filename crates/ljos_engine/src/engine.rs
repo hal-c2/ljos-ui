@@ -3906,6 +3906,22 @@ impl Engine {
             .is_none_or(|h| h.flags.contains(ObjectFlags::DESTRUCTION_TOLD))
     }
 
+    /// Keeps the `Component.onDestruction` of `obj` itself from running, or
+    /// lets it run again: an object that is not complete yet goes without
+    /// a word. What it owns is not affected.
+    pub(crate) fn hush_destruction(&self, obj: ObjectId, hushed: bool) {
+        let key = MetaRef::Static(<crate::qtqml::Component as LjosType>::static_meta()).type_id();
+        let mut store = self.inner.store.borrow_mut();
+        let attached = store
+            .objects
+            .get(obj)
+            .and_then(|h| h.attached.iter().find(|(k, _)| *k == key))
+            .map(|(_, a)| *a);
+        if let Some(h) = attached.and_then(|a| store.objects.get_mut(a)) {
+            h.flags.set(ObjectFlags::DESTRUCTION_TOLD, hushed);
+        }
+    }
+
     /// Whether `obj` makes nothing more of its own accord: it is gone, or
     /// it was told it is going ([`Engine::announce_destruction`]) and waits
     /// to be deleted. What makes objects from a model asks this before it
