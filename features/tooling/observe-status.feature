@@ -18,8 +18,7 @@ Feature: The observer keeps an error until what failed succeeds
         width: 200; height: 100; color: "white"
         property int count: 0
         // Goes on answering: each tick's log is followed by a look the
-        // application answers. A second apart, so the failed refresh's
-        // error is up long enough to be seen first.
+        // application answers.
         Timer {
           interval: 1000; running: true; repeat: true
           onTriggered: console.log("tick")
@@ -118,6 +117,10 @@ Feature: The observer keeps an error until what failed succeeds
     When the observer's "role=listitem[name~=\"#other$\"]" is clicked
     Then the observer does not have "text=app_set_property: "
 
+  # The answer to anything asked after the error takes it away, and the
+  # change that destroyed the object has the observer ask within a second or
+  # so. Paused, it asks nothing by itself, so the error is there to be seen
+  # however long the look takes.
   Scenario: A failed refresh's error is over while the application goes on answering
     Given the QML:
       """qml
@@ -125,8 +128,7 @@ Feature: The observer keeps an error until what failed succeeds
       Rectangle {
         width: 200; height: 100; color: "white"
         // Goes on answering: each tick's log is followed by a look the
-        // application answers. A second apart, so the failed refresh's
-        // error is up long enough to be seen first.
+        // application answers.
         Timer {
           interval: 1000; running: true; repeat: true
           onTriggered: console.log("tick")
@@ -147,8 +149,10 @@ Feature: The observer keeps an error until what failed succeeds
     When the application is observed
     And the observer's "text=Objects" is clicked
     And the observer's "role=listitem[name~=\"#kid$\"]" is clicked
+    And the observer's "role=button[name=\"Pause\"]" is clicked
     And the observer's "role=button[name=\"turn\"]" is clicked
     And the observer is given the keys "5 Return"
     Then the observer has "text=app_inspect: "
-    When 3 seconds pass
+    When the observer's "role=button[name=\"Follow\"]" is clicked
+    And 3 seconds pass
     Then the observer does not have "text=app_inspect: "
