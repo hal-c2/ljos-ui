@@ -2997,9 +2997,15 @@ fn app_processes_shows_the_mailboxes_of_a_ui_thread_that_does_not_answer() {
             ..InspectorConfig::default()
         },
     );
+    // By name: the list of all is cut where the answer is full, and holds
+    // what other tests of this process make.
     let reply = app
         .client
-        .call("app_processes", json!({}), &mut || {})
+        .call(
+            "app_processes",
+            json!({ "mailbox": "inspector" }),
+            &mut || {},
+        )
         .unwrap();
     assert!(!reply.is_error, "{}", reply.text);
     let s = &reply.structured;
