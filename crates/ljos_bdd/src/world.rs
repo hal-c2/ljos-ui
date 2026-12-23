@@ -18,6 +18,8 @@ pub struct LjosWorld {
     mode: BackendMode,
     backends: Vec<Box<dyn Backend>>,
     files: BTreeMap<String, String>,
+    /// The files staged as bytes that are no text.
+    bytes: BTreeMap<String, Vec<u8>>,
     /// What each backend's test runner said, for the scenarios that run
     /// `tst_*.qml` files.
     test_reports: Vec<(&'static str, TestReport)>,
@@ -54,6 +56,7 @@ impl LjosWorld {
             mode: BackendMode::from_env(),
             backends: Vec::new(),
             files: BTreeMap::new(),
+            bytes: BTreeMap::new(),
             test_reports: Vec::new(),
             author: crate::author::Slot::default(),
             web: None,
@@ -213,6 +216,18 @@ impl LjosWorld {
         self.files.insert(name.to_owned(), source.to_owned());
     }
 
+    /// Stage a source file that is not text: a check and a test run find
+    /// it among their files, and each backend and the author's project
+    /// have it as [`resource`](Self::resource) gives it.
+    ///
+    /// # Errors
+    /// A backend cannot take it.
+    pub fn stage_bytes(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
+        self.files.remove(name);
+        self.bytes.insert(name.to_owned(), bytes.to_vec());
+        self.resource(name, bytes)
+    }
+
     /// A file of bytes beside the QML (a font, a picture), on every
     /// backend and in the author's project.
     ///
@@ -277,9 +292,13 @@ impl LjosWorld {
     /// A runner could not be run. A failing test is not an error.
     pub fn run_tests(&mut self, run: &TestRun) -> Result<(), String> {
         let files = self.staged()?;
+        let run = TestRun {
+            bytes: self.bytes.clone(),
+            ..run.clone()
+        };
         let mut reports = Vec::new();
         let ran = self.each(|b| {
-            reports.push((b.name(), b.tooling()?.run_tests(&files, run)?));
+            reports.push((b.name(), b.tooling()?.run_tests(&files, &run)?));
             Ok(())
         });
         self.test_reports = reports;

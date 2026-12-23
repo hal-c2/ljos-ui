@@ -517,12 +517,19 @@ fn a_save_that_leaves_a_ljos_file_unreadable_is_a_fault_and_the_qml_one_is_not_r
     fs::write(&ljos, LJOS).unwrap();
     let mut r = Reloader::open(&root, QtTypeOracle).unwrap();
     r.start();
+    assert_eq!(r.take_left_out().map(|said| said.len()), Some(1));
     fs::write(&ljos, b"Item { \xff\xfe }").unwrap();
     assert!(r.touch(&ljos, false));
     assert_eq!(r.build(), Build::Unsettled, "it may be half written");
+    assert_eq!(r.take_left_out(), None, "nor is the file beside it told of");
     let Build::Failed(faults) = r.build() else {
         panic!("expected a fault");
     };
+    let said = r.take_left_out().expect("told with the fault");
+    assert_eq!(
+        said[0].message,
+        "`Main.ljos` has its name, and cannot be read"
+    );
     assert_eq!(faults.len(), 1);
     assert_eq!(
         (faults[0].file.as_str(), faults[0].message.as_str()),

@@ -67,6 +67,8 @@ pub struct TestRun {
     /// `--update-pictures`: every picture a test compares is kept as its
     /// reference instead. Ljós's runner only.
     pub update_pictures: bool,
+    /// The files that are not text, beside the ones that are.
+    pub bytes: BTreeMap<String, Vec<u8>>,
 }
 
 impl TestRun {
@@ -137,7 +139,7 @@ pub(crate) struct Staged {
 }
 
 impl Staged {
-    pub(crate) fn new(files: &[QmlFile]) -> Result<Self> {
+    pub(crate) fn new(files: &[QmlFile], bytes: &BTreeMap<String, Vec<u8>>) -> Result<Self> {
         let root = std::env::temp_dir().join(format!(
             "ljos-bdd-tests-{}-{}",
             std::process::id(),
@@ -148,12 +150,14 @@ impl Staged {
         // What a runner prints is the path it resolved, which on a machine
         // with a linked temporary directory is not the one given.
         let suite = suite.canonicalize()?;
-        for f in files {
-            let path = suite.join(&f.name);
+        let bytes = bytes.iter().map(|(name, bytes)| (name, bytes.as_slice()));
+        let texts = files.iter().map(|f| (&f.name, f.source.as_bytes()));
+        for (name, content) in bytes.chain(texts) {
+            let path = suite.join(name);
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
             }
-            fs::write(path, &f.source)?;
+            fs::write(path, content)?;
         }
         Ok(Self { root, suite })
     }
@@ -410,7 +414,7 @@ pub fn run_ljos(files: &[QmlFile], run: &TestRun) -> Result<TestReport> {
     if run.check {
         return check_ljos(files, run);
     }
-    let staged = Staged::new(files)?;
+    let staged = Staged::new(files, &run.bytes)?;
     let json = staged.root.join("report.json");
     let mut command = Command::new(ljos_bin()?);
     command.arg("test").arg(run.input(&staged.suite));
@@ -452,7 +456,7 @@ pub fn run_ljos(files: &[QmlFile], run: &TestRun) -> Result<TestReport> {
 /// what it finds, then its count, then its verdict when there are errors,
 /// in the order a terminal shows them.
 fn check_ljos(files: &[QmlFile], run: &TestRun) -> Result<TestReport> {
-    let staged = Staged::new(files)?;
+    let staged = Staged::new(files, &run.bytes)?;
     // What is found goes to the error stream and the count to the output:
     // one pipe for both keeps them in the order they were written. A
     // migration that fails stops before the check, as a script would.
@@ -624,7 +628,7 @@ pub fn run_qt(files: &[QmlFile], run: &TestRun) -> Result<TestReport> {
     if run.check {
         return Err(BackendError::NotImplemented("checking a project"));
     }
-    let staged = Staged::new(files)?;
+    let staged = Staged::new(files, &run.bytes)?;
     let runner = qt_runner();
     // A test case that never starts keeps Qt's runner waiting for ever.
     let mut command = Command::new("timeout");

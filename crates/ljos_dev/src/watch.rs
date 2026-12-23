@@ -72,7 +72,7 @@ pub enum DevMsg {
     Cleared,
     /// The files that are not read because another of their directory is
     /// (`Card.qml` beside `Card.ljos`), all of them, when they are others
-    /// than the last time: after the news of the save that made them so,
+    /// than the last time: before the news of the save that made them so,
     /// which may be none. The application goes on.
     LeftOut(Vec<CompileFault>),
     /// These pictures were saved: the images that show them load them
@@ -767,10 +767,6 @@ impl<O: TypeOracle + Clone> Run<O> {
         if !self.build_files(flushed) {
             return false;
         }
-        let left_out = lock(&self.reloader).take_left_out();
-        if left_out.is_some_and(|files| !(self.sink)(DevMsg::LeftOut(files))) {
-            return false;
-        }
         if !flushed || self.flushing {
             return true;
         }
@@ -831,6 +827,12 @@ impl<O: TypeOracle + Clone> Run<O> {
         } else {
             lock(&self.reloader).build()
         };
+        // Before what the build brought: whoever is told of a reload or a
+        // fault then has every note of the files it was built from.
+        let left_out = lock(&self.reloader).take_left_out();
+        if left_out.is_some_and(|files| !(self.sink)(DevMsg::LeftOut(files))) {
+            return false;
+        }
         match built {
             // The file's next event brings the build again.
             Build::Waiting => true,

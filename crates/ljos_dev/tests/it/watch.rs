@@ -1366,3 +1366,34 @@ fn a_file_another_is_read_in_the_place_of_is_told_at_the_start_and_when_it_is_sa
     }
     assert_eq!(told, ["Used.qml"]);
 }
+
+#[test]
+fn a_file_left_out_for_one_that_cannot_be_read_is_told_with_the_fault_and_before_it() {
+    let mut app = app(&[
+        ("Main.qml", "import QtQuick\nItem {\n  Used { }\n}\n"),
+        ("Used.ljos", "import Ljos.Ui\nItem { }\n"),
+        ("Used.qml", "import QtQuick\nItem { }\n"),
+    ]);
+    app.pump();
+    fs::write(app.dir.join("Used.ljos"), b"Item { \xff\xfe }").unwrap();
+    let mut told = Vec::new();
+    while !told.iter().any(|(file, _)| file == "Used.ljos") {
+        for report in app.wait() {
+            match report {
+                Report::Warnings(w) => told.extend(w.into_iter().map(|w| (w.file, w.message))),
+                Report::Failed { fault, .. } => told.push((fault.file, fault.message)),
+                other => panic!("nothing runs again: {other:?}"),
+            }
+        }
+    }
+    assert_eq!(
+        told,
+        [
+            (
+                "Used.qml".to_owned(),
+                "`Used.ljos` has its name, and cannot be read".to_owned()
+            ),
+            ("Used.ljos".to_owned(), "not UTF-8".to_owned()),
+        ]
+    );
+}
