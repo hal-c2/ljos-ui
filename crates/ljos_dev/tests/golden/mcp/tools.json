@@ -536,7 +536,7 @@
           "oneOf": [
             {
               "const": "frames",
-              "description": "Frames the application ran, including ones an inspector's request\nasked for.",
+              "description": "Frames the application ran in any of its windows, including ones\nan inspector's request asked for.",
               "type": "string"
             },
             {

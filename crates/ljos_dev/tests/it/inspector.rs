@@ -3055,6 +3055,31 @@ fn app_watch_tells_a_log_line_without_waking_the_ui_thread() {
     assert_eq!(app.pumps, 0);
 }
 
+/// A frame of a second window can change what a client shows as one of the
+/// first can, so it is counted, and no frame needs to be recorded for it.
+/// A pass over that window without a frame is not one.
+#[test]
+fn app_watch_counts_the_frames_of_another_window() {
+    let mut app = app();
+    let counts = app.call("app_watch", json!({})).structured["counts"].clone();
+    let mut other = QuickScene::new(kurbo::Size::new(100.0, 100.0));
+    let since = json!({ "since": counts, "topics": ["frames"], "wait_ms": 20 });
+
+    let inspector = app.inspector.as_mut().unwrap();
+    inspector.record_window_frames(None, &mut other, false);
+    let quiet = app.call("app_watch", since.clone());
+    assert_eq!(quiet.structured["changed"], json!([]));
+
+    let inspector = app.inspector.as_mut().unwrap();
+    inspector.record_window_frames(None, &mut other, true);
+    let told = app.call("app_watch", since);
+    assert_eq!(told.structured["changed"], json!(["frames"]));
+    assert_eq!(
+        told.structured["counts"]["frames"].as_u64(),
+        counts["frames"].as_u64().map(|n| n + 1)
+    );
+}
+
 /// The UI thread takes a reload at the start of a turn and draws what it
 /// put in place at the end: a client told of the reload in between must not
 /// be told that the application rests, or it reads the old root's picture.
