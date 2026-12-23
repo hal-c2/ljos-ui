@@ -67,6 +67,33 @@ pub(crate) struct Loads {
     shown: Option<String>,
     /// The page the view asked for last.
     asked: Option<String>,
+    /// How often the view was told to stop: a load the browser is told to
+    /// stop is under way until it says so.
+    stops: u32,
+}
+
+/// How things were as a reload of the first page began, before the view was
+/// asked about it: what its handlers do, they do to that load.
+#[derive(Debug)]
+pub(crate) struct Reloading {
+    pub(crate) url: String,
+    waiting: bool,
+    stops: u32,
+}
+
+/// What is left to do for a reload of the first page, the view asked.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Reload {
+    /// The view went elsewhere, or stopped the load, as it was asked.
+    Nothing,
+    /// The page is gone to anew: no load of it is on its way.
+    Go,
+    /// The load on its way asks for its page once more ([`Loads::again`]).
+    Again,
+    /// The load on its way is stopped, the reload being rejected.
+    Stop,
+    /// Rejected with no load on its way ([`Loads::rejected`]).
+    Reject,
 }
 
 impl Loads {
@@ -334,6 +361,38 @@ impl Loads {
     /// again.
     pub(crate) fn first_page(&self) -> Option<String> {
         self.asked.clone().filter(|_| self.shown.is_none())
+    }
+
+    /// The first page's reload, about to be asked of the view.
+    pub(crate) fn reloading(&self) -> Option<Reloading> {
+        Some(Reloading {
+            url: self.first_page()?,
+            waiting: self.waiting(),
+            stops: self.stops,
+        })
+    }
+
+    /// The view was asked about `reload` and lets it go on, or not (`goes`).
+    pub(crate) fn reload(&self, reload: &Reloading, goes: bool) -> Reload {
+        if self.first_page().as_deref() != Some(reload.url.as_str()) {
+            return Reload::Nothing;
+        }
+        // The load it was to ask for once more was stopped meanwhile, or is
+        // being. A load that had stopped before is what a reload brings back.
+        if reload.waiting && self.stops != reload.stops {
+            return Reload::Nothing;
+        }
+        match (goes, self.waiting()) {
+            (true, false) => Reload::Go,
+            (true, true) => Reload::Again,
+            (false, true) => Reload::Stop,
+            (false, false) => Reload::Reject,
+        }
+    }
+
+    /// The view is told to stop what it loads.
+    pub(crate) fn stopping(&mut self) {
+        self.stops = self.stops.wrapping_add(1);
     }
 
     /// Whether a page of the view's was ever in the frame.
@@ -1018,6 +1077,51 @@ mod tests {
             })
             .arrives(C)
             .says(&["start a", "Succeeded c 200"]);
+    }
+
+    #[test]
+    fn a_first_page_stopped_as_its_reload_is_asked_for_is_not_loaded() {
+        for goes in [true, false] {
+            // The browser was not asked for it yet: it stops at once.
+            let mut heard = Heard::default();
+            heard.go(A);
+            let asked = heard.loads.reloading().unwrap();
+            heard.loads.stopping();
+            heard.step(|l| l.dropped(A, LoadStatus::Stopped, -3));
+            assert_eq!(heard.loads.reload(&asked, goes), Reload::Nothing);
+            // The browser says later that it did.
+            let mut heard = Heard::default();
+            heard.go(A).step(|l| l.loading(true, ""));
+            let asked = heard.loads.reloading().unwrap();
+            heard.loads.stopping();
+            assert_eq!(heard.loads.reload(&asked, goes), Reload::Nothing);
+            heard
+                .step(|l| l.failed(A, -3, ""))
+                .step(|l| l.loading(false, ""))
+                .says(&["start a", "Stopped a -3"]);
+        }
+    }
+
+    #[test]
+    fn a_reload_of_the_first_page_does_what_the_view_answers() {
+        let mut heard = Heard::default();
+        assert!(heard.loads.reloading().is_none(), "there is no page yet");
+        heard.go(A);
+        let asked = heard.loads.reloading().unwrap();
+        assert_eq!(heard.loads.reload(&asked, true), Reload::Again);
+        assert_eq!(heard.loads.reload(&asked, false), Reload::Stop);
+        // The view went elsewhere as it was asked.
+        heard.go(B);
+        assert_eq!(heard.loads.reload(&asked, true), Reload::Nothing);
+        // Stopped before the reload, which brings it back, whatever the view
+        // stops as it is asked: nothing is on its way.
+        heard.loads.stopping();
+        heard.step(|l| l.dropped(B, LoadStatus::Stopped, -3));
+        let asked = heard.loads.reloading().unwrap();
+        assert_eq!(heard.loads.reload(&asked, true), Reload::Go);
+        assert_eq!(heard.loads.reload(&asked, false), Reload::Reject);
+        heard.loads.stopping();
+        assert_eq!(heard.loads.reload(&asked, true), Reload::Go);
     }
 
     /// A window a page opened loads its first page by itself; the view never
