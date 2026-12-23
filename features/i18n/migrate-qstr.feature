@@ -224,6 +224,36 @@ Feature: ljos migrate writes qsTr as a tagged template
       msgstr "Opna"
       """
 
+  Scenario: A context pragma Translator gives as a string keeps its quotes and its translations
+    Given the file "Page.qml":
+      """qml
+      pragma Translator: "My Page"
+      import QtQuick
+      Item { property string open: qsTr("Open") }
+      """
+    And the file "Door.qml":
+      """qml
+      import QtQuick
+      Item { property string open: qsTr("Open") }
+      """
+    And the file "app_is.ts":
+      """xml
+      <TS version="2.1" language="is">
+      <context><name>My Page</name>
+        <message><source>Open</source><translation>Opna</translation></message></context>
+      <context><name>Door</name>
+        <message><source>Open</source><translation>Opnaðu</translation></message></context>
+      </TS>
+      """
+    When the author runs "ljos migrate --write --catalogue app_is.ts ."
+    Then the file "Page.ljos" is:
+      """ljos
+      pragma Translator: "My Page"
+      import Ljos.Ui
+      import Ljos.Core
+      Item { property string open: t({ message: "Open", context: "My Page" }) }
+      """
+
   Scenario: A file migrated in a later run finds the text still in its own context
     A project migrated a file at a time asks the whole catalogue, not only the
     files of one run, whether a text is translated two ways.

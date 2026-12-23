@@ -311,7 +311,11 @@ Item { a: 1 }
 
 #[test]
 fn a_pragma_with_a_value_missing_loses_only_itself() {
-    for pragma in ["ValueTypeBehavior: Addressable,", "ComponentBehavior:"] {
+    for pragma in [
+        "ValueTypeBehavior: Addressable,",
+        "ValueTypeBehavior: \"Addressable\",",
+        "ComponentBehavior:",
+    ] {
         for (next, pragmas, imports, root) in [
             ("import QtQuick\nItem", 1, 1, "Item"),
             ("Item", 1, 0, "Item"),

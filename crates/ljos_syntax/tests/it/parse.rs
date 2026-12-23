@@ -58,6 +58,127 @@ fn members(object: &LjosObject<'_>) -> Vec<String> {
         .collect()
 }
 
+/// A string is a value as a name is. Its quotes are no part of what it says,
+/// and its span has them.
+#[test]
+fn a_pragmas_values_are_names_and_strings() {
+    let allocator = Allocator::default();
+    for (list, value, values) in [
+        ("Bound", "Bound", &[("Bound", "Bound")][..]),
+        (
+            r#""My Context""#,
+            "My Context",
+            &[(r#""My Context""#, "My Context")],
+        ),
+        (
+            "'My  Context'",
+            "My  Context",
+            &[("'My  Context'", "My  Context")],
+        ),
+        (
+            r#""My\u0020\"Own\"";"#,
+            r#"My "Own""#,
+            &[(r#""My\u0020\"Own\"""#, r#"My "Own""#)],
+        ),
+        (r#""""#, "", &[(r#""""#, "")]),
+        // One value, not two.
+        (r#""a, b""#, "a, b", &[(r#""a, b""#, "a, b")]),
+        (
+            r#""it's; //1""#,
+            "it's; //1",
+            &[(r#""it's; //1""#, "it's; //1")],
+        ),
+        (
+            "\"A b\" ,'c',\n  D",
+            "A b, c, D",
+            &[("\"A b\"", "A b"), ("'c'", "c"), ("D", "D")],
+        ),
+        ("\n  \"A\"", "A", &[("\"A\"", "A")]),
+    ] {
+        let source = format!("pragma Translator: {list}\nimport QtQuick\nItem {{}}\n");
+        let document = parse(&allocator, &source);
+        let pragma = &document.pragmas[0];
+        assert_eq!(pragma.value, Some(value), "{list}");
+        let found: Vec<_> = pragma
+            .values
+            .iter()
+            .map(|v| (text(&source, v.span), v.text))
+            .collect();
+        assert_eq!(found, values, "{list}");
+        assert_eq!(document.imports.len(), 1, "{list}");
+    }
+    for refused in [
+        "Translator: \"A\" \"B\"",
+        "Translator: `A`",
+        "\"Singleton\"",
+    ] {
+        assert!(
+            !diagnostics(&format!("pragma {refused}\nItem {{}}\n")).is_empty(),
+            "{refused}"
+        );
+    }
+}
+
+/// The spans of the values are the source's, in a document whose `match` or
+/// `is` was written away too.
+#[test]
+fn a_pragmas_values_keep_their_place_beside_match() {
+    let allocator = Allocator::default();
+    let source = "// `is` below.\npragma Translator: \"My Context\"\nItem { visible: x is 1 }\n";
+    let document = parse(&allocator, source);
+    assert_eq!(
+        text(source, document.pragmas[0].values[0].span),
+        "\"My Context\""
+    );
+}
+
+/// What the pragmas say to the tools that act on them, as measured on Qt.
+#[test]
+fn what_the_pragmas_say() {
+    let allocator = Allocator::default();
+    for (pragmas, context) in [
+        ("pragma Singleton", None),
+        ("pragma Translator: Shared", Some("Shared")),
+        ("pragma Translator: \" My Context \"", Some(" My Context ")),
+        ("pragma Translator: \"A b\", C", Some("A b")),
+        ("pragma Translator: A\npragma Translator: B, C", Some("B")),
+        ("pragma Translator: \"\", B", None),
+        ("pragma Translator: A\npragma Translator: \"\"", None),
+    ] {
+        let source = format!("{pragmas}\nItem {{}}\n");
+        let document = parse(&allocator, &source);
+        assert_eq!(ljos_syntax::translator(&document), context, "{pragmas}");
+    }
+    for (value, bound) in [
+        ("Bound", true),
+        ("\"Bound\"", true),
+        ("Unbound, 'Bound'", true),
+        ("Bound, Unbound", false),
+        ("Unbound", false),
+        ("\"Unbound, Bound\"", false),
+    ] {
+        let source = format!("pragma ComponentBehavior: {value}\nItem {{}}\n");
+        let document = parse(&allocator, &source);
+        assert_eq!(
+            ljos_syntax::pragma_says(&document, "ComponentBehavior", "Bound"),
+            bound,
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn a_string_of_a_pragma_over_two_lines_is_a_literal() {
+    let allocator = Allocator::default();
+    let source = "pragma Translator: \"My\n  Context\"\nItem { a: `b\nc` }\n";
+    let parsed = ljos_syntax::parse(&allocator, source);
+    let found: Vec<_> = ljos_syntax::multiline_literals(source, &parsed)
+        .into_iter()
+        .map(|span| text(source, span))
+        .collect();
+    assert_eq!(found, ["\"My\n  Context\"", "`b\nc`"]);
+}
+
 #[test]
 fn header() {
     let allocator = Allocator::default();

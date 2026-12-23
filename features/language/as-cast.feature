@@ -427,9 +427,10 @@ Feature: A value cast to a QML type with as
     And the property "text" of "root" is "ReferenceError: string is not defined"
 
     Examples:
-      | where                              | pragma                               |
-      | in a file with no pragma           |                                      |
-      | in a file whose values are asserted | pragma ValueTypeBehavior: Assertable |
+      | where                               | pragma                                 |
+      | in a file with no pragma            |                                        |
+      | in a file whose values are asserted | pragma ValueTypeBehavior: Assertable   |
+      | in a file that says so in a string  | pragma ValueTypeBehavior: "Assertable" |
 
   @qt-parity
   Scenario Outline: Under ValueTypeBehavior <behavior> a value is cast to its type
@@ -448,6 +449,10 @@ Feature: A value cast to a QML type with as
     Then the property "is" of "root" is "5,1.5,x,true,,true"
 
     Examples:
-      | behavior                |
-      | Addressable             |
-      | Addressable, Assertable |
+      | behavior                    |
+      | Addressable                 |
+      | Addressable, Assertable     |
+      | "Addressable"               |
+      | 'Addressable'               |
+      | "Addressable", "Assertable" |
+      | Assertable, "Addressable"   |

@@ -310,10 +310,12 @@ impl<'s> Printer<'s> {
     }
 
     fn pragma(&mut self, pragma: &LjosPragma<'_>) {
-        let canonical = match pragma.value {
-            Some(value) => format!("pragma {}: {value}", pragma.name),
-            None => format!("pragma {}", pragma.name),
-        };
+        let mut canonical = format!("pragma {}", pragma.name);
+        for (at, value) in pragma.values.iter().enumerate() {
+            canonical.push_str(if at == 0 { ": " } else { ", " });
+            // As written: a string's quotes and escapes are the author's.
+            canonical.push_str(self.text(value.span));
+        }
         self.header(pragma.span, canonical);
     }
 

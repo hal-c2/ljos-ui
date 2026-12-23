@@ -12,6 +12,7 @@ use ljos_syntax::{
     Allocator, Span,
     ast::*,
     js::{Expression, Function, IdentifierReference, TSType, TSTypeName},
+    pragma_says,
 };
 use oxc_ast_visit::Visit;
 
@@ -853,16 +854,10 @@ pub fn summarize(document: &LjosDocument<'_>) -> Summary {
             .pragmas
             .iter()
             .any(|pragma| pragma.name == "Singleton"),
-        is_bound: document
-            .pragmas
-            .iter()
-            .any(|pragma| pragma.name == "ComponentBehavior" && pragma.value == Some("Bound")),
+        is_bound: pragma_says(document, "ComponentBehavior", "Bound"),
         shapes: Vec::new(),
         ljos: false,
-        prelude_none: document
-            .pragmas
-            .iter()
-            .any(|pragma| pragma.name == "Prelude" && pragma.value == Some("none")),
+        prelude_none: pragma_says(document, "Prelude", "none"),
         rootless: document.rootless,
         module_imports: document
             .module_imports

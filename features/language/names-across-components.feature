@@ -4,7 +4,8 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-loader.html
 #   https://doc.qt.io/qt-6/qtqml-documents-definetypes.html#inline-components
 #   https://doc.qt.io/qt-6/qtqml-documents-structure.html#componentbehavior
-# Verified on Qt 6.11.2 (qml6, offscreen); the inline component rules on Qt 6.12.0.
+# Verified on Qt 6.11.2 (qml6, offscreen); the inline component rules on Qt 6.12.0, a behaviour
+# written as a string or in a list on 6.12.1.
 
 @qt-parity
 Feature: Names of the component around
@@ -318,6 +319,35 @@ Feature: Names of the component around
         }
         """
       Then the property "seen" of "probe" is "the file's"
+
+    Scenario Outline: ComponentBehavior <behavior> is the same as <same>
+      Given the QML:
+        """qml
+        pragma ComponentBehavior: <behavior>
+        import QtQuick
+        Item {
+          component Probe: QtObject {
+            objectName: "probe"
+            property string label: "mine"
+            property string seen: typeof label === "string" ? "property" : "id"
+          }
+          Probe { }
+          Item { id: label }
+        }
+        """
+      Then the property "seen" of "probe" is "<seen>"
+
+      Examples: The behaviour may be written as a string
+        | behavior  | same    | seen     |
+        | "Bound"   | Bound   | id       |
+        | 'Bound'   | Bound   | id       |
+        | "Unbound" | Unbound | property |
+
+      Examples: The last of a list counts
+        | behavior         | same    | seen     |
+        | Unbound, Bound   | Bound   | id       |
+        | Unbound, "Bound" | Bound   | id       |
+        | Bound, "Unbound" | Unbound | property |
 
     Scenario: Under ComponentBehavior Bound the id is the one where the component is made
       Given the QML:

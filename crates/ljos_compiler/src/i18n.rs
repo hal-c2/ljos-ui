@@ -67,7 +67,7 @@ pub struct Extraction {
 pub fn extract_qml(source: &str, stem: &str) -> Extraction {
     let allocator = Allocator::default();
     let parsed = ljos_syntax::parse(&allocator, source);
-    let context = crate::compile::translator(&parsed.document).unwrap_or(stem);
+    let context = ljos_syntax::translator(&parsed.document).unwrap_or(stem);
     let mut finder = Finder::default();
     if !parsed.panicked {
         finder.object(&parsed.document.root);
@@ -844,6 +844,11 @@ mod tests {
             "Page",
         );
         assert_eq!(named.messages[0].context, "Shared");
+        let quoted = extract_qml(
+            "pragma Translator: \"My Page\"\nimport QtQuick\nItem { property string a: qsTr(\"A\") }",
+            "Page",
+        );
+        assert_eq!(quoted.messages[0].context, "My Page");
     }
 
     #[test]

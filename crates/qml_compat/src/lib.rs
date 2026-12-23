@@ -59,6 +59,7 @@ use ljos_syntax::{
         LjosBinding, LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject,
         LjosPropertyDeclaration, LjosQualifiedName, LjosTypeName,
     },
+    translator,
 };
 use modules::{Ljos, Modules, Qt};
 use oxc_ast::ast::{
@@ -847,22 +848,6 @@ fn into_requests(changes: &[Change], requests: &[Range<usize>]) -> Option<usize>
                 .any(|request| reaches(&change.range, request))
         })
         .map(|change| change.range.start)
-}
-
-/// `pragma Translator: Name`: the context Qt looks the file's `qsTr` up
-/// in, instead of its name. Written as a name or as a string.
-fn translator<'a>(document: &LjosDocument<'a>) -> Option<&'a str> {
-    let value = document
-        .pragmas
-        .iter()
-        .find(|pragma| pragma.name == "Translator")?
-        .value?
-        .trim();
-    let unquoted = value
-        .strip_prefix('"')
-        .and_then(|v| v.strip_suffix('"'))
-        .unwrap_or(value);
-    (!unquoted.is_empty()).then_some(unquoted)
 }
 
 /// The module of the row types of the file `stem.qml`.

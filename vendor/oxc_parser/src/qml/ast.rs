@@ -34,9 +34,21 @@ pub struct LjosDocument<'a> {
 pub struct LjosPragma<'a> {
     pub span: Span,
     pub name: &'a str,
-    /// The names of a list are a comma and a space apart, however they were
+    /// The text of `values`, a comma and a space apart however they were
     /// written: `Addressable, Assertable`.
     pub value: Option<&'a str>,
+    /// Each value of its own: one for most pragmas, none for one that takes
+    /// nothing (`Singleton`).
+    pub values: ArenaVec<'a, LjosPragmaValue<'a>>,
+}
+
+/// One value of a pragma: a name (`Bound`) or a string (`"My Context"`).
+#[derive(Debug)]
+pub struct LjosPragmaValue<'a> {
+    /// As written, a string's quotes included.
+    pub span: Span,
+    /// The name, or what the string says: no quotes, its escapes read.
+    pub text: &'a str,
 }
 
 /// `import QtQuick.Controls 2.15 as C` or `import "lib.js" as Lib`.

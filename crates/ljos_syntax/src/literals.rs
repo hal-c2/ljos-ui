@@ -19,6 +19,11 @@ pub fn multiline_literals(source: &str, parsed: &Parsed<'_>) -> Vec<Span> {
         source,
         spans: Vec::new(),
     };
+    for pragma in &parsed.document.pragmas {
+        for value in &pragma.values {
+            found.keep(value.span);
+        }
+    }
     found.object(&parsed.document.root);
     found.spans.sort_by_key(|s| s.start);
     found.spans

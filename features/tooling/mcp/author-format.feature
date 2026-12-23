@@ -158,6 +158,27 @@ Feature: Formatting QML with the authoring tools
         }
         """
 
+    Scenario: A pragma's strings are kept as they are written
+      Given the file "Page.qml":
+        """qml
+        pragma Translator:"My  Context"
+        pragma ValueTypeBehavior :  'Addressable'  ,Assertable
+        import QtQuick
+        Item { }
+        """
+      When the agent calls the tool "qml_format" with:
+        """json
+        {"paths": ["Page.qml"], "write": true}
+        """
+      Then the file "Page.qml" is:
+        """qml
+        pragma Translator: "My  Context"
+        pragma ValueTypeBehavior: 'Addressable', Assertable
+        import QtQuick
+
+        Item {}
+        """
+
     Scenario: The JavaScript of a handler moves with it and is not rewritten
       Given the file "Main.qml":
         """qml
