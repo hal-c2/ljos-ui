@@ -2137,8 +2137,9 @@ named "Minimum" and "Maximum" (after the control's `Accessible.name` when
 it has one, "Minimum Price"), going from the track's end to the other
 handle, and saying `firstValueText` and `secondValueText`, the number to
 as many places as the step has unless the app says more. A press on the
-track takes the nearer handle. An item with a range says a `valueText`
-of its own as its value, as `aria-valuetext` does.
+track takes the nearer handle. An item that holds a value (a range, or
+the choice of a combo box) says a `valueText` of its own as its value, as
+`aria-valuetext` does.
 
 The theme's roles are `canvas`, `surface`, `surfaceRaised`,
 `surfaceOverlay`, `input`, `border`, `text`, `textMuted`, `placeholder`,

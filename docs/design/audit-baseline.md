@@ -174,8 +174,10 @@ The first run found these, all fixed before the counts above:
   part that moves or shows is a change of shape, not of colour only.
 - `motion-duration` on a model's `SmoothedAnimation` in robotarm's
   `BackendMock`: feedback to a check is only what animates the control.
-- The same finding once per instance of a delegate or component: identical
-  findings now collapse to the one place in the source.
+- The same finding once per instance of a delegate or component: the
+  identical findings of a check that presses or focuses now collapse to the
+  one place in the source. A check that only reads the page still reports
+  every item it finds.
 
 ### An application
 
