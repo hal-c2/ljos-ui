@@ -331,6 +331,13 @@ fn register_styles(
         );
     }
     style::register(engine);
+    // These two draw nothing: Basic's files only size them by their parts,
+    // for every style. As types they stay the templates the controls are
+    // built on, so a property that holds any button is an `AbstractButton`.
+    // Qt 6.11: a `Button` is refused there and is no `instanceof` it.
+    for name in ["AbstractButton", "Container"] {
+        engine.file_type_is_its_template(&format!("{BASIC}/{name}"));
+    }
     for uri in CONTROLS {
         let directory = match uri {
             "QtQuick.Controls.Material" => MATERIAL,

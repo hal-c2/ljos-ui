@@ -36,6 +36,8 @@ Feature: A QML type on the right of instanceof
         Button { id: button }
         Timer { id: timer }
         Menu { id: menu; MenuItem { text: "a" } MenuSeparator { } }
+        AbstractButton { id: bare }
+        TabBar { id: bar }
         property bool is
         Component.onCompleted: is = <object> instanceof <type>
       }
@@ -61,6 +63,15 @@ Feature: A QML type on the right of instanceof
       | menu.itemAt(0) | MenuItem      | true  |
       | menu.itemAt(1) | MenuSeparator | true  |
       | menu.itemAt(0) | MenuSeparator | false |
+
+    # A style's file is a type of its own: a Button is built on the template it is styled from,
+    # not on the style's AbstractButton.
+    Examples: a type of the style that others only share a template with
+      | object         | type           | is    |
+      | bare           | AbstractButton | true  |
+      | button         | AbstractButton | false |
+      | button         | Control        | false |
+      | bar            | Container      | false |
 
     Examples: a type a file is, and an inline component
       | object         | type          | is    |
