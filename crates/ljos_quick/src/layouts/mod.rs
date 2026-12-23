@@ -73,7 +73,11 @@ impl Layout {
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         state(e, obj, |s| s.dirty = true)?;
-        polish(e, obj)
+        polish(e, obj)?;
+        if in_one_being_made(e, obj) {
+            return Ok(());
+        }
+        e.untrack(|| arrange_the_waiting(e, obj))
     }
 }
 
@@ -586,6 +590,18 @@ struct State {
     moves: crate::positioners::Moves,
 }
 
+impl State {
+    /// Whether it last placed its children as a positioner does: it is one
+    /// of Ljós's arrangements, and none of them has a `Layout`.
+    fn positions(&self) -> bool {
+        self.lined.is_some()
+            || self
+                .plan
+                .as_deref()
+                .is_some_and(|p| p.kind.one_rule() && !p.whole)
+    }
+}
+
 /// The size a box last gave a child along each axis the child said nothing
 /// about, while it followed its implicit size (`NaN` where it gave none):
 /// giving it ends the following, and the size stays the child's implicit
@@ -843,8 +859,38 @@ pub(crate) fn polish(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> 
     engine.untrack(|| polish_layout(engine, obj, kind))
 }
 
+/// Whether it is in a layout still being made. That one measures its
+/// children once they and it have completed: before that, a child after
+/// this one has no size to read yet, and the layout would keep the 0 it saw.
+fn in_one_being_made(e: &Engine, obj: ObjectId) -> bool {
+    e.visual_parent(obj).is_some_and(|parent| {
+        kind(e, parent).is_some()
+            && e.flags(parent)
+                .is_some_and(|f| !f.contains(ljos_engine::ObjectFlags::COMPLETED))
+    })
+}
+
+/// Arranges the layouts in a layout just made that waited for it and that
+/// it gave no cell (a hidden one): they still place their children.
+fn arrange_the_waiting(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
+    for c in child_items(e, obj) {
+        if !e.is_alive(c) || kind(e, c).is_none() {
+            continue;
+        }
+        if state(e, c, |s| s.plan.is_some() && s.arranged.is_none())? {
+            arrange(e, c)?;
+        }
+        arrange_the_waiting(e, c)?;
+    }
+    Ok(())
+}
+
 fn polish_layout(e: &Engine, obj: ObjectId, kind: Kind) -> Result<(), EngineError> {
     let changed = measure(e, obj, kind)?;
+    if in_one_being_made(e, obj) {
+        // It gives this one its size, and arranges it then.
+        return Ok(());
+    }
     if changed
         && let Some(parent) = e.visual_parent(obj)
         && let Some(parent_kind) = self::kind(e, parent)
@@ -1081,7 +1127,12 @@ fn measure(e: &Engine, obj: ObjectId, kind: Kind) -> Result<bool, EngineError> {
                 if !planned || !e.is_frozen(*c) {
                     measure(e, *c, k)?;
                 }
-                Some(state(e, *c, |s| s.hints)?)
+                // One of Ljós's that only places its children is an item
+                // like any other to Qt's layouts and to a stack, as Qt's
+                // positioners are: it is given the size it is told to fill.
+                state(e, *c, |s| {
+                    (kind.one_rule() || !s.positions()).then_some(s.hints)
+                })?
             }
             None => None,
         };
@@ -1314,13 +1365,14 @@ fn measure(e: &Engine, obj: ObjectId, kind: Kind) -> Result<bool, EngineError> {
         whole: round,
     });
     let changed = state(e, obj, |s| {
+        let positioned = s.positions();
         if s.plan.as_deref() != Some(&*plan) {
             s.stale = true;
             s.plan = Some(plan);
         }
         s.lined = None;
         s.check = true;
-        let changed = s.hints != hints;
+        let changed = s.hints != hints || s.positions() != positioned;
         s.hints = hints;
         changed
     })?;

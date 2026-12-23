@@ -598,6 +598,17 @@ pub(super) fn compute(plan: &Plan, width: f64, height: f64) -> Vec<(ObjectId, [f
         plan.spread,
     );
     let rtl = plan.rtl && main == H;
+    // Qt 6.11: a RowLayout's row is as high as its highest child at least,
+    // and a ColumnLayout's column as wide as its widest, where the layout is
+    // given less: a child that fills it, or is aligned in it, goes by the
+    // row (one 70x40 with a child 46 high has one that fills 46 high too).
+    // A `Grid`'s rows and columns are so as well ([`compute_cells`]).
+    let least = plan
+        .cells
+        .iter()
+        .map(|c| c.hint[cross].min + c.margins[cross] + c.margins[cross + 2])
+        .fold(0.0, f64::max);
+    let across = content(cross).max(least);
     plan.cells
         .iter()
         .map(|c| {
@@ -611,7 +622,7 @@ pub(super) fn compute(plan: &Plan, width: f64, height: f64) -> Vec<(ObjectId, [f
             let (p_main, l_main) = fit(s0, s1, m(main), &c.hint[main], align(main), plan.whole);
             let (p_cross, l_cross) = fit(
                 0.0,
-                content(cross),
+                across,
                 m(cross),
                 &c.hint[cross],
                 align(cross),
@@ -735,7 +746,9 @@ pub(super) fn line(
     };
     let hints = [fixed(H), fixed(V)];
     let (changed, runs) = state(e, obj, |s| {
-        let changed = s.hints != hints;
+        // A layout it is in reads one that places its children otherwise
+        // than one that lays them out ([`super::State::positions`]).
+        let changed = s.hints != hints || !s.positions();
         s.hints = hints;
         // Nothing of a plan is kept: a child given a `Layout` makes the box
         // measure again, and plan.
