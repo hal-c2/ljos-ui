@@ -165,6 +165,39 @@ fn only_the_editor_with_the_keyboard_wakes_and_once_for_each_blink() {
     assert!(rects(&s, input).is_empty());
 }
 
+/// Held, the cursor stays shown and wakes nobody, also one that appears
+/// meanwhile; let go, it blinks from its shown half.
+#[test]
+fn a_held_cursor_stays_shown_until_it_is_let_go() {
+    let clock = Arc::new(VirtualClock::new());
+    let e = engine();
+    e.set_clock(Rc::new(clock.clone()));
+    let (root, mut s) = ready(&e, EDITORS);
+    let input = find(&e, root, "input");
+    let wait = |s: &mut QuickScene| {
+        clock.advance_ms(600);
+        s.frame(&e, clock.now());
+        rects(s, input).len()
+    };
+    focus(&e, &mut s, input);
+    assert_eq!(wait(&mut s), 0, "the hidden half");
+
+    ljos_quick::hold_cursor_blink(&e, true);
+    assert_eq!(e.next_timer_deadline(), None);
+    assert_eq!(wait(&mut s), 1, "held shown");
+    focus(&e, &mut s, root);
+    assert_eq!(wait(&mut s), 0, "no cursor without the focus");
+    focus(&e, &mut s, input);
+    assert_eq!(e.next_timer_deadline(), None);
+    assert_eq!(wait(&mut s), 1, "one that appears is held too");
+
+    ljos_quick::hold_cursor_blink(&e, false);
+    assert!(e.next_timer_deadline().is_some());
+    s.frame(&e, clock.now());
+    assert_eq!(rects(&s, input).len(), 1);
+    assert_eq!(wait(&mut s), 0, "it blinks again");
+}
+
 #[test]
 fn a_selection_and_a_composition_are_painted_under_and_below_the_text() {
     let e = engine();

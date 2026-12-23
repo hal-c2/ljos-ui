@@ -251,6 +251,7 @@ pub use text::{RichHandle, SelectionScope};
 pub use text_input::{
     AccessibleTextAction, Clipboard, DoubleValidator, ImeGeometry, ImeState, ImeText, IntValidator,
     PlatformTextInput, RegularExpressionValidator, TextEdit, TextEditor, TextInput,
+    hold_cursor_blink,
 };
 pub use tree::{
     add_data, child_items, follow_data, list_put_before, resources, set_parent_item,

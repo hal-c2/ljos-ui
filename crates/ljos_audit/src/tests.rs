@@ -2166,6 +2166,74 @@ fn a_clean_scene_is_clean_however_slow_the_machine() {
     assert!(report.is_clean(), "expected nothing, found:\n{report}");
 }
 
+/// The report of `focus-indicator-missing` on an editor whose cursor is all
+/// it shows of its focus, on a machine that stalls for longer than the
+/// cursor stays shown each time the cursor starts to blink.
+fn focus_on_a_machine_that_stalls(read_only: bool) -> Report {
+    use ljos_engine::Timer;
+    use ljos_quick::focus::{FocusReason, force_active_focus};
+    use ljos_runtime::{Clock, VirtualClock};
+    use std::{rc::Rc, sync::Arc};
+    let e = engine();
+    let clock = Arc::new(VirtualClock::new());
+    e.set_clock(Rc::new(Arc::clone(&clock)));
+    let body = format!(
+        "    TextEdit {{ x: 20; y: 20; width: 200; height: 60; font.pixelSize: 20; \
+         text: \"Dear Ada\"; activeFocusOnTab: true; readOnly: {read_only} }}"
+    );
+    let mut s = mount(&e, &page(&body));
+    let root = s.root().unwrap();
+    let editor = ljos_quick::child_items(&e, root)[0];
+    let focus = |to: ObjectId| {
+        let reason = if to == editor {
+            FocusReason::Tab
+        } else {
+            FocusReason::Other
+        };
+        force_active_focus(&e, to, reason);
+    };
+    // The machine stalls once the cursor's timer runs, so the timer is
+    // overdue before the next frame. The first focus makes the timer, and
+    // what watches it from then on hears of a start after it is armed.
+    focus(editor);
+    let blink = e.running_timers().first().map(|t| t.object);
+    assert_eq!(blink.is_none(), read_only, "only a cursor has a timer");
+    focus(root);
+    if let Some(blink) = blink {
+        let stalls = Arc::clone(&clock);
+        e.watch(blink, Timer::RUNNING.index, move |_, runs| {
+            if runs.to_boolean() {
+                stalls.advance_ms(600);
+            }
+        })
+        .unwrap();
+        focus(editor);
+        let due = e.running_timers()[0].due.unwrap();
+        assert!(due <= clock.now(), "the cursor's timer is overdue");
+        focus(root);
+    }
+    s.frame(&e, Time::ZERO);
+    let options = Options::desktop()
+        .only(&["focus-indicator-missing"])
+        .unwrap();
+    let report = audit(&e, &mut s, Time::ZERO, &options);
+    // The cursor blinks again once the audit is done.
+    focus(editor);
+    assert_eq!(e.running_timers().is_empty(), read_only);
+    report
+}
+
+/// A cursor shows where the keyboard is, also when the machine is so slow
+/// that the picture is taken in the half of the blink that hides it.
+#[test]
+fn a_blinking_cursor_shows_focus_however_slow_the_machine() {
+    let report = focus_on_a_machine_that_stalls(false);
+    assert!(report.is_clean(), "expected nothing, found:\n{report}");
+    // Without a cursor the same editor shows nothing.
+    let report = focus_on_a_machine_that_stalls(true);
+    assert_eq!(report.codes(), ["focus-indicator-missing"], "\n{report}");
+}
+
 const TICKER: &str = "import QtQuick
 Item {
     width: 200; height: 100
