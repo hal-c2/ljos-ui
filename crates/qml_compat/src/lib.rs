@@ -57,7 +57,7 @@ use ljos_syntax::{
     Allocator,
     ast::{
         LjosBinding, LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject,
-        LjosQualifiedName, LjosTypeName,
+        LjosPropertyDeclaration, LjosQualifiedName, LjosTypeName,
     },
 };
 use modules::{Ljos, Modules, Qt};
@@ -77,9 +77,9 @@ use scope::{Base, Home, PLACED};
 pub use cause::Xhr;
 pub use cause::{
     Aliased, Animated, Cause, Differs, Font, Hider, Layout, Loader, Message, Owner, Row, Shader,
-    Synchronized,
+    Synchronized, Taker,
 };
-pub use group::{Alone, Hidden, References, group, references};
+pub use group::{Alone, Fills, Hidden, References, group, references};
 pub use lowering::{Changed, Held, Lowering, Project, ProjectScript, ScriptEdit, rows_path};
 pub use migrated::migrated;
 pub use modules::{ljos_module_as_is, ljos_module_for, ljos_module_lacks};
@@ -282,10 +282,38 @@ pub struct Root {
     /// type binds Qt's names on it, as written: the type is Qt's, and Ljós
     /// reads its names as its file declares them.
     pub kept: bool,
+    /// Whether its file is kept for a reason of its own, whatever the files
+    /// that use it are: what it lays out is Qt's to lay out.
+    pub kept_alone: bool,
     /// The modules its file imports under the name the type it is written
     /// as is qualified with (`QtQuick.Templates` for `T.Button`), in which
     /// alone that type is looked up.
     pub under: Vec<String>,
+    /// The property it declares as its default, which takes the children an
+    /// object of its type is written with.
+    pub takes: Option<String>,
+    /// Its aliases to a member of an object of its file, through one of
+    /// which that object may be given children.
+    pub gives: Vec<Gives>,
+}
+
+/// An alias a root object declares: `default property alias content:
+/// below.data` gives what is given to `content` to the object `below`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gives {
+    /// The alias (`content`).
+    pub name: String,
+    /// The type of the object it is of, as its file writes it
+    /// (`ColumnLayout`).
+    pub to: String,
+    /// The member of that object (`data`), which may be an alias of its
+    /// own.
+    pub through: String,
+}
+
+/// Whether `member` of an item is its children.
+pub(crate) fn holds_children(member: &str) -> bool {
+    matches!(member, "data" | "children")
 }
 
 /// What the pass needs to know of the project the file is in: for a type a
@@ -506,7 +534,7 @@ pub fn lower_as(source: &str, stem: &str, locals: &dyn Locals) -> Outcome {
 fn lower_file(source: &str, stem: Option<&str>, locals: &dyn Locals) -> Outcome {
     let allocator = Allocator::default();
     let parsed = ljos_syntax::parse(&allocator, source);
-    lower_parsed(source, &parsed, stem, locals, &BTreeSet::new(), None)
+    lower_parsed(source, &parsed, stem, locals, &BTreeSet::new(), None).0
 }
 
 /// Every reason the pass keeps `source` as it is, in the order they stand
@@ -544,7 +572,9 @@ pub(crate) fn ordered(every: &mut Vec<Kept>) {
 /// [`lower_file`] of a file parsed already, so that what else is read of
 /// it ([`root_in`], [`group::references_in`]) is read from the same parse.
 /// `named` are the texts whose `qsTr` without a disambiguation takes the
-/// file's context ([`Translations::named`]).
+/// file's context ([`Translations::named`]). With the outcome are the
+/// arrangements of other files that lay out what the file writes, as far as
+/// it is read: a kept file is read to its end where `every` is asked for.
 fn lower_parsed(
     source: &str,
     parsed: &ljos_syntax::Parsed<'_>,
@@ -552,9 +582,12 @@ fn lower_parsed(
     locals: &dyn Locals,
     named: &BTreeSet<String>,
     every: Option<&mut Vec<Kept>>,
-) -> Outcome {
-    let outcome = lower_parsed_once(source, parsed, stem, locals, named, every.is_some());
-    let (outcome, reasons) = outcome;
+) -> (Outcome, Vec<group::Fills>) {
+    let Read {
+        outcome,
+        reasons,
+        fills,
+    } = lower_parsed_once(source, parsed, stem, locals, named, every.is_some());
     if let Some(every) = every {
         every.extend(reasons);
         if let Outcome::Kept(kept) = &outcome {
@@ -562,7 +595,26 @@ fn lower_parsed(
         }
         ordered(every);
     }
-    outcome
+    (outcome, fills)
+}
+
+/// What the pass makes of a file, read once.
+struct Read {
+    outcome: Outcome,
+    /// Where every reason is asked for, each past the first.
+    reasons: Vec<Kept>,
+    fills: Vec<group::Fills>,
+}
+
+impl Read {
+    /// A file kept before what is in it is read.
+    fn unread(outcome: Outcome) -> Read {
+        Read {
+            outcome,
+            reasons: Vec::new(),
+            fills: Vec::new(),
+        }
+    }
 }
 
 /// [`lower_parsed`], and where `every`, each reason past the first.
@@ -573,21 +625,25 @@ fn lower_parsed_once(
     locals: &dyn Locals,
     named: &BTreeSet<String>,
     every: bool,
-) -> (Outcome, Vec<Kept>) {
+) -> Read {
     if !parsed.is_ok() {
         // The compiler says what is wrong with the file as written.
-        return (kept(Cause::Unparsed, 0), Vec::new());
+        return Read::unread(kept(Cause::Unparsed, 0));
     }
     match unalias::unalias(source, &parsed.document, &parsed.comments, every) {
         None => lower_unaliased(source, parsed, stem, locals, named, &[], every),
-        Some(Err(kept)) => (Outcome::Kept(kept), Vec::new()),
+        Some(Err(kept)) => Read::unread(Outcome::Kept(kept)),
         Some(Ok(mut unaliased)) => {
             let allocator = Allocator::default();
             let again = ljos_syntax::parse(&allocator, &unaliased.text);
             if !again.is_ok() {
-                return (kept(Cause::Unparsed, 0), Vec::new());
+                return Read::unread(kept(Cause::Unparsed, 0));
             }
-            let (outcome, mut reasons) = lower_unaliased(
+            let Read {
+                outcome,
+                mut reasons,
+                fills,
+            } = lower_unaliased(
                 &unaliased.text,
                 &again,
                 stem,
@@ -616,7 +672,11 @@ fn lower_parsed_once(
                 every.append(&mut unaliased.kept);
                 ordered(&mut every);
                 let first = every.remove(0);
-                return (Outcome::Kept(first), every);
+                return Read {
+                    outcome: Outcome::Kept(first),
+                    reasons: every,
+                    fills,
+                };
             }
             let outcome = match outcome {
                 Outcome::Unchanged => Outcome::Unchanged,
@@ -638,7 +698,11 @@ fn lower_parsed_once(
                     Outcome::Lowered(lowered)
                 }
             };
-            (outcome, reasons)
+            Read {
+                outcome,
+                reasons,
+                fills,
+            }
         }
     }
 }
@@ -654,16 +718,18 @@ fn lower_unaliased(
     named: &BTreeSet<String>,
     aliased: &[unalias::Named],
     every: bool,
-) -> (Outcome, Vec<Kept>) {
+) -> Read {
     let modules = match Modules::new() {
         Ok(modules) => modules,
-        Err(module) => return (kept(Cause::NoDescription { module }, 0), Vec::new()),
+        Err(module) => return Read::unread(kept(Cause::NoDescription { module }, 0)),
     };
     let mut pass = Pass {
         source,
         scope: scope::Scope::new(modules, locals),
         read: HashSet::new(),
         fonts: Vec::new(),
+        given_ids: HashSet::new(),
+        fills: Vec::new(),
         ints: Vec::new(),
         id_typed: Vec::new(),
         here_typed: Vec::new(),
@@ -710,6 +776,12 @@ fn lower_unaliased(
     pass.unqualified = unqualified.found;
     let done = pass.document(&parsed.document);
     let reasons = pass.every.take().unwrap_or_default();
+    let fills = std::mem::take(&mut pass.fills);
+    let read = |outcome, reasons| Read {
+        outcome,
+        reasons,
+        fills,
+    };
     // A reason noted past is one the file is kept for, though the pass
     // read on to the end of it.
     let done = match (done, reasons.first()) {
@@ -726,13 +798,13 @@ fn lower_unaliased(
             changes.dedup();
             messages::fill(source, &mut changes, &pass.filled);
             if let Some(at) = into_requests(&changes, &pass.requests) {
-                return (kept(Cause::Xhr(Xhr::Moved), at), reasons);
+                return read(kept(Cause::Xhr(Xhr::Moved), at), reasons);
             }
             let text = ljos_edit::splice(source, &changes);
             let allocator = Allocator::default();
             let again = ljos_syntax::parse(&allocator, &text);
             if !again.is_ok() {
-                return (kept(Cause::LoweredUnparsed, 0), reasons);
+                return read(kept(Cause::LoweredUnparsed, 0), reasons);
             }
             let modules = match (stem, pass.tables.is_empty()) {
                 (Some(stem), false) => vec![(
@@ -752,7 +824,7 @@ fn lower_unaliased(
         }
         Err(kept) => Outcome::Kept(kept),
     };
-    (outcome, reasons)
+    read(outcome, reasons)
 }
 
 /// Where an edit other than a request's reaches into what writing the
@@ -843,6 +915,50 @@ fn root_in(parsed: &ljos_syntax::Parsed<'_>) -> Option<Root> {
             root.under = under;
         }
     }
+    // The object an alias gives to may be written as `L.RowLayout` too, or
+    // be of an inline component of the file's, which no other file knows by
+    // that name.
+    let inline = inline_roots(&parsed.document.root);
+    let mut gives = Vec::new();
+    for mut given in std::mem::take(&mut root.gives) {
+        // Bounded: a component based on itself is not followed for ever.
+        for _ in 0..=inline.len() {
+            let Some((_, component)) = inline.iter().find(|(name, _)| *name == given.to) else {
+                break;
+            };
+            let on = (component.gives.iter())
+                .find(|on| on.name == given.through && !holds_children(&given.through));
+            match on {
+                Some(on) => {
+                    given.to.clone_from(&on.to);
+                    given.through.clone_from(&on.through);
+                }
+                None => given.to.clone_from(&component.type_name),
+            }
+        }
+        if let Some((qualifier, name)) = given.to.split_once('.') {
+            let under: Vec<String> = parsed
+                .document
+                .imports
+                .iter()
+                .filter(|import| import.alias.as_ref().is_some_and(|a| a.name == qualifier))
+                .filter_map(|import| match &import.source {
+                    LjosImportSource::Module(uri) => Some(uri.to_string()),
+                    LjosImportSource::Path(_) => None,
+                })
+                .collect();
+            let named = |uri: &String| {
+                qt_types::module(uri).is_some_and(|module| module.type_named(name).is_some())
+            };
+            if !under.iter().any(named) {
+                continue;
+            }
+            given.to = name.to_owned();
+            root.imports.extend(under);
+        }
+        gives.push(given);
+    }
+    root.gives = gives;
     root.imports_a_dir = parsed.document.imports.iter().any(|import| {
         import.alias.is_none()
             && matches!(&import.source, LjosImportSource::Path(path) if !group::is_script(path))
@@ -880,9 +996,88 @@ impl Root {
                 })
                 .collect(),
             kept: false,
+            kept_alone: false,
             under: Vec::new(),
+            takes: object.members.iter().find_map(|member| match member {
+                LjosMember::Property(property) if property.is_default => {
+                    Some(property.name.name.to_string())
+                }
+                _ => None,
+            }),
+            gives: gives(object),
         }
     }
+}
+
+/// The aliases `object` declares to a member of an object in it.
+fn gives(object: &LjosObject<'_>) -> Vec<Gives> {
+    object
+        .members
+        .iter()
+        .filter_map(|member| {
+            let LjosMember::Property(property) = member else {
+                return None;
+            };
+            let (id, through) = aliased_member(property)?;
+            Some(Gives {
+                name: property.name.name.to_string(),
+                to: object_of_id(object, id)?.type_name.to_string(),
+                through: through.to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// The id and the member `property` is an alias of: `below` and `data` of
+/// `property alias content: below.data`.
+fn aliased_member<'o>(property: &'o LjosPropertyDeclaration<'_>) -> Option<(&'o str, &'o str)> {
+    if property.type_name.as_ref()?.name.as_simple() != Some("alias") {
+        return None;
+    }
+    let Some(LjosBindingValue::Expression(Expression::StaticMemberExpression(of))) =
+        &property.value
+    else {
+        return None;
+    };
+    let Expression::Identifier(id) = &of.object else {
+        return None;
+    };
+    Some((id.name.as_str(), of.property.name.as_str()))
+}
+
+/// The object `id` names in `object` or in what is written in it; an inline
+/// component's ids are its own.
+fn object_of_id<'o, 'a>(object: &'o LjosObject<'a>, id: &str) -> Option<&'o LjosObject<'a>> {
+    if object_id(object) == Some(id) {
+        return Some(object);
+    }
+    let within = |value: &'o LjosBindingValue<'a>| match value {
+        LjosBindingValue::Object(o) => object_of_id(o, id),
+        LjosBindingValue::Objects(all) => all.iter().find_map(|o| object_of_id(o, id)),
+        LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => None,
+    };
+    object.members.iter().find_map(|member| match member {
+        LjosMember::Object(child) => object_of_id(child, id),
+        LjosMember::Binding(binding) => within(&binding.value),
+        LjosMember::Property(property) => property.value.as_ref().and_then(within),
+        _ => None,
+    })
+}
+
+/// Each inline component written in `object`, by its name, with its root.
+fn inline_roots(object: &LjosObject<'_>) -> Vec<(String, Root)> {
+    let mut found = Vec::new();
+    for member in &object.members {
+        match member {
+            LjosMember::InlineComponent(component) => {
+                found.push((component.name.name.to_string(), Root::of(&component.object)));
+                found.extend(inline_roots(&component.object));
+            }
+            LjosMember::Object(child) => found.extend(inline_roots(child)),
+            _ => {}
+        }
+    }
+    found
 }
 
 fn kept(cause: Cause, at: usize) -> Outcome {
@@ -973,6 +1168,11 @@ struct Pass<'s> {
     /// or an `alias` (`property alias face: label.font`): what a script may
     /// hold a font in.
     fonts: Vec<String>,
+    /// The ids of the objects an alias gives children to, which the files
+    /// that use this one write.
+    given_ids: HashSet<String>,
+    /// The arrangements of other files that lay out what this one writes.
+    fills: Vec<group::Fills>,
     /// The properties the file declares, and whether each is an `int`: a
     /// count `plural` reads as Qt does (docs/DIALECT.md §4.13).
     ints: Vec<(String, bool)>,
@@ -1213,6 +1413,8 @@ impl<'s> Pass<'s> {
             .iter()
             .flat_map(|c| c.replaced.iter().cloned())
             .collect();
+        // What a copy writes of its own: the rest is the file's text.
+        let mut written = self.changes.clone();
         for copied in std::mem::take(&mut self.copies) {
             let mut made = copied.made;
             made.extend(
@@ -1221,6 +1423,11 @@ impl<'s> Pass<'s> {
                     .filter(|c| copied.ranges.iter().any(|r| rules::within(&c.range, r)))
                     .cloned(),
             );
+            written.push(Change {
+                range: copied.end..copied.end,
+                replacement: copied.into.to_owned(),
+            });
+            written.extend(made.iter().cloned());
             let texts: Vec<String> = copied
                 .ranges
                 .iter()
@@ -1233,6 +1440,7 @@ impl<'s> Pass<'s> {
         }
         for change in lowered {
             if !replaced.iter().any(|r| rules::within(&change.range, r)) {
+                written.push(change.clone());
                 self.changes.push(change);
             }
         }
@@ -1242,6 +1450,9 @@ impl<'s> Pass<'s> {
         // Only now is it known whether the lowered file imports Ljos.Core.
         let waits = self.scope.core_waits();
         self.read_on(waits)?;
+        for kept in self.taken_names(&written) {
+            self.read_on(Err(kept))?;
+        }
         // On the import's line, so every line stays where it was. Each Qt
         // import takes the line of the Ljós module it lowers to, or is
         // emptied ([`modules::lines`]). The `shared` line has the pragma
@@ -1291,6 +1502,36 @@ impl<'s> Pass<'s> {
             .collect();
         self.changes.extend(edits);
         Ok(true)
+    }
+
+    /// Where the names of Ljós's types that `written` brings into the file
+    /// are something else in it, in the order of the file. Every rule's
+    /// text is looked at here, so none has to ask for itself.
+    fn taken_names(&self, written: &[Change]) -> Vec<Kept> {
+        let mut found: Vec<(usize, &str, Taker)> = Vec::new();
+        for change in written {
+            let was: Vec<&str> = type_words(&self.source[change.range.clone()]).collect();
+            let now: Vec<&str> = type_words(&change.replacement).collect();
+            for name in &now {
+                // What the replaced text said already is the file's own.
+                let times = |of: &[&str]| of.iter().filter(|n| *n == name).count();
+                let at = change.range.start;
+                if times(&now) > times(&was)
+                    && !found.iter().any(|(a, n, _)| *a == at && n == name)
+                    && let Some(by) = self.scope.taken(name, at)
+                {
+                    found.push((at, *name, by));
+                }
+            }
+        }
+        found.sort_by_key(|(at, ..)| *at);
+        found
+            .into_iter()
+            .map(|(at, name, by)| {
+                let name = name.to_owned();
+                self.no(Cause::NameTaken { name, by }, at)
+            })
+            .collect()
     }
 
     /// Whether `object` is of a type that shows a model with a delegate.
@@ -1400,6 +1641,11 @@ impl<'s> Pass<'s> {
                             property.name.name.to_string(),
                             type_name.name.as_simple() == Some("int"),
                         ));
+                    }
+                    if let Some((id, through)) = aliased_member(property)
+                        && holds_children(through)
+                    {
+                        self.given_ids.insert(id.to_owned());
                     }
                     if let Some(value) = &property.value {
                         self.collect_value(value);
@@ -1665,6 +1911,24 @@ impl<'s> Pass<'s> {
         for rule in rules::rules_of(ty) {
             match rule.object(object, ty, a_root, self) {
                 Ok(changes) => self.changes.extend(changes),
+                Err(kept) => self.read_on(Err(kept))?,
+            }
+        }
+        for filled in arrange::content(object, self) {
+            if !filled.content.kept && !matches!(&filled.done, Ok(changes) if changes.is_empty()) {
+                self.fills.push(group::Fills {
+                    through: filled.content.through,
+                    qt: filled.content.qt.name,
+                    ljos: filled.ljos,
+                });
+            }
+            match filled.done {
+                Ok(changes) if changes.is_empty() => {}
+                Ok(changes) => {
+                    // The file may import nothing else of the layouts.
+                    self.scope.modules.names(Ljos::Layout);
+                    self.changes.extend(changes);
+                }
                 Err(kept) => self.read_on(Err(kept))?,
             }
         }
@@ -2047,7 +2311,7 @@ impl<'s> Pass<'s> {
                 return self.look_attached(look, binding, scope, root);
             }
             self.scope.attached_layout(first, at)?;
-            if let Some(new) = rules::new_name(first)
+            if let Some(new) = self.scope.renamed_type(first)
                 && let Some(range) = part_range(self.source, name, 0)
             {
                 self.change(range, new);
@@ -2843,22 +3107,7 @@ impl rules::File for Pass<'_> {
         // 17th step may reach the type of Qt's the 16th file is built on,
         // not another file.
         for step in 0..=16 {
-            let base = match &written {
-                None => match self.qt_type(&name) {
-                    Some(qt) => {
-                        if let Some(found) = &mut found {
-                            found.qt = Some(qt);
-                        }
-                        break;
-                    }
-                    None => match self.scope.local_root_home(&name) {
-                        Some((root, home)) => Base::File(Box::new(root), home),
-                        None => Base::Stop,
-                    },
-                },
-                Some((home, root)) => self.scope.step_in(home, root, &name),
-            };
-            let (root, home) = match base {
+            let (root, home) = match self.base_in(written.as_ref(), &name) {
                 Base::Qt(_, qt) => {
                     if let Some(found) = &mut found {
                         found.qt = Some(qt);
@@ -2890,6 +3139,83 @@ impl rules::File for Pass<'_> {
         }
         found
     }
+
+    fn content_of(&self, name: &str, through: Option<&str>) -> Option<rules::Content> {
+        let mut name = name.to_owned();
+        let mut through = through.map(str::to_owned);
+        let mut written: Option<(Home, Root)> = None;
+        let (mut kept, mut counted) = (false, false);
+        let mut names = Vec::new();
+        // As far as `file_root` follows what a file is built on.
+        for step in 0..=16 {
+            let (root, home) = match self.base_in(written.as_ref(), &name) {
+                // An object of Qt's own type holds what it is written with:
+                // its own rule reads that.
+                Base::Qt(..) if step == 0 => return None,
+                Base::Qt(_, qt) => {
+                    let children = through.as_deref().is_none_or(holds_children);
+                    return children.then_some(rules::Content {
+                        qt,
+                        kept,
+                        counted: counted && qt.module == "QtQuick" && qt.name == "Grid",
+                        through: names,
+                    });
+                }
+                Base::Native(_) | Base::AsWritten(_) | Base::Stop => return None,
+                Base::File(root, home) => (*root, home),
+            };
+            kept = root.kept_alone;
+            names.push(name.clone());
+            let member = through.take().or_else(|| root.takes.clone());
+            let gives = member
+                .as_deref()
+                .and_then(|member| root.gives.iter().find(|gives| gives.name == member));
+            match (gives, member) {
+                (Some(gives), _) => {
+                    name.clone_from(&gives.to);
+                    through = Some(gives.through.clone());
+                    // Its own file reads what it binds.
+                    counted = false;
+                }
+                // A property of its own that is no such alias holds them.
+                (None, Some(member)) if root.properties.contains(&member) => return None,
+                (None, member) => {
+                    if root.type_name == name {
+                        return None;
+                    }
+                    let binds = |n: &str| root.bindings.iter().any(|b| b == n);
+                    counted |= ["spacing", "columnSpacing", "rowSpacing"]
+                        .into_iter()
+                        .any(binds)
+                        || (binds("rows") && binds("columns"));
+                    name.clone_from(&root.type_name);
+                    through = member;
+                }
+            }
+            written = (home != Home::Here || written.is_some()).then_some((home, root));
+        }
+        None
+    }
+
+    fn is_given(&self, id: &str) -> bool {
+        self.given_ids.contains(id)
+    }
+}
+
+impl Pass<'_> {
+    /// What `name` is: in this file, or where `written`'s root is written.
+    fn base_in(&self, written: Option<&(Home, Root)>, name: &str) -> Base {
+        match written {
+            None => match rules::File::qt_type(self, name) {
+                Some(qt) => Base::Qt(Qt::Quick, qt),
+                None => match self.scope.local_root_home(name) {
+                    Some((root, home)) => Base::File(Box::new(root), home),
+                    None => Base::Stop,
+                },
+            },
+            Some((home, root)) => self.scope.step_in(home, root, name),
+        }
+    }
 }
 
 /// What an animation in an object of type `ty` moves, when it names no
@@ -2912,6 +3238,19 @@ fn animating(ty: Ty, around: Animating) -> Animating {
     } else {
         Animating::None
     }
+}
+
+/// The capitalised words of `text` read on their own (`Font` of
+/// `Font.Bold`), which are the names of types where they are code.
+fn type_words(text: &str) -> impl Iterator<Item = &str> {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let mut before = None;
+    text.split_inclusive(move |c: char| !is_word(c))
+        .filter_map(move |piece| {
+            let word = piece.trim_end_matches(|c: char| !is_word(c));
+            let off = std::mem::replace(&mut before, piece.chars().next_back()) == Some('.');
+            (!off && word.starts_with(|c: char| c.is_ascii_uppercase())).then_some(word)
+        })
 }
 
 /// What a rule copies into an object it makes ([`rules::Child`]).
@@ -4029,7 +4368,7 @@ impl<'a> Visit<'a> for Script<'_, '_> {
         // anything else the name is a key of its own (`config.Drag`), and a
         // type that attaches nothing is never read off an object.
         if name.starts_with(|c: char| c.is_ascii_uppercase())
-            && let Some(new) = rules::new_name(name)
+            && let Some(new) = self.pass.scope.renamed_type(name)
             && self
                 .pass
                 .scope
@@ -4160,6 +4499,15 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                     it.span.start,
                 );
             } else if let Some(new) = self.pass.scope.renamed_type(name) {
+                if self.own.binds(new, it.span.start) {
+                    self.keep(
+                        Cause::NameTaken {
+                            name: new.to_owned(),
+                            by: Taker::Local,
+                        },
+                        it.span.start,
+                    );
+                }
                 self.pass
                     .change(it.span.start as usize..it.span.end as usize, new);
             // QtQuick.Layouts' names are looked at below: a `GridLayout`'s

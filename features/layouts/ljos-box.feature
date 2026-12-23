@@ -72,6 +72,106 @@ Feature: Ljós's one arrangement: Row, Column and Box
         | b    | 45  | 290   |
         | c    | 340 | 60    |
 
+    # Measured with qml6: the cells of a RowLayout 40 high whose highest child is 46 are 46 high,
+    # and a child that fills one is too, past the layout's edge. A ColumnLayout's are as wide.
+    @qt-parity
+    Scenario Outline: A child fills a cell as large as a layout smaller than its children has it
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        <layout> {
+          width: <across>; height: <along>
+          Rectangle { implicitWidth: <width>; implicitHeight: <height> }
+          Rectangle { objectName: "filler"; Layout.fillWidth: true; Layout.fillHeight: true }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "width" of "filler" is <filled>
+      And the property "height" of "filler" is <filled high>
+
+      Examples:
+        | layout       | across | along | width | height | filled | filled high |
+        | RowLayout    | 70     | 40    | 20    | 46     | 45     | 46          |
+        | ColumnLayout | 40     | 70    | 46    | 20     | 46     | 45          |
+
+    # What a nested layout needs for its children and their gap counts as a child's size does.
+    @qt-parity
+    Scenario Outline: A child fills a <layout> as large as the <inner> beside it needs
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        <layout> {
+          width: <across>; height: <along>
+          <inner> {
+            <columns>
+            Rectangle { implicitWidth: 20; implicitHeight: 20 }
+            Rectangle { implicitWidth: 20; implicitHeight: 20 }
+          }
+          Rectangle { objectName: "filler"; Layout.fillWidth: true; Layout.fillHeight: true }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "width" of "filler" is <filled>
+      And the property "height" of "filler" is <filled high>
+
+      Examples:
+        | layout       | across | along | inner        | columns    | filled | filled high |
+        | RowLayout    | 100    | 40    | ColumnLayout |            | 75     | 45          |
+        | RowLayout    | 100    | 40    | GridLayout   | columns: 1 | 75     | 45          |
+        | ColumnLayout | 40     | 100   | RowLayout    |            | 45     | 75          |
+
+    # One that fills counts with its least size, which is none, whether it stops at a maximum or not.
+    @qt-parity
+    Scenario Outline: A child fills a <layout> as large as a nested <inner> with a bounded filler needs
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        <layout> {
+          width: <across>; height: <along>
+          <inner> {
+            <columns>
+            Rectangle { implicitWidth: <width>; implicitHeight: <height> }
+            Rectangle { implicitWidth: 20; implicitHeight: 20; <fill>: true; <maximum>: 30 }
+            Rectangle { implicitWidth: 20; implicitHeight: 20; <fill>: true }
+          }
+          Rectangle { objectName: "filler"; Layout.fillWidth: true; Layout.fillHeight: true }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "width" of "filler" is <filled>
+      And the property "height" of "filler" is <filled high>
+
+      Examples:
+        | layout       | across | along | inner        | columns    | width | height | fill              | maximum              | filled | filled high |
+        | RowLayout    | 100    | 40    | ColumnLayout |            | 20    | 42     | Layout.fillHeight | Layout.maximumHeight | 75     | 52          |
+        | RowLayout    | 100    | 40    | GridLayout   | columns: 1 | 20    | 42     | Layout.fillHeight | Layout.maximumHeight | 75     | 52          |
+        | ColumnLayout | 40     | 100   | RowLayout    |            | 42    | 20     | Layout.fillWidth  | Layout.maximumWidth  | 52     | 75          |
+
+    @ljos-only
+    Scenario Outline: The same children in a Ljós <box> smaller than they are
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        <box> {
+          width: <across>; height: <along>
+          spacing: 5
+          Rectangle { implicitWidth: <width>; implicitHeight: <height> }
+          Rectangle { objectName: "filler"; Layout.fillWidth: true; Layout.fillHeight: true }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "width" of "filler" is <filled>
+      And the property "height" of "filler" is <filled high>
+
+      Examples:
+        | box    | across | along | width | height | filled | filled high |
+        | Row    | 70     | 40    | 20    | 46     | 45     | 46          |
+        | Column | 40     | 70    | 46    | 20     | 46     | 45          |
+
     # Qt's RowLayout shares room out in whole pixels: three children that fill 100 are 33, 34
     # and 33 wide (qml6). Ljós's Row does too, so a filled bar's edges fall on pixels.
     @qt-parity
@@ -557,6 +657,71 @@ Feature: Ljós's one arrangement: Row, Column and Box
       Then the property "innerMinimum" of "row" is 70
       And the property "width" of "inner" is 70
       And the property "implicitWidth" of "row" is 70
+
+    # The inner box is complete before the outer one is, which then measures the child before it.
+    # Measured with qml6: a RowLayout and a ColumnLayout do the same.
+    @ljos-only
+    Scenario Outline: A <box> gives a child that fills its size beside a <inner>
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        <box> {
+          Rectangle { objectName: "first"; implicitWidth: 46; implicitHeight: 46; <fill>: true }
+          <inner> { Rectangle { implicitWidth: 90; implicitHeight: 70 } }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "width" of "first" is 46
+      And the property "height" of "first" is 46
+
+      Examples:
+        | box    | inner  | fill              |
+        | Row    | Column | Layout.fillWidth  |
+        | Column | Row    | Layout.fillHeight |
+
+    @ljos-only
+    Scenario: Boxes that fill one another are as high as the child in the last
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Row {
+          objectName: "row"
+          Column {
+            Layout.fillHeight: true
+            Row {
+              Layout.fillHeight: true
+              Rectangle { objectName: "inner"; width: 10; height: 46; Layout.fillHeight: true }
+            }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "height" of "row" is 46
+      And the property "height" of "inner" is 46
+
+    # A box none of whose children has a `Layout` only places them, so it is as wide as the layout
+    # makes it. A child that takes its width from the box gives it none back.
+    @ljos-only
+    Scenario: A Ljós Column in a ColumnLayout is as wide as the layout makes it
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        import Ljos.Layout as L
+        ColumnLayout {
+          width: 200
+          L.Column {
+            objectName: "column"
+            Layout.fillWidth: true
+            Rectangle { width: parent.width; height: 60 }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "width" of "column" is 200
+      And the property "height" of "column" is 60
 
   Rule: A Box turns
 
@@ -1275,3 +1440,219 @@ Feature: Ljós's one arrangement: Row, Column and Box
         """
       When the author runs "ljos migrate ."
       Then the command's output mentions "kept ./Main.qml:4:31: it uses `effectiveLayoutDirection`, which only Qt's positioners have"
+
+    # Measured with qml6: the blue child is 45x46 in the row and 46x45 in the column.
+    @ljos-only @headless
+    Scenario Outline: A <layout> smaller than its children is lowered and draws the same
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          width: 100; height: 100
+          <layout> {
+            width: <width>; height: <height>
+            Rectangle { color: "red"; implicitWidth: <wide>; implicitHeight: <high> }
+            Rectangle { color: "blue"; Layout.fillWidth: true; Layout.fillHeight: true }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      When the author runs "ljos render . --entry Main --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --entry Main --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
+      Examples:
+        | layout       | width | height | wide | high |
+        | RowLayout    | 70    | 40     | 20   | 46   |
+        | ColumnLayout | 40    | 70     | 46   | 20   |
+
+    # Measured with qml6: the blue child is 75x45 beside the column and the grid, and 45x75 under
+    # the row.
+    @ljos-only @headless
+    Scenario Outline: A <layout> smaller than the <inner> in it is lowered and draws the same
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          width: 120; height: 120
+          <layout> {
+            width: <width>; height: <height>
+            <inner> {
+              <columns>
+              Rectangle { color: "red"; implicitWidth: 20; implicitHeight: 20 }
+              Rectangle { color: "green"; implicitWidth: 20; implicitHeight: 20 }
+            }
+            Rectangle { color: "blue"; Layout.fillWidth: true; Layout.fillHeight: true }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      When the author runs "ljos render . --entry Main --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --entry Main --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
+      Examples:
+        | layout       | width | height | inner        | columns    |
+        | RowLayout    | 100   | 40     | ColumnLayout |            |
+        | RowLayout    | 100   | 40     | GridLayout   | columns: 1 |
+        | ColumnLayout | 40    | 100    | RowLayout    |            |
+
+    # A filler with a maximum beside one without lets the layout they are in grow (#1646), here to
+    # less than its children need. Measured with qml6: the blue child is 75x52 beside the column and
+    # the grid, and 52x75 under the row.
+    @ljos-only @headless
+    Scenario Outline: A <layout> smaller than a nested <inner> with a bounded filler is lowered and draws the same
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          width: 120; height: 120
+          <layout> {
+            width: <width>; height: <height>
+            <inner> {
+              <columns>
+              Rectangle { color: "red"; implicitWidth: <wide>; implicitHeight: <high> }
+              Rectangle { color: "green"; implicitWidth: 20; implicitHeight: 20; <fill>: true; <maximum>: 30 }
+              Rectangle { color: "orange"; implicitWidth: 20; implicitHeight: 20; <fill>: true }
+            }
+            Rectangle { color: "blue"; Layout.fillWidth: true; Layout.fillHeight: true }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      When the author runs "ljos render . --entry Main --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --entry Main --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
+      Examples:
+        | layout       | width | height | inner        | columns    | wide | high | fill              | maximum              |
+        | RowLayout    | 100   | 40     | ColumnLayout |            | 20   | 42   | Layout.fillHeight | Layout.maximumHeight |
+        | RowLayout    | 100   | 40     | GridLayout   | columns: 1 | 20   | 42   | Layout.fillHeight | Layout.maximumHeight |
+        | ColumnLayout | 40    | 100    | RowLayout    |            | 42   | 20   | Layout.fillWidth  | Layout.maximumWidth  |
+
+    # Qt's positioner in a layout may be made smaller than its children, where Ljós's box asks for
+    # the room they need. Measured with qml6: the row is 40 wide, and the blue child too.
+    @ljos-only @headless
+    Scenario: A Row positioner that fills a narrower ColumnLayout is lowered to one that may be small
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          width: 100; height: 40
+          ColumnLayout {
+            width: 40
+            Row { Layout.fillWidth: true; Rectangle { color: "red"; width: 60; height: 10 } }
+            Rectangle { color: "blue"; Layout.fillWidth: true; implicitHeight: 10 }
+          }
+        }
+        """
+      When the author runs "ljos render . --entry Main --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --entry Main --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+      When the author runs "ljos migrate --write ."
+      Then the file "Main.ljos" mentions "Row { Layout.minimumWidth: 0; Layout.fillWidth: true;"
+
+  Rule: What a file gives another's layout is lowered as that layout lays it out
+
+    # Qt's RowLayout centres the child, which Ljós's Row does where it is told to.
+    @ljos-only @headless
+    Scenario Outline: A child given to the RowLayout of another file, <how>, is centred still
+      Given the file "Field.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        <field>
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          width: 100; height: 60
+          Field {
+            Rectangle { color: "red"; width: 20; height: 50 }
+            Rectangle { color: "blue"; width: 20; height: 10 }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "2 files, 2 lowered, 0 kept"
+      When the author runs "ljos render . --entry Main --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --entry Main --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
+      Examples:
+        | how              | field                                                                    |
+        | its root         | RowLayout { Item { Layout.fillWidth: true } }                            |
+        | through an alias | Item { default property alias content: row.data; RowLayout { id: row } } |
+
+    # The layout given the children grows in the one it is in where one of them fills, which its
+    # file does not show. Measured with qml6: the red child is 200x60.
+    @ljos-only @headless
+    Scenario: A Column given to a layout in another file's layout draws what it did
+      Given the file "Field.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          default property alias content: below.data
+          ColumnLayout {
+            width: parent.width
+            ColumnLayout { id: below; Layout.fillWidth: true }
+          }
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Rectangle {
+          width: 200; height: 100
+          Field {
+            width: parent.width
+            Column {
+              Layout.fillWidth: true
+              Rectangle { width: parent.width; height: 60; color: "red" }
+            }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "kept ./Field.qml:7:5: files that use this one give this `ColumnLayout` children, and in a `ColumnLayout` it grows only where one of them fills; if none should, give it `Layout.fillWidth: false`"
+      And the command's output mentions "would lower ./Main.qml"
+      When the author runs "ljos render . --entry Main --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --entry Main --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
+    # Main stays Qt's for its worker, so its child of the row says no alignment.
+    @ljos-only @headless
+    Scenario: A layout that a kept file gives children to is kept with it
+      Given the file "Field.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          default property alias content: row.data
+          RowLayout { id: row }
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          WorkerScript { }
+          Field {
+            Rectangle { width: 20; height: 50 }
+            Rectangle { width: 20; height: 10 }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "2 files, 0 lowered, 2 kept"
+      And the command's output mentions "`Main.qml` is kept and gives its `RowLayout` children written for Qt's, which Ljós's `Row` would lay out otherwise"

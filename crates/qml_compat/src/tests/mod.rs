@@ -24,6 +24,7 @@ mod scene3d;
 mod sensors;
 mod shapes;
 mod states;
+mod taken;
 mod text;
 mod timeline;
 mod tools;
@@ -526,6 +527,7 @@ fn alone(source: &str) -> Alone {
 fn alone_in(source: &str, locals: &dyn Locals) -> Alone {
     let mut references = references(source);
     references.reasons = reasons(source, None, locals);
+    references.fills = fills(source, locals);
     Alone {
         outcome: lower(source, locals),
         references,
@@ -533,6 +535,15 @@ fn alone_in(source: &str, locals: &dyn Locals) -> Alone {
         described: false,
         ljos: false,
     }
+}
+
+/// The arrangements of `locals` that lay out what `source` writes.
+fn fills(source: &str, locals: &dyn Locals) -> Vec<Fills> {
+    let allocator = Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, source);
+    let mut every = Vec::new();
+    let named = BTreeSet::new();
+    lower_parsed(source, &parsed, None, locals, &named, Some(&mut every)).1
 }
 
 /// What the pass makes of `source` in a program that starts with the

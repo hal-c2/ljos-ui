@@ -151,6 +151,13 @@ pub enum Cause {
         qt: &'static str,
         module: &'static str,
     },
+    /// The name of a type of Ljós's that the lowered file would write,
+    /// which `by` has there: `component Row: RowLayout { }` would be a
+    /// `Row` based on itself.
+    NameTaken {
+        name: String,
+        by: Taker,
+    },
     /// A name that is neither a file beside the file nor a type of the
     /// program's modules.
     NotBesideNorNative {
@@ -368,6 +375,31 @@ impl Hider {
             Hider::Directory => "which a type of a directory the file imports could be".into(),
             Hider::Beside => "which a file beside it has".into(),
             Hider::Word => "which the file names something else".into(),
+        }
+    }
+}
+
+/// What has the name of a type of Ljós's in the lowered file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Taker {
+    /// An inline component of the file.
+    Component,
+    /// A name the file imports something under.
+    Qualifier,
+    /// A type of an import after the line Ljós's module takes.
+    Import,
+    /// A variable of the script the name is written in.
+    Local,
+}
+
+impl Taker {
+    fn is(self) -> &'static str {
+        match self {
+            Taker::Component => "an inline component of the file",
+            Taker::Qualifier => "a name the file imports something under",
+            Taker::Import => "a type of an import of the file's",
+            Taker::Local => "a variable of the script",
         }
     }
 }
@@ -668,6 +700,25 @@ pub enum Layout {
     ChildrenThrough { qt: &'static str, through: String },
     /// A `Repeater`'s delegate the pass cannot read.
     RepeaterDelegate,
+    /// A child of an object of a file's type (`Field`), which that file
+    /// puts in its `qt`, and what of the child keeps it there.
+    Content {
+        name: String,
+        qt: &'static str,
+        cause: Box<Layout>,
+    },
+    /// A layout in a layout that files using this one give children to.
+    Given {
+        name: String,
+        qt: &'static str,
+        fill: &'static str,
+    },
+    /// The file's layout, whose children a kept file writes for Qt's.
+    GivenQt {
+        by: String,
+        qt: &'static str,
+        ljos: &'static str,
+    },
 }
 
 /// How Qt's `Grid` places children where Ljós's does not.
@@ -790,6 +841,12 @@ impl fmt::Display for Cause {
             Cause::AnotherIsLater { name, qt, module } => write!(
                 f,
                 "`{name}` is `{qt}`'s, but {module}, which the lowered file imports later, has a `{name}` that would be found first"
+            ),
+            Cause::NameTaken { name, by } => write!(
+                f,
+                "lowered, it names Ljós's `{name}` here, and `{name}` is {}: give that another \
+                 name",
+                by.is()
             ),
             Cause::NotBesideNorNative { name, modules } => write!(
                 f,
@@ -1292,6 +1349,19 @@ impl fmt::Display for Layout {
             Layout::RepeaterDelegate => {
                 f.write_str("the delegate of a `Repeater` is not one the pass can read")
             }
+            Layout::Content { name, qt, cause } => {
+                write!(f, "`{name}` puts it in its `{qt}`, where {cause}")
+            }
+            Layout::Given { name, qt, fill } => write!(
+                f,
+                "files that use this one give this `{name}` children, and in a `{qt}` it grows \
+                 only where one of them fills; if none should, give it `{fill}: false`"
+            ),
+            Layout::GivenQt { by, qt, ljos } => write!(
+                f,
+                "`{by}` is kept and gives its `{qt}` children written for Qt's, which Ljós's \
+                 `{ljos}` would lay out otherwise"
+            ),
         }
     }
 }

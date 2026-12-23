@@ -1185,3 +1185,40 @@ fn a_file_placed_in_a_kept_layout_the_pass_cannot_size_is_kept() {
         }
     }
 }
+
+/// A file whose layout is lowered lays out what a file that stays Qt's
+/// gives it otherwise, unless it is given nothing Ljós's needs told.
+#[test]
+fn a_kept_file_keeps_the_layout_it_gives_children() {
+    let field = "import QtQuick\nimport QtQuick.Layouts\nItem {\n    \
+                 default property alias content: row.data\n    RowLayout { id: row }\n}\n";
+    let locals = |name: &str| (name == "Field").then(|| crate::root(field).expect("a root"));
+    let group = |main: &str| {
+        group(&std::collections::BTreeMap::from([
+            ("Field".to_owned(), alone_in(field, &locals)),
+            ("Main".to_owned(), alone_in(main, &locals)),
+        ]))
+    };
+    let kept = "import QtQuick\nItem { WorkerScript { } Field { Rectangle { } } }\n";
+    let outcome = group(kept);
+    let Outcome::Kept(why) = &outcome["Field"] else {
+        panic!("{:?}", outcome["Field"]);
+    };
+    assert_eq!(
+        why.to_string(),
+        "`Main.qml` is kept and gives its `RowLayout` children written for Qt's, which Ljós's \
+         `Row` would lay out otherwise"
+    );
+    // One that gives it nothing, and one that is lowered with it.
+    for main in [
+        "import QtQuick\nItem { WorkerScript { } Field { } }\n",
+        "import QtQuick\nItem { Field { Rectangle { } } }\n",
+    ] {
+        let outcome = group(main);
+        assert!(
+            matches!(outcome["Field"], Outcome::Lowered(_)),
+            "{main}: {:?}",
+            outcome["Field"]
+        );
+    }
+}

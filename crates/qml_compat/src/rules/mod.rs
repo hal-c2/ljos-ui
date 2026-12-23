@@ -173,6 +173,23 @@ impl FileRoot {
     }
 }
 
+/// What holds the children written in an object of a file's type, as
+/// [`File::content_of`] has it.
+#[derive(Clone, Debug)]
+pub(crate) struct Content {
+    /// The type of Qt's of the object that holds them (`ColumnLayout`).
+    pub qt: &'static Type,
+    /// Whether the file that object is in stays in Qt's QML for a reason of
+    /// its own, so that Qt's type holds them still.
+    pub kept: bool,
+    /// Whether it is a root that spaces its cells, or bounds them both ways:
+    /// Qt's `Grid` measures one by how many children it has.
+    pub counted: bool,
+    /// The types followed to it, each as the file of the one before names
+    /// it: the last is of the file it is in.
+    pub through: Vec<String>,
+}
+
 /// A type of the program's own, as a rule sees it.
 pub(crate) struct NativeType {
     /// The module the file imports it from.
@@ -210,6 +227,15 @@ pub(crate) trait File {
     /// binds, with what the roots it is built on bind; `None` for a type
     /// that is neither.
     fn file_root(&self, name: &str) -> Option<FileRoot>;
+    /// What holds the children an object of the file or inline component
+    /// `name` is written with, or, given `through`, those that property is
+    /// bound to: the object of Qt's a default alias gives them to
+    /// (`default property alias content: below.data`), or the root itself.
+    /// `None` for a type of Qt's, and where the pass cannot follow them.
+    fn content_of(&self, name: &str, through: Option<&str>) -> Option<Content>;
+    /// Whether an alias of the file's gives the object of the id `id`
+    /// children, which the files that use this one write.
+    fn is_given(&self, id: &str) -> bool;
     /// Qt's QtQuick, as the file imports it.
     fn quick(&self) -> &'static Module;
     /// Ljós's Ljos.Ui, which the lowered file imports.
@@ -433,12 +459,13 @@ mod tests {
         // `groups` tests how a project's files lower together, and
         // `aliased` how a file that imports Qt's modules under a name
         // lowers, and `built` how a style's file lowers around the modules
-        // it is built from, which are the pass's own, not an area's;
-        // `unnamed` asks every area's types for their names.
+        // it is built from, and `taken` what a file has a name of Ljós's
+        // for, which are the pass's own, not an area's; `unnamed` asks
+        // every area's types for their names.
         let tests = areas_in(
             &crate_dir.join("src/tests"),
             "rs",
-            &["mod", "groups", "aliased", "built", "unnamed"],
+            &["mod", "groups", "aliased", "built", "taken", "unnamed"],
         );
         let status = areas_in(&crate_dir.join("../../docs/dialect/status"), "md", &[]);
         assert_eq!(renames, tests, "src/rules and src/tests name other areas");

@@ -68,6 +68,24 @@ pub struct References {
     /// layout is not known) where the first, which the outcome gives, does
     /// not. Empty for a file the pass lowers or leaves as it is.
     pub reasons: Vec<Kept>,
+    /// The arrangements of other files that lay out what the file writes,
+    /// where Ljós's would lay it out otherwise as it stands: the lowering
+    /// writes the difference out, and a file that is not lowered has none
+    /// of it.
+    pub fills: Vec<Fills>,
+}
+
+/// An arrangement of another file that lays out children a file writes
+/// (`Field { Text {} }`, whose default property is an alias to a
+/// `RowLayout`'s children).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fills {
+    /// The types that lead to it, each as the file of the one before names
+    /// it: the last is of the file it is in.
+    pub through: Vec<String>,
+    /// What Qt calls it (`RowLayout`), and what it is lowered to (`Row`).
+    pub qt: &'static str,
+    pub ljos: &'static str,
 }
 
 /// What a file does with the files it uses that the pass cannot read: a
@@ -804,7 +822,8 @@ pub struct Alone {
 /// lowered unless a file left as it is, or kept, binds on it a name its
 /// lowering renames, or a kept file whose dealings with the files it uses
 /// the pass cannot read ([`hides_its_uses`]) uses it, or uses a file that
-/// one uses. Then it is kept, saying which file keeps it.
+/// one uses, or one that stays Qt's QML gives an arrangement of its children
+/// written for Qt's ([`Fills`]). Then it is kept, saying which file keeps it.
 pub fn group(files: &BTreeMap<String, Alone>) -> BTreeMap<String, Outcome> {
     let uses = uses(files);
     let keys: Vec<&String> = files.keys().collect();
@@ -904,7 +923,11 @@ pub fn group(files: &BTreeMap<String, Alone>) -> BTreeMap<String, Outcome> {
     loop {
         let found: Vec<(usize, Cause)> = (0..keys.len())
             .filter(|&at| matches!(alone[at], Outcome::Lowered(_)))
-            .filter_map(|at| bound_as_qt(files, &alone, &keys, &uses, at).map(|c| (at, c)))
+            .filter_map(|at| {
+                let cause = bound_as_qt(files, &alone, &keys, &uses, at)
+                    .or_else(|| filled_as_qt(files, &alone, &keys, &uses, at))?;
+                Some((at, cause))
+            })
             .collect();
         if found.is_empty() {
             break;
@@ -914,6 +937,48 @@ pub fn group(files: &BTreeMap<String, Alone>) -> BTreeMap<String, Outcome> {
         }
     }
     files.keys().cloned().zip(alone).collect()
+}
+
+/// Why the file at `at`, which the pass lowered, is kept for a file written
+/// as it is in Qt's QML that gives one of its arrangements children: they
+/// are written for Qt's, which centres one across a row, say, where Ljós's
+/// does only what it is told.
+fn filled_as_qt(
+    files: &BTreeMap<String, Alone>,
+    alone: &[Outcome],
+    keys: &[&String],
+    uses: &[BTreeSet<usize>],
+    at: usize,
+) -> Option<Cause> {
+    files.iter().enumerate().find_map(|(by, (key, file))| {
+        if by == at || !as_qt(&alone[by]) {
+            return None;
+        }
+        let fills = file.references.fills.iter().find(|fills| {
+            let mut found = BTreeSet::from([by]);
+            for name in &fills.through {
+                // `Kit.Dial` is an inline component of `Kit.qml`.
+                let name = name.split('.').next().unwrap_or(name);
+                let next: BTreeSet<usize> = found
+                    .iter()
+                    .flat_map(|&from| files_named(keys, uses, from, name))
+                    .collect();
+                // An inline component is of the file that names it.
+                if !next.is_empty() {
+                    found = next;
+                }
+            }
+            found.contains(&at)
+        })?;
+        Some(
+            crate::cause::Layout::GivenQt {
+                by: shown(keys[at], key, file),
+                qt: fills.qt,
+                ljos: fills.ljos,
+            }
+            .into(),
+        )
+    })
 }
 
 /// Whether a file kept for `cause` does with the files it uses what the
@@ -937,12 +1002,17 @@ fn hides_its_uses(cause: &Cause) -> bool {
 
 /// The file of the project a reason says Qt's layout reads what the pass
 /// cannot of: its size, or the items its `Repeater` root makes.
-fn laid_out(cause: &Cause) -> Option<&str> {
+pub(crate) fn laid_out(cause: &Cause) -> Option<&str> {
     use crate::cause::Layout;
-    match cause {
-        Cause::Layout(Layout::FileSize { name, .. } | Layout::FileRepeater { name, .. }) => {
-            Some(name)
-        }
+    let Cause::Layout(layout) = cause else {
+        return None;
+    };
+    let mut layout = layout;
+    while let Layout::Content { cause, .. } = layout {
+        layout = cause;
+    }
+    match layout {
+        Layout::FileSize { name, .. } | Layout::FileRepeater { name, .. } => Some(name),
         _ => None,
     }
 }

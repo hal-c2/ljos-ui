@@ -500,3 +500,46 @@ fn a_file_of_a_root_with_nothing_in_it_has_nothing_beside_it() {
     let loaded = lowered_in(project, &files);
     assert!(matches!(loaded["Tiles"], Outcome::Lowered(_)), "{loaded:?}");
 }
+
+/// A file whose layout holds what another gives it is lowered or kept with
+/// that one, whichever is added first.
+#[test]
+fn a_layout_is_kept_with_a_kept_file_that_gives_it_children() {
+    const FIELD: &str = "import QtQuick\nimport QtQuick.Layouts\nItem {\n    \
+                         default property alias content: row.data\n    RowLayout { id: row }\n}\n";
+    let main = |worker: &str| {
+        format!("import QtQuick\nItem {{ {worker} Field {{ Rectangle {{ width: 9 }} }} }}\n")
+    };
+    for main_first in [false, true] {
+        let mut project = Project::new(Runtime::new());
+        project.set_compat(true);
+        let mut files = [("Field", FIELD.to_owned()), ("Main", main(""))];
+        if main_first {
+            files.reverse();
+        }
+        for (key, text) in &files {
+            project.add(key, text);
+        }
+        for (key, _) in &files {
+            assert!(lowered(&project, key), "{:?}", project.lowering(key));
+        }
+        let written = project.source("Main").expect("Main");
+        assert!(
+            written.contains("Rectangle { Layout.alignment: Align.VCenter;"),
+            "{written}"
+        );
+
+        project.add("Main", main("WorkerScript { }"));
+        for (key, _) in &files {
+            assert!(
+                !lowered(&project, key),
+                "{key}: {:?}",
+                project.lowering(key)
+            );
+        }
+        project.add("Main", main(""));
+        for (key, _) in &files {
+            assert!(lowered(&project, key), "{:?}", project.lowering(key));
+        }
+    }
+}
