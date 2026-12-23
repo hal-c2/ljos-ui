@@ -1,6 +1,6 @@
 # Sources:
 #   docs/ARCHITECTURE.md (section 12.1)
-#   docs/DIALECT.md §10 (what the lowering writes)
+#   docs/DIALECT.md §6.1 (what the lowering writes)
 #   https://github.com/hal-c2/ljos-ui/issues/1728
 # Hot reload and Ljós's API are Ljós's own: Qt has nothing to compare them with. The other features of
 # this directory run a second time on lowered files (@also-lowered); this one is about the lowering
