@@ -630,7 +630,9 @@ fn an_idle_worker_thread_does_not_wake() {
 }
 
 /// Waits until the thread named `name` sleeps: an idle worker sleeps only
-/// in its inbox's `recv`, after the idle work is done.
+/// in its inbox's `recv`, after the idle work is done. Its state in `stat`
+/// says so a moment before it leaves its processor, which is the switch
+/// that has to be counted by then; `syscall` says `running` until it has.
 #[cfg(target_os = "linux")]
 fn asleep(name: &str) {
     let comm: String = name.chars().take(15).collect();
@@ -641,16 +643,15 @@ fn asleep(name: &str) {
             .filter_map(|task| {
                 let path = task.ok()?.path();
                 let found = std::fs::read_to_string(path.join("comm")).ok()?;
-                (found.trim() == comm).then(|| std::fs::read_to_string(path.join("stat")).ok())?
+                (found.trim() == comm)
+                    .then(|| std::fs::read_to_string(path.join("syscall")).ok())?
             })
             .next()
             .unwrap_or_else(|| panic!("no thread named {comm}"));
-        // `pid (comm) state ...`: the state follows the last `)`.
-        let state = state[state.rfind(')').expect("a stat line") + 1..].trim_start();
-        if state.starts_with('S') {
+        if state.trim_end() != "running" {
             return;
         }
-        assert!(Instant::now() < give_up, "{comm} never slept: {state}");
+        assert!(Instant::now() < give_up, "{comm} never slept");
         std::thread::sleep(Duration::from_millis(1));
     }
 }
