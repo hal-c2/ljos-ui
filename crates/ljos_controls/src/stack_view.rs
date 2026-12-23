@@ -414,7 +414,7 @@ impl StackView {
         let Some(keep) = keep.filter(|k| *k >= 1 && *k < depth) else {
             return Ok(Value::Null);
         };
-        pop_to(e, me, keep, operation).map(reply)
+        popped(e, me, pop_to(e, me, keep, operation))
     }
 
     #[ljos(invokable, name = "popToItem")]
@@ -427,7 +427,7 @@ impl StackView {
         let Some(keep) = item.and_then(|i| index_of(e, me, i)).map(|i| i + 1) else {
             return Ok(Value::Null);
         };
-        pop_to(e, me, keep, number(&operation)).map(reply)
+        popped(e, me, pop_to(e, me, keep, number(&operation)))
     }
 
     #[ljos(invokable, name = "popToIndex")]
@@ -436,7 +436,7 @@ impl StackView {
         let Some(i) = number(&index).and_then(|i| usize::try_from(i).ok()) else {
             return Ok(Value::Null);
         };
-        pop_to(e, me, i + 1, number(&operation)).map(reply)
+        popped(e, me, pop_to(e, me, i + 1, number(&operation)))
     }
 
     /// Pops the top page, the last one too.
@@ -447,7 +447,7 @@ impl StackView {
         if depth == 0 {
             return Ok(Value::Null);
         }
-        pop_to(e, me, depth - 1, number(&operation)).map(reply)
+        popped(e, me, pop_to(e, me, depth - 1, number(&operation)))
     }
 
     /// `replace(target, item, properties, operation)`: the pages from
@@ -1226,12 +1226,12 @@ fn push(e: &Engine, me: ObjectId, r: Request) -> Result<Value, EngineError> {
     let old = st.entries.borrow().last().and_then(|en| en.item);
     let pair = old.and_then(|_| transitions(e, me, Kind::Push, r.operation));
     interrupt(e, me, &[old], &both(pair));
+    let before = depth_of(e, me);
     st.entries.borrow_mut().extend(r.pages);
-    let top = depth_of(e, me) - 1;
-    let made = load(e, me, top);
+    let made = load(e, me, depth_of(e, me) - 1);
     let Ok(Some(new)) = made else {
         // Nothing could be made of it: the stack is as it was.
-        st.entries.borrow_mut().truncate(top);
+        st.entries.borrow_mut().truncate(before);
         update(e, me)?;
         idle(e, me);
         cannot_make(e, me, "push", made);
@@ -1284,6 +1284,20 @@ fn say(e: &Engine, me: ObjectId, op: &str, what: &str) {
     warn(e, format!("{at}QML {ty}: {op}: {what}"));
 }
 
+/// What a script gets from a pop: the page that was on top, or `null` and
+/// a warning when the one below it could not be made.
+fn popped(
+    e: &Engine,
+    me: ObjectId,
+    top: Result<Option<ObjectId>, EngineError>,
+) -> Result<Value, EngineError> {
+    if top.is_err() {
+        cannot_make(e, me, "pop", top);
+        return Ok(Value::Null);
+    }
+    top.map(reply)
+}
+
 /// Pops every page above the first `keep`, and returns the one that was
 /// on top.
 fn pop_to(
@@ -1311,14 +1325,25 @@ fn pop_to(
         .flatten();
     interrupt(e, me, &taken, &both(pair));
     let mut gone: Vec<Entry> = st.entries.borrow_mut().drain(keep..).collect();
-    st.kept.set(st.kept.get().min(keep));
+    let kept = st.kept.replace(st.kept.get().min(keep));
+    let new = match keep {
+        0 => None,
+        k => match load(e, me, k - 1) {
+            Ok(new) => new,
+            Err(err) => {
+                // As `replace`: with no page to go back to, those above it
+                // stay in the stack, which is what removes them one day.
+                st.entries.borrow_mut().extend(gone);
+                st.kept.set(kept);
+                update(e, me)?;
+                idle(e, me);
+                return Err(err);
+            }
+        },
+    };
     // The top page first: the others were covered and are only removed.
     let top = gone.pop();
     let old = top.as_ref().and_then(|en| en.item);
-    let new = match keep {
-        0 => None,
-        k => load(e, me, k - 1)?,
-    };
     update(e, me)?;
     let pair = new.and(old).and(pair);
     match pair {
