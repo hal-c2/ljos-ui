@@ -1798,6 +1798,35 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 2 errors
         """
 
+    # Qt's description of its types lists a value's `toString` with nothing of what it gives.
+    Scenario: What JavaScript gives every object is typed on a value, and on what a property holds
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property font face
+          property point at
+          property rect box
+          Text { id: label }
+          function tell(): string { return face.toString() + at.toLocaleString() + label.font.toString() }
+          function ask(): boolean { return box.hasOwnProperty("x") }
+          function wrongFace(): number { return face.toString() }
+          function wrongPoint(): number { return at.toString() }
+          function wrongBox(): number { return box.toString() }
+          function wrongGroup(): number { return label.font.toString() }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:9:42: error: this function returns a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:10:43: error: this function returns a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:11:41: error: this function returns a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:12:43: error: this function returns a number; this gives it a string [ts-assign-type]
+        1 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
   Rule: A file in Qt's QML is not held to it
 
     Scenario: The same script in Qt's QML has nothing to report
