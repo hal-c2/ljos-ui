@@ -39,6 +39,9 @@ struct Told {
     stopped: bool,
     /// The browser is told to stop the request on its way, to be asked for
     /// the page anew: the frame stopping once is no end of this load.
+    anew: bool,
+    /// The view stopped it. Its page may be whole by then, and it was
+    /// stopped all the same.
     halted: bool,
 }
 
@@ -49,6 +52,45 @@ struct Gone {
     url: String,
     /// It was still on its way, so its page may come in yet.
     may_come: bool,
+}
+
+/// How a load ended.
+struct How {
+    status: LoadStatus,
+    code: i32,
+    error: String,
+    domain: i32,
+    /// Where the view is back at, when the page it said it was at did not
+    /// come.
+    at: Option<String>,
+}
+
+impl How {
+    /// With one of Chromium's codes.
+    fn of(status: LoadStatus, code: i32) -> How {
+        How {
+            status,
+            code,
+            error: crate::errors::name(code),
+            domain: crate::errors::domain(code),
+            at: None,
+        }
+    }
+
+    /// With the status a server gave.
+    fn http(status: LoadStatus, code: i32) -> How {
+        How {
+            status,
+            code,
+            error: String::new(),
+            domain: HTTP_STATUS,
+            at: None,
+        }
+    }
+
+    fn stopped() -> How {
+        How::of(LoadStatus::Stopped, ERR_ABORTED)
+    }
 }
 
 /// The loads of a view's main frame, as their pieces come.
@@ -68,6 +110,8 @@ pub(crate) struct Loads {
     /// Where the page shown is, as the view names it; none was before the
     /// first.
     shown: Option<String>,
+    /// The page shown is Chromium's own, about a load that failed.
+    error_page: bool,
     /// The page the view asked for last.
     asked: Option<String>,
     /// How often the view was told to stop: a load the browser is told to
@@ -102,17 +146,63 @@ pub(crate) enum Reload {
 impl Loads {
     /// The view goes to `url`: that load begins, in place of any other.
     pub(crate) fn go(&mut self, url: &str) -> Vec<Event> {
-        if let Some(next) = self.next.take() {
-            self.gone.push(Gone {
-                url: next,
-                may_come: true,
-            });
-        }
+        self.drop_next();
         self.status = None;
         self.asked = Some(url.to_owned());
         let mut out = Vec::new();
         self.tell(url, true, &mut out);
         out
+    }
+
+    /// The view was given `url` and kept itself from going there. That ends
+    /// what is on its way, which it said it was leaving; a page that is in
+    /// and still loading goes on.
+    // Qt 6.11: the load that ends is told of by the address that was
+    // rejected, and the one that was on its way is not told of again.
+    pub(crate) fn turned_down(&mut self, url: &str) -> Vec<Event> {
+        if self.shown.is_none() {
+            self.asked = Some(url.to_owned());
+        }
+        if self.told.as_ref().is_some_and(|t| t.is_in) {
+            return self.shown.clone().map(Event::Url).into_iter().collect();
+        }
+        self.drop_next();
+        if self.drop_told().is_none() {
+            return vec![self.kept_from(url)];
+        }
+        vec![ended(
+            url,
+            How {
+                at: self.shown.clone(),
+                ..How::stopped()
+            },
+        )]
+    }
+
+    /// Whether going to `url` moves within the page shown: it is that page's
+    /// address with a fragment. Chromium's page about a load that failed is
+    /// not the page of its address.
+    pub(crate) fn within(&self, url: &str) -> bool {
+        let Some(shown) = self.shown.as_deref().filter(|_| !self.error_page) else {
+            return false;
+        };
+        let (Ok(mut shown), Ok(mut url)) = (url::Url::parse(shown), url::Url::parse(url)) else {
+            return false;
+        };
+        let fragment = url.fragment().is_some();
+        shown.set_fragment(None);
+        url.set_fragment(None);
+        fragment && shown == url
+    }
+
+    /// The view goes somewhere within the page shown. That is no load, and
+    /// it ends the one on its way: the view stays with this page.
+    pub(crate) fn moved_within(&mut self) -> Vec<Event> {
+        self.drop_next();
+        match self.drop_told() {
+            Some(old) => vec![ended(&old, How::stopped())],
+            None => Vec::new(),
+        }
     }
 
     /// The frame goes to `url` and the view let it: by itself (a link, a
@@ -148,12 +238,10 @@ impl Loads {
         let mut out = Vec::new();
         if redirect && self.next.take().is_none() {
             if self.told.as_ref().is_some_and(|t| !t.is_in) {
-                self.end_with(url, LoadStatus::Stopped, ERR_ABORTED, &mut out);
+                self.end(url, How::stopped(), &mut out);
             }
         } else if self.told.is_none() {
-            // It stops before it starts: the view hears of both.
-            self.tell(url, false, &mut out);
-            self.end_with(url, LoadStatus::Stopped, ERR_ABORTED, &mut out);
+            out.push(self.kept_from(url));
         }
         self.gone.push(Gone {
             url: url.to_owned(),
@@ -171,6 +259,7 @@ impl Loads {
     pub(crate) fn came_in(&mut self, url: &str) -> Vec<Event> {
         let mut out = Vec::new();
         self.shown = Some(url.to_owned());
+        self.error_page = false;
         let is_next = self.next.as_deref().is_some_and(|n| same_url(n, url));
         let of_told = match &self.told {
             Some(t) if t.is_in => false,
@@ -198,7 +287,7 @@ impl Loads {
         if let Some(told) = &mut self.told {
             told.is_in = true;
             told.stopped = false;
-            told.halted = false;
+            told.anew = false;
         }
         self.gone.clear();
         out
@@ -222,14 +311,22 @@ impl Loads {
     pub(crate) fn finished(&mut self, url: &str, code: i32) -> Vec<Event> {
         let mut out = Vec::new();
         if self.told.as_ref().is_some_and(|t| t.is_in) {
-            let (status, domain) = match code {
-                400.. => (LoadStatus::Failed, HTTP_STATUS),
-                0 => (LoadStatus::Succeeded, 0),
-                1.. => (LoadStatus::Succeeded, HTTP_STATUS),
+            let how = match code {
+                400.. => How::http(LoadStatus::Failed, code),
+                0 => How {
+                    domain: 0,
+                    ..How::http(LoadStatus::Succeeded, code)
+                },
+                1.. => How::http(LoadStatus::Succeeded, code),
                 // Chromium's code of an error that came once it was in.
                 _ => return self.failed(url, code, url),
             };
-            self.end(url, status, code, String::new(), domain, &mut out);
+            let halted = self.told.as_ref().is_some_and(|t| t.halted);
+            let how = match how.status {
+                LoadStatus::Succeeded if halted => How::stopped(),
+                _ => how,
+            };
+            self.end(url, how, &mut out);
         }
         out
     }
@@ -257,27 +354,48 @@ impl Loads {
         }
         // A server's error page with nothing in it: the load failed with
         // the status the server gave, as one with a body does.
-        if code == ERR_HTTP_RESPONSE_CODE_FAILURE
-            && let Some(status) = self.status.filter(|s| *s >= 400)
-        {
-            if self.told.as_ref().is_some_and(|t| t.by_view) {
-                self.shown = Some(url.to_owned());
-            }
-            self.end(
-                url,
-                LoadStatus::Failed,
-                status,
-                String::new(),
-                HTTP_STATUS,
-                &mut out,
-            );
-            return out;
-        }
+        let status = self.status.filter(|s| *s >= 400);
+        let how = match status.filter(|_| code == ERR_HTTP_RESPONSE_CODE_FAILURE) {
+            Some(status) => How::http(LoadStatus::Failed, status),
+            None => How::of(LoadStatus::Failed, code),
+        };
         // Chromium keeps the address of the page before; a view shows the
         // page that failed, as qml6 does.
+        self.error_page = !self.told.as_ref().is_some_and(|t| t.is_in);
         self.shown = Some(url.to_owned());
         out.push(Event::Url(url.to_owned()));
-        self.end_with(url, LoadStatus::Failed, code, &mut out);
+        self.end(url, how, &mut out);
+        out
+    }
+
+    /// A load of `url` failed with Chromium's `code`, and the browser was
+    /// kept from showing its page about that: the page before stays, as it
+    /// was.
+    // Qt 6.11: a page still loading whose link fails says nothing of that
+    // one.
+    pub(crate) fn kept_out(&mut self, url: &str, code: i32) -> Vec<Event> {
+        let mut out = Vec::new();
+        let of_told = self.told.as_ref().is_some_and(|t| t.is(url));
+        if !of_told && self.is_gone(url) {
+            return out;
+        }
+        let was_next = self.next.take_if(|n| same_url(n, url)).is_some();
+        // That it was stopped is still to be said.
+        self.gone.push(Gone {
+            url: url.to_owned(),
+            may_come: false,
+        });
+        if was_next && self.told.as_ref().is_some_and(|t| t.is_in) {
+            return out;
+        }
+        if self.told.is_none() {
+            self.tell(url, false, &mut out);
+        }
+        let how = How {
+            at: self.shown.clone(),
+            ..How::of(LoadStatus::Failed, code)
+        };
+        self.end(url, how, &mut out);
         out
     }
 
@@ -298,7 +416,7 @@ impl Loads {
                 }
                 // Its address moves with the page's own history.
                 if t.is(url) || same_url(url, shown) {
-                    self.end_with(url, LoadStatus::Stopped, ERR_ABORTED, out);
+                    self.end(url, How::stopped(), out);
                 } else if is_next {
                     self.next = None;
                 }
@@ -306,7 +424,7 @@ impl Loads {
             Some(t) if gone.is_some() => t.stopped |= t.is(url),
             // The page before, still loading while this one is on its way.
             Some(t) if !t.is(url) && same_url(url, shown) => {}
-            Some(_) => self.end_with(url, LoadStatus::Stopped, ERR_ABORTED, out),
+            Some(_) => self.end(url, How::stopped(), out),
             None if is_next => self.next = None,
             None => {}
         }
@@ -318,7 +436,7 @@ impl Loads {
         self.busy = busy;
         let next = self.next.take();
         if let Some(told) = &mut self.told
-            && std::mem::take(&mut told.halted)
+            && std::mem::take(&mut told.anew)
             && !busy
         {
             // What was said of the request before may still come late, so
@@ -339,20 +457,16 @@ impl Loads {
         self.gone.clear();
         // Nothing said how the load ended. The page in the frame is done,
         // or the address was one within it; any other never came.
-        let came = |t: &Told| !t.stopped && (t.is_in || t.is(url));
-        if self.told.as_ref().is_some_and(|t| !came(t)) {
-            let of = self.told.as_ref().map(|t| t.url.clone());
-            let of = of.unwrap_or_default();
-            self.end_with(&of, LoadStatus::Stopped, ERR_ABORTED, &mut out);
+        let came = |t: &Told| !t.stopped && !t.halted && (t.is_in || t.is(url));
+        if let Some(told) = self.told.as_ref().filter(|t| !came(t)) {
+            let of = if told.halted && told.is_in {
+                url.to_owned()
+            } else {
+                told.url.clone()
+            };
+            self.end(&of, How::stopped(), &mut out);
         } else {
-            self.end(
-                url,
-                LoadStatus::Succeeded,
-                200,
-                String::new(),
-                HTTP_STATUS,
-                &mut out,
-            );
+            self.end(url, How::http(LoadStatus::Succeeded, 200), &mut out);
         }
         out
     }
@@ -360,8 +474,24 @@ impl Loads {
     /// The load the view was told of ends before Chromium was asked for it.
     pub(crate) fn dropped(&mut self, url: &str, status: LoadStatus, code: i32) -> Vec<Event> {
         let mut out = Vec::new();
-        self.end_with(url, status, code, &mut out);
+        self.end(url, How::of(status, code), &mut out);
         out
+    }
+
+    /// The view stops what is loading.
+    // Qt 6.11: a page the view stops as it comes in was stopped, although
+    // all of it may be there.
+    pub(crate) fn halt(&mut self) {
+        if let Some(told) = &mut self.told {
+            told.halted = true;
+        }
+    }
+
+    /// Whether the page shown is at `url`, to the letter.
+    pub(crate) fn is_at(&self, url: &str) -> bool {
+        self.shown
+            .as_deref()
+            .is_some_and(|shown| same_url(shown, url))
     }
 
     /// Whether anything of the main frame is loading.
@@ -407,7 +537,7 @@ impl Loads {
     pub(crate) fn stopping(&mut self) {
         self.stops = self.stops.wrapping_add(1);
         if let Some(told) = &mut self.told {
-            told.halted = false;
+            told.anew = false;
         }
     }
 
@@ -418,7 +548,7 @@ impl Loads {
 
     /// Whether a page is on its way and not in yet.
     pub(crate) fn waiting(&self) -> bool {
-        self.told.as_ref().is_some_and(|t| !t.is_in)
+        self.told.as_ref().map_or(self.next.is_some(), |t| !t.is_in)
     }
 
     /// The first page, if it is still on its way, is asked for once more. It
@@ -434,6 +564,7 @@ impl Loads {
         if self.shown.is_some() {
             return;
         }
+        told.halted = false;
         let at = std::mem::replace(&mut told.at, told.url.clone());
         for url in [told.url.clone(), at] {
             self.gone.push(Gone {
@@ -449,12 +580,44 @@ impl Loads {
     pub(crate) fn anew(&mut self) {
         self.again();
         if let Some(told) = self.told.as_mut().filter(|t| !t.is_in) {
-            told.halted = true;
+            told.anew = true;
         }
     }
 
     fn is_gone(&self, url: &str) -> bool {
         self.gone.iter().any(|g| same_url(&g.url, url))
+    }
+
+    /// The view kept the frame from a load that had not begun: it hears of
+    /// it all the same, and is where it was.
+    fn kept_from(&self, url: &str) -> Event {
+        Event::Rejected {
+            url: url.to_owned(),
+            at: self.shown.clone(),
+        }
+    }
+
+    /// Where the page was taking itself is not where the frame goes now.
+    fn drop_next(&mut self) {
+        if let Some(url) = self.next.take() {
+            self.gone.push(Gone {
+                url,
+                may_come: true,
+            });
+        }
+    }
+
+    /// The load on its way is no longer the view's. Its address, if there
+    /// was one.
+    fn drop_told(&mut self) -> Option<String> {
+        let old = self.told.take_if(|t| !t.is_in)?;
+        for url in [old.url.clone(), old.at] {
+            self.gone.push(Gone {
+                url,
+                may_come: true,
+            });
+        }
+        Some(old.url)
     }
 
     /// The view hears that the load of `url` began. One that another
@@ -466,10 +629,11 @@ impl Loads {
             by_view,
             is_in: false,
             stopped: false,
+            anew: false,
             halted: false,
         };
         if let Some(old) = self.told.replace(new) {
-            out.push(ended(&old.url, LoadStatus::Stopped, ERR_ABORTED));
+            out.push(ended(&old.url, How::stopped()));
             for url in [old.url, old.at] {
                 self.gone.push(Gone {
                     url,
@@ -482,41 +646,18 @@ impl Loads {
         });
     }
 
-    fn end_with(&mut self, url: &str, status: LoadStatus, code: i32, out: &mut Vec<Event>) {
-        let (error, domain) = (crate::errors::name(code), crate::errors::domain(code));
-        self.end(url, status, code, error, domain, out);
-    }
-
     /// The view hears how the load it was told of ended, and that the one
     /// the page went on to meanwhile began.
-    fn end(
-        &mut self,
-        url: &str,
-        status: LoadStatus,
-        code: i32,
-        error: String,
-        domain: i32,
-        out: &mut Vec<Event>,
-    ) {
+    fn end(&mut self, url: &str, mut how: How, out: &mut Vec<Event>) {
         let Some(old) = self.told.take() else {
             return;
         };
         // The view said it was at the page that did not come: it is still
         // at the one before.
-        if status == LoadStatus::Stopped
-            && old.by_view
-            && !old.is_in
-            && let Some(shown) = &self.shown
-        {
-            out.push(Event::Url(shown.clone()));
+        if how.status == LoadStatus::Stopped && old.by_view && !old.is_in {
+            how.at = self.shown.clone();
         }
-        out.push(Event::LoadEnded {
-            url: url.to_owned(),
-            status,
-            code,
-            error,
-            domain,
-        });
+        out.push(ended(url, how));
         if self.busy
             && let Some(next) = self.next.take()
         {
@@ -537,13 +678,14 @@ impl Told {
     }
 }
 
-fn ended(url: &str, status: LoadStatus, code: i32) -> Event {
+fn ended(url: &str, how: How) -> Event {
     Event::LoadEnded {
         url: url.to_owned(),
-        status,
-        code,
-        error: crate::errors::name(code),
-        domain: crate::errors::domain(code),
+        status: how.status,
+        code: how.code,
+        error: how.error,
+        domain: how.domain,
+        at: how.at,
     }
 }
 
@@ -567,11 +709,17 @@ mod tests {
         fn step(&mut self, step: impl FnOnce(&mut Loads) -> Vec<Event>) -> &mut Self {
             let short = |url: &str| url.rsplit('/').next().unwrap_or_default().to_owned();
             for event in step(&mut self.loads) {
+                if let Event::LoadEnded { at: Some(at), .. }
+                | Event::Rejected { at: Some(at), .. } = &event
+                {
+                    self.said.push(format!("back at {}", short(at)));
+                }
                 self.said.push(match event {
                     Event::LoadStarted { url } => format!("start {}", short(&url)),
                     Event::LoadEnded {
                         url, status, code, ..
                     } => format!("{status:?} {} {code}", short(&url)),
+                    Event::Rejected { url, .. } => format!("rejected {}", short(&url)),
                     Event::Url(url) => format!("at {}", short(&url)),
                     other => format!("{other:?}"),
                 });
@@ -798,13 +946,143 @@ mod tests {
             .step(|l| l.loading(true, A))
             .step(|l| l.loading(false, A))
             .says(&[]);
-        // One the view was given is told as it is asked for, so it ends.
+        // One the view was given is none either.
         let inside = "http://127.0.0.1:8000/a#x";
+        assert!(heard.loads.within(inside));
         heard
-            .go(inside)
+            .step(Loads::moved_within)
             .step(|l| l.loading(true, A))
+            .step(|l| l.at(inside))
             .step(|l| l.loading(false, inside))
-            .says(&["start a#x", "Succeeded a#x 200"]);
+            .says(&["at a#x"]);
+    }
+
+    #[test]
+    fn a_fragment_of_the_page_shown_is_within_it() {
+        assert!(!Loads::default().within("http://127.0.0.1:8000/a#x"));
+        let mut heard = Heard::showing(A);
+        let within = |heard: &Heard, end: &str| heard.loads.within(&format!("{A}{end}"));
+        assert!(within(&heard, "#x"));
+        assert!(within(&heard, "#"));
+        assert!(!within(&heard, ""));
+        assert!(!within(&heard, "?q#x"));
+        assert!(!heard.loads.within("http://127.0.0.1:8000/b#x"));
+        // From one fragment to another, and not back to none.
+        heard.step(|l| l.at("http://127.0.0.1:8000/a#x"));
+        assert!(within(&heard, "#y"));
+        assert!(!within(&heard, ""));
+        // What Chromium shows of a load that failed is not its page.
+        heard
+            .go(B)
+            .step(|l| l.loading(true, A))
+            .step(|l| l.failed(B, -102, A))
+            .step(|l| l.loading(false, B));
+        assert!(!heard.loads.within("http://127.0.0.1:8000/b#x"));
+        heard.go(B).step(|l| l.loading(true, B)).arrives(B);
+        assert!(heard.loads.within("http://127.0.0.1:8000/b#x"));
+    }
+
+    #[test]
+    fn the_view_moving_within_its_page_ends_the_load_on_its_way() {
+        let inside = "http://127.0.0.1:8000/a#x";
+        let mut heard = Heard::showing(A);
+        heard
+            .go(B)
+            .step(|l| l.loading(true, A))
+            .step(Loads::moved_within)
+            .step(|l| l.failed(B, -3, A))
+            .step(|l| l.at(inside))
+            .step(|l| l.loading(false, inside))
+            .says(&["start b", "Stopped b -3", "at a#x"]);
+        // A page that is in and still loading goes on.
+        heard
+            .go(C)
+            .step(|l| l.loading(true, A))
+            .step(|l| l.came_in(C))
+            .step(Loads::moved_within)
+            .step(|l| l.finished(C, 200))
+            .says(&["start c", "Succeeded c 200"]);
+    }
+
+    /// An address the view was given and rejected.
+    #[test]
+    fn what_the_view_turns_down_ends_what_is_on_its_way() {
+        // Nothing is, and no page was ever shown: that address is the first
+        // page all the same.
+        let mut heard = Heard::default();
+        heard.step(|l| l.turned_down(A)).says(&["rejected a"]);
+        assert_eq!(heard.loads.first_page().as_deref(), Some(A));
+        let mut heard = Heard::showing(A);
+        heard
+            .step(|l| l.turned_down(B))
+            .says(&["back at a", "rejected b"]);
+        // Another is on its way.
+        heard
+            .go(C)
+            .step(|l| l.loading(true, A))
+            .step(|l| l.turned_down(B))
+            .step(|l| l.failed(C, -3, A))
+            .step(|l| l.loading(false, A))
+            .says(&["start c", "back at a", "Stopped b -3"]);
+        assert!(!heard.loads.under_way());
+        // A page is in and still loading.
+        heard
+            .go(C)
+            .step(|l| l.loading(true, A))
+            .step(|l| l.came_in(C))
+            .step(|l| l.turned_down(B))
+            .step(|l| l.finished(C, 200))
+            .says(&["start c", "at c", "Succeeded c 200"]);
+    }
+
+    /// With the browser's pages about failed loads off, the page before is
+    /// still there.
+    #[test]
+    fn a_failed_load_kept_out_leaves_the_page_shown() {
+        let mut heard = Heard::showing(A);
+        heard
+            .go(B)
+            .step(|l| l.loading(true, A))
+            .step(|l| l.kept_out(B, -102))
+            .step(|l| l.failed(B, -3, A))
+            .step(|l| l.loading(false, A))
+            .says(&["start b", "back at a", "Failed b -102"]);
+        assert!(heard.loads.within("http://127.0.0.1:8000/a#x"));
+        // A link's.
+        heard
+            .step(|l| l.loading(true, A))
+            .step(|l| l.leaving(B, false))
+            .step(|l| l.kept_out(B, -102))
+            .step(|l| l.failed(B, -3, A))
+            .step(|l| l.loading(false, A))
+            .says(&["start b", "back at a", "Failed b -102"]);
+        // A link's while the page is still loading: the page goes on.
+        heard
+            .go(C)
+            .step(|l| l.loading(true, A))
+            .step(|l| l.came_in(C))
+            .step(|l| l.leaving(B, false))
+            .step(|l| l.kept_out(B, -102))
+            .step(|l| l.failed(B, -3, C))
+            .step(|l| l.finished(C, 200))
+            .step(|l| l.loading(false, C))
+            .says(&["start c", "Succeeded c 200"]);
+        // One the view went elsewhere from.
+        heard
+            .go(B)
+            .step(|l| l.loading(true, C))
+            .go(A)
+            .step(|l| l.kept_out(B, -102))
+            .arrives(A)
+            .says(&["start b", "Stopped b -3", "start a", "Succeeded a 200"]);
+        // No page was shown before it.
+        let mut heard = Heard::default();
+        heard
+            .go(B)
+            .step(|l| l.loading(true, ""))
+            .step(|l| l.kept_out(B, -102))
+            .says(&["start b", "Failed b -102"]);
+        assert_eq!(heard.loads.first_page().as_deref(), Some(B));
     }
 
     #[test]
@@ -879,7 +1157,7 @@ mod tests {
             .step(answered)
             .step(|l| l.failed(B, -379, A))
             .step(|l| l.loading(false, B))
-            .says(&["start b", "Failed b 404"]);
+            .says(&["start b", "at b", "Failed b 404"]);
         // With a body it comes in as any page does.
         heard
             .go(C)
@@ -889,6 +1167,42 @@ mod tests {
             .step(|l| l.finished(C, 404))
             .step(|l| l.loading(false, C))
             .says(&["start c", "Failed c 404"]);
+    }
+
+    /// The view stops a page as it hears that it came in: Chromium may have
+    /// all of it by then, and say it is done.
+    #[test]
+    fn a_page_the_view_stops_as_it_comes_in_was_stopped() {
+        let stops = |l: &mut Loads| {
+            l.halt();
+            Vec::new()
+        };
+        let mut heard = Heard::showing(A);
+        heard
+            .go(B)
+            .step(|l| l.loading(true, A))
+            .step(|l| l.came_in(B))
+            .step(stops)
+            .step(|l| l.finished(B, 200))
+            .step(|l| l.loading(false, B))
+            .says(&["start b", "Stopped b -3"]);
+        assert!(heard.loads.is_at(B));
+        // Chromium says only that nothing loads any more.
+        heard
+            .go(C)
+            .step(|l| l.loading(true, B))
+            .step(|l| l.came_in(C))
+            .step(stops)
+            .step(|l| l.loading(false, C))
+            .says(&["start c", "Stopped c -3"]);
+        // A stop with nothing on its way is no stop of the load after it.
+        heard
+            .step(stops)
+            .go(A)
+            .step(|l| l.loading(true, C))
+            .arrives(A)
+            .says(&["start a", "Succeeded a 200"]);
+        assert!(heard.loads.is_at(A) && !heard.loads.is_at("http://127.0.0.1:8000/a#x"));
     }
 
     #[test]
@@ -913,7 +1227,7 @@ mod tests {
             .step(|l| l.rejected(B, false))
             .step(|l| l.failed(B, -3, A))
             .step(|l| l.loading(false, A))
-            .says(&["start b", "Stopped b -3"]);
+            .says(&["back at a", "rejected b"]);
         // A link of a page still loading, which goes on loading.
         heard
             .go(C)
@@ -931,7 +1245,7 @@ mod tests {
             .step(|l| l.rejected(B, true))
             .step(|l| l.failed(B, -3, C))
             .step(|l| l.loading(false, C))
-            .says(&["start a", "at c", "Stopped b -3"]);
+            .says(&["start a", "back at c", "Stopped b -3"]);
         // The page itself, again, while it is still loading: that goes on,
         heard
             .go(B)
@@ -967,13 +1281,13 @@ mod tests {
             .step(|l| l.at("http://127.0.0.1:8000/a#x"))
             .step(|l| l.failed(B, -3, A))
             .step(|l| l.loading(false, A))
-            .says(&["at a", "start b", "at a#x", "Stopped b -3"]);
+            .says(&["at a", "start b", "back at a#x", "Stopped b -3"]);
         // Nobody said it was stopped, and it did not come (a download).
         heard
             .go(C)
             .step(|l| l.loading(true, A))
             .step(|l| l.loading(false, A))
-            .says(&["start c", "at a#x", "Stopped c -3"]);
+            .says(&["start c", "back at a#x", "Stopped c -3"]);
         // The page's own never was the view's address.
         heard
             .step(|l| l.loading(true, A))

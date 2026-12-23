@@ -13,7 +13,7 @@
 //! `userScripts`, and worlds other than the page's are isolated worlds
 //! named for their number.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::{CString, c_char, c_int};
 use std::fmt;
@@ -38,6 +38,7 @@ use crate::types::{
     DEFERRED, DOCUMENT_CREATION, DOCUMENT_READY, ProfileSpec, Script, WebEngineProfile,
     permissions_policy,
 };
+use crate::view::RELOAD_NAVIGATION;
 
 #[cfg(target_os = "linux")]
 mod glib;
@@ -1373,6 +1374,12 @@ struct Shared {
     /// The view's own user agent override, put back after a front end
     /// that changed it goes.
     agent: OnceLock<Json>,
+    /// Chromium shows a page of its own about a load that failed
+    /// (`settings.errorPageEnabled`); see [`document_paused`].
+    error_pages: AtomicBool,
+    /// What the view told the browser from inside one of CEF's callbacks,
+    /// in order, until that returns.
+    acts: Mutex<Vec<Act>>,
 }
 
 /// How the browser a view shows its pages in came to be.
@@ -2032,6 +2039,8 @@ impl Shared {
             profile: OnceLock::new(),
             inspector: Mutex::default(),
             agent: OnceLock::new(),
+            error_pages: AtomicBool::new(true),
+            acts: Mutex::default(),
         }
     }
 
@@ -2103,6 +2112,10 @@ impl Shared {
                 .cloned()
                 .unwrap_or_else(|| json!({ "userAgent": "" }));
             out.push(dev.call("Emulation.setUserAgentOverride", agent, Pending::Ignore));
+        }
+        if left.iter().any(|m| m.starts_with("Fetch.")) && !self.error_pages.load(Ordering::Relaxed)
+        {
+            out.push(hold_documents(&mut dev, true));
         }
         out
     }
@@ -2178,6 +2191,26 @@ impl Shared {
         }
     }
 
+    /// The view hears what waits for it before the callback of CEF's that
+    /// this ends goes on, so what it does about that is in time: a page can
+    /// be done by the next turn of the event loop. `within` says what CEF
+    /// can be told meanwhile.
+    ///
+    /// Not while the view is telling the browser something: what comes of
+    /// that at once reaches it when it is done.
+    fn deliver(&self, within: Within) {
+        if self.closing.load(Ordering::Relaxed)
+            || TELLING.get() > 0
+            || WITHIN.get() != Within::Nothing
+        {
+            return;
+        }
+        if let Some(e) = engine_of(self) {
+            let _within = within.enter();
+            self.sink.deliver(&e);
+        }
+    }
+
     /// Chromium stops asking an origin whose last few questions went
     /// unanswered or dismissed, and refuses it by itself for days. A view
     /// is asked every time: what the profile keeps is what views answered.
@@ -2217,6 +2250,102 @@ fn refuse_asked(shared: &Shared) {
             a => a.answer(false, shared),
         }
     }
+}
+
+/// What the view tells its browser about where it is to go.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Act {
+    Go(String),
+    Back,
+    Forward,
+    Reload,
+    Stop,
+}
+
+/// Which of CEF's callbacks the view is hearing something from, by what the
+/// browser can be told before it returns. Chromium is in the middle of its
+/// own work there, and what it is working on must not go away under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Within {
+    Nothing,
+    /// A page came in, or is done: its load can be stopped there and then.
+    Shown,
+    /// Chromium is making or ending a load.
+    Making,
+}
+
+thread_local! {
+    static WITHIN: Cell<Within> = const { Cell::new(Within::Nothing) };
+    /// The calls of the view's to its browser that have not returned.
+    static TELLING: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Puts [`WITHIN`] back.
+struct Entered(Within);
+
+impl Within {
+    fn enter(self) -> Entered {
+        Entered(WITHIN.replace(self))
+    }
+}
+
+impl Drop for Entered {
+    fn drop(&mut self) {
+        WITHIN.set(self.0);
+    }
+}
+
+/// The view is telling its browser something while this lives.
+struct Telling;
+
+impl Telling {
+    fn new() -> Telling {
+        TELLING.set(TELLING.get() + 1);
+        Telling
+    }
+}
+
+impl Drop for Telling {
+    fn drop(&mut self) {
+        TELLING.set(TELLING.get() - 1);
+    }
+}
+
+wrap_task! {
+    // Tells the browser what waits in `Shared::acts`.
+    struct ActLater { shared: std::sync::Weak<Shared> }
+    impl Task {
+        fn execute(&self) {
+            let Some(shared) = self.shared.upgrade() else { return };
+            let acts = std::mem::take(&mut *Shared::lock(&shared.acts));
+            if let Some(page) = page_of(&shared) {
+                for act in acts {
+                    page.act(act);
+                }
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct CloseLater { host: BrowserHost }
+    impl Task {
+        fn execute(&self) {
+            self.host.close_browser(1);
+        }
+    }
+}
+
+/// The page `shared` is the CEF side of, while the view has it.
+fn page_of(shared: &Arc<Shared>) -> Option<std::rc::Rc<CefPage>> {
+    GLOBAL.with(|g| match g.try_borrow().ok()?.as_ref()? {
+        Ok(g) => g
+            .pages
+            .iter()
+            .filter_map(std::rc::Weak::upgrade)
+            .find(|p| Arc::ptr_eq(&p.shared, shared)),
+        Err(_) => None,
+    })
 }
 
 /// A view's browser, as the view sees it.
@@ -2556,6 +2685,7 @@ wrap_load_handler! {
                 back: can_go_back != 0,
                 forward: can_go_forward != 0,
             });
+            self.shared.deliver(Within::Making);
         }
 
         fn on_load_start(
@@ -2583,6 +2713,7 @@ wrap_load_handler! {
                 // Chromium zooms by site; a view keeps its zoom on every page.
                 self.shared.apply_zoom(&host);
             }
+            self.shared.deliver(Within::Shown);
         }
 
         fn on_load_end(
@@ -2598,6 +2729,7 @@ wrap_load_handler! {
                 return;
             };
             self.shared.load_step(|l| l.finished(&url, http_status_code));
+            self.shared.deliver(Within::Shown);
         }
 
         fn on_load_error(
@@ -2617,6 +2749,7 @@ wrap_load_handler! {
             let code = *error_code.as_ref() as i32;
             let url = string_of(failed_url);
             self.shared.load_step(|l| l.failed(&url, code, &shown));
+            self.shared.deliver(Within::Making);
         }
     }
 }
@@ -2644,6 +2777,7 @@ wrap_display_handler! {
                 }
                 drop(typed);
                 self.shared.load_step(|l| l.at(&url));
+                self.shared.deliver(Within::Shown);
             }
         }
 
@@ -2733,6 +2867,7 @@ wrap_life_span_handler! {
                 return 1;
             };
             let me = self.shared.sink.view();
+            let _within = Within::Making.enter();
             let opened =
                 crate::view::ask_new_window(&e, me, &url, destination, geometry, user_initiated)
                     .filter(|view| same_profile(&e, &self.shared, *view));
@@ -2841,9 +2976,6 @@ wrap_life_span_handler! {
         }
     }
 }
-
-/// `WebEngineNavigationRequest.ReloadNavigation`: a page loaded again.
-const RELOAD_NAVIGATION: i32 = 4;
 
 /// The `WebEngineNavigationRequest.NavigationType` of a navigation that
 /// came with `transition`.
@@ -3065,7 +3197,10 @@ wrap_request_handler! {
                 main_frame,
                 form_data: request.post_data().is_some(),
             };
-            let goes = crate::view::ask_navigation(&e, self.shared.sink.view(), nav);
+            let goes = {
+                let _within = Within::Making.enter();
+                crate::view::ask_navigation(&e, self.shared.sink.view(), nav)
+            };
             if main_frame {
                 self.shared.load_step(|l| match (goes, is_redirect != 0) {
                     (true, true) => {
@@ -3075,6 +3210,7 @@ wrap_request_handler! {
                     (true, false) => l.leaving(&url, rewritten),
                     (false, redirect) => l.rejected(&url, redirect),
                 });
+                self.shared.deliver(Within::Making);
             }
             c_int::from(!goes)
         }
@@ -3451,6 +3587,11 @@ fn dev_event(shared: &Shared, method: &str, params: &Json) {
             drop(dev);
             scripted_gone(shared, None);
         }
+        "Fetch.requestPaused" => {
+            let main_frame = dev.main_frame.clone();
+            drop(dev);
+            document_paused(shared, params, main_frame.as_deref());
+        }
         "Runtime.bindingCalled" if params["name"].as_str() == Some(POSTING) => {
             // The binding is on every frame's global; only the page the
             // view shows talks to it (`HOST` gives no other frame a way).
@@ -3517,6 +3658,107 @@ fn dev_event(shared: &Shared, method: &str, params: &Json) {
         }
         _ => {}
     }
+}
+
+/// Has Chromium hold every document until [`document_paused`] says it goes
+/// on, or no longer.
+fn hold_documents(dev: &mut Dev, hold: bool) -> Vec<u8> {
+    let (method, params) = if hold {
+        let documents = json!({
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Response",
+        });
+        ("Fetch.enable", json!({ "patterns": [documents] }))
+    } else {
+        ("Fetch.disable", json!({}))
+    };
+    dev.call(method, params, Pending::Ignore)
+}
+
+wrap_task! {
+    // Chromium answers a call about a held document before the call
+    // returns: made as Chromium tells of that document, it would have to
+    // tell of the one within the other, which it logs as an error.
+    struct AnswerHeld { host: BrowserHost, answer: Vec<u8> }
+    impl Task {
+        fn execute(&self) {
+            self.host.send_dev_tools_message(Some(&self.answer));
+        }
+    }
+}
+
+/// A document's server answered, or could not be reached, and Chromium
+/// waits to be told what of it: while a view's error pages are off. A page
+/// that could not be reached is stopped here, before Chromium puts a page of
+/// its own in place of the one shown; everything else goes on.
+///
+/// Chromium does not say here how a request failed when the error is none
+/// of the common ones. Those go on, and leave the view empty.
+fn document_paused(shared: &Shared, params: &Json, main_frame: Option<&str>) {
+    // Chromium lets go of what it held when it is told to hold no more.
+    if shared.error_pages.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(paused) = paused(params, main_frame) else {
+        return;
+    };
+    let kept_out = paused.kept_out.is_some();
+    if let Some((url, code)) = paused.kept_out {
+        shared.load_step(|l| l.kept_out(&url, code));
+    }
+    let answer = Shared::lock(&shared.dev).call(paused.method, paused.params, Pending::Ignore);
+    // Ahead of what the view asks for as it hears of the failure.
+    if let Some(host) = shared.host() {
+        let mut task = AnswerHeld::new(host, answer);
+        post_task(ThreadId::UI, Some(&mut task));
+    }
+    if kept_out {
+        shared.deliver(Within::Making);
+    }
+}
+
+/// What a document Chromium waits with is answered.
+#[derive(Debug, PartialEq)]
+struct Paused {
+    method: &'static str,
+    params: Json,
+    /// The view's own page that could not be reached, and with what code.
+    kept_out: Option<(String, i32)>,
+}
+
+/// The answer to `Fetch.requestPaused` with `params`, in a page whose main
+/// frame is `main_frame`; `None` for a request the view did not ask to hold.
+fn paused(params: &Json, main_frame: Option<&str>) -> Option<Paused> {
+    let request = params["requestId"].as_str()?;
+    let failed = params["responseErrorReason"].as_str();
+    // One a DevTools front end holds, for its own reasons.
+    if failed.is_none() && params["responseStatusCode"].is_null() {
+        return None;
+    }
+    let main = main_frame.is_some() && params["frameId"].as_str() == main_frame;
+    let url = format!(
+        "{}{}",
+        params["request"]["url"].as_str().unwrap_or_default(),
+        params["request"]["urlFragment"]
+            .as_str()
+            .unwrap_or_default(),
+    );
+    let code = failed
+        .filter(|_| main)
+        .and_then(|reason| crate::errors::code_of_reason(reason, &url));
+    Some(match code {
+        Some(code) => Paused {
+            method: "Fetch.failRequest",
+            params: json!({ "requestId": request, "errorReason": "Aborted" }),
+            kept_out: Some((url, code)),
+        },
+        None => Paused {
+            method: "Fetch.continueRequest",
+            params: json!({ "requestId": request }),
+            kept_out: None,
+        },
+    })
 }
 
 /// What the page before asked for its camera, microphone or screen is
@@ -4011,6 +4253,9 @@ fn shared_for(e: &Engine, sink: Sink, start: &Start) -> Arc<Shared> {
         start.zoom,
     ));
     let _ = shared.profile.set(profile_key(&start.profile));
+    shared
+        .error_pages
+        .store(start.error_pages, Ordering::Relaxed);
     ENGINES.with(|engines| {
         let mut engines = engines.borrow_mut();
         engines.retain(|(s, _)| s.strong_count() > 0);
@@ -4081,6 +4326,9 @@ fn attach(shared: &Arc<Shared>, browser: ::cef::Browser, start: &Start, made: Ma
             }
             let _ = shared.agent.set(params.clone());
             out.push(dev.call("Emulation.setUserAgentOverride", params, Pending::Ignore));
+        }
+        if !shared.error_pages.load(Ordering::Relaxed) {
+            out.push(hold_documents(&mut dev, true));
         }
         // A page opened in a new window is under way: its scripts run
         // from now on.
@@ -4204,6 +4452,29 @@ fn adopt(e: &Engine, view: ObjectId, made: Made) -> Option<Adopted> {
 }
 
 impl CefPage {
+    /// The page shown moves to `url`, which is within it. That is no load,
+    /// and nobody is asked: the browser goes there of itself.
+    // Qt 6.11: the load on its way to another page is stopped.
+    fn move_within(&self, url: &str) {
+        let (there, waiting) = {
+            let loads = Shared::lock(&self.shared.loads);
+            (loads.is_at(url), loads.waiting())
+        };
+        self.shared.load_step(Loads::moved_within);
+        // As the view wrote it; Chromium says how it writes it.
+        self.shared.sink.send(Ev::Url(url.to_owned()));
+        Shared::lock(&self.shared.typed).take();
+        if !there {
+            let frame = self.browser().and_then(|b| b.main_frame());
+            if let Some(frame) = frame {
+                frame.load_url(Some(&cef_string(url)));
+            }
+        } else if waiting {
+            // Told to go where it is, the browser would load it again.
+            self.halt();
+        }
+    }
+
     /// Loads the view's first page, which is not in yet, once more. The
     /// browser, asked to reload, would load the blank page it shows.
     fn reload_first(&self, reload: &Reloading) {
@@ -4235,6 +4506,50 @@ impl CefPage {
             }
             Reload::Stop => self.stop(),
             Reload::Reject => self.shared.load_step(|l| l.rejected(url, false)),
+        }
+    }
+
+    /// Whether `act` waits: the view does it as it hears something from
+    /// inside one of CEF's callbacks, and Chromium cannot take it there, or
+    /// something it told the browser before waits. It is done as soon as
+    /// the callback returns.
+    fn later(&self, act: Act) -> bool {
+        let now = match WITHIN.get() {
+            Within::Nothing => true,
+            Within::Shown => act == Act::Stop,
+            Within::Making => false,
+        };
+        let mut acts = Shared::lock(&self.shared.acts);
+        if now && acts.is_empty() {
+            return false;
+        }
+        acts.push(act);
+        if acts.len() == 1 {
+            told_work();
+            let mut task = ActLater::new(Arc::downgrade(&self.shared));
+            post_task(ThreadId::UI, Some(&mut task));
+        }
+        true
+    }
+
+    fn act(&self, act: Act) {
+        match act {
+            Act::Go(url) => self.navigate(&url),
+            Act::Back => self.go_back(),
+            Act::Forward => self.go_forward(),
+            Act::Reload => self.reload(),
+            Act::Stop => self.stop(),
+        }
+    }
+
+    /// Stops what the browser is loading, or was to load once the blank page
+    /// is in, which then never loads.
+    fn halt(&self) {
+        if Shared::lock(&self.shared.boot).url.take().is_some() {
+            return;
+        }
+        if let Some(b) = self.browser() {
+            b.stop_load();
         }
     }
 
@@ -4301,6 +4616,14 @@ impl Page for CefPage {
         if self.browser().is_none() && Shared::lock(&self.shared.unborn).is_none() {
             return;
         }
+        if self.later(Act::Go(url.to_owned())) {
+            return;
+        }
+        let _telling = Telling::new();
+        if self.within(url) {
+            self.move_within(url);
+            return;
+        }
         self.shared.load_step(|l| l.go(url));
         {
             let mut boot = Shared::lock(&self.shared.boot);
@@ -4314,7 +4637,36 @@ impl Page for CefPage {
         self.shared.load(url);
     }
 
+    fn within(&self, url: &str) -> bool {
+        Shared::lock(&self.shared.loads).within(url)
+    }
+
+    fn turned_down(&self, url: &str) -> bool {
+        let _telling = Telling::new();
+        let waiting = Shared::lock(&self.shared.loads).waiting();
+        self.shared.load_step(|l| l.turned_down(url));
+        if waiting {
+            self.halt();
+        }
+        true
+    }
+
+    fn set_error_pages(&self, on: bool) {
+        if self.shared.error_pages.swap(on, Ordering::Relaxed) == on {
+            return;
+        }
+        // One not made yet is told as it is made.
+        if self.browser().is_some() {
+            let hold = hold_documents(&mut Shared::lock(&self.shared.dev), !on);
+            self.send_dev(vec![hold]);
+        }
+    }
+
     fn go_back(&self) {
+        if self.later(Act::Back) {
+            return;
+        }
+        let _telling = Telling::new();
         if let Some(b) = self.browser()
             && b.can_go_back() == 1
         {
@@ -4323,6 +4675,10 @@ impl Page for CefPage {
     }
 
     fn go_forward(&self) {
+        if self.later(Act::Forward) {
+            return;
+        }
+        let _telling = Telling::new();
         if let Some(b) = self.browser()
             && b.can_go_forward() == 1
         {
@@ -4331,6 +4687,10 @@ impl Page for CefPage {
     }
 
     fn reload(&self) {
+        if self.later(Act::Reload) {
+            return;
+        }
+        let _telling = Telling::new();
         let first = Shared::lock(&self.shared.loads).reloading();
         if let Some(first) = first {
             self.reload_first(&first);
@@ -4345,7 +4705,13 @@ impl Page for CefPage {
     }
 
     fn stop(&self) {
+        // Told now, also where the browser is told later: a reload the view is
+        // being asked about is of a load that is to end.
         Shared::lock(&self.shared.loads).stopping();
+        if self.later(Act::Stop) {
+            return;
+        }
+        let _telling = Telling::new();
         // A page still waiting for the blank one never loads.
         let held = Shared::lock(&self.shared.boot).url.take();
         if let Some(url) = held {
@@ -4353,9 +4719,8 @@ impl Page for CefPage {
                 .load_step(|l| l.dropped(&url, LoadStatus::Stopped, -3));
             return;
         }
-        if let Some(b) = self.browser() {
-            b.stop_load();
-        }
+        Shared::lock(&self.shared.loads).halt();
+        self.halt();
     }
 
     fn resize(&self, width: f64, height: f64, scale: f64) {
@@ -4683,8 +5048,12 @@ impl Page for CefPage {
         refuse_asked(&self.shared);
         Shared::lock(&self.shared.unborn).take();
         self.shared.close_inspector();
-        if let Some(host) = self.host() {
+        let Some(host) = self.host() else { return };
+        if WITHIN.get() == Within::Nothing {
             host.close_browser(1);
+        } else {
+            // Chromium is not done with the browser.
+            post_task(ThreadId::UI, Some(&mut CloseLater::new(host)));
         }
     }
 }
@@ -5282,6 +5651,46 @@ mod tests {
                 format!("{ASK_FIRST}(false, {mark});")
             );
         }
+    }
+
+    #[test]
+    fn a_page_that_cannot_be_reached_is_kept_out_and_every_other_document_goes_on() {
+        let page = |more: Json| {
+            let mut params = json!({
+                "requestId": "7",
+                "frameId": "main",
+                "request": { "url": "http://localhost/a", "urlFragment": "#x" },
+            });
+            for (key, value) in more.as_object().into_iter().flatten() {
+                params[key] = value.clone();
+            }
+            paused(&params, Some("main"))
+        };
+        let goes_on = Some(Paused {
+            method: "Fetch.continueRequest",
+            params: json!({ "requestId": "7" }),
+            kept_out: None,
+        });
+        assert_eq!(
+            page(json!({ "responseErrorReason": "ConnectionRefused" })),
+            Some(Paused {
+                method: "Fetch.failRequest",
+                params: json!({ "requestId": "7", "errorReason": "Aborted" }),
+                kept_out: Some(("http://localhost/a#x".to_owned(), -102)),
+            })
+        );
+        // The server answered, if only to say there is no such page.
+        assert_eq!(page(json!({ "responseStatusCode": 200 })), goes_on);
+        assert_eq!(page(json!({ "responseStatusCode": 404 })), goes_on);
+        // A frame inside the page shows its own error.
+        assert_eq!(
+            page(json!({ "frameId": "inner", "responseErrorReason": "ConnectionRefused" })),
+            goes_on
+        );
+        // An error DevTools has no name for.
+        assert_eq!(page(json!({ "responseErrorReason": "Failed" })), goes_on);
+        // Held before it was sent, which only a DevTools front end asks for.
+        assert_eq!(page(json!({})), None);
     }
 
     #[test]

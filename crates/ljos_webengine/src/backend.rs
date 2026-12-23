@@ -7,6 +7,7 @@
 //! since the last, so a busy page costs one wake per frame and an idle
 //! one none.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ljos_engine::{Engine, ObjectId};
@@ -38,6 +39,15 @@ pub enum Event {
         code: i32,
         error: String,
         domain: i32,
+        /// Where the view is back at, when it said it was at a page that
+        /// did not come.
+        at: Option<String>,
+    },
+    /// The view kept its main frame from going to `url`, and no load had
+    /// begun; the page is at `at`, when there is one.
+    Rejected {
+        url: String,
+        at: Option<String>,
     },
     /// Where the page is now.
     Url(String),
@@ -197,11 +207,28 @@ pub struct Start {
     /// Whether the view cannot be seen as the browser is made, so a page
     /// nobody sees never starts drawing.
     pub hidden: bool,
+    /// Whether the web engine shows a page of its own about a load that
+    /// failed (`settings.errorPageEnabled`). The system WebView always
+    /// does.
+    #[cfg_attr(not(web_cef), allow(dead_code))]
+    pub error_pages: bool,
 }
 
 /// What shows the pages of one view.
 pub trait Browser {
     fn navigate(&self, url: &str);
+    /// Whether going to `url` only moves within the page the view shows:
+    /// nobody is asked about that, and it is no load.
+    fn within(&self, _url: &str) -> bool {
+        false
+    }
+    /// The view was given `url` and rejected it. `true` when the browser
+    /// says what became of that; the view does otherwise.
+    fn turned_down(&self, _url: &str) -> bool {
+        false
+    }
+    /// `settings.errorPageEnabled` changed, see [`Start::error_pages`].
+    fn set_error_pages(&self, _on: bool) {}
     fn go_back(&self);
     fn go_forward(&self);
     fn reload(&self);
@@ -264,13 +291,16 @@ pub struct Sink {
 /// The events not handed over yet, and what of them a page posted.
 #[derive(Default)]
 struct Queue {
-    events: Vec<Event>,
+    events: VecDeque<Event>,
     /// The [`Event::Message`]s in `events`, and their bytes of JSON.
     messages: usize,
     bytes: usize,
     /// A message was dropped since the view last took the queue: the log
     /// has said so, and is not to say it again for every one.
     dropping: bool,
+    /// The view is being handed some of `events`, and what comes meanwhile
+    /// waits for its turn.
+    delivering: bool,
 }
 
 impl std::fmt::Debug for Sink {
@@ -297,7 +327,7 @@ impl Sink {
     /// What the log is to say of the events not handed over yet.
     #[cfg(test)]
     pub(crate) fn notes(&self) -> Vec<String> {
-        let queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        let queue = self.lock();
         queue
             .events
             .iter()
@@ -311,7 +341,7 @@ impl Sink {
     /// The messages from the page not handed over yet.
     #[cfg(test)]
     fn messages(&self) -> usize {
-        let queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        let queue = self.lock();
         queue
             .events
             .iter()
@@ -322,7 +352,7 @@ impl Sink {
     /// Hands `event` to the view; the first of a batch wakes the Engine
     /// thread, the rest wait with it.
     pub fn send(&self, event: Event) {
-        let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut queue = self.lock();
         let first = queue.events.is_empty();
         // A newer picture of the page makes an older one not shown yet
         // worth nothing.
@@ -337,7 +367,7 @@ impl Sink {
             {
                 if !queue.dropping {
                     queue.dropping = true;
-                    queue.events.push(Event::Note(format!(
+                    queue.events.push_back(Event::Note(format!(
                         "a page posted a message larger than {MESSAGE_BYTES_MAX} bytes, or more \
                          than its view took in time ({MESSAGES_WAITING} messages or \
                          {MESSAGE_BYTES_WAITING} bytes wait at most): such messages are dropped \
@@ -355,26 +385,67 @@ impl Sink {
             queue.messages += 1;
             queue.bytes = bytes;
         }
-        queue.events.push(event);
+        queue.events.push_back(event);
         drop(queue);
         if first {
             self.wake();
         }
     }
 
+    /// Hands the view what waits for it now, on the Engine thread. What it
+    /// does about a page has to happen before the web engine goes on: a
+    /// load it stops as it hears of it can be over by the next turn of the
+    /// event loop.
+    pub(crate) fn deliver(&self, e: &Engine) {
+        let waiting = {
+            let mut queue = self.lock();
+            // The view is hearing something already, and this is what came
+            // of that.
+            if queue.delivering {
+                return;
+            }
+            queue.delivering = true;
+            queue.dropping = false;
+            queue.events.len()
+        };
+        // Not what comes meanwhile, or a page and a view answering each
+        // other would never let the event loop go on.
+        for _ in 0..waiting {
+            // Out of the lock: what the view does about it may send more.
+            let next = self.lock().take();
+            let Some(event) = next else { break };
+            crate::view::apply(e, self.view, event);
+        }
+        let more = {
+            let mut queue = self.lock();
+            queue.delivering = false;
+            !queue.events.is_empty()
+        };
+        if more {
+            self.wake();
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Queue> {
+        self.queue.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Asks the Engine thread to take the queue, once for a batch.
     fn wake(&self) {
-        let queue = self.queue.clone();
-        let view = self.view;
-        self.post.send(move |e| {
-            let events = {
-                let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
-                std::mem::take(&mut *queue).events
-            };
-            for event in events {
-                crate::view::apply(e, view, event);
-            }
-        });
+        let sink = self.clone();
+        self.post.send(move |e| sink.deliver(e));
+    }
+}
+
+impl Queue {
+    /// The event that came first.
+    fn take(&mut self) -> Option<Event> {
+        let event = self.events.pop_front();
+        if let Some(Event::Message(json)) = &event {
+            self.messages -= 1;
+            self.bytes -= json.len();
+        }
+        event
     }
 }
 
@@ -586,5 +657,35 @@ mod tests {
         sink.send(Event::Message("1".to_owned()));
         assert_eq!(sink.messages(), 4);
         assert_eq!(sink.notes().len(), 1);
+    }
+
+    #[test]
+    fn a_queue_the_view_took_has_room_again() {
+        let engine = Engine::new();
+        let sink = sink(&engine);
+        for _ in 0..2 {
+            for i in 0..MESSAGES_WAITING + 1 {
+                sink.send(Event::Message(i.to_string()));
+            }
+            assert_eq!(sink.messages(), MESSAGES_WAITING);
+            assert_eq!(sink.notes().len(), 1);
+            sink.deliver(&engine);
+            assert_eq!(sink.messages(), 0);
+        }
+        let queue = sink.lock();
+        assert_eq!((queue.messages, queue.bytes), (0, 0));
+    }
+
+    #[test]
+    fn what_comes_as_the_view_is_handed_events_waits_for_its_turn() {
+        let engine = Engine::new();
+        let sink = sink(&engine);
+        sink.send(Event::CloseRequested);
+        sink.lock().delivering = true;
+        sink.deliver(&engine);
+        assert_eq!(sink.lock().events.len(), 1);
+        sink.lock().delivering = false;
+        sink.deliver(&engine);
+        assert_eq!(sink.lock().events.len(), 0);
     }
 }
