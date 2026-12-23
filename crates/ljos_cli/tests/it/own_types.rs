@@ -1257,11 +1257,21 @@ fn what_qt_says_of_a_type_ljos_has() {
                 attaches: meta.chain().any(|meta| meta.attached.is_some()),
                 default_property: meta.default_property().map(ToString::to_string),
             };
+            // What a type takes from its base is not known of one whose base
+            // is not.
+            let (attaches, default_property) = if undescribed(ty.0) {
+                (ljos.attaches, ljos.default_property.clone())
+            } else {
+                (
+                    oracle.attached(ty).is_some(),
+                    oracle.default_property(ty).map(str::to_owned),
+                )
+            };
             let qt = Facts {
                 creatable: ty.0.is_creatable,
                 singleton: oracle.is_singleton(ty),
-                attaches: oracle.attached(ty).is_some(),
-                default_property: oracle.default_property(ty).map(str::to_owned),
+                attaches,
+                default_property,
             };
             if ljos != qt {
                 differences.push((format!("{uri}.{name}"), format!("Ljós {ljos:?}, Qt {qt:?}")));
@@ -1356,6 +1366,15 @@ fn what_qt_says_of_a_type_ljos_has() {
     );
 }
 
+/// Whether Qt's table has the type's name and nothing else: a QML file it
+/// knows no base of (`QtQuick.Controls.Fusion.impl.ButtonPanel`,
+/// `QtQuick3D.LightmapperOutputWindow`), as the generator does not read the
+/// file. Such a type has its base's default property and attached object all
+/// the same, so none in the table is no difference.
+fn undescribed(ty: &qt_types::Type) -> bool {
+    ty.qml_file.is_some() && ty.prototype().is_none()
+}
+
 /// Whether Qt's table has the module a [`NOT_YET`] subject is of. The local
 /// Qt may have been installed without an add-on (QtMultimedia, QtQuick3D,
 /// QtSensors), and a difference in a module the table lacks is not seen.
@@ -1391,10 +1410,6 @@ const NOT_YET: &[(&str, &str)] = &[
     (
         "QtMultimedia.CameraDevice.id",
         "a byte array to Qt, which a script sees as an ArrayBuffer; Ljós has no such value, so the id is the camera's device name as text (as `QtMultimedia.AudioDevice.id`)",
-    ),
-    (
-        "QtMultimedia.Video",
-        "an Item to Qt that holds a VideoOutput and declares no default property; here it is a VideoOutput, and so an item with one",
     ),
     (
         "QtQuick: ItemGrabResult",
@@ -1508,102 +1523,9 @@ const NOT_YET: &[(&str, &str)] = &[
         "QtQuick.Shortcut.sequences",
         "one sequence here, a list to Qt",
     ),
-    // The header delegates, which Qt's table gives no default property
-    // although the TableViewDelegate they are built on has one.
-    (
-        "QtQuick.Controls.HorizontalHeaderViewDelegate",
-        "a style file here, which has the default property of the control it is",
-    ),
-    (
-        "QtQuick.Controls.VerticalHeaderViewDelegate",
-        "a style file here, which has the default property of the control it is",
-    ),
-    (
-        "QtQuick.Controls.Basic.HorizontalHeaderViewDelegate",
-        "a style file here, which has the default property of the control it is",
-    ),
-    (
-        "QtQuick.Controls.Basic.VerticalHeaderViewDelegate",
-        "a style file here, which has the default property of the control it is",
-    ),
-    (
-        "QtQuick.Controls.Fusion.HorizontalHeaderViewDelegate",
-        "a style file here, which has the default property of the control it is",
-    ),
-    (
-        "QtQuick.Controls.Fusion.VerticalHeaderViewDelegate",
-        "a style file here, which has the default property of the control it is",
-    ),
-    (
-        "QtQuick.Controls.Material.HorizontalHeaderViewDelegate",
-        "a style file here, which has the default property of the control it is",
-    ),
-    (
-        "QtQuick.Controls.Material.VerticalHeaderViewDelegate",
-        "a style file here, which has the default property of the control it is",
-    ),
-    (
-        "QtQuick.Controls.Universal.HorizontalHeaderViewDelegate",
-        "a style file here, which has the default property of the control it is",
-    ),
-    (
-        "QtQuick.Controls.Universal.VerticalHeaderViewDelegate",
-        "a style file here, which has the default property of the control it is",
-    ),
     (
         "QtQuick.ViewSection",
         "only what a view's `section` is; Qt lets a file make one as well",
-    ),
-    // Qt's table names the parts of its Fusion style but describes nothing
-    // of them, so it gives them no default property; here each is the Item
-    // its file is built on. No file writes an object in one.
-    (
-        "QtQuick.Controls.Fusion.impl.ButtonPanel",
-        "described by nothing in Qt's table, which so gives it no default property",
-    ),
-    (
-        "QtQuick.Controls.Fusion.impl.CheckIndicator",
-        "described by nothing in Qt's table, which so gives it no default property",
-    ),
-    (
-        "QtQuick.Controls.Fusion.impl.RadioIndicator",
-        "described by nothing in Qt's table, which so gives it no default property",
-    ),
-    (
-        "QtQuick.Controls.Fusion.impl.SliderGroove",
-        "described by nothing in Qt's table, which so gives it no default property",
-    ),
-    (
-        "QtQuick.Controls.Fusion.impl.SliderHandle",
-        "described by nothing in Qt's table, which so gives it no default property",
-    ),
-    (
-        "QtQuick.Controls.Fusion.impl.SwitchIndicator",
-        "described by nothing in Qt's table, which so gives it no default property",
-    ),
-    (
-        "QtQuick.Controls.Fusion.impl.TextFieldBackground",
-        "described by nothing in Qt's table, which so gives it no default property",
-    ),
-    // So with the parts of Qt's Material that are files to Qt: the table
-    // names them and says nothing of them. Built on Item from their files,
-    // they take children into `data` on qml6 as here, so it is the table
-    // that says too little. It closes when Qt's table describes them.
-    (
-        "QtQuick.Controls.Material.impl.CheckIndicator",
-        "described by nothing in Qt's table, which so gives it no default property; an Item's `data` here, as its file is; closes when Qt's table describes it",
-    ),
-    (
-        "QtQuick.Controls.Material.impl.RadioIndicator",
-        "described by nothing in Qt's table, which so gives it no default property; an Item's `data` here, as its file is; closes when Qt's table describes it",
-    ),
-    (
-        "QtQuick.Controls.Material.impl.SliderHandle",
-        "described by nothing in Qt's table, which so gives it no default property; an Item's `data` here, as its file is; closes when Qt's table describes it",
-    ),
-    (
-        "QtQuick.Controls.Material.impl.SwitchIndicator",
-        "described by nothing in Qt's table, which so gives it no default property; an Item's `data` here, as its file is; closes when Qt's table describes it",
     ),
     (
         "QtQuick.Controls.Fusion.impl: BusyIndicatorImpl",
@@ -1686,42 +1608,6 @@ const NOT_YET: &[(&str, &str)] = &[
     (
         "QtSensors.Sensor.type",
         "a byte array to Qt; text here, as Ljós has no byte array value",
-    ),
-    // Qt's table names these QML files but cannot say what they are built
-    // on without reading them, so it gives them no default property; here
-    // each is the Node or Effect it is built on. No file writes an object in
-    // one.
-    (
-        "QtQuick3D.Effects.ColorMaster",
-        "a QML file Qt's table does not describe, which so gives it no default property",
-    ),
-    (
-        "QtQuick3D.Effects.HDRBloomTonemap",
-        "a QML file Qt's table does not describe, which so gives it no default property",
-    ),
-    (
-        "QtQuick3D.Helpers.AxisHelper",
-        "a QML file Qt's table does not describe, which so gives it no default property",
-    ),
-    (
-        "QtQuick3D.Helpers.DebugView",
-        "a QML file Qt's table does not describe, which so gives it no default property",
-    ),
-    (
-        "QtQuick3D.Helpers.ExtendedSceneEnvironment",
-        "a QML file Qt's table does not describe, which so gives it no default property",
-    ),
-    (
-        "QtQuick3D.Helpers.LodManager",
-        "a QML file Qt's table does not describe, which so gives it no default property",
-    ),
-    (
-        "QtQuick3D.Helpers.OrbitCameraController",
-        "a QML file Qt's table does not describe, which so gives it no default property",
-    ),
-    (
-        "QtQuick3D.Helpers.WasdController",
-        "a QML file Qt's table does not describe, which so gives it no default property",
     ),
     (
         "QtQuick3D.Fog",
@@ -1845,5 +1731,10 @@ const NOT_YET_FROM_QT: &[((u32, u32), &str, &str)] = &[
         (6, 12),
         "QtQuick3D.Helpers.ProceduralMesh.uv1s",
         "a list of values to Qt 6.12; a var holding an array here",
+    ),
+    (
+        (6, 12),
+        "QtQuick3D.ResourceLoader.meshSources",
+        "a list of URLs to Qt 6.12; a var holding an array here",
     ),
 ];
