@@ -6,7 +6,8 @@
 //! with where and why and runs nothing (§19.7). The schemas Ljós writes
 //! from a call's TypeScript types use only `type`, `properties`,
 //! `patternProperties`, `required`, `additionalProperties`, `items`,
-//! `enum`, `const`, `anyOf` and `pattern`; those are what is checked here.
+//! `enum`, `const`, `anyOf`, `allOf` and `pattern`; those are what is checked
+//! here.
 //! Any other keyword is left unchecked, which lets a value through rather
 //! than refusing it: the application still sees it, typed as its code
 //! reads it. A regular expression is read as ECMA-262 reads it with the `u`
@@ -140,6 +141,16 @@ fn shape(schema: &Map<String, Value>) -> Shape {
             Value::Object(option) => shape(option),
             _ => Shape::Either,
         }));
+    }
+    // A value is held to all of them, so the first that says which it is
+    // says it of the value.
+    if let Some(Value::Array(all)) = schema.get("allOf") {
+        for part in all.iter().filter_map(Value::as_object) {
+            match shape(part) {
+                Shape::Either => {}
+                known => return known,
+            }
+        }
     }
     Shape::Either
 }
@@ -351,6 +362,11 @@ fn check(schema: &Map<String, Value>, value: &Value, at: &mut At) -> Result<(), 
         }
         if let Some(e) = first.or(shut) {
             return Err(e);
+        }
+    }
+    if let Some(Value::Array(all)) = schema.get("allOf") {
+        for part in all {
+            held(part, value, at)?;
         }
     }
     match value {
@@ -1637,6 +1653,18 @@ mod tests {
         let empty = schema(json!({"type": "array", "items": false}));
         assert_eq!(validate(&empty, &json!([])), Ok(()));
         assert_eq!(validate(&empty, &json!([1])).unwrap_err().at, "/0");
+        let all = schema(json!({"allOf": [
+            {"type": "object", "required": ["a"]},
+            {"type": "object", "required": ["b"]}
+        ]}));
+        assert_eq!(validate(&all, &json!({"a": 1, "b": 2})), Ok(()));
+        assert!(validate(&all, &json!({"a": 1})).is_err());
+        assert!(validate(&all, &json!({"b": 1})).is_err());
+        assert_eq!(
+            shaped(structured, json!({"allOf": [{}, {"type": "object"}]})),
+            json!({"allOf": [{}, {"type": "object"}], "type": "object"})
+        );
+
         let either = schema(json!({"anyOf": [false, {"type": "string"}]}));
         assert_eq!(validate(&either, &json!("a")), Ok(()));
         let wrong = validate(&either, &json!(1)).unwrap_err();

@@ -806,7 +806,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     })
                 }),
             Kind::Array { elem, .. } => self.uncopied(*elem, format!("{at}[number]"), depth + 1),
-            Kind::Union(parts) => parts
+            Kind::Union(parts) | Kind::Meet(parts) => parts
                 .iter()
                 .find_map(|part| self.uncopied(*part, at.clone(), depth + 1)),
             _ => None,

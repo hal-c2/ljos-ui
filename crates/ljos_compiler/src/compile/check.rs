@@ -690,6 +690,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// its own `never[]`, whatever it is to satisfy, as TypeScript types it.
     /// `expr_of` takes it, so nothing further down sees it.
     own_literal: bool,
+    /// The literal read next is one `as const` keeps as it is written: a
+    /// template there is of the strings it can make.
+    const_literal: bool,
     /// How many arrays `satisfies` was given were read as tsc's tuples
     /// (`array_as_object`), which keep their own array type: `satisfies`
     /// reads its value again for its check where one was
@@ -776,6 +779,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             kept: HashMap::new(),
             met: HashMap::new(),
             own_literal: false,
+            const_literal: false,
             tuples_read: 0,
             tuples_as_objects: false,
             taken: RefCell::new(HashMap::new()),
@@ -2677,7 +2681,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             || source == Ty::ERROR
             || target == Ty::ERROR
             || target == Ty::UNKNOWN
-            || source == Ty::NEVER
+            || self.arena.is_never(source)
             // `Record<K, V>` with `K` still a type parameter has no
             // members to compare yet: it lets by, as it did before `K`
             // was kept for a call to put.
@@ -2693,6 +2697,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 .iter()
                 .all(|part| self.takes_in(target, *part, strict, loose));
         }
+        if let Some(parts) = arena.met_parts(target)
+            && let Some(taken) = self.met_takes(target, parts, source, strict, loose)
+        {
+            return taken;
+        }
         // A type parameter goes where it is one of the union wanted, and
         // where its constraint does; where one is wanted, only itself goes
         // (TypeScript's TS2322).
@@ -2704,6 +2713,19 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             return parts
                 .iter()
                 .any(|part| self.takes_in(*part, source, strict, loose));
+        }
+        // An intersection goes where one of its types does, or where they
+        // have together what is wanted.
+        if let Some(parts) = arena.met_parts(source) {
+            if parts
+                .iter()
+                .any(|part| self.takes_in(target, *part, strict, loose))
+            {
+                return true;
+            }
+            if let Kind::Meet(_) = arena.kind(source) {
+                return self.takes_met(arena.kind(target), source, strict, loose);
+            }
         }
         match (arena.kind(target), arena.kind(source)) {
             (Kind::Number, Kind::Num(_) | Kind::Enum { .. } | Kind::Key { .. }) => true,
@@ -2726,6 +2748,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 | Kind::Method(..)
                 | Kind::Promise(_)
                 | Kind::Generator { .. }
+                | Kind::Iterator { .. }
                 | Kind::Web(_),
             ) => true,
             (Kind::Promise(t), Kind::Promise(s)) => self.takes_in(*t, *s, strict, loose),
@@ -2746,6 +2769,28 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     && self.takes_in(*ty, *sy, strict, loose)
                     && self.takes_in(*tr, *sr, strict, loose)
             }
+            (
+                Kind::Iterator {
+                    yields: ty,
+                    asynchronous: ta,
+                },
+                Kind::Iterator {
+                    yields: sy,
+                    asynchronous: sa,
+                }
+                | Kind::Generator {
+                    yields: sy,
+                    asynchronous: sa,
+                    ..
+                },
+            ) => ta == sa && self.takes_in(*ty, *sy, strict, loose),
+            // DECISION: an object with a `next` is an iterator, whatever
+            // that gives: lib's `IteratorResult` is not modelled.
+            (Kind::Iterator { .. }, source) => source.shape().is_some_and(|(fields, ..)| {
+                fields
+                    .iter()
+                    .any(|field| field.named("next") && !field.optional)
+            }),
             // What a function that returns nothing gives may be anything to
             // its caller, so it goes into no `undefined`.
             (Kind::Void, Kind::Undefined) => true,
@@ -2775,12 +2820,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         None => field.optional,
                     })
             }
-            (
-                wanted @ (Kind::Record(_) | Kind::Indexed(_)),
-                given @ (Kind::Record(_) | Kind::Indexed(_)),
-            ) => {
-                let interface = arena.interface_name(source).is_some();
-                self.shape_takes(wanted, given, interface, strict, loose)
+            (wanted @ (Kind::Record(_) | Kind::Indexed(_)), Kind::Record(_) | Kind::Indexed(_)) => {
+                self.shapes_take(wanted, &[source], strict, loose)
             }
             (target @ (Kind::Record(_) | Kind::Indexed(_)), Kind::Array { elem, readonly }) => {
                 self.array_shape_takes(target, source, *elem, *readonly, None, strict, loose)
@@ -2807,6 +2848,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 | Kind::Bool(_)
                 | Kind::Symbol,
             ) => self.primitive_shape_takes(target, source, strict, loose),
+            (
+                Kind::Record(fields),
+                Kind::Map { .. }
+                | Kind::Promise(_)
+                | Kind::Generator { .. }
+                | Kind::Web(_)
+                | Kind::Global(_),
+            ) => self.library_shape_takes(fields, source, strict, loose),
             (Kind::Tuple(t), Kind::Tuple(s)) => self.tuple_takes(t, s, strict, loose),
             (Kind::Array { .. }, Kind::Tuple(tuple)) => {
                 self.takes_in(target, tuple.array, strict, loose)
@@ -2887,6 +2936,130 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
     }
 
+    /// `takes_in` of the intersection `target` of `parts`: each of them
+    /// takes the source. An object type of theirs with no member it needs
+    /// asks for none in common where another part is something else, as
+    /// tsc asks it only of the whole (`string & { unit?: "px" }` takes a
+    /// string). None where the object type `target` is of all its members
+    /// says it: what is given is no object type.
+    fn met_takes(
+        &self,
+        target: Ty,
+        parts: &[Ty],
+        source: Ty,
+        strict: bool,
+        loose: &mut Vec<(Ty, Ty)>,
+    ) -> Option<bool> {
+        let mixed = matches!(self.arena.kind(target), Kind::Meet(_));
+        let object = matches!(
+            self.arena.kind(source),
+            Kind::Record(_) | Kind::Indexed(_) | Kind::Meet(_) | Kind::Param { .. }
+        );
+        if !mixed && !object {
+            let objects =
+                !parts.contains(&Ty::OBJECT) || self.takes_in(Ty::OBJECT, source, strict, loose);
+            return (!objects).then_some(false);
+        }
+        Some(parts.iter().all(|&part| {
+            self.takes_in(part, source, strict, loose)
+                || (mixed
+                    && matches!(self.arena.kind(part), Kind::Record(fields)
+                        if fields.iter().all(|field| field.optional))
+                    && self.takes_met(self.arena.kind(part), source, strict, loose))
+        }))
+    }
+
+    /// Whether the object type `target` takes `source` read member by
+    /// member: an intersection of an object type and something else has
+    /// each from any of its types (`number[] & { unit: string }` has a
+    /// `length` and a `unit`). A member that may be missing is taken where
+    /// `source` has none of its name.
+    fn takes_met(
+        &self,
+        target: &Kind,
+        source: Ty,
+        strict: bool,
+        loose: &mut Vec<(Ty, Ty)>,
+    ) -> bool {
+        let (Some((fields, _, _)), Some(keyed)) = (target.shape(), target.keyed()) else {
+            return false;
+        };
+        let sources: Vec<Ty> = match self.arena.kind(source) {
+            Kind::Meet(parts) => {
+                let joint = self.arena.object_part(source);
+                parts
+                    .iter()
+                    .copied()
+                    .filter(|part| self.arena.object_part(*part).is_none())
+                    .chain(joint)
+                    .collect()
+            }
+            _ => vec![source],
+        };
+        let mut any = |target: Kind| {
+            sources
+                .iter()
+                .any(|&source| self.member_shape_takes(&target, source, strict, loose))
+        };
+        let one = |field: &Field, ty: Ty| {
+            Kind::Record(Box::new([Field {
+                ty,
+                optional: false,
+                ..field.clone()
+            }]))
+        };
+        fields.iter().all(|field| {
+            any(one(field, field.ty)) || (field.optional && !any(one(field, Ty::UNKNOWN)))
+        }) && keyed.keyed_indexes().into_iter().all(|(key, index)| {
+            let mut only = ty::Indexed::default();
+            match key {
+                ty::Keys::String => only.string = Some(index),
+                ty::Keys::Number => only.number = Some(index),
+                ty::Keys::Symbol => only.symbol = Some(index),
+                ty::Keys::Pattern(pattern) => only.add_pattern(pattern.clone(), index),
+            }
+            any(Kind::Indexed(Box::new(only)))
+        })
+    }
+
+    /// `takes_in` of an object type the arena need not have.
+    fn member_shape_takes(
+        &self,
+        target: &Kind,
+        source: Ty,
+        strict: bool,
+        loose: &mut Vec<(Ty, Ty)>,
+    ) -> bool {
+        match self.arena.kind(source) {
+            Kind::Record(_) | Kind::Indexed(_) => {
+                self.shapes_take(target, &[source], strict, loose)
+            }
+            Kind::Array { elem, readonly } => {
+                self.array_shape_takes(target, source, *elem, *readonly, None, strict, loose)
+            }
+            Kind::Tuple(tuple) => self.array_shape_takes(
+                target,
+                tuple.array,
+                tuple.elem,
+                tuple.readonly,
+                Some(tuple),
+                strict,
+                loose,
+            ),
+            Kind::Function(_) | Kind::Method(..) => match target {
+                Kind::Record(fields) => self.function_shape_takes(fields, strict, loose),
+                _ => false,
+            },
+            Kind::Param { constraint, .. } => {
+                self.member_shape_takes(target, *constraint, strict, loose)
+            }
+            _ if self.arena.is_primitive(source) || source == Ty::SYMBOL => {
+                self.primitive_shape_takes(target, source, strict, loose)
+            }
+            _ => false,
+        }
+    }
+
     /// `takes_in` of an object type where a function is given: by the
     /// members `meets` reads of one (`own_member`), `length`, `name` and
     /// `toString`, where the members the checker gives no type let by.
@@ -2900,6 +3073,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     ) -> bool {
         let mut shared = false;
         for field in fields {
+            if field.symbol {
+                match self.function_symbol(field) {
+                    Some(true) => shared = true,
+                    None if field.optional => {}
+                    Some(false) | None => return false,
+                }
+                continue;
+            }
             let (member, strict) = match &*field.name {
                 "length" => (Ty::NUMBER, strict),
                 "name" => (Ty::STRING, strict),
@@ -2923,6 +3104,236 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         shared || fields.is_empty()
     }
 
+    /// `takes_in` of an object type where what the library makes is given: a
+    /// `Map`, a `Promise`, a generator, an object of the web's, `Math`.
+    //
+    // DECISION: only the members whose type is the same of every such value
+    // are compared here, a symbol's and a `Map`'s `size`; one with a method
+    // is refused, and compared by `meets` where it is given whole.
+    fn library_shape_takes(
+        &self,
+        fields: &[Field],
+        source: Ty,
+        strict: bool,
+        loose: &mut Vec<(Ty, Ty)>,
+    ) -> bool {
+        let map = matches!(self.arena.kind(source), Kind::Map { .. });
+        let mut shared = false;
+        for field in fields {
+            let fits = if field.symbol {
+                self.symbol_takes(source, field)
+            } else if map && field.named("size") {
+                Some(self.takes_in(field.ty, Ty::NUMBER, strict, loose))
+            } else {
+                None
+            };
+            match fits {
+                Some(true) => shared = true,
+                None if field.optional => {}
+                Some(false) | None => return false,
+            }
+        }
+        // `{}` is `NonNullish`'s to take, and what shares nothing with an
+        // object type of optional members is not of it (TS2559).
+        shared
+    }
+
+    /// Whether the member `source` has of the symbol `field` is keyed by, as
+    /// TypeScript's library declares it, goes where `field` is; None where
+    /// `source` has none.
+    //
+    // DECISION: an iterator written as an object type (`{ next(): … }`) is
+    // held to be one, not to what its `next` gives.
+    fn symbol_takes(&self, source: Ty, field: &Field) -> Option<bool> {
+        use expr::{
+            ASYNC_DISPOSE, ASYNC_ITERATOR, DISPOSE, ITERATOR, SPECIES, TO_PRIMITIVE, TO_STRING_TAG,
+            UNSCOPABLES,
+        };
+        use ty::{Global, Web};
+        let name = &*field.name;
+        let tag = || self.takes(field.ty, Ty::STRING);
+        let iterator = || {
+            let given = self.items_of(source);
+            self.method_goes(field.ty, |ret| match self.arena.kind(ret) {
+                Kind::Iterator {
+                    yields,
+                    asynchronous,
+                } => {
+                    *asynchronous == (name == ASYNC_ITERATOR)
+                        && match given.as_slice() {
+                            [one] => self.takes(*yields, *one),
+                            // A `Map` gives a pair of each.
+                            [key, value] => match self.arena.kind(*yields) {
+                                Kind::Tuple(pair) => {
+                                    pair.elems.len() == 2
+                                        && self.takes(pair.elems[0].ty, *key)
+                                        && self.takes(pair.elems[1].ty, *value)
+                                }
+                                _ => match self.arena.elem_of(*yields) {
+                                    Some((elem, _)) => {
+                                        self.takes(elem, *key) && self.takes(elem, *value)
+                                    }
+                                    None => {
+                                        matches!(
+                                            self.arena.kind(*yields),
+                                            Kind::Error
+                                                | Kind::Unknown
+                                                | Kind::NonNullish
+                                                | Kind::NonPrimitive
+                                        )
+                                    }
+                                },
+                            },
+                            _ => true,
+                        }
+                }
+                // Only a generator is more than an iterator.
+                Kind::Generator { .. } => self.takes(ret, source),
+                kind => kind.shape().is_some_and(|(fields, ..)| {
+                    fields
+                        .iter()
+                        .all(|field| field.optional || field.named("next"))
+                }),
+            })
+        };
+        let gives = |given: Ty| self.method_goes(field.ty, |ret| self.takes(ret, given));
+        let promised = || {
+            self.method_goes(field.ty, |ret| {
+                matches!(self.arena.kind(ret), Kind::Promise(_))
+            })
+        };
+        Some(match (self.arena.kind(source), name) {
+            (
+                Kind::Array { .. }
+                | Kind::Tuple(_)
+                | Kind::String
+                | Kind::Str(_)
+                | Kind::Template(_)
+                | Kind::Color
+                | Kind::Map { .. }
+                | Kind::Generator {
+                    asynchronous: false,
+                    ..
+                }
+                | Kind::Web(Web::Uint8Array | Web::Headers),
+                ITERATOR,
+            )
+            | (
+                Kind::Generator {
+                    asynchronous: true, ..
+                },
+                ASYNC_ITERATOR,
+            ) => iterator(),
+            // An object of the names a `with` leaves out.
+            (Kind::Array { .. } | Kind::Tuple(_), UNSCOPABLES) => {
+                self.takes(field.ty, Ty::OBJECT)
+                    || self
+                        .arena
+                        .parts(field.ty)
+                        .iter()
+                        .any(|part| self.arena.kind(*part).shape().is_some())
+            }
+            (
+                Kind::Map { .. }
+                | Kind::Promise(_)
+                | Kind::Symbol
+                | Kind::Global(Global::Math | Global::Json)
+                | Kind::Web(
+                    Web::Uint8Array
+                    | Web::ArrayBuffer
+                    | Web::DisposableStack
+                    | Web::AsyncDisposableStack,
+                ),
+                TO_STRING_TAG,
+            ) => tag(),
+            (Kind::Symbol, TO_PRIMITIVE) => gives(Ty::SYMBOL),
+            (
+                Kind::Web(Web::DisposableStack)
+                | Kind::Generator {
+                    asynchronous: false,
+                    ..
+                },
+                DISPOSE,
+            ) => gives(Ty::UNDEFINED),
+            (
+                Kind::Web(Web::AsyncDisposableStack)
+                | Kind::Generator {
+                    asynchronous: true, ..
+                },
+                ASYNC_DISPOSE,
+            ) => promised(),
+            // What a class's own methods make one of.
+            (Kind::Global(Global::Map | Global::Array | Global::Promise), SPECIES) => true,
+            (
+                Kind::Function(_)
+                | Kind::Method(..)
+                | Kind::Global(
+                    Global::Map
+                    | Global::Array
+                    | Global::Promise
+                    | Global::Number
+                    | Global::String
+                    | Global::Object
+                    | Global::Class(_)
+                    | Global::Fetch
+                    | Global::Uri(_)
+                    | Global::QsTr
+                    | Global::QsTrId,
+                ),
+                _,
+            ) => return self.function_symbol(field),
+            _ => return None,
+        })
+    }
+
+    /// What the library's value `source` gives as it is gone over: the type
+    /// of each item, or the two of a `Map`'s pairs. None where the checker
+    /// does not say.
+    fn items_of(&self, source: Ty) -> Vec<Ty> {
+        match self.arena.kind(source) {
+            Kind::Array { elem, .. } => vec![*elem],
+            Kind::Tuple(tuple) => vec![tuple.elem],
+            Kind::String | Kind::Str(_) | Kind::Template(_) | Kind::Color => vec![Ty::STRING],
+            Kind::Generator { yields, .. } => vec![*yields],
+            Kind::Map { key, value } => vec![*key, *value],
+            Kind::Web(ty::Web::Uint8Array) => vec![Ty::NUMBER],
+            Kind::Web(ty::Web::Headers) => vec![Ty::STRING, Ty::STRING],
+            _ => Vec::new(),
+        }
+    }
+
+    /// `symbol_takes` of a function: only `[Symbol.hasInstance]`, which
+    /// `instanceof` asks.
+    fn function_symbol(&self, field: &Field) -> Option<bool> {
+        (&*field.name == expr::HAS_INSTANCE)
+            .then(|| self.method_goes(field.ty, |ret| self.takes(ret, Ty::BOOLEAN)))
+    }
+
+    /// Whether a method of the library's goes where `want` is, one whose
+    /// return `gives` says goes where a return does.
+    fn method_goes(&self, want: Ty, gives: impl Fn(Ty) -> bool) -> bool {
+        let any = |ty: Ty| {
+            matches!(
+                self.arena.kind(ty),
+                Kind::Error | Kind::Unknown | Kind::NonNullish | Kind::NonPrimitive
+            )
+        };
+        self.arena.parts(want).iter().any(|part| {
+            any(*part)
+                || match self.arena.kind(*part) {
+                    Kind::Function(sig) => {
+                        sig.ret == Ty::VOID
+                            || self
+                                .arena
+                                .parts(sig.ret)
+                                .iter()
+                                .any(|ret| any(*ret) || gives(*ret))
+                    }
+                    _ => false,
+                }
+        })
+    }
+
     /// `takes_in` of object types, one of them with an index signature at
     /// least. A field the target names is the source's, or optional: an
     /// index signature gives no field (tsc's TS2741). An index signature
@@ -2932,28 +3343,17 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// object type written as `{ … }` has one of what its fields and index
     /// signatures within those keys read; an `interface` has no index
     /// signature it was not given (tsc's TS2322).
-    fn shape_takes(
-        &self,
-        target: &Kind,
-        source: &Kind,
-        interface: bool,
-        strict: bool,
-        loose: &mut Vec<(Ty, Ty)>,
-    ) -> bool {
-        self.shapes_take(target, &[source], interface, strict, loose)
-    }
-
-    /// `shape_takes` of what is of each of `sources` at once, an
-    /// intersection of object types, as tsc reads one: a member is of each
-    /// that has its key, all at once, optional or readonly only where each
-    /// is; an index signature is each one's; and with no index signature
-    /// covering a key, a member or index signature within it is each one's
-    /// of that key at once. `interface` where one of them is one.
+    ///
+    /// The source is what is of each of `sources` at once, an intersection
+    /// of object types, as tsc reads one: a member is of each that has its
+    /// key, all at once, optional or readonly only where each is; an index
+    /// signature is each one's; and with no index signature covering a key,
+    /// a member or index signature within it is each one's of that key at
+    /// once.
     fn shapes_take(
         &self,
         target: &Kind,
-        sources: &[&Kind],
-        interface: bool,
+        sources: &[Ty],
         strict: bool,
         loose: &mut Vec<(Ty, Ty)>,
     ) -> bool {
@@ -2961,16 +3361,18 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             return false;
         };
         let mut shapes: Vec<(&[Field], &ty::Indexed)> = Vec::with_capacity(sources.len());
-        for source in sources {
-            let (Some((sf, _, _)), Some(s)) = (source.shape(), source.keyed()) else {
+        for &source in sources {
+            let kind = self.arena.kind(source);
+            let (Some((sf, _, _)), Some(s)) = (kind.shape(), kind.keyed()) else {
                 return false;
             };
             shapes.push((sf, s));
         }
+        let interface = sources.iter().any(|&source| self.arena.is_declared(source));
         let fields = tf.iter().all(|field| {
-            let given: Vec<&Field> = shapes
+            let given: Vec<&Field> = sources
                 .iter()
-                .filter_map(|(sf, _)| sf.iter().find(|s| s.same_key(field)))
+                .filter_map(|&source| self.arena.same_field(source, field))
                 .collect();
             if given.is_empty() {
                 return field.optional;
@@ -3126,25 +3528,16 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if !matches!(wanted, Kind::Record(_) | Kind::Indexed(_)) {
             return false;
         }
-        let mut given: Vec<&Kind> = Vec::with_capacity(parts.len());
-        for &part in parts {
-            let kind = self.arena.kind(part);
-            if !matches!(kind, Kind::Record(_) | Kind::Indexed(_)) {
-                return false;
-            }
-            given.push(kind);
-        }
-        let interface = parts
-            .iter()
-            .any(|&part| self.arena.interface_name(part).is_some());
-        self.shapes_take(wanted, &given, interface, strict, loose)
+        let object =
+            |&part: &Ty| matches!(self.arena.kind(part), Kind::Record(_) | Kind::Indexed(_));
+        parts.iter().all(object) && self.shapes_take(wanted, parts, strict, loose)
     }
 
     /// What is of each of `values` at once, as a union of terms, each the
     /// types a value of that term is of together. Each part of a value
     /// meets each term: where one takes the other, as the narrower; where
     /// both are primitives neither takes, as nothing (`"a" & "b"`,
-    /// `string & number`); else as both, for which the arena has no type.
+    /// `string & number`); else as both.
     /// Exact where the parts are primitives, and the same in any order.
     pub(super) fn intersection(&self, values: &[Ty]) -> Vec<Vec<Ty>> {
         let Some((&first, rest)) = values.split_first() else {
@@ -3181,11 +3574,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
         // Two templates are never read as disjoint: tsc keeps
         // `` `a${string}` & `b${string}` `` as is, and writes it.
-        let primitive = self.arena.is_primitive(part);
+        let alone =
+            |ty: Ty| self.arena.is_primitive(ty) && !matches!(self.arena.kind(ty), Kind::Meet(_));
+        let primitive = alone(part);
         let template = matches!(self.arena.kind(part), Kind::Template(_));
         if term.iter().any(|&ty| {
             primitive
-                && self.arena.is_primitive(ty)
+                && alone(ty)
                 && !self.takes(ty, part)
                 && !(template && matches!(self.arena.kind(ty), Kind::Template(_)))
         }) {
@@ -3243,13 +3638,15 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         };
         let mut shared = number.is_some() || !keyed.patterns.is_empty();
         for field in fields {
-            let fits = if field.named("length") {
+            let fits = if field.symbol {
+                let fits = self.symbol_takes(array, field);
+                shared |= fits.is_some();
+                fits.unwrap_or(field.optional)
+            } else if field.named("length") {
                 shared = true;
                 let length = tuple.map_or(Ty::NUMBER, |tuple| tuple.length);
                 self.takes_in(field.ty, length, strict, loose)
-            } else if let Some(tuple) =
-                tuple.filter(|_| is_number_name(&field.name) && !field.symbol)
-            {
+            } else if let Some(tuple) = tuple.filter(|_| is_number_name(&field.name)) {
                 // A tuple has a member for each place before its rest, as
                 // `meets_fields` reads it, which may be missing only where
                 // the place is optional; it has none for one at or past its
@@ -3386,7 +3783,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         for field in fields {
             let name = &*field.name;
             let fits = if field.symbol {
-                field.optional
+                let fits = self.symbol_takes(source, field);
+                shared |= fits.is_some();
+                fits.unwrap_or(field.optional)
             } else if symbol {
                 // lib's `Symbol`: a readonly `description` that may be
                 // missing, `toString` and a `valueOf` that gives the symbol,
@@ -3845,7 +4244,7 @@ fn param(name: &str, ty: Ty) -> Param {
     }
 }
 
-/// The keys an index signature of a target is for, in `shape_takes`.
+/// The keys an index signature of a target is for, in `shapes_take`.
 #[derive(Clone, Copy)]
 enum Keys<'p> {
     String,

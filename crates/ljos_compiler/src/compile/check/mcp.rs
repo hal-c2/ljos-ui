@@ -202,10 +202,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // exactly which texts are a finite `${number}` or a number's
                 // own name. A key near one is then held to the string index,
                 // or with none refused, as tsc holds one that is no key of
-                // the index; the few keys the pattern leaves out that are of
-                // it (a number name of more than 15 significant digits, or one
-                // whose size is under 1e-307 or 1e308 and over) are held the
-                // same way.
+                // the index. So are the few keys of the index its pattern
+                // leaves out:
+                // - of a number index, a name of more than 15 significant
+                //   digits, or one whose size is under 1e-307, or 1e308 and
+                //   over (`NUMBER_KEY`);
+                // - of a template's `${number}`, cased or not, one that may
+                //   be past what a double holds: an exponent of more than two
+                //   digits, or more digits than such a number surely has
+                //   (`number_regex`);
+                // - of a template's other cased hole, a text with a letter
+                //   outside ASCII (`cased_regex`).
                 let anything = || Literal::Object(Vec::new());
                 let string_value = string.map(|index| self.schema(index.value, depth + 1, side));
                 let mut patterns: Vec<(String, Literal)> = Vec::new();
@@ -245,6 +252,30 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     schema.push(("items".into(), items));
                 }
                 Some(Literal::Object(schema))
+            }
+            // An intersection of object types is the object type of their
+            // members. Of any other, what JSON can write is the parts that
+            // are not only members, all of them at once: a string of
+            // `string & { unit: "px" }` crosses without its `unit`.
+            Kind::Meet(parts) => {
+                let mut told = Vec::new();
+                for part in parts.iter().copied() {
+                    if matches!(
+                        self.arena.kind(part),
+                        Kind::Record(_) | Kind::Indexed(_) | Kind::NonPrimitive | Kind::NonNullish
+                    ) {
+                        continue;
+                    }
+                    told.extend(self.schema(part, depth + 1, side));
+                }
+                match told.len() {
+                    0 => {
+                        let object = self.arena.object_part(ty)?;
+                        self.schema(object, depth + 1, side)
+                    }
+                    1 => told.pop(),
+                    _ => Some(Literal::Object(vec![("allOf".into(), Literal::List(told))])),
+                }
             }
             // DECISION: a JavaScript `Map` is no JSON: it is written as
             // `{}` and read back as a plain object, so its types say

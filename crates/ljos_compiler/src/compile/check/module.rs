@@ -1182,7 +1182,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// base that has both of a pair is where `inherited_index_fit` leaves the
     /// pair to this. The first that does not fit, in a message's words.
     pub(super) fn base_index_misfit(
-        &self,
+        &mut self,
         members: &Indexed,
         base: Ty,
         inherited: &Indexed,
@@ -1205,21 +1205,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             if self.all_take(index.value, &values, true, &mut Vec::new()) {
                 continue;
             }
-            // What it reads is named as tsc names it: the intersection
-            // where more than one object type is in it at once.
-            let (want, got) = match self.intersection(&values).as_slice() {
-                [term] if term.len() > 1 => {
-                    let parts: Vec<String> = term
-                        .iter()
-                        .map(|&part| self.arena.display(part, &|o| self.obj_name(o)))
-                        .collect();
-                    (self.word(index.value), format!("`{}`", parts.join(" & ")))
-                }
-                _ => {
-                    let want = self.word(index.value);
-                    self.told_apart(index.value, want, first.value)
-                }
+            // What it reads is named as tsc names it: the intersection.
+            let got = match read.len() {
+                1 => first.value,
+                _ => self.arena.meet(values.iter().copied()),
             };
+            let want = self.word(index.value);
+            let (want, got) = self.told_apart(index.value, want, got);
             let (key, base) = (keys.name(), self.word(base));
             return Some(format!(
                 "a {key} key of `{name}` is {got}, and every {key} key of {base}, which it extends, is {want}"
@@ -1295,12 +1287,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     ) {
         let keyed = members.keyed_indexes();
         let owned: Vec<Keys<'_>> = own.keyed_indexes().into_iter().map(|(k, _)| k).collect();
+        let mut found = Vec::new();
         for (narrow, narrow_index) in &keyed {
-            // The nearest wider one first, as `index_members_fit` says it,
-            // and one finding at a place: each wider one written in this
-            // interface is a place of its own.
-            let mut said: Vec<Span> = Vec::new();
-            for (wide, wide_index) in keyed.iter().rev() {
+            for (wide, wide_index) in &keyed {
                 if !wide.holds(narrow) {
                     continue;
                 }
@@ -1327,17 +1316,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     Some(interface.id.span)
                 };
                 let span = span.unwrap_or(interface.id.span);
-                if said.contains(&span) {
-                    continue;
-                }
-                let Some(message) = self.index_misfit((narrow, *narrow_index), (wide, *wide_index))
-                else {
-                    continue;
-                };
-                said.push(span);
-                self.report(Code::TsAssignType, message, span);
+                found.extend(self.index_misfit((narrow, *narrow_index), (wide, *wide_index), span));
             }
         }
+        self.say_index_misfits(found);
     }
 
     /// Where the interface body `body` writes the member `field`: by its
