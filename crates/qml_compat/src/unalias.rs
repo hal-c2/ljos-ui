@@ -33,6 +33,7 @@ use crate::{
     bindings::{Bindings, Node},
     cause::Aliased,
     modules::{self, Ljos},
+    unnamed,
 };
 
 /// The file with the names of its imports of Qt's taken away.
@@ -532,10 +533,17 @@ impl Walk<'_> {
                         name: name.to_owned(),
                         ljos: ljos.to_owned(),
                     },
-                    None => Aliased::Missing {
-                        qualifier: qualifier.to_owned(),
-                        name: name.to_owned(),
-                    },
+                    None => {
+                        let (qualifier, name) = (qualifier.to_owned(), name.to_owned());
+                        match unnamed::why(&name, ty) {
+                            Some(why) => Aliased::Unnamed {
+                                qualifier,
+                                name,
+                                why,
+                            },
+                            None => Aliased::Missing { qualifier, name },
+                        }
+                    }
                 },
             ),
         }

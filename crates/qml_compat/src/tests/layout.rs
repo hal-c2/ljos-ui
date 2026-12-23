@@ -1187,15 +1187,15 @@ fn a_grid_layout_of_an_import_after_qt_is_the_imports_in_a_script_too() {
 }
 
 /// A `GridLayout` of an import after QtQuick.Layouts built on a type
-/// Ljos.Ui has not yet keeps the file, though only a script names it:
+/// Ljós's API has no name for keeps the file, though only a script names it:
 /// `GridLayout.TopToBottom` is not `Grid`'s there either.
 #[test]
 fn a_grid_layout_of_an_import_built_on_what_is_not_lowered_keeps_the_file() {
     let source = "import QtQuick\nimport QtQuick.Layouts\nimport \"parts\"\n\
                   Item { property var f: GridLayout.TopToBottom }\n";
-    match lower(source, &OwnGrid("AnimationController")) {
+    match lower(source, &OwnGrid("WorkerScript")) {
         Outcome::Kept(kept) => {
-            assert!(kept.to_string().contains("AnimationController"), "{}", kept);
+            assert!(kept.to_string().contains("WorkerScript"), "{}", kept);
         }
         other => panic!("not kept: {other:?}"),
     }

@@ -18,7 +18,7 @@ use ljos_engine::{Engine, LjosType, MetaRef, Version};
 use ljos_platform::{FileDialog, FolderDialog};
 
 use crate::ljos::{DRAWN, OWN_BASIC};
-use crate::style::{BASIC, FUSION, UNIVERSAL};
+use crate::style::{BASIC, FUSION, Fusion, UNIVERSAL};
 use crate::{ljos_style, util};
 
 /// A look of Ljós's API over one of Qt's styles.
@@ -68,6 +68,11 @@ pub(crate) fn register(engine: &Engine, styles: &HashMap<String, Vec<String>>, b
             // Universal's colours of its theme (`Universal.altHighColor`
             // and the rest), which Appearance has no member for.
             engine.register_type(look.module, version, crate::style::universal_attacher());
+        }
+        if look.style == FUSION {
+            // The colours Fusion makes of a palette (`Fusion.outline(…)`),
+            // which a control drawn to sit beside its own takes.
+            engine.register_singleton::<Fusion>(look.module, version);
         }
         let dirs = [
             look.own,

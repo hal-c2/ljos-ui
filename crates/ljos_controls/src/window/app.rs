@@ -321,20 +321,18 @@ const INSTALL: &str = r#"(function (app) {
 })"#;
 
 pub(super) fn register(engine: &Engine) {
-    engine.register_type(
-        "QtQuick",
-        ljos_engine::Version::new(2, 15),
-        ljos_engine::MetaRef::Static(ScreenInfo::static_meta()),
-    );
+    // Ljós's API names a display as Qt Quick does, for a property or a
+    // parameter that holds one.
     for (uri, version) in [
         ("QtQuick", ljos_engine::Version::new(2, 15)),
         (ljos_quick::ljos_ui::MODULE, ljos_engine::Version::new(1, 0)),
     ] {
-        engine.register_type(
-            uri,
-            version,
-            ljos_engine::MetaRef::Static(super::screen::Screen::static_meta()),
-        );
+        for meta in [
+            ScreenInfo::static_meta(),
+            super::screen::Screen::static_meta(),
+        ] {
+            engine.register_type(uri, version, ljos_engine::MetaRef::Static(meta));
+        }
     }
     super::screen::register(engine);
     // Ljós's API reads the application, its font among it, as Qt Quick

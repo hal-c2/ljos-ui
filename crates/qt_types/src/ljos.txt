@@ -1278,6 +1278,7 @@ module Ljos.Controls.Fusion
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
 	Frame QtQuick/Controls/Fusion/Frame.qml
+	Fusion QtQuick.Controls.Fusion.Fusion
 	GroupBox QtQuick/Controls/Fusion/GroupBox.qml
 	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
 	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
@@ -4812,6 +4813,12 @@ module Ljos.Platform
 		signal statusChanged
 		method request
 
+module Ljos.Platform.Menus
+	Menu Qt.labs.platform.Menu
+	MenuBar Qt.labs.platform.MenuBar
+	MenuItem Qt.labs.platform.MenuItem
+	MenuSeparator Qt.labs.platform.MenuSeparator
+
 module Ljos.Positioning
 	PluginParameter QtPositioning.PluginParameter
 	Position QtPositioning.Position
@@ -4873,6 +4880,10 @@ module Ljos.Scene3D
 	TextureData QtQuick3D.TextureData
 	TextureInput QtQuick3D.TextureInput
 	View3D QtQuick3D.View3D
+
+module Ljos.Scene3D.Effects
+	ColorMaster QtQuick3D/Effects/ColorMaster.qml
+	HDRBloomTonemap QtQuick3D/Effects/HDRBloomTonemap.qml
 
 module Ljos.Scene3D.Helpers
 	AxisHelper QtQuick3D/Helpers/AxisHelper.qml
@@ -4989,6 +5000,7 @@ module Ljos.Ui
 	AnchorChanges QtQuick.AnchorChanges
 	AnimatedImage QtQuick.AnimatedImage
 	Animation QtQuick.Animation
+	AnimationController QtQuick.AnimationController
 	Animator QtQuick.Animator
 	Application QtQuick.Application
 	ApplicationState Ljos.Ui.ApplicationState
@@ -5007,6 +5019,7 @@ module Ljos.Ui
 	CheckState Ljos.Ui.CheckState
 	ChecksumType Ljos.Ui.ChecksumType
 	ClipOperation Ljos.Ui.ClipOperation
+	CloseEvent QtQuick.CloseEvent
 	ColorAnimation QtQuick.ColorAnimation
 	ColorScheme Ljos.Ui.ColorScheme
 	ConicalGradient QtQuick.Shapes.ConicalGradient
@@ -5023,6 +5036,7 @@ module Ljos.Ui
 	DockWidgetArea Ljos.Ui.DockWidgetArea
 	DoubleValidator QtQuick.DoubleValidator
 	Drag Ljos.Ui.Drag
+	DragEvent QtQuick.DragEvent
 	DragSource Ljos.Ui.DragSource
 	DropAction Ljos.Ui.DropAction
 	DropArea QtQuick.DropArea
@@ -5071,9 +5085,11 @@ module Ljos.Ui
 	Loader Ljos.Ui.Loader
 	MaskMode Ljos.Ui.MaskMode
 	MatchFlag Ljos.Ui.MatchFlag
+	Matrix4x4 QtQuick.Matrix4x4
 	Modifier Ljos.Ui.Modifier
 	MotionPreference Ljos.Ui.MotionPreference
 	MouseButton Ljos.Ui.MouseButton
+	MouseEvent QtQuick.MouseEvent
 	MouseEventFlag Ljos.Ui.MouseEventFlag
 	MouseEventSource Ljos.Ui.MouseEventSource
 	MultiEffect QtQuick.Effects.MultiEffect
@@ -5082,6 +5098,8 @@ module Ljos.Ui
 	NumberAnimation QtQuick.NumberAnimation
 	OpacityAnimator QtQuick.OpacityAnimator
 	Orientation Ljos.Ui.Orientation
+	PaintedItem QtQuick.PaintedItem
+	Palette QtQuick.Palette
 	ParallelAnimation QtQuick.ParallelAnimation
 	ParentAnimation QtQuick.ParentAnimation
 	ParentChange QtQuick.ParentChange
@@ -5126,6 +5144,7 @@ module Ljos.Ui
 	Scale QtQuick.Scale
 	ScaleAnimator QtQuick.ScaleAnimator
 	Screen QtQuick.Screen
+	ScreenInfo QtQuick.ScreenInfo
 	ScreenOrientation Ljos.Ui.ScreenOrientation
 	ScriptAction QtQuick.ScriptAction
 	ScrollBarPolicy Ljos.Ui.ScrollBarPolicy
@@ -5180,6 +5199,7 @@ module Ljos.Ui
 	ViewSection QtQuick.ViewSection
 	ViewTransition QtQuick.ViewTransition
 	Wheel Ljos.Ui.Wheel
+	WheelEvent QtQuick.WheelEvent
 	Window QtQuick.Window
 	WindowContainer QtQuick.WindowContainer
 	WindowModality Ljos.Ui.WindowModality

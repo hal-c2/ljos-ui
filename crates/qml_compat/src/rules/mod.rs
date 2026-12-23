@@ -431,11 +431,12 @@ mod tests {
         // `groups` tests how a project's files lower together, and
         // `aliased` how a file that imports Qt's modules under a name
         // lowers, and `built` how a style's file lowers around the modules
-        // it is built from, which are the pass's own, not an area's.
+        // it is built from, which are the pass's own, not an area's;
+        // `unnamed` asks every area's types for their names.
         let tests = areas_in(
             &crate_dir.join("src/tests"),
             "rs",
-            &["mod", "groups", "aliased", "built"],
+            &["mod", "groups", "aliased", "built", "unnamed"],
         );
         let status = areas_in(&crate_dir.join("../../docs/dialect/status"), "md", &[]);
         assert_eq!(renames, tests, "src/rules and src/tests name other areas");

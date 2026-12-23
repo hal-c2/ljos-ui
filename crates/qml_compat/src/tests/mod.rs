@@ -29,6 +29,7 @@ mod timeline;
 mod tools;
 mod types;
 mod ui;
+mod unnamed;
 mod window;
 
 fn root_of(type_name: &str, bindings: &[&str]) -> Root {
@@ -482,13 +483,13 @@ fn the_animators_lower_as_they_are() {
     }
 }
 
-/// A type Ljos.Ui does not have keeps the file, though what it is written
+/// A type Ljós's API has no name for keeps the file, though what it is written
 /// on is a member Ljós renames.
 #[test]
 fn a_type_outside_the_slice_keeps_the_file_whatever_it_is_on() {
     assert!(
-        kept_for("import QtQuick\nRectangle {\n    AnimationController on color { }\n}\n")
-            .contains("`AnimationController` is not in Ljos.Ui yet")
+        kept_for("import QtQuick\nRectangle {\n    WorkerScript on color { }\n}\n")
+            .contains("`WorkerScript` has no name in Ljós's API")
     );
 }
 
@@ -496,8 +497,8 @@ fn a_type_outside_the_slice_keeps_the_file_whatever_it_is_on() {
 fn what_the_pass_cannot_type_keeps_the_file() {
     assert!(kept_for("import QtQuick\nItem { width: parent.color.r }\n").contains("`.color`"));
     assert!(
-        kept_for("import QtQuick\nItem { AnimationController { } }\n")
-            .contains("`AnimationController` is not in Ljos.Ui")
+        kept_for("import QtQuick\nItem { WorkerScript { } }\n")
+            .contains("`WorkerScript` has no name in Ljós's API")
     );
     assert!(
         kept_for("import QtQuick\nItem { MyThing { color: \"red\" } }\n")
@@ -638,13 +639,18 @@ fn a_file_in_ljos_api_beside_a_module_ljos_has_no_api_for_is_unchanged() {
     );
 }
 
+/// A type Ljós has not built is one its module lacks yet. Only Qt's table
+/// has such a type.
 #[test]
 fn a_file_is_kept_for_a_type_its_module_lacks() {
+    if !qt_types::test_has_qt_table("a_file_is_kept_for_a_type_its_module_lacks") {
+        return;
+    }
     assert_eq!(
-        cause_of("import QtQuick\nItem { AnimationController { } }\n"),
+        cause_of("import QtQml\nLoggingCategory { name: \"a\" }\n"),
         Cause::NotInModule {
-            name: "AnimationController".into(),
-            module: MODULE
+            name: "LoggingCategory".into(),
+            module: CORE
         }
     );
 }
@@ -723,7 +729,7 @@ fn a_file_of_a_kept_group_says_which_file_keeps_it() {
     );
 }
 
-/// A file kept for a type Ljós lacks keeps only the files it binds a
+/// A file kept for a type Ljós's API has no name for keeps only the files it binds a
 /// renamed name on: the others are lowered, and it names them as `.ljos`
 /// files (#1377).
 #[test]
@@ -740,7 +746,7 @@ fn a_kept_file_keeps_only_the_files_it_binds_a_renamed_name_on() {
         (
             "app/Main".to_string(),
             alone(
-                "import QtQuick\nItem {\n    AnimationController { }\n    Badge { }\n    Swatch { color: \"blue\" }\n}\n",
+                "import QtQuick\nItem {\n    WorkerScript { }\n    Badge { }\n    Swatch { color: \"blue\" }\n}\n",
             ),
         ),
     ]);

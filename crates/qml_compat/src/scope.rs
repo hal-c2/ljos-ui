@@ -18,8 +18,8 @@ use qt_types::Type;
 
 use crate::modules::{self, Ljos, Modules, Qt};
 use crate::{
-    CONTROLS_STYLE, Cause, Hider, Imported, Kept, Locals, MODELS, Native, Natives, Owner,
-    ProjectModule, Root, Ty, group, not_in, renames_of, renames_on, rules,
+    CONTROLS_STYLE, Cause, Hider, Imported, Kept, Locals, Native, Natives, Owner, ProjectModule,
+    Root, Ty, group, not_in, renames_of, renames_on, rules, unnamed,
 };
 
 /// An import of the file, in the order written, that decides what a type
@@ -357,7 +357,12 @@ impl<'s> Scope<'s> {
                             // A test is kept by design: `ljos test` runs
                             // `.qml` tests as they are written.
                             None if other == "QtTest" => Cause::TestStaysQml,
-                            None if modules::is_toolkit_s(other) => Cause::ModuleNotLowered { uri },
+                            None if modules::is_toolkit_s(other) => {
+                                match unnamed::why_module(other) {
+                                    Some(why) => Cause::ModuleUnnamed { uri, why },
+                                    None => Cause::ModuleNotLowered { uri },
+                                }
+                            }
                             // Its names may be any type's, a Qt type's
                             // among them, so the file waits for what
                             // describes them rather than guess.
@@ -579,7 +584,7 @@ impl<'s> Scope<'s> {
                 continue;
             }
             if !has {
-                return Err(no(not_in(name, ljos.uri()), at));
+                return Err(no(not_in(name, ty, ljos.uri()), at));
             }
             // `Qt` is a global of every file, as it is in Qt's QML: naming
             // it imports nothing.
@@ -675,7 +680,7 @@ impl<'s> Scope<'s> {
             // not one that file lowers, whatever the project says of it.
             Base::Qt(qt, ty) => match self.lowered(qt, name) {
                 (ljos, false) if self.modules.ljos(ljos).is_some() => {
-                    Err(no(not_in(name, ljos.uri()), at))
+                    Err(no(not_in(name, ty, ljos.uri()), at))
                 }
                 _ => Ok(Ty::Exact(ty)),
             },
@@ -1004,40 +1009,7 @@ impl<'s> Scope<'s> {
     /// The Ljós module the type `name` of `qt`'s lowers to, and whether
     /// that module has it.
     fn lowered(&self, qt: Qt, name: &str) -> (Ljos, bool) {
-        let has = |ljos: Ljos, name: &str| {
-            self.modules
-                .ljos(ljos)
-                .is_some_and(|m| m.type_named(name).is_some())
-        };
-        match qt {
-            Qt::Layouts => (Ljos::Layout, rules::layout::LOWERED.contains(&name)),
-            // The models are [`MODELS_MODULE`]'s.
-            Qt::Qml if MODELS.contains(&name) => (Ljos::Models, true),
-            Qt::Qml => {
-                let new = rules::new_name(name).unwrap_or(name);
-                // Qt's QML builtins hold `Easing`, which Ljós keeps beside
-                // the animations that read it.
-                if name != "Qt" && !has(Ljos::Core, new) && has(Ljos::Ui, new) {
-                    (Ljos::Ui, true)
-                } else {
-                    (Ljos::Core, name == "Qt" || has(Ljos::Core, new))
-                }
-            }
-            // What arranges children is `Ljos.Layout`'s.
-            Qt::Quick => {
-                let new = rules::new_name(name).unwrap_or(name);
-                if !has(Ljos::Ui, new) && has(Ljos::Layout, new) {
-                    (Ljos::Layout, true)
-                } else {
-                    (Ljos::Ui, has(Ljos::Ui, new))
-                }
-            }
-            Qt::Controls => (self.controls, has(self.controls, name)),
-            other => {
-                let ljos = other.lowers_to();
-                (ljos, has(ljos, name))
-            }
-        }
+        modules::lowered(qt, name, self.controls, |ljos| self.modules.ljos(ljos))
     }
 
     /// The Ljós module the lowered file imports that has `name`, for a name

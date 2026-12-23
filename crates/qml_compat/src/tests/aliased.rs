@@ -254,24 +254,29 @@ fn in_ljos_api(source: &str, locals: &dyn Locals) -> (String, usize) {
 
 /// A file in Ljós's API that imports Qt's module under a name too names
 /// bare what Ljós's API gives it, and each `Q.Name` is kept for what Ljós's
-/// API lacks of it, by name (docs/DIALECT.md §6).
+/// API has no name for, saying why (docs/DIALECT.md §6).
 #[test]
 fn a_file_in_ljos_api_is_kept_for_the_qt_type_it_names_under_a_name() {
-    let source = "import Ljos.Ui\nimport QtQuick as Q\nItem {\n  Rectangle { }\n  Q.AnimationController { }\n}\n";
+    let source =
+        "import Ljos.Ui\nimport QtQuick as Q\nItem {\n  Rectangle { }\n  Q.WorkerScript { }\n}\n";
     assert_eq!(
         in_ljos_api_cause(source, &no_locals),
         (
-            Aliased::Missing {
+            Aliased::Unnamed {
                 qualifier: "Q".into(),
-                name: "AnimationController".into()
+                name: "WorkerScript".into(),
+                why: "a `Worker` takes its place, \
+                      whose module answers with what its `onMessage` returns, so \
+                      the script is ported by hand"
             },
-            source.find("Q.AnimationController").unwrap()
+            source.find("Q.WorkerScript").unwrap()
         )
     );
     assert_eq!(
         Cause::Aliased(in_ljos_api_cause(source, &no_locals).0).to_string(),
-        "it names `Q.AnimationController`, which is not lowered yet: Ljós's API has no AnimationController yet; \
-         until it is, a `.qml` file of Qt's API of its own can hold it, for this file to name"
+        "it names `Q.WorkerScript`, which has no name in Ljós's API: a `Worker` takes its place, \
+         whose module answers with what its `onMessage` returns, so the script is ported by hand; \
+         a `.qml` file of Qt's API of its own can hold it, for this file to name"
     );
     assert_eq!(
         in_ljos_api_cause(
@@ -296,6 +301,31 @@ fn a_file_in_ljos_api_is_kept_for_the_qt_type_it_names_under_a_name() {
             name: "Timer".into(),
             ljos: "Ljos.Core".into()
         }
+    );
+}
+
+/// A type Ljós has not built is one Ljós's API lacks yet. Only Qt's table
+/// has such a type.
+#[test]
+fn a_file_in_ljos_api_is_kept_for_the_qt_type_ljos_has_not_built() {
+    if !qt_types::test_has_qt_table("a_file_in_ljos_api_is_kept_for_the_qt_type_ljos_has_not_built")
+    {
+        return;
+    }
+    let source = "import Ljos.Ui\nimport QtQml as Q\nItem { Q.LoggingCategory { name: \"a\" } }\n";
+    let (aliased, at) = in_ljos_api_cause(source, &no_locals);
+    assert_eq!(
+        aliased,
+        Aliased::Missing {
+            qualifier: "Q".into(),
+            name: "LoggingCategory".into()
+        }
+    );
+    assert_eq!(at, source.find("Q.LoggingCategory").unwrap());
+    assert_eq!(
+        Cause::Aliased(aliased).to_string(),
+        "it names `Q.LoggingCategory`, which is not lowered yet: Ljós's API has no LoggingCategory yet; \
+         until it is, a `.qml` file of Qt's API of its own can hold it, for this file to name"
     );
 }
 

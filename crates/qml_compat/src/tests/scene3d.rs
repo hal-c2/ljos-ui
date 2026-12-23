@@ -1,5 +1,5 @@
-//! Tests of Qt's 3D scenes, `QtQuick3D` and its `Helpers`, `Particles3D`
-//! and `Physics`, whose types the `Ljos.Scene3D` family has under their
+//! Tests of Qt's 3D scenes, `QtQuick3D` and its `Helpers`, `Particles3D`,
+//! `Physics` and `Effects`, whose types the `Ljos.Scene3D` family has under their
 //! own names.
 
 use super::*;
@@ -61,6 +61,30 @@ fn the_helpers_particles_and_physics_lower_each_to_their_own_module() {
              import Ljos.Scene3D.Physics\n{body}"
         )
     );
+}
+
+/// The effects lower to a module of the family too. They are not in
+/// [`FAMILY`], whose modules have every type Qt's have: Qt deprecated its
+/// effects, and Ljós has the ones docs/quick3d.md names.
+#[test]
+fn the_effects_lower_to_their_own_module() {
+    let body = "Item {\n\
+    View3D {\n\
+        environment: SceneEnvironment { effects: [HDRBloomTonemap { }, ColorMaster { }] }\n\
+    }\n\
+}\n";
+    assert_eq!(
+        lowered(&format!(
+            "import QtQuick\nimport QtQuick3D\nimport QtQuick3D.Effects\n{body}"
+        )),
+        format!(
+            "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Scene3D\n\
+             import Ljos.Scene3D.Effects\n{body}"
+        )
+    );
+    let qt = "QtQuick3D.Effects";
+    assert_eq!(crate::ljos_module_for(qt), Some(SCENE3D_EFFECTS));
+    assert_eq!(crate::ljos_module_as_is(qt), Some(SCENE3D_EFFECTS));
 }
 
 /// A file in Ljós's API that imports `QtQuick3D` is the checker's rename's

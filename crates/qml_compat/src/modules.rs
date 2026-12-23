@@ -8,11 +8,11 @@ use std::cell::Cell;
 use qt_types::Module;
 
 use crate::{
-    CONTROLS, CORE, Cause, LAYOUT, MATERIAL, MEDIA, MODELS_MODULE, MODULE, NET, PDF, QT_DIALOGS,
-    QT_MATERIAL, QT_UNIVERSAL, SCENE3D, SCENE3D_HELPERS, SCENE3D_PARTICLES, SCENE3D_PHYSICS,
-    SENSORS, UNIVERSAL,
+    CONTROLS, CORE, Cause, LAYOUT, MATERIAL, MEDIA, MODELS, MODELS_MODULE, MODULE, NET, PDF,
+    QT_DIALOGS, QT_MATERIAL, QT_UNIVERSAL, SCENE3D, SCENE3D_EFFECTS, SCENE3D_HELPERS,
+    SCENE3D_PARTICLES, SCENE3D_PHYSICS, SENSORS, UNIVERSAL, rules,
 };
-use crate::{LOCAL_STORAGE, LOTTIE, PARTICLES, PLATFORM, POSITIONING, TIMELINE};
+use crate::{LOCAL_STORAGE, LOTTIE, PARTICLES, PLATFORM, PLATFORM_MENUS, POSITIONING, TIMELINE};
 
 /// A module of Ljós's that a lowered file imports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +30,7 @@ pub(crate) enum Ljos {
     Positioning,
     Particles,
     Platform,
+    PlatformMenus,
     Sensors,
     Pdf,
     Material,
@@ -37,6 +38,7 @@ pub(crate) enum Ljos {
     Scene3DHelpers,
     Scene3DParticles,
     Scene3DPhysics,
+    Scene3DEffects,
     Universal,
     Fusion,
     MacOs,
@@ -48,7 +50,7 @@ pub(crate) enum Ljos {
 impl Ljos {
     /// In the order a shared line names them: `import Ljos.Ui; import
     /// Ljos.Core; import Ljos.Models; import Ljos.Layout`.
-    pub(crate) const ALL: [Ljos; 26] = [
+    pub(crate) const ALL: [Ljos; 28] = [
         Ljos::Ui,
         Ljos::Core,
         Ljos::Models,
@@ -62,6 +64,7 @@ impl Ljos {
         Ljos::Positioning,
         Ljos::Particles,
         Ljos::Platform,
+        Ljos::PlatformMenus,
         Ljos::Sensors,
         Ljos::Pdf,
         Ljos::Material,
@@ -69,6 +72,7 @@ impl Ljos {
         Ljos::Scene3DHelpers,
         Ljos::Scene3DParticles,
         Ljos::Scene3DPhysics,
+        Ljos::Scene3DEffects,
         Ljos::Universal,
         Ljos::Fusion,
         Ljos::MacOs,
@@ -92,6 +96,7 @@ impl Ljos {
             Ljos::Positioning => POSITIONING,
             Ljos::Particles => PARTICLES,
             Ljos::Platform => PLATFORM,
+            Ljos::PlatformMenus => PLATFORM_MENUS,
             Ljos::Sensors => SENSORS,
             Ljos::Pdf => PDF,
             Ljos::Material => MATERIAL,
@@ -99,6 +104,7 @@ impl Ljos {
             Ljos::Scene3DHelpers => SCENE3D_HELPERS,
             Ljos::Scene3DParticles => SCENE3D_PARTICLES,
             Ljos::Scene3DPhysics => SCENE3D_PHYSICS,
+            Ljos::Scene3DEffects => SCENE3D_EFFECTS,
             Ljos::Universal => UNIVERSAL,
             Ljos::Fusion => "Ljos.Controls.Fusion",
             Ljos::MacOs => "Ljos.Controls.macOS",
@@ -127,6 +133,7 @@ impl Ljos {
             | Ljos::Positioning
             | Ljos::Particles
             | Ljos::Platform
+            | Ljos::PlatformMenus
             | Ljos::Sensors
             | Ljos::Pdf
             | Ljos::Material
@@ -134,6 +141,7 @@ impl Ljos {
             | Ljos::Scene3DHelpers
             | Ljos::Scene3DParticles
             | Ljos::Scene3DPhysics
+            | Ljos::Scene3DEffects
             | Ljos::Universal
             | Ljos::Fusion
             | Ljos::MacOs
@@ -183,6 +191,8 @@ pub(crate) enum Qt {
     Particles,
     /// `QtCore`: its settings, paths and permissions.
     Core,
+    /// `Qt.labs.platform`: the menus of the system's own menu bar.
+    LabsPlatform,
     Sensors,
     Pdf,
     QmlModels,
@@ -196,6 +206,7 @@ pub(crate) enum Qt {
     Quick3DHelpers,
     Particles3D,
     Physics3D,
+    Effects3D,
     /// `QtQuick3D.AssetUtils`, whose `RuntimeLoader` `Ljos.Scene3D` has.
     AssetUtils3D,
     /// `QtQuick.Controls.Universal`, the Universal style by name.
@@ -243,6 +254,7 @@ impl Qt {
             Qt::Positioning => &[Qt::Positioning],
             Qt::Particles => &[Qt::Particles],
             Qt::Core => &[Qt::Core],
+            Qt::LabsPlatform => &[Qt::LabsPlatform],
             Qt::Sensors => &[Qt::Sensors],
             Qt::Pdf => &[Qt::Pdf],
             Qt::QmlModels => &[Qt::QmlModels],
@@ -254,6 +266,7 @@ impl Qt {
             Qt::Quick3DHelpers => &[Qt::Quick3DHelpers],
             Qt::Particles3D => &[Qt::Particles3D],
             Qt::Physics3D => &[Qt::Physics3D],
+            Qt::Effects3D => &[Qt::Effects3D],
             Qt::AssetUtils3D => &[Qt::AssetUtils3D],
             Qt::Universal => &[Qt::Universal],
             Qt::Fusion => &[Qt::Fusion],
@@ -337,7 +350,8 @@ pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
 /// `QtPositioning` and `QtQuick.Particles`, whose types are
 /// `Ljos.Timeline`'s, `Ljos.LocalStorage`'s, `Ljos.Lottie`'s,
 /// `Ljos.Positioning`'s and `Ljos.Particles`'; `QtCore`, whose settings,
-/// paths and permissions are `Ljos.Platform`'s;
+/// paths and permissions are `Ljos.Platform`'s; `Qt.labs.platform`,
+/// whose menus are `Ljos.Platform.Menus`';
 /// `Qt.labs.synchronizer`, whose `Synchronizer` is `Ljos.Core`'s;
 /// `QtQuick3D`, whose scene is `Ljos.Scene3D`'s, and
 /// `QtQuick3D.AssetUtils`, whose `RuntimeLoader` is too). None
@@ -362,6 +376,7 @@ pub fn ljos_module_as_is(uri: &str) -> Option<&'static str> {
                         | Qt::Positioning
                         | Qt::Particles
                         | Qt::Core
+                        | Qt::LabsPlatform
                         | Qt::Sensors
                         | Qt::Pdf
                         | Qt::QmlModels
@@ -372,6 +387,7 @@ pub fn ljos_module_as_is(uri: &str) -> Option<&'static str> {
                         | Qt::Quick3DHelpers
                         | Qt::Particles3D
                         | Qt::Physics3D
+                        | Qt::Effects3D
                         | Qt::AssetUtils3D
                 )
         })
@@ -405,6 +421,47 @@ pub fn ljos_module_lacks(uri: &str, name: &str) -> bool {
         && !qt_types::modules().into_iter().any(|uri| {
             qt_types::module(uri).is_some_and(|module| module.type_named(name).is_some())
         })
+}
+
+/// The Ljós module the type `name` of `qt`'s lowers to, and whether that
+/// module has it, by whatever name. `controls` is the module the file's
+/// controls are, and `module` Ljós's description of one.
+pub(crate) fn lowered(
+    qt: Qt,
+    name: &str,
+    controls: Ljos,
+    module: impl Fn(Ljos) -> Option<&'static Module>,
+) -> (Ljos, bool) {
+    let has = |ljos: Ljos, name: &str| module(ljos).is_some_and(|m| m.type_named(name).is_some());
+    match qt {
+        Qt::Layouts => (Ljos::Layout, rules::layout::LOWERED.contains(&name)),
+        // The models are [`MODELS_MODULE`]'s.
+        Qt::Qml if MODELS.contains(&name) => (Ljos::Models, true),
+        Qt::Qml => {
+            let new = rules::new_name(name).unwrap_or(name);
+            // Qt's QML builtins hold `Easing`, which Ljós keeps beside
+            // the animations that read it.
+            if name != "Qt" && !has(Ljos::Core, new) && has(Ljos::Ui, new) {
+                (Ljos::Ui, true)
+            } else {
+                (Ljos::Core, name == "Qt" || has(Ljos::Core, new))
+            }
+        }
+        // What arranges children is `Ljos.Layout`'s.
+        Qt::Quick => {
+            let new = rules::new_name(name).unwrap_or(name);
+            if !has(Ljos::Ui, new) && has(Ljos::Layout, new) {
+                (Ljos::Layout, true)
+            } else {
+                (Ljos::Ui, has(Ljos::Ui, new))
+            }
+        }
+        Qt::Controls => (controls, has(controls, name)),
+        other => {
+            let ljos = other.lowers_to();
+            (ljos, has(ljos, name))
+        }
+    }
 }
 
 /// Whether `uri` is a Ljós module the pass writes for one of Qt's.
@@ -667,6 +724,19 @@ pub(crate) const ROWS: &[Row] = &[
         takes_the_line: true,
         names_types: true,
     },
+    // `Ljos.Platform.Menus` has its menus as they are, apart from
+    // `Ljos.Platform`: a file that imports that for its settings would find
+    // this `Menu` before the control.
+    Row {
+        uri: "Qt.labs.platform",
+        qt: Qt::LabsPlatform,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::PlatformMenus,
+        takes_the_line: true,
+        names_types: true,
+    },
     // `Ljos.Core` has its `Synchronizer` as it is: the import takes
     // `Ljos.Core`'s line, as `QtQml`'s does.
     Row {
@@ -741,6 +811,16 @@ pub(crate) const ROWS: &[Row] = &[
         styled: false,
         described: Described::WithLjos,
         lowers_to: Ljos::Scene3DPhysics,
+        takes_the_line: true,
+        names_types: true,
+    },
+    Row {
+        uri: "QtQuick3D.Effects",
+        qt: Qt::Effects3D,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Scene3DEffects,
         takes_the_line: true,
         names_types: true,
     },
@@ -879,9 +959,9 @@ pub(crate) fn row(uri: &str) -> Option<&'static Row> {
 /// Of those in one group, the type is that of the last imported that has
 /// it. `QtQuick`'s, with `QtQml`'s, are last, and known whether the file
 /// imports `QtQuick` or not. Qt's 3D scenes have a `Camera` as its media
-/// do and a `Material` as Material's style does: those modules are one
-/// group, so a file that imports two of them names the one it imports
-/// last, as Qt does.
+/// do and a `Material` as Material's style does, and `Qt.labs.platform` a
+/// `Menu` as the controls do: those modules are one group, so a file that
+/// imports two of them names the one it imports last, as Qt does.
 pub(crate) const LOOKED_UP: &[&[Qt]] = &[
     &[Qt::Layouts],
     &[
@@ -893,7 +973,9 @@ pub(crate) const LOOKED_UP: &[&[Qt]] = &[
         Qt::Quick3DHelpers,
         Qt::Particles3D,
         Qt::Physics3D,
+        Qt::Effects3D,
         Qt::AssetUtils3D,
+        Qt::LabsPlatform,
         Qt::Universal,
         Qt::Fusion,
         Qt::MacOs,
