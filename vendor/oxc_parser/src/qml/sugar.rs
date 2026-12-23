@@ -87,6 +87,9 @@ pub(crate) struct Sugar {
     /// given to [`Parser::parse_with_sugar`](crate::Parser::parse_with_sugar).
     pub on: bool,
     pub edits: Vec<Edit>,
+    /// Where `edits` ends a statement left without its `;`, in the order
+    /// of the source.
+    pub ends: Vec<u32>,
     /// The start of the statement-list item being read: where an `is`
     /// declares what it binds.
     pub item: Option<u32>,
@@ -412,12 +415,14 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
     }
 
     /// Writes the `;` a statement was left without, before the token that
-    /// starts the next one. Each operand that ends there comes here.
+    /// starts the next one. Each operand that ends there comes here, one
+    /// after another, so only the last end can be the same.
     pub(crate) fn sugar_end_statement(&mut self) {
-        let span = Span::empty(self.cur_start());
-        if !self.sugar.edits.iter().any(|edit| edit.span == span) {
+        let at = self.cur_start();
+        if self.sugar.ends.last() != Some(&at) {
             let pieces = vec![text(";", Span::empty(self.prev_token_end))];
-            self.sugar.edits.push(Edit { span, pieces, keyword: None });
+            self.sugar.ends.push(at);
+            self.sugar.edits.push(Edit { span: Span::empty(at), pieces, keyword: None });
         }
     }
 

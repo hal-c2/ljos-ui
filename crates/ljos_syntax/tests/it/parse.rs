@@ -721,6 +721,17 @@ fn a_typed_document_ends_the_statement_before_a_line_that_starts_with_as() {
     assert!(lowered.text.contains("count()"), "{}", lowered.text);
     let rest = lowered.text.split_once("count()").unwrap().1;
     assert_eq!(rest.split_whitespace().collect::<String>(), ";as(value)}}");
+    // Once, however many operands end there, and again where the parser goes
+    // back and reads the line anew, as after `(a): b => c`, no arrow here.
+    for body in [
+        "let v = a + b * c\nas(value)",
+        "x = on ? (a) : b => c\nas(value)",
+    ] {
+        let source = format!("Item {{ function f() {{ {body} }} }}");
+        let lowered = ljos_syntax::parse_lowered_as(&allocator, &source, Typed);
+        assert!(lowered.parsed.is_ok(), "{body}");
+        assert_eq!(lowered.text.matches(';').count(), 1, "{}", lowered.text);
+    }
     // A cast is no statement there: TypeScript has a name with no `;`.
     let source = "Item { function f() { return held\nas Text } }";
     let parsed = ljos_syntax::parse_as(&allocator, source, Typed);

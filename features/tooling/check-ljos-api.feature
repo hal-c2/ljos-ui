@@ -1845,6 +1845,29 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 9 errors
         """
 
+    Scenario: A write to `destroy` is refused, and so is a `++` or a `--` of it
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          Rectangle { id: shown }
+          function assigned(): void { shown.destroy = (): void => {} }
+          function counted(): void { shown.destroy-- }
+          function countedInBrackets(): void { shown["destroy"]++ }
+          function countedBefore(): void { ++shown.destroy }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:4:45: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:5:44: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:6:54: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        Gauge.ljos:7:52: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        1 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
     Scenario: `destroy` taken out of an object by a pattern is refused as it is after a dot
       Given the file "Gauge.ljos":
         """ljos
@@ -2007,6 +2030,7 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 6 errors
         """
 
+    # A `void` may hold a value: a function typed `() => void` may return one.
     Scenario: What a default assigns is not taken as done where the default may not run
       Given the file "Gauge.ljos":
         """ljos
@@ -2017,6 +2041,7 @@ Feature: Checking the scripts of a file written in Ljós's API
           function listed(rows: number[][]): void { let x: string | number = 0; for (const [v = (x = "s", 0)] of rows) {} const s: string = x }
           function once(row: { v?: number }): void { let x: string | number = 0; const { v = (x = "s", 0) } = row; const s: string = x }
           function parameter(row: { v?: number }): void { let x: string | number = 0; const own = (v: number = (x = "s", 0)): void => { const s: string = x }; own() }
+          function nothing(row: { v: void }): void { let x: string | number = 0; const { v = (x = "s", 0) } = row; const s: string = x }
         }
         """
       When the files are checked
@@ -2027,8 +2052,9 @@ Feature: Checking the scripts of a file written in Ljós's API
         Gauge.ljos:5:129: error: `s` is a string; this gives it a string or a number [ts-assign-type]
         Gauge.ljos:6:122: error: `s` is a string; this gives it a string or a number [ts-assign-type]
         Gauge.ljos:7:143: error: `s` is a string; this gives it a string or a number [ts-assign-type]
-        1 files, 5 errors, 0 warnings
-        ljos: 5 errors
+        Gauge.ljos:8:122: error: `s` is a string; this gives it a string or a number [ts-assign-type]
+        1 files, 6 errors, 0 warnings
+        ljos: 6 errors
         """
 
     Scenario: Every member a script may not name is refused in brackets and in a pattern too
