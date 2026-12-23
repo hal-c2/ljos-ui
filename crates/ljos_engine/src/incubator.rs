@@ -3880,8 +3880,13 @@ impl CreationJob {
                     }
                 }
                 Phase::Making(mut m) => {
-                    if !e.is_alive(m.root()) {
-                        return self.finish(Some(&e), Err(EngineError::DeadObject(m.root())));
+                    let root = m.root();
+                    if e.destruction_told(root) {
+                        // Gone, or told with the tree it is put in between
+                        // two slices: what has yet to hear that it is
+                        // complete is not to hear it after that.
+                        e.destroy_now(root);
+                        return self.finish(Some(&e), Err(EngineError::DeadObject(root)));
                     }
                     if let Some(r) = m.step(&e, check) {
                         return self.finish(Some(&e), r);
