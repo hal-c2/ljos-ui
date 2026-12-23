@@ -358,6 +358,10 @@ impl Engine {
 
     /// The template `source` makes its object from, and the context made
     /// for `scope`, which goes with the object once it exists.
+    ///
+    /// A `Component` written in a tree that was told it is going makes
+    /// nothing, nor does a file asked for from inside one, as in Qt: what
+    /// it made would name objects that are half torn down.
     pub(super) fn template_of(
         &self,
         source: &Source,
@@ -365,6 +369,9 @@ impl Engine {
     ) -> Result<(Made, Option<ContextId>), EngineError> {
         match source {
             Source::Url(url) => {
+                if scope.is_some_and(|s| self.past_making(s)) {
+                    return Err(EngineError::InvalidContext);
+                }
                 let mut t = self.file_template(url)?;
                 let ctx = scope.map(|s| self.scope_context(s));
                 t.context = ctx;
@@ -376,7 +383,13 @@ impl Engine {
             Source::Component {
                 component,
                 template: None,
-            } => Ok((Made::Shared(self.component_template(*component)?), None)),
+            } => {
+                let t = self.component_template(*component)?;
+                if self.past_making(*component) {
+                    return Err(EngineError::InvalidContext);
+                }
+                Ok((Made::Shared(t), None))
+            }
             Source::Template(t) => Ok((Made::Shared(t.clone()), None)),
         }
     }

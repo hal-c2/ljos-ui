@@ -390,6 +390,10 @@ fn rebuild(e: &Engine, obj: ObjectId) {
     let Some(cells) = cells_of(e, obj) else {
         return;
     };
+    // Told that it is going, it keeps the cells it has.
+    if e.past_making(obj) {
+        return;
+    }
     let kind = cells.kind.get();
     for (item, ctx) in cells.made.take() {
         if e.is_alive(item) {

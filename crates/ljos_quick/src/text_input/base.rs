@@ -1084,6 +1084,10 @@ fn sync_delegate(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     let Some(st) = state_of(engine, obj) else {
         return Ok(());
     };
+    // Told that it is going, it keeps the cursor it has.
+    if engine.past_making(obj) {
+        return Ok(());
+    }
     let component = match engine.untrack(|| engine.read(obj, TextEditor::CURSOR_DELEGATE.index)) {
         Value::Object(c) if engine.is_alive(c) => Some(c),
         _ => None,

@@ -289,6 +289,11 @@ impl core::fmt::Debug for OverrideContent {
     }
 }
 
+/// How often [`Engine::destroy_now`] looks for objects made while the last
+/// ones heard that they go. A handler that makes its own type again would
+/// have it look forever.
+const LATE_ROUNDS: u32 = 1000;
+
 /// The native properties that are bindable in Qt (type, property), found
 /// by running qml6 6.11.2. Qt reports a binding loop on one of them in its
 /// one-line form and first evaluates their bindings after all others.
@@ -939,7 +944,8 @@ impl Engine {
     }
 
     /// Runs the `destroyed` handlers of `obj` and what it owns, owners
-    /// first.
+    /// first. What has yet to hear of its destruction
+    /// ([`Engine::owned_whole`]) hears of that before this.
     fn tell_destroyed(&self, obj: ObjectId) {
         let handlers = {
             let store = self.inner.store.borrow();
@@ -947,7 +953,11 @@ impl Engine {
             let mut stack: SmallVec<[ObjectId; 8]> = SmallVec::new();
             stack.push(obj);
             while let Some(id) = stack.pop() {
-                if let Some(h) = store.objects.get(id) {
+                if let Some(h) = store
+                    .objects
+                    .get(id)
+                    .filter(|h| h.flags.contains(ObjectFlags::DESTRUCTION_TOLD))
+                {
                     order.push(id);
                     stack.extend(h.children.iter().rev().copied());
                 }
@@ -965,6 +975,48 @@ impl Engine {
         }
     }
 
+    /// `obj` and all it owns, children before their owner, and which of
+    /// them were put there after their owner was told it is going: a
+    /// `createObject` or a page pushed between the telling and this, or
+    /// what a `Component.onDestruction` made. Each of those roots what
+    /// has yet to be told. `None` when `obj` is gone.
+    ///
+    /// A view's delegate is a handful of objects, which these hold without
+    /// an allocation.
+    fn owned_whole(
+        &self,
+        obj: ObjectId,
+    ) -> Option<(SmallVec<[ObjectId; 8]>, SmallVec<[ObjectId; 2]>)> {
+        let store = self.inner.store.borrow();
+        if !store.objects.contains_key(obj) {
+            return None;
+        }
+        let told = |id: ObjectId| {
+            store
+                .objects
+                .get(id)
+                .is_some_and(|h| h.flags.contains(ObjectFlags::DESTRUCTION_TOLD))
+        };
+        let mut order: SmallVec<[ObjectId; 8]> = SmallVec::new();
+        let mut late: SmallVec<[ObjectId; 2]> = SmallVec::new();
+        let mut stack: SmallVec<[(ObjectId, bool); 8]> = SmallVec::new();
+        stack.push((obj, false));
+        while let Some((id, expanded)) = stack.pop() {
+            if expanded {
+                order.push(id);
+                continue;
+            }
+            stack.push((id, true));
+            if let Some(h) = store.objects.get(id) {
+                if !h.flags.contains(ObjectFlags::DESTRUCTION_TOLD) && h.owner.is_some_and(told) {
+                    late.push(id);
+                }
+                stack.extend(h.children.iter().rev().map(|c| (*c, false)));
+            }
+        }
+        Some((order, late))
+    }
+
     /// Destroys `obj` and everything it owns, children first. Its reactive
     /// nodes are disposed, so bindings that read it re-run and see `null`;
     /// its connections, as sender or receiver, are dropped.
@@ -977,27 +1029,29 @@ impl Engine {
     pub fn destroy_now(&self, obj: ObjectId) -> bool {
         self.tell_destruction_going(obj);
         self.tell_destroyed(obj);
-        // Post-order: children before their owner. A view's delegate is a
-        // handful of objects, which these hold without an allocation.
-        let order = {
-            let store = self.inner.store.borrow();
-            if !store.objects.contains_key(obj) {
+        let mut rounds = 0;
+        let order = loop {
+            let Some((order, late)) = self.owned_whole(obj) else {
                 return false;
+            };
+            if late.is_empty() {
+                break order;
             }
-            let mut order: SmallVec<[ObjectId; 8]> = SmallVec::new();
-            let mut stack: SmallVec<[(ObjectId, bool); 8]> = SmallVec::new();
-            stack.push((obj, false));
-            while let Some((id, expanded)) = stack.pop() {
-                if expanded {
-                    order.push(id);
-                    continue;
-                }
-                stack.push((id, true));
-                if let Some(h) = store.objects.get(id) {
-                    stack.extend(h.children.iter().rev().map(|c| (*c, false)));
-                }
+            if rounds == LATE_ROUNDS {
+                let name = self.meta_of(obj).map(|m| m.name.to_string());
+                self.warn(format!(
+                    "Component.onDestruction made objects {LATE_ROUNDS} times over as {} was \
+                     destroyed: the last are destroyed without theirs",
+                    name.unwrap_or_default()
+                ));
+                break order;
             }
-            order
+            rounds += 1;
+            // The youngest first, as the instances made inside a component.
+            for id in late.into_iter().rev() {
+                self.tell_destruction_going(id);
+                self.tell_destroyed(id);
+            }
         };
         // A window's singletons are told it goes while it stands, and go
         // once it has.
@@ -3833,13 +3887,27 @@ impl Engine {
 
     /// Whether `obj` is gone or `Component.onDestruction` has been told for
     /// it: what it runs would see a half torn-down object.
-    fn destruction_told(&self, obj: ObjectId) -> bool {
+    pub(crate) fn destruction_told(&self, obj: ObjectId) -> bool {
         self.inner
             .store
             .borrow()
             .objects
             .get(obj)
             .is_none_or(|h| h.flags.contains(ObjectFlags::DESTRUCTION_TOLD))
+    }
+
+    /// Whether `obj` makes nothing more of its own accord: it is gone, or
+    /// it was told it is going ([`Engine::announce_destruction`]) and waits
+    /// to be deleted. What makes objects from a model asks this before it
+    /// makes one, as in Qt: nobody is to see a row of a view that is out of
+    /// the scene. While its own `Component.onDestruction` handlers run it
+    /// still makes what they ask for, which is told in its turn.
+    pub fn past_making(&self, obj: ObjectId) -> bool {
+        self.inner.store.borrow().objects.get(obj).is_none_or(|h| {
+            h.flags
+                .intersection(ObjectFlags::DESTRUCTION_TOLD | ObjectFlags::DESTRUCTION_TELLING)
+                == ObjectFlags::DESTRUCTION_TOLD
+        })
     }
 
     /// Calls `f(new value)` whenever `obj`'s `prop` changes (not now), until
