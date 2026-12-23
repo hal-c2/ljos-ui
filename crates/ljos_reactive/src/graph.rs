@@ -733,6 +733,17 @@ impl Waiting {
         at
     }
 
+    /// Takes the entry at `at` out of the wait: it is a dead id from here
+    /// on, skipped when it comes up.
+    fn forget(&mut self, at: u32) {
+        let at = at as usize;
+        self.ids[at] = NodeId::default();
+        self.dead += 1;
+        if at < self.floor.len {
+            self.floor.below = self.floor.below.saturating_sub(1);
+        }
+    }
+
     /// The next to tell above the floor.
     fn next(&mut self) -> Option<NodeId> {
         while self.ids.len() > self.floor.len {
@@ -1487,6 +1498,24 @@ impl<V: Clone + 'static> Graph<V> {
                 })
             })
         })
+    }
+
+    /// Runs the effect `n`, one that is told of a change
+    /// ([`Graph::effect_told`]), again now, in place of a telling still to
+    /// come: it reads what it follows as that is, and hears of each change
+    /// from here on. For an owner about to use the values ahead of the time
+    /// it is told to.
+    pub fn retell(&self, n: NodeId) {
+        {
+            let mut g = self.inner.borrow_mut();
+            let i = &mut *g;
+            if let Some(Kind::Told { due, .. }) = i.nodes.get_mut(n).map(|node| &mut node.kind)
+                && let Some(at) = due.take()
+            {
+                i.told.forget(at);
+            }
+        }
+        self.run_effect_now(n);
     }
 
     /// Brings the effect `n` up to date before the flush reaches it. In a
