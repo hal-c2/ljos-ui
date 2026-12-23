@@ -3,8 +3,10 @@
 //!
 //! What a project uses is read by the authoring server's front end, and what
 //! Ljós has of it is answered by the same function that answers the MCP tool
-//! `api_status`, so the two never disagree. Only the weighing and the
-//! report are here.
+//! `api_status`, so the two agree on every name the ledger or a table has.
+//! One that none of them has is not found to that tool, which is given no
+//! file; [`verdict`] weighs it by the module the file means. Only the
+//! weighing and the report are here.
 //!
 //! The ledger is not read unless `--ledger` names one: it is a seed that grows
 //! by hand, and a row in it that says a type is still in progress would flag

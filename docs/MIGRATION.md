@@ -58,7 +58,14 @@ How to read it:
   and the reason. Supported items are counted, never listed.
 
 What decides "has" is the same function that answers the authoring MCP
-server's `api_status` tool (`ljos mcp`), so the two never disagree:
+server's `api_status` tool (`ljos mcp`), so the two agree on every name
+the ledger or a table has. Of a name none of them has, `api_status`,
+which is given no file, says only that it is not found: a slip looks the
+same. The report reads the file that uses it, and counts it missing where
+the file's imports leave one module it can be of and Ljós does not build
+all of that one (`Ljós does not build ...`). So `--deny-missing` can fail
+on a name `api_status` has no row for; the report says why.
+
 Ljós's own table of the types it implements answers first; where a
 table of Qt's types was compiled in, it says what Qt has that Ljós has
 not. On a build without Qt's table (`LJOS_QT_TYPES=none`, or a checkout
@@ -205,9 +212,9 @@ Unknown items are usually the app's own types from a module the front
 end was not given, or name slips. Resolve them by giving the types
 (`ljostypes.json`, or `--types FILE`) and the import path (`-I DIR`), and
 by checking the import and the spelling, before treating them as gaps.
-A module whose `qmldir` names a `plugin` or a `typeinfo` file may have
-types no file here shows, so a name its files do not have is unknown too:
-describe those in `ljostypes.json`.
+A module whose `qmldir` names a `plugin`, a `typeinfo` file or an
+`import` may have types no file here shows, so a name its files do not
+have is unknown too: describe those in `ljostypes.json`.
 
 ## 6. Bridging native state from Rust
 
