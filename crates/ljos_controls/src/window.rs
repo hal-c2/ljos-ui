@@ -84,6 +84,25 @@ const WINDOWED: i32 = 2;
 const MAXIMIZED: i32 = 4;
 const FULL_SCREEN: i32 = 5;
 
+/// What a window that is not shown was asked to be, by writing its
+/// `visible` and its `visibility`. Qt keeps the two apart (6.11.2): a
+/// `visible: false` leaves a `visibility` asked for as it was, and
+/// `Window.AutomaticVisibility` leaves it to `visible` again.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Asked {
+    visible: bool,
+    /// The `Window.Visibility` asked for: `HIDDEN` keeps the window
+    /// hidden whatever its `visible` says.
+    visibility: i32,
+}
+
+impl Asked {
+    const NOTHING: Asked = Asked {
+        visible: false,
+        visibility: AUTOMATIC,
+    };
+}
+
 /// What a window remembers that is no property.
 #[derive(Debug)]
 pub(crate) struct WinState {
@@ -97,10 +116,9 @@ pub(crate) struct WinState {
     /// Whether the window is shown. Its `visible` says so too, but before
     /// the window is complete only what it was declared to be.
     showing: Cell<bool>,
-    /// The `Window.Visibility` the window was told to have while the one
-    /// it belongs to is hidden: it has it once that one is shown. `HIDDEN`
-    /// for one that is declared hidden, whatever its `visible` says.
-    waiting: Cell<Option<i32>>,
+    /// What it was asked to be and is not: while the window it belongs to
+    /// is hidden it waits for that one. Showing it settles it.
+    asked: Cell<Asked>,
     /// The `WindowContainer` that shows it as part of its own window:
     /// then it is an item there, with or without a host.
     container: Cell<Option<ObjectId>>,
@@ -137,7 +155,7 @@ impl Default for WinState {
             normal: Cell::new(None),
             surfaced: Cell::new(false),
             showing: Cell::new(false),
-            waiting: Cell::new(None),
+            asked: Cell::new(Asked::NOTHING),
             container: Cell::new(None),
             busy: Cell::new(0),
             root: Cell::new(false),
@@ -169,6 +187,17 @@ impl WinState {
     /// this module's or for its container to have the last word on.
     fn goes_by_its_own_say(&self) -> bool {
         !self.is_own() && self.container.get().is_none()
+    }
+
+    /// The `Window.Visibility` it is to be shown with, by what it was
+    /// asked to be. `None`: it is not to be shown.
+    fn told(&self) -> Option<i32> {
+        let asked = self.asked.get();
+        match asked.visibility {
+            HIDDEN => None,
+            AUTOMATIC => asked.visible.then(|| self.wanted.get()),
+            v => Some(v),
+        }
     }
 }
 
@@ -520,18 +549,12 @@ fn visible_written(cx: &Cx, v: bool) -> Option<bool> {
     let Some(st) = state_of(e, win).filter(|st| st.goes_by_its_own_say()) else {
         return Some(v);
     };
-    if !v {
-        // One declared `visible: false` with a `visibility` has that.
-        if is_complete(e, win) || st.waiting.get() == Some(AUTOMATIC) {
-            st.waiting.set(None);
-        }
-        return Some(false);
-    }
-    if st.showing.get() || !belongs_to_hidden(e, win) {
-        return Some(true);
-    }
-    st.waiting.set(st.waiting.get().or(Some(AUTOMATIC)));
-    Some(false)
+    let showing = st.showing.get();
+    st.asked.set(Asked {
+        visible: v && !showing,
+        ..st.asked.get()
+    });
+    Some(v && (showing || (st.told().is_some() && !belongs_to_hidden(e, win))))
 }
 
 /// The same of `visibility`.
@@ -540,48 +563,42 @@ fn visibility_written(cx: &Cx, v: i32) -> Option<i32> {
     let Some(st) = state_of(e, win).filter(|st| st.goes_by_its_own_say()) else {
         return Some(v);
     };
-    let complete = is_complete(e, win);
-    let waits = st.waiting.get().is_some();
+    if st.showing.get() {
+        return Some(v);
+    }
+    let asked = st.asked.get();
+    let ask = |visibility| {
+        st.asked.set(Asked {
+            visibility,
+            ..asked
+        })
+    };
     match v {
         HIDDEN => {
-            // Declared so, it stays so whatever its `visible` says.
-            st.waiting.set((!complete).then_some(HIDDEN));
-            Some(HIDDEN)
+            ask(HIDDEN);
+            return Some(HIDDEN);
         }
-        AUTOMATIC if waits => {
-            if complete {
-                st.waiting.set(Some(WINDOWED));
-            }
-            Some(HIDDEN)
+        AUTOMATIC => {
+            ask(AUTOMATIC);
+            st.wanted.set(WINDOWED);
         }
-        v if v >= WINDOWED && !st.showing.get() && belongs_to_hidden(e, win) => {
-            st.waiting.set(Some(v.min(FULL_SCREEN)));
-            Some(HIDDEN)
-        }
-        v => Some(v),
+        v => ask(v.clamp(WINDOWED, FULL_SCREEN)),
     }
-}
-
-/// Shows `win` as it was `told` to be shown.
-fn present_as_told(engine: &Engine, win: ObjectId, st: &WinState, told: i32) {
-    let show = if told == AUTOMATIC {
-        st.wanted.get()
-    } else {
-        told
-    };
-    present(engine, win, Some(show));
+    let shown = st.told().is_some() && !belongs_to_hidden(e, win);
+    Some(if shown { v } else { HIDDEN })
 }
 
 /// `of` is shown: the windows that wait for it are, a turn later, unless
 /// it is hidden again by then.
 fn show_waiting(engine: &Engine, of: ObjectId) {
+    let waits = move |e: &Engine, win: ObjectId| {
+        win != of
+            && state_of(e, win).is_some_and(|s| s.told().is_some())
+            && e.untrack(|| object(e, win, Window::TRANSIENT_PARENT.index)) == Some(of)
+    };
     let waiting = move |e: &Engine| -> Vec<ObjectId> {
         let mut all = WindowSystem::of(e).windows(e);
-        all.retain(|w| {
-            *w != of
-                && state_of(e, *w).is_some_and(|s| s.waiting.get().is_some())
-                && e.untrack(|| object(e, *w, Window::TRANSIENT_PARENT.index)) == Some(of)
-        });
+        all.retain(|w| waits(e, *w));
         all
     };
     if waiting(engine).is_empty() {
@@ -591,10 +608,11 @@ fn show_waiting(engine: &Engine, of: ObjectId) {
         for win in waiting(e) {
             // What the ones before it ran may have changed any of it.
             let shown = state_of(e, of).is_some_and(|s| s.showing.get());
-            if let Some(st) = state_of(e, win).filter(|_| shown)
-                && let Some(told) = st.waiting.get()
+            if shown
+                && waits(e, win)
+                && let Some(st) = state_of(e, win)
             {
-                present_as_told(e, win, &st, told);
+                present(e, win, st.told());
             }
         }
     });
@@ -668,7 +686,7 @@ fn present(engine: &Engine, win: ObjectId, show: Option<i32>) {
                 st.wanted.set(v);
                 st.surfaced.set(true);
                 st.showing.set(true);
-                st.waiting.set(None);
+                st.asked.set(Asked::NOTHING);
                 put(engine, win, Window::VISIBLE.index, Value::Bool(true));
                 put(engine, win, Window::VISIBILITY.index, Value::Int(v));
                 if !hosted {
@@ -846,7 +864,8 @@ fn watch_showing(e: &Engine, win: ObjectId, st: &Rc<WinState>) -> Result<(), Eng
         let st = st.clone();
         e.watch(win, Window::VISIBLE.index, move |e, v| {
             if !st.is_own() {
-                present(e, win, v.to_boolean().then(|| st.wanted.get()));
+                let show = || st.told().unwrap_or(st.wanted.get());
+                present(e, win, v.to_boolean().then(show));
             }
         })?;
     }
@@ -1031,11 +1050,11 @@ fn init_window(engine: &Engine, win: ObjectId) -> Result<(), EngineError> {
     {
         let st = st.clone();
         e.watch(win, Window::TRANSIENT_PARENT.index, move |e, _| {
-            if let Some(told) = st.waiting.get()
+            if let Some(told) = st.told()
                 && st.goes_by_its_own_say()
                 && !belongs_to_hidden(e, win)
             {
-                present_as_told(e, win, &st, told);
+                present(e, win, Some(told));
             }
         })?;
     }
@@ -1053,20 +1072,24 @@ fn init_window(engine: &Engine, win: ObjectId) -> Result<(), EngineError> {
         let shown = if visible { st.wanted.get() } else { HIDDEN };
         st.own(|| put(e, win, Window::VISIBILITY.index, Value::Int(shown)));
     } else {
-        let told = if visibility >= WINDOWED {
-            Some(visibility.min(FULL_SCREEN))
+        let showing = st.showing.get();
+        if !showing && st.asked.get() == Asked::NOTHING {
+            // Made by native code, whose values no setter saw.
+            st.asked.set(Asked {
+                visible,
+                visibility: visibility.clamp(AUTOMATIC, FULL_SCREEN),
+            });
+        }
+        let show = if showing {
+            Some(visibility.max(WINDOWED))
         } else {
-            let told = st.waiting.get().or(visible.then_some(AUTOMATIC));
-            told.filter(|v| *v != HIDDEN)
+            st.told().filter(|_| !belongs_to_hidden(e, win))
         };
-        st.waiting.set(told);
-        match told {
-            Some(told) if st.showing.get() || !belongs_to_hidden(e, win) => {
-                present_as_told(e, win, &st, told);
-            }
+        match show {
+            Some(show) => present(e, win, Some(show)),
             // `AutomaticVisibility` on a window nothing shows reads as
             // hidden.
-            _ => st.own(|| {
+            None => st.own(|| {
                 put(e, win, Window::VISIBLE.index, Value::Bool(false));
                 put(e, win, Window::VISIBILITY.index, Value::Int(HIDDEN));
             }),

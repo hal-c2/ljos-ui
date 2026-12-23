@@ -105,6 +105,79 @@ Feature: A window that belongs to a hidden window
       When the method "letGo" of "root" is called
       Then the property "visible" of "inner" is true
 
+    @api-QtQuick.Window.visibility @api-QtQuick.Window.visible
+    Scenario: Told a visibility and then not to be visible, it is still shown so
+      When the property "visibility" of "inner" is set to 4
+      And the property "visible" of "inner" is set to false
+      And the method "show" of "outer" is called
+      And 50 milliseconds pass
+      Then the property "visible" of "inner" is true
+      And the property "visibility" of "inner" is 4
+
+    @api-QtQuick.Window.visibility @api-QtQuick.Window.visible
+    Scenario: Told the hidden visibility, it is not shown, whatever its visible says
+      When the property "visibility" of "inner" is set to 0
+      And the property "visible" of "inner" is set to true
+      And the method "show" of "outer" is called
+      And 50 milliseconds pass
+      Then the property "visible" of "inner" is false
+
+    @api-QtQuick.Window.visibility @api-QtQuick.Window.visible
+    Scenario: Told the automatic visibility, it goes by its visible again
+      When the property "visibility" of "inner" is set to 4
+      And the property "visibility" of "inner" is set to 1
+      Then the property "visible" of "inner" is false
+      When the method "show" of "outer" is called
+      And 50 milliseconds pass
+      Then the property "visibility" of "inner" is 2
+
+    @api-QtQuick.Window.visibility @api-QtQuick.Window.visible
+    Scenario: The automatic visibility does not show one that was not told to be visible
+      When the property "visible" of "inner" is set to false
+      And the property "visibility" of "inner" is set to 1
+      Then the property "visible" of "inner" is false
+      When the method "show" of "outer" is called
+      And 50 milliseconds pass
+      Then the property "visible" of "inner" is false
+
+  Rule: Closing it does not end the wait
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        Window {
+          id: root; objectName: "root"
+          visible: true; width: 200; height: 100
+          property int asked: 0
+          Window {
+            objectName: "outer"; width: 100; height: 80
+            Window { objectName: "inner"; width: 60; height: 40; onClosing: root.asked++ }
+          }
+        }
+        """
+
+    @api-QtQuick.Window.close-method @api-QtQuick.Window.closing-signal
+    Scenario: A window that was never shown is not asked
+      When the property "visible" of "inner" is set to true
+      And the method "close" of "inner" is called
+      Then the property "asked" of "root" is 0
+      When the method "show" of "outer" is called
+      And 50 milliseconds pass
+      Then the property "visible" of "inner" is true
+
+    @api-QtQuick.Window.close-method @api-QtQuick.Window.closing-signal
+    Scenario: A window that was shown before is asked, and waits on
+      When the method "show" of "inner" is called
+      And the method "hide" of "inner" is called
+      And the property "visible" of "inner" is set to true
+      And the method "close" of "inner" is called
+      Then the property "asked" of "root" is 1
+      And the property "visible" of "inner" is false
+      When the method "show" of "outer" is called
+      And 50 milliseconds pass
+      Then the property "visible" of "inner" is true
+
   Rule: Whatever makes it visible, and whichever window it belongs to
 
     @api-QtQuick.Window.visibility
@@ -162,6 +235,52 @@ Feature: A window that belongs to a hidden window
       Then the property "visible" of "tool" is false
       When the method "show" of "other" is called
       And 50 milliseconds pass
+      Then the property "visible" of "tool" is true
+
+    # Qt does not say which of the two is shown first.
+    @api-QtQuick.Window.transientParent @api-QtQuick.Window.visible
+    Scenario: A window given to another hidden window as it is about to be shown waits for that one
+      Given the QML:
+        """qml
+        import QtQuick
+        Window {
+          id: root; objectName: "root"
+          visible: true; width: 200; height: 100
+          readonly property int shown: one.visible + two.visible
+          property bool moved
+          function move(other) { if (!moved) { moved = true; other.transientParent = late } }
+          Window { id: first; objectName: "first"; width: 100; height: 80 }
+          Window { id: late; objectName: "late"; width: 100; height: 80 }
+          Window { id: one; transientParent: first; visible: true; onVisibleChanged: root.move(two) }
+          Window { id: two; transientParent: first; visible: true; onVisibleChanged: root.move(one) }
+        }
+        """
+      When the method "show" of "first" is called
+      And 50 milliseconds pass
+      Then the property "shown" of "root" is 1
+      When the method "show" of "late" is called
+      And 50 milliseconds pass
+      Then the property "shown" of "root" is 2
+
+    @api-QtQuick.Window.transientParent @api-QtQuick.Window.visible
+    Scenario: A window stays hidden when the one it waits for is destroyed, until it is told again
+      Given the QML:
+        """qml
+        import QtQuick
+        Window {
+          objectName: "root"; visible: true; width: 200; height: 100
+          property var gone
+          function wait() { gone = made.createObject(null); tool.transientParent = gone; tool.visible = true }
+          function end() { gone.destroy() }
+          Component { id: made; Window { width: 100; height: 80 } }
+          Window { id: tool; objectName: "tool"; width: 60; height: 40 }
+        }
+        """
+      When the method "wait" of "root" is called
+      And the method "end" of "root" is called
+      And 50 milliseconds pass
+      Then the property "visible" of "tool" is false
+      When the property "visible" of "tool" is set to true
       Then the property "visible" of "tool" is true
 
     @api-QtQuick.Window.visible

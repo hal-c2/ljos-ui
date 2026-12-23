@@ -80,3 +80,30 @@ Feature: Showing and hiding a window
     Then the property "visibility" of "w" is 0
     When the property "visible" of "w" is set to true
     Then the property "visibility" of "w" is 4
+
+  @api-QtQuick.Window.visibility
+  Scenario: The automatic visibility does not show a hidden window
+    When the property "visibility" of "w" is set to 1
+    Then the property "visible" of "w" is false
+    And the property "visibility" of "w" is 0
+
+  @api-QtQuick.Window.visibility
+  Scenario: The automatic visibility makes a maximized window windowed
+    When the method "showMaximized" of "w" is called
+    And the property "visibility" of "w" is set to 1
+    Then the property "visible" of "w" is true
+    And the property "visibility" of "w" is 2
+
+  @api-QtQuick.Window.visibility @api-QtQuick.Window.visible
+  Scenario: A hidden window told the hidden visibility is not made visible
+    When the property "visibility" of "w" is set to 0
+    And the property "visible" of "w" is set to true
+    Then the property "visible" of "w" is false
+
+  @api-QtQuick.Window.visibility @api-QtQuick.Window.visible
+  Scenario: Told the automatic visibility after that, it goes by its visible again
+    When the property "visibility" of "w" is set to 0
+    And the property "visible" of "w" is set to true
+    And the property "visibility" of "w" is set to 1
+    Then the property "visible" of "w" is true
+    And the property "visibility" of "w" is 2

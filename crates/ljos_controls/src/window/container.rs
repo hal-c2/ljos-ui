@@ -31,8 +31,8 @@ use ljos_engine::{
 use ljos_quick::{Item, set_parent_item, window_contained_changed};
 
 use super::{
-    FULL_SCREEN, HIDDEN, WINDOWED, WinState, Window, WindowSystem, adopt_loose, put, show_waiting,
-    state_of, window_above,
+    Asked, FULL_SCREEN, HIDDEN, WINDOWED, WinState, Window, WindowSystem, adopt_loose, put,
+    show_waiting, state_of, window_above,
 };
 use crate::util::{DEPTH, check, flag, is_a, num, object, set_computed};
 
@@ -223,10 +223,10 @@ fn embed(e: &Engine, me: ObjectId, win: ObjectId) {
     st.root.set(false);
     // What it was told to be shown as, here or before.
     let told = [
-        st.waiting.take(),
-        Some(num(e, win, Window::VISIBILITY.index) as i32),
+        st.asked.replace(Asked::NOTHING).visibility,
+        num(e, win, Window::VISIBILITY.index) as i32,
     ];
-    if let Some(told) = told.into_iter().flatten().find(|v| *v >= WINDOWED) {
+    if let Some(told) = told.into_iter().find(|v| *v >= WINDOWED) {
         st.wanted.set(told.min(FULL_SCREEN));
     }
     check(e, "WindowContainer", set_parent_item(e, win, Some(me)));
