@@ -7,7 +7,8 @@
 Feature: A StackView page that cannot be made
   Pushing or replacing with a file that cannot be loaded warns and leaves
   the stack as it was: the shown page stays current and is not told it
-  leaves, and the next page that does replace it removes it.
+  leaves, and the next page that does replace it removes it. A pop to such
+  a page keeps the shown one too, and drops the page that cannot be made.
 
   Background:
     Given the file "Note.qml":
@@ -38,12 +39,16 @@ Feature: A StackView page that cannot be made
         function missing() { var r = stack.replace("Missing.qml", { tag: "m" }, StackView.Immediate); seen = r.tag + " " + stack.depth + " " + stack.currentItem.tag + " " + stack.currentItem.visible }
         function pushMissing() { stack.push("Missing.qml", {}, StackView.Immediate); seen = stack.currentItem.tag + " " + stack.currentItem.visible }
         function pushSeveral() { stack.push(["Note.qml", { tag: "c" }, "Missing.qml"], StackView.Immediate); tags() }
-        function popToMissing() {
-          stack.push(["Missing.qml", "Note.qml", { tag: "c" }], StackView.Immediate); log = ""
+        Component { id: noItem; QtObject {} }
+        function popToMissing() { popTo("Missing.qml") }
+        function popToNoItem() { popTo(noItem) }
+        function popTo(page) {
+          stack.push([page, "Note.qml", { tag: "c" }], StackView.Immediate); log = ""
           const top = stack.currentItem; const popped = stack.pop(StackView.Immediate)
           seen = popped + " " + (stack.currentItem === top) + " " + top.tag
         }
         function depthNow() { seen = "" + stack.depth }
+        function back() { stack.pop(StackView.Immediate) }
         function next() { stack.replace("Note.qml", { tag: "c" }, StackView.Immediate) }
       }
       """
@@ -78,12 +83,31 @@ Feature: A StackView page that cannot be made
     And the property "log" of "root" is ""
     And the log has a warning matching "QML StackView: pop: .*Missing\.qml"
 
-  # qml6 counts one page less, though it still shows the one on top.
-  @qt-diverges @api-QtQuick.Controls.StackView.pop
-  Scenario: The page a failed pop left in place is still in the stack
-    When the method "popToMissing" of "root" is called
+  @api-QtQuick.Controls.StackView.pop
+  Scenario Outline: After a pop to <what> the next one goes on to the page below
+    When the method "<pop>" of "root" is called
     And the method "depthNow" of "root" is called
-    Then the property "seen" of "root" is "4"
+    Then the property "seen" of "root" is "3"
+    And the property "currentItem.tag" of "stack" is "c"
+    When the method "back" of "root" is called
+    Then the property "currentItem.tag" of "stack" is "b"
+    And the property "depth" of "stack" is 2
+
+    Examples:
+      | what                              | pop          |
+      | a file that cannot be loaded      | popToMissing |
+      | a component that makes no item    | popToNoItem  |
+
+  # qml6 has the shown page out of its stack by then: it is not told, and
+  # stays over the others until the application quits.
+  @qt-diverges @api-QtQuick.Controls.StackView.pop
+  Scenario: The page a failed pop left in place goes with the next pop
+    When the method "popToMissing" of "root" is called
+    And the method "tags" of "root" is called
+    Then the property "seen" of "root" is "a b c "
+    When the method "back" of "root" is called
+    And 50 milliseconds pass
+    Then the property "log" of "root" is "c:deactivated c:removed c:destroyed "
 
   # qml6 takes the shown page out of its stack (get(1) reads null) yet
   # keeps it, shown, outside it until the application quits: a menu that
