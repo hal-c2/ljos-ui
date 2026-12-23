@@ -84,6 +84,7 @@ pub struct Item {
     #[ljos(
         notify,
         list,
+        placed,
         append = crate::tree::item_children_append,
         insert = crate::tree::item_children_insert,
         remove = crate::tree::item_children_remove,

@@ -53,7 +53,7 @@ use crate::layout_distribute::{
     Span, Total, Track, distribute, edges, round_half_up, total, tracks,
 };
 use crate::layout_place::{Slot, Want, place};
-use crate::{EnumTable, FxHashMap, FxHashSet};
+use crate::{EnumTable, FxHashMap};
 
 /// Qt's alignment flags a child's `Layout.alignment` holds.
 mod align {
@@ -484,23 +484,10 @@ fn children(e: &Engine, obj: ObjectId) -> Vec<ObjectId> {
 /// a `Repeater` makes its new delegates first, and a box in a child, which
 /// lays itself out in its effect, has its new size when it is measured
 /// (#1628).
-///
-/// A script that pushes to `children` changes the list alone, and a box
-/// measures that child too. The visual parents are a tree (the engine keeps
-/// them one), so a ring closed that way goes through a child that is only
-/// listed: each of those is gone into once, and the walk ends.
 pub(crate) fn up_to_date_within(e: &Engine, obj: ObjectId) {
-    up_to_date_in(e, obj, &mut FxHashSet::default());
-}
-
-fn up_to_date_in(e: &Engine, obj: ObjectId, only_listed: &mut FxHashSet<ObjectId>) {
     for child in e.untrack(|| children(e, obj)) {
-        let within = e.untrack(|| e.visual_parent(child)) == Some(obj);
-        if !within && !only_listed.insert(child) {
-            continue;
-        }
         e.run_due_effects(child);
-        up_to_date_in(e, child, only_listed);
+        up_to_date_within(e, child);
         // What the ones inside it did may reach it in turn: a box in it
         // laid out to a new size.
         e.run_due_effects(child);

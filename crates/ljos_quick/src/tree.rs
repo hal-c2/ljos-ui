@@ -209,8 +209,6 @@ pub fn set_parent_item_before(
         set_parent_item(engine, child, Some(parent))?;
         return Ok(true);
     }
-    // Refused before anything is recorded.
-    outside_of(engine, child, parent)?;
     // `children` has items only: before one that is not, an item goes
     // before the first item after it in `data`. Looked for from the end and
     // where the list is: this runs for each delegate a Repeater makes, and
@@ -227,16 +225,33 @@ pub fn set_parent_item_before(
             }),
         _ => None,
     };
-    engine.batch(|| {
-        // Recorded as in step, so the reparent has nothing to append. It
-        // comes first: the item is hidden with its new parent before that
-        // parent counts it among its visible children.
-        engine.with_mut(child, |i: &mut Item| i.synced_parent = Some(parent))?;
-        engine.set_visual_parent_before(child, parent, item_anchor.unwrap_or(anchor))?;
+    // Refused before a list changes. It is out of its old parent's lists
+    // before anybody hears that it has a new one.
+    let lists = |engine: &Engine| {
         if let Some(o) = old.filter(|o| engine.is_alive(*o) && is_item(engine, *o)) {
             engine.list_remove(o, Item::CHILDREN.index, child)?;
             engine.list_remove(o, Item::DATA.index, child)?;
         }
+        // Recorded as in step, so the listener has nothing to append.
+        engine.with_mut(child, |i: &mut Item| i.synced_parent = Some(parent))
+    };
+    engine.batch(|| {
+        // Held, so that a change of it is another list.
+        let had = engine.peek(parent, Item::CHILDREN.index);
+        engine.set_visual_parent_listed(child, parent, item_anchor.unwrap_or(anchor), lists)?;
+        // Who heard of it may have moved it on, or on and back, and then it
+        // is in the lists of the parent it has.
+        let moved = engine.untrack(|| engine.visual_parent(child)) != Some(parent)
+            || (engine.peek(parent, Item::CHILDREN.index) != had
+                && engine
+                    .untrack(|| child_items(engine, parent))
+                    .contains(&child));
+        drop(had);
+        if moved {
+            return Ok(());
+        }
+        // Only now, as what hears of the reparent hides the item with its
+        // new parent, before that counts it among its visible children.
         crate::item::follow_children(engine, parent)?;
         for (p, a) in [
             (Item::CHILDREN.index, item_anchor),
@@ -255,31 +270,18 @@ pub fn set_parent_item_before(
     Ok(true)
 }
 
-/// Refuses a parent inside the item's own subtree, as
-/// [`Engine::set_visual_parent`] does.
-fn outside_of(engine: &Engine, child: ObjectId, parent: ObjectId) -> Result<(), EngineError> {
-    let mut cur = Some(parent);
-    for _ in 0..4096 {
-        let Some(c) = cur else { break };
-        if c == child {
-            return Err(EngineError::WrongType {
-                ty: "Item".into(),
-                expected: "parent outside the item's own subtree".into(),
-            });
-        }
-        cur = engine.untrack(|| engine.visual_parent(c));
-    }
-    Ok(())
-}
-
 /// Brings `Item.parent` and the lists of `child`'s previous and new visual
-/// parents in step with `parent`. Idempotent.
+/// parents in step with `parent`, its visual parent. Idempotent. Nothing to
+/// do when it has another by now: whatever moved it on has done this.
 pub fn sync_parent(
     engine: &Engine,
     child: ObjectId,
     parent: Option<ObjectId>,
 ) -> Result<(), EngineError> {
-    if !engine.is_alive(child) || !is_item(engine, child) {
+    if !engine.is_alive(child)
+        || !is_item(engine, child)
+        || engine.untrack(|| engine.visual_parent(child)) != parent
+    {
         return Ok(());
     }
     let old = engine.with_mut(child, |i: &mut Item| {

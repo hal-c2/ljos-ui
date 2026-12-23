@@ -588,7 +588,7 @@ fn take_in_declared(e: &Engine, menu: ObjectId) -> Result<bool, EngineError> {
             .iter()
             .any(|en| en.item == child || en.made_for == Some(child));
         if e.is_alive(child) && !taken {
-            take_in(e, menu, child, None, true)?;
+            e.warn_if_inside(child, take_in(e, menu, child, None, true))?;
         }
     }
     Ok(true)
@@ -700,10 +700,11 @@ fn take_in_repeater(e: &Engine, menu: ObjectId, repeater: ObjectId) -> Result<()
     let Some(st) = state_of(e, menu) else {
         return Ok(());
     };
-    keep(e, menu, repeater)?;
     if st.repeaters.borrow().contains(&repeater) {
-        return Ok(());
+        return keep(e, menu, repeater);
     }
+    admit(e, menu, repeater)?;
+    keep(e, menu, repeater)?;
     st.repeaters.borrow_mut().push(repeater);
     let item_of = |args: &[Value]| args.get(1).and_then(Value::as_object);
     e.connect_by_name(repeater, "itemAdded", move |e, args| {
@@ -728,7 +729,7 @@ fn take_in_repeater(e: &Engine, menu: ObjectId, repeater: ObjectId) -> Result<()
         .flatten()
         .unwrap_or_default();
     for item in made {
-        join_repeated(e, menu, item)?;
+        e.warn_if_inside(item, join_repeated(e, menu, item))?;
     }
     Ok(())
 }
@@ -783,7 +784,7 @@ fn home_early(e: &Engine, menu: ObjectId) -> Result<(), EngineError> {
     }
     for obj in early {
         if e.is_alive(obj) && e.untrack(|| e.visual_parent(obj)).is_none() {
-            set_parent_item(e, obj, Some(home))?;
+            e.warn_if_inside(obj, set_parent_item(e, obj, Some(home)))?;
         }
     }
     Ok(())
@@ -797,6 +798,18 @@ fn made_for(e: &Engine, menu: ObjectId, item: ObjectId) -> Option<ObjectId> {
         .iter()
         .find(|en| en.item == item)?
         .made_for
+}
+
+/// Refuses `obj` if it is what holds the menu's rows, or has that inside
+/// it. It is listed no more either, which one declared or inserted is by
+/// now: the lists and `count` tell what the menu holds.
+fn admit(e: &Engine, menu: ObjectId, obj: ObjectId) -> Result<(), EngineError> {
+    if !rows_home(e, menu).is_some_and(|home| popup::is_inside(e, home, obj)) {
+        return Ok(());
+    }
+    e.list_remove(menu, POPUP.content_data, obj)?;
+    e.list_remove(menu, POPUP.content_children, obj)?;
+    Err(EngineError::InsideItself)
 }
 
 /// Lists `obj` in the menu's `contentData` if it is not there.
@@ -862,6 +875,7 @@ fn join(
             return Ok(());
         }
     }
+    admit(e, menu, item)?;
     keep(e, menu, item)?;
     if let Some(home) = rows_home(e, menu) {
         set_parent_item(e, item, Some(home))?;
@@ -1008,7 +1022,10 @@ fn add(
         return Ok(());
     }
     declared_first(e, menu)?;
-    take_in(e, menu, obj, at, false)?;
+    let taken = take_in(e, menu, obj, at, false);
+    if taken.is_err() {
+        return e.warn_if_inside(obj, taken);
+    }
     changed(e, menu)
 }
 

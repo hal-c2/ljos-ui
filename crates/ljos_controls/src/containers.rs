@@ -33,14 +33,15 @@ pub(crate) struct Host {
     pub follows: bool,
 }
 
-/// The append hook of a host's `contentData`, its default property: an
-/// item goes into the content item, anything else is only kept.
+/// The append hook of a host's `contentData`, its default property, and of
+/// its `contentChildren`: an item goes into the content item, anything else
+/// is only kept.
 pub(crate) fn host_append(cx: &Cx, child: ObjectId, host: Host) -> Result<(), EngineError> {
     host_put(cx, child, None, host)
 }
 
-/// The insert hook of a host's `contentData`: [`host_append`], with
-/// `child` right before `anchor`.
+/// The insert hook of the same lists: [`host_append`], with `child` right
+/// before `anchor`.
 pub(crate) fn host_insert(
     cx: &Cx,
     child: ObjectId,
@@ -86,14 +87,13 @@ fn host_put(
         Some(a) => list_put_before(e, cx.this, prop, child, a),
         None => e.list_push(cx.this, prop, child),
     };
-    put(host.content_data)?;
     if !is_item(e, child) {
+        put(host.content_data)?;
         if complete && let Some(ci) = e.untrack(|| object(e, cx.this, host.content_item)) {
             ljos_quick::controller::adopt(e, child, holder(e, cx.this, ci))?;
         }
         return Ok(());
     }
-    put(host.content_children)?;
     // Until the host is complete its content item may still be replaced
     // (the style's, then the application's); `host_complete` moves what
     // was declared in.
@@ -114,14 +114,16 @@ fn host_put(
             set_parent_item(e, child, Some(cx.this))?;
         }
     }
-    Ok(())
+    // Listed once it is in: one the host is inside is refused above.
+    put(host.content_data)?;
+    put(host.content_children)
 }
 
-/// The remove hook of a host's `contentData`, as a script that takes
-/// entries out runs it (`contentData.length = 0`): a following host's
-/// list is its content item's `data`, so the entry leaves that (checked
-/// on qml6: the content item is emptied, children too); another's only
-/// leaves the host's list.
+/// The remove hook of the same lists, as a script that takes entries out
+/// runs it (`contentData.length = 0`): a following host's list is its
+/// content item's `data`, so the entry leaves that (checked on qml6: the
+/// content item is emptied, children too); another's only leaves the
+/// host's lists.
 pub(crate) fn host_remove(cx: &Cx, child: ObjectId, host: Host) -> Result<(), EngineError> {
     let e = cx.engine;
     let complete = e
@@ -136,6 +138,7 @@ pub(crate) fn host_remove(cx: &Cx, child: ObjectId, host: Host) -> Result<(), En
         ljos_quick::take_from_data(e, ci, child)?;
         return mirror_content(e, cx.this, host);
     }
+    e.list_remove(cx.this, host.content_children, child)?;
     e.list_remove(cx.this, host.content_data, child).map(drop)
 }
 
@@ -288,7 +291,7 @@ pub(crate) fn host_complete(engine: &Engine, obj: ObjectId, host: Host) -> Resul
         e.batch(|| {
             for child in e.untrack(|| content_children(e, obj, host)) {
                 if child != ci {
-                    set_parent_item(e, child, Some(into))?;
+                    e.warn_if_inside(child, set_parent_item(e, child, Some(into)))?;
                 }
             }
             Ok::<(), EngineError>(())
@@ -389,7 +392,7 @@ pub struct Pane {
     pub control: Control,
     #[ljos(notify, list, append = pane_append, insert = pane_insert, remove = pane_remove)]
     pub content_data: LjosList,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, append = pane_append, insert = pane_insert, remove = pane_remove)]
     pub content_children: LjosList,
     #[ljos(notify, reset = CONTENT_ASKED)]
     pub content_width: f64,

@@ -27,6 +27,7 @@ use ljos_engine::{
 use ljos_quick::{Item, Passage, Transition, follows_implicit_size, is_item, set_parent_item};
 
 use crate::control::Control;
+use crate::popup::is_inside;
 use crate::util::{check, is_a, num, object, set_computed, warn};
 use crate::window::Window;
 
@@ -279,7 +280,9 @@ fn request(e: &Engine, me: ObjectId, op: &str, args: &[Value]) -> Request {
             other => flat.push(other.clone()),
         }
     }
+    let mut left_out = false;
     for v in flat {
+        let after_left_out = std::mem::take(&mut left_out);
         match &v {
             Value::Object(o) if e.is_alive(*o) && is_a::<Component>(e, *o) => {
                 out.pages.push(Entry::new(
@@ -289,6 +292,13 @@ fn request(e: &Engine, me: ObjectId, op: &str, args: &[Value]) -> Request {
                 ));
             }
             Value::Object(o) if e.is_alive(*o) && is_page(e, *o) => {
+                // No page, so that the view has as many as it can show.
+                if is_inside(e, me, *o) {
+                    let refused = e.warn_if_inside(*o, Err(EngineError::InsideItself));
+                    check(e, "StackView", refused);
+                    left_out = true;
+                    continue;
+                }
                 out.pages
                     .push(Entry::new(Source::Given(*o), Vec::new(), Initial::Native));
             }
@@ -303,12 +313,15 @@ fn request(e: &Engine, me: ObjectId, op: &str, args: &[Value]) -> Request {
                     op,
                     &format!("{ty} is not supported. Must be Item or Component."),
                 );
+                left_out = true;
             }
             Value::String(s) | Value::Url(s) => {
                 let url = e.resolve_url(me, s);
                 out.pages
                     .push(Entry::new(Source::Url(url), Vec::new(), Initial::Native));
             }
+            // The properties of the page that is not there.
+            Value::Js(_) if after_left_out => {}
             Value::Js(_) => {
                 if let Some(last) = out.pages.last_mut().filter(|p| p.props.is_empty()) {
                     last.props = e.js_object_entries(&v);
@@ -689,7 +702,11 @@ fn load(e: &Engine, me: ObjectId, index: usize) -> Result<Option<ObjectId>, Engi
         }
         return Ok(None);
     }
-    set_parent_item(e, item, Some(me))?;
+    let placed = set_parent_item(e, item, Some(me));
+    if placed.is_err() {
+        // A page still to be loaded, which the view was put inside since.
+        return e.warn_if_inside(item, placed).map(|()| None);
+    }
     let width = hold(e, item, Item::WIDTH.index)?;
     let height = hold(e, item, Item::HEIGHT.index)?;
     {

@@ -21,9 +21,11 @@ Feature: A window is no page of a StackView
         Tool { id: tool; objectName: "tool" }
         Component { id: made; Tool { } }
         Item { id: page; objectName: "page" }
+        Item { id: other; objectName: "other" }
         StackView { id: stack; objectName: "stack"; width: 200; height: 100; initialItem: page }
         StackView { objectName: "none"; width: 200; height: 100; initialItem: tool }
         function pushTool() { seen = stack.push(tool, StackView.Immediate) + " " + stack.depth }
+        function pushBoth() { stack.push([other, tool, { z: 5 }], StackView.Immediate) }
         function pushMade() { stack.push(made, StackView.Immediate) }
         readonly property bool stays: stack.currentItem === page
       }
@@ -35,6 +37,13 @@ Feature: A window is no page of a StackView
     Then the property "seen" of "root" is "null 1"
     And the property "stays" of "root" is true
     And the property "visible" of "page" is true
+    And the property "visible" of "tool" is false
+    And the log has a warning matching "QML StackView: push: Tool is not supported. Must be Item or Component."
+
+  @api-QtQuick.Controls.StackView.push
+  Scenario: The properties given for a window go to no other page
+    When the method "pushBoth" of "root" is called
+    Then the property "z" of "other" is 0
     And the property "visible" of "tool" is false
     And the log has a warning matching "QML StackView: push: Tool is not supported. Must be Item or Component."
 

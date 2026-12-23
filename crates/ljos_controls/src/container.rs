@@ -26,6 +26,7 @@ use ljos_quick::{
 
 use crate::containers::own_size;
 use crate::control::Control;
+use crate::popup::is_inside;
 use crate::rows;
 use crate::util::{bind_default, check, is_a, num, object, set_computed};
 
@@ -60,7 +61,13 @@ pub struct Container {
     pub control: Control,
     #[ljos(notify, list, append = container_append, insert = container_insert)]
     pub content_data: LjosList,
-    #[ljos(notify, list)]
+    #[ljos(
+        notify,
+        list,
+        append = container_append,
+        insert = container_insert,
+        remove = container_child_remove
+    )]
     pub content_children: LjosList,
     /// The items as a model: an `ObjectModel`, for a view to show.
     #[ljos(notify, readonly)]
@@ -142,13 +149,12 @@ fn implicit_content(engine: &Engine, obj: ObjectId, horizontal: bool) -> Value {
 
 fn container_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     let (e, me) = (cx.engine, cx.this);
-    keep(e, me, child)?;
     let complete = e
         .flags(me)
         .is_some_and(|f| f.contains(ObjectFlags::COMPLETED));
     if !complete {
         // Taken in when the container is complete.
-        return Ok(());
+        return keep(e, me, child);
     }
     take_in(e, me, child, None)?;
     changed(e, me, Change::Added)
@@ -167,6 +173,16 @@ fn container_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), En
     let at = items(e, me).iter().position(|i| *i == anchor);
     take_in(e, me, child, at)?;
     changed(e, me, Change::Added)
+}
+
+/// The remove hook of `contentChildren`, which lists the items: one taken
+/// out of it is no item of the container any more.
+fn container_child_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    let (e, me) = (cx.engine, cx.this);
+    match items(e, me).iter().position(|i| *i == child) {
+        Some(at) => take(e, me, at).map(drop),
+        None => Ok(()),
+    }
 }
 
 fn index_arg(v: &Value) -> Option<i64> {
@@ -324,7 +340,7 @@ fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     };
     for child in declared {
         if e.is_alive(child) {
-            take_in(e, me, child, None)?;
+            e.warn_if_inside(child, take_in(e, me, child, None))?;
         }
     }
     bind_default(e, me, Container::CONTENT_WIDTH.index, move |e| {
@@ -349,36 +365,52 @@ fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     changed(e, me, Change::Added)
 }
 
+/// Refuses `obj` if the container is it or is inside it. It is listed no
+/// more either, which one declared or inserted is by now: the lists and
+/// `count` tell what the container holds.
+fn admit(e: &Engine, me: ObjectId, obj: ObjectId) -> Result<(), EngineError> {
+    let home = e
+        .untrack(|| object(e, me, Control::CONTENT_ITEM.index))
+        .map(|ci| rows::home(e, ci));
+    if !is_inside(e, me, obj) && !home.is_some_and(|h| is_inside(e, h, obj)) {
+        return Ok(());
+    }
+    e.list_remove(me, Container::CONTENT_DATA.index, obj)?;
+    Err(EngineError::InsideItself)
+}
+
 /// Makes `obj` an item, the `at`-th or the last. A repeater's items are
 /// items where the repeater stands; anything else is only kept.
 fn take_in(e: &Engine, me: ObjectId, obj: ObjectId, at: Option<usize>) -> Result<(), EngineError> {
     if is_a::<Repeater>(e, obj) {
         return take_in_repeater(e, me, obj);
     }
-    if !is_item(e, obj) || obj == me {
+    if !is_item(e, obj) {
         return keep(e, me, obj);
     }
     let Some(st) = state_of(e, me) else {
         return Ok(());
     };
-    keep(e, me, obj)?;
-    {
-        let mut list = st.items.borrow_mut();
-        if let Some(from) = list.iter().position(|i| *i == obj) {
-            // Already an item: it moves.
-            if let Some(to) = at {
-                let item = list.remove(from);
-                let to = to.min(list.len());
-                list.insert(to, item);
-            }
-            return Ok(());
+    let known = st.items.borrow().contains(&obj);
+    if !known {
+        admit(e, me, obj)?;
+        if let Some(ci) = e.untrack(|| object(e, me, Control::CONTENT_ITEM.index)) {
+            set_parent_item(e, obj, Some(rows::home(e, ci)))?;
         }
-        let at = at.map_or(list.len(), |i| i.min(list.len()));
-        list.insert(at, obj);
     }
-    if let Some(ci) = e.untrack(|| object(e, me, Control::CONTENT_ITEM.index)) {
-        set_parent_item(e, obj, Some(rows::home(e, ci)))?;
+    keep(e, me, obj)?;
+    let mut list = st.items.borrow_mut();
+    if let Some(from) = list.iter().position(|i| *i == obj) {
+        // Already an item: it moves.
+        if let Some(to) = at {
+            let item = list.remove(from);
+            let to = to.min(list.len());
+            list.insert(to, item);
+        }
+        return Ok(());
     }
+    let at = at.map_or(list.len(), |i| i.min(list.len()));
+    list.insert(at, obj);
     Ok(())
 }
 
@@ -387,10 +419,11 @@ fn take_in_repeater(e: &Engine, me: ObjectId, repeater: ObjectId) -> Result<(), 
     let Some(st) = state_of(e, me) else {
         return Ok(());
     };
-    keep(e, me, repeater)?;
     if st.repeaters.borrow().contains(&repeater) {
-        return Ok(());
+        return keep(e, me, repeater);
     }
+    admit(e, me, repeater)?;
+    keep(e, me, repeater)?;
     st.repeaters.borrow_mut().push(repeater);
     let item_of = |args: &[Value]| {
         let index = args.first().map(|v| v.to_number() as usize);
@@ -423,7 +456,7 @@ fn take_in_repeater(e: &Engine, me: ObjectId, repeater: ObjectId) -> Result<(), 
         .unwrap_or_default();
     for (index, item) in made.into_iter().enumerate() {
         let at = repeated_place(e, me, repeater, index);
-        take_in(e, me, item, Some(at))?;
+        e.warn_if_inside(item, take_in(e, me, item, Some(at)))?;
     }
     Ok(())
 }
@@ -457,7 +490,10 @@ fn insert(
         let to = at.unwrap_or(usize::MAX).min(count(e, me) as usize - 1);
         return move_rows(e, me, from as i64, to as i64);
     }
-    take_in(e, me, item, at)?;
+    let taken = take_in(e, me, item, at);
+    if taken.is_err() {
+        return e.warn_if_inside(item, taken);
+    }
     changed(e, me, Change::Added)
 }
 
@@ -645,8 +681,11 @@ fn restack(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     }
     let home = rows::home(e, ci);
     for item in items(e, me) {
-        set_parent_item(e, item, None)?;
-        set_parent_item(e, item, Some(home))?;
+        // One the container was put inside since cannot come back.
+        if !is_inside(e, home, item) {
+            set_parent_item(e, item, None)?;
+            set_parent_item(e, item, Some(home))?;
+        }
     }
     Ok(())
 }
@@ -669,12 +708,12 @@ fn rehome(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     let home = rows::home(e, ci);
     for repeater in st.repeaters.borrow().clone() {
         if e.is_alive(repeater) {
-            set_parent_item(e, repeater, Some(home))?;
+            e.warn_if_inside(repeater, set_parent_item(e, repeater, Some(home)))?;
         }
     }
     for item in items(e, me) {
         if e.untrack(|| e.visual_parent(item)) != Some(home) {
-            set_parent_item(e, item, Some(home))?;
+            e.warn_if_inside(item, set_parent_item(e, item, Some(home)))?;
         }
     }
     if is_a::<ItemView>(e, ci) {

@@ -54,7 +54,7 @@ use crate::window::Window;
 use ljos_quick::Palette;
 
 pub use drawer::Drawer;
-pub(crate) use item::{PopupItem, follow, set_role};
+pub(crate) use item::{PopupItem, follow, is_inside, set_role};
 pub(crate) use kind::{PopupKind, kind_of};
 use lifecycle::{Event, Phase};
 pub(crate) use lifecycle::{close, dismiss, is_going, open, visible_written};
@@ -265,7 +265,7 @@ pub struct Popup {
     pub content_item: Option<ObjectId>,
     #[ljos(notify, list, append = popup_append, insert = popup_insert, remove = popup_remove)]
     pub content_data: LjosList,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, append = popup_append, insert = popup_insert, remove = popup_remove)]
     pub content_children: LjosList,
     /// The item the popup is placed from: the one that declares it until
     /// another is given. Always an item, which the type table says so a

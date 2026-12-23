@@ -207,7 +207,7 @@ fn an_item_given_a_parent_that_is_gone_is_in_no_lists_until_given_one_again() {
         assert!(listed(&engine, left, list).is_empty(), "left's {list}");
     }
     for _ in 0..2 {
-        ljos_bare_ui::item::sync_parent(&engine, dot, Some(left)).expect("syncs");
+        ljos_bare_ui::item::set_parent_item(&engine, dot, Some(left)).expect("moves");
         for list in ["children", "data"] {
             assert_eq!(listed(&engine, left, list), [dot], "left's {list}");
         }

@@ -261,7 +261,7 @@ pub struct DialogButtonBox {
     pub control: Control,
     #[ljos(notify, list, append = box_append)]
     pub content_data: LjosList,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, append = box_append)]
     pub content_children: LjosList,
     /// How many buttons the box has.
     #[ljos(notify, readonly)]
@@ -637,16 +637,16 @@ fn adopt(e: &Engine, bx: ObjectId, item: ObjectId) -> Result<(), EngineError> {
         e.untrack(|| e.read(bx, BOX.content_data)),
         Value::List(l) if l.iter().any(|v| v.as_object() == Some(item))
     );
+    if let Some(ci) = e.untrack(|| object(e, bx, BOX.content_item))
+        && ljos_quick::is_item(e, item)
+    {
+        set_parent_item(e, item, Some(ci))?;
+    }
     if !known {
         e.list_push(bx, BOX.content_data, item)?;
         if ljos_quick::is_item(e, item) {
             e.list_push(bx, BOX.content_children, item)?;
         }
-    }
-    if let Some(ci) = e.untrack(|| object(e, bx, BOX.content_item))
-        && ljos_quick::is_item(e, item)
-    {
-        set_parent_item(e, item, Some(ci))?;
     }
     Ok(())
 }
@@ -661,7 +661,10 @@ fn insert(
     let Some(item) = item.filter(|i| e.is_alive(*i)) else {
         return Ok(());
     };
-    adopt(e, bx, item)?;
+    let adopted = adopt(e, bx, item);
+    if adopted.is_err() {
+        return e.warn_if_inside(item, adopted);
+    }
     if is_a::<AbstractButton>(e, item) {
         join(e, bx, item, at, 0)?;
         sort(e, bx)?;

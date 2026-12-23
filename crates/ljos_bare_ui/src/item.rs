@@ -73,9 +73,16 @@ pub struct Item {
     /// Children and resources together, in the order they were added: an
     /// `Item` becomes a visual child, anything else a resource, as Qt
     /// documents for the default property.
-    #[ljos(notify, list, append = item_data_append)]
+    #[ljos(notify, list, append = item_data_append, remove = item_data_remove)]
     pub data: LjosList,
-    #[ljos(notify, list)]
+    /// The items whose parent this is, in order.
+    #[ljos(
+        notify,
+        list,
+        placed,
+        append = item_children_append,
+        remove = item_children_remove
+    )]
     pub children: LjosList,
     #[ljos(list)]
     pub resources: LjosList,
@@ -749,20 +756,30 @@ pub fn set_parent_item(
     child: ObjectId,
     parent: Option<ObjectId>,
 ) -> Result<(), EngineError> {
-    let old = engine.visual_parent(child);
-    if old != parent {
-        engine.set_visual_parent(child, parent)?;
-    }
-    sync_parent(engine, child, parent)
+    engine.batch(|| {
+        if engine.visual_parent(child) != parent {
+            engine.set_visual_parent(child, parent)?;
+        }
+        // Nothing left to do when the listener `register` installs ran.
+        sync_parent(engine, child, parent)
+    })
 }
 
 /// Brings `children`, `data` and `parent` in step with the visual parent.
+/// Nothing to do when the item has another than `parent` by now: whatever
+/// moved it on has done this.
 pub fn sync_parent(
     engine: &Engine,
     child: ObjectId,
     parent: Option<ObjectId>,
 ) -> Result<(), EngineError> {
     if !engine.is_alive(child) || !is_item(engine, child) {
+        return Ok(());
+    }
+    // A parent that is gone is the item's no more, whatever it has.
+    if parent.is_none_or(|p| engine.is_alive(p))
+        && engine.untrack(|| engine.visual_parent(child)) != parent
+    {
         return Ok(());
     }
     let old = engine.with(child, |i: &Item| i.synced_parent)?;
@@ -811,12 +828,39 @@ fn item_data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     let e = cx.engine;
     if is_item(e, child) {
         // `children` and `data` are `sync_parent`'s to keep.
-        e.set_visual_parent(child, Some(cx.this))?;
-        sync_parent(e, child, Some(cx.this))
+        set_parent_item(e, child, Some(cx.this))
     } else {
         e.list_push(cx.this, Item::RESOURCES.index, child)?;
         e.list_push(cx.this, Item::DATA.index, child)
     }
+}
+
+/// Taken out of `data`: an item has no parent any more, anything else is
+/// no resource.
+fn item_data_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    let e = cx.engine;
+    if is_item(e, child) {
+        return item_children_remove(cx, child);
+    }
+    e.list_remove(cx.this, Item::RESOURCES.index, child)?;
+    e.list_remove(cx.this, Item::DATA.index, child)?;
+    Ok(())
+}
+
+/// An item given to `children` gets this one for a parent; what is not an
+/// item is no child.
+fn item_children_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    if !is_item(cx.engine, child) {
+        return Ok(());
+    }
+    set_parent_item(cx.engine, child, Some(cx.this))
+}
+
+fn item_children_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    if cx.engine.untrack(|| cx.engine.visual_parent(child)) != Some(cx.this) {
+        return Ok(());
+    }
+    set_parent_item(cx.engine, child, None)
 }
 
 /// Reads a number property of an item.

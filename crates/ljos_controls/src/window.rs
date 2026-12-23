@@ -50,7 +50,7 @@ pub use system::{
     WindowBackdrop, WindowRequest, WindowShow, WindowSpec, WindowSystem,
 };
 
-use crate::containers::{Host, bar_height, host_append, host_complete, host_insert};
+use crate::containers::{Host, bar_height, host_append, host_complete, host_insert, host_remove};
 use crate::inherit::{self, InheritState, Kind};
 use crate::parts::{PartKind, manage_part, settle_parts};
 use crate::util::{DEPTH, check, flag, is_a, is_unset, num, object, set_computed};
@@ -1436,9 +1436,9 @@ pub struct ApplicationWindow {
     /// Lies across the top of the window, above the header.
     #[ljos(notify, holds = "Item")]
     pub menu_bar: Option<ObjectId>,
-    #[ljos(notify, list, append = window_append, insert = window_insert)]
+    #[ljos(notify, list, append = window_append, insert = window_insert, remove = window_remove)]
     pub content_data: LjosList,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, append = window_append, insert = window_insert, remove = window_remove)]
     pub content_children: LjosList,
 }
 
@@ -1455,6 +1455,10 @@ fn window_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
 
 fn window_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), EngineError> {
     host_insert(cx, child, anchor, HOST)
+}
+
+fn window_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    host_remove(cx, child, HOST)
 }
 
 /// How far down the header of an application window begins: below the
