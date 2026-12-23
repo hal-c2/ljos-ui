@@ -224,29 +224,61 @@ Feature: A coordinate on the Earth
     And the log has a warning matching ":9:.*Unable to assign \[undefined\] to double"
 
   Scenario Outline: <what> of a coordinate is refused
-    Given the file "Bad.qml":
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property string is
+        Component.onCompleted: {
+          const text = 'import QtQuick; import QtPositioning; Item { property geoCoordinate c; <given> }'
+          try {
+            Qt.createQmlObject(text, root)
+            is = "made"
+          } catch (e) {
+            const said = e.qmlErrors[0].message
+            is = said.match(/<why>/)?.[0] ?? said
+          }
+        }
+      }
+      """
+    Then the property "is" of "root" is "<why>"
+
+    Examples:
+      | what                       | given                                  | why                     |
+      | A member it does not have  | c.nope: 1                              | non-existent property   |
+      | A member that is only read | c.isValid: true                        | is a read-only property |
+      | An animation of such a one | NumberAnimation on c.isValid { to: 1 } | is a read-only property |
+      | Text for a number          | c.latitude: "x"                        | number expected         |
+
+  # Qt does not load the file. Ljós makes a file's object without what a value cannot be given and
+  # says so, for a coordinate as for a font.
+  @qt-diverges
+  Scenario Outline: A file that gives <what> loads without it
+    Given the file "Place.qml":
       """qml
       import QtQuick
       import QtPositioning
       Item {
         property geoCoordinate c
+        c.latitude: 5
         <given>
+        property string is: [c.latitude, c.isValid].join()
       }
       """
     And the QML:
       """qml
       import QtQuick
-      Loader { objectName: "loader"; source: "Bad.qml" }
+      Loader { objectName: "loader"; property string is: item?.is ?? ""; source: "Place.qml" }
       """
-    Then the property "status" of "loader" is 3
-    And the log has a warning matching "Bad\.qml:5:.*<why>"
+    Then the property "is" of "loader" is "5,false"
+    And the log has a warning matching "Place\.qml:6:.*.isValid. is a read-only property"
 
     Examples:
-      | what                       | given                                       | why                                   |
-      | A member it does not have  | c.nope: 1                                   | non-existent property                 |
-      | A member that is only read | c.isValid: true                             | .isValid. is a read-only property     |
-      | An animation of such a one | NumberAnimation on c.isValid { to: 1 }      | .isValid. is a read-only property     |
-      | Text for a number          | c.latitude: "x"                             | number expected                       |
+      | what                          | given                                  |
+      | a member that is only read    | c.isValid: true                        |
+      | an animation of such a member | NumberAnimation on c.isValid { to: 1 } |
 
   Scenario: A state gives members of a coordinate and takes them back
     Given the QML:
