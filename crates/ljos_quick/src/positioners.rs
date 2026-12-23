@@ -486,14 +486,12 @@ struct Memory {
     moves: Moves,
     /// A child anchored along the axis made the last pass give up.
     gave_up: bool,
-    /// What the pass a Row or Column made as it was completed read, or one
-    /// asked for since, until the scene's first polish of it: a pass that
-    /// reads the same is one Qt does not make, and is left out with its
-    /// warning.
+    /// What the pass it made as it was completed read, or one asked for
+    /// since, while no scene follows it: a pass that reads the same is one
+    /// Qt does not make, and is left out with its warning.
     completed: Option<Box<Inputs>>,
     /// A change reached what it places its children by since its last
-    /// pass (a Row's or Column's: the scene's last), and the scene was told
-    /// to lay it out again ([`mark_due`]).
+    /// pass, and the scene was told to lay it out again ([`mark_due`]).
     due: bool,
     /// The effect of the scene that shows it, which follows what it places
     /// its children by. None, or one that is gone, when no scene does: then
@@ -501,15 +499,13 @@ struct Memory {
     follower: Option<NodeId>,
 }
 
-/// Who asked for a pass.
+/// Which pass one is.
 #[derive(Clone, Copy, PartialEq)]
 enum Pass {
-    /// The positioner is completed.
+    /// The first, as the positioner is completed.
     Completing,
-    /// A script, of it or of one around it, ahead of the scene.
-    Asked,
-    /// The scene, at a frame.
-    Scene,
+    /// A later one, asked for by a script or by the scene.
+    Again,
 }
 
 /// Where the children of something that places them were put, so that it
@@ -550,16 +546,46 @@ impl Moves {
     }
 }
 
-/// What a Row's or Column's pass reads, to tell a pass that would do what
-/// the last did.
+/// What a pass reads, to tell one that would do what the last did.
 #[derive(Debug, PartialEq)]
 struct Inputs {
     pad: Pad,
     spacing: f64,
     /// The positioner's width, where it places from the right.
     rtl: Option<f64>,
+    /// What only its kind has ([`own_inputs`]).
+    own: [f64; 7],
     shown: Vec<Kid>,
     conflict: Option<String>,
+}
+
+/// The numbers a Grid or a Flow places its children by that a Row and a
+/// Column do not have.
+// Qt 6.11: a Flow lays out again after either of its sizes changed, also
+// when its own last pass changed them.
+fn own_inputs(engine: &Engine, obj: ObjectId, which: Which) -> [f64; 7] {
+    let n = |p: PropIndex| num(engine, obj, p);
+    match which {
+        Which::Row | Which::Column => [0.0; 7],
+        Which::Grid => [
+            n(Grid::ROWS.index),
+            n(Grid::COLUMNS.index),
+            n(Grid::ROW_SPACING.index),
+            n(Grid::COLUMN_SPACING.index),
+            n(Grid::FLOW.index),
+            n(Grid::HORIZONTAL_ITEM_ALIGNMENT.index),
+            n(Grid::VERTICAL_ITEM_ALIGNMENT.index),
+        ],
+        Which::Flow => [
+            n(Flow::FLOW.index),
+            n(Item::WIDTH.index),
+            n(Item::HEIGHT.index),
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ],
+    }
 }
 
 fn with_memory<R>(
@@ -795,7 +821,6 @@ pub(crate) fn track(engine: &Engine, obj: ObjectId, which: Which) {
     // The positioner's own size matters only where children are placed
     // from the far edge or wrap at it.
     let mut width = rtl;
-    let mut height = false;
     match which {
         Which::Row | Which::Column => {}
         Which::Grid => {
@@ -812,20 +837,15 @@ pub(crate) fn track(engine: &Engine, obj: ObjectId, which: Which) {
             }
         }
         Which::Flow => {
-            if num(engine, obj, Flow::FLOW.index) as i32 == flow::TOP_TO_BOTTOM {
-                height = true;
-                size_follows_implicit(engine, obj, false);
-            } else {
-                width = true;
-                size_follows_implicit(engine, obj, true);
-            }
+            let down = num(engine, obj, Flow::FLOW.index) as i32 == flow::TOP_TO_BOTTOM;
+            size_follows_implicit(engine, obj, !down);
+            // Both, whichever way it runs (`own_inputs`).
+            width = true;
+            engine.read(obj, Item::HEIGHT.index);
         }
     }
     if width {
         engine.read(obj, Item::WIDTH.index);
-    }
-    if height {
-        engine.read(obj, Item::HEIGHT.index);
     }
     for c in child_items(engine, obj) {
         engine.read(c, Item::VISIBLE.index);
@@ -859,9 +879,48 @@ fn forced(engine: &Engine, obj: ObjectId, which: Which) -> Result<(), EngineErro
     lay_out_now(engine, obj, which)
 }
 
-/// A pass asked for ahead of the scene's.
+/// A pass asked for ahead of the scene's, when one is due.
+// Qt 6.11: `forceLayout()` does nothing when no input told of a change
+// since the last pass, so a child a script moved stays where it is and an
+// anchored one is not warned about again. A change there and back is one.
 pub(crate) fn lay_out_now(engine: &Engine, obj: ObjectId, which: Which) -> Result<(), EngineError> {
-    engine.untrack(|| run(engine, obj, which, Pass::Asked))
+    if take_due(engine, obj, which) {
+        engine.untrack(|| run(engine, obj, which, Pass::Again))
+    } else {
+        Ok(())
+    }
+}
+
+/// Whether the positioner is to be laid out now, which it is not due for
+/// afterwards. The effect that follows its inputs reads them first, so that
+/// it hears of what changes from here on, by the pass itself too. One no
+/// scene follows, or whose effects wait for a thaw, always is: [`run`]
+/// compares what it reads while it has nobody to tell it.
+fn take_due(engine: &Engine, obj: ObjectId, which: Which) -> bool {
+    let Some(n) = follower(engine, obj, which).filter(|_| !engine.is_frozen(obj)) else {
+        return true;
+    };
+    match which {
+        Which::Row | Which::Column => {
+            if !due(engine, obj, which) {
+                return false;
+            }
+            engine.graph().retell(n);
+            with_memory(engine, obj, which, |m| m.due = false);
+            true
+        }
+        Which::Grid | Which::Flow => {
+            engine.graph().run_if_due(n);
+            with_memory(engine, obj, which, |m| std::mem::take(&mut m.due)).unwrap_or(false)
+        }
+    }
+}
+
+/// The effect by which a scene follows the positioner, while there is one.
+fn follower(engine: &Engine, obj: ObjectId, which: Which) -> Option<NodeId> {
+    with_memory(engine, obj, which, |m| m.follower)
+        .flatten()
+        .filter(|n| engine.graph().is_alive(*n))
 }
 
 /// Notes the effect by which a scene follows what the positioner `obj`
@@ -885,9 +944,8 @@ pub(crate) fn mark_due(engine: &Engine, obj: ObjectId) {
 /// follows it: so that one nested in a positioner asked to lay out now lays
 /// out first ([`crate::tree::children_up_to_date`]).
 pub(crate) fn due(engine: &Engine, obj: ObjectId, which: Which) -> bool {
-    let (due, follower) =
-        with_memory(engine, obj, which, |m| (m.due, m.follower)).unwrap_or_default();
-    due || !follower.is_some_and(|n| engine.graph().is_alive(n))
+    with_memory(engine, obj, which, |m| m.due).unwrap_or(false)
+        || follower(engine, obj, which).is_none()
         // A Row's or Column's effect is told of a change (scene.rs), and
         // in a batch it is told only at the batch's end.
         || (matches!(which, Which::Row | Which::Column) && engine.told_of_a_change(obj))
@@ -897,19 +955,18 @@ pub(crate) fn due(engine: &Engine, obj: ObjectId, which: Which) -> bool {
 ///
 /// Invisible children and children of zero size are skipped, as the Qt
 /// docs say ("items with a width or height of 0 are not positioned").
+///
+/// Nothing when a script asked for the layout this one was marked for.
 pub(crate) fn polish(engine: &Engine, obj: ObjectId, which: Which) -> Result<(), EngineError> {
-    engine.untrack(|| run(engine, obj, which, Pass::Scene))
+    if !due(engine, obj, which) {
+        return Ok(());
+    }
+    with_memory(engine, obj, which, |m| m.due = false);
+    engine.untrack(|| run(engine, obj, which, Pass::Again))
 }
 
 /// One pass.
 fn run(engine: &Engine, obj: ObjectId, which: Which, pass: Pass) -> Result<(), EngineError> {
-    // A Row's or Column's effect, once told of a change, hears of no other
-    // until it has read again, which the scene has it do at the frame: until
-    // then the positioner stays due, as a child added since may have changed.
-    // (A Grid's or Flow's runs again at each change.)
-    if pass != Pass::Asked || matches!(which, Which::Grid | Which::Flow) {
-        with_memory(engine, obj, which, |m| m.due = false);
-    }
     let p = props(which);
     let pad = paddings(engine, obj, &p);
     let spacing = num(engine, obj, p.spacing);
@@ -941,21 +998,21 @@ fn run(engine: &Engine, obj: ObjectId, which: Which, pass: Pass) -> Result<(), E
         m.completed.take()
     })
     .flatten();
-    if matches!(which, Which::Row | Which::Column)
-        && (pass == Pass::Completing || completed.is_some())
-    {
+    if pass == Pass::Completing || completed.is_some() {
         let inputs = Inputs {
             pad,
             spacing,
             rtl: rtl.then(|| num(engine, obj, Item::WIDTH.index)),
-            shown: shown.clone(),
+            own: own_inputs(engine, obj, which),
+            shown,
             conflict: conflict.clone(),
         };
         // Nothing it reads moved since it was completed: Qt lays it out
         // then and again only on a change, and this pass would place
         // everyone where they are and warn a second time.
         let same = completed.is_some_and(|c| *c == inputs);
-        if pass != Pass::Scene {
+        // A scene that follows it says from here on when one is due.
+        if follower(engine, obj, which).is_none() {
             with_memory(engine, obj, which, |m| m.completed = Some(Box::new(inputs)));
         }
         if same {

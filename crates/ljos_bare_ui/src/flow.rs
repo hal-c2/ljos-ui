@@ -28,8 +28,8 @@
 use alloc::vec::Vec;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, ObjectId, PropIndex, Value, WriteKind,
-    ljos_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, ObjectFlags, ObjectId, PropIndex,
+    Value, WriteKind, ljos_impl,
 };
 
 use crate::EnumTable;
@@ -113,11 +113,22 @@ impl Flow {
 
     /// `forceLayout()`: the children are placed now, so the script that
     /// asked reads the new places on its next line, with the sizes a change
-    /// made just before gave them (#1628).
+    /// made just before gave them (#1628). When no input changed since they
+    /// were placed there is nothing to do, and one a script moved stays
+    /// where it is (#1648).
     #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
-        crate::layout::up_to_date_within(cx.engine, cx.this);
-        cx.engine.untrack(|| run(cx.engine, cx.this))
+        let (e, obj) = (cx.engine, cx.this);
+        crate::layout::up_to_date_within(e, obj);
+        let followed = e
+            .flags(obj)
+            .is_some_and(|f| f.contains(ObjectFlags::COMPLETED));
+        if followed && !e.is_frozen(obj) {
+            // The effect made as it was completed places them, when due.
+            e.run_due_effects(obj);
+            return Ok(());
+        }
+        e.untrack(|| run(e, obj))
     }
 }
 

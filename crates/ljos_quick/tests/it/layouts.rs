@@ -1092,6 +1092,55 @@ fn an_item_another_holds_is_not_put_straight_in_children() {
     assert!(children(&e, a).is_empty());
 }
 
+/// Asked again with nothing changed, a positioner leaves what a script
+/// moved, the scene there or gone (#1648), and says nothing about a child
+/// it gave up on again.
+#[test]
+fn a_positioner_forced_with_nothing_changed_does_nothing() {
+    for (kind, props) in [
+        ("Row", ""),
+        ("Column", ""),
+        ("Grid", "columns: 2"),
+        // One without a height has another after its first pass, and is
+        // laid out once more for it.
+        ("Flow", "width: 100; height: 50"),
+    ] {
+        let e = engine();
+        let first = format!(
+            r#"{props}
+            Item {{ objectName: "first"; width: 30; height: 10 }}"#
+        );
+        let root = load(&e, &forced_source("QtQuick", kind, &first));
+        let second = find(&e, root, "second");
+        let untouched = |when: &str| {
+            set(&e, second, "x", Value::Real(99.0));
+            force(&e, root);
+            assert_eq!(num(&e, second, "x"), 99.0, "{kind}: {when}");
+        };
+        untouched("before a scene");
+        let mut s = scene(&e, root, 400.0, 300.0);
+        frame(&mut s, &e);
+        untouched("in a scene");
+        frame(&mut s, &e);
+        assert_eq!(num(&e, second, "x"), 99.0, "{kind}: the frame after");
+        let box_ = find(&e, root, "box");
+        set(&e, box_, "padding", Value::Real(3.0));
+        force(&e, root);
+        let placed = num(&e, second, "x");
+        assert_ne!(placed, 99.0, "{kind}: changed");
+        e.batch(|| {
+            set(&e, box_, "padding", Value::Real(5.0));
+            force(&e, root);
+            assert_eq!(num(&e, second, "x"), placed + 2.0, "{kind}: in a batch");
+            set(&e, second, "x", Value::Real(99.0));
+            force(&e, root);
+            assert_eq!(num(&e, second, "x"), 99.0, "{kind}: again in the batch");
+        });
+        frame(&mut s, &e);
+        assert_eq!(num(&e, second, "x"), 99.0, "{kind}: and the frame after");
+    }
+}
+
 /// Moved some other way than by its `parent:` binding, an item reads the
 /// parent it has, and the next one the binding gives moves it again:
 /// whether or not the binding's last one was refused.
