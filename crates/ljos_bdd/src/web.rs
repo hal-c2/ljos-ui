@@ -23,7 +23,10 @@
 //! connection stays open, the page loading, until the server stops, so a
 //! scenario can replace a load that is still going. `/held-once/<file>` is
 //! held like that the first time it is asked for, and is the file from then
-//! on, so a scenario sees a page asked for again come.
+//! on, so a scenario sees a page asked for again come. `/when-held/<file>`
+//! is the file too, answered once that first request is held, so a scenario
+//! knows the page was asked for. Both count each browser by itself, and
+//! each run of the scenario on Qt anew.
 //!
 //! The same port speaks WebSocket (RFC 6455), as `$WS_SERVER`, which stands
 //! for `ws://127.0.0.1:<port>`: `/echo` sends back every message it gets, a
@@ -37,7 +40,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
 /// What the QML writes for the server's address.
@@ -53,6 +56,9 @@ const REFUSED: &str = "/refused";
 const HELD: &str = "/held";
 /// What stands before a file whose first request is never answered.
 const HELD_ONCE: &str = "/held-once";
+/// What stands before a file answered once its first request under
+/// [`HELD_ONCE`] is held.
+const WHEN_HELD: &str = "/when-held";
 
 type Files = Arc<Mutex<HashMap<String, Body>>>;
 
@@ -150,28 +156,62 @@ impl Open {
 /// Connections to [`HELD`], each waited out on a thread of its own so the
 /// server goes on answering the rest, until the server lets them go.
 #[derive(Debug, Default)]
-struct Held {
-    released: Mutex<bool>,
-    release: Condvar,
+pub(crate) struct Held {
+    holding: Mutex<Holding>,
+    /// Told of each change to `holding` something may wait for.
+    changed: Condvar,
     threads: Mutex<Vec<JoinHandle<()>>>,
-    /// The files under [`HELD_ONCE`] that were asked for.
-    once: Mutex<HashSet<String>>,
+}
+
+#[derive(Debug, Default)]
+struct Holding {
+    /// The server lets every connection go, and holds no more.
+    released: bool,
+    /// The files under [`HELD_ONCE`] that were asked for, each with the
+    /// browser that did, by its `user-agent`: a scenario runs on two at once.
+    once: HashSet<(String, String)>,
 }
 
 impl Held {
-    /// Whether `file` is asked for under [`HELD_ONCE`] for the first time.
-    fn first(&self, file: &str) -> bool {
-        self.once
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(file.to_owned())
+    fn holding(&self) -> MutexGuard<'_, Holding> {
+        self.holding.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether `browser` asks for `file` under [`HELD_ONCE`] for the first
+    /// time.
+    pub(crate) fn first(&self, browser: &str, file: &str) -> bool {
+        let first = self
+            .holding()
+            .once
+            .insert((browser.to_owned(), file.to_owned()));
+        self.changed.notify_all();
+        first
+    }
+
+    /// Waits until `browser` asked for `file` under [`HELD_ONCE`]; false when
+    /// the server went first.
+    fn asked(&self, browser: &str, file: &str) -> bool {
+        let wanted = (browser.to_owned(), file.to_owned());
+        let holding = self
+            .changed
+            .wait_while(self.holding(), |h| !h.released && !h.once.contains(&wanted))
+            .unwrap_or_else(PoisonError::into_inner);
+        !holding.released
+    }
+
+    /// The browsers whose `user-agent` names `engine` have asked for nothing
+    /// yet: the scenario runs on them from its start again.
+    pub(crate) fn forget(&self, engine: &str) {
+        self.holding()
+            .once
+            .retain(|(browser, _)| !browser.contains(engine));
     }
 
     fn hold(self: &Arc<Self>, stream: TcpStream) {
         // Looked at, and the thread listed, under the lock `release` takes,
         // so no thread is listed after the list was taken to be joined.
-        let released = self.released.lock().unwrap_or_else(PoisonError::into_inner);
-        if *released {
+        let holding = self.holding();
+        if holding.released {
             // The server has gone: closed with no answer at once.
             return;
         }
@@ -179,10 +219,9 @@ impl Held {
         let thread = std::thread::Builder::new()
             .name("ljos-bdd-web-held".to_owned())
             .spawn(move || {
-                let released = held.released.lock().unwrap_or_else(PoisonError::into_inner);
                 let _released = held
-                    .release
-                    .wait_while(released, |released| !*released)
+                    .changed
+                    .wait_while(held.holding(), |h| !h.released)
                     .unwrap_or_else(PoisonError::into_inner);
                 // Closed with no answer, as by a server that went.
                 drop(stream);
@@ -193,14 +232,14 @@ impl Held {
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(thread);
         }
-        drop(released);
+        drop(holding);
     }
 
     fn release(&self) {
         let threads = {
-            let mut released = self.released.lock().unwrap_or_else(PoisonError::into_inner);
-            *released = true;
-            self.release.notify_all();
+            let mut holding = self.holding();
+            holding.released = true;
+            self.changed.notify_all();
             std::mem::take(&mut *self.threads.lock().unwrap_or_else(PoisonError::into_inner))
         };
         for thread in threads {
@@ -258,6 +297,12 @@ impl WebServer {
     /// `http://127.0.0.1:<port>`, what [`PLACEHOLDER`] stands for.
     pub fn address(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
+    }
+
+    /// What was asked for under [`HELD_ONCE`], for a backend that runs the
+    /// scenario from its start more than once.
+    pub(crate) fn held(&self) -> Arc<Held> {
+        Arc::clone(&self.held)
     }
 
     /// `ws://127.0.0.1:<port>`, what [`WS_PLACEHOLDER`] stands for.
@@ -451,7 +496,8 @@ fn websocket(mut stream: TcpStream, path: &str, headers: &[(String, String)]) {
 /// was sent, the status `/status/…` names, `/loop` itself again, `/refused`
 /// the refusing port, or 404 for a name nobody served. The connection
 /// closes after it; `/held`, and the first request for a file under
-/// `/held-once`, is kept open, unanswered, until the server stops.
+/// `/held-once`, is kept open, unanswered, until the server stops. One for
+/// a file under `/when-held` waits for that first request.
 fn answer(stream: TcpStream, files: &Files, refused: &str, held: &Arc<Held>) {
     // A browser opens connections ahead of need and may never send on
     // them; waiting on one for ever would stall every later request and
@@ -505,9 +551,19 @@ fn answer(stream: TcpStream, files: &Files, refused: &str, held: &Arc<Held>) {
         held.hold(stream);
         return;
     }
+    let browser = headers
+        .iter()
+        .find(|(name, _)| name == "user-agent")
+        .map(|(_, value)| value.clone())
+        .unwrap_or_default();
     if let Some(file) = path.strip_prefix(HELD_ONCE).filter(|f| f.starts_with('/')) {
-        if held.first(file) {
+        if held.first(&browser, file) {
             held.hold(stream);
+            return;
+        }
+        path = file.to_owned();
+    } else if let Some(file) = path.strip_prefix(WHEN_HELD).filter(|f| f.starts_with('/')) {
+        if !held.asked(&browser, file) {
             return;
         }
         path = file.to_owned();
@@ -782,17 +838,79 @@ mod tests {
         let mut held = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
         held.write_all(b"GET /held-once/page.html HTTP/1.1\r\n\r\n")
             .unwrap();
-        held.set_read_timeout(Some(std::time::Duration::from_millis(200)))
-            .unwrap();
-        // Waited for first: which of two requests is the first is known.
-        held.read(&mut [0u8; 1]).unwrap_err();
+        // Waited for: which of two requests is the first is known.
+        until_held(&server, "/page.html");
         for _ in 0..2 {
             let reply = get(&server, "/held-once/page.html");
             assert!(reply.contains("Content-Type: text/html\r\n"), "{reply}");
             assert!(reply.ends_with("page"), "{reply}");
         }
         assert!(get(&server, "/page.html").ends_with("page"));
+        held.set_read_timeout(Some(std::time::Duration::from_millis(200)))
+            .unwrap();
         held.read(&mut [0u8; 1]).unwrap_err();
+    }
+
+    /// Waits until a request for `file` under [`HELD_ONCE`] is held.
+    fn until_held(server: &WebServer, file: &str) {
+        let (_holding, waited) = server
+            .held
+            .changed
+            .wait_timeout_while(
+                server.held.holding(),
+                std::time::Duration::from_secs(10),
+                |h| !h.once.iter().any(|(_, f)| f == file),
+            )
+            .unwrap();
+        assert!(!waited.timed_out(), "{file} was not asked for");
+    }
+
+    #[test]
+    fn a_file_for_when_another_is_held_comes_once_it_is() {
+        let server = WebServer::start().unwrap();
+        server.serve("page.html", b"page".to_vec());
+        let ask = |path: &str, browser: &str| {
+            let mut stream = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+                .unwrap();
+            write!(
+                stream,
+                "GET {path} HTTP/1.1\r\nUser-Agent: {browser}\r\n\r\n"
+            )
+            .unwrap();
+            stream
+        };
+        let mut told = ask("/when-held/page.html", "one");
+        // Another browser's request is not the one waited for.
+        let _other = ask("/held-once/page.html", "two");
+        until_held(&server, "/page.html");
+        told.set_read_timeout(Some(std::time::Duration::from_millis(200)))
+            .unwrap();
+        told.read(&mut [0u8; 1]).unwrap_err();
+        let _held = ask("/held-once/page.html", "one");
+        told.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .unwrap();
+        let mut reply = String::new();
+        told.read_to_string(&mut reply).unwrap();
+        assert!(reply.ends_with("page"), "{reply}");
+        // One still waiting ends with the server.
+        let mut never = ask("/when-held/page.html", "three");
+        drop(server);
+        let mut rest = Vec::new();
+        assert!(!matches!(never.read_to_end(&mut rest), Ok(n) if n > 0));
+    }
+
+    #[test]
+    fn a_browser_run_again_has_its_first_request_held_again() {
+        let held = Held::default();
+        for browser in ["Chrome/1", "QtWebEngine/6 Chrome/1"] {
+            assert!(held.first(browser, "/a.html"));
+            assert!(!held.first(browser, "/a.html"));
+        }
+        held.forget("QtWebEngine");
+        assert!(held.first("QtWebEngine/6 Chrome/1", "/a.html"));
+        assert!(!held.first("Chrome/1", "/a.html"), "it was not run again");
     }
 
     #[test]

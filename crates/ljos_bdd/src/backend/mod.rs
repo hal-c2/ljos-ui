@@ -317,6 +317,10 @@ pub trait Backend: fmt::Debug {
         false
     }
 
+    /// The scenario's web server is `web`: one that replays has the server
+    /// answer each run as it did the first.
+    fn served_by(&mut self, _web: &crate::web::WebServer) {}
+
     /// Whether the application's time is the machine's, as a phone's is:
     /// a wait then takes as long as it says, and the looks within it take
     /// time of their own.

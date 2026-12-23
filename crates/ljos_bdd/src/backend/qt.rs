@@ -15,6 +15,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
+        Arc,
         atomic::{AtomicU32, Ordering},
         mpsc,
     },
@@ -30,11 +31,14 @@ use super::{
     Platform, PointerStep, QmlFile, Result, Tooling,
     rfb::{Chord, Endpoint, HeldStep, Rfb, SCREEN, char_keysym},
 };
+use crate::web::{Held, WebServer};
 
 /// Marks the driver's result line among ordinary Qt log output.
 const MARKER: &str = "@@ljos@@";
 /// The driver's request for the input of the op with the index that follows.
 const INPUT_MARKER: &str = "@@input@@";
+/// What Qt's browser has in the `user-agent` it sends, and Ljós's has not.
+const WEB_ENGINE: &str = "QtWebEngine";
 /// The input platform's start-up notice, a warning that no scenario caused.
 const VNC_NOTICE: &str = "QVncServer created on port";
 
@@ -136,6 +140,8 @@ pub struct QtBackend {
     controls_vars: Vec<(String, String)>,
     /// The locale variables of the run; `None` is `LANG=en_US.UTF-8`.
     locale_env: Option<Vec<(String, String)>>,
+    /// What the scenario's web server holds back from a first request.
+    held: Option<Arc<Held>>,
 }
 
 #[derive(Debug, Clone)]
@@ -178,6 +184,7 @@ impl QtBackend {
             controls_conf: None,
             controls_vars: Vec::new(),
             locale_env: None,
+            held: None,
         }
     }
 
@@ -262,6 +269,10 @@ impl QtBackend {
         fs::write(&driver_path, driver)?;
 
         let waited: u64 = self.program.iter().filter_map(|o| o["ms"].as_u64()).sum();
+        // This run asks for everything for the first time.
+        if let Some(held) = &self.held {
+            held.forget(WEB_ENGINE);
+        }
         let stderr = self.spawn(&driver_path, Duration::from_millis(20_000 + waited))?;
         let run = parse_stderr(&stderr)?;
         self.cache = Some((self.program.len(), run.clone()));
@@ -753,6 +764,10 @@ impl Backend for QtBackend {
         true
     }
 
+    fn served_by(&mut self, web: &WebServer) {
+        self.held = Some(web.held());
+    }
+
     fn click(&mut self, _: &str, _: &str) -> Result<()> {
         Err(BackendError::Unsupported {
             backend: "qt",
@@ -1135,6 +1150,23 @@ mod tests {
             run.log[0].message,
             "x.qml:3: Binding loop detected\nsecond line"
         );
+    }
+
+    #[test]
+    fn each_run_has_its_first_request_held() {
+        let server = WebServer::start().unwrap();
+        let held = server.held();
+        let mut qt = QtBackend::new();
+        // It never runs: what comes before it does is what counts.
+        qt.qml = "ljos-bdd-no-such-program".to_owned();
+        qt.served_by(&server);
+        let agents = ["QtWebEngine/6.11.2 Chrome/140", "Chrome/156"];
+        for agent in agents {
+            assert!(held.first(agent, "/a.html"));
+        }
+        qt.run().unwrap_err();
+        assert!(held.first(agents[0], "/a.html"));
+        assert!(!held.first(agents[1], "/a.html"), "it was not run again");
     }
 
     #[test]
