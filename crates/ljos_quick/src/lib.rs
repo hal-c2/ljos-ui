@@ -193,7 +193,7 @@ pub use live_input::{
 };
 pub use ljos_a11y::{
     Accent, ColorScheme, Contrast, DesktopSettings, GlassLook, HostPrefs, SettingValue,
-    SystemColor, SystemPrefs,
+    SidebarSize, SystemColor, SystemPrefs,
 };
 pub use loader::Loader;
 #[allow(deprecated)]
