@@ -1253,7 +1253,8 @@ const DEPTH: usize = 4096;
 
 /// The windows that are off, so that asking about an item costs a walk up
 /// only while there is one. A window is put in and taken out by the change
-/// hook of its `visible`, however that was written.
+/// hook of its `visible`, however that was written, and goes when it is
+/// destroyed ([`windows_destroyed`]).
 #[derive(Default)]
 struct HiddenWindows(std::cell::RefCell<Vec<ObjectId>>);
 
@@ -1265,9 +1266,19 @@ pub(crate) fn window_visible_changed(engine: &Engine, obj: ObjectId) {
     let shown = own_visible(engine, obj);
     let hidden = engine.extension::<HiddenWindows>();
     let mut hidden = hidden.0.borrow_mut();
-    hidden.retain(|w| *w != obj && engine.is_alive(*w));
+    hidden.retain(|w| *w != obj);
     if !shown {
         hidden.push(obj);
+    }
+}
+
+/// [`Engine::on_destroyed`]: a hidden window among `gone` is off no more,
+/// or every item would go on being asked about for one that is not there.
+pub(crate) fn windows_destroyed(engine: &Engine, gone: &[ObjectId]) {
+    let hidden = engine.extension::<HiddenWindows>();
+    let mut hidden = hidden.0.borrow_mut();
+    if !hidden.is_empty() {
+        hidden.retain(|w| !gone.contains(w));
     }
 }
 
@@ -1423,4 +1434,34 @@ pub(crate) fn write_given_size(
     }
     write_placed(engine, obj, p, v.clone())?;
     engine.write_internal(obj, p, v, WriteKind::Host)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nothing changes the `visible` of a window that is destroyed while
+    /// it is off, and it is off no more all the same.
+    #[test]
+    fn a_destroyed_window_is_no_hidden_one() {
+        let e = Engine::new();
+        crate::register(&e);
+        register_window_type(&e, ljos_engine::MetaRef::Static(Item::static_meta()));
+        let hidden = || e.extension::<HiddenWindows>().0.borrow().len();
+        let [kept, gone] = [(); 2].map(|()| {
+            let w = e.create_native(Item::default(), None).unwrap();
+            e.write(
+                w,
+                Item::VISIBLE.index,
+                Value::Bool(false),
+                WriteKind::Imperative,
+            )
+            .unwrap();
+            w
+        });
+        assert_eq!(hidden(), 2);
+        e.destroy_now(gone);
+        assert_eq!(hidden(), 1);
+        assert!(!on_screen_now(&e, kept));
+    }
 }
