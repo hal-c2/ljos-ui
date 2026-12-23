@@ -225,3 +225,43 @@ Feature: A window with no screen is drawn as a window of its own
         """
       When 50 milliseconds pass
       Then the property "activeFocus" of "field" is true
+
+  Rule: A window that was shown goes once it is hidden
+
+    @api-QtQuick.Window.visible
+    Scenario Outline: A window visible from the start in <where> is not drawn once its visible is false
+      Given the QML:
+        """qml
+        import QtQuick
+        <root> {
+          width: 120; height: 40; color: "#00ff00"; visible: true
+          <declared>
+        }
+        """
+      When 50 milliseconds pass
+      And the property "visible" of "win" is set to false
+      And 50 milliseconds pass
+      Then the pixel at 5, 5 of the window is "#00ff00"
+
+      Examples:
+        | where                         | root      | declared                                                                                      |
+        | the root item                 | Rectangle | Window { objectName: "win"; visible: true; width: 20; height: 10; color: "#ff0000" }          |
+        | an item in it                 | Rectangle | Item { Window { objectName: "win"; visible: true; width: 20; height: 10; color: "#ff0000" } } |
+        | an item of the scene's window | Window    | Item { Window { objectName: "win"; visible: true; width: 20; height: 10; color: "#ff0000" } } |
+
+    @api-QtQuick.Window.visible
+    Scenario: A window that was hidden is drawn again once its visible is true
+      Given the QML:
+        """qml
+        import QtQuick
+        Rectangle {
+          width: 120; height: 40; color: "#00ff00"
+          Window { objectName: "win"; visible: true; width: 20; height: 10; color: "#ff0000" }
+        }
+        """
+      When 50 milliseconds pass
+      And the property "visible" of "win" is set to false
+      And 50 milliseconds pass
+      And the property "visible" of "win" is set to true
+      And 50 milliseconds pass
+      Then the pixel at 5, 5 of the window is "#ff0000"
