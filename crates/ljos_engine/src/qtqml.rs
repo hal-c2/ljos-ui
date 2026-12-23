@@ -194,10 +194,6 @@ impl Component {
     /// `null` too.
     #[ljos(invokable, name = "createObject")]
     fn create_object(cx: &Cx, parent: Value, props: Value) -> Value {
-        if cx.engine.past_making(cx.this) {
-            cx.engine.warn(EngineError::InvalidContext.to_string());
-            return Value::Null;
-        }
         let parent = parent.as_object();
         let Ok(template) = cx.engine.component_template(cx.this) else {
             cx.engine
@@ -205,6 +201,12 @@ impl Component {
             return Value::Null;
         };
         let props = cx.engine.js_object_entries(&props);
+        // Asked once the properties are read, as in Qt: a getter among them
+        // may let the component's tree go.
+        if cx.engine.past_making(cx.this) {
+            cx.engine.warn(EngineError::InvalidContext.to_string());
+            return Value::Null;
+        }
         let made = cx.engine.make(
             Request::component_from(cx.this, template)
                 .parent(parent)
@@ -555,9 +557,15 @@ impl Engine {
             // A handler before this one may have let go of what it is
             // attached to (a Loader turned off, a model cleared), which was
             // told then, and all it owns with it.
-            if !self.destruction_told(a) {
-                let _ = self.emit_by_name(a, "destruction", &[]);
+            if self.destruction_told(a) {
+                continue;
             }
+            // Before it runs: it may let go of its own object (an item that
+            // turns off the Loader it is in), which would tell it again.
+            if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(a) {
+                h.flags |= ObjectFlags::DESTRUCTION_TOLD;
+            }
+            let _ = self.emit_by_name(a, "destruction", &[]);
         }
     }
 }

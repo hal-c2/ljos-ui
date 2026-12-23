@@ -1,9 +1,15 @@
 //! Components: file components, inline components, required properties,
 //! completion order, `Component.createObject` and incremental creation.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use crate::support;
 
-use ljos_engine::{EngineError, LjosObject, ObjectFlags, QtObject, Value};
+use ljos_engine::{
+    CreationHandle, CreationJob, EngineError, LjosObject, ObjectFlags, ObjectId, QtObject,
+    SignalIndex, Value,
+};
 use ljos_runtime::{Lane, ProcId};
 use support::engine;
 
@@ -671,10 +677,16 @@ Item {
   }
   Component {
     id: comp
-    Item { property Component own: Component { Leaf {} } }
+    Item {
+      property Component own: Component {
+        Leaf { Item {} Item {} Item {} Item {} Item {} Item {} Item {} Item {} }
+      }
+    }
   }
   property var page: comp.createObject(root)
   function inner() { return page.own.createObject(root) === null }
+  property Item stays: Item {}
+  function leafInPage() { return outer.createObject(page) }
   function fromOutside() { outer.createObject(page); outer.createObject(page) }
   function forever() { endless.createObject(page) }
 }
@@ -713,6 +725,98 @@ fn what_is_given_to_a_tree_that_was_told_is_told_as_it_goes() {
     h.engine.destroy_now(page);
     assert_eq!(h.get(root, "told"), Value::from(2));
     assert!(h.warnings().is_empty());
+}
+
+#[test]
+fn what_a_handler_gives_to_an_owner_that_stays_is_not_told() {
+    let h = engine();
+    let root = h.load(LATE);
+    let page = h.get(root, "page").as_object().unwrap();
+    let stays = h.get(root, "stays").as_object().unwrap();
+    h.engine.announce_destruction(page);
+    let leaf = || {
+        let made = h.engine.invoke_by_name(root, "leafInPage", &[]).unwrap();
+        made.as_object().unwrap()
+    };
+    // The younger is told first, and its handler hands the older over.
+    let (older, younger) = (leaf(), leaf());
+    let given = Rc::new(Cell::new(None));
+    let seen = given.clone();
+    h.engine
+        .connect(younger, SignalIndex::DESTROYED, move |e, _| {
+            seen.set(Some(e.set_owner(older, Some(stays)).is_ok()));
+        })
+        .unwrap();
+    h.engine.destroy_now(page);
+    assert_eq!(given.get(), Some(true));
+    assert!(h.engine.is_alive(older));
+    assert!(!h.engine.is_alive(younger));
+    assert_eq!(h.get(root, "made"), Value::from(2));
+    assert_eq!(h.get(root, "told"), Value::from(1));
+}
+
+/// A job that makes `page.own` for `root`, `steps` in.
+fn half_made(
+    h: &support::Harness,
+    root: ObjectId,
+    page: ObjectId,
+    steps: usize,
+) -> (CreationJob, CreationHandle) {
+    let own = h.get(page, "own").as_object().unwrap();
+    let (mut job, handle) = h.engine.make_later(
+        ljos_engine::Request::component(own).parent(Some(root)),
+        Lane::Visible,
+        ProcId::new(0, 0),
+    );
+    for step in 0..steps {
+        let poll = job.step(&|| true);
+        assert!(matches!(poll, ljos_runtime::JobPoll::Yield), "{step}");
+    }
+    (job, handle)
+}
+
+#[test]
+fn a_job_ends_with_the_tree_its_component_is_written_in() {
+    // Not begun, allocating, and applying what it allocated.
+    for steps in [0, 4, 12] {
+        // Told that it goes, and gone.
+        for gone in [false, true] {
+            let h = engine();
+            let root = h.load(LATE);
+            let page = h.get(root, "page").as_object().unwrap();
+            let kept = h.engine.visual_children(root);
+            let (mut job, handle) = half_made(&h, root, page, steps);
+            if gone {
+                h.engine.destroy_now(page);
+            } else {
+                h.engine.announce_destruction(page);
+            }
+            let before = h.engine.object_count();
+            assert!(matches!(job.step(&|| true), ljos_runtime::JobPoll::Done));
+            assert_eq!(
+                handle.result(),
+                Some(Err(EngineError::InvalidContext)),
+                "{steps} {gone}"
+            );
+            assert_eq!(h.get(root, "made"), Value::from(0));
+            assert!(h.engine.object_count() <= before);
+            let left = h.engine.visual_children(root);
+            assert!(left.iter().all(|c| kept.contains(c)), "{steps} {gone}");
+        }
+    }
+}
+
+#[test]
+fn a_job_goes_on_without_its_component_while_the_tree_stands() {
+    let h = engine();
+    let root = h.load(LATE);
+    let page = h.get(root, "page").as_object().unwrap();
+    let (mut job, handle) = half_made(&h, root, page, 4);
+    let own = h.get(page, "own").as_object().unwrap();
+    h.engine.destroy_now(own);
+    while matches!(job.step(&|| true), ljos_runtime::JobPoll::Yield) {}
+    assert!(handle.result().unwrap().is_ok());
+    assert_eq!(h.get(root, "made"), Value::from(1));
 }
 
 #[test]

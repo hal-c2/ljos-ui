@@ -102,6 +102,17 @@ impl Store {
             .get(obj)
             .is_some_and(|h| h.visual_parent == Some(parent))
     }
+
+    /// Whether `obj` was put in its owner after that was told it is going,
+    /// and has yet to be told itself.
+    fn is_late(&self, obj: ObjectId) -> bool {
+        let told = |h: &ObjectHeader| h.flags.contains(ObjectFlags::DESTRUCTION_TOLD);
+        self.objects
+            .get(obj)
+            .filter(|h| !told(h))
+            .and_then(|h| self.objects.get(h.owner?))
+            .is_some_and(told)
+    }
 }
 
 pub(crate) struct Inner {
@@ -992,12 +1003,6 @@ impl Engine {
         if !store.objects.contains_key(obj) {
             return None;
         }
-        let told = |id: ObjectId| {
-            store
-                .objects
-                .get(id)
-                .is_some_and(|h| h.flags.contains(ObjectFlags::DESTRUCTION_TOLD))
-        };
         let mut order: SmallVec<[ObjectId; 8]> = SmallVec::new();
         let mut late: SmallVec<[ObjectId; 2]> = SmallVec::new();
         let mut stack: SmallVec<[(ObjectId, bool); 8]> = SmallVec::new();
@@ -1008,10 +1013,10 @@ impl Engine {
                 continue;
             }
             stack.push((id, true));
+            if store.is_late(id) {
+                late.push(id);
+            }
             if let Some(h) = store.objects.get(id) {
-                if !h.flags.contains(ObjectFlags::DESTRUCTION_TOLD) && h.owner.is_some_and(told) {
-                    late.push(id);
-                }
                 stack.extend(h.children.iter().rev().map(|c| (*c, false)));
             }
         }
@@ -1050,8 +1055,12 @@ impl Engine {
             rounds += 1;
             // The youngest first, as the instances made inside a component.
             for id in late.into_iter().rev() {
-                self.tell_destruction_going(id);
-                self.tell_destroyed(id);
+                // A handler of one before it may have given it to an owner
+                // that stays.
+                if self.inner.store.borrow().is_late(id) {
+                    self.tell_destruction_going(id);
+                    self.tell_destroyed(id);
+                }
             }
         };
         // A window's singletons are told it goes while it stands, and go

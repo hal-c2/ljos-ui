@@ -134,6 +134,11 @@ impl Making {
         self.root
     }
 
+    /// Whether its objects are being told that they are complete.
+    pub(super) fn completing(&self) -> bool {
+        matches!(self.stage, Stage::Hooks { .. } | Stage::Handlers { .. })
+    }
+
     pub(super) fn withheld(&self) -> bool {
         self.withheld
     }

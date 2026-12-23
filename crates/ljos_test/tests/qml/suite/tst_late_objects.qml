@@ -72,6 +72,16 @@ TestCase {
         id: holder
         Loader {}
     }
+    Component {
+        id: owning
+        Item {
+            property alias own: own
+            Component {
+                id: own
+                Leaf {}
+            }
+        }
+    }
 
     function init() {
         feed.clear();
@@ -108,5 +118,29 @@ TestCase {
         wait(50);
         compare(made, 0);
         compare(feed.count, 2);
+    }
+
+    // What is still being made of a component goes with the tree that is
+    // written in.
+    function test_incubated_as_the_tree_goes() {
+        const loader = createTemporaryObject(holder, testCase, { sourceComponent: owning });
+        const incubator = loader.item.own.incubateObject(testCase);
+        compare(incubator.status, Component.Loading);
+        loader.active = false;
+        tryVerify(() => incubator.status === Component.Error);
+        compare(incubator.object, null);
+        compare(made, 0);
+    }
+
+    function test_loaded_as_the_tree_goes() {
+        const loader = createTemporaryObject(holder, testCase, { sourceComponent: owning });
+        const other = createTemporaryObject(holder, testCase, { asynchronous: true });
+        other.sourceComponent = loader.item.own;
+        compare(other.status, Loader.Loading);
+        loader.active = false;
+        tryCompare(other, "status", Loader.Error);
+        compare(other.item, null);
+        compare(other.progress, 0);
+        compare(made, 0);
     }
 }
