@@ -497,8 +497,11 @@ fn a_run_reads_the_ljos_file_of_two_of_one_name_and_a_check_is_told_the_clash() 
 /// What is not text, so no source.
 const NOT_TEXT: &[u8] = b"Item { \xff\xfe }";
 
+/// What was said of a file.
+type Said = Vec<(Code, String)>;
+
 /// What was said of each file, in order, and whether another has its key.
-fn said(files: &[ljos_compiler::FileResult]) -> Vec<(String, bool, Vec<(Code, String)>)> {
+fn said(files: &[ljos_compiler::FileResult]) -> Vec<(String, bool, Said)> {
     files
         .iter()
         .map(|file| {
@@ -549,7 +552,7 @@ fn a_ljos_file_that_cannot_be_read_is_said_to_be_and_the_qml_one_is_not_read_for
         assert_eq!(unread, name == "Pad.ljos", "{name}: {said:?}");
     }
 
-    let mut on_demand = Project::open(dir.path(), Runtime::new()).unwrap();
+    let mut on_demand = ljos_compiler::Project::open(dir.path(), Runtime::new()).unwrap();
     on_demand.reach("Pad");
     assert_eq!(on_demand.source("Pad"), None);
     let left_out: Vec<(String, &str)> = on_demand
