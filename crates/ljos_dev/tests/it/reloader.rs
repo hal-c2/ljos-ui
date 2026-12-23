@@ -580,3 +580,104 @@ fn a_ljos_file_unreadable_from_the_start_is_said_to_be_and_the_qml_one_is_not_re
         ]
     );
 }
+
+const USES: &str =
+    "import QtQuick\nimport \"logic.js\" as Logic\nItem {\n  width: Logic.size()\n}\n";
+const LOGIC: &str = "function size() { return 10 }\n";
+const NOT_TEXT: &[u8] = b"function size() { \xff\xfe }";
+
+/// The files a reloader says it left out, each with why.
+fn left_out(r: &mut Reloader<QtTypeOracle>) -> Vec<(String, String)> {
+    r.take_left_out()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|f| (f.file, f.message))
+        .collect()
+}
+
+#[test]
+fn a_save_that_leaves_a_script_unreadable_is_a_fault_until_it_is_mended_or_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let logic = root.join("logic.js");
+    fs::write(root.join("Main.qml"), USES).unwrap();
+    fs::write(&logic, LOGIC).unwrap();
+    let mut r = Reloader::open(&root, QtTypeOracle).unwrap();
+    r.start();
+    fs::write(&logic, NOT_TEXT).unwrap();
+    assert!(r.touch(&logic, false));
+    assert_eq!(r.build(), Build::Unsettled, "it may be half written");
+    let Build::Failed(faults) = r.build() else {
+        panic!("expected a fault");
+    };
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(
+        (faults[0].file.as_str(), faults[0].message.as_str()),
+        ("logic.js", "not UTF-8")
+    );
+    assert_eq!(left_out(&mut r), [], "told as a fault");
+
+    // Read again whole, it is a fault still, and what ran of it stays.
+    r.touch_all();
+    assert!(matches!(told(&mut r), Build::Failed(_)));
+
+    fs::write(&logic, LOGIC.replace("10", "20")).unwrap();
+    assert!(r.touch(&logic, false));
+    let Build::Patch { patch, .. } = told(&mut r) else {
+        panic!("expected a patch");
+    };
+    assert!(patch.files.iter().any(|f| f.file.file == "Main"));
+}
+
+#[test]
+fn a_script_unreadable_from_the_start_is_said_to_be_and_holds_no_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let main = root.join("Main.qml");
+    fs::write(&main, MAIN).unwrap();
+    fs::write(root.join("logic.js"), NOT_TEXT).unwrap();
+    let mut r = Reloader::open(&root, QtTypeOracle).unwrap();
+    r.start();
+    assert_eq!(
+        left_out(&mut r),
+        [("logic.js".to_owned(), "not UTF-8".to_owned())]
+    );
+    fs::write(&main, MAIN.replace("10", "20")).unwrap();
+    assert!(r.touch(&main, false));
+    assert_eq!(patch_of(&mut r), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_ljos_link_put_beside_a_qml_file_is_a_fault_and_the_qml_one_is_not_read_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let top = dir.path().canonicalize().unwrap();
+    let root = top.join("app");
+    fs::create_dir(&root).unwrap();
+    fs::write(top.join("Main.ljos"), LJOS).unwrap();
+    let (qml, ljos) = (root.join("Main.qml"), root.join("Main.ljos"));
+    fs::write(&qml, MAIN).unwrap();
+    let mut r = Reloader::open(&root, QtTypeOracle).unwrap();
+    r.start();
+    std::os::unix::fs::symlink(top.join("Main.ljos"), &ljos).unwrap();
+    assert!(r.touch(&ljos, false));
+    let Build::Failed(faults) = told(&mut r) else {
+        panic!("expected a fault");
+    };
+    assert_eq!(
+        (faults[0].file.as_str(), faults[0].message.as_str()),
+        ("Main.ljos", "a link, which the compile does not follow")
+    );
+    assert_eq!(
+        left_out(&mut r),
+        [(
+            "Main.qml".to_owned(),
+            "`Main.ljos` has its name, and is a link, which is not followed".to_owned()
+        )]
+    );
+    assert_eq!(r.session().source("Main"), Some(MAIN), "what ran stays");
+
+    fs::remove_file(&ljos).unwrap();
+    assert!(r.touch(&ljos, false));
+    assert_eq!(told(&mut r), Build::UpToDate);
+}

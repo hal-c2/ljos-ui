@@ -455,3 +455,45 @@ fn a_users_ljos_file_that_cannot_be_read_is_told_and_the_qml_one_beside_it_is_no
     s.set_file("Main", MAIN.replace("card", "other"));
     assert!(s.build().expect("compiles").is_some());
 }
+
+#[test]
+fn a_users_script_that_cannot_be_read_is_told_and_what_imports_it_runs_as_built() {
+    let dir = tempfile::tempdir().unwrap();
+    let calc = dir.path().join("calc.js");
+    std::fs::write(&calc, b"function n() { \xff\xfe }").unwrap();
+    let (s, pack, faults) = seeded_with_script(dir.path());
+    let told: Vec<(&str, &str)> = faults
+        .iter()
+        .map(|f| (f.file.as_str(), f.message.as_str()))
+        .collect();
+    assert_eq!(told, [("calc.js", "not UTF-8")]);
+    assert!(Arc::ptr_eq(&s.live()["Main"], &pack["Main"]));
+    assert_eq!(left_out(&s), [], "a fault, told as one");
+}
+
+#[test]
+fn a_users_script_a_save_leaves_unreadable_keeps_the_text_it_ran_until_it_is_mended() {
+    let dir = tempfile::tempdir().unwrap();
+    let calc = dir.path().join("calc.js");
+    let theirs = "function n() { return 2 }\n";
+    std::fs::write(&calc, theirs).unwrap();
+    let (mut s, _, faults) = seeded_with_script(dir.path());
+    assert!(faults.is_empty(), "{faults:?}");
+    std::fs::write(&calc, b"function n() { \xff\xfe }").unwrap();
+    s.rescan().unwrap();
+    let faults = s.build().expect_err("a build is held for it");
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults[0].file, "calc.js");
+    assert_eq!(faults[0].message, "not UTF-8");
+    let text = |s: &ReloadSession<QtTypeOracle>| {
+        s.scripts()
+            .find(|(key, _)| *key == "calc.js")
+            .map(|(_, text)| text.to_owned())
+    };
+    assert_eq!(text(&s).as_deref(), Some(theirs), "what ran stays");
+
+    std::fs::write(&calc, "function n() { return 3 }\n").unwrap();
+    s.rescan().unwrap();
+    let patch = s.build().expect("compiles").expect("Main again");
+    assert!(patch.files.iter().any(|f| f.file.file == "Main"));
+}

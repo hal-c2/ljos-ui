@@ -665,6 +665,53 @@ Feature: A shipped application its users change while it runs
       Then the property "by" of "main" is "the application"
       And the application was told of a fault matching "calc\.js"
 
+    Scenario: A user's script that cannot be read is told, and what imports it runs as built
+      Given the file "calc.js":
+        """js
+        function by() { return "the application" }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "calc.js" as Calc
+        Item { objectName: "main"; property string by: Calc.by() }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item { objectName: "root" }
+        """
+      And the user's file "calc.js" with bytes that are not text
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "by" of "main" is "the application"
+      And the application was told of a fault matching "calc\.js.*not UTF-8"
+
+    Scenario: A save that leaves a user's script unreadable keeps what runs, and is told until the script is mended
+      Given the file "calc.js":
+        """js
+        function by() { return "the application" }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "calc.js" as Calc
+        Item { objectName: "main"; property string by: Calc.by() }
+        """
+      And the user's file "calc.js":
+        """js
+        function by() { return "the user" }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      And the user saves the file "calc.js" with bytes that are not text
+      Then the property "by" of "main" is "the user"
+      And the application was told of a fault matching "calc\.js.*not UTF-8"
+      When the user saves the file "calc.js" as:
+        """js
+        function by() { return "mended" }
+        """
+      Then the property "by" of "main" is "mended"
+      And there is no reload error
+
     Scenario: A user's script that does not parse behind another script is told, and what imports them runs as built
       Given the file "calc.js":
         """js

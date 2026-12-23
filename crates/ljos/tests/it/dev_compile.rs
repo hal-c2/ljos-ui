@@ -438,3 +438,38 @@ fn a_ljos_file_that_cannot_be_read_is_a_warning_and_the_qml_one_beside_it_is_not
         .unwrap();
     assert_eq!(text(&engine, root, "by"), "main");
 }
+
+#[test]
+fn a_script_that_cannot_be_read_is_a_warning_and_an_error_where_it_is_imported() {
+    let dir = tempfile::tempdir().unwrap();
+    let main = "import QtQuick\nItem { property string by: \"main\" }\n";
+    write(dir.path(), "Main.qml", main);
+    let calc = dir.path().join("calc.js");
+    std::fs::write(&calc, b"function by() { \xff\xfe }").unwrap();
+    let said = |of: &Path| {
+        let found = ljos::dev::compile_quiet(&[dir.path()], Some(&ljos::engine())).unwrap();
+        let said: Vec<_> = found
+            .diagnostics
+            .iter()
+            .filter(|d| d.path == of)
+            .map(|d| (d.severity, d.message.clone()))
+            .collect();
+        let failed: Vec<String> = found.source.failures().map(|(k, _)| k.to_owned()).collect();
+        (said, failed)
+    };
+    let unread = vec![(Severity::Warning, "not UTF-8".to_owned())];
+    assert_eq!(said(&calc), (unread.clone(), vec![]));
+    let fails = || {
+        let engine = ljos::engine();
+        ljos::dev::compile_dirs(&[dir.path()], Some(&engine), ljos::dev::OnError::Fail).is_err()
+    };
+    assert!(!fails(), "nothing imports it");
+
+    let imports = "import QtQuick\nimport \"calc.js\" as Calc\nItem { property string by: Calc.by() }\n";
+    write(dir.path(), "Main.qml", imports);
+    assert_eq!(said(&calc), (unread, vec!["Main".to_owned()]));
+    let (of_main, _) = said(&dir.path().join("Main.qml"));
+    let why = "the script \"calc.js\" is unavailable: it is not UTF-8".to_owned();
+    assert!(of_main.contains(&(Severity::Error, why)), "{of_main:?}");
+    assert!(fails(), "Main imports it");
+}

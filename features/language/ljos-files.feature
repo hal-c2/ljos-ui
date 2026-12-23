@@ -287,6 +287,107 @@ Feature: A file of Ljós's API ends in `.ljos`
       | ljos render . --out shot.png --settle 0 |
       | ljos run Main.qml --headless            |
 
+  Scenario: A `.ljos` file that is a link is said to be, and is one type name with the `.qml` one all the same
+    Given the file "Pad.ljos" outside the project:
+      """ljos
+      import Ljos.Ui
+      Item { }
+      """
+    And the file "Pad.qml":
+      """qml
+      import QtQuick
+      Item { }
+      """
+    And the project's "Pad.ljos" is a link to "Pad.ljos" outside the project
+    When the author runs "ljos check ."
+    Then the command exits with status 1
+    And the command's output mentions "Pad.qml:1:1: error: `Pad.qml` and `Pad.ljos` are one type name; keep one file [file-clash]"
+    And the command's output mentions "Pad.ljos:1:1: error: `Pad.qml` and `Pad.ljos` are one type name; keep one file [file-clash]"
+    And the command's output mentions "Pad.ljos:0:0: warning: a link, which the compile does not follow [left-out]"
+
+  Scenario Outline: A run says that a `.ljos` file is a link, and does not read the `.qml` one for it
+    Given the file "Pad.ljos" outside the project:
+      """ljos
+      import Ljos.Ui
+      Rectangle { width: 40; height: 40; Component.onCompleted: console.warn("made of the linked file") }
+      """
+    And the file "Main.qml":
+      """qml
+      import QtQuick
+      Item { width: 40; height: 40; Pad { } Component.onCompleted: Qt.quit() }
+      """
+    And the file "Pad.qml":
+      """qml
+      import QtQuick
+      Rectangle { width: 40; height: 40; Component.onCompleted: console.warn("made of the qml file") }
+      """
+    And the project's "Pad.ljos" is a link to "Pad.ljos" outside the project
+    When the author runs "<command>"
+    Then the command exits with status 1
+    And the command's output does not mention "made of the qml file"
+    And the command's output does not mention "made of the linked file"
+    And the command's output mentions "a link, which the compile does not follow"
+    And the command's output mentions "`Pad.ljos` has its name, and is a link, which is not followed"
+
+    Examples:
+      | command                                 |
+      | ljos render . --out shot.png --settle 0 |
+      | ljos run Main.qml --headless            |
+
+  Scenario: A script that cannot be read is said to be, and is an error where it is imported
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      import "calc.js" as Calc
+      Item { width: Calc.side() }
+      """
+    And the file "calc.js" with bytes that are not text
+    And the file "stray.ts" with bytes that are not text
+    When the files are checked
+    Then the check reports:
+      """
+      Main.qml:2:7: error: the script "calc.js" is unavailable: it is not UTF-8 [script-unavailable]
+      calc.js:0:0: warning: not UTF-8 [left-out]
+      stray.ts:0:0: warning: not UTF-8 [left-out]
+      3 files, 3 errors, 0 warnings
+      ljos: 3 errors
+      """
+
+  Scenario Outline: A run says that a script nothing imports cannot be read, and runs
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item { width: 40; height: 40; Component.onCompleted: { console.warn("it ran"); Qt.quit() } }
+      """
+    And the file "parts/stray.js" with bytes that are not text
+    When the author runs "<command>"
+    Then the command exits with status 0
+    And the command's output mentions "it ran"
+    And the command's output mentions "parts/stray.js"
+    And the command's output mentions "not UTF-8"
+
+    Examples:
+      | command                                 |
+      | ljos render . --out shot.png --settle 0 |
+      | ljos run Main.qml --headless            |
+
+  Scenario Outline: A run of a file whose script cannot be read says so
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      import "calc.js" as Calc
+      Item { width: Calc.side(); height: 40; Component.onCompleted: Qt.quit() }
+      """
+    And the file "calc.js" with bytes that are not text
+    When the author runs "<command>"
+    Then the command exits with status 1
+    And the command's output mentions "the script "calc.js" is unavailable: it is not UTF-8"
+
+    Examples:
+      | command                                 |
+      | ljos render . --out shot.png --settle 0 |
+      | ljos run Main.qml --headless            |
+
   Scenario: Migrating renames a file in Ljós's API to `.ljos`, and what names it by its file name
     Given the file "qmldir" without its indentation:
       """
