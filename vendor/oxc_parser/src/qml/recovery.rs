@@ -81,7 +81,10 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         None
     }
 
-    /// Skips the rest of a broken import or pragma.
+    /// Skips the rest of a broken import or pragma: to after a `;`, or to a
+    /// line that can start a statement or an object. Each of those starts
+    /// with a word, so a line that starts with a `,` or a string is the
+    /// broken one's.
     fn qml_skip_line(&mut self) {
         self.bump_any();
         while !self.at(Kind::Eof) {
@@ -89,7 +92,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
                 self.bump_any();
                 return;
             }
-            if self.cur_token().is_on_new_line() {
+            if self.cur_token().is_on_new_line() && self.cur_kind().is_identifier_name() {
                 return;
             }
             self.bump_any();
