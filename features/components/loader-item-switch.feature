@@ -58,7 +58,7 @@ Feature: A Loader that switches what it loads goes from one item to the next
       """qml
       import QtQuick
       Item {
-        id: root; objectName: "root"
+        id: root; objectName: "refusal"
         property string seen: ""
         Component { id: page; Item { property Component own: Component { Item { objectName: "own" } } } }
         Component { id: first; Item { objectName: "first" } }
@@ -69,5 +69,5 @@ Feature: A Loader that switches what it loads goes from one item to the next
           seen = l.status + " " + l.item.objectName + " " + l.progress }
       }
       """
-    When the method "refuse" of "root" is called
-    Then the property "seen" of "root" is "1 next 1"
+    When the method "refuse" of "refusal" is called
+    Then the property "seen" of "refusal" is "1 next 1"
