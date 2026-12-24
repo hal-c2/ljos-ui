@@ -13,33 +13,44 @@ Feature: A state or a Binding gives an item other children for a while
   The items a list of children is given are the item's, and the ones it
   had have no parent, for as long as nothing gives the list others.
 
+  Background:
+    Given the file "Noted.qml":
+      """qml
+      import QtQuick
+      Item {
+        property bool on: false
+        property bool second: false
+        property bool which: false
+        property Item holder
+        property var items: []
+        property string seen: ""
+        width: 100; height: 100
+        // The names in a list of children, then how many of the items the holder has.
+        function note(list) {
+          let names = []
+          for (let i = 0; i < list.length; ++i) names.push(list[i].objectName)
+          const held = items.filter(o => o.parent === holder).length
+          seen += (seen ? " " : "") + names + ":" + held
+        }
+      }
+      """
+
   Scenario Outline: <what> lets go of children that were declared
     Given the QML:
       """qml
       import QtQuick
-      Item {
+      Noted {
         id: root
         objectName: "root"
-        width: 100; height: 100
-        property bool on: false
-        property bool which: false
-        property string seen: ""
-        // The names of the entries, then how many items have it for parent.
-        function note() {
-          let names = []
-          for (let i = 0; i < inner.children.length; ++i) names.push(inner.children[i].objectName)
-          const held = [own, one, two, other].filter(o => o.parent === inner).length
-          seen += (seen ? " " : "") + names + ":" + held
-        }
+        holder: inner
+        items: [own, other]
         function move() {
-          note()
+          note(inner.children)
           on = true
-          note()
+          note(inner.children)
           on = false
-          note()
+          note(inner.children)
         }
-        Item { id: one; objectName: "one" }
-        Item { id: two; objectName: "two" }
         Item { id: other; objectName: "other" }
         Item {
           id: inner
@@ -64,38 +75,25 @@ Feature: A state or a Binding gives an item other children for a while
     Given the QML:
       """qml
       import QtQuick
-      Item {
+      Noted {
         id: root
         objectName: "root"
-        width: 100; height: 100
-        property bool on: false
-        property bool which: false
-        property string seen: ""
-        // The names of the entries, then how many items have it for parent.
-        function note() {
-          let names = []
-          for (let i = 0; i < inner.children.length; ++i) names.push(inner.children[i].objectName)
-          const held = [own, one, two, other].filter(o => o.parent === inner).length
-          seen += (seen ? " " : "") + names + ":" + held
-        }
+        holder: inner
+        items: [one, two, other]
         function move() {
           on = true
-          note()
+          note(inner.children)
           which = true
-          note()
+          note(inner.children)
           on = false
-          note()
+          note(inner.children)
           which = false
-          note()
+          note(inner.children)
         }
         Item { id: one; objectName: "one" }
         Item { id: two; objectName: "two" }
         Item { id: other; objectName: "other" }
-        Item { id: own; objectName: "own" }
-        Item {
-          id: inner
-          children: root.which ? [two] : [one]
-        }
+        Item { id: inner; children: root.which ? [two] : [one] }
         <given>
       }
       """
@@ -115,31 +113,21 @@ Feature: A state or a Binding gives an item other children for a while
     Given the QML:
       """qml
       import QtQuick
-      Item {
+      Noted {
         id: root
         objectName: "root"
-        width: 100; height: 100
-        property bool on: false
-        property bool which: false
-        property string seen: ""
-        // The names of the entries, then how many items have it for parent.
-        function note() {
-          let names = []
-          for (let i = 0; i < inner.children.length; ++i) names.push(inner.children[i].objectName)
-          const held = [own, one, two, other].filter(o => o.parent === inner).length
-          seen += (seen ? " " : "") + names + ":" + held
-        }
+        holder: inner
+        items: [one, two, other]
         function move() {
           on = true
           inner.children = [two]
-          note()
+          note(inner.children)
           on = false
-          note()
+          note(inner.children)
         }
         Item { id: one; objectName: "one" }
         Item { id: two; objectName: "two" }
         Item { id: other; objectName: "other" }
-        Item { id: own; objectName: "own" }
         Item { id: inner<bound> }
         <given>
       }
@@ -164,33 +152,23 @@ Feature: A state or a Binding gives an item other children for a while
     Given the QML:
       """qml
       import QtQuick
-      Item {
+      Noted {
         id: root
         objectName: "root"
-        width: 100; height: 100
-        property bool on: false
-        property bool which: false
-        property string seen: ""
-        // The names of the entries, then how many items have it for parent.
-        function note() {
-          let names = []
-          for (let i = 0; i < inner.children.length; ++i) names.push(inner.children[i].objectName)
-          const held = [own, one, two, other].filter(o => o.parent === inner).length
-          seen += (seen ? " " : "") + names + ":" + held
-        }
+        holder: inner
+        items: [one, two, other]
         function move() {
           on = true
           inner.children = Qt.binding(() => root.which ? [one] : [two])
-          note()
+          note(inner.children)
           on = false
-          note()
+          note(inner.children)
           which = true
-          note()
+          note(inner.children)
         }
         Item { id: one; objectName: "one" }
         Item { id: two; objectName: "two" }
         Item { id: other; objectName: "other" }
-        Item { id: own; objectName: "own" }
         Item { id: inner<bound> }
         <given>
       }
@@ -215,32 +193,21 @@ Feature: A state or a Binding gives an item other children for a while
     Given the QML:
       """qml
       import QtQuick
-      Item {
+      Noted {
         id: root
         objectName: "root"
-        width: 100; height: 100
-        property bool on: false
-        property bool which: false
-        property bool second: false
-        property string seen: ""
-        // The names of the entries, then how many items have it for parent.
-        function note() {
-          let names = []
-          for (let i = 0; i < inner.children.length; ++i) names.push(inner.children[i].objectName)
-          const held = [own, one, two, other].filter(o => o.parent === inner).length
-          seen += (seen ? " " : "") + names + ":" + held
-        }
+        holder: inner
+        items: [own, two, other]
         function move() {
           on = true
-          note()
+          note(inner.children)
           second = true
-          note()
+          note(inner.children)
           second = false
-          note()
+          note(inner.children)
           on = false
-          note()
+          note(inner.children)
         }
-        Item { id: one; objectName: "one" }
         Item { id: two; objectName: "two" }
         Item { id: other; objectName: "other" }
         Item {
@@ -265,29 +232,20 @@ Feature: A state or a Binding gives an item other children for a while
     Given the QML:
       """qml
       import QtQuick
-      Item {
+      Noted {
         id: root
         objectName: "root"
-        width: 100; height: 100
-        property bool on: false
-        property bool second: false
-        property string seen: ""
-        // The names of the entries, then how many items have it for parent.
-        function note() {
-          let names = []
-          for (let i = 0; i < inner.children.length; ++i) names.push(inner.children[i].objectName)
-          const held = [own, two, other].filter(o => o.parent === inner).length
-          seen += (seen ? " " : "") + names + ":" + held
-        }
+        holder: inner
+        items: [own, two, other]
         function move() {
           <given>
           on = true
           second = true
-          note()
+          note(inner.children)
           <first> = false
-          note()
+          note(inner.children)
           <then> = false
-          note()
+          note(inner.children)
         }
         Item { id: own; objectName: "own" }
         Item { id: two; objectName: "two" }
@@ -328,23 +286,16 @@ Feature: A state or a Binding gives an item other children for a while
       """qml
       import QtQuick
       import QtQuick.Controls.Basic
-      Item {
+      Noted {
         id: root
         objectName: "root"
-        width: 100; height: 100
-        property bool on: false
-        property string seen: ""
-        function note() {
-          let names = []
-          for (let i = 0; i < pane.contentChildren.length; ++i) names.push(pane.contentChildren[i].objectName)
-          const held = [own, other].filter(o => o.parent === pane.contentItem).length
-          seen += (seen ? " " : "") + names + ":" + held
-        }
+        holder: pane.contentItem
+        items: [own, other]
         function move() {
           on = true
-          note()
+          note(pane.contentChildren)
           on = false
-          note()
+          note(pane.contentChildren)
         }
         Item { id: other; objectName: "other" }
         Pane {
