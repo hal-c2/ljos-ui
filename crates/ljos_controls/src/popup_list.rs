@@ -99,6 +99,9 @@ pub(crate) struct ListState {
     /// The last of those lists went, and the next turn sees whether another
     /// came.
     lists_went: Cell<bool>,
+    /// It went while the popup was closed, or was closing: the control has
+    /// the rows to make at the next opening.
+    rows_due: Cell<bool>,
 }
 
 /// What is known of the order of the rows among the children of the item
@@ -384,7 +387,7 @@ fn popup_shown(k: &'static ListKind, engine: &Engine, owner: ObjectId) {
             // A list in the content item may have its model only while the
             // popup is visible.
             if let Some(st) = (k.state)(engine, owner)
-                && look_for_lists(k, engine, owner, &st)
+                && (look_for_lists(k, engine, owner, &st) || st.rows_due.get())
             {
                 resource(k, engine, owner, &st);
             }
@@ -635,8 +638,12 @@ fn views_changed(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &Li
     }
     // One list handing over to another has the model last, or first. The
     // rows are made for the content item only when none came by the next
-    // turn, and none for a popup that is closed: opening it looks again.
-    if !is_open(k, engine, owner) || st.lists_went.replace(true) {
+    // turn, and none for a popup that is closed: opening it does.
+    if !is_open(k, engine, owner) {
+        lists_gone(st);
+        return;
+    }
+    if st.lists_went.replace(true) {
         return;
     }
     engine.call_at(engine.now(), move |e| {
@@ -644,10 +651,22 @@ fn views_changed(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &Li
             return;
         };
         st.lists_went.set(false);
-        if is_open(k, e, owner) && look_for_lists(k, e, owner, &st) {
-            resource(k, e, owner, &st);
+        if is_open(k, e, owner) {
+            if look_for_lists(k, e, owner, &st) {
+                resource(k, e, owner, &st);
+            }
+        } else if lists_inside(k, e, owner, &st).is_empty() {
+            lists_gone(&st);
         }
     });
+}
+
+/// Forgets the lists that went from a closed popup, whose rows the control
+/// makes at the next opening.
+fn lists_gone(st: &ListState) {
+    if !st.inner_lists.take().is_empty() {
+        st.rows_due.set(true);
+    }
 }
 
 /// Whether a list shows the rows: the popup's content item, or one in it.
@@ -979,6 +998,7 @@ fn resource(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListSta
         return;
     };
     look_for_lists(k, engine, owner, st);
+    st.rows_due.set(false);
     let in_view = shown_in_list(k, engine, owner, st);
     // The rows of `delegateModel`, so that a row is one object wherever
     // it is shown.
