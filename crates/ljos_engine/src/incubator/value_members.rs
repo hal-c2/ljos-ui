@@ -28,7 +28,7 @@ use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::member_aliases::member_refusal;
 use crate::types::TypeTag;
-use crate::value::Value;
+use crate::value::{GivenMembers, Value};
 use crate::value_custom::member_type;
 
 /// How many properties are noted before those whose binding is gone are
@@ -54,7 +54,7 @@ pub(crate) enum Give {
 /// What the members are put on.
 #[derive(Clone)]
 enum Start {
-    Value(Value),
+    Value(GivenMembers),
     /// The binding of the whole property (`font: other.font`), run first.
     Whole(Whole),
 }
@@ -193,7 +193,7 @@ type WeakMembers = Weak<RefCell<ValueMembers>>;
 
 impl ValueMembers {
     pub(crate) fn on_value(ty: TypeTag, v: Value) -> Self {
-        Self::new(ty, Start::Value(v))
+        Self::new(ty, Start::Value(GivenMembers::new(v)))
     }
 
     fn new(ty: TypeTag, start: Start) -> Self {
@@ -214,9 +214,7 @@ impl ValueMembers {
         self.bound.retain(|b| b.name != name);
         match &mut self.start {
             Start::Value(on) => {
-                if let Some(with) = on.with_member(&self.ty, name, &v) {
-                    *on = with;
-                }
+                on.give(&self.ty, name, &v);
             }
             Start::Whole(_) => {
                 self.fixed.retain(|(n, _)| *n != name);
@@ -276,29 +274,30 @@ impl ValueMembers {
 
     /// The value as its last run left it, which nothing shows under a
     /// cover. None where the whole has given none yet.
-    pub(crate) fn stands(&self) -> Option<Value> {
+    pub(crate) fn stands(&self) -> Option<GivenMembers> {
         let start = match &self.start {
             Start::Value(v) => v.clone(),
-            Start::Whole(whole) => whole.last.clone()?,
+            Start::Whole(whole) => GivenMembers::new(whole.last.clone()?),
         };
         Some(self.put_on(start))
     }
 
     /// `v` with each member as it was last given.
-    fn put_on(&self, v: Value) -> Value {
+    fn put_on(&self, mut v: GivenMembers) -> GivenMembers {
         let bound = self.bound.iter();
         let bound = bound.filter_map(|b| Some((&b.name, b.last.as_ref()?)));
         let fixed = self.fixed.iter().map(|(name, v)| (name, v));
-        fixed.chain(bound).fold(v, |on, (name, v)| {
-            on.with_member(&self.ty, name, v).unwrap_or(on)
-        })
+        for (name, last) in fixed.chain(bound) {
+            v.give(&self.ty, name, last);
+        }
+        v
     }
 
     /// What was bound whole is `v` from now on; the bound members stay.
     pub(crate) fn end_whole(&mut self, v: Value) {
         if matches!(self.start, Start::Whole(_)) {
             self.going.edited = true;
-            self.start = Start::Value(v);
+            self.start = Start::Value(GivenMembers::new(v));
             self.fixed.clear();
         }
     }
@@ -306,7 +305,7 @@ impl ValueMembers {
     /// The value, where nothing in it follows anything any more.
     pub(crate) fn settled(&self) -> Option<Value> {
         match &self.start {
-            Start::Value(v) if self.bound.is_empty() => Some(v.clone()),
+            Start::Value(v) if self.bound.is_empty() => Some(v.clone().into_value()),
             _ => None,
         }
     }
@@ -373,10 +372,11 @@ impl ValueMembers {
             Start::Value(v) => v,
             Start::Whole(whole) => {
                 let w = Self::run_whole(this, e, (obj, prop), &ty, whole, held);
-                this.borrow()
-                    .fixed
-                    .iter()
-                    .fold(w, |w, (name, v)| w.with_member(&ty, name, v).unwrap_or(w))
+                let mut w = GivenMembers::new(w);
+                for (name, v) in &this.borrow().fixed {
+                    w.give(&ty, name, v);
+                }
+                w
             }
         };
         loop {
@@ -405,7 +405,7 @@ impl ValueMembers {
         if changes_it {
             e.graph().self_read();
         }
-        Some(v)
+        Some(v.into_value())
     }
 
     /// Runs what a member is bound to. `v` with what that gave, or with what
@@ -416,8 +416,8 @@ impl ValueMembers {
         (obj, prop): (ObjectId, PropIndex),
         ty: &TypeTag,
         Turn { id, name, give }: Turn,
-        v: Value,
-    ) -> Value {
+        mut v: GivenMembers,
+    ) -> GivenMembers {
         let mv = match &give {
             Give::Code(code) => {
                 let (i, expr) = code.get();
@@ -458,18 +458,19 @@ impl ValueMembers {
         let Some(b) = m.bound.iter_mut().find(|b| b.id == id) else {
             return v;
         };
-        let with = mv.as_ref().map(|mv| v.given_member(ty, &name, mv));
+        let with = mv.as_ref().map(|mv| v.take(ty, &name, mv));
         let why = match with {
-            Some(Ok(with)) => {
+            Some(Ok(())) => {
                 b.last = mv;
                 b.refused = None;
-                return with;
+                return v;
             }
             Some(Err(why)) if held || b.refused != mv => Some(why),
             _ => None,
         };
-        let last = b.last.as_ref();
-        let with = last.and_then(|last| v.with_member(ty, &name, last));
+        if let Some(last) = &b.last {
+            v.give(ty, &name, last);
+        }
         if let Some(why) = why {
             b.refused = mv;
             drop(m);
@@ -486,7 +487,7 @@ impl ValueMembers {
             };
             e.warn(msg);
         }
-        with.unwrap_or(v)
+        v
     }
 
     /// [`ValueMembers::follow`], given by a script the run going on runs.
@@ -517,7 +518,7 @@ impl ValueMembers {
             m.going.depth += 1;
             (m.ty.clone(), turn, on)
         };
-        let on = on.unwrap_or_else(|| e.peek(obj, prop));
+        let on = on.unwrap_or_else(|| GivenMembers::new(e.peek(obj, prop)));
         // The member whose script this is asks after its own reads only.
         let read_it = g.take_self_read();
         Self::run_member(this, e, (obj, prop), &ty, turn, on);
@@ -612,7 +613,7 @@ impl Engine {
         }
         let stands = members.borrow().stands();
         match stands {
-            Some(v) => self.write_internal(obj, prop, v, WriteKind::Layout),
+            Some(v) => self.write_internal(obj, prop, v.into_value(), WriteKind::Layout),
             None => Ok(()),
         }
     }
@@ -752,7 +753,10 @@ impl Engine {
                     Some(pb) => Start::whole(self.reload_code(inst, pb.expr)),
                     None => match self.component_whole(inst, on, (obj, prop)) {
                         Some(code) => Start::whole(code),
-                        None => Start::Value(self.untrack(|| self.read(obj, prop))),
+                        None => {
+                            let now = self.untrack(|| self.read(obj, prop));
+                            Start::Value(GivenMembers::new(now))
+                        }
                     },
                 };
                 own.insert(RefCell::new(ValueMembers::new(ty.clone(), start)))

@@ -244,6 +244,11 @@ fn an_alias_has_the_type_of_the_components_object_and_not_of_a_templates() {
         "property Component made: Timer { id: label }",
         "Template { Timer { id: label } }",
         "Named { made: Timer { id: label } }",
+        // Of types the runtime does not know, whose names have to do.
+        "Instantiator { Timer { id: label } }",
+        "DelegateModel { Timer { id: label } }",
+        "DelegateChoice { Timer { id: label } }",
+        "TreeRepeater { Timer { id: label } }",
     ] {
         for (one, two) in [(own, template), (template, own)] {
             let source = format!(

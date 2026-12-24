@@ -780,11 +780,18 @@ pub(crate) fn record_field(fields: &[(crate::atom::Atom, Value)], name: &str) ->
 /// object has it.
 fn color_field(c: Color, name: &str) -> Option<Value> {
     let part = |ch: u16| Some(Value::Real(f64::from((f64::from(ch) / 65535.0) as f32)));
+    let of = |parts: [f64; 3], at: usize| Some(Value::Real(parts[at]));
     match name {
         "r" => part(c.r),
         "g" => part(c.g),
         "b" => part(c.b),
         "a" => part(c.a),
+        "hsvHue" => of(c.hsv(), 0),
+        "hsvSaturation" => of(c.hsv(), 1),
+        "hsvValue" => of(c.hsv(), 2),
+        "hslHue" => of(c.hsl(), 0),
+        "hslSaturation" => of(c.hsl(), 1),
+        "hslLightness" => of(c.hsl(), 2),
         "valid" => Some(Value::Bool(c.is_valid())),
         _ => None,
     }

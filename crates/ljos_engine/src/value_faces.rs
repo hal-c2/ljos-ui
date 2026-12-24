@@ -941,13 +941,22 @@ pub(crate) const COLORS: &str = r##"
     value: function (member, value) {
       const c = this;
       const pick = (name) => (name === member ? value : c[name]);
+      // Qt 6.12.1: a hue or another of the three out of range leaves no
+      // colour, unlike in `Qt.hsva`, which bounds it. A hue of -1 is the
+      // one a grey has.
+      const byHue = (of, hue, saturation, last) => {
+        const n = f32(Number(value));
+        if (!((n >= 0 && n <= 1) || (member === hue && n === -1))) return make(0, 0, 0, U, false);
+        const part = (name) => (name === member ? n : c[name]);
+        return of(part(hue), part(saturation), part(last), c.a);
+      };
       switch (member) {
         case "r": case "g": case "b": case "a":
           return rgba(pick("r"), pick("g"), pick("b"), pick("a"));
         case "hsvHue": case "hsvSaturation": case "hsvValue":
-          return hsva(pick("hsvHue"), pick("hsvSaturation"), pick("hsvValue"), c.a);
+          return byHue(hsva, "hsvHue", "hsvSaturation", "hsvValue");
         case "hslHue": case "hslSaturation": case "hslLightness":
-          return hsla(pick("hslHue"), pick("hslSaturation"), pick("hslLightness"), c.a);
+          return byHue(hsla, "hslHue", "hslSaturation", "hslLightness");
         case "valid":
           throw new TypeError("Cannot assign to read-only property \"valid\"");
         default:

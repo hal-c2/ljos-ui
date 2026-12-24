@@ -154,6 +154,155 @@ Feature: What a file gives the members of a value
       | red       | hslSaturation | 0.5   | #bf4040   |
       | red       | hslLightness  | 0.25  | #800000   |
 
+  Scenario Outline: A file gives a colour one of them: <from>, <member>: <value>
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        component Card: Item {
+          property color c: "<from>"
+          property alias tint: inner.c
+          Item { id: inner; property color c: "<from>" }
+        }
+        property real given: <value>
+        Card { objectName: "dotted"; c.<member>: <value>; tint.<member>: <value> }
+        Card { objectName: "grouped"; c { <member>: <value> } }
+        Card { objectName: "bound"; c.<member>: root.given; tint.<member>: root.given }
+      }
+      """
+    Then the property "c" of "dotted" is "<shown>"
+    And the property "tint" of "dotted" is "<shown>"
+    And the property "c" of "grouped" is "<shown>"
+    And the property "c" of "bound" is "<shown>"
+    And the property "tint" of "bound" is "<shown>"
+
+    Examples:
+      | from      | member        | value | shown     |
+      | red       | hsvHue        | 0.5   | #00ffff   |
+      | red       | hsvSaturation | 0.5   | #ff7f7f   |
+      | #80ff0000 | hsvValue      | 0.5   | #80800000 |
+      | red       | hslHue        | 0.5   | #00ffff   |
+      | red       | hslSaturation | 0.5   | #bf4040   |
+      | red       | hslLightness  | 0.25  | #800000   |
+      | #336699   | hsvHue        | 0.1   | #997033   |
+      | #336699   | hsvSaturation | 0.25  | #738699   |
+      | #80336699 | hsvValue      | 0.9   | #804d99e6 |
+      | #336699   | hslHue        | 0.1   | #997033   |
+      | #336699   | hslSaturation | 0.9   | #0a66c2   |
+      | #80336699 | hslLightness  | 0.7   | #808cb3d9 |
+
+  Scenario Outline: A state or an animation gives a colour its <member>
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        component Card: Item { property color c: "#336699" }
+        Card { id: stated; objectName: "stated" }
+        Card {
+          objectName: "moved"
+          NumberAnimation on c.<member> { to: <value>; duration: 1 }
+        }
+        states: State {
+          name: "given"
+          PropertyChanges { stated.c.<member>: <value> }
+        }
+        Component.onCompleted: state = "given"
+      }
+      """
+    Then the property "c" of "stated" is "<shown>"
+    And the property "c" of "moved" becomes "<shown>" within 5000 milliseconds
+
+    Examples:
+      | member        | value | shown   |
+      | hsvHue        | 0.1   | #997033 |
+      | hsvSaturation | 0.25  | #738699 |
+      | hslHue        | 0.1   | #997033 |
+      | hslSaturation | 0.9   | #0a66c2 |
+
+  Scenario Outline: A colour given <given> is <shown>
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property string seen
+        component Card: Item { property color c<from> }
+        Card { id: card; c { <given> } }
+        Component.onCompleted: seen = "" + card.c
+      }
+      """
+    Then the property "seen" of "root" is "<shown>"
+
+    Examples: A grey has no hue, and takes none by its saturation
+      | from      | given                                       | shown     |
+      | : "gray"  | hsvHue: 0.5                                 | #808080   |
+      | : "gray"  | hsvSaturation: 0.5                          | #808080   |
+      | : "gray"  | hslSaturation: 0.5                          | #808080   |
+      | : "black" | hsvValue: 0.5                               | #808080   |
+
+    Examples: Members given together keep the hue, also where there is no colour yet
+      | from      | given                                       | shown     |
+      |           | hsvHue: 0.5; hsvSaturation: 1; hsvValue: 1  | #00ffff   |
+      |           | hsvValue: 1; hsvSaturation: 1; hsvHue: 0.5  | #00ffff   |
+      |           | hslHue: 0.5; hslSaturation: 1; hslLightness: 0.5 | #00ffff |
+      |           | hsvSaturation: 1; hsvValue: 1               | #ff0000   |
+      | : "gray"  | hsvHue: 0.5; hsvSaturation: 1               | #008080   |
+
+    Examples: -1 is a grey's hue, and any other number out of range leaves no colour
+      | from      | given                                       | shown     |
+      | : "red"   | hsvHue: -1                                  | #ffffff   |
+      | : "red"   | hslHue: -1                                  | #808080   |
+      | : "red"   | hsvHue: 1.5                                 | #000000   |
+      | : "red"   | hsvSaturation: -0.5                         | #000000   |
+
+  Scenario Outline: A script that gives a colour <member>: <value> gives <shown>
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        objectName: "root"
+        property color c: "<from>"
+        property bool valid
+        Component.onCompleted: { c.<member> = <value>; valid = c.valid }
+      }
+      """
+    Then the property "c" of "root" is "<shown>"
+    And the property "valid" of "root" is <valid>
+
+    Examples:
+      | from      | member        | value     | shown     | valid |
+      | gray      | hsvSaturation | 0.5       | #808080   | true  |
+      | gray      | hslSaturation | 0.5       | #808080   | true  |
+      | #80336699 | hsvHue        | -1        | #80999999 | true  |
+      | #80336699 | hslHue        | -1        | #80666666 | true  |
+      | #80336699 | hsvHue        | -0.25     | #000000   | false |
+      | #80336699 | hsvValue      | 1.5       | #000000   | false |
+      | #80336699 | hslLightness  | 2         | #000000   | false |
+      | #80336699 | hsvHue        | undefined | #000000   | false |
+
+  Scenario: An alias of a colour's hue, saturation or lightness reads it
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property color c: "#336699"
+        property alias hue: root.c.hsvHue
+        property alias saturation: root.c.hsvSaturation
+        property alias light: root.c.hslLightness
+        property string seen
+        Component.onCompleted:
+          seen = [hue, saturation, light].map((n) => n.toFixed(4)).join(" ")
+      }
+      """
+    Then the property "seen" of "root" is "0.5833 0.6667 0.4000"
+
   Scenario Outline: An object made of a text that gives a value <what> is refused
     Given the QML:
       """qml

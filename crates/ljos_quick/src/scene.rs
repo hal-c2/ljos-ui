@@ -5644,11 +5644,12 @@ fn mouse_canceled(engine: &Engine, m: ObjectId) {
 /// press that left it is given up.
 // Qt 6.12.1: so with DragThreshold too, whose documentation speaks of the
 // distance only. A `margin` makes it the item's rectangle with that much
-// around it, for a Shape that takes points by its fill as well.
+// around it, for a Shape that takes points by its fill as well. One below 0
+// makes it no smaller.
 fn over_tap_target(engine: &Engine, h: ObjectId, pos: kurbo::Point) -> bool {
     engine.is_alive(h)
         && crate::input::tap_handler_target(engine, h).is_some_and(|item| {
-            let margin = num(engine, h, TapHandler::MARGIN.index);
+            let margin = num(engine, h, TapHandler::MARGIN.index).max(0.0);
             crate::handlers::reaches(engine, item, pos, margin)
                 && (margin > 0.0
                     || crate::shapes::takes_pointer(engine, item, || {

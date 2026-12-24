@@ -22,7 +22,7 @@ use crate::ids::{ObjectId, PropIndex};
 use crate::incubator::value_members::{Give, ValueMembers};
 use crate::object::AliasTarget;
 use crate::types::{ConvertError, TypeTag, describe};
-use crate::value::Value;
+use crate::value::{GivenMembers, Value};
 
 /// Why a value of the type `ty` does not take `v` as its member `member`.
 pub(crate) fn member_refusal(ty: &TypeTag, member: &str, v: &Value) -> ConvertError {
@@ -38,6 +38,14 @@ impl Value {
     /// has a member `name` to set ([`Value::has_member`]).
     pub fn given_member(&self, ty: &TypeTag, name: &str, v: &Value) -> Result<Value, ConvertError> {
         self.with_member(ty, name, v)
+            .ok_or_else(|| member_refusal(ty, name, v))
+    }
+}
+
+impl GivenMembers {
+    /// [`GivenMembers::give`], or why the member does not take `v`.
+    pub fn take(&mut self, ty: &TypeTag, name: &str, v: &Value) -> Result<(), ConvertError> {
+        self.give(ty, name, v)
             .ok_or_else(|| member_refusal(ty, name, v))
     }
 }
@@ -127,6 +135,7 @@ impl Engine {
             // A covered binding does not run.
             let bound = self.members_bound(obj, prop);
             let stands = bound.and_then(|members| members.borrow().stands());
+            let stands = stands.map(GivenMembers::into_value);
             stands.or_else(|| self.covered_value(obj, prop))
         });
         under
@@ -188,11 +197,12 @@ impl Engine {
             let v = self.plain(v);
             // What this run has given, which may not show yet.
             let stands = members.borrow().stands();
-            let whole = stands.unwrap_or_else(|| self.value_written_on(to, tp));
-            let whole = whole.given_member(&ty, &member, &v)?;
+            let mut whole =
+                stands.unwrap_or_else(|| GivenMembers::new(self.value_written_on(to, tp)));
+            whole.take(&ty, &member, &v)?;
             {
                 let mut m = members.borrow_mut();
-                m.end_whole(whole);
+                m.end_whole(whole.into_value());
                 m.fix(&member, v);
             }
             return self.show_members(to, tp, &members);

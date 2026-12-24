@@ -435,6 +435,40 @@ fn a_tap_let_go_in_the_margin_of_its_handler_taps() {
     }
 }
 
+/// Where a tap may be let go ends just before the chip's far edge, at 80,
+/// and with a margin just on the margin's. One below 0 takes nothing away.
+#[test]
+fn the_far_edge_is_off_the_item_and_in_the_margin() {
+    for policy in 0..4 {
+        for (margin, x, taps) in [
+            (0.0, 79, 1.0),
+            (0.0, 80, 0.0),
+            (3.0, 80, 1.0),
+            (3.0, 83, 1.0),
+            (3.0, 84, 0.0),
+            (-4.0, 79, 1.0),
+            (-4.0, 80, 0.0),
+        ] {
+            let app = load(WATCH);
+            let tap = app.find("tap");
+            app.engine
+                .write_by_name(tap, "gesturePolicy", Value::Int(policy))
+                .expect("gesturePolicy");
+            app.engine
+                .write_by_name(tap, "margin", Value::Real(margin))
+                .expect("margin");
+            app.touch(Phase::Down, 76, 56);
+            app.touch(Phase::Move, x, 56);
+            app.touch(Phase::Up, x, 56);
+            assert_eq!(
+                app.num("root", "presses"),
+                taps,
+                "policy {policy}, margin {margin}, let go at {x}"
+            );
+        }
+    }
+}
+
 /// A finger that leaves the chip and comes back before it lifts taps only
 /// where the policy asks no more than where it lifts.
 #[test]
