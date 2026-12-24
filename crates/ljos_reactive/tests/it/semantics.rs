@@ -4,8 +4,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_reactive::{
-    Diagnostic, Graph, NodeId, NodeState, Options, OverrideValue, Provenance, ReactiveError,
-    Reader, RestoreMode, WriteKind,
+    Diagnostic, Graph, Leftover, NodeId, NodeState, Options, OverrideValue, Provenance,
+    ReactiveError, Reader, RestoreMode, WriteKind,
 };
 
 type Log<T> = Rc<RefCell<Vec<T>>>;
@@ -1005,7 +1005,7 @@ fn what_is_given_over_an_owners_value_stays_when_it_lets_go() {
     let a = g
         .push_override_to_let_go(x, OverrideValue::Value(5))
         .unwrap();
-    assert_eq!(g.let_go_override(x, a, LET_GO), Ok(None));
+    assert_eq!(g.let_go_override(x, a, LET_GO), Ok(Leftover::Gone));
     assert_eq!(g.get(x), 10);
     assert!(g.is_bound(x));
 
@@ -1097,7 +1097,7 @@ fn letting_go_under_another_override_leaves_what_was_given_beneath_it() {
     let a = push(50);
     g.set(x, 77);
     let b = push(60);
-    assert_eq!(g.let_go_override(x, a, LET_GO), Ok(None));
+    assert_eq!(g.let_go_override(x, a, LET_GO), Ok(Leftover::Left(None)));
     assert_eq!(g.get(x), 60);
     g.let_go_override(x, b, LET_GO).unwrap();
     assert_eq!(g.get(x), 77);
@@ -1119,8 +1119,8 @@ fn letting_go_under_another_override_leaves_what_was_given_beneath_it() {
     let (a, b) = (push(50), push(60));
     g.set(x, 77);
     let c = push(80);
-    assert_eq!(g.let_go_override(x, b, LET_GO), Ok(Some(a)));
-    assert_eq!(g.let_go_override(x, c, LET_GO), Ok(Some(a)));
+    assert_eq!(g.let_go_override(x, b, LET_GO), Ok(Leftover::Left(Some(a))));
+    assert_eq!(g.let_go_override(x, c, LET_GO), Ok(Leftover::Gone));
     assert_eq!(g.get(x), 77);
     g.let_go_override(x, a, LET_GO).unwrap();
     assert_eq!(g.get(x), 77);
@@ -1189,6 +1189,29 @@ fn where_the_mode_brings_nothing_back_an_owners_content_stays() {
 }
 
 #[test]
+fn an_owner_that_lets_go_as_what_was_given_runs_brings_back_the_propertys_own() {
+    let g = Graph::new();
+    let r = g.root();
+    let own = g.property(r, 10).unwrap();
+    let x = g.binding(r, 0, move |g| g.get(own)).unwrap();
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(5))
+        .unwrap();
+    let left = Rc::new(RefCell::new(None));
+    let l = left.clone();
+    g.bind(x, move |g| {
+        *l.borrow_mut() = Some(g.let_go_override(x, a, LET_GO));
+        30
+    })
+    .unwrap();
+    g.get(x);
+    assert_eq!(*left.borrow(), Some(Ok(Leftover::Gone)));
+    assert_eq!(g.get(x), 10);
+    g.set(own, 11);
+    assert_eq!(g.get(x), 11);
+}
+
+#[test]
 fn a_step_over_an_owners_value_stays_when_it_lets_go() {
     for how in [WriteKind::Animation, WriteKind::Host, WriteKind::Layout] {
         let g = Graph::new();
@@ -1221,7 +1244,7 @@ fn an_owner_leaves_nothing_on_a_cover_or_a_hold() {
         .push_override_to_let_go(x, OverrideValue::Value(5))
         .unwrap();
     g.set(x, 7);
-    assert_eq!(g.let_go_override(x, a, LET_GO), Ok(Some(held)));
+    assert_eq!(g.let_go_override(x, a, LET_GO), Ok(Leftover::Gone));
     assert_eq!(g.get(x), 1);
     g.remove_override(x, held, LET_GO).unwrap();
     assert_eq!(g.get(x), 10);

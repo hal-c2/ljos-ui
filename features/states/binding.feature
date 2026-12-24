@@ -572,6 +572,29 @@ Feature: The Binding element
         | a member is written         | px = 77                  | 60 77 77 77b 77b |
         | a member is given a binding | px = Qt.binding(() => k) | 60 30 31 31b 32b |
 
+    Scenario: A member's binding that turns the Binding off as it runs leaves the others bound
+      Given the QML:
+        """qml
+        import QtQuick
+        Text {
+          id: root; objectName: "root"
+          property int own: 10
+          property bool on: true
+          property alias px: root.font.pixelSize
+          property alias bold: root.font.bold
+          property string seen
+          font.pixelSize: own
+          Binding { target: root; property: "font"; value: Qt.font({ pixelSize: 50 }); when: root.on }
+          function look() { seen += (seen ? " " : "") + px + (bold ? "b" : "") }
+          function run() {
+            px = Qt.binding(() => { root.on = false; return 30 }); look()
+            own = 11; look(); bold = true; look(); own = 12; look()
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "seen" of "root" is "10 11 11b 12b"
+
     Scenario: What an animation, a Behavior, a positioner or the user gives over the value stays
       Given the QML:
         """qml

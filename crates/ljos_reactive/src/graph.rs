@@ -16,9 +16,9 @@ use ljos_runtime::room;
 use ljos_runtime::slots::{Slots, Table};
 
 use crate::types::{
-    BindingFn, Census, Change, Diagnostic, EffectFn, NodeId, NodeKind, NodeState, Options,
-    OverrideId, OverrideValue, Provenance, ReactiveError, Reader, RestoreMode, ScopeId, Stats,
-    WriteKind,
+    BindingFn, Census, Change, Diagnostic, EffectFn, Leftover, NodeId, NodeKind, NodeState,
+    Options, OverrideId, OverrideValue, Provenance, ReactiveError, Reader, RestoreMode, ScopeId,
+    Stats, WriteKind,
 };
 
 /// One end of a dependency edge, stored on both nodes.
@@ -3197,20 +3197,20 @@ impl<V: Clone + 'static> Graph<V> {
     ///
     /// Under another override the same is left on the layer beneath, for
     /// when the other goes. Over a cover or a hold the property is not the
-    /// layer's to leave anything on. Returns that layer beneath, `None` for
-    /// the property's own.
+    /// layer's to leave anything on. Returns whether anything was left, and
+    /// where.
     pub fn let_go_override(
         &self,
         n: NodeId,
         id: OverrideId,
         mode: RestoreMode,
-    ) -> Result<Option<OverrideId>, ReactiveError> {
+    ) -> Result<Leftover, ReactiveError> {
         // A binding given over the owner's value is compared by what it
         // gives, which it may not have worked out yet.
         if self.is_bound_over_a_value(n, id)? {
             self.try_get_untracked(n)?;
         }
-        let (under, left) = {
+        let left = {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
             let was = provenance_in(i, n);
@@ -3242,7 +3242,7 @@ impl<V: Clone + 'static> Graph<V> {
             let below = p.layer(beneath);
             let goes = owners && mode.restores(matches!(below.content, Content::Binding(_)));
             if goes || below.cover || below.hold {
-                (under, None)
+                None
             } else {
                 let removed = p.overrides.remove(idx);
                 if let Some(idx) = beneath {
@@ -3258,19 +3258,17 @@ impl<V: Clone + 'static> Graph<V> {
                 // node, and it goes on living there.
                 let old = core::mem::replace(&mut below.content, removed.layer.content);
                 i.tell_if_set(n, was);
-                (under, Some((old, removed.last)))
+                Some((under, (old, removed.last)))
             }
         };
-        match left {
-            // Outside the borrow: dropping a value may run the embedder's
-            // code.
-            Some(old) => {
-                drop(old);
-                self.flush_if_idle();
-            }
-            None => self.remove_override(n, id, mode)?,
-        }
-        Ok(under)
+        let Some((under, old)) = left else {
+            self.remove_override(n, id, mode)?;
+            return Ok(Leftover::Gone);
+        };
+        // Outside the borrow: dropping a value may run the embedder's code.
+        drop(old);
+        self.flush_if_idle();
+        Ok(Leftover::Left(under))
     }
 
     /// Whether the override `id` is on top with a binding someone gave over

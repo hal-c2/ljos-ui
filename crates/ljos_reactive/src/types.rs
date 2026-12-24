@@ -36,6 +36,18 @@ pub struct Reader {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct OverrideId(pub(crate) u64);
 
+/// What became of what an override held once its owner let go
+/// ([`Graph::let_go_override`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Leftover {
+    /// It went with the override: what is beneath is as it was, or the
+    /// value the property has.
+    Gone,
+    /// It is now what the layer beneath holds: that override, or `None` for
+    /// the property's own.
+    Left(Option<OverrideId>),
+}
+
 /// The colour of a node in the push-pull algorithm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NodeState {

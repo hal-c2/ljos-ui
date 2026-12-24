@@ -152,7 +152,7 @@ fn panicking() -> bool {
 
 pub use graph::{BatchLift, Changed, Graph, LevelGuard, MAX_JOURNAL, ObserverHold, ScopeHandle};
 pub use types::{
-    BindingFn, Census, Change, Diagnostic, EffectFn, NodeId, NodeKind, NodeState, Options,
-    OverrideId, OverrideValue, Provenance, ReactiveError, Reader, RestoreMode, ScopeId, Stats,
-    WriteKind,
+    BindingFn, Census, Change, Diagnostic, EffectFn, Leftover, NodeId, NodeKind, NodeState,
+    Options, OverrideId, OverrideValue, Provenance, ReactiveError, Reader, RestoreMode, ScopeId,
+    Stats, WriteKind,
 };
