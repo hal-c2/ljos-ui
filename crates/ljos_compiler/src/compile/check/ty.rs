@@ -3,7 +3,7 @@
 //! number and the same type is made once.
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ljos_ir::number::number_to_string;
 
@@ -1781,6 +1781,9 @@ pub(crate) struct Arena {
     /// The object type of the object types in each `Kind::Meet` that has
     /// any: their intersection, or the one there is.
     joint: HashMap<Ty, Ty>,
+    /// Each `Kind::Meet` that no value is of, as `Met::never` says it of an
+    /// intersection of object types.
+    valueless: HashSet<Ty>,
 }
 
 /// An interface by the object type of its members, its name and the
@@ -1836,6 +1839,7 @@ impl Arena {
             meets: HashMap::new(),
             met: HashMap::new(),
             joint: HashMap::new(),
+            valueless: HashSet::new(),
         };
         for kind in [
             Kind::Error,
@@ -2394,6 +2398,9 @@ impl Arena {
                 self.joint.insert(met, joint);
             }
             self.met.insert(key, met);
+            if self.leave_no_value(&parts) {
+                self.valueless.insert(met);
+            }
             return met;
         }
         let (members, never) = self.joined(&objects);
@@ -2416,6 +2423,63 @@ impl Arena {
         );
         self.met.insert(key, met);
         met
+    }
+
+    /// Whether no value is of all of `parts`, which are not all object
+    /// types: one of their members leaves none, as `joined` tells it. A type
+    /// parameter has the members of what it `extends`.
+    fn leave_no_value(&mut self, parts: &[Ty]) -> bool {
+        let bound = |ty: Ty| match self.kind(ty) {
+            Kind::Param { constraint, .. } => Some(*constraint),
+            Kind::NoInfer(param) => Some(*param),
+            _ => None,
+        };
+        if parts.iter().any(|ty| bound(*ty).is_some()) {
+            let bounds: Vec<Ty> = parts.iter().map(|ty| bound(*ty).unwrap_or(*ty)).collect();
+            let met = self.meet(bounds);
+            return self.is_never(met);
+        }
+        let mut shapes: Vec<Ty> = Vec::with_capacity(parts.len());
+        for part in parts {
+            shapes.extend(self.told_by(*part));
+        }
+        shapes.len() > 1 && self.joined(&shapes).1
+    }
+
+    /// The object type of the members of `ty` that a literal type may tell
+    /// it by: all of an object type's, and of a string's, an array's, a
+    /// tuple's and a `Map`'s those that are no methods. tsc makes no
+    /// `never` of a method beside a literal, nor of what a function has.
+    fn told_by(&mut self, ty: Ty) -> Option<Ty> {
+        let field = |name: &str, ty: Ty, optional: bool| Field {
+            name: name.into(),
+            ty,
+            optional,
+            readonly: false,
+            symbol: false,
+            numeric: false,
+        };
+        let fields = match self.kind(ty) {
+            Kind::Record(_) | Kind::Indexed(_) => return Some(ty),
+            Kind::String | Kind::Color | Kind::Str(_) | Kind::Template(_) | Kind::Array { .. } => {
+                vec![field("length", Ty::NUMBER, false)]
+            }
+            Kind::Tuple(tuple) => {
+                let mut fields = vec![field("length", tuple.length, false)];
+                for at in 0..tuple.elems.len() {
+                    if let Some((ty, optional)) = tuple.member(at) {
+                        fields.push(field(&at.to_string(), ty, optional));
+                    }
+                }
+                fields
+            }
+            Kind::Map { .. } => vec![field("size", Ty::NUMBER, false)],
+            _ => return None,
+        };
+        Some(self.object(Indexed {
+            fields: fields.into_boxed_slice(),
+            ..Indexed::default()
+        }))
     }
 
     /// The members of all of `objects`, and whether one of them leaves the
@@ -2513,9 +2577,12 @@ impl Arena {
 
     /// Whether no value is of `ty`: `never`, or an intersection tsc makes
     /// `never` of. It stays the object type of its members, so that an
-    /// object literal given to it is refused at the member at fault.
+    /// object literal given to it is refused at the member at fault, and one
+    /// that is not only object types stays as written.
     pub(crate) fn is_never(&self, ty: Ty) -> bool {
-        ty == Ty::NEVER || self.meets.get(&ty).is_some_and(|met| met.never)
+        ty == Ty::NEVER
+            || self.meets.get(&ty).is_some_and(|met| met.never)
+            || self.valueless.contains(&ty)
     }
 
     /// Whether `ty` is an interface, or an intersection with one in it: an
@@ -4527,6 +4594,112 @@ mod tests {
         // One of a union is that of each of its parts.
         let either = arena.union([a, Ty::NULL]);
         assert_eq!(arena.meet([either, b]), both);
+    }
+
+    /// tsc makes `never` of an intersection that a member told by a literal
+    /// leaves no value of, whatever other types are in it (checked against
+    /// tsc 7.0.2).
+    #[test]
+    fn no_value_is_of_a_type_met_with_two_that_a_literal_tells_apart() {
+        fn record(arena: &mut Arena, name: &str, ty: Ty, optional: bool) -> Ty {
+            arena.intern(Kind::Record(Box::new([Field {
+                name: name.into(),
+                ty,
+                optional,
+                readonly: false,
+                symbol: false,
+                numeric: false,
+            }])))
+        }
+        fn tuple(arena: &mut Arena, ty: Ty, place: Place) -> Ty {
+            arena.tuple(vec![Elem { ty, place }], false)
+        }
+        let mut arena = Arena::new();
+        let [x, y] = ["x", "y"].map(|text| arena.intern(Kind::Str(text.into())));
+        let [one, two] = [1.0, 2.0].map(|value| arena.num(value));
+        let a = record(&mut arena, "kind", x, false);
+        let b = record(&mut arena, "kind", y, false);
+        let starts = pattern(&[text("a"), Piece::String]);
+        let starts = arena.intern(Kind::Template(starts));
+        let list = arena.array(Ty::NUMBER, false);
+        let fixed = arena.array(Ty::NUMBER, true);
+        let single = tuple(&mut arena, one, Place::Required);
+        let other = tuple(&mut arena, two, Place::Required);
+        let perhaps = tuple(&mut arena, one, Place::Optional);
+        let map = arena.intern(Kind::Map {
+            key: Ty::STRING,
+            value: Ty::NUMBER,
+        });
+        let call = arena.function(Sig {
+            generics: Box::new([]),
+            params: Box::new([]),
+            rest: None,
+            ret: Ty::VOID,
+            guard: None,
+        });
+        let free = arena.param("T", 0, Ty::UNKNOWN);
+        let string = arena.param("S", 0, Ty::STRING);
+        for beside in [
+            Ty::STRING,
+            Ty::NUMBER,
+            Ty::BOOLEAN,
+            Ty::TRUE,
+            Ty::SYMBOL,
+            Ty::OBJECT,
+            Ty::NON_NULLISH,
+            x,
+            one,
+            starts,
+            list,
+            fixed,
+            single,
+            map,
+            call,
+            free,
+            string,
+        ] {
+            for types in [[beside, a, b], [a, beside, b], [a, b, beside]] {
+                let met = arena.meet(types);
+                assert!(arena.is_never(met), "{types:?}");
+                assert_eq!(arena.union([met, Ty::NULL]), Ty::NULL, "{types:?}");
+            }
+            let met = arena.meet([beside, a]);
+            assert!(!arena.is_never(met), "{beside:?} and one of the two");
+        }
+        // Its own members tell it apart as well, and a type parameter's
+        // those of what it extends.
+        let bound = arena.param("A", 0, a);
+        let inner = arena.param("B", 0, bound);
+        let either = arena.union([a, b]);
+        let either = arena.param("E", 0, either);
+        let long = record(&mut arena, "length", x, false);
+        let short = record(&mut arena, "length", one, false);
+        let sized = record(&mut arena, "size", x, false);
+        let first = record(&mut arena, "0", two, false);
+        let first_or_none = record(&mut arena, "0", two, true);
+        let place = record(&mut arena, "0", x, false);
+        for (types, never) in [
+            ([Ty::STRING, long], true),
+            ([Ty::STRING, short], false),
+            ([list, long], true),
+            ([list, short], false),
+            ([list, place], false),
+            ([single, short], false),
+            ([single, first], true),
+            ([single, first_or_none], true),
+            ([single, other], true),
+            ([perhaps, first], true),
+            ([perhaps, first_or_none], false),
+            ([map, sized], true),
+            ([call, long], false),
+            ([bound, b], true),
+            ([inner, b], true),
+            ([either, b], false),
+            ([string, long], true),
+        ] {
+            let met = arena.meet(types);
+            assert_eq!(arena.is_never(met), never, "{types:?}");
+        }
     }
 
     /// An intersection is worked out to its end however deep its types' own

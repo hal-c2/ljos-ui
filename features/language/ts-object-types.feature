@@ -1868,6 +1868,43 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 1 errors
         """
 
+    # TypeScript: TS2322 at 13 to 18; 3 to 12 are accepted.
+    Scenario: A string, a function or an array beside types that a literal member tells apart is never
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type A = { kind: "a" }
+        type B = { kind: "b" }
+        export const text = (x: string & A & B): number => x
+        export const call = (x: (() => void) & A & B): never => x
+        export const list = (x: number[] & A & B): never => x
+        export const pair = (x: [number, string] & A & B): never => x
+        export const map = (x: Map<string, number> & A & B): never => x
+        export const held = <T>(x: T & A & B): never => x
+        export const bound = <T extends A>(x: T & B): never => x
+        export const either = (x: (string & A & B) | number): number => x
+        export const own = (x: string & { length: "a" }): never => x
+        export const places = (x: [1] & [2]): never => x
+        export const one = (x: string & A): never => x
+        export const wide = (x: string & { at: number } & { at: string }): never => x
+        export const maybe = (x: string & { k?: "a" } & { k?: "b" }): never => x
+        export const sized = (x: string & { length: 5 }): never => x
+        export const still = <T extends A | B>(x: T & B): never => x
+        export const plain = (s: string): string & A & B => s
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:13:46: error: this function returns never; this gives it `string & { kind: "a" }` [ts-assign-type]
+        objects.ts:14:77: error: this function returns never; this gives it `string & { at: number } & { at: string }` [ts-assign-type]
+        objects.ts:15:72: error: this function returns never; this gives it `string & { k?: "a" } & { k?: "b" }` [ts-assign-type]
+        objects.ts:16:60: error: this function returns never; this gives it `string & { length: 5 }` [ts-assign-type]
+        objects.ts:17:60: error: this function returns never; this gives it `T & { kind: "b" }` [ts-assign-type]
+        objects.ts:18:53: error: this function returns `string & { kind: "a" } & { kind: "b" }`; this gives it a string [ts-assign-type]
+        2 files, 6 errors, 0 warnings
+        ljos: 6 errors
+        """
+
     # TypeScript: TS2322 at 4, 5, 6, 9 and 12; 3 and 8 are accepted.
     Scenario: An intersection with a union is the union of what each of its types makes
       Given the file "objects.ts" without its indentation:
