@@ -2752,17 +2752,20 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         // The span of the innermost member (`H.SceneGizmo`), which is where
         // a qualified stand-in is written, spaces around the dot and all.
         let mut qualified = None;
+        let mut first_is_key = false;
         let mut object = expression;
         loop {
             object = match object {
                 Expression::StaticMemberExpression(member) => {
                     members.push(member.property.name.as_str());
                     qualified = Some(member.span);
+                    first_is_key = false;
                     &member.object
                 }
                 Expression::ComputedMemberExpression(member) if !member.optional => {
                     members.push(js::constant_key(&member.expression)?);
                     qualified = Some(member.span);
+                    first_is_key = true;
                     &member.object
                 }
                 _ => break,
@@ -2779,6 +2782,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         let resolution = self.names.lookup(name, base.span.start)?;
         let (found, qualifier, rest) = match resolution.target? {
             Target::Type(found) => (found, None, &members[..]),
+            Target::Namespace(source) if first_is_key && is_script_source(&source) => return None,
             Target::Namespace(_) => {
                 let (ty, rest) = members.split_first()?;
                 (self.types.find(&[name, ty])?, Some(name), rest)
@@ -3668,6 +3672,16 @@ fn segment_text(segment: &KeySeg) -> String {
         KeySeg::ModelRow(row) => format!("[{row}]"),
         KeySeg::Typed { ty, nth } => format!("{ty}[{nth}]"),
     }
+}
+
+/// Whether an import is of a script. Such a name is two things: the types
+/// of the Controllers the module makes (`Size.Breakpoint { }`), and the
+/// module's own object. `Size["Breakpoint"]` reads the object, whose export
+/// is the value `controller({ … })` gave, as `Size[name]` and
+/// `const { Breakpoint } = Size` do; the file a Controller is made into
+/// reads its functions so (`controller.rs`).
+fn is_script_source(source: &Source) -> bool {
+    matches!(source, Source::Path(path) if ljos_front::project::is_script(path))
 }
 
 fn import_source(source: &Source) -> ImportSource {
