@@ -433,6 +433,8 @@ Feature: The Binding element
         | what                                               | steps                | seen        |
         | A value written under the second, first let go     | +1 77 +2 -1 -2       | 60 77 77    |
         | A binding given under the second, first let go     | +1 bind7 +2 -1 -2    | 60 70 80    |
+        | One that gives the first's own value, first let go | +1 bind5 +2 -1 -2    | 60 50 60    |
+        | One that gives it, second let go                   | +1 bind5 +2 -2 -1    | 50 10 11    |
         | A value written under the second, second let go    | +1 77 +2 -2 -1       | 77 77 77    |
         | The first's own value under the second             | +1 77 50 +2 -2 -1    | 50 10 11    |
         | A value written over both, first let go            | +1 +2 77 -1 -2       | 77 77 77    |
@@ -453,6 +455,7 @@ Feature: The Binding element
         | what                                               | steps                | seen        |
         | A value written under the state                    | +1 77 +s -1 -s       | 90 77 77    |
         | A binding given under the state                    | +1 bind7 +s -1 -s    | 90 70 80    |
+        | One that gives the Binding's own value there       | +1 bind5 +s -1 -s    | 90 50 60    |
         | The Binding's own value under the state            | +1 77 50 +s -s -1    | 50 10 11    |
         | The Binding's own value over the state             | +s +1 77 50 -1 -s    | 90 10 11    |
 
@@ -482,7 +485,8 @@ Feature: The Binding element
     # Each of Qt's Bindings keeps what the property had when it took it, so the last to let go
     # gives back the value of one that has long let go, or of one that let go under it and not
     # what was written there. In Ljós a value only a Binding gave goes with that Binding, in any
-    # order, and what was written stays.
+    # order, and what was written stays. The Binding's own value written back (50) is no other
+    # one, under another Binding as on top.
     @qt-diverges
     Scenario Outline: A value only a Binding gave goes with it: "<steps>"
       Given the QML:
@@ -501,6 +505,7 @@ Feature: The Binding element
         | +1 +2 +3 -2 -1 -3    | 80 80 10 11 |
         | +1 +2 +3 -2 -3 -1    | 80 50 10 11 |
         | +1 +2 +3 -3 -1 -2    | 60 60 10 11 |
+        | +1 77 50 +2 -1 -2    | 60 10 11    |
         | +1 77 +2 +3 -1 -2 -3 | 80 80 77 77 |
         | +1 77 +2 +3 -2 -1 -3 | 80 80 77 77 |
         | +1 77 +2 +3 -2 -3 -1 | 80 77 77 77 |
