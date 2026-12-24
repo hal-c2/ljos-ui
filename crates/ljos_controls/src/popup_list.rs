@@ -102,7 +102,17 @@ pub(crate) struct ListState {
     /// It went while the popup was closed, or was closing: the control has
     /// the rows to make at the next opening.
     rows_due: Cell<bool>,
+    /// Every delegate of `delegateModel` there is, whoever made it, and
+    /// where it put itself.
+    own_places: RefCell<HashMap<ObjectId, OwnPlace>>,
 }
+
+/// Where a delegate put itself, as `x` and `y`: read when it was made,
+/// before the view it was made for placed it. None for one that is bound,
+/// which the binding says again.
+type OwnPlace = [Option<f64>; 2];
+
+const PLACE: [PropIndex; 2] = [Item::X.index, Item::Y.index];
 
 /// What is known of the order of the rows among the children of the item
 /// they are in, without a look through them for each row put there.
@@ -713,6 +723,31 @@ struct Host {
 }
 
 impl Host {
+    /// Puts a row that comes from a view where it put itself when it was
+    /// made. A view leaves a row it lets go of where the view had it, as
+    /// Qt's do: in the next view, or a positioner, that is written over, but
+    /// in an item that lays nothing out the row would stay there. A row that
+    /// is in `content` already, or is still being made, is left as it is.
+    fn put_back(&self, e: &Engine, content: ObjectId, object: ObjectId) -> Result<(), EngineError> {
+        let Some(st) = (self.kind.state)(e, self.owner) else {
+            return Ok(());
+        };
+        let own = st.own_places.borrow().get(&object).copied();
+        let Some(own) = own.filter(|_| e.untrack(|| e.visual_parent(object)) != Some(content))
+        else {
+            return Ok(());
+        };
+        for (p, at) in PLACE.into_iter().zip(own) {
+            if e.is_bound(object, p) {
+                e.work_out_again(object, p);
+            } else if let Some(at) = at.filter(|at| e.untrack(|| num(e, object, p)) != *at) {
+                // As the view wrote it: no `Behavior` animates it.
+                e.write_internal(object, p, Value::Real(at), WriteKind::Layout)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Makes `object` a child of `content`, before the row after it. Only
     /// when something else came to the children since are all the rows put
     /// in order: done for each, a row would cost more the more there are.
@@ -786,7 +821,10 @@ impl DelegateHost for Host {
         };
         // Before the delegate's bindings run, so that `parent` reads
         // right in them.
-        let placed = e.batch(|| self.put(e, content, object, before));
+        let placed = e.batch(|| {
+            let back = self.put_back(e, content, object);
+            self.put(e, content, object, before).and(back)
+        });
         check(e, "delegate", placed);
     }
 
@@ -858,6 +896,13 @@ fn own_row(e: &Engine, k: &'static ListKind, owner: ObjectId, object: ObjectId) 
 
 fn disown_row(e: &Engine, object: ObjectId) {
     e.extension::<RowOwners>().of.borrow_mut().remove(&object);
+}
+
+fn own_place(e: &Engine, object: ObjectId) -> OwnPlace {
+    if !is_item(e, object) {
+        return [None; 2];
+    }
+    PLACE.map(|p| (!e.is_bound(object, p)).then(|| e.untrack(|| num(e, object, p))))
 }
 
 /// A click on a delegate picks its row, and, where the type says so, the
@@ -1055,19 +1100,27 @@ pub(crate) fn make_delegate_model(
                 own_row(e, k, owner, object);
             }
         })));
-        // A delegate a view uses again for another row is listened to
-        // already.
-        let heard: Rc<RefCell<Vec<ObjectId>>> = Rc::default();
-        let gone = heard.clone();
         rows.on_delegates(
             Some(Rc::new(move |e: &Engine, _, object| {
-                if e.is_alive(owner) && !heard.borrow().contains(&object) {
-                    heard.borrow_mut().push(object);
+                if !e.is_alive(owner) {
+                    return;
+                }
+                let Some(s) = (k.state)(e, owner) else {
+                    return;
+                };
+                // A delegate a view uses again for another row is listened
+                // to already.
+                let known = s.own_places.borrow().contains_key(&object);
+                if !known {
+                    let own = own_place(e, object);
+                    s.own_places.borrow_mut().insert(object, own);
                     listen_to_row(e, k, owner, object);
                 }
             })),
             Some(Rc::new(move |e: &Engine, object| {
-                gone.borrow_mut().retain(|o| *o != object);
+                if let Some(s) = (k.state)(e, owner) {
+                    s.own_places.borrow_mut().remove(&object);
+                }
                 disown_row(e, object);
             })),
         );
