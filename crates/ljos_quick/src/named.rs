@@ -56,8 +56,6 @@ impl<'n> Named<'n> {
         let (whole, member) = self.name.rsplit_once('.')?;
         let p = engine.property_index(self.object, whole).ok()?;
         let ty = engine.meta_of(self.object)?.property(p)?.ty.clone();
-        Value::Undefined
-            .with_member(&ty, member, &Value::Undefined)
-            .map(|_| p)
+        Value::has_member(&ty, member).then_some(p)
     }
 }

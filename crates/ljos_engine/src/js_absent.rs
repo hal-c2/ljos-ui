@@ -188,6 +188,11 @@ impl Engine {
         false
     }
 
+    /// `None`: only a JS value is made a number by the JS host.
+    pub(crate) fn js_number(&self, _v: &Value) -> Option<f64> {
+        None
+    }
+
     /// What a binding is warned when its value is refused.
     pub(crate) fn refusal(&self, _v: &Value, e: &EngineError) -> String {
         e.to_string()

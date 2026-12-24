@@ -110,6 +110,26 @@ Feature: PropertyAnimation and NumberAnimation
       | nope   | from: 4; |
       | nope.x | from: 4; |
 
+  Scenario Outline: The size of a font goes to the whole number nearest to where the animation is
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        objectName: "words"
+        property font f
+        f.pixelSize: 10
+        NumberAnimation on f.pixelSize { to: <to>; duration: 1 }
+        property string is: "" + f.pixelSize
+      }
+      """
+    When 100 milliseconds pass
+    Then the property "is" of "words" is "<is>"
+
+    Examples:
+      | to   | is |
+      | 12.6 | 13 |
+      | 12.4 | 12 |
+
   Scenario: An animation without a target still runs its duration
     When the method "start" of "free" is called
     And 1 second passes

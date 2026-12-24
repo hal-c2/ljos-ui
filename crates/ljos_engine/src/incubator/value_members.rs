@@ -23,13 +23,13 @@ use super::{Instance, Target, name_place};
 use crate::WriteKind;
 use crate::atom::Atom;
 use crate::delayed_errors::BindingLayer;
+use crate::describe::member_type;
 use crate::engine::{BindingFn, Engine, Free};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::member_aliases::member_refusal;
 use crate::types::TypeTag;
 use crate::value::{GivenMembers, Value};
-use crate::value_custom::member_type;
 
 /// How many properties are noted before those whose binding is gone are
 /// first swept out.
@@ -425,8 +425,7 @@ impl ValueMembers {
             }
             Give::Fn(f) => f.try_borrow_mut().ok().and_then(|mut f| (*f)(e)),
         };
-        // A member reads an array a script holds as the list it is.
-        let mv = mv.map(|mv| e.plain(&mv));
+        let mv = mv.map(|mv| e.plain_member(ty, &name, &mv));
         let read_it = e.graph().take_self_read();
         // What it ran may have given this member something else: what the
         // binding before gives is not a value of that.
@@ -458,12 +457,16 @@ impl ValueMembers {
         let Some(b) = m.bound.iter_mut().find(|b| b.id == id) else {
             return v;
         };
-        let with = mv.as_ref().map(|mv| v.take(ty, &name, mv));
-        let why = match with {
-            Some(Ok(())) => {
+        let taken = mv.as_ref().map(|mv| e.give_member(&mut v, ty, &name, mv));
+        let why = match taken {
+            Some(Ok(true)) => {
                 b.last = mv;
                 b.refused = None;
                 return v;
+            }
+            Some(Ok(false)) => {
+                b.refused = None;
+                None
             }
             Some(Err(why)) if held || b.refused != mv => Some(why),
             _ => None,

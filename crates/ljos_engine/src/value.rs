@@ -40,7 +40,7 @@ use crate::atom::Atom;
 use crate::family_list::FamilyList;
 use crate::ids::ObjectId;
 use crate::number::{number_to_string, string_to_number};
-use crate::types::TypeTag;
+use crate::types::{TypeTag, string_to_int, variant_to_int};
 use crate::value_types::{IntPoint, Quaternion, Vector2d, Vector3d, Vector4d, font_text, named};
 
 /// A colour with 16 bits per channel, **not premultiplied**.
@@ -798,16 +798,51 @@ impl GivenMembers {
     }
 }
 
-/// A key of an enum of the font value as it is assigned: its number, or its
-/// name as a string, which Qt takes too.
-fn font_key(v: &Value, names: &[&str]) -> i32 {
+// What a member of a value takes of what a file, a binding or an alias gives
+// it, in the member's type: `None` where Qt's member takes none of it and
+// stays as it is.
+
+fn real(v: &Value) -> Option<f64> {
+    match v {
+        Value::Real(n) => Some(*n),
+        _ => TypeTag::Real.coerce(v).ok().map(|n| n.to_number()),
+    }
+}
+
+// Qt 6.12.1: rounded, where a `property int` cuts the number.
+fn int(v: &Value) -> Option<i32> {
+    match v {
+        Value::Int(n) => Some(*n),
+        Value::String(s) => string_to_int(s),
+        Value::Real(_) | Value::Bool(_) | Value::Enum(_) => variant_to_int(v.to_number()),
+        _ => None,
+    }
+}
+
+fn flag(v: &Value) -> Option<bool> {
+    (!matches!(v, Value::Undefined)).then(|| v.to_boolean())
+}
+
+fn text(v: &Value) -> Option<Atom> {
+    TypeTag::String.coerce(v).ok().map(|s| s.to_js_string())
+}
+
+/// A key of an enum of the font: its name, or a number, of which the font
+/// keeps the bits of `mask`.
+fn key(v: &Value, names: &[&str], mask: i32) -> Option<i32> {
     match v {
         Value::String(s) => names
             .iter()
             .position(|n| *n == s.as_str())
-            .map_or(0, |i| i as i32),
-        _ => crate::number::to_int32(v.to_number()),
+            .map(|i| i as i32),
+        _ => int(v).map(|n| n & mask),
     }
+}
+
+/// What `font.features` and `font.variableAxes` take: an object, or a list,
+/// which has no names in it.
+fn map(v: &Value) -> Option<Value> {
+    matches!(v, Value::Js(_) | Value::Map(_) | Value::List(_)).then(|| v.clone())
 }
 
 impl Font {
@@ -1128,12 +1163,9 @@ impl Value {
     /// does not take the value).
     pub fn has_member(ty: &TypeTag, name: &str) -> bool {
         match ty {
-            // It may refuse `undefined`, which a built-in type's member takes.
             TypeTag::Custom(n) => crate::value_custom::find(n)
                 .is_some_and(|ty| crate::value_custom::takes_member(ty, name)),
-            _ => Value::Undefined
-                .with_member(ty, name, &Value::Undefined)
-                .is_some(),
+            _ => crate::describe::member_named(ty, name).is_some(),
         }
     }
 
@@ -1143,12 +1175,26 @@ impl Value {
         Self::has_member(ty, name) || ty.default_value().member(name).is_some()
     }
 
+    /// Whether a member `name` of the type `ty` takes `v` and stays what it
+    /// is: a size of a font that is none.
+    pub(crate) fn ignores_member(ty: &TypeTag, name: &str, v: &Value) -> bool {
+        // Qt 6.12.1: without a word, where it refuses `undefined` with one.
+        *ty == TypeTag::Font
+            && match name {
+                "pixelSize" | "size" => int(v).is_some_and(|n| n <= 0),
+                "pointSize" => real(v).is_some_and(|n| n.is_nan() || n <= 0.0),
+                _ => false,
+            }
+    }
+
     /// This value of the value type `ty` (`font`, `point`, `size`, `rect`,
     /// a vector, `quaternion`) with its member `name` (`pixelSize`) set to
     /// `v`: what a QML
     /// `font.pixelSize: 24` does. A value of another type starts from the
     /// type's default. `None` when `ty` has no member `name` to set
-    /// ([`Value::has_member`]), or the member does not take `v`.
+    /// ([`Value::has_member`]), or the member does not take `v`. A member
+    /// that takes it and stays what it was ([`Value::ignores_member`])
+    /// gives the value as it is.
     ///
     /// Of several members given together, see [`GivenMembers`].
     pub fn with_member(&self, ty: &TypeTag, name: &str, v: &Value) -> Option<Value> {
@@ -1164,7 +1210,6 @@ impl Value {
         v: &Value,
         hue: &mut Option<HueParts>,
     ) -> Option<Value> {
-        let n = v.to_number();
         match ty {
             TypeTag::Font => {
                 let mut f = match self {
@@ -1172,40 +1217,45 @@ impl Value {
                     _ => Font::default(),
                 };
                 match name {
-                    "family" => f.set_family(v.to_js_string()),
+                    "family" => f.set_family(text(v)?),
                     "families" => f.set_families(&string_list(v)),
                     // A font has one size. A pixel size takes its place;
                     // a point size does not, as in Qt, where the pixel size
                     // stays and wins.
-                    "pointSize" if f.pixel_size > 0 => {}
-                    "pointSize" => f.point_size = n,
+                    "pointSize" => {
+                        let n = real(v)?;
+                        if n > 0.0 && f.pixel_size <= 0 {
+                            f.point_size = n;
+                        }
+                    }
                     // `size` is Ljós's name for the pixel size.
                     "pixelSize" | "size" => {
-                        f.pixel_size = crate::number::to_int32(n);
-                        if f.pixel_size > 0 {
+                        let n = int(v)?;
+                        if n > 0 {
+                            f.pixel_size = n;
                             f.point_size = -1.0;
                         }
                     }
-                    "weight" => f.weight = crate::number::to_int32(n),
-                    "bold" => f.weight = if v.to_boolean() { 700 } else { 400 },
-                    "italic" => f.italic = v.to_boolean(),
-                    "underline" => f.underline = v.to_boolean(),
-                    "strikeout" => f.strikeout = v.to_boolean(),
-                    "letterSpacing" => f.letter_spacing = n,
-                    "wordSpacing" => f.word_spacing = n,
-                    "capitalization" => f.capitalization = font_key(v, &CAPITALIZATION),
+                    "weight" => f.weight = int(v)?.clamp(1, 1000),
+                    "bold" => f.weight = if flag(v)? { 700 } else { 400 },
+                    "italic" => f.italic = flag(v)?,
+                    "underline" => f.underline = flag(v)?,
+                    "strikeout" => f.strikeout = flag(v)?,
+                    "letterSpacing" => f.letter_spacing = real(v)?,
+                    "wordSpacing" => f.word_spacing = real(v)?,
+                    "capitalization" => f.capitalization = key(v, &CAPITALIZATION, 7)?,
                     "hintingPreference" => {
-                        f.hinting_preference = font_key(v, &HINTING_PREFERENCE);
+                        f.hinting_preference = key(v, &HINTING_PREFERENCE, 3)?;
                     }
-                    "scaleWithSystem" => f.scale_with_system = v.to_boolean(),
-                    "styleName" => f.style_name = v.to_js_string(),
-                    "overline" => f.overline = v.to_boolean(),
-                    "kerning" => f.kerning = v.to_boolean(),
-                    "preferShaping" => f.prefer_shaping = v.to_boolean(),
-                    "contextFontMerging" => f.context_font_merging = v.to_boolean(),
-                    "preferTypoLineMetrics" => f.prefer_typo_line_metrics = v.to_boolean(),
-                    "features" => f.set_features(v.clone()),
-                    "variableAxes" => f.set_variable_axes(v.clone()),
+                    "scaleWithSystem" => f.scale_with_system = flag(v)?,
+                    "styleName" => f.style_name = text(v)?,
+                    "overline" => f.overline = flag(v)?,
+                    "kerning" => f.kerning = flag(v)?,
+                    "preferShaping" => f.prefer_shaping = flag(v)?,
+                    "contextFontMerging" => f.context_font_merging = flag(v)?,
+                    "preferTypoLineMetrics" => f.prefer_typo_line_metrics = flag(v)?,
+                    "features" => f.set_features(map(v)?),
+                    "variableAxes" => f.set_variable_axes(map(v)?),
                     _ => return None,
                 }
                 Some(Value::Font(Arc::new(f)))
@@ -1220,8 +1270,8 @@ impl Value {
                     _ => Point::default(),
                 };
                 match name {
-                    "x" => p.x = n,
-                    "y" => p.y = n,
+                    "x" => p.x = real(v)?,
+                    "y" => p.y = real(v)?,
                     _ => return None,
                 }
                 Some(Value::Point(Arc::new(p)))
@@ -1232,8 +1282,8 @@ impl Value {
                     _ => Size::default(),
                 };
                 match name {
-                    "width" => z.width = n,
-                    "height" => z.height = n,
+                    "width" => z.width = real(v)?,
+                    "height" => z.height = real(v)?,
                     _ => return None,
                 }
                 Some(Value::Size(Arc::new(z)))
@@ -1244,10 +1294,10 @@ impl Value {
                     _ => Rect::default(),
                 };
                 match name {
-                    "x" => r.x = n,
-                    "y" => r.y = n,
-                    "width" => r.width = n,
-                    "height" => r.height = n,
+                    "x" => r.x = real(v)?,
+                    "y" => r.y = real(v)?,
+                    "width" => r.width = real(v)?,
+                    "height" => r.height = real(v)?,
                     _ => return None,
                 }
                 Some(Value::Rect(Arc::new(r)))
@@ -1258,8 +1308,8 @@ impl Value {
                     _ => Vector2d::default(),
                 };
                 match name {
-                    "x" => p.x = n as f32,
-                    "y" => p.y = n as f32,
+                    "x" => p.x = real(v)? as f32,
+                    "y" => p.y = real(v)? as f32,
                     _ => return None,
                 }
                 Some(Value::Vector2d(p))
@@ -1270,9 +1320,9 @@ impl Value {
                     _ => Vector3d::default(),
                 };
                 match name {
-                    "x" => p.x = n as f32,
-                    "y" => p.y = n as f32,
-                    "z" => p.z = n as f32,
+                    "x" => p.x = real(v)? as f32,
+                    "y" => p.y = real(v)? as f32,
+                    "z" => p.z = real(v)? as f32,
                     _ => return None,
                 }
                 Some(Value::Vector3d(p))
@@ -1283,10 +1333,10 @@ impl Value {
                     _ => Vector4d::default(),
                 };
                 match name {
-                    "x" => p.x = n as f32,
-                    "y" => p.y = n as f32,
-                    "z" => p.z = n as f32,
-                    "w" => p.w = n as f32,
+                    "x" => p.x = real(v)? as f32,
+                    "y" => p.y = real(v)? as f32,
+                    "z" => p.z = real(v)? as f32,
+                    "w" => p.w = real(v)? as f32,
                     _ => return None,
                 }
                 Some(Value::Vector4d(Arc::new(p)))
@@ -1297,10 +1347,10 @@ impl Value {
                     _ => Quaternion::default(),
                 };
                 match name {
-                    "scalar" => q.scalar = n as f32,
-                    "x" => q.x = n as f32,
-                    "y" => q.y = n as f32,
-                    "z" => q.z = n as f32,
+                    "scalar" => q.scalar = real(v)? as f32,
+                    "x" => q.x = real(v)? as f32,
+                    "y" => q.y = real(v)? as f32,
+                    "z" => q.z = real(v)? as f32,
                     _ => return None,
                 }
                 Some(Value::Quaternion(Arc::new(q)))
@@ -1314,8 +1364,9 @@ impl Value {
                     _ => Color::INVALID,
                 };
                 if let Some(part) = HueModel::of_member(name) {
-                    return Some(with_hue(c, part, n, hue));
+                    return Some(with_hue(c, part, real(v)?, hue));
                 }
+                let n = real(v)?;
                 let c = Color::rgba16(c.r, c.g, c.b, c.a);
                 let w = Color::from_rgba_f(n, n, n, n).r;
                 let (r, g, b, a) = match name {
@@ -1982,6 +2033,76 @@ pub(crate) mod tests {
             .with_member(&TypeTag::Font, "pointSize", &Value::Real(20.0))
             .unwrap();
         assert_eq!(size(&pt), (20.0, -1, 20.0, 26));
+    }
+
+    #[test]
+    fn a_member_takes_what_qt_s_member_takes() {
+        let on = |ty: &TypeTag, name: &str, v: &Value| {
+            let is = ty.default_value().with_member(ty, name, v)?;
+            is.member(name).map(|v| v.to_number())
+        };
+        let int = |v: &Value| on(&TypeTag::Font, "weight", v);
+        for (v, is) in [
+            (Value::Real(3.6), 4.0),
+            (Value::Real(2.5), 3.0),
+            (Value::String("12".into()), 12.0),
+            (Value::Bool(true), 1.0),
+            (Value::Int(0), 1.0),
+            (Value::Int(2000), 1000.0),
+        ] {
+            assert_eq!(int(&v), Some(is), "{v:?}");
+        }
+        let point = |v: &Value| on(&TypeTag::Point, "x", v);
+        let vector = |v: &Value| on(&TypeTag::Vector3d, "x", v);
+        for (v, is) in [
+            (Value::Null, 0.0),
+            (Value::Real(3.5), 3.5),
+            (Value::String("12".into()), 12.0),
+            (Value::list(Vec::new()), 0.0),
+        ] {
+            assert_eq!(point(&v), Some(is), "{v:?}");
+            assert_eq!(vector(&v), Some(is), "{v:?}");
+            if !matches!(v, Value::Real(_) | Value::String(_)) {
+                assert_eq!(int(&v), None, "{v:?}");
+            }
+        }
+        for v in [Value::String("x".into()), Value::Real(f64::NAN)] {
+            assert!(point(&v).is_some_and(f64::is_nan), "{v:?}");
+            assert_eq!(int(&v), None, "{v:?}");
+        }
+        for (ty, name) in [
+            (TypeTag::Font, "weight"),
+            (TypeTag::Font, "bold"),
+            (TypeTag::Font, "family"),
+            (TypeTag::Font, "capitalization"),
+            (TypeTag::Font, "features"),
+            (TypeTag::Point, "x"),
+            (TypeTag::Size, "width"),
+            (TypeTag::Rect, "x"),
+            (TypeTag::Vector3d, "x"),
+            (TypeTag::Color, "r"),
+            (TypeTag::Color, "hsvHue"),
+        ] {
+            let with = ty.default_value().with_member(&ty, name, &Value::Undefined);
+            assert_eq!(with, None, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_font_ignores_a_size_that_is_none() {
+        let font = Value::Font(Arc::default())
+            .with_member(&TypeTag::Font, "pixelSize", &Value::Int(11))
+            .unwrap();
+        for v in [Value::Int(0), Value::Int(-3), Value::Real(0.4)] {
+            assert!(Value::ignores_member(&TypeTag::Font, "pixelSize", &v));
+            let with = font.with_member(&TypeTag::Font, "pixelSize", &v);
+            assert_eq!(with.as_ref(), Some(&font), "{v:?}");
+        }
+        assert!(!Value::ignores_member(
+            &TypeTag::Font,
+            "pixelSize",
+            &Value::Undefined
+        ));
     }
 
     #[test]

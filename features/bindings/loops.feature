@@ -309,7 +309,6 @@ Feature: Binding loops
       | longitude |
       | latitude  |
 
-  @backlog
   Scenario: One member of a font that reads a size the font ignored is not a loop
     Given the QML:
       """qml

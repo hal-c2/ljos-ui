@@ -1891,6 +1891,20 @@ impl Engine {
             .unwrap_or(false)
     }
 
+    /// The number JavaScript makes of what a script holds (`{}`, a Date);
+    /// `None` for a function, and for any other value.
+    pub(crate) fn js_number(&self, v: &Value) -> Option<f64> {
+        let Value::Js(h) = v else {
+            return None;
+        };
+        let r = h.0.clone();
+        self.try_run_js("number", |s| {
+            Ok((!s.is_function(&r)).then(|| s.number(&JsValue::Handle(r))))
+        })
+        .ok()
+        .flatten()
+    }
+
     /// What a binding is warned when its value `v` is refused, as qml6
     /// words it: a function is what only a var takes, and a Date is named
     /// by its C++ type.
