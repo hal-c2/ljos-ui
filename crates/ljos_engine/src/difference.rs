@@ -141,6 +141,35 @@ mod tests {
         assert_eq!(between(&[1, 2, 1], &[1]), Some((1, 2, vec![])));
     }
 
+    /// Every list of up to four entries out of three.
+    fn small_lists() -> Vec<Vec<i32>> {
+        let mut lists = vec![vec![]];
+        let mut from = 0;
+        for _ in 0..4 {
+            let to = lists.len();
+            for i in from..to {
+                for entry in 1..=3 {
+                    let mut longer = lists[i].clone();
+                    longer.push(entry);
+                    lists.push(longer);
+                }
+            }
+            from = to;
+        }
+        lists
+    }
+
+    #[test]
+    fn a_difference_makes_any_small_list_of_any_other() {
+        let lists = small_lists();
+        assert_eq!(lists.len(), 1 + 3 + 9 + 27 + 81);
+        for now in &lists {
+            for want in &lists {
+                assert_eq!(between(now, want).is_none(), now == want);
+            }
+        }
+    }
+
     #[test]
     fn the_places_after_a_change_that_keeps_the_length_keep_their_index() {
         let renumbered = |now: &[i32], want: &[i32]| {

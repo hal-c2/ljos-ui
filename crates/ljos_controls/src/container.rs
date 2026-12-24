@@ -16,8 +16,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    ConnectionId, Cx, Difference, Engine, EngineError, LjosList, LjosObject, ObjectFlags, ObjectId,
-    PropIndex, Value, ljos_impl,
+    ConnectionId, Cx, Engine, EngineError, LjosList, LjosObject, ObjectFlags, ObjectId, PropIndex,
+    Value, ljos_impl,
 };
 use ljos_quick::{
     Item, ItemView, ObjectModel, Repeater, is_item, list_put_before, object_model_changed,
@@ -622,8 +622,11 @@ fn sync(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     st.was_empty.set(before == 0);
     if let Some(model) = st.model.get().filter(|m| e.is_alive(*m))
         && let Some(rows) = object_model_rows(e, model)
-        && let Some(change) =
-            rows.with_objects(|now| Difference::between(now, st.items.borrow().iter().copied()))
+        && let Some(change) = {
+            // Let go of before a view is told, which may change them.
+            let items = st.items.borrow();
+            rows.difference(items.iter().copied())
+        }
     {
         // A view moves its current row on past rows that arrive at or
         // before it. Into an empty view, though, the first row arrives
@@ -636,8 +639,8 @@ fn sync(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
             .map(|v| e.untrack(|| e.read(v, ItemView::CURRENT_INDEX.index)));
         st.syncing.set(held.is_some());
         let _done = Unset(&st.syncing);
-        rows.follow(e, &change);
-        object_model_changed(e, model);
+        let edit = rows.follow(e, &change);
+        object_model_changed(e, model, &edit);
         // The container says which item is current, whatever rows the
         // view saw arrive or go before it: a repeater's items come one by
         // one, after the view has laid out its first.

@@ -83,3 +83,77 @@ Feature: What an ObjectModel tells when its objects change
       Then the property "bound" of "root" is "c0 1, a1 1"
       When the method "remove" of "root" is called
       Then the property "bound" of "root" is "c-1 2, a0 2"
+
+  # An object can be in several rows. It has one index: the last one it was
+  # told. A row of it that goes takes the index away, and it gets one again
+  # only when another of its rows may be at another place.
+  Rule: An object in several rows has the place it was told last
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQml.Models
+        Item {
+          id: root; objectName: "root"
+          property string log: ""; property string shown: ""; property string places: ""
+          function add(what) { log += (log ? " " : "") + what }
+          function change(how) {
+            const [start, method, ...args] = how.split(" ")
+            rows.clear()
+            for (const name of start) rows.append({ a, b, c }[name])
+            log = ""
+            rows[method](...args.map(Number))
+            shown = ""
+            for (let i = 0; i < rows.count; i++) shown += rows.get(i).objectName
+            places = [a, b, c].map(o => o.ObjectModel.index).join(" ")
+          }
+          Item { id: a; objectName: "a"; ObjectModel.onIndexChanged: root.add("a" + ObjectModel.index) }
+          Item { id: b; objectName: "b"; ObjectModel.onIndexChanged: root.add("b" + ObjectModel.index) }
+          Item { id: c; objectName: "c"; ObjectModel.onIndexChanged: root.add("c" + ObjectModel.index) }
+          ObjectModel {
+            id: rows
+            onCountChanged: root.add("count " + count)
+            onChildrenChanged: root.add("children " + children.length)
+          }
+        }
+        """
+
+    @api-QtQml.Models.ObjectModel.remove @api-QtQml.Models.ObjectModel.clear
+    Scenario Outline: Rows go: <change>
+      When the method "change" of "root" is called with "<change>"
+      Then the property "shown" of "root" is "<shown>"
+      And the property "places" of "root" is "<places>"
+      And the property "log" of "root" is "<log>"
+
+      Examples:
+        | change          | shown | places   | log                              |
+        | aa remove 1 1   | a     | -1 -1 -1 | a-1 count 1 children 1           |
+        | aa remove 0 1   | a     | 0 -1 -1  | a-1 a0 count 1 children 1        |
+        | aab remove 0 1  | ab    | 0 1 -1   | a-1 a0 b1 count 2 children 2     |
+        | aab remove 1 1  | ab    | -1 1 -1  | a-1 b1 count 2 children 2        |
+        | aba remove 0 1  | ba    | 1 0 -1   | a-1 b0 a1 count 2 children 2     |
+        | aba remove 1 1  | aa    | 1 -1 -1  | b-1 a1 count 2 children 2        |
+        | aba remove 2 1  | ab    | -1 1 -1  | a-1 count 2 children 2           |
+        | abab remove 0 2 | ab    | 0 1 -1   | a-1 b-1 a0 b1 count 2 children 2 |
+        | abab remove 1 2 | ab    | -1 1 -1  | b-1 a-1 b1 count 2 children 2    |
+        | abab remove 2 2 | ab    | -1 -1 -1 | a-1 b-1 count 2 children 2       |
+        | caba remove 3 1 | cab   | -1 2 0   | a-1 count 3 children 3           |
+        | aba clear       |       | -1 -1 -1 | a-1 b-1 count 0 children 0       |
+
+    @api-QtQml.Models.ObjectModel.move
+    Scenario Outline: Rows move: <change>
+      When the method "change" of "root" is called with "<change>"
+      Then the property "shown" of "root" is "<shown>"
+      And the property "places" of "root" is "<places>"
+      And the property "log" of "root" is "<log>"
+
+      Examples:
+        | change          | shown | places  | log                    |
+        | aba move 0 1 1  | baa   | 1 0 -1  | b0 a1 children 3       |
+        | aba move 2 1 1  | aab   | 1 2 -1  | a1 b2 children 3       |
+        | aba move 0 2 1  | baa   | 2 0 -1  | b0 a1 a2 children 3    |
+        | aab move 0 2 1  | aba   | 2 1 -1  | a0 b1 a2 children 3    |
+        | aab move 0 1 1  | aab   | 1 2 -1  | a0 a1 children 3       |
+        | abac move 0 3 1 | baca  | 3 0 2   | b0 a1 c2 a3 children 4 |
+        | abab move 0 2 2 | abab  | 2 3 -1  | a0 b1 a2 b3 children 4 |
