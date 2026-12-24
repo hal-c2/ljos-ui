@@ -318,3 +318,40 @@ Item {
     }
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
+
+/// A member's binding gives it another while it runs. What the first then
+/// gives is not a value of the second, which keeps the member what it was
+/// while it fails. The members beside it follow theirs all along, wherever
+/// the one replaced was written.
+#[test]
+fn what_a_replaced_binding_of_a_member_gives_is_dropped() {
+    let h = engine();
+    for members in ["py: root.n; px: root.next()", "px: root.next(); py: root.n"] {
+        let root = h.load(&format!(
+            r##"import QtQuick
+Item {{
+  id: root
+  property int n: 1
+  property var nothing
+  component Spot: Item {{
+    id: spot
+    property point at
+    property alias px: spot.at.x
+    property alias py: spot.at.y
+  }}
+  function next() {{
+    if (n !== 2) return 10
+    label.px = Qt.binding(() => root.n < 9 ? root.nothing.x : 30)
+    return 50
+  }}
+  Spot {{ id: label; {members} }}
+  readonly property string is: [label.px, label.py].join()
+}}
+"##
+        ));
+        for (n, is) in [(1, "10,1"), (2, "10,2"), (3, "10,3"), (9, "30,9")] {
+            h.set(root, "n", Value::Int(n));
+            assert_eq!(h.get(root, "is").to_js_string(), is, "{members}, {n}");
+        }
+    }
+}
