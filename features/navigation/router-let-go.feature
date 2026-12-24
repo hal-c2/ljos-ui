@@ -27,12 +27,11 @@ Feature: A router, an error boundary or a shell loader that was let go shows not
       import Ljos.Blocks
       Item {
         id: root; objectName: "root"
-        property int made: 0; property int told: 0
-        property int went: 0; property string at: ""
+        property int made: 0; property int told: 0; property int went: 0; property string at: ""
         component Leaf: Item { Component.onCompleted: root.made++; Component.onDestruction: root.told++ }
         Component { id: router; Router {
             initial: "/"
-            onNavigated: root.went++
+            onNavigated: root.went++; onLocationChanged: if (location === "/next") l.active = false
             Route { path: "/"; component: Leaf {} }
             Route { path: "/next"; component: Leaf {} } } }
         Component { id: boundary; ErrorBoundary { Leaf {} } }
@@ -43,6 +42,7 @@ Feature: A router, an error boundary or a shell loader that was let go shows not
         Loader { id: l }
         function letGo(c) { l.sourceComponent = c; const it = l.item; l.active = false; return it }
         function navigate() { const r = letGo(router); went = 0; r.navigate("/next"); at = r.location }
+        function leave() { l.sourceComponent = router; const r = l.item; went = 0; r.navigate("/next"); at = r.location }
         function replace() { letGo(boundary).content = other }
         function fault() { letGo(fragile).item.n = 1 }
         function reload() { letGo(shell).source = "Other.qml" }
@@ -71,5 +71,14 @@ Feature: A router, an error boundary or a shell loader that was let go shows not
     When the method "navigate" of "root" is called
     And 100 milliseconds pass
     Then the property "went" of "root" is 0
+    And the property "at" of "root" is "/"
+    And the log has a warning matching "Router: it was let go"
+
+  Scenario: A router let go by what hears of its new location does not say that it went
+    When the method "leave" of "root" is called
+    And 100 milliseconds pass
+    Then the property "made" of "root" is 1
+    And the property "told" of "root" is 1
+    And the property "went" of "root" is 0
     And the property "at" of "root" is "/"
     And the log has a warning matching "Router: it was let go"
