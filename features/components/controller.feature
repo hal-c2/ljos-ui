@@ -393,6 +393,60 @@ Feature: Controllers: behaviour an item is given by declaring it
       When the property "active" of "loader" is set to false
       Then the log has a warning matching "^stopped watching page$"
 
+    # `Size.Breakpoint` names the Controller's type. A key read off the
+    # module's name is what the module exports, as any other of its exports.
+    Scenario Outline: A key read off a module's name is what the module exports
+      Given the file "breakpoint.ts":
+        """ts
+        export const Breakpoint = controller({
+          properties: { width: 600 },
+          bindings: { compact: (host, self) => host.width < self.width },
+        })
+        export const Kind = { Near: 5 }
+        """
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        <import>
+        Item {
+          objectName: "root"
+          width: 500
+          Size.Breakpoint { id: size; width: 400 }
+          property real type: size.width
+          property real key: Size["Breakpoint"].properties.width
+          property bool bound: Size["Breakpoint"].bindings.compact({ width: 1 }, { width: 2 })
+          property real both: typeof Size.Breakpoint === "object" ? Size["Breakpoint"].properties.width : 0
+          property real other: Size["Kind"].Near
+        }
+        """
+      Then the property "type" of "root" is 400
+      And the property "key" of "root" is 600
+      And the property "bound" of "root" is true
+      And the property "both" of "root" is 600
+      And the property "other" of "root" is 5
+
+      Examples:
+        | import                                  |
+        | import "breakpoint.ts" as Size          |
+        | import * as Size from "./breakpoint.ts" |
+
+    Scenario: A module's export keeps its key beside a component of the import's name
+      Given the file "Size.qml":
+        """qml
+        import QtQuick
+        Item { enum Kinds { Far, Near } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "breakpoint.ts" as Size
+        Item {
+          objectName: "root"
+          property int key: Size["Breakpoint"].properties.width
+        }
+        """
+      Then the property "key" of "root" is 600
+
     Scenario: The checker types a Controller from a module
       Given the file "Pick.ljos":
         """ljos
