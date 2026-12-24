@@ -68,6 +68,12 @@ The rest is in `git log`.
   `ljos_quick::focus::focus_within` gives an item the focus of one scope
   only. `ljos_quick`'s `LayerHooks` has `pointer`,
   called for every layer as the pointer is pressed or released.
+- A `Window` that no host shows (off-screen, in a test) takes the keyboard
+  however it is shown, as on Qt, and gives it back however it is hidden.
+  Written to `visible`, it did neither: only `visibility`, `show()` and the
+  like, and `hide()` and `close()` moved the keyboard. A window in a
+  `WindowContainer` leaves the keyboard where it is, its own `show()` and
+  `hide()` too.
 - `ljos` has a tracked getter for each of the system's settings beside
   `reduced_motion`, `reduced_transparency` and `color_scheme`: `contrast`,
   `font_scale`, `screen_reader_active`, `show_borders`, `liquid_glass`,

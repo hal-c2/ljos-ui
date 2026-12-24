@@ -711,7 +711,9 @@ fn present(engine: &Engine, win: ObjectId, show: Option<i32>) {
     };
     let sys = WindowSystem::of(engine);
     let hosted = sys.is_hosted();
-    let was = engine.untrack(|| flag(engine, win, Window::VISIBLE.index));
+    // Not by `visible`: written by the application, it says already what the
+    // window is to be.
+    let was = st.showing.get();
     st.own(|| {
         engine.batch(|| match show {
             Some(v) => {
@@ -734,7 +736,8 @@ fn present(engine: &Engine, win: ObjectId, show: Option<i32>) {
             }
         });
     });
-    if !hosted {
+    // In a container the keys stay where they are.
+    if !hosted && st.container.get().is_none() {
         match (was, show.is_some()) {
             (false, true) => shown_focus(engine, win, &st),
             (true, false) => hidden_focus(engine, win, &st),
@@ -1111,7 +1114,14 @@ fn init_window(engine: &Engine, win: ObjectId) -> Result<(), EngineError> {
             st.told().filter(|_| !belongs_to_hidden(e, win))
         };
         match show {
-            Some(show) => present(e, win, Some(show)),
+            Some(show) => {
+                // Declared visible and in no other window it is shown from
+                // the start: it takes the keyboard below, from nobody.
+                if alone && visible {
+                    st.showing.set(true);
+                }
+                present(e, win, Some(show));
+            }
             // `AutomaticVisibility` on a window nothing shows reads as
             // hidden.
             None => st.own(|| {
