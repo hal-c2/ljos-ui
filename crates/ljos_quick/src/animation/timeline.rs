@@ -34,6 +34,7 @@ use super::types::{
     XAnimator, YAnimator,
 };
 use crate::item::{is_a, is_item, is_unset, on_screen_now};
+use crate::named::Named;
 
 /// "Never": a duration or a loop count without end. Far from `i64::MAX`, so
 /// sums of a few of them do not overflow.
@@ -815,23 +816,21 @@ fn slots_of(
     let mut all = true;
     for t in &targets {
         for n in &names {
-            match engine.property_index(*t, n) {
-                Ok(p) if engine.is_read_only(*t, p) => {
-                    // Qt 6.11: what a file may not assign no animation
-                    // moves either; it runs on with the rest.
-                    all = false;
-                    if !quiet {
-                        refuse(engine, anim, *t, p);
-                    }
+            let named = Named::of(engine, *t, n);
+            if named.is_read_only(engine) {
+                // Qt 6.11: what a file may not assign no animation moves
+                // either; it runs on with the rest.
+                all = false;
+                if !quiet {
+                    refuse(engine, anim, "read-only", n);
                 }
-                Ok(p) => out.push(slot(*t, p)),
-                Err(_) if assumed => {}
-                Err(_) if quiet => all = false,
-                Err(_) => warn(
-                    engine,
-                    anim,
-                    format_args!("Cannot animate non-existent property \"{n}\""),
-                ),
+                continue;
+            }
+            match named.prop {
+                Some(p) => out.push(slot(named.object, p)),
+                None if assumed => {}
+                None if quiet => all = false,
+                None => refuse(engine, anim, "non-existent", n),
             }
         }
     }
@@ -950,7 +949,11 @@ fn of_changes<'a>(
         if engine.is_read_only(c.obj, c.prop) {
             if outright && !refused.contains(&(c.obj, c.prop)) {
                 refused.push((c.obj, c.prop));
-                refuse(engine, anim, c.obj, c.prop);
+                let name = engine
+                    .meta_of(c.obj)
+                    .and_then(|m| m.property(c.prop).map(|p| p.name.clone()))
+                    .unwrap_or_default();
+                refuse(engine, anim, "read-only", &name);
             }
             continue;
         }
@@ -969,7 +972,7 @@ fn of_changes<'a>(
                 if engine.is_read_only(*t, p) {
                     if !refused.contains(&(*t, p)) {
                         refused.push((*t, p));
-                        refuse(engine, anim, *t, p);
+                        refuse(engine, anim, "read-only", n);
                     }
                     continue;
                 }
@@ -981,9 +984,9 @@ fn of_changes<'a>(
     (slots, tos)
 }
 
-/// Warns that an animation names a property a file may not assign, and so
-/// leaves it.
-fn refuse(engine: &Engine, anim: ObjectId, obj: ObjectId, prop: PropIndex) {
+/// Warns that an animation names a property it does not move: one a file
+/// may not assign, or one that is not there.
+fn refuse(engine: &Engine, anim: ObjectId, why: &str, name: &str) {
     // Qt 6.12: only of one that has an end of its own to take it to.
     let own_end = if is_a::<PropertyAction>(engine, anim) {
         given(engine, anim, PropertyAction::VALUE.index).is_some()
@@ -995,14 +998,10 @@ fn refuse(engine: &Engine, anim: ObjectId, obj: ObjectId, prop: PropIndex) {
     if !own_end {
         return;
     }
-    let name = engine
-        .meta_of(obj)
-        .and_then(|m| m.property(prop).map(|p| p.name.clone()))
-        .unwrap_or_default();
     warn(
         engine,
         anim,
-        format_args!("Cannot animate read-only property \"{name}\""),
+        format_args!("Cannot animate {why} property \"{name}\""),
     );
 }
 

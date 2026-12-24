@@ -95,6 +95,21 @@ Feature: PropertyAnimation and NumberAnimation
     When the method "start" of "lost" is called
     Then the log has a warning matching "NumberAnimation: Cannot animate non-existent property .nope."
 
+  Scenario Outline: One with no end of its own says nothing of a <path> the target does not have
+    Given the QML:
+      """qml
+      import QtQuick
+      Item { id: root; NumberAnimation { target: root; property: "<path>"; <from> duration: 1; running: true } }
+      """
+    When 100 milliseconds pass
+    Then the log has no warnings
+
+    Examples:
+      | path   | from     |
+      | nope   |          |
+      | nope   | from: 4; |
+      | nope.x | from: 4; |
+
   Scenario: An animation without a target still runs its duration
     When the method "start" of "free" is called
     And 1 second passes

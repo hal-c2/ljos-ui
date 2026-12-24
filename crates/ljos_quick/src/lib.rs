@@ -66,6 +66,7 @@ mod metrics;
 mod mirroring;
 mod mouse_drag;
 mod multi_touch;
+mod named;
 mod off_thread;
 mod paint_item;
 mod painted_item;

@@ -39,6 +39,7 @@ use crate::animation::driver;
 use crate::animation::timeline::{Change, ChangeKind, Changes, Timed, action_values, script_names};
 use crate::animation::transition;
 use crate::item::{AnchorProps, Item, init_item, is_a, is_item, is_unset, scene_transform};
+use crate::named::Named;
 
 /// The groups by the object each belongs to.
 #[derive(Default)]
@@ -1276,20 +1277,22 @@ impl Group {
                 continue;
             }
             let written = name;
-            let mut name: &str = &written;
             // `button.opacity` where `button` holds an object (an alias of
             // a child, say): the change is to that object's property.
-            while engine.property_index(target, name).is_err()
-                && let Some((head, rest)) = name.split_once('.')
-                && let Ok(p) = engine.property_index(target, head)
-                && let Some(o) = engine
-                    .untrack(|| engine.read(target, p))
-                    .as_object()
-                    .filter(|o| engine.is_alive(*o))
-            {
-                target = o;
-                name = rest;
+            let named = Named::of(engine, target, &written);
+            // What a file may not assign a state does not take over: the
+            // target works it out itself (qml6 warns and leaves it).
+            if named.is_read_only(engine) {
+                engine.log(
+                    LogLevel::Warning,
+                    "qml",
+                    format!(
+                        "{at}: QML PropertyChanges: Cannot assign to read-only property \"{written}\""
+                    ),
+                );
+                continue;
             }
+            let (target, name) = (named.object, named.name);
             let Ok(prop) = engine.property_index(target, name) else {
                 // `font.pixelSize`, `sourceSize.height`: one member of a
                 // value. Members of one value go in together, below.
@@ -1332,18 +1335,6 @@ impl Group {
                 );
                 continue;
             };
-            // What a file may not assign a state does not take over: the
-            // target works it out itself (qml6 warns and leaves it).
-            if engine.is_read_only(target, prop) {
-                engine.log(
-                    LogLevel::Warning,
-                    "qml",
-                    format!(
-                        "{at}: QML PropertyChanges: Cannot assign to read-only property \"{written}\""
-                    ),
-                );
-                continue;
-            }
             if is_item(engine, target) {
                 let _ = init_item(engine, target);
             }
