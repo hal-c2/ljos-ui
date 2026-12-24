@@ -84,6 +84,9 @@ enum Source {
 /// A page of the stack, made or still to be made.
 #[derive(Debug)]
 struct Entry {
+    /// Which page it is while it is being made, wherever the stack has
+    /// it by then; 0 until its making begins.
+    id: u64,
     source: Source,
     props: Vec<(String, Value)>,
     /// How `props` are set: as `incubateObject` sets them, at the place of
@@ -103,6 +106,7 @@ struct Entry {
 impl Entry {
     fn new(source: Source, props: Vec<(String, Value)>, how: Initial) -> Self {
         Self {
+            id: 0,
             source,
             props,
             how,
@@ -141,6 +145,10 @@ pub(crate) struct StackState {
     /// removed after `busy` goes false (qml6).
     after: RefCell<Vec<Finish>>,
     ops: Cell<u64>,
+    /// The last [`Entry::id`] given.
+    ids: Cell<u64>,
+    /// The operation that is changing the stack ([`Doing`]).
+    doing: Cell<Option<&'static str>>,
     /// How many pages `initialItem` made, and how many of them are still
     /// at the bottom of the stack: what a reload makes again by itself.
     first: Cell<usize>,
@@ -253,6 +261,60 @@ impl StackViewAttached {
     fn deactivating();
     #[ljos(signal)]
     fn removed();
+}
+
+impl StackState {
+    /// Where the page `id` is now, and the item it has.
+    fn place_of(&self, e: &Engine, id: u64) -> Option<(usize, Option<ObjectId>)> {
+        let entries = self.entries.borrow();
+        let at = entries.iter().position(|en| en.id == id)?;
+        Some((at, entries[at].item.filter(|i| e.is_alive(*i))))
+    }
+
+    /// Takes the pages from the `at`-th up off the stack.
+    fn take_from(&self, at: usize) -> Vec<Entry> {
+        let mut entries = self.entries.borrow_mut();
+        let at = at.min(entries.len());
+        entries.split_off(at)
+    }
+}
+
+/// An operation under way, until it is dropped. The code of the pages it
+/// makes and tells runs in the middle of it, with some of the stack in
+/// the operation's hands: a change such code asks for is refused, as in
+/// Qt ([`refused`]).
+struct Doing {
+    st: Rc<StackState>,
+    before: Option<&'static str>,
+}
+
+impl Doing {
+    fn begin(st: &Rc<StackState>, op: &'static str) -> Self {
+        Self {
+            st: st.clone(),
+            before: st.doing.replace(Some(op)),
+        }
+    }
+}
+
+impl Drop for Doing {
+    fn drop(&mut self) {
+        self.st.doing.set(self.before);
+    }
+}
+
+/// Whether the view is in the middle of an operation, and says so of the
+/// `op` that is asked for. Qt looks at this before the arguments.
+fn refused(e: &Engine, me: ObjectId, op: &str) -> bool {
+    let Some(doing) = state_of(e, me).and_then(|st| st.doing.get()) else {
+        return false;
+    };
+    complain(
+        e,
+        me,
+        &format!("cannot {op} while already in the process of completing a {doing}"),
+    );
+    true
 }
 
 /// A request read from the arguments of a method: the pages, and the
@@ -378,8 +440,11 @@ impl StackView {
     /// the other forms: the pages go on top, and the last is shown.
     #[ljos(invokable)]
     fn push(cx: &Cx, a: Value, b: Value, c: Value, d: Value) -> Result<Value, EngineError> {
+        if refused(cx.engine, cx.this, "push") {
+            return Ok(Value::Undefined);
+        }
         let r = request(cx.engine, cx.this, "push", &[a, b, c, d]);
-        push(cx.engine, cx.this, r)
+        push(cx.engine, cx.this, "push", r)
     }
 
     #[ljos(invokable, name = "pushItem")]
@@ -389,14 +454,21 @@ impl StackView {
         props: Value,
         operation: Value,
     ) -> Result<Value, EngineError> {
+        if refused(cx.engine, cx.this, "pushItem") {
+            return Ok(Value::Null);
+        }
         let r = request(cx.engine, cx.this, "pushItem", &[item, props, operation]);
-        push(cx.engine, cx.this, r)
+        push(cx.engine, cx.this, "pushItem", r)
     }
 
     #[ljos(invokable, name = "pushItems")]
     fn push_items(cx: &Cx, items: Value, operation: Value) -> Result<Value, EngineError> {
+        // Qt calls it by the other's name here.
+        if refused(cx.engine, cx.this, "pushItem") {
+            return Ok(Value::Null);
+        }
         let r = request(cx.engine, cx.this, "pushItems", &[items, operation]);
-        push(cx.engine, cx.this, r)
+        push(cx.engine, cx.this, "pushItem", r)
     }
 
     /// `pop(item, operation)`: pops the top page, or every page above
@@ -404,6 +476,9 @@ impl StackView {
     #[ljos(invokable)]
     fn pop(cx: &Cx, a: Value, b: Value) -> Result<Value, EngineError> {
         let (e, me) = (cx.engine, cx.this);
+        if refused(e, me, "pop") {
+            return Ok(Value::Null);
+        }
         let depth = depth_of(e, me);
         let (keep, operation) = match &a {
             Value::Object(o) => (index_of(e, me, *o).map(|i| i + 1), number(&b)),
@@ -424,6 +499,9 @@ impl StackView {
         operation: Value,
     ) -> Result<Value, EngineError> {
         let (e, me) = (cx.engine, cx.this);
+        if refused(e, me, "pop") {
+            return Ok(Value::Null);
+        }
         let Some(keep) = item.and_then(|i| index_of(e, me, i)).map(|i| i + 1) else {
             return Ok(Value::Null);
         };
@@ -436,6 +514,9 @@ impl StackView {
         let Some(i) = number(&index).and_then(|i| usize::try_from(i).ok()) else {
             return Ok(Value::Null);
         };
+        if i + 1 >= depth_of(e, me) || refused(e, me, "pop") {
+            return Ok(Value::Null);
+        }
         popped(e, me, pop_to(e, me, i + 1, number(&operation)))
     }
 
@@ -447,6 +528,13 @@ impl StackView {
         if depth == 0 {
             return Ok(Value::Null);
         }
+        // To Qt the last page goes by a `clear`.
+        if depth == 1 && refused(e, me, "clear") {
+            return Ok(reply(item_of(e, me, 0)));
+        }
+        if depth > 1 && refused(e, me, "pop") {
+            return Ok(Value::Null);
+        }
         popped(e, me, pop_to(e, me, depth - 1, number(&operation)))
     }
 
@@ -456,6 +544,9 @@ impl StackView {
     #[ljos(invokable)]
     fn replace(cx: &Cx, a: Value, b: Value, c: Value, d: Value) -> Result<Value, EngineError> {
         let (e, me) = (cx.engine, cx.this);
+        if refused(e, me, "replace") {
+            return Ok(Value::Null);
+        }
         let depth = depth_of(e, me);
         let pages_follow = |v: &Value| {
             matches!(
@@ -481,6 +572,9 @@ impl StackView {
     #[ljos(invokable, name = "replaceCurrentItem")]
     fn replace_current_item(cx: &Cx, a: Value, b: Value, c: Value) -> Result<Value, EngineError> {
         let (e, me) = (cx.engine, cx.this);
+        if refused(e, me, "replace") {
+            return Ok(Value::Null);
+        }
         let keep = depth_of(e, me).saturating_sub(1);
         let r = request(e, me, "replaceCurrentItem", &[a, b, c]);
         replace(e, me, keep, r)
@@ -489,6 +583,9 @@ impl StackView {
     /// Every page leaves; they are only told that they were removed.
     #[ljos(invokable)]
     fn clear(cx: &Cx, _operation: Value) -> Result<(), EngineError> {
+        if refused(cx.engine, cx.this, "clear") {
+            return Ok(());
+        }
         clear(cx.engine, cx.this)
     }
 
@@ -641,6 +738,7 @@ impl Migrate for StackView {
             push(
                 engine,
                 obj,
+                "push",
                 Request {
                     pages,
                     operation: immediate,
@@ -670,55 +768,88 @@ fn number(v: &Value) -> Option<i32> {
 }
 
 /// Makes the page at `index` if it was not made, and gives it its place.
+/// The page's own code runs meanwhile, and what `StackView.get` makes is
+/// made in no operation: that code may take the page off the stack, which
+/// leaves `None`, or have it made by another `get`, which is then the page.
 fn load(e: &Engine, me: ObjectId, index: usize) -> Result<Option<ObjectId>, EngineError> {
     let Some(st) = state_of(e, me) else {
         return Ok(None);
     };
-    let (source, props, how) = {
-        let entries = st.entries.borrow();
-        let Some(entry) = entries.get(index) else {
+    let (id, source, props, how) = {
+        let mut entries = st.entries.borrow_mut();
+        let Some(entry) = entries.get_mut(index) else {
             return Ok(None);
         };
         if let Some(item) = entry.item.filter(|i| e.is_alive(*i)) {
             return Ok(Some(item));
         }
-        (entry.source.clone(), entry.props.clone(), entry.how.clone())
+        if entry.id == 0 {
+            st.ids.set(st.ids.get() + 1);
+            entry.id = st.ids.get();
+        }
+        let (source, props) = (entry.source.clone(), entry.props.clone());
+        (entry.id, source, props, entry.how.clone())
     };
-    let (item, owned, home) = match source {
+    let made = match source {
         Source::Given(item) => {
             if !e.is_alive(item) {
                 return Ok(None);
             }
             let home = e.untrack(|| e.visual_parent(item));
             check(e, "StackView", e.set_properties_as(item, &props, &how));
-            (item, false, home)
+            Ok((item, false, home))
         }
-        Source::Component(c) => (made_from(e, me, c, props, how)?, true, None),
-        Source::Url(url) => (from_url(e, me, &url, props, how)?, true, None),
+        Source::Component(c) => made_from(e, me, c, props, how).map(|page| (page, true, None)),
+        Source::Url(url) => from_url(e, me, &url, props, how).map(|page| (page, true, None)),
     };
+    let there = st.place_of(e, id);
+    let index = match there {
+        Some((index, None)) => index,
+        _ => {
+            if let Ok((item, true, _)) = made {
+                e.destroy(item);
+            }
+            return match there.and_then(|(_, item)| item) {
+                Some(item) => Ok(Some(item)),
+                None => made.map(|_| None),
+            };
+        }
+    };
+    let (item, owned, home) = made?;
     if !is_page(e, item) {
         if owned {
             e.destroy(item);
         }
         return Ok(None);
     }
-    let placed = set_parent_item(e, item, Some(me));
-    if placed.is_err() {
-        // A page still to be loaded, which the view was put inside since.
-        return e.warn_if_inside(item, placed).map(|()| None);
+    // The page's from here on: what goes wrong below leaves the stack
+    // something to let go of.
+    if let Some(entry) = st.entries.borrow_mut().get_mut(index) {
+        entry.item = Some(item);
+        entry.owned = owned;
+        entry.home = home;
+    }
+    match set_parent_item(e, item, Some(me)) {
+        Err(err @ EngineError::InsideItself) => {
+            // A page still to be loaded, which the view was put inside
+            // since. It stays where it is, with the view in it: letting go
+            // of it would hide both.
+            with_entry(&st, id, |entry| {
+                entry.item = None;
+                entry.owned = false;
+                entry.home = None;
+            });
+            return e.warn_if_inside(item, Err(err)).map(|()| None);
+        }
+        placed => placed?,
     }
     let width = hold(e, item, Item::WIDTH.index)?;
     let height = hold(e, item, Item::HEIGHT.index)?;
-    {
-        let mut entries = st.entries.borrow_mut();
-        if let Some(entry) = entries.get_mut(index) {
-            entry.item = Some(item);
-            entry.owned = owned;
-            entry.home = home;
-            entry.width = width;
-            entry.height = height;
-        }
-    }
+    let index = with_entry(&st, id, |entry| {
+        entry.width = width;
+        entry.height = height;
+    })
+    .unwrap_or(index);
     let att = e.attached_object(item, &attacher())?;
     set_computed(e, att, StackViewAttached::VIEW.index, Value::Object(me))?;
     set_computed(
@@ -737,13 +868,35 @@ fn load(e: &Engine, me: ObjectId, index: usize) -> Result<Option<ObjectId>, Engi
         let shown = e.read(att, StackViewAttached::VISIBLE.index).to_boolean();
         e.untrack(|| follow_shown(e, me, item, shown));
     })?;
-    if let Some(entry) = st.entries.borrow_mut().get_mut(index) {
-        entry.follow = Some(follow);
+    if with_entry(&st, id, |entry| entry.follow = Some(follow)).is_none() {
+        // It was let go as it was given its place.
+        release(
+            e,
+            Entry {
+                item: Some(item),
+                owned,
+                home,
+                width,
+                height,
+                follow: Some(follow),
+                ..Entry::new(Source::Given(item), Vec::new(), Initial::Native)
+            },
+        );
+        return Ok(None);
     }
     let w = e.untrack(|| num(e, me, Control::AVAILABLE_WIDTH.index));
     let h = e.untrack(|| num(e, me, Control::AVAILABLE_HEIGHT.index));
     fit(e, me, w, h)?;
     Ok(Some(item))
+}
+
+/// Does `f` to the page `id`, and says where it is; `None` for one that
+/// left the stack.
+fn with_entry(st: &StackState, id: u64, f: impl FnOnce(&mut Entry)) -> Option<usize> {
+    let mut entries = st.entries.borrow_mut();
+    let at = entries.iter().position(|en| en.id == id)?;
+    f(&mut entries[at]);
+    Some(at)
 }
 
 /// A page made from a file is made in the view's context, so it sees the
@@ -1178,24 +1331,43 @@ fn animate(e: &Engine, me: ObjectId, steps: Vec<Step>) {
     );
     for (transition, page, passage) in moving {
         let st = st.clone();
+        let is_it =
+            move |r: &PageRun| r.op == op && r.page == page && r.transition == Some(transition);
+        // The end of a run before it, over at once, may have led to an
+        // operation that took this one out.
+        if !st.runs.borrow().iter().any(is_it) {
+            continue;
+        }
+        // Qt tells the end of an animation, a short one too, when the
+        // operation is over: the page may navigate then.
+        let later = animated(e, transition);
         ljos_quick::run_passage(e, transition, page, passage, move |e| {
             let run = {
                 let mut runs = st.runs.borrow_mut();
-                let at = runs
-                    .iter()
-                    .position(|r| r.op == op && r.page == page && r.transition == Some(transition));
+                let at = runs.iter().position(is_it);
                 at.map(|i| runs.remove(i))
             };
             let Some(run) = run else {
                 return;
             };
+            let doing = later.then(|| st.doing.take()).flatten();
             (run.end)(e);
             end_still(e, &st);
             if e.is_alive(me) {
                 idle(e, me);
             }
+            if doing.is_some() {
+                st.doing.set(doing);
+            }
         });
     }
+}
+
+/// Whether `transition` has an animation to run.
+fn animated(e: &Engine, transition: ObjectId) -> bool {
+    let read = |p: PropIndex| e.untrack(|| e.read(transition, p));
+    read(Transition::ENABLED.index).to_boolean()
+        && matches!(read(Transition::ANIMATIONS.index), Value::List(l) if !l.is_empty())
 }
 
 fn both(pair: Option<(Option<ObjectId>, Option<ObjectId>)>) -> Vec<ObjectId> {
@@ -1216,13 +1388,16 @@ fn place_still(e: &Engine, item: ObjectId) {
     }
 }
 
-fn push(e: &Engine, me: ObjectId, r: Request) -> Result<Value, EngineError> {
+/// Puts the requested pages on top. `op` is what refuses another
+/// operation meanwhile.
+fn push(e: &Engine, me: ObjectId, op: &'static str, r: Request) -> Result<Value, EngineError> {
     let Some(st) = state_of(e, me) else {
         return Ok(Value::Null);
     };
     if r.pages.is_empty() {
         return Ok(Value::Null);
     }
+    let _doing = Doing::begin(&st, op);
     let old = st.entries.borrow().last().and_then(|en| en.item);
     let pair = old.and_then(|_| transitions(e, me, Kind::Push, r.operation));
     interrupt(e, me, &[old], &both(pair));
@@ -1230,9 +1405,12 @@ fn push(e: &Engine, me: ObjectId, r: Request) -> Result<Value, EngineError> {
     st.entries.borrow_mut().extend(r.pages);
     let made = load(e, me, depth_of(e, me) - 1);
     let Ok(Some(new)) = made else {
-        // Nothing could be made of it: the stack is as it was.
-        st.entries.borrow_mut().truncate(before);
+        // Nothing could be made of it: the stack is as it was. A page
+        // under it may have been made, by a `get` in the code of the one
+        // that failed.
+        let out = st.take_from(before);
         update(e, me)?;
+        removed(e, out);
         idle(e, me);
         cannot_make(e, me, "push", made);
         return Ok(Value::Null);
@@ -1279,9 +1457,13 @@ fn cannot_make(e: &Engine, me: ObjectId, op: &str, made: Result<Option<ObjectId>
 }
 
 fn say(e: &Engine, me: ObjectId, op: &str, what: &str) {
+    complain(e, me, &format!("{op}: {what}"));
+}
+
+fn complain(e: &Engine, me: ObjectId, what: &str) {
     let at = e.declared_at(me).unwrap_or_default();
     let ty = e.warning_type_name(me, "StackView");
-    warn(e, format!("{at}QML {ty}: {op}: {what}"));
+    warn(e, format!("{at}QML {ty}: {what}"));
 }
 
 /// What a script gets from a pop: the page that was on top, or `null` and
@@ -1312,6 +1494,7 @@ fn pop_to(
     if keep >= depth_of(e, me) {
         return Ok(None);
     }
+    let _doing = Doing::begin(&st, "pop");
     let taken = {
         let entries = st.entries.borrow();
         let below = keep.checked_sub(1).and_then(|k| entries.get(k));
@@ -1324,7 +1507,7 @@ fn pop_to(
         .then(|| transitions(e, me, Kind::Pop, operation))
         .flatten();
     interrupt(e, me, &taken, &both(pair));
-    let mut gone: Vec<Entry> = st.entries.borrow_mut().drain(keep..).collect();
+    let mut gone = st.take_from(keep);
     st.kept.set(st.kept.get().min(keep));
     let new = match keep {
         0 => None,
@@ -1334,13 +1517,11 @@ fn pop_to(
                 // The pages above it stay, shown and in the stack, which is
                 // what removes them one day. The one that cannot be made
                 // leaves it, so that the next pop gets past it.
-                {
-                    let mut entries = st.entries.borrow_mut();
-                    entries.truncate(k - 1);
-                    entries.extend(gone);
-                }
+                let out = st.take_from(k - 1);
+                st.entries.borrow_mut().extend(gone);
                 st.kept.set(st.kept.get().min(k - 1));
                 update(e, me)?;
+                removed(e, out);
                 idle(e, me);
                 return made;
             }
@@ -1408,11 +1589,12 @@ fn replace(e: &Engine, me: ObjectId, keep: usize, r: Request) -> Result<Value, E
     if r.pages.is_empty() {
         return Ok(Value::Null);
     }
+    let _doing = Doing::begin(&st, "replace");
     let old = st.entries.borrow().last().and_then(|en| en.item);
     let pair = transitions(e, me, Kind::Replace, r.operation);
     interrupt(e, me, &[old], &both(pair));
     let keep = keep.min(depth_of(e, me));
-    let mut gone: Vec<Entry> = st.entries.borrow_mut().drain(keep..).collect();
+    let mut gone = st.take_from(keep);
     let kept = st.kept.replace(st.kept.get().min(keep));
     st.entries.borrow_mut().extend(r.pages);
     let at = depth_of(e, me) - 1;
@@ -1420,12 +1602,11 @@ fn replace(e: &Engine, me: ObjectId, keep: usize, r: Request) -> Result<Value, E
     let Ok(Some(new)) = made else {
         // The pages it would replace stay: out of the stack they would
         // be held, never removed, for as long as the application runs.
-        let mut entries = st.entries.borrow_mut();
-        entries.truncate(keep);
-        entries.extend(gone);
-        drop(entries);
+        let out = st.take_from(keep);
+        st.entries.borrow_mut().extend(gone);
         st.kept.set(kept);
         update(e, me)?;
+        removed(e, out);
         idle(e, me);
         cannot_make(e, me, "replace", made);
         return Ok(reply(old));
@@ -1474,6 +1655,7 @@ fn clear(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     let Some(st) = state_of(e, me) else {
         return Ok(());
     };
+    let _doing = Doing::begin(&st, "clear");
     let all: Vec<ObjectId> = st
         .runs
         .borrow()
@@ -1481,7 +1663,7 @@ fn clear(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
         .filter_map(|r| r.transition)
         .collect();
     interrupt(e, me, &[], &all);
-    let all: Vec<Entry> = st.entries.borrow_mut().drain(..).collect();
+    let all = st.take_from(0);
     st.kept.set(0);
     update(e, me)?;
     removed(e, all);

@@ -29,7 +29,7 @@ Feature: A StackView page that cannot be made
       Item {
         id: root; objectName: "root"; width: 300; height: 200
         property string log: ""; property string seen: ""
-        StackView { id: stack; objectName: "stack"; anchors.fill: parent }
+        StackView { id: stack; objectName: "stack"; anchors.fill: parent; Component { id: noItem; QtObject {} } }
         Component.onCompleted: {
           stack.push("Note.qml", { tag: "a" }, StackView.Immediate)
           stack.push("Note.qml", { tag: "b" }, StackView.Immediate)
@@ -39,7 +39,6 @@ Feature: A StackView page that cannot be made
         function missing() { var r = stack.replace("Missing.qml", { tag: "m" }, StackView.Immediate); seen = r.tag + " " + stack.depth + " " + stack.currentItem.tag + " " + stack.currentItem.visible }
         function pushMissing() { stack.push("Missing.qml", {}, StackView.Immediate); seen = stack.currentItem.tag + " " + stack.currentItem.visible }
         function pushSeveral() { stack.push(["Note.qml", { tag: "c" }, "Missing.qml"], StackView.Immediate); tags() }
-        Component { id: noItem; QtObject {} }
         function popToMissing() { popTo("Missing.qml") }
         function popToNoItem() { popTo(noItem) }
         function popTo(page) {
@@ -47,7 +46,6 @@ Feature: A StackView page that cannot be made
           const top = stack.currentItem; const popped = stack.pop(StackView.Immediate)
           seen = popped + " " + (stack.currentItem === top) + " " + top.tag
         }
-        function depthNow() { seen = "" + stack.depth }
         function back() { stack.pop(StackView.Immediate) }
         function next() { stack.replace("Note.qml", { tag: "c" }, StackView.Immediate) }
       }
@@ -86,8 +84,7 @@ Feature: A StackView page that cannot be made
   @api-QtQuick.Controls.StackView.pop
   Scenario Outline: After a pop to <what> the next one goes on to the page below
     When the method "<pop>" of "root" is called
-    And the method "depthNow" of "root" is called
-    Then the property "seen" of "root" is "3"
+    Then the property "depth" of "stack" is 3
     And the property "currentItem.tag" of "stack" is "c"
     When the method "back" of "root" is called
     Then the property "currentItem.tag" of "stack" is "b"

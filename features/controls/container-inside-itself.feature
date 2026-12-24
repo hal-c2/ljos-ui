@@ -228,3 +228,30 @@ Feature: A control that holds items is not given one it is inside
       """
     When the method "move" of "root" is called
     Then the property "seen" of "root" is "2 true 1 1"
+
+  @qt-diverges
+  # In Qt the pop drops the page on top and makes the one around the view current.
+  Scenario: A page the view was put inside before it was loaded leaves the stack alone
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick.Controls.Basic
+      Item {
+        id: root
+        objectName: "root"
+        width: 100; height: 100
+        property string seen: ""
+        function move() {
+          stack.push([outer, top])
+          stack.parent = outer
+          stack.pop(StackView.Immediate)
+          seen = stack.depth + " " + (stack.currentItem === top) + " " + (outer.parent === root) + " " + outer.visible
+        }
+        Item { id: outer }
+        Item { id: top }
+        StackView { id: stack; initialItem: Item {} }
+      }
+      """
+    When the method "move" of "root" is called
+    Then the property "seen" of "root" is "2 true true true"
+    And the log has a warning matching "Cannot set parent: .*"
