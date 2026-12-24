@@ -600,6 +600,80 @@ Feature: The Binding element
       When the method "run" of "root" is called
       Then the property "seen" of "root" is "10 11 11b 12b"
 
+    # From 31 the binding turns the Binding off in its first run, when the property still has the
+    # Binding's value; from 30 in its second, when it has the 20 the first gave.
+    Scenario Outline: A binding that does "<does>" as it runs, from <k>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property int own: 10
+          property int k: <k>
+          property bool on: true
+          property int a: own
+          property string seen
+          Binding { target: root; property: "a"; value: 50; when: root.on }
+          function look() { seen += (seen ? " " : "") + a }
+          function run() {
+            a = Qt.binding(() => { if (k === 30) return 20; <does>; return 40 }); look()
+            k = 31; look(); own = 11; look(); k = 32; look()
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples:
+        | does                                         | k  | seen        |
+        | a = Qt.binding(() => k * 2); on = false      | 31 | 62 62 62 64 |
+        | a = Qt.binding(() => k * 2); on = false      | 30 | 20 62 62 64 |
+        | on = false; a = Qt.binding(() => k * 2)      | 31 | 62 62 62 64 |
+        | on = false; a = Qt.binding(() => k * 2)      | 30 | 20 62 62 64 |
+        | a = Qt.binding(() => k ? 50 : 0); on = false | 31 | 10 10 11 11 |
+        | a = Qt.binding(() => k ? 50 : 0); on = false | 30 | 20 10 11 11 |
+
+    Scenario Outline: A member's binding that does "<does>" as it runs, from <k>
+      Given the QML:
+        """qml
+        import QtQuick
+        Text {
+          id: root; objectName: "root"
+          property int own: 10
+          property int k: <k>
+          property bool on: true
+          property alias px: root.font.pixelSize
+          property alias bold: root.font.bold
+          property string seen
+          font.pixelSize: own
+          Binding { target: root; property: "font"; value: Qt.font({ pixelSize: 50 }); when: root.on }
+          function look() { seen += (seen ? " " : "") + px + (bold ? "b" : "") }
+          function run() {
+            px = Qt.binding(() => { if (k === 30) return 20; <does>; return 40 }); look()
+            k = 31; look(); own = 11; look(); k = 32; look()
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples:
+        | does                                          | k  | seen            |
+        | bold = true; on = false                       | 31 | 40b 40b 40b 40b |
+        | bold = true; on = false                       | 30 | 20 40b 40b 40b  |
+        | on = false; bold = true                       | 31 | 10b 10b 11b 11b |
+        | on = false; bold = true                       | 30 | 20 40b 40b 40b  |
+        | bold = Qt.binding(() => k !== 32); on = false | 31 | 40b 40b 40b 40  |
+        | bold = Qt.binding(() => k !== 32); on = false | 30 | 20 40b 40b 40   |
+        | on = false; bold = Qt.binding(() => k !== 32) | 31 | 10b 10b 11b 11  |
+        | on = false; bold = Qt.binding(() => k !== 32) | 30 | 20 40b 40b 40   |
+        | px = Qt.binding(() => k); on = false          | 31 | 31 31 31 32     |
+        | px = Qt.binding(() => k); on = false          | 30 | 20 31 31 32     |
+        | on = false; px = Qt.binding(() => k)          | 31 | 31 31 31 32     |
+        | on = false; px = Qt.binding(() => k)          | 30 | 20 31 31 32     |
+        | px = Qt.binding(() => k ? 50 : 0); on = false | 31 | 10 10 11 11     |
+        | px = Qt.binding(() => k ? 50 : 0); on = false | 30 | 20 10 11 11     |
+
     Scenario: What an animation, a Behavior, a positioner or the user gives over the value stays
       Given the QML:
         """qml
