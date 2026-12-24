@@ -10,9 +10,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, DelegateHost, DelegateRows, DelegateSource, Delegates, Difference, Engine, ItemModel,
-    LjosListModel, Made, ModelChange, ModelSignals, ObjectId, ObjectRows, QtObject, RemovalOrder,
-    Urgency, Value, ViewDelegates, ViewHost,
+    Atom, DelegateHost, DelegateRows, DelegateSource, Delegates, Engine, ItemModel, LjosListModel,
+    Made, ModelChange, ModelSignals, ObjectId, ObjectRows, QtObject, RemovalOrder, Urgency, Value,
+    ViewDelegates, ViewHost,
 };
 use support::{Harness, engine};
 
@@ -516,7 +516,7 @@ Item {
     let delegates = ViewDelegates::new(root, host.clone());
     delegates.set_source(e, Some(rows.clone()), None);
     let follow = |want: &[ObjectId]| {
-        let change = rows.with_objects(|now| Difference::between(now, want.iter().copied()));
+        let change = rows.difference(want.iter().copied());
         if let Some(change) = &change {
             rows.follow(e, change);
         }
@@ -540,6 +540,146 @@ Item {
     assert_eq!(told, ["gone[3]", "gone[1]"]);
     assert_eq!(delegates.index_of(c), Some(1), "the same delegate, moved");
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// Every list of up to `longest` entries out of `objects`.
+fn lists_of(objects: &[ObjectId], longest: usize) -> Vec<Vec<ObjectId>> {
+    let mut lists = vec![vec![]];
+    let mut from = 0;
+    for _ in 0..longest {
+        let to = lists.len();
+        for i in from..to {
+            for object in objects {
+                let mut longer = lists[i].clone();
+                longer.push(*object);
+                lists.push(longer);
+            }
+        }
+        from = to;
+    }
+    lists
+}
+
+/// `list` without one entry for each of `others` it has.
+fn left_over(list: &[ObjectId], others: &[ObjectId]) -> Vec<ObjectId> {
+    let mut left = list.to_vec();
+    for other in others {
+        if let Some(at) = left.iter().position(|o| o == other) {
+            left.remove(at);
+        }
+    }
+    left.sort();
+    left
+}
+
+/// An object may be in several rows. Each list is made of each other one,
+/// and who is told of the steps arrives at the same rows.
+#[test]
+fn rows_follow_any_small_list_from_any_other() {
+    let h = engine();
+    let root = h.load(
+        r#"import QtQuick
+Item {
+  QtObject { objectName: "a" }
+  QtObject { objectName: "b" }
+  QtObject { objectName: "c" }
+}
+"#,
+    );
+    let e = &h.engine;
+    let objects = ["a", "b", "c"].map(|name| h.find(root, name));
+    let lists = lists_of(&objects, 4);
+    assert_eq!(lists.len(), 1 + 3 + 9 + 27 + 81);
+    for now in &lists {
+        for want in &lists {
+            let rows = Rc::new(ObjectRows::default());
+            for (row, object) in now.iter().enumerate() {
+                rows.insert(e, row, *object);
+            }
+            let told = Rc::new(RefCell::new(now.clone()));
+            let (model, seen) = (Rc::downgrade(&rows), told.clone());
+            rows.subscribe(Rc::new(move |_: &Engine, change: &ModelChange| {
+                let mut seen = seen.borrow_mut();
+                match change {
+                    ModelChange::RowsInserted { first, count } => {
+                        let rows = model.upgrade().expect("the rows are held");
+                        for row in *first..*first + *count {
+                            seen.insert(row, rows.get(row).expect("a row that came"));
+                        }
+                    }
+                    ModelChange::RowsRemoved { first, count } => {
+                        seen.drain(*first..*first + *count);
+                    }
+                    ModelChange::RowsMoved { from, to, count } => {
+                        let moved: Vec<ObjectId> = seen.drain(*from..*from + *count).collect();
+                        seen.splice(*to..*to, moved);
+                    }
+                    _ => {}
+                }
+            }));
+            let Some(change) = rows.difference(want.iter().copied()) else {
+                assert_eq!(now, want, "no difference");
+                continue;
+            };
+            let edit = rows.follow(e, &change);
+            assert_eq!(rows.objects(), *want, "from {now:?}");
+            assert_eq!(*told.borrow(), *want, "as told, from {now:?}");
+            let mut gone = edit.gone.clone();
+            gone.sort();
+            assert_eq!(gone, left_over(now, want), "gone, {now:?} to {want:?}");
+            assert_eq!(edit.edits, rows.edits(), "nobody else changed them");
+            // A row that is not named shows what it did.
+            for row in (0..want.len()).filter(|row| !edit.places.contains(row)) {
+                assert_eq!(now.get(row), want.get(row), "{now:?} to {want:?}");
+            }
+        }
+    }
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// A view that is told of a step may change the list the rows follow. They
+/// have followed that when it returns, and the older change is left.
+#[test]
+fn rows_leave_a_change_when_a_newer_one_was_followed() {
+    let h = engine();
+    let root = h.load(
+        r#"import QtQuick
+Item {
+  QtObject { objectName: "a" }
+  QtObject { objectName: "b" }
+  QtObject { objectName: "c" }
+  QtObject { objectName: "x" }
+}
+"#,
+    );
+    let e = &h.engine;
+    let [a, b, c, x] = ["a", "b", "c", "x"].map(|name| h.find(root, name));
+    for (want, newer) in [
+        ([b, c, a], vec![x, b, c, a]),
+        ([c, b, a], vec![x, c, b, a]),
+        ([b, a, x], vec![a]),
+        ([x, x, a], vec![]),
+    ] {
+        let rows = Rc::new(ObjectRows::default());
+        for (row, object) in [a, b, c].into_iter().enumerate() {
+            rows.insert(e, row, object);
+        }
+        let told = Cell::new(false);
+        let (model, wanted) = (Rc::downgrade(&rows), newer.clone());
+        rows.subscribe(Rc::new(move |e: &Engine, change: &ModelChange| {
+            if matches!(change, ModelChange::RowsAboutToBeRemoved { .. }) || told.replace(true) {
+                return;
+            }
+            let rows = model.upgrade().expect("the rows are held");
+            if let Some(change) = rows.difference(wanted.iter().copied()) {
+                rows.follow(e, &change);
+            }
+        }));
+        let change = rows.difference(want.into_iter()).expect("they differ");
+        let edit = rows.follow(e, &change);
+        assert_eq!(rows.objects(), newer);
+        assert!(rows.edits() > edit.edits, "another change was made");
+    }
 }
 
 #[test]

@@ -12,12 +12,12 @@
 //! [`DelegateRows`], which any other reader of a model sees as rows too.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 
 use ljos_engine::{
     Atom, Cx, DelegateRows, Difference, Engine, EngineError, ItemModel, LjosList, LjosObject,
-    LjosType, MetaRef, ModelChange, ObjectId, ObjectRows, QtObject, Value, ljos_impl,
+    LjosType, MetaRef, ModelChange, ObjectId, ObjectRows, QtObject, RowsEdit, Value, ljos_impl,
 };
 
 use super::delegate_groups::{self, GroupState, count_of, index_of, strings_of};
@@ -58,67 +58,87 @@ impl Default for ObjectModelAttached {
     }
 }
 
-#[derive(Default)]
-struct Memberships(RefCell<HashMap<ObjectId, Vec<ObjectId>>>);
-
 fn child_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     let rows = cx.with(|m: &ObjectModel| m.rows.clone())?;
-    rows.insert(cx.engine, rows.len(), child);
-    sync(cx.engine, cx.this, &rows)
+    put(cx.engine, cx.this, &rows, rows.len(), child)
 }
 
 /// [`child_append`], with `child` right before `anchor`.
 fn child_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), EngineError> {
     let rows = cx.with(|m: &ObjectModel| m.rows.clone())?;
     let at = rows.index_of(anchor).unwrap_or(rows.len());
-    rows.insert(cx.engine, at, child);
-    sync(cx.engine, cx.this, &rows)
+    put(cx.engine, cx.this, &rows, at, child)
+}
+
+/// Makes `object` row `at`, and tells of it.
+fn put(
+    e: &Engine,
+    model: ObjectId,
+    rows: &ObjectRows,
+    at: usize,
+    object: ObjectId,
+) -> Result<(), EngineError> {
+    rows.insert(e, at, object);
+    sync(e, model, rows, &placed(rows, at..rows.len()))
+}
+
+/// What is left to tell of the rows' last change, which took none out: the
+/// `places` that may show another object.
+fn placed(rows: &ObjectRows, places: Range<usize>) -> RowsEdit {
+    RowsEdit {
+        gone: Vec::new(),
+        places,
+        edits: rows.edits(),
+    }
 }
 
 /// Brings the items' `index`, `count` and `children` in step with the
-/// rows, and tells of them in that order. Only what changed since the
-/// last time is written: the rows before it are as they were.
+/// rows after `edit`, and tells of them in that order. Only the indexes
+/// `edit` names are written: the rows before it are as they were.
 ///
 /// As in qml6, an item that is gone is told while the model still has its
 /// old number of rows, and one whose place is another reads the new number.
-fn sync(e: &Engine, model: ObjectId, rows: &ObjectRows) -> Result<(), EngineError> {
-    let (change, gone) = {
-        let memberships = e.extension::<Memberships>();
-        let mut memberships = memberships.0.borrow_mut();
-        let was = memberships.entry(model).or_default();
-        let change = rows.with_objects(|now| Difference::between(was.iter().copied(), now));
-        let gone: Vec<ObjectId> = match &change {
-            Some(c) => was
-                .splice(c.at..c.at + c.gone, c.put.iter().copied())
-                .collect(),
-            None => Vec::new(),
-        };
-        (change, gone)
-    };
+///
+/// Qt 6.12: an object in several rows that leaves one has no index then,
+/// though the others show it, until a change gives one of those its place.
+fn sync(
+    e: &Engine,
+    model: ObjectId,
+    rows: &ObjectRows,
+    edit: &RowsEdit,
+) -> Result<(), EngineError> {
     let attached = MetaRef::Static(ObjectModel::static_meta());
-    for item in gone {
-        if rows.index_of(item).is_none()
-            && let Some(att) = e.existing_attached_object(item, &attached)
-        {
+    for item in &edit.gone {
+        // Who was told of the change, or of an item here, may have put it
+        // back.
+        if rows.edits() != edit.edits && rows.index_of(*item).is_some() {
+            continue;
+        }
+        if let Some(att) = e.existing_attached_object(*item, &attached) {
             write_computed(e, att, ObjectModelAttached::INDEX.index, Value::Int(-1))?;
         }
     }
-    // After the handlers above: one may have changed the model again.
-    let children =
-        rows.with_objects(|now| e.list_difference(model, ObjectModel::CHILDREN.index, now));
+    // After the handlers above: one may have changed the model again. Rows
+    // of one object that trade places leave the list as it was, and it is
+    // told of all the same (qml6).
+    let children = rows
+        .with_objects(|now| e.list_difference(model, ObjectModel::CHILDREN.index, now))
+        .unwrap_or(Difference {
+            at: 0,
+            gone: 0,
+            put: Vec::new(),
+        });
     let before = e.changes_so_far();
     let batching = e.graph().batching();
     e.batch(|| {
         e.set_internal(model, ObjectModel::COUNT, rows.len() as i32)?;
-        if let Some(c) = &children {
-            e.list_splice(model, ObjectModel::CHILDREN.index, c)?;
-        }
+        e.list_splice(model, ObjectModel::CHILDREN.index, &children)?;
         // One batch runs its handlers in the order they were made in, the
         // model's own before those of its items: the items are told ahead
         // of it, each as its index is written.
         let own = (!batching).then(|| e.own_queue(before));
         let _lift = own.as_ref().map(|own| e.lift_batches(own));
-        for index in change.map_or(0..0, |c| c.renumbered(rows.len())) {
+        for index in edit.places.clone() {
             let Some(item) = rows.get(index) else { break };
             let att = e.attached_object(item, &attached)?;
             write_computed(
@@ -161,10 +181,11 @@ pub fn model_of_object(e: &Engine, obj: ObjectId) -> Option<Rc<dyn ItemModel>> {
 }
 
 /// Brings what QML reads of the `ObjectModel` `model` (`count`,
-/// `children`) in step after its rows were changed natively.
-pub fn object_model_changed(e: &Engine, model: ObjectId) {
+/// `children`) in step after its rows followed a native list
+/// ([`ObjectRows::follow`]).
+pub fn object_model_changed(e: &Engine, model: ObjectId, edit: &RowsEdit) {
     if let Some(rows) = object_model_rows(e, model) {
-        let _ = sync(e, model, &rows);
+        let _ = sync(e, model, &rows, edit);
     }
 }
 
@@ -193,8 +214,7 @@ impl ObjectModel {
         else {
             return;
         };
-        rows.insert(cx.engine, rows.len(), o);
-        let _ = sync(cx.engine, cx.this, &rows);
+        let _ = put(cx.engine, cx.this, &rows, rows.len(), o);
     }
 
     /// `insert(index, object)`: the item is row `index`.
@@ -207,8 +227,7 @@ impl ObjectModel {
         let Some(at) = whole(&index).filter(|i| *i <= rows.len()) else {
             return;
         };
-        rows.insert(cx.engine, at, o);
-        let _ = sync(cx.engine, cx.this, &rows);
+        let _ = put(cx.engine, cx.this, &rows, at, o);
     }
 
     /// `move(from, to, n = 1)`: `n` rows from `from` start at `to`.
@@ -221,8 +240,9 @@ impl ObjectModel {
         else {
             return;
         };
-        if rows.move_rows(cx.engine, from, to, n) {
-            let _ = sync(cx.engine, cx.this, &rows);
+        if rows.move_rows(cx.engine, from, to, n) && from != to {
+            let places = from.min(to)..from.max(to) + n;
+            let _ = sync(cx.engine, cx.this, &rows, &placed(&rows, places));
         }
     }
 
@@ -237,8 +257,17 @@ impl ObjectModel {
             return;
         };
         if first.checked_add(n).is_some_and(|end| end <= rows.len()) {
-            rows.remove(cx.engine, first, n);
-            let _ = sync(cx.engine, cx.this, &rows);
+            let edits = rows.edits() + 1;
+            let gone = rows.remove(cx.engine, first, n);
+            if !gone.is_empty() {
+                let places = first..rows.len();
+                let edit = RowsEdit {
+                    gone,
+                    places,
+                    edits,
+                };
+                let _ = sync(cx.engine, cx.this, &rows, &edit);
+            }
         }
     }
 
@@ -246,8 +275,17 @@ impl ObjectModel {
     #[ljos(invokable)]
     fn clear(cx: &Cx) {
         if let Some(rows) = object_model_rows(cx.engine, cx.this) {
+            let edits = rows.edits() + 1;
+            let gone = rows.objects();
             rows.clear(cx.engine);
-            let _ = sync(cx.engine, cx.this, &rows);
+            if !gone.is_empty() {
+                let edit = RowsEdit {
+                    gone,
+                    places: 0..0,
+                    edits,
+                };
+                let _ = sync(cx.engine, cx.this, &rows, &edit);
+            }
         }
     }
 }

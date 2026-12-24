@@ -25,6 +25,7 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
+use core::ops::Range;
 
 use ljos_reactive::{NodeId, NodeKind, NodeState};
 
@@ -583,6 +584,20 @@ impl ItemModel for ObjectsModel {
     }
 }
 
+/// What a change of an [`ObjectRows`] leaves to tell its objects.
+#[derive(Clone, Debug)]
+pub struct RowsEdit {
+    /// The objects of the rows that went, in row order. One that was in
+    /// several rows may still be in others.
+    pub gone: Vec<ObjectId>,
+    /// The rows that may be another than they were.
+    pub places: Range<usize>,
+    /// [`ObjectRows::edits`] as this change alone leaves it: when it is
+    /// more, who was told of the change made another, and may have put
+    /// back what is `gone`.
+    pub edits: u64,
+}
+
 /// The objects of an [`ObjectRows`], where they are held.
 pub type RowObjects<'a> =
     core::iter::Map<core::slice::Iter<'a, (RowKey, ObjectId)>, fn(&(RowKey, ObjectId)) -> ObjectId>;
@@ -593,6 +608,10 @@ pub type RowObjects<'a> =
 pub struct ObjectRows {
     rows: RefCell<Vec<(RowKey, ObjectId)>>,
     next_key: Cell<RowKey>,
+    /// How often the rows were changed ([`ObjectRows::edits`]).
+    edits: Cell<u64>,
+    /// How often [`ObjectRows::difference`] was asked.
+    asked: Cell<u64>,
     listeners: ModelListeners,
     /// Which views hold each object, and which shows it: an object is in
     /// one place at a time (Qt 6.12).
@@ -636,6 +655,16 @@ impl ObjectRows {
         self.rows.borrow().iter().position(|r| r.1 == object)
     }
 
+    /// How often the rows were changed. Who is told of a change may make
+    /// another: a caller that has more to do reads here whether one did.
+    pub fn edits(&self) -> u64 {
+        self.edits.get()
+    }
+
+    fn edited(&self) {
+        self.edits.set(self.edits.get() + 1);
+    }
+
     /// Puts `object` in as row `row`, or as the last one when there are
     /// fewer rows.
     pub fn insert(&self, engine: &Engine, row: usize, object: ObjectId) {
@@ -647,6 +676,7 @@ impl ObjectRows {
             rows.insert(row, (key, object));
             row
         };
+        self.edited();
         let (first, count) = (row, 1);
         self.listeners
             .emit(engine, &ModelChange::RowsInserted { first, count });
@@ -673,6 +703,7 @@ impl ObjectRows {
             rows.drain(first..end).map(|r| r.1).collect()
         };
         if !gone.is_empty() {
+            self.edited();
             let count = gone.len();
             self.listeners
                 .emit(engine, &ModelChange::RowsRemoved { first, count });
@@ -695,34 +726,96 @@ impl ObjectRows {
             let moved: Vec<(RowKey, ObjectId)> = rows.drain(from..from + count).collect();
             rows.splice(to..to, moved);
         }
+        self.edited();
         self.listeners
             .emit(engine, &ModelChange::RowsMoved { from, to, count });
         true
     }
 
-    /// Makes `change`, which is what the rows differ by from another list
-    /// of objects: the ones no longer in it go, from the last on, and then
-    /// each of the others is moved or put in. A view is told of each step.
-    pub fn follow(&self, engine: &Engine, change: &Difference) {
-        for row in (change.at..change.at.saturating_add(change.gone)).rev() {
-            if self.get(row).is_some_and(|o| !change.put.contains(&o)) {
-                self.remove(engine, row, 1);
+    /// What to change for the rows to show `want`, or `None` when they do:
+    /// [`ObjectRows::follow`] makes the change. Asking also ends a `follow`
+    /// that is under way, since that is after an older list.
+    pub fn difference(
+        &self,
+        want: impl DoubleEndedIterator<Item = ObjectId> + Clone,
+    ) -> Option<Difference> {
+        self.asked.set(self.asked.get() + 1);
+        self.with_objects(|now| Difference::between(now, want))
+    }
+
+    /// Makes `change`, the last [`ObjectRows::difference`]: the rows it has
+    /// no use for go, from the last on, and then each of the others is
+    /// moved or put in. A view is told of each step.
+    ///
+    /// An object may be in several rows. Only the rows `change` names are
+    /// used for what it puts in: one after them stays the row it is.
+    ///
+    /// Who is told of a step may change the list the rows follow, and they
+    /// follow that before it returns. The rest of `change` is then not true
+    /// any more, and is left.
+    pub fn follow(&self, engine: &Engine, change: &Difference) -> RowsEdit {
+        let asked = self.asked.get();
+        let mut edits = self.edits();
+        let mut gone = Vec::new();
+        let first = change.at.min(self.len());
+        // Where the rows end that may still be used for `put`.
+        let mut end = first.saturating_add(change.gone).min(self.len());
+        // How many rows more each object is wanted in.
+        let mut wanted: HashMap<ObjectId, usize> = HashMap::new();
+        if first < end {
+            for object in &change.put {
+                *wanted.entry(*object).or_insert(0) += 1;
+            }
+        }
+        for row in (first..end).rev() {
+            if self.asked.get() != asked {
+                break;
+            }
+            let Some(object) = self.get(row) else {
+                continue;
+            };
+            match wanted.get_mut(&object) {
+                Some(more) if *more > 0 => *more -= 1,
+                _ => {
+                    gone.extend(self.remove(engine, row, 1));
+                    edits += 1;
+                    end -= 1;
+                }
             }
         }
         for (i, object) in change.put.iter().enumerate() {
-            let row = change.at + i;
+            if self.asked.get() != asked {
+                break;
+            }
+            let row = first + i;
             let from = {
                 let rows = self.rows.borrow();
-                let behind = rows.get(row..).unwrap_or_default();
-                behind.iter().position(|r| r.1 == *object).map(|p| row + p)
+                let left = rows.get(row..end).unwrap_or_default();
+                left.iter().position(|r| r.1 == *object).map(|p| row + p)
             };
             match from {
-                Some(from) if from == row => {}
+                Some(from) if from == row => continue,
                 Some(from) => {
                     self.move_rows(engine, from, row, 1);
                 }
-                None => self.insert(engine, row, *object),
+                None => {
+                    self.insert(engine, row, *object);
+                    end += 1;
+                }
             }
+            edits += 1;
+        }
+        gone.reverse();
+        let alone = self.asked.get() == asked && self.edits() == edits;
+        let places = if alone {
+            change.renumbered(self.len())
+        } else {
+            first..self.len()
+        };
+        RowsEdit {
+            gone,
+            places,
+            edits,
         }
     }
 
@@ -731,6 +824,7 @@ impl ObjectRows {
             return;
         }
         self.rows.borrow_mut().clear();
+        self.edited();
         self.listeners.emit(engine, &ModelChange::ModelReset);
     }
 }

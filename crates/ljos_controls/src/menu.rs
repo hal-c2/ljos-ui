@@ -22,7 +22,7 @@ use std::rc::Rc;
 
 use ljos_a11y::Role;
 use ljos_engine::{
-    Atom, ConnectionId, Cx, Difference, Engine, EngineError, LjosObject, ObjectFlags, ObjectId,
+    Atom, ConnectionId, Cx, Engine, EngineError, LjosObject, ObjectFlags, ObjectId,
     OverrideContent, OverrideId, PropIndex, RestoreMode, Timer, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::focus::{FocusReason, force_active_focus};
@@ -960,11 +960,10 @@ fn sync_model(e: &Engine, st: &MenuState) {
     let Some(rows) = object_model_rows(e, model) else {
         return;
     };
-    let change = rows
-        .with_objects(|now| Difference::between(now, st.entries.borrow().iter().map(|en| en.item)));
+    let change = rows.difference(st.entries.borrow().iter().map(|en| en.item));
     if let Some(change) = change {
-        rows.follow(e, &change);
-        object_model_changed(e, model);
+        let edit = rows.follow(e, &change);
+        object_model_changed(e, model, &edit);
     }
 }
 
