@@ -12,12 +12,12 @@
 //!   `dragThreshold` along an axis it drags along (`xAxis` and `yAxis`
 //!   say which and how far, and `snapMode` whether the target comes under
 //!   the finger); a move further than the system's
-//!   drag distance is no tap. A tap let go taps (twice within 400 ms and
-//!   10 px is a double tap), wherever it is let go under the default
-//!   `DragThreshold`; the other policies tap only when let go over the
-//!   target, and `WithinBounds` and `DragWithinBounds` let go once the
-//!   pointer leaves it. A press held for `longPressThreshold` seconds is a
-//!   long press and no tap.
+//!   drag distance is no tap. A tap let go over its item taps (twice within
+//!   400 ms and 10 px is a double tap), and one let go outside it does not,
+//!   whatever its `gesturePolicy`. Once the pointer leaves the item the
+//!   press is no tap any more, even if it comes back; only
+//!   `ReleaseWithinBounds` waits for where it is let go. A press held for
+//!   `longPressThreshold` seconds is a long press and no tap.
 //! - The crown is a mouse's wheel turned over the middle of the screen: a
 //!   detent is a notch of 120 eighths of a degree, clockwise read as the
 //!   wheel turned down, which a desktop's wheel calls +1 notch. Every
@@ -188,7 +188,8 @@ pub struct PointerHandler {
     /// What the gesture acts on; the parent unless one is given.
     #[ljos(notify)]
     pub target: Option<ObjectId>,
-    /// Held: a device's press reaches only the items under it.
+    /// How far around its item a tap may be let go. It takes in no press:
+    /// one beside the item goes to what is under it.
     #[ljos(notify)]
     pub margin: f64,
     #[ljos(notify)]
@@ -254,7 +255,8 @@ pub struct TapHandler {
     pub pressed: bool,
     #[ljos(notify, readonly)]
     pub tap_count: i32,
-    /// Held: a device's tap is the desktop's default, `DragThreshold`.
+    /// When a press that leaves the item is given up: at once, or with
+    /// `ReleaseWithinBounds` only if it is let go out there.
     #[ljos(notify, enumeration = "GesturePolicy")]
     pub gesture_policy: i32,
     /// Seconds; 0 or less turns long presses off.
@@ -812,8 +814,13 @@ fn size(engine: &Engine, item: ObjectId) -> (f64, f64) {
 }
 
 fn inside(engine: &Engine, item: ObjectId, local: Point) -> bool {
+    within(engine, item, local, 0.0)
+}
+
+/// Whether `local` is in `item` or no more than `margin` outside it.
+fn within(engine: &Engine, item: ObjectId, local: Point, margin: f64) -> bool {
     let (w, h) = size(engine, item);
-    local.x >= 0.0 && local.y >= 0.0 && local.x < w && local.y < h
+    local.x >= -margin && local.y >= -margin && local.x < w + margin && local.y < h + margin
 }
 
 fn objects(v: Value) -> Vec<ObjectId> {
@@ -997,18 +1004,22 @@ fn policy(engine: &Engine, h: ObjectId) -> i32 {
 
 /// Whether `pos`, in the scene, is over the item `h` is declared in. As
 /// on the desktop, that is its `parent`, whatever its `target`: a tap with
-/// `target: null` still taps over its item.
+/// `target: null` still taps over its item, and its `margin` is part of it.
 fn over_target(engine: &Engine, h: ObjectId, pos: Point) -> bool {
     engine
         .read(h, PointerHandler::PARENT.index)
         .as_object()
         .or_else(|| engine.owner(h))
         .filter(|t| engine.is_alive(*t) && is_item(engine, *t))
-        .is_some_and(|item| inside(engine, item, scene_transform(engine, item).inverse() * pos))
+        .is_some_and(|item| {
+            let at = scene_transform(engine, item).inverse() * pos;
+            let margin = engine.read_number(h, PointerHandler::MARGIN.index);
+            within(engine, item, at, margin)
+        })
 }
 
-/// A `WithinBounds` or `DragWithinBounds` tap lets go of the press once it
-/// leaves its target.
+/// A tap lets go of the press once it leaves the item it is in, except a
+/// `ReleaseWithinBounds` one, which is told on release.
 fn leave_out_of_bounds(engine: &Engine, pos: Point) {
     let st = state(engine);
     let gone: Vec<Held> = {
@@ -1016,10 +1027,7 @@ fn leave_out_of_bounds(engine: &Engine, pos: Point) {
         let (out, kept): (Vec<Held>, Vec<Held>) =
             core::mem::take(&mut *taps).into_iter().partition(|t| {
                 engine.is_alive(t.h)
-                    && matches!(
-                        policy(engine, t.h),
-                        gesture_policy::WITHIN_BOUNDS | gesture_policy::DRAG_WITHIN_BOUNDS
-                    )
+                    && policy(engine, t.h) != gesture_policy::RELEASE_WITHIN_BOUNDS
                     && !over_target(engine, t.h, pos)
             });
         *taps = kept;
@@ -1385,13 +1393,9 @@ fn release(engine: &Engine, pos: Point) -> bool {
         if !engine.is_alive(t.h) {
             continue;
         }
-        // As on the desktop: the default policy only watches the press, so
-        // where it is let go does not matter; the others hold it and tap
-        // only over their target.
-        let tapped = !t.long
-            && (policy(engine, t.h) == gesture_policy::DRAG_THRESHOLD
-                || over_target(engine, t.h, pos));
-        if tapped {
+        // Asked here too for every policy: the item may have moved from
+        // under a finger that lay still.
+        if !t.long && over_target(engine, t.h, pos) {
             tap(engine, t.h, pos);
         }
         put(engine, t.h, TapHandler::PRESSED.index, Value::Bool(false));

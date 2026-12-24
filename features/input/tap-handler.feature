@@ -122,9 +122,9 @@ Feature: TapHandler
       | ReleaseWithinBounds |
       | DragWithinBounds    |
 
-  # Whether a bounded tap stays within bounds is measured against the item
-  # the handler is in, whatever its target. Qt 6.12.1's own test runner,
-  # which can press, says the same of these.
+  # Whatever the policy, a tap is let go over the item the handler is in,
+  # whatever its target. Qt 6.12.1's own test runner, which can press, says
+  # the same of these.
   Scenario Outline: A tap with no target let go at <x> of its item's 100 is <taps> under <policy>
     Given the QML:
       """qml
@@ -146,6 +146,8 @@ Feature: TapHandler
 
     Examples:
       | policy              | x   | taps |
+      | DragThreshold       | 98  | 1    |
+      | DragThreshold       | 101 | 0    |
       | WithinBounds        | 98  | 1    |
       | WithinBounds        | 101 | 0    |
       | ReleaseWithinBounds | 98  | 1    |

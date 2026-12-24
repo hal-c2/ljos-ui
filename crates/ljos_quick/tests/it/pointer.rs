@@ -289,6 +289,90 @@ fn dragging_past_the_threshold_cancels_a_tap() {
     assert!(!get(&e, h, "pressed").to_boolean());
 }
 
+/// A press by the edge of a 100 wide item with a TapHandler of `policy`,
+/// moved through `xs` and let go at the last of them: what was told, with
+/// the place of the release as `up`.
+fn pressed_by_the_edge(policy: i32, margin: f64, xs: &[f64]) -> Vec<String> {
+    let (e, root) = setup();
+    let target = make::<ljos_quick::Item>(&e, Some(root));
+    geom(&e, target, 0.0, 0.0, 100.0, 100.0);
+    let h = tap_handler(&e, target);
+    e.write_by_name(h, "gesturePolicy", Value::Int(policy))
+        .expect("gesturePolicy");
+    e.write_by_name(h, "margin", Value::Real(margin))
+        .expect("margin");
+    let log = Log::default();
+    record(&e, h, "h", &["tapped", "canceled"], &log);
+    let mut s = ready(&e, root);
+    s.pointer_event(&e, &PointerEvent::press(97.0, 10.0, ms(0)));
+    for x in xs {
+        s.pointer_event(
+            &e,
+            &PointerEvent::moved(*x, 10.0, MouseButtons::LEFT, ms(5)),
+        );
+    }
+    let mut told = take(&log);
+    told.push("up".to_owned());
+    let last = xs.last().copied().unwrap_or(97.0);
+    s.pointer_event(&e, &PointerEvent::release(last, 10.0, ms(10)));
+    told.extend(take(&log));
+    assert!(!get(&e, h, "pressed").to_boolean(), "policy {policy}");
+    assert_eq!(
+        get(&e, h, "tapCount"),
+        Value::Int(i32::from(told.iter().any(|t| t == "h:tapped"))),
+        "policy {policy}"
+    );
+    told
+}
+
+/// Within the drag distance, and yet no tap: `ReleaseWithinBounds` tells it
+/// at the release and the others as the pointer leaves.
+#[test]
+fn a_press_that_leaves_the_item_is_no_tap_under_any_policy() {
+    for policy in 0..4 {
+        let waits = policy == 2;
+        let left = pressed_by_the_edge(policy, 0.0, &[101.0]);
+        let back = pressed_by_the_edge(policy, 0.0, &[101.0, 97.0]);
+        if waits {
+            assert_eq!(left, ["up", "h:canceled"], "policy {policy}");
+            assert_eq!(back, ["up", "h:tapped"], "policy {policy}");
+        } else {
+            assert_eq!(left, ["h:canceled", "up"], "policy {policy}");
+            assert_eq!(back, ["h:canceled", "up"], "policy {policy}");
+        }
+        assert_eq!(
+            pressed_by_the_edge(policy, 0.0, &[99.0]),
+            ["up", "h:tapped"],
+            "policy {policy}"
+        );
+        assert_eq!(
+            pressed_by_the_edge(policy, 5.0, &[101.0]),
+            ["up", "h:tapped"],
+            "policy {policy}: the margin is part of where it may be let go"
+        );
+    }
+}
+
+/// The item goes from under a pointer that lies still.
+#[test]
+fn a_press_let_go_where_the_item_no_longer_is_is_no_tap() {
+    for policy in 0..4 {
+        let (e, root) = setup();
+        let target = make::<ljos_quick::Item>(&e, Some(root));
+        geom(&e, target, 0.0, 0.0, 100.0, 100.0);
+        let h = tap_handler(&e, target);
+        e.write_by_name(h, "gesturePolicy", Value::Int(policy))
+            .expect("gesturePolicy");
+        let log = Log::default();
+        record(&e, h, "h", &["tapped", "canceled"], &log);
+        let mut s = ready(&e, root);
+        s.pointer_event(&e, &PointerEvent::press(10.0, 10.0, ms(0)));
+        geom(&e, target, 50.0, 0.0, 100.0, 100.0);
+        s.pointer_event(&e, &PointerEvent::release(10.0, 10.0, ms(10)));
+        assert_eq!(take(&log), ["h:canceled"], "policy {policy}");
+    }
+}
+
 #[test]
 fn tap_handler_does_not_block_the_mouse_area_below() {
     // The default gesture policy (DragThreshold) only takes a passive grab,

@@ -1,7 +1,7 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qml-qtquick-shapes-shape.html#containsMode-prop
 #   https://doc.qt.io/qt-6/qml-qtquick-item.html#contains-method
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.11.2 (qml6, offscreen); where a tap on a filled Shape is let go, on Qt 6.12.1.
 
 Feature: Which points a Shape contains
   A Shape contains the points of its rectangle, or with
@@ -339,3 +339,35 @@ Feature: Which points a Shape contains
         """
       When the user touches 15, 20
       Then the property "clicks" of "root" is 1
+
+    Scenario Outline: A tap on a Shape that takes points by its fill, let go at <x>, <x>
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Shapes
+        Item {
+          id: root; objectName: "root"
+          width: 300; height: 300
+          property int taps: 0
+          Shape {
+            width: 100; height: 100
+            containsMode: Shape.FillContains
+            ShapePath {
+              fillColor: "red"; strokeColor: "transparent"
+              PathLine { x: 100; y: 0 }
+              PathLine { x: 0; y: 100 }
+              PathLine { x: 0; y: 0 }
+            }
+            TapHandler { onTapped: root.taps++ }
+          }
+        }
+        """
+      When the user presses the pointer at 46, 46
+      And the user moves the pointer to <x>, <x>
+      And the user releases the pointer at <x>, <x>
+      Then the property "taps" of "root" is <taps>
+
+      Examples:
+        | x  | taps |
+        | 48 | 1    |
+        | 52 | 0    |

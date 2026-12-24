@@ -1,7 +1,8 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qml-qtquick-taphandler.html#gesturePolicy-prop
 #   https://doc.qt.io/qt-6/qml-qtquick-pointerhandler.html#grabChanged-signal
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.11.2 (qml6, offscreen); the scenarios of a press that
+# leaves the item within the drag distance on Qt 6.12.1.
 
 @qt-parity
 Feature: The grabs of a TapHandler
@@ -55,6 +56,20 @@ Feature: The grabs of a TapHandler
       When the property "log" of "root" is set to ""
       And the user releases the pointer at 170, 150
       Then the property "log" of "root" is "2 8 170,150|"
+
+    Scenario: A press that leaves the item is no tap, however short the way
+      When the user presses the pointer at 246, 40
+      And the user moves the pointer to 252, 40
+      Then the property "log" of "root" is "1 1 196,10 in 246,40|pressed|released|canceled|"
+      When the property "log" of "root" is set to ""
+      And the user moves the pointer to 246, 40
+      And the user releases the pointer at 246, 40
+      Then the property "log" of "root" is "2 8 246,40|"
+
+    Scenario: A press let go off the item it was moved off is no tap
+      When the user presses the pointer at 246, 40
+      And the user releases the pointer at 252, 40
+      Then the property "log" of "root" is "1 1 196,10 in 246,40|pressed|released|canceled|2 8 252,40|"
 
     Scenario: A tap of the right button is watched as one of the left
       When the user clicks the right button at 70, 40
