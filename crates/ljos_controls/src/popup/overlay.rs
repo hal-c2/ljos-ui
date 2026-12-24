@@ -243,7 +243,7 @@ pub(super) fn remove_shown(engine: &Engine, overlay: ObjectId, popup: ObjectId) 
 pub(super) fn hidden_window(engine: &Engine, overlay: ObjectId) -> Option<ObjectId> {
     engine.untrack(|| {
         ljos_quick::layer_host(engine, overlay).filter(|w| {
-            ljos_quick::is_nested_window(engine, *w) && !ljos_quick::on_screen(engine, *w)
+            ljos_quick::is_nested_window(engine, *w) && crate::window::is_unshown(engine, *w)
         })
     })
 }
@@ -859,6 +859,11 @@ pub(super) fn register(engine: &Engine) {
     ljos_quick::set_layer_regions(engine, regions);
     ljos_quick::set_layer_shortcut(engine, shortcut);
     ljos_quick::set_layer_focus(engine, |e, overlay, item| {
+        // A popup that was open before its window was shown gives the
+        // keyboard to nobody as it goes (measured on Qt 6.12.1).
+        if hidden_window(e, overlay).is_some() {
+            return;
+        }
         let _ = e.with::<OverlayItem, _>(overlay, |o| o.keyboard.borrow_mut().content_wants(item));
     });
     engine.on_attached_created_of::<OverlayAttached>(|e, owner, att| {

@@ -25,7 +25,7 @@ use ljos_engine::{
     Atom, ConnectionId, Cx, Engine, EngineError, LjosObject, ObjectFlags, ObjectId,
     OverrideContent, OverrideId, PropIndex, RestoreMode, Timer, Value, WriteKind, ljos_impl,
 };
-use ljos_quick::focus::{FocusReason, force_active_focus};
+use ljos_quick::focus::FocusReason;
 use ljos_quick::keys::key;
 use ljos_quick::{
     Item, ItemView, KeyEvent, ObjectModel, Repeater, follows_implicit_size, is_item,
@@ -1222,7 +1222,7 @@ fn apply_current(e: &Engine, menu: ObjectId) {
         return;
     }
     match current {
-        Some(item) => force_active_focus(e, item, FocusReason::Other),
+        Some(item) => popup::focus_in(e, menu, item, FocusReason::Other),
         None => {
             // Back to the menu itself, which is what has the keyboard
             // when no item is current.
