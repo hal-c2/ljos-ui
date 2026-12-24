@@ -43,7 +43,7 @@ use ljos_engine::{
     ConnectionId, Cx, Engine, EngineError, Font, LjosList, LjosObject, ObjectId, Prop, QtObject,
     SignalIndex, Value, WriteKind, ljos_impl,
 };
-use ljos_quick::focus::{FocusReason, force_active_focus};
+use ljos_quick::focus::{FocusReason, focus_within, force_active_focus};
 use ljos_quick::{Item, is_item, set_parent_item};
 
 use crate::containers::{Host, host_complete};
@@ -443,8 +443,13 @@ impl Popup {
             Value::Undefined | Value::Null => FocusReason::Other,
             v => FocusReason::from_qt(v.to_number() as i32),
         };
-        if let Some(item) = item_of(cx.engine, cx.this) {
-            force_active_focus(cx.engine, item, reason);
+        // A closed popup leaves the focus of a window that is not shown
+        // alone (measured on Qt 6.12.1).
+        let (e, popup) = (cx.engine, cx.this);
+        if let Some(item) = item_of(e, popup)
+            && (is_shown(e, popup) || hidden_window(e, popup).is_none())
+        {
+            focus_in(e, popup, item, reason);
         }
         Ok(())
     }
@@ -823,11 +828,23 @@ fn take_keyboard(engine: &Engine, popup: ObjectId, item: ObjectId) {
     if !overlay::take_keyboard(engine, home, popup) {
         return;
     }
-    if overlay::hidden_window(engine, home).is_some() {
-        // It has the keyboard once its window is shown and gets it.
-        check(engine, "popup", write_focus(engine, item, true));
-    } else {
-        force_active_focus(engine, item, FocusReason::Popup);
+    focus_in(engine, popup, item, FocusReason::Popup);
+}
+
+/// The window `popup` is in, if that is drawn in another's tree and not
+/// shown.
+fn hidden_window(engine: &Engine, popup: ObjectId) -> Option<ObjectId> {
+    let home = engine.untrack(|| engine.visual_parent(item_of(engine, popup)?))?;
+    overlay::hidden_window(engine, home)
+}
+
+/// Gives `item`, which draws `popup` or is in it, the keyboard. In a
+/// window that is not shown it gets the focus of that window only: it has
+/// the keyboard once the window is shown and gets it.
+pub(crate) fn focus_in(engine: &Engine, popup: ObjectId, item: ObjectId, reason: FocusReason) {
+    match hidden_window(engine, popup) {
+        Some(window) => focus_within(engine, item, window, reason),
+        None => force_active_focus(engine, item, reason),
     }
 }
 
@@ -846,40 +863,39 @@ fn give_back_keyboard(engine: &Engine, popup: ObjectId, item: ObjectId) -> Resul
         None => Item::ACTIVE_FOCUS.index,
     };
     let give = |to: ObjectId| match hidden {
-        Some(w) if overlay::is_in_window(engine, to, w) => write_focus(engine, to, true),
-        Some(_) => Ok(()),
-        None => {
-            force_active_focus(engine, to, FocusReason::Popup);
-            Ok(())
+        Some(w) if overlay::is_in_window(engine, to, w) => {
+            focus_within(engine, to, w, FocusReason::Popup);
         }
+        Some(_) => {}
+        None => force_active_focus(engine, to, FocusReason::Popup),
     };
     match overlay::give_keyboard(engine, home, popup, flag(engine, item, has)) {
         keyboard::Give::Keep => {}
         keyboard::Give::Popup(to) => {
             if let Some(to) = item_of(engine, to) {
-                give(to)?;
+                give(to);
             }
         }
         keyboard::Give::Content(to) => {
-            give(to)?;
+            give(to);
             // What had it may be in another window than the popup, whose
             // own focus the popup would still hold.
             if flag(engine, item, Item::FOCUS.index) {
-                write_focus(engine, item, false)?;
+                let_go(engine, item)?;
             }
         }
-        keyboard::Give::Nobody => write_focus(engine, item, false)?,
+        keyboard::Give::Nobody => let_go(engine, item)?,
     }
     Ok(())
 }
 
-/// Gives `item` the focus of its window, or takes it from it: which window
-/// has the keyboard stays as it is.
-fn write_focus(engine: &Engine, item: ObjectId, on: bool) -> Result<(), EngineError> {
+/// Takes the focus of its window from `item`: which window has the
+/// keyboard stays as it is.
+fn let_go(engine: &Engine, item: ObjectId) -> Result<(), EngineError> {
     engine.write(
         item,
         Item::FOCUS.index,
-        Value::Bool(on),
+        Value::Bool(false),
         WriteKind::Imperative,
     )
 }

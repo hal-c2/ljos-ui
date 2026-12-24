@@ -602,6 +602,19 @@ pub fn focus_reason(engine: &Engine, item: ObjectId) -> FocusReason {
 /// focus if its window is active (doc.qt.io/qt-6/qml-qtquick-item.html,
 /// `forceActiveFocus`).
 pub fn force_active_focus(engine: &Engine, item: ObjectId, reason: FocusReason) {
+    claim_scopes(engine, item, None, reason);
+}
+
+/// [`force_active_focus`] that ends at the scope `within`: `item` is what
+/// has active focus once `within` has it, and what is outside of `within`
+/// keeps what it has. For what is in a window that is not shown.
+pub fn focus_within(engine: &Engine, item: ObjectId, within: ObjectId, reason: FocusReason) {
+    claim_scopes(engine, item, Some(within), reason);
+}
+
+/// Gives `item` and the scopes around it focus, each in the one around
+/// it, up to the scope `within` if there is one.
+fn claim_scopes(engine: &Engine, item: ObjectId, within: Option<ObjectId>, reason: FocusReason) {
     if !crate::item::is_item(engine, item) {
         return;
     }
@@ -611,11 +624,11 @@ pub fn force_active_focus(engine: &Engine, item: ObjectId, reason: FocusReason) 
     let mut cur = item;
     for _ in 0..DEPTH {
         match scope_of(engine, cur) {
-            ScopeKey::Item(s) => {
+            ScopeKey::Item(s) if Some(s) != within => {
                 path.push(s);
                 cur = s;
             }
-            ScopeKey::Top(_) => break,
+            ScopeKey::Item(_) | ScopeKey::Top(_) => break,
         }
     }
     t.state.borrow_mut().reason = reason;

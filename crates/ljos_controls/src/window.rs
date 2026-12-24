@@ -521,6 +521,35 @@ pub(crate) fn enclosing_window(engine: &Engine, obj: ObjectId) -> Option<ObjectI
     })
 }
 
+/// Whether `win` is the root of what was loaded, or what nobody has.
+/// Whether an item is above it says nothing: who loads a file may put its
+/// root under an item of its own before the root is complete.
+fn is_loaded_root(engine: &Engine, win: ObjectId, st: &WinState) -> bool {
+    let loaded = engine
+        .flags(win)
+        .is_some_and(|f| f.contains(ObjectFlags::LOADED));
+    let nobodys =
+        || engine.untrack(|| engine.visual_parent(win)).is_none() && engine.owner(win).is_none();
+    st.container.get().is_none() && enclosing_window(engine, win).is_none() && (loaded || nobodys())
+}
+
+/// Whether `win`, drawn in the tree it is in, is not shown. That is known
+/// from the start: what is in a window is complete before the window is,
+/// and until then its `visible` says only what it was declared to be. The
+/// root of what was loaded is drawn shown or not, and counts as shown.
+pub(crate) fn is_unshown(engine: &Engine, win: ObjectId) -> bool {
+    let Some(st) = state_of(engine, win) else {
+        return false;
+    };
+    // `root` is written as the window completes.
+    let root = if is_complete(engine, win) {
+        st.root.get()
+    } else {
+        is_loaded_root(engine, win, &st)
+    };
+    !st.showing.get() && !root
+}
+
 fn is_complete(engine: &Engine, win: ObjectId) -> bool {
     engine
         .flags(win)
@@ -1004,15 +1033,8 @@ fn init_window(engine: &Engine, win: ObjectId) -> Result<(), EngineError> {
     let sys = WindowSystem::of(e);
     let hosted = sys.is_hosted();
     let parent = e.untrack(|| e.visual_parent(win));
-    // Whether an item is above it says nothing: who loads a file may put
-    // its root under an item of its own before the root is complete. So
-    // the root is what was loaded, or what nobody has.
     let alone = st.container.get().is_none() && enclosing_window(e, win).is_none();
-    let loaded = e
-        .flags(win)
-        .is_some_and(|f| f.contains(ObjectFlags::LOADED));
-    st.root
-        .set(alone && (loaded || (parent.is_none() && e.owner(win).is_none())));
+    st.root.set(is_loaded_root(e, win, &st));
     let in_plain = alone && !st.root.get();
     sys.add(win);
 

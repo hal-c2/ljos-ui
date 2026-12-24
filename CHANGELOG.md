@@ -71,7 +71,11 @@ The rest is in `git log`.
   its popups used to be in the overlay of the window it was declared in,
   under it. `ljos::item::overlay` of an item in such a window answers the
   window's own, a centred popup is centred in it, and a press in another
-  window leaves its popups open. `ljos_quick`'s `LayerHooks` has `pointer`,
+  window leaves its popups open. A popup open in a `Window` that is not
+  shown yet leaves the keyboard where it is, and has it once that window is
+  shown; as it closes, nothing in that window gets the keyboard, as on Qt.
+  `ljos_quick::focus::focus_within` gives an item the focus of one scope
+  only. `ljos_quick`'s `LayerHooks` has `pointer`,
   called for every layer as the pointer is pressed or released.
 - `ljos` has a tracked getter for each of the system's settings beside
   `reduced_motion`, `reduced_transparency` and `color_scheme`: `contrast`,
