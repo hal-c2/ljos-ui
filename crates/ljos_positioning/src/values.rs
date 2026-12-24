@@ -444,14 +444,6 @@ impl CustomType for RectangleType {
         }
         Some(r.to_custom())
     }
-    fn settable(&self, name: &str) -> bool {
-        // Its corners and its size work each other out, so what is not
-        // stored can be written too.
-        matches!(
-            name,
-            "topLeft" | "bottomRight" | "bottomLeft" | "topRight" | "center" | "width" | "height"
-        )
-    }
     fn call(&self, v: &CustomValue, method: &str, args: &[Value]) -> Result<Value, String> {
         let r = GeoRectangle::from_custom(v);
         match method {
@@ -1073,9 +1065,6 @@ impl CustomType for ShapeType {
     fn with(&self, _v: &CustomValue, _name: &str, _to: &Value) -> Option<CustomValue> {
         None
     }
-    fn settable(&self, _: &str) -> bool {
-        false
-    }
     fn call(&self, v: &CustomValue, method: &str, args: &[Value]) -> Result<Value, String> {
         Shape::from_custom(v).call(method, args)
     }
@@ -1094,23 +1083,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_type_can_be_given_the_members_it_says_it_can() {
+    fn a_value_has_the_members_that_can_be_given() {
         // A circle's `center` is a type of the module's too, which a value
         // finds among those its engine has.
         let engine = ljos::Engine::new();
         crate::register(&engine);
-        for ty in all() {
-            let v = CustomValue::default_of(ty);
-            for m in ty.members() {
-                let now = v.member(m.name).unwrap();
-                assert_eq!(
-                    ty.settable(m.name),
-                    ty.with(&v, m.name, &now).is_some(),
-                    "{}.{}",
-                    ty.name(),
-                    m.name
-                );
-            }
-        }
+        let given = all().map(|ty| {
+            let tag = TypeTag::parse(ty.name());
+            let names = ty.members().iter().map(|m| m.name);
+            let given: Vec<&str> = names.filter(|name| Value::has_member(&tag, name)).collect();
+            (ty.name(), given.join(" "))
+        });
+        assert_eq!(
+            given
+                .each_ref()
+                .map(|(name, given)| (*name, given.as_str())),
+            [
+                ("geoCoordinate", "latitude longitude altitude"),
+                (
+                    "geoRectangle",
+                    "center bottomLeft bottomRight topLeft topRight height width"
+                ),
+                ("geoCircle", "center radius"),
+                ("geoPath", "path width"),
+                ("geoPolygon", "perimeter"),
+                ("geoShape", ""),
+            ]
+        );
     }
 }

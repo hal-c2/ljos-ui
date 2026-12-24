@@ -103,20 +103,18 @@ pub trait CustomType: Send + Sync + 'static {
     /// of it.
     fn text(&self, v: &CustomValue) -> String;
     /// `v` with the member `name` given `to`; `None` when it has no such
-    /// member to write. By default a stored member takes `to` as its type
-    /// does.
+    /// member to write, or the member does not take `to`. By default a
+    /// stored member takes `to` as its type does.
+    ///
+    /// This is also what says which members can be written, so that a file
+    /// can give, bind and alias them: those that take what they are in a
+    /// default value, or what a property of their type starts with.
     fn with(&self, v: &CustomValue, name: &str, to: &Value) -> Option<CustomValue> {
         let i = stored_index(self.members(), name)?;
         let ty = TypeTag::parse(self.members().iter().find(|m| m.name == name)?.ty);
         let mut fields = v.fields.clone();
         fields[i] = ty.coerce(to).ok()?;
         Some(CustomValue { ty: v.ty, fields })
-    }
-    /// Whether a value has a member `name` that can be written: one
-    /// [`CustomType::with`] knows, whatever it makes of the value given.
-    /// A type with a `with` of its own answers for that.
-    fn settable(&self, name: &str) -> bool {
-        stored_index(self.members(), name).is_some()
     }
     /// The method `method` of `v`, called with `args`; an error is thrown
     /// to the script.
@@ -286,6 +284,21 @@ pub(crate) fn member_type(ty: &TypeTag, member: &str) -> Option<TypeTag> {
     };
     let m = find(n)?.members().iter().find(|m| m.name == member)?;
     Some(TypeTag::parse(m.ty))
+}
+
+/// Whether a value of `ty` has a member `name` that can be written. Only
+/// [`CustomType::with`] knows, and it may refuse a value for what it is, so
+/// it is asked with ones the member should take.
+pub(crate) fn takes_member(ty: &'static dyn CustomType, name: &str) -> bool {
+    let Some(m) = ty.members().iter().find(|m| m.name == name) else {
+        return false;
+    };
+    let v = CustomValue::default_of(ty);
+    // A member that is only written reads as `undefined`.
+    let (now, first) = (v.member(name), TypeTag::parse(m.ty).default_value());
+    now.iter()
+        .chain([&first])
+        .any(|to| ty.with(&v, name, to).is_some())
 }
 
 /// The value a property of the type `name` starts with.
@@ -598,6 +611,82 @@ mod tests {
             ty.default_value().member("sum").map(|v| v.to_number()),
             Some(3.0)
         );
+    }
+
+    /// A box whose members worked out from its sides can be written, but for
+    /// its area, and one that can only be written.
+    struct BoxType;
+    static BOX: BoxType = BoxType;
+
+    impl CustomType for BoxType {
+        fn name(&self) -> &'static str {
+            "testBox"
+        }
+        fn module(&self) -> &'static str {
+            "TestModule"
+        }
+        fn members(&self) -> &'static [CustomMember] {
+            const M: &[CustomMember] = &[
+                CustomMember::stored("w", "real"),
+                CustomMember::stored("h", "real"),
+                CustomMember::computed("side", "real"),
+                CustomMember::computed("text", "string"),
+                CustomMember::computed("area", "real"),
+            ];
+            M
+        }
+        fn default_fields(&self) -> Vec<Value> {
+            vec![Value::Real(1.0), Value::Real(2.0)]
+        }
+        fn computed(&self, v: &CustomValue, name: &str) -> Value {
+            let (w, h) = (v.field(0).to_number(), v.field(1).to_number());
+            match name {
+                "side" => Value::Real(w.max(h)),
+                "area" => Value::Real(w * h),
+                _ => Value::Undefined,
+            }
+        }
+        fn text(&self, _: &CustomValue) -> String {
+            String::new()
+        }
+        fn with(&self, v: &CustomValue, name: &str, to: &Value) -> Option<CustomValue> {
+            let (w, h) = match (name, to) {
+                ("w", _) => (to.clone(), v.field(1).clone()),
+                ("h", _) => (v.field(0).clone(), to.clone()),
+                ("side", Value::Real(_)) => (to.clone(), to.clone()),
+                ("text", Value::String(text)) => {
+                    let n = Value::Real(text.as_str().len() as f64);
+                    (n.clone(), n)
+                }
+                _ => return None,
+            };
+            Some(CustomValue::new(&BOX, vec![w, h]))
+        }
+    }
+
+    #[test]
+    fn a_type_that_writes_its_members_itself_need_not_say_which() {
+        let engine = Engine::new();
+        engine.register_value_type(&BOX);
+        let ty = TypeTag::parse("testBox");
+        for (name, writes) in [
+            ("w", true),
+            ("h", true),
+            ("side", true),
+            ("text", true),
+            ("area", false),
+            ("nope", false),
+        ] {
+            assert_eq!(Value::has_member(&ty, name), writes, "{name}");
+        }
+        let with = |name: &str, to: Value| {
+            ty.default_value()
+                .with_member(&ty, name, &to)
+                .and_then(|v| v.member("area"))
+        };
+        assert_eq!(with("side", Value::Real(4.0)), Some(Value::Real(16.0)));
+        assert_eq!(with("text", Value::string("abc")), Some(Value::Real(9.0)));
+        assert_eq!(with("area", Value::Real(4.0)), None);
     }
 
     fn pair(engine: &Engine, script: &str) -> Value {

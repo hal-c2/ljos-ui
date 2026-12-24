@@ -993,8 +993,9 @@ impl Value {
     /// does not take the value).
     pub fn has_member(ty: &TypeTag, name: &str) -> bool {
         match ty {
-            // It may refuse whatever it is asked with, so the type says.
-            TypeTag::Custom(n) => crate::value_custom::find(n).is_some_and(|ty| ty.settable(name)),
+            // It may refuse `undefined`, which a built-in type's member takes.
+            TypeTag::Custom(n) => crate::value_custom::find(n)
+                .is_some_and(|ty| crate::value_custom::takes_member(ty, name)),
             _ => Value::Undefined
                 .with_member(ty, name, &Value::Undefined)
                 .is_some(),
