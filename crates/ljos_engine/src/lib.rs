@@ -80,6 +80,8 @@ mod describe;
 mod devtools;
 mod diagnostic_url;
 pub use diagnostic_url::diagnostic_url;
+mod difference;
+pub use difference::Difference;
 mod engine;
 mod env;
 mod error;
@@ -257,6 +259,7 @@ pub use meta::{
 };
 pub use model::{
     DelegateFreed, DelegateGone, DelegateMade, DelegateRows, DelegateSource, LetGo, ObjectRows,
+    RowObjects,
 };
 pub use model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey};
 pub use model::{LjosListModel, ModelSeen, ModelSignals, list_model};

@@ -1,8 +1,9 @@
 //! Object lists changed one item at a time: `Engine::list_push`,
-//! `list_insert_before`, `list_remove` and `list_remove_all`. What a
-//! scenario cannot see is that the list is changed where it is (a parent
-//! with n children does not copy n items for the next one), and that this
-//! stays true to what readers hold.
+//! `list_insert_before`, `list_remove` and `list_remove_all`, or by how it
+//! differs from another (`list_difference`, `list_splice`). What a scenario
+//! cannot see is that the list is changed where it is (a parent with n
+//! children does not copy n items for the next one), and that this stays
+//! true to what readers hold.
 
 use crate::support;
 
@@ -119,6 +120,42 @@ fn an_item_is_taken_out_wherever_it_is_in_one_change() {
     assert!(!e.list_remove_all(parent, p, a).unwrap());
     assert_eq!(*seen.borrow(), [4, 1]);
     assert_eq!(field(&h, parent), [b]);
+}
+
+#[test]
+fn a_list_follows_another_by_what_differs_and_where_it_is() {
+    let h = engine();
+    let e = &h.engine;
+    let p = Item::CHILDREN.index;
+    let [a, b, c, d] = [item(&h), item(&h), item(&h), item(&h)];
+    let parent = item(&h);
+    for o in [a, b, c] {
+        e.list_push(parent, p, o).unwrap();
+    }
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = seen.clone();
+    e.effect(move |e| log.borrow_mut().push(e.list_count(parent, p)))
+        .unwrap();
+    let follow = |want: &[ObjectId]| match e.list_difference(parent, p, want.iter().copied()) {
+        Some(change) => e.list_splice(parent, p, &change).map(|()| true).unwrap(),
+        None => false,
+    };
+
+    let kept = allocation(&h, parent);
+    assert!(!follow(&[a, b, c]), "it holds these already");
+    assert_eq!(*seen.borrow(), [3]);
+    assert!(follow(&[a, c]));
+    assert!(follow(&[d, a, c]));
+    assert!(follow(&[c, d]));
+    assert_eq!(field(&h, parent), [c, d]);
+    assert_eq!(allocation(&h, parent), kept, "changed where it is");
+    assert_eq!(*seen.borrow(), [3, 2, 3, 2], "one change each");
+
+    // Who holds the list keeps what they read.
+    let held = e.read(parent, p);
+    assert!(follow(&[]));
+    assert_eq!(ids(&held), [c, d]);
+    assert_eq!(read(&h, parent), []);
 }
 
 #[test]
