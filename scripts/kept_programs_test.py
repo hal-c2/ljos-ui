@@ -266,6 +266,18 @@ class Ci(unittest.TestCase):
         for call in calls:
             self.assertRegex(call, r'read -ra files <<< "\$FILES" && scripts/ci-features-build\.sh .*"\$\{files\[@\]\}"$')
 
+    def test_the_quick_tier_lints_before_its_scenarios(self):
+        """A lint error is a line of a feature file: said after the ledger, it costs the pull
+        request an hour of a runner. The main check's lint is a job of its own."""
+        workflow = self.commands(".github/workflows/ci.yml")
+        jobs = dict(re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n)+)", workflow, re.M))
+        for job, lints in (("features", True), ("features-build", False)):
+            with self.subTest(job=job):
+                self.assertEqual("scripts/ci-features-build.sh ${LINT:+--lint} " in jobs[job], lints)
+                self.assertNotIn("bin/features-lint", jobs[job])
+        self.assertIn("LINT: ${{ needs.changes.outputs.lint == 'true' && 'true' || '' }}", jobs["features"])
+        self.assertIn('"$RUNNER_TEMP/bin/features-lint"', jobs["lint"])
+
     def test_the_ledger_builds_nothing_itself(self):
         """A quick run has Rust, so without the refusal a scenario whose program nothing kept
         would build it there and fail only on the main check's shards."""
@@ -288,9 +300,11 @@ class Build(unittest.TestCase):
         })
         self.program("bin/cargo", (
             "mkdir -p target/debug/examples\n"
-            "for p in features ljos ljos-fuzz features-lint examples/packed_log; do : >target/debug/$p; done\n"
+            "for p in features ljos ljos-fuzz examples/packed_log; do : >target/debug/$p; done\n"
+            "cp lint target/debug/features-lint\n"
             f"case \"$*\" in *--message-format=json*) echo '{made}' ;; esac\n"
         ))
+        self.program("lint", 'echo lint >>ran\n')
         self.program("mise-tasks/bundle", 'echo "bundle $*" >>ran\nmkdir -p "${!#}/bin"\n')
         self.program("mise-tasks/features/run", (
             'echo "ledger $*" >>ran\n'
@@ -309,15 +323,16 @@ class Build(unittest.TestCase):
         (self.dir / "features" / name).write_text(text, encoding="utf-8")
         return f"features/{name}"
 
-    def build(self, *args: str) -> list[str]:
-        """What the bundle and the ledger were run with."""
+    def build(self, *args: str, status: int = 0) -> list[str]:
+        """What the bundle and the ledger were run with, and whether the lint was."""
         (self.dir / "ran").write_text("")
         env = {k: v for k, v in os.environ.items() if not k.startswith("LJOS_")}
         env["PATH"] = f"{self.dir / 'bin'}:{env['PATH']}"
         done = subprocess.run(
             ["bash", "scripts/ci-features-build.sh", *args], cwd=self.dir, env=env, capture_output=True, text=True
         )
-        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.returncode, status, done.stderr)
+        self.said = done.stdout
         return (self.dir / "ran").read_text().splitlines()
 
     def test_a_file_no_script_knows_has_its_programs_kept(self):
@@ -341,6 +356,24 @@ class Build(unittest.TestCase):
         self.assertEqual(
             self.build("kept", reads), ["bundle examples/packed-app/qml --dylib --out kept/set/packed-app"]
         )
+
+    def test_the_lint_runs_before_the_set_and_the_scenarios(self):
+        reads = self.feature(
+            "reads.feature", "Scenario: a", '  Given a set laid out by the bundle with "--dylib"',
+            "Scenario: runs its own", f"  {PROGRAM}",
+        )
+        ran = [line.split()[0] for line in self.build("--lint", "kept", reads)]
+        self.assertEqual(ran, ["lint", "bundle", "ledger"])
+        # A change that reaches the lint alone has no file to run.
+        self.assertEqual(self.build("--lint", "kept"), ["lint"])
+        self.assertNotIn("::error", self.said)
+
+    def test_a_lint_that_fails_ends_the_build(self):
+        self.program("lint", "echo lint >>ran\nexit 1\n")
+        new = self.feature("new.feature", "Scenario: runs its own", f"  {PROGRAM}")
+        self.assertEqual(self.build("--lint", "kept", new, status=1), ["lint"])
+        # An annotation: the only lines of a job the `failed: <job>` check quotes.
+        self.assertIn("::error title=features:lint::", self.said)
 
     def test_files_that_build_nothing_keep_nothing(self):
         plain = self.feature("plain.feature", "Scenario: a", "  Given x", "@desktop", "Scenario: b", f"  {PROGRAM}")
