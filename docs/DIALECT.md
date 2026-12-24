@@ -597,9 +597,11 @@ DECISION: a member of a type is the same however it is named:
 `ListView["Contain"]`, `ListView[key]`, `const { Contain } = ListView` and
 the type handed to a function all read what `ListView.Contain` reads, and
 `ljos check` holds a key written out to what it holds the dotted name to. A
-name the type does not have is `undefined`. An enum's keys are read-only:
-Qt ignores a write to one, and here, where every script is strict, it is a
-TypeError.
+name the type does not have is `undefined`. The name of an imported script
+is the module's: `Size["Breakpoint"]` reads what `breakpoint.ts` exports,
+the value `controller({ … })` gave, and `Size.Breakpoint` names the
+Controller's type (§4.20). An enum's keys are read-only: Qt ignores a
+write to one, and here, where every script is strict, it is a TypeError.
 
 A signal's handler is a member too: `item.onPoke`, `item["onPoke"]` and
 `Component.onCompleted` read as an object whose `connect` and `disconnect`

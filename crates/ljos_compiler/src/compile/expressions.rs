@@ -14,7 +14,7 @@ use ljos_syntax::Span;
 use super::{
     ATTACHED, CHAIN_LINK, CHAIN_THIS, Compiler, HELD, OPTIONAL, OPTIONAL_CALL, OPTIONAL_CALL_WAITS,
     PLACE, Plan, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN, block, held, import_source,
-    is_key_name, or_throw, read_or_throw, the_type, type_name, value_in,
+    is_key_name, is_script_source, or_throw, read_or_throw, the_type, type_name, value_in,
 };
 use crate::{
     Code, Diagnostic,
@@ -199,11 +199,12 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             (
                 free.name.clone(),
                 free.chain.clone(),
+                free.first_is_key,
                 free.instance_type,
                 messages.contains(&free.span.start),
             )
         };
-        let mut plans: HashMap<(String, Vec<String>, bool, bool), Plan> = HashMap::new();
+        let mut plans: HashMap<(String, Vec<String>, bool, bool, bool), Plan> = HashMap::new();
         let taken =
             |made: &str| text.contains(made) || args.iter().flatten().any(|arg| arg.contains(made));
         let mut core_names: HashSet<String> = HashSet::new();
@@ -234,6 +235,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         offset,
                         chain: &free.chain,
                         first_ends: free.chain_ends.first().map(|end| span.start + end),
+                        first_is_key: free.first_is_key,
                         is_written,
                     };
                     let plan = self.resolve(read, scope, &taken);
@@ -691,6 +693,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             offset,
             chain,
             first_ends,
+            first_is_key,
             is_written,
         } = read;
         let context = self.tree.objects[self.tree.object_at(offset)].context;
@@ -717,6 +720,11 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 rewrite: None,
                 replace: None,
             };
+        };
+        // A key read off a script's name is an export of the module's.
+        let chain: &[String] = match &resolution.target {
+            Some(Target::Namespace(source)) if first_is_key && is_script_source(source) => &[],
+            _ => chain,
         };
         match &resolution.target {
             Some(Target::Type(found)) => self.check_type_member(name, found, chain, offset),
@@ -1192,6 +1200,8 @@ struct Read<'n> {
     chain: &'n [String],
     /// Where the first of them ends in the file.
     first_ends: Option<u32>,
+    /// The first of them is written as a key.
+    first_is_key: bool,
     /// The script assigns to the name.
     is_written: bool,
 }

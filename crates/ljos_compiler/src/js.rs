@@ -82,6 +82,8 @@ pub(crate) struct Free {
     pub chain: Vec<String>,
     /// Where each member of `chain` ends in the script's text.
     pub chain_ends: Vec<u32>,
+    /// The first member of `chain` is written as a key (`Size["Breakpoint"]`).
+    pub first_is_key: bool,
     /// The script assigns to the name (`n = 1`, `n++`).
     pub written: bool,
     /// `{ name }` in an object literal or a destructuring: a rewrite has to
@@ -603,6 +605,8 @@ struct Named<'b, 'a> {
     end: u32,
     span: Span,
     optional: bool,
+    /// The name is written as a key: `a["b"]`.
+    is_key: bool,
 }
 
 impl<'b, 'a> Named<'b, 'a> {
@@ -614,8 +618,17 @@ impl<'b, 'a> Named<'b, 'a> {
             end: it.property.span.end,
             span: it.span,
             optional: it.optional,
+            is_key: false,
         }
     }
+}
+
+/// The members read off a free name: see [`Free::chain`].
+#[derive(Default)]
+struct Chain {
+    names: Vec<String>,
+    ends: Vec<u32>,
+    first_is_key: bool,
 }
 
 /// The text of a key that is a string and nothing else: `"view"`, or a
@@ -731,7 +744,7 @@ struct Reader<'s, 'r> {
     scopes: Vec<ScopeId>,
     /// The members read off a free name and where each ends, by where the
     /// name starts.
-    chains: HashMap<u32, (Vec<String>, Vec<u32>)>,
+    chains: HashMap<u32, Chain>,
     /// Member expressions that are not read for their value: one that is
     /// assigned to, or called (the call needs its `this`).
     not_values: Vec<Span>,
@@ -921,6 +934,7 @@ impl Reader<'_, '_> {
             span: self.local(at),
             chain,
             chain_ends,
+            first_is_key: false,
             written: false,
             shorthand: false,
             asked: false,
@@ -1003,13 +1017,18 @@ impl Reader<'_, '_> {
             self.analysis.uses_arguments = true;
             return;
         }
-        let (chain, ends) = self.chains.remove(&it.span.start).unwrap_or_default();
+        let Chain {
+            names: chain,
+            ends,
+            first_is_key,
+        } = self.chains.remove(&it.span.start).unwrap_or_default();
         let span = self.local(it.span);
         self.analysis.free.push(Free {
             name: it.name.to_string(),
             span,
             chain,
             chain_ends: ends.iter().map(|e| e - self.offset).collect(),
+            first_is_key,
             written,
             shorthand,
             asked: self.asked.contains(&it.span.start),
@@ -1327,6 +1346,7 @@ impl Reader<'_, '_> {
             end: it.span.end,
             span: it.span,
             optional: it.optional,
+            is_key: true,
         })
     }
 
@@ -1337,10 +1357,12 @@ impl Reader<'_, '_> {
         // longest chain, and the first to record it wins.
         let mut chain = vec![it.name.to_string()];
         let mut ends = vec![it.end];
+        let mut first_is_key = it.is_key;
         let mut object = it.object;
         while let Some(inner) = self.named_member(object) {
             chain.push(inner.name.to_string());
             ends.push(inner.end);
+            first_is_key = inner.is_key;
             object = inner.object;
         }
         if let Expression::Identifier(base) = object {
@@ -1348,7 +1370,11 @@ impl Reader<'_, '_> {
             chain.truncate(2);
             ends.reverse();
             ends.truncate(2);
-            self.chains.entry(base.span.start).or_insert((chain, ends));
+            self.chains.entry(base.span.start).or_insert(Chain {
+                names: chain,
+                ends,
+                first_is_key,
+            });
         }
         self.type_member(it);
     }
@@ -1868,6 +1894,12 @@ mod tests {
                 vec!["Q?.['Text']", "Q?.['Text']?.Wrap"],
             ]
         );
+        let keyed = |text| {
+            let analysis = analyze(text, Form::Expression, &[]).unwrap();
+            analysis.free[0].first_is_key
+        };
+        assert!(keyed("A['B']") && keyed("A['B'].C") && keyed("A?.['B']['C']"));
+        assert!(!keyed("A.B") && !keyed("A.B['C']") && !keyed("A[k]") && !keyed("A"));
     }
 
     #[test]
