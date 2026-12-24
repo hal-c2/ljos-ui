@@ -3,7 +3,7 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-tabbar.html
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-swipeview.html
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-splitview.html
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.12.1 (qml6, offscreen).
 
 @qt-parity @api-QtQuick.Controls.Container.contentChildren @api-QtQuick.Controls.Container.count
 Feature: What a container tells when its items change

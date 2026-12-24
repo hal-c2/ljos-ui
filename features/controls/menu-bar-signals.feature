@@ -1,7 +1,7 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-menubar.html
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-container.html
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.12.1 (qml6, offscreen).
 
 @qt-parity @api-QtQuick.Controls.MenuBar.menus @api-QtQuick.Controls.Container.contentChildren
 Feature: What a menu bar tells when its menus change

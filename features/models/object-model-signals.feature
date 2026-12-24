@@ -1,6 +1,6 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qml-qtqml-models-objectmodel.html
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.12.1 (qml6, offscreen).
 
 @qt-parity @api-QtQml.Models.ObjectModel.children @api-QtQml.Models.ObjectModel.count
 Feature: What an ObjectModel tells when its objects change
