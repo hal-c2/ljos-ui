@@ -846,11 +846,36 @@ Item {
 "#;
 
 fn view_of(h: &Harness, root: ObjectId, rows: &Rc<DelegateRows>) -> (ObjectId, ViewDelegates) {
+    let (owner, d, _) = view_over(h, root, rows.clone());
+    (owner, d)
+}
+
+fn view_over(
+    h: &Harness,
+    root: ObjectId,
+    rows: Rc<dyn ItemModel>,
+) -> (ObjectId, ViewDelegates, Rc<Told>) {
     let e = &h.engine;
     let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
-    let d = ViewDelegates::new(owner, Rc::new(Told::default()));
-    d.set_source(e, Some(rows.clone()), None);
-    (owner, d)
+    let host = Rc::new(Told::default());
+    let d = ViewDelegates::new(owner, host.clone());
+    d.set_source(e, Some(rows), None);
+    (owner, d, host)
+}
+
+/// Delegates of an owner of their own that take freed rows.
+fn taker_over(
+    h: &Harness,
+    root: ObjectId,
+    rows: Rc<dyn ItemModel>,
+) -> (ObjectId, Delegates, Rc<Placed>) {
+    let e = &h.engine;
+    let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
+    let placed = Rc::new(Placed::default());
+    let taker = Delegates::new(owner, placed.clone(), RemovalOrder::FirstToLast);
+    taker.set_takes_freed(true);
+    taker.set_source(e, Some(rows), None);
+    (owner, taker, placed)
 }
 
 #[test]
@@ -920,11 +945,7 @@ fn taker_behind_a_list(h: &Harness, root: ObjectId) -> Behind {
     let rows = shared_rows(h, root, None);
     let (list_owner, list) = view_of(h, root, &rows);
     let (one, _) = list.request(e, 1, Urgency::Now).expect("row 1");
-    let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
-    let placed = Rc::new(Placed::default());
-    let taker = Delegates::new(owner, placed.clone(), RemovalOrder::FirstToLast);
-    taker.set_takes_freed(true);
-    taker.set_source(e, Some(rows.clone()), None);
+    let (owner, taker, placed) = taker_over(h, root, rows.clone());
     assert_eq!(*placed.log.borrow(), ["added0", "added2"]);
     assert_eq!(taker.created(), 2, "row 1 is the list's object");
     // Qt 6.12: `itemAt` of a row held out of sight is null.
@@ -1018,10 +1039,7 @@ fn a_row_taken_from_the_list_that_made_it_keeps_its_index() {
     let rows = shared_rows(&h, root, e.object_model(holder));
     let (_, list) = view_of(&h, root, &rows);
     let (one, _) = list.request(e, 1, Urgency::Now).expect("row 1");
-    let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
-    let taker = Delegates::new(owner, Rc::new(Placed::default()), RemovalOrder::FirstToLast);
-    taker.set_takes_freed(true);
-    taker.set_source(e, Some(rows.clone()), None);
+    let (_, taker, _) = taker_over(&h, root, rows.clone());
     assert!(!list.release(e, one, false));
     assert_eq!(taker.object_at(1), Some(one));
 
@@ -1099,11 +1117,7 @@ fn delegates_show_again_a_row_a_list_took_from_them_once_the_list_goes() {
     let root = h.load(SHARED);
     let e = &h.engine;
     let rows = shared_rows(&h, root, None);
-    let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
-    let placed = Rc::new(Placed::default());
-    let taker = Delegates::new(owner, placed.clone(), RemovalOrder::FirstToLast);
-    taker.set_takes_freed(true);
-    taker.set_source(e, Some(rows.clone()), None);
+    let (_, _taker, placed) = taker_over(&h, root, rows.clone());
     assert_eq!(*placed.log.borrow(), ["added0", "added1", "added2"]);
 
     let (list_owner, list) = view_of(&h, root, &rows);
@@ -1137,11 +1151,7 @@ struct Taken {
 fn a_row_taken_from_delegates(h: &Harness, root: ObjectId) -> Taken {
     let e = &h.engine;
     let rows = shared_rows(h, root, None);
-    let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
-    let placed = Rc::new(Placed::default());
-    let taker = Delegates::new(owner, placed.clone(), RemovalOrder::FirstToLast);
-    taker.set_takes_freed(true);
-    taker.set_source(e, Some(rows.clone()), None);
+    let (_, taker, placed) = taker_over(h, root, rows.clone());
     let (list_owner, list) = view_of(h, root, &rows);
     let (one, _) = list.request(e, 1, Urgency::Now).expect("row 1");
     placed.log.borrow_mut().clear();
@@ -1215,6 +1225,91 @@ fn a_list_that_shows_a_row_again_has_it_until_it_lets_go_again() {
     assert!(t.placed.log.borrow().is_empty(), "the other list shows it");
     other.set_source(e, None, None);
     assert_eq!(*t.placed.log.borrow(), ["added1"]);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_row_left_to_the_list_that_scrolled_it_away_follows_its_index() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let labels = Labels::of(3);
+    let holder = model_object(&h, root, &labels);
+    let rows = shared_rows(&h, root, e.object_model(holder));
+    let (owner, _taker, placed) = taker_over(&h, root, rows.clone());
+    let (_, list) = view_of(&h, root, &rows);
+    let (one, _) = list.request(e, 1, Urgency::Now).expect("row 1");
+    placed.log.borrow_mut().clear();
+    assert!(!list.release(e, one, false));
+    assert!(placed.log.borrow().is_empty(), "it is the list's");
+    assert_eq!(rows.delegate_shower(e, one), Some(owner), "who keeps it");
+
+    labels.insert(e, 0, 9);
+    assert_eq!(h.num(one, "at"), 2.0);
+    assert_eq!(list.request(e, 2, Urgency::Now).map(|r| r.0), Some(one));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_row_refused_by_delegates_that_are_going_is_shown_by_nobody() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let Behind {
+        rows,
+        list_owner,
+        list,
+        owner,
+        taker: _taker,
+        placed,
+        one,
+    } = taker_behind_a_list(&h, root);
+
+    e.destroy(owner);
+    assert!(!list.release(e, one, false));
+    assert_eq!(*placed.log.borrow(), ["added0", "added2"], "refused");
+    assert_eq!(rows.delegate_shower(e, one), None);
+    assert!(!rows.shows_delegate(e, one, owner));
+    assert_eq!(rows.shared_delegate(e, 1), Some((one, false)));
+
+    // The list has it again, and it does not go with the delegates.
+    assert_eq!(list.request(e, 1, Urgency::Now).map(|r| r.0), Some(one));
+    assert_eq!(e.owner(one), Some(list_owner));
+    e.process_deferred_deletes();
+    assert!(!e.is_alive(owner));
+    assert!(e.is_alive(one));
+    assert_eq!(rows.shared_delegate(e, 1), Some((one, true)));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_row_refused_by_delegates_that_are_going_is_offered_to_the_next() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let Behind {
+        rows,
+        list,
+        owner,
+        taker: _taker,
+        placed,
+        one,
+        ..
+    } = taker_behind_a_list(&h, root);
+    let (next_owner, next, next_placed) = taker_over(&h, root, rows.clone());
+    assert!(next_placed.log.borrow().is_empty(), "each row is shown");
+
+    e.destroy(owner);
+    assert!(!list.release(e, one, false));
+    assert_eq!(*placed.log.borrow(), ["added0", "added2"], "refused");
+    assert_eq!(*next_placed.log.borrow(), ["added1"]);
+    assert_eq!(rows.delegate_shower(e, one), Some(next_owner));
+    assert_eq!(e.owner(one), Some(next_owner));
+
+    e.process_deferred_deletes();
+    assert!(e.is_alive(one));
+    assert_eq!(*next_placed.log.borrow(), ["added1", "added0", "added2"]);
+    assert_eq!(next.object_at(1), Some(one));
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 
@@ -1318,6 +1413,221 @@ fn a_list_that_is_going_gets_no_rows() {
     assert_eq!(second.request(e, 0, Urgency::Now).map(|r| r.0), Some(zero));
     e.process_deferred_deletes();
     assert!(e.is_alive(zero));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// The objects made for the rows, in the order they were allocated, and
+/// those told to go.
+#[derive(Default)]
+struct Objects {
+    allocated: RefCell<Vec<ObjectId>>,
+    gone: RefCell<Vec<ObjectId>>,
+}
+
+fn objects_of(rows: &DelegateRows) -> Rc<Objects> {
+    let objects = Rc::new(Objects::default());
+    let (made, gone) = (objects.clone(), objects.clone());
+    rows.on_allocated(Some(Rc::new(move |_: &Engine, _, o| {
+        made.allocated.borrow_mut().push(o);
+    })));
+    rows.on_delegates(
+        None,
+        Some(Rc::new(move |_: &Engine, o| {
+            gone.gone.borrow_mut().push(o);
+        })),
+    );
+    objects
+}
+
+#[test]
+fn a_row_whose_list_is_replaced_while_it_is_made_goes_once_made() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let rows = shared_rows(&h, root, None);
+    let objects = objects_of(&rows);
+    let (first_owner, first, first_told) = view_over(&h, root, rows.clone());
+    let (_, second) = view_of(&h, root, &rows);
+    assert_eq!(first.request(e, 1, Urgency::Later), None);
+    assert!(first.is_pending(1));
+
+    e.put_out_of_use(first_owner, OutOfUse::UntilPlaced);
+    run_incubation(&h);
+    let made = objects.allocated.borrow().clone();
+    assert_eq!(made.len(), 1, "the job ran to its end");
+    assert_eq!(*first_told.log.borrow(), ["alloc1", "destroy"]);
+    assert_eq!(*objects.gone.borrow(), made);
+    assert!(!first.is_pending(1));
+    assert_eq!(first.object_at(1), None);
+    assert_eq!(rows.shared_delegate(e, 1), None, "nobody has the row");
+    e.process_deferred_deletes();
+    assert!(!e.is_alive(made[0]));
+
+    let (one, how) = second.request(e, 1, Urgency::Now).expect("row 1");
+    assert_eq!(how, Made::Created);
+    assert_eq!(rows.shared_delegate(e, 1), Some((one, true)));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_replaced_list_does_not_take_the_row_it_was_making_from_the_other() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let rows = shared_rows(&h, root, None);
+    let objects = objects_of(&rows);
+    let (first_owner, first) = view_of(&h, root, &rows);
+    let (second_owner, second) = view_of(&h, root, &rows);
+    assert_eq!(first.request(e, 1, Urgency::Later), None);
+    e.put_out_of_use(first_owner, OutOfUse::UntilPlaced);
+    let (one, _) = second.request(e, 1, Urgency::Now).expect("row 1");
+
+    run_incubation(&h);
+    let made = objects.allocated.borrow().clone();
+    assert_eq!(made.len(), 2, "each list made one");
+    assert_eq!(made[0], one);
+    assert_eq!(*objects.gone.borrow(), [made[1]]);
+    assert_eq!(first.object_at(1), None);
+    assert_eq!(rows.shared_delegate(e, 1), Some((one, true)));
+    assert_eq!(rows.delegate_shower(e, one), Some(second_owner));
+    e.process_deferred_deletes();
+    assert!(!e.is_alive(made[1]));
+    assert!(e.is_alive(one));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_list_given_back_keeps_the_rows_the_other_list_took_in_step() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let labels = Labels::of(3);
+    let holder = model_object(&h, root, &labels);
+    let rows = shared_rows(&h, root, e.object_model(holder));
+    let (first_owner, first) = view_of(&h, root, &rows);
+    let (second_owner, second) = view_of(&h, root, &rows);
+    let (one, _) = first.request(e, 1, Urgency::Now).expect("row 1");
+    e.put_out_of_use(first_owner, OutOfUse::UntilPlaced);
+    assert_eq!(second.request(e, 1, Urgency::Now).map(|r| r.0), Some(one));
+    labels.insert(e, 0, 9);
+    assert_eq!(h.num(one, "at"), 2.0);
+
+    e.put_out_of_use(second_owner, OutOfUse::UntilPlaced);
+    e.set_visual_parent(first_owner, Some(root)).unwrap();
+    assert_eq!(first.request(e, 2, Urgency::Now).map(|r| r.0), Some(one));
+    assert_eq!(h.num(one, "at"), 2.0);
+    labels.insert(e, 0, 10);
+    assert_eq!(h.num(one, "at"), 3.0);
+    assert_eq!(first.object_at(3), Some(one));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_list_given_back_shows_the_objects_of_an_object_model_again() {
+    let h = engine();
+    let root = h.load(
+        r#"import QtQuick
+Item {
+  QtObject { objectName: "a" }
+}
+"#,
+    );
+    let e = &h.engine;
+    let a = h.find(root, "a");
+    let rows = Rc::new(ObjectRows::default());
+    rows.insert(e, 0, a);
+    let (first_owner, first, _) = view_over(&h, root, rows.clone());
+    let (second_owner, second, _) = view_over(&h, root, rows.clone());
+    assert_eq!(first.request(e, 0, Urgency::Now).map(|r| r.0), Some(a));
+    e.put_out_of_use(first_owner, OutOfUse::UntilPlaced);
+    assert_eq!(second.request(e, 0, Urgency::Now).map(|r| r.0), Some(a));
+    assert_eq!(rows.delegate_shower(e, a), Some(second_owner));
+    assert_eq!(first.request(e, 0, Urgency::Now), None);
+
+    e.put_out_of_use(second_owner, OutOfUse::UntilPlaced);
+    e.set_visual_parent(first_owner, Some(root)).unwrap();
+    assert_eq!(first.request(e, 0, Urgency::Now).map(|r| r.0), Some(a));
+    assert_eq!(rows.delegate_shower(e, a), Some(first_owner));
+    assert_eq!(second.request(e, 0, Urgency::Now), None);
+    second.release(e, a, false);
+    first.release(e, a, false);
+    e.process_deferred_deletes();
+    assert_eq!(rows.delegate_shower(e, a), None);
+    assert!(e.is_alive(a), "the model does not own it");
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// Rows of three behind a proxy that turns their order around: its row 0
+/// is their row 2.
+fn turned_around(h: &Harness) -> (ObjectId, Rc<DelegateRows>, Rc<dyn ItemModel>) {
+    let root = h.load(
+        r#"import QtQuick
+import QtQml.Models
+Item {
+  property Component mine: Component { QtObject { property int at: index } }
+  SortFilterProxyModel {
+    objectName: "pm"
+    sorters: [RoleSorter { roleName: "label"; sortOrder: Qt.DescendingOrder }]
+  }
+}
+"#,
+    );
+    let e = &h.engine;
+    let labels = model_object(h, root, &Labels::of(3));
+    let rows = shared_rows(h, root, e.object_model(labels));
+    let source = e.create_native(QtObject::default(), Some(root)).unwrap();
+    e.set_object_model(source, Some(rows.clone())).unwrap();
+    let pm = h.find(root, "pm");
+    h.set(pm, "model", Value::Object(source));
+    let proxy = e.object_model(pm).expect("the proxy is a model");
+    assert_eq!(proxy.data(e, 0, "label").to_js_string().as_str(), "r2");
+    (root, rows, proxy)
+}
+
+#[test]
+fn a_row_goes_between_a_list_and_delegates_through_a_sorting_proxy() {
+    let h = engine();
+    let (root, rows, proxy) = turned_around(&h);
+    let e = &h.engine;
+    let (owner, _taker, placed) = taker_over(&h, root, proxy.clone());
+    assert_eq!(*placed.log.borrow(), ["added0", "added1", "added2"]);
+    placed.log.borrow_mut().clear();
+    let (list_owner, list, _) = view_over(&h, root, proxy.clone());
+    let (top, _) = list.request(e, 0, Urgency::Now).expect("row 0");
+    assert_eq!(rows.shared_delegate(e, 2), Some((top, true)));
+    assert_eq!(proxy.delegate_shower(e, top), Some(list_owner));
+    assert_eq!(h.num(top, "at"), 0.0);
+
+    // Scrolled out of sight it is left to the list, which has it again.
+    assert!(!list.release(e, top, false));
+    assert!(placed.log.borrow().is_empty());
+    assert_eq!(list.request(e, 0, Urgency::Now).map(|r| r.0), Some(top));
+    assert!(!list.release(e, top, false));
+    list.set_source(e, None, None);
+    assert_eq!(*placed.log.borrow(), ["added0"]);
+    assert_eq!(proxy.delegate_shower(e, top), Some(owner));
+    assert_eq!(h.num(top, "at"), 0.0);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_list_given_back_shows_its_rows_again_through_a_sorting_proxy() {
+    let h = engine();
+    let (root, rows, proxy) = turned_around(&h);
+    let e = &h.engine;
+    let (first_owner, first, _) = view_over(&h, root, proxy.clone());
+    let (second_owner, second, _) = view_over(&h, root, proxy.clone());
+    let (top, _) = first.request(e, 0, Urgency::Now).expect("row 0");
+    e.put_out_of_use(first_owner, OutOfUse::UntilPlaced);
+    assert_eq!(second.request(e, 0, Urgency::Now).map(|r| r.0), Some(top));
+    assert_eq!(first.request(e, 0, Urgency::Now), None);
+
+    e.put_out_of_use(second_owner, OutOfUse::UntilPlaced);
+    e.set_visual_parent(first_owner, Some(root)).unwrap();
+    assert_eq!(first.request(e, 0, Urgency::Now).map(|r| r.0), Some(top));
+    assert_eq!(rows.delegate_shower(e, top), Some(first_owner));
+    assert_eq!(rows.shared_delegate(e, 2), Some((top, true)));
+    assert_eq!(h.num(top, "at"), 0.0);
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 

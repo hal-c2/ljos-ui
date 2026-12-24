@@ -50,7 +50,7 @@ use crate::log::LogLevel;
 use crate::meta::{MetaObject, MetaRef, PropertyFlags};
 use crate::model::{
     DelegateSource, ItemModel, LetGo, ModelChange, ModelRow, RowKey, RowKind, RowObject, RowShape,
-    member_row_shape, row_hook, row_shape,
+    TookFreed, member_row_shape, row_hook, row_shape,
 };
 use crate::value::Value;
 use crate::{NodeId, Provenance, WriteKind};
@@ -499,8 +499,8 @@ impl Delegates {
                     m.take_freed_delegates(
                         s.owner,
                         Some(Rc::new(move |e: &Engine, object, for_good| {
-                            let s = weak.upgrade();
-                            s.is_some_and(|s| s.show_freed(e, object, for_good))
+                            weak.upgrade()
+                                .map_or(TookFreed::Refused, |s| s.show_freed(e, object, for_good))
                         })),
                     );
                 }
@@ -874,36 +874,34 @@ impl Shared {
     }
 
     /// Shows `object`, which a row here held while another view showed
-    /// it ([`Delegates::set_takes_freed`]), and says whether it did.
+    /// it ([`Delegates::set_takes_freed`]).
     ///
     /// A row that was placed here before a list took it still says
     /// `shown`. It is placed again only once the list let go of it
     /// `for_good`: one that scrolled the row out of sight will want it
     /// back.
-    fn show_freed(&self, engine: &Engine, object: ObjectId, for_good: bool) -> bool {
+    fn show_freed(&self, engine: &Engine, object: ObjectId, for_good: bool) -> TookFreed {
         // Everything here goes with its view.
         if engine.is_going(self.owner) {
-            return false;
+            return TookFreed::Refused;
         }
-        let found = {
+        let (index, before) = {
             let mut st = self.state.borrow_mut();
-            let i = st
-                .rows
-                .iter()
-                .position(|r| r.object == Some(object) && (for_good || !r.shown) && !r.own);
-            i.map(|i| {
-                st.rows[i].shown = true;
-                (i, st.object_from(i + 1))
-            })
-        };
-        let Some((index, before)) = found else {
-            return false;
+            let held = |r: &Row| r.object == Some(object) && !r.own;
+            let Some(i) = st.rows.iter().position(held) else {
+                return TookFreed::Refused;
+            };
+            if st.rows[i].shown && !for_good {
+                return TookFreed::Kept;
+            }
+            st.rows[i].shown = true;
+            (i, st.object_from(i + 1))
         };
         self.adopt_data(engine, object, index);
         self.placed_changed(engine);
         self.host.allocated(engine, index, object, before);
         self.host.added(engine, index, object);
-        true
+        TookFreed::Placed
     }
 
     /// Holds the object another view has for row `index` (`id` here),
