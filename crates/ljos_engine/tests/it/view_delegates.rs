@@ -10,9 +10,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, DelegateHost, DelegateRows, DelegateSource, Delegates, Engine, ItemModel, LjosListModel,
-    Made, ModelChange, ModelSignals, ObjectId, ObjectRows, QtObject, RemovalOrder, Urgency, Value,
-    ViewDelegates, ViewHost,
+    Atom, DelegateHost, DelegateRows, DelegateSource, Delegates, Difference, Engine, ItemModel,
+    LjosListModel, Made, ModelChange, ModelSignals, ObjectId, ObjectRows, QtObject, RemovalOrder,
+    Urgency, Value, ViewDelegates, ViewHost,
 };
 use support::{Harness, engine};
 
@@ -493,6 +493,52 @@ Item {
     assert!(e.is_alive(a) && e.is_alive(b) && e.is_alive(c));
     let told = std::mem::take(&mut *host.log.borrow_mut());
     assert_eq!(told, ["destroy", "gone[0]", "destroy"]);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn rows_that_follow_a_list_tell_a_view_only_of_what_differs() {
+    let h = engine();
+    let root = h.load(
+        r#"import QtQuick
+Item {
+  QtObject { objectName: "a" }
+  QtObject { objectName: "b" }
+  QtObject { objectName: "c" }
+  QtObject { objectName: "d" }
+}
+"#,
+    );
+    let e = &h.engine;
+    let [a, b, c, d] = ["a", "b", "c", "d"].map(|name| h.find(root, name));
+    let rows = Rc::new(ObjectRows::default());
+    let host = Rc::new(Told::default());
+    let delegates = ViewDelegates::new(root, host.clone());
+    delegates.set_source(e, Some(rows.clone()), None);
+    let follow = |want: &[ObjectId]| {
+        let change = rows.with_objects(|now| Difference::between(now, want.iter().copied()));
+        if let Some(change) = &change {
+            rows.follow(e, change);
+        }
+        assert_eq!(rows.objects(), want);
+        change.is_some()
+    };
+    assert!(follow(&[a, b, c]));
+    for row in 0..3 {
+        delegates.request(e, row, Urgency::Now);
+    }
+    std::mem::take(&mut *host.log.borrow_mut());
+
+    assert!(!follow(&[a, b, c]));
+    assert!(follow(&[a, d, b, c]));
+    assert!(follow(&[c, a, d, b]));
+    assert!(host.log.borrow().is_empty(), "no row was given up");
+    assert_eq!(delegates.index_of(c), Some(0));
+    assert_eq!(delegates.index_of(b), Some(3));
+    assert!(follow(&[d, c]));
+    let told = std::mem::take(&mut *host.log.borrow_mut());
+    assert_eq!(told, ["gone[3]", "gone[1]"]);
+    assert_eq!(delegates.index_of(c), Some(1), "the same delegate, moved");
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 

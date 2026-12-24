@@ -29,6 +29,7 @@ use core::cell::{Cell, RefCell};
 use ljos_reactive::{NodeId, NodeKind, NodeState};
 
 use crate::atom::Atom;
+use crate::difference::Difference;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
@@ -582,6 +583,10 @@ impl ItemModel for ObjectsModel {
     }
 }
 
+/// The objects of an [`ObjectRows`], where they are held.
+pub type RowObjects<'a> =
+    core::iter::Map<core::slice::Iter<'a, (RowKey, ObjectId)>, fn(&(RowKey, ObjectId)) -> ObjectId>;
+
 /// A model whose rows are objects that show themselves: what Qt's
 /// `ObjectModel` is to a view. The model does not own the objects.
 #[derive(Default)]
@@ -613,7 +618,14 @@ impl ObjectRows {
 
     /// The objects, in row order.
     pub fn objects(&self) -> Vec<ObjectId> {
-        self.rows.borrow().iter().map(|r| r.1).collect()
+        self.with_objects(|objects| objects.collect())
+    }
+
+    /// Reads the objects, in row order, without a copy of them. `read` must
+    /// not change the rows.
+    pub fn with_objects<R>(&self, read: impl FnOnce(RowObjects<'_>) -> R) -> R {
+        let object: fn(&(RowKey, ObjectId)) -> ObjectId = |r| r.1;
+        read(self.rows.borrow().iter().map(object))
     }
 
     pub fn get(&self, row: usize) -> Option<ObjectId> {
@@ -686,6 +698,32 @@ impl ObjectRows {
         self.listeners
             .emit(engine, &ModelChange::RowsMoved { from, to, count });
         true
+    }
+
+    /// Makes `change`, which is what the rows differ by from another list
+    /// of objects: the ones no longer in it go, from the last on, and then
+    /// each of the others is moved or put in. A view is told of each step.
+    pub fn follow(&self, engine: &Engine, change: &Difference) {
+        for row in (change.at..change.at.saturating_add(change.gone)).rev() {
+            if self.get(row).is_some_and(|o| !change.put.contains(&o)) {
+                self.remove(engine, row, 1);
+            }
+        }
+        for (i, object) in change.put.iter().enumerate() {
+            let row = change.at + i;
+            let from = {
+                let rows = self.rows.borrow();
+                let behind = rows.get(row..).unwrap_or_default();
+                behind.iter().position(|r| r.1 == *object).map(|p| row + p)
+            };
+            match from {
+                Some(from) if from == row => {}
+                Some(from) => {
+                    self.move_rows(engine, from, row, 1);
+                }
+                None => self.insert(engine, row, *object),
+            }
+        }
     }
 
     pub fn clear(&self, engine: &Engine) {

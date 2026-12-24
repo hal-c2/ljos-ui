@@ -2877,7 +2877,7 @@ impl Engine {
 
     /// The batches open now lifted over `own` while the guard lives
     /// ([`ljos_reactive::Graph::lift_batches`]).
-    pub(crate) fn lift_batches<'a>(
+    pub fn lift_batches<'a>(
         &'a self,
         own: &ljos_reactive::LevelGuard<'a, Value>,
     ) -> ljos_reactive::BatchLift<'a, Value> {
