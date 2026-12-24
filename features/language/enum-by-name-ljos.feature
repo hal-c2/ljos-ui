@@ -52,6 +52,39 @@ Feature: A member of a type is the same however it is named, in everything Ljós
       When the property "key" of "root" is set to "End"
       Then the property "worked" of "root" is 2
 
+  # Qt drops the write without a word. That the key keeps its value on both is
+  # in enum-by-name.feature.
+  Rule: Writing a key throws, as every script is strict
+
+    Scenario: A write to an enum key is a TypeError however the key is named
+      Given the file "Badge.qml":
+        """qml
+        import QtQuick
+        Item { enum Tone { Calm, Loud = 5 } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string key: "Contain"
+          property var thrown: []
+          function attempt(write) {
+            try { write(); return "nothing" } catch (e) { return e instanceof TypeError ? "TypeError" : `${e}` }
+          }
+          function look() {
+            thrown = [
+              attempt(() => { ListView.Contain = 9 }), attempt(() => { ListView["Contain"] = 9 }),
+              attempt(() => { ListView[key] = 9 }), attempt(() => { ListView.PositionMode.Contain = 9 }),
+              attempt(() => { Badge.Loud = 9 }), attempt(() => { Badge["Loud"] = 9 }),
+              attempt(() => { Badge.Tone.Loud = 9 })
+            ]
+          }
+        }
+        """
+      When the method "look" of "root" is called
+      Then the property "thrown" of "root" is ["TypeError", "TypeError", "TypeError", "TypeError", "TypeError", "TypeError", "TypeError"]
+
   Rule: Code compiled ahead of time reads a type by name
 
     Scenario: Keys written out need no JavaScript engine
