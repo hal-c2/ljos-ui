@@ -768,7 +768,10 @@ pub(super) fn line(
         (changed, s.runs)
     })?;
     show_implicit_size(e, obj, &hints)?;
-    show_own_minimum(e, obj, &hints)?;
+    // A handler of that size may have laid the box out again: its least is
+    // of what that pass measured.
+    let least = state(e, obj, |s| s.hints)?;
+    show_own_minimum(e, obj, &least)?;
     // A handler of the size just given may have laid the box out again,
     // from what its children are now: that pass placed them, and placing
     // them here from the sizes read before would undo it (a child given

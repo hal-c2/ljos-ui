@@ -1546,3 +1546,35 @@ fn a_layout_a_script_lays_out_keeps_the_height_its_width_handler_measured_since(
     assert_eq!(num(&e, box_, "implicitHeight"), 30.0, "and kept");
     assert_eq!(complaints(&e), Vec::<String>::new());
 }
+
+/// What the box says is the least it can take is of the newer pass too: the
+/// one that called the handler gives no older one after it.
+#[test]
+fn a_box_laid_out_again_from_its_implicit_width_handler_keeps_the_newer_least() {
+    // As a positioner, and as a layout: a child with a `Layout` makes it one.
+    for of_cell in ["", "Layout.alignment: Align.Left;"] {
+        let e = engine();
+        let source = REMEASURED
+            .replace(
+                "property bool grow",
+                "Layout.fillWidth: true; property bool grow",
+            )
+            .replace("id: cell;", &format!("id: cell; {of_cell}"));
+        let root = load_ljos(&e, &source);
+        let mut s = scene(&e, root, 400.0, 300.0);
+        frame(&mut s, &e);
+        let (box_, cell) = (find(&e, root, "box"), find(&e, root, "cell"));
+        set(&e, box_, "grow", Value::Bool(true));
+        e.batch(|| {
+            set(&e, cell, "implicitWidth", Value::Real(40.0));
+            set(&e, cell, "implicitHeight", Value::Real(20.0));
+        });
+        e.invoke_by_name(box_, "forceLayout", &[])
+            .expect("forceLayout");
+        assert_eq!(num(&e, box_, "seen"), 30.0, "the handler ran: {of_cell}");
+        let attached = layout_attached(&e, box_);
+        assert_eq!(num(&e, attached, "minimumHeight"), 30.0, "{of_cell}");
+        frame(&mut s, &e);
+        assert_eq!(num(&e, attached, "minimumHeight"), 30.0, "{of_cell}");
+    }
+}
