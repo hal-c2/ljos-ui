@@ -1258,11 +1258,54 @@ fn an_owner_that_lets_go_as_what_was_given_runs_brings_back_the_propertys_own() 
         30
     })
     .unwrap();
-    g.get(x);
-    assert_eq!(*left.borrow(), Some(Ok(Leftover::Gone)));
     assert_eq!(g.get(x), 10);
+    assert_eq!(*left.borrow(), Some(Ok(Leftover::Gone)));
     g.set(own, 11);
     assert_eq!(g.get(x), 11);
+}
+
+/// What the owner's value is compared with is what the new binding gives,
+/// not the one it replaced as that ran: let go of in that run, or later with
+/// the first yet to run.
+#[test]
+fn an_owner_lets_go_of_a_binding_that_was_replaced_as_it_ran() {
+    for g in both_modes() {
+        let r = g.root();
+        for (gives, in_its_run) in [(7, true), (7, false), (5, true), (5, false)] {
+            let case = format!("{gives}, {in_its_run}");
+            let src = g.property(r, 1).unwrap();
+            let own = g.property(r, 10).unwrap();
+            let x = g.binding(r, 0, move |g| g.get(own)).unwrap();
+            let a = g
+                .push_override_to_let_go(x, OverrideValue::Value(5))
+                .unwrap();
+            let left = Rc::new(RefCell::new(None));
+            let l = left.clone();
+            g.bind(x, move |g| {
+                g.bind(x, move |g| g.get(src) * gives).unwrap();
+                if in_its_run {
+                    *l.borrow_mut() = Some(g.let_go_override(x, a, LET_GO));
+                }
+                30
+            })
+            .unwrap();
+            if !in_its_run {
+                *left.borrow_mut() = Some(g.let_go_override(x, a, LET_GO));
+            }
+            let stays = gives != 5;
+            assert_eq!(g.get(x), if stays { 7 } else { 10 }, "{case}");
+            let is = match stays {
+                true => Leftover::Left(None),
+                false => Leftover::Gone,
+            };
+            assert_eq!(*left.borrow(), Some(Ok(is)), "{case}");
+            assert_eq!(g.override_count(x), 0, "{case}");
+            g.set(src, 2);
+            g.set(own, 11);
+            assert_eq!(g.get(x), if stays { 14 } else { 11 }, "{case}");
+        }
+        assert_eq!(g.take_diagnostics(), []);
+    }
 }
 
 #[test]
