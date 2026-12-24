@@ -4974,10 +4974,10 @@ of `` { [k: `a${string}`]: X; [k: `${string}b`]: Y } ``, `"ab"` reads
 `X & Y`. It is written as TypeScript writes it, by its types or by its
 alias. Two types no value is both of leave `never`: `string & number`, and
 object types that a literal member tells apart (`{ on: "a" } &
-{ on: "b" }`). Where that member is no literal (`{ on: string } &
-{ on: number }`), the object type stays and only the member is `never`. An
-intersection of several functions is not resolved as TypeScript's
-overloads are: a call of one is let by.
+{ on: "b" }`), alone or beside any other type. Where that member is no
+literal (`{ on: string } & { on: number }`), the object type stays and only
+the member is `never`. An intersection of several functions is not resolved
+as TypeScript's overloads are: a call of one is let by.
 
 An index signature's key is `string`, `number`, `symbol`, a template
 literal type, or a union of them. One keyed by a literal or a type
