@@ -201,6 +201,28 @@ fn a_window_that_never_reads_the_type_has_no_object() {
     assert_eq!(*made.borrow(), 0);
 }
 
+/// The root stands as its objects are told to go, and what is made under
+/// it then goes with it.
+#[test]
+fn what_a_listener_makes_under_a_root_that_goes_goes_as_well() {
+    let h = with_types();
+    h.files(&[("Main", MAIN)]);
+    let made = Rc::new(RefCell::new(None));
+    let sink = made.clone();
+    h.engine.on_scoped_singleton(move |e, s| {
+        if s.event == ScopedEvent::Dropped {
+            let item = e.create_native(support::Item::default(), Some(s.root));
+            *sink.borrow_mut() = item.ok();
+        }
+    });
+    let a = h.engine.create_from_url("Main", None, Vec::new()).unwrap();
+    let doc = h.engine.singleton_in::<Document>(a).unwrap();
+    assert!(h.engine.destroy_now(a));
+    let made = made.borrow().expect("the listener made an item");
+    assert!(!h.engine.is_alive(made));
+    assert!(!h.engine.is_alive(doc));
+}
+
 #[test]
 fn an_object_under_no_window_has_none() {
     let h = with_types();

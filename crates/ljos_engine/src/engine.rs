@@ -175,6 +175,9 @@ pub(crate) struct Inner {
     /// Set by the first `Component.onDestruction` handler, so destroying
     /// objects costs nothing extra in an engine that has none.
     pub(crate) destruction_handlers: Cell<bool>,
+    /// Counts the objects that got another owner: what a handler of a tree
+    /// that goes gave away meanwhile is looked for only when one did.
+    pub(crate) owners_changed: Cell<u64>,
     /// While a pass of deferred deletes runs, the survivors whose lists may
     /// hold the dead, cleaned once at the end instead of once for each
     /// object destroyed (`Engine::forget_in_lists`).
@@ -402,6 +405,7 @@ impl Engine {
             script_made_listeners: RefCell::new(Vec::new()),
             attached_listeners: RefCell::new(Vec::new()),
             destruction_handlers: Cell::new(false),
+            owners_changed: Cell::new(0),
             list_holders: RefCell::new(None),
             context_serial: Cell::new(0),
             hooks: crate::hooks::Hooks::default(),
@@ -961,8 +965,12 @@ impl Engine {
     /// Runs the `destroyed` handlers of `obj` and what it owns, owners
     /// first. What has yet to hear of its destruction
     /// ([`Engine::owned_whole`]) hears of that before this.
+    ///
+    /// What a handler gives to an owner that stays goes on, as a row does
+    /// that another view holds too: it hears nothing of this, and makes
+    /// what it is asked for again.
     fn tell_destroyed(&self, obj: ObjectId) {
-        let handlers = {
+        let order = {
             let store = self.inner.store.borrow();
             let mut order: SmallVec<[ObjectId; 8]> = SmallVec::new();
             let mut stack: SmallVec<[ObjectId; 8]> = SmallVec::new();
@@ -977,16 +985,49 @@ impl Engine {
                     stack.extend(h.children.iter().rev().copied());
                 }
             }
-            drop(store);
-            self.inner.signals.borrow_mut().take_destroyed(&order)
+            order
         };
-        if !handlers.is_empty() {
-            self.forget_held_lists();
+        if !self.inner.signals.borrow().any_destroyed_handler(&order) {
+            return;
         }
-        for (id, handler) in handlers {
-            let arg = [Value::Object(id)];
-            // A panic ends this handler only (fault.rs).
-            self.guarded(id, || handler(self, &arg));
+        self.forget_held_lists();
+        let before = self.inner.owners_changed.get();
+        let mut owners = before;
+        let mut going = None;
+        for id in &order {
+            if self.inner.owners_changed.get() != owners {
+                owners = self.inner.owners_changed.get();
+                going = Some(self.going_with(obj).0);
+            }
+            if going.as_ref().is_some_and(|g| !g.contains(id)) {
+                continue;
+            }
+            let handlers = self
+                .inner
+                .signals
+                .borrow_mut()
+                .take_destroyed(core::slice::from_ref(id));
+            for (id, handler) in handlers {
+                let arg = [Value::Object(id)];
+                // A panic ends this handler only (fault.rs).
+                self.guarded(id, || handler(self, &arg));
+            }
+        }
+        if self.inner.owners_changed.get() != before {
+            let going = self.going_with(obj).0;
+            let mut store = self.inner.store.borrow_mut();
+            for id in order.iter().filter(|id| !going.contains(*id)) {
+                // The attached object that told it stays as it is, so that
+                // it is not told a second time.
+                let attached = store.objects.get(*id).is_some_and(|h| {
+                    h.owner
+                        .and_then(|o| store.objects.get(o))
+                        .is_some_and(|o| o.attached.iter().any(|(_, a)| a == id))
+                });
+                if let Some(h) = store.objects.get_mut(*id).filter(|_| !attached) {
+                    h.flags.remove(ObjectFlags::DESTRUCTION_TOLD);
+                }
+            }
         }
     }
 
@@ -1035,24 +1076,41 @@ impl Engine {
     pub fn destroy_now(&self, obj: ObjectId) -> bool {
         self.tell_destruction_going(obj);
         self.tell_destroyed(obj);
+        // The objects of singletons a window had for itself.
+        let mut scoped = Vec::new();
         let mut rounds = 0;
+        // Whatever hears of this may make objects, or give some away: what
+        // goes is read again after each round of it.
         let order = loop {
             let Some((order, late)) = self.owned_whole(obj) else {
+                for obj in scoped {
+                    self.destroy_now(obj);
+                }
                 return false;
             };
-            if late.is_empty() {
+            if rounds > LATE_ROUNDS {
                 break order;
             }
-            if rounds == LATE_ROUNDS {
+            rounds += 1;
+            if late.is_empty() {
+                // A window's singletons are told it goes while it stands,
+                // and go once it has.
+                let Some(ended) = self.singleton_scopes_end(&order) else {
+                    break order;
+                };
+                scoped.extend(ended);
+                continue;
+            }
+            if rounds > LATE_ROUNDS {
+                scoped.extend(self.singleton_scopes_end(&order).unwrap_or_default());
                 let name = self.meta_of(obj).map(|m| m.name.to_string());
                 self.warn(format!(
                     "Component.onDestruction made objects {LATE_ROUNDS} times over as {} was \
                      destroyed: the last are destroyed without theirs",
                     name.unwrap_or_default()
                 ));
-                break order;
+                continue;
             }
-            rounds += 1;
             // The youngest first, as the instances made inside a component.
             for id in late.into_iter().rev() {
                 // A handler of one before it may have given it to an owner
@@ -1063,9 +1121,6 @@ impl Engine {
                 }
             }
         };
-        // A window's singletons are told it goes while it stands, and go
-        // once it has.
-        let scoped = self.singleton_scopes_end(&order);
         let mut headers = Vec::with_capacity(order.len());
         // Survivors whose visual parent died, to tell listeners.
         let mut orphans = Vec::new();
@@ -1286,6 +1341,9 @@ impl Engine {
         if let Some(o) = owner {
             room::push(&mut store.objects[o].children, obj);
         }
+        self.inner
+            .owners_changed
+            .set(self.inner.owners_changed.get() + 1);
         let scope = store.objects[obj].scope;
         let timer = downcast_chain_mut::<crate::qtqml::Timer>(&mut *store.objects[obj].native)
             .map(|t| t.parent = owner)
@@ -4328,6 +4386,21 @@ impl Engine {
         }
     }
 
+    /// The context names are looked for in after `c`: the one it was made
+    /// in, or past it once that is gone ([`Context::past_gone`]).
+    fn context_around(
+        &self,
+        contexts: &Table<ContextId, Context>,
+        c: &Context,
+        name: &str,
+    ) -> Option<ContextId> {
+        let parent = c.parent?;
+        if contexts.contains_key(parent) {
+            return Some(parent);
+        }
+        c.past_gone(name, self.inner.root_context, |c| contexts.contains_key(c))
+    }
+
     /// Resolves an id from `ctx` outwards. An id whose object is gone
     /// resolves to `None` (`null` in QML).
     pub fn resolve_id(&self, ctx: ContextId, name: &str) -> Option<ObjectId> {
@@ -4341,7 +4414,7 @@ impl Engine {
                     found = Some(o);
                     break;
                 }
-                cur = c.parent;
+                cur = self.context_around(&contexts, c, name);
             }
             found
         };
@@ -4372,7 +4445,7 @@ impl Engine {
                 if let Some(o) = c.id(name) {
                     break o;
                 }
-                cur = c.parent;
+                cur = self.context_around(&contexts, c, name);
             }
         };
         // Tracked: a binding that read the id reads again when it goes.
@@ -4391,6 +4464,16 @@ impl Engine {
         if let Some(c) = self.inner.contexts.borrow_mut().get_mut(ctx) {
             c.root = Some(obj);
         }
+    }
+
+    /// Whether what is written in `ctx` goes with a tree that is gone or
+    /// was told it is going ([`Engine::past_making`]).
+    pub(crate) fn context_let_go(&self, ctx: ContextId) -> bool {
+        let root = match self.inner.contexts.borrow().get(ctx) {
+            Some(c) => c.root,
+            None => return true,
+        };
+        root.is_some_and(|r| self.past_making(r))
     }
 
     pub fn set_context_object(&self, ctx: ContextId, obj: Option<ObjectId>) {
@@ -4435,7 +4518,7 @@ impl Engine {
                 if let Some(v) = c.props.get(name) {
                     return Some(v.clone());
                 }
-                cur = c.parent;
+                cur = self.context_around(&contexts, c, name);
                 c.context_object
             };
             if let Some(v) = object.and_then(|o| self.context_object_property(o, name)) {
@@ -4470,7 +4553,7 @@ impl Engine {
                 if let Some(v) = c.props.get(name) {
                     return Some(v.clone());
                 }
-                cur = c.parent;
+                cur = self.context_around(&contexts, c, name);
                 [c.root, c.context_object]
             };
             for o in objects.into_iter().flatten() {
@@ -4525,7 +4608,7 @@ impl Engine {
                 if let Some(v) = c.props.get(name) {
                     return Some(Err(v.clone()));
                 }
-                cur = c.parent;
+                cur = self.context_around(&contexts, c, name);
                 [c.root.filter(|_| roots), c.context_object]
             };
             if let Some(o) = objects
@@ -4561,7 +4644,7 @@ impl Engine {
                 if let Some(v) = c.props.get(name) {
                     return Some(Err(v.clone()));
                 }
-                cur = c.parent;
+                cur = self.context_around(&contexts, c, name);
                 [c.root, c.context_object]
             };
             let has = |o: ObjectId| {

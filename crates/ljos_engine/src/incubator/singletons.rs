@@ -1256,13 +1256,14 @@ impl Engine {
 
     /// `order` is being destroyed, and still stands: the scopes owned by
     /// any of them end. Their objects are told to the listeners now and
-    /// given back, to be destroyed once `order` is gone.
-    pub(crate) fn singleton_scopes_end(&self, order: &[ObjectId]) -> Vec<ObjectId> {
+    /// given back, to be destroyed once `order` is gone. `None` when none
+    /// of them had one, and nothing was told.
+    pub(crate) fn singleton_scopes_end(&self, order: &[ObjectId]) -> Option<Vec<ObjectId>> {
         let all = self.extension::<Singletons>();
         let ended: Vec<(Option<ObjectId>, Owner)> = {
             let mut scopes = all.scopes.borrow_mut();
             if scopes.members.is_empty() {
-                return Vec::new();
+                return None;
             }
             let mut ended = Vec::new();
             for id in order {
@@ -1277,6 +1278,9 @@ impl Engine {
             }
             ended
         };
+        if ended.is_empty() {
+            return None;
+        }
         let (objects, told) = self.singleton_scopes_close(&ended);
         for (root, obj, ty) in told {
             if let Some(meta) = self.singleton_native(&ty).map(|n| n.meta) {
@@ -1288,7 +1292,7 @@ impl Engine {
                 });
             }
         }
-        objects
+        Some(objects)
     }
 
     /// Marks the entries of `ended` gone. Gives back the objects to destroy
