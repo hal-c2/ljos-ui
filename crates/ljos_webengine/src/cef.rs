@@ -4224,7 +4224,13 @@ impl CefPage {
             // The browser was not asked for it yet.
             Reload::Again if self.shared.booting() => {}
             Reload::Again => {
-                Shared::lock(&self.shared.loads).again();
+                // Chromium drops a navigation to the address it is on its
+                // way to when it is asked for soon after that one: the
+                // request before goes first.
+                Shared::lock(&self.shared.loads).anew();
+                if let Some(b) = self.browser() {
+                    b.stop_load();
+                }
                 self.shared.load(url);
             }
             Reload::Stop => self.stop(),
