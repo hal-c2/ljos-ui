@@ -391,7 +391,8 @@ impl Engine {
     /// Whether the tree `source` is written in, or the one `scope` asks
     /// for a file from, was told it is going. `written` is the context of
     /// the component, for one that is gone: destroyed by itself it leaves
-    /// its tree standing, and what is made of it goes on.
+    /// its tree standing, and what is made of it goes on for as long as
+    /// that tree does.
     pub(super) fn source_let_go(
         &self,
         source: &Source,
@@ -407,7 +408,7 @@ impl Engine {
                 if self.is_alive(*component) {
                     self.past_making(*component)
                 } else {
-                    written.is_some_and(|c| self.context_lineage(c).is_none())
+                    written.is_some_and(|c| self.context_let_go(c))
                 }
             }
             Source::Component { .. } | Source::Template(_) => false,

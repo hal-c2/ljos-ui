@@ -32,22 +32,19 @@ Feature: What is still made in a tree that was let go
               property alias loader: inner; property alias later: own
               Component { id: own; Leaf {} }
               Loader { id: inner } } }
-          Loader { id: l; sourceComponent: page }
-          Loader { id: outside }
+          Loader { id: l; sourceComponent: page } Loader { id: outside }
           function letGo() { const p = l.item; l.active = false; return p }
           function create() { nothing = letGo().later.createObject(root) === null }
           function incubate() { nothing = letGo().later.incubateObject(root) === null }
           function load() { const p = letGo(); p.loader.sourceComponent = p.later; nothing = p.loader.item === null }
           function loadUrl() { const p = letGo(); p.loader.source = "Leaf.qml"; nothing = p.loader.item === null }
           function loadOutside() { outside.sourceComponent = letGo().later; nothing = outside.item === null }
-          function createOuter() { outer.createObject(letGo()) }
-          function loadOuter() { letGo().loader.sourceComponent = outer }
+          function createOuter() { outer.createObject(letGo()) } function loadOuter() { letGo().loader.sourceComponent = outer }
           function loadLater() { const p = letGo(); p.loader.asynchronous = true; p.loader.sourceComponent = outer }
           function createWithGetter() { nothing = l.item.later.createObject(root, { get width() { letGo(); return 5 } }) === null }
           function incubateWithGetter() { l.item.later.incubateObject(root, { get width() { letGo(); return 5 } }) }
-          function say(it) { seen = it.status + " " + it.item + " " + it.progress }
+          function say(it) { seen = it.status + " " + it.item + " " + it.progress } function sayOutside() { say(outside) }
           function fullOutside() { outside.sourceComponent = outer; made = 0; loadOutside(); say(outside) }
-          function sayOutside() { say(outside) }
           function sayUrl() { const p = letGo(); p.loader.source = "Leaf.qml"; say(p.loader) }
         }
         """
@@ -194,6 +191,37 @@ Feature: What is still made in a tree that was let go
         | itself | tree,leaf,      |
         | late   | tree,leaf,      |
 
+  # qml6 tells it as the tree goes instead, once, though it stays: from there on its bindings stand still
+  # and its functions throw.
+  @qt-diverges
+  Rule: An object made of a component of the tree for an owner that stays is told as it goes itself
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property int n: 1; property int told: 0; property int seen: 0; property var made: null
+          component Leaf: Item { property int twice: root.n * 2; Component.onDestruction: root.told++ }
+          Component { id: page; Item { property Component own: Component { Leaf {} } } }
+          Loader { id: l; sourceComponent: page }
+          function letGo() { made = l.item.own.createObject(root); l.active = false }
+          function change() { n = 5; seen = made.twice }
+          function drop() { made.destroy() }
+        }
+        """
+
+    Scenario: It goes on when the tree goes, and hears of its own end once
+      When the method "letGo" of "root" is called
+      And 100 milliseconds pass
+      And the method "change" of "root" is called
+      Then the property "seen" of "root" is 10
+      And the property "told" of "root" is 0
+      When the method "drop" of "root" is called
+      And 100 milliseconds pass
+      Then the property "told" of "root" is 1
+
   @qt-parity
   Rule: A control makes nothing more in a tree that was let go
 
@@ -205,21 +233,13 @@ Feature: What is still made in a tree that was let go
         Item {
           id: root; objectName: "root"; width: 200; height: 200
           property int made: 0; property int told: 0
-          component Leaf: Item { implicitWidth: 5; implicitHeight: 5
-            Component.onCompleted: root.made++; Component.onDestruction: root.told++ }
+          component Leaf: Item { implicitWidth: 5; implicitHeight: 5; Component.onCompleted: root.made++; Component.onDestruction: root.told++ }
           Component { id: outer; Leaf {} }
           Component { id: page; Item { width: 200; height: 200
               property alias dots: dots; property alias stack: stack; property alias input: input; property alias later: own
-              property alias menu: menu; property alias bar: bar
               property alias days: days; property alias weeks: weeks; property alias month: month
               Component { id: own; Leaf {} }
-              Component { id: entry; MenuItem { Component.onCompleted: root.made++; Component.onDestruction: root.told++ } }
-              Component { id: title; MenuBarItem { Component.onCompleted: root.made++; Component.onDestruction: root.told++ } }
-              Menu { id: menu; delegate: entry }
-              MenuBar { id: bar; delegate: title }
-              DayOfWeekRow { id: days }
-              WeekNumberColumn { id: weeks }
-              MonthGrid { id: month }
+              DayOfWeekRow { id: days } WeekNumberColumn { id: weeks } MonthGrid { id: month }
               PageIndicator { id: dots; delegate: outer }
               StackView { id: stack }
               TextInput { id: input; focus: true } } }
@@ -228,14 +248,7 @@ Feature: What is still made in a tree that was let go
           function count() { letGo().dots.count = 5 }
           function push() { const p = letGo(); p.stack.push(p.later) }
           function cursor() { letGo().input.cursorDelegate = outer }
-          Component { id: action; Action { text: "act" } }
-          Component { id: submenu; Menu { title: "sub" } }
-          function addAction() { const a = action.createObject(root); letGo().menu.addAction(a) }
-          function addSubmenu() { const m = submenu.createObject(root); letGo().menu.addMenu(m) }
-          function addToBar() { const m = submenu.createObject(root); letGo().bar.addMenu(m) }
-          function days() { letGo().days.delegate = outer }
-          function weeks() { letGo().weeks.delegate = outer }
-          function month() { letGo().month.delegate = outer }
+          function date(view) { letGo()[view].delegate = outer }
           function pushOuter() { letGo().stack.push(outer) }
         }
         """
@@ -246,19 +259,62 @@ Feature: What is still made in a tree that was let go
       Then the property "made" of "root" is 0
 
       Examples:
-        | what                                     | way        |
-        | A PageIndicator given a count            | count      |
-        | A StackView given a component of its own | push       |
-        | A TextInput given a cursor               | cursor     |
-        | A Menu given an action                   | addAction  |
-        | A Menu given a menu                      | addSubmenu |
-        | A MenuBar given a menu                   | addToBar   |
-        | A DayOfWeekRow given a delegate          | days       |
-        | A WeekNumberColumn given a delegate      | weeks      |
-        | A MonthGrid given a delegate             | month      |
+        | what                                     | way    |
+        | A PageIndicator given a count            | count  |
+        | A StackView given a component of its own | push   |
+        | A TextInput given a cursor               | cursor |
+
+    Scenario Outline: A <what> given a delegate makes no object
+      When the method "date" of "root" is called with "<view>"
+      And 100 milliseconds pass
+      Then the property "made" of "root" is 0
+
+      Examples:
+        | what             | view  |
+        | DayOfWeekRow     | days  |
+        | WeekNumberColumn | weeks |
+        | MonthGrid        | month |
 
     Scenario: A page pushed from outside is made, and told that it goes
       When the method "pushOuter" of "root" is called
       And 100 milliseconds pass
       Then the property "made" of "root" is 1
       And the property "told" of "root" is 1
+
+  @qt-parity
+  Rule: A menu makes no item more in a tree that was let go
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          id: root; objectName: "root"; width: 200; height: 200
+          property int made: 0
+          Component { id: action; Action { text: "act" } }
+          Component { id: submenu; Menu { title: "sub" } }
+          Component { id: page; Item { width: 200; height: 200
+              property alias menu: menu; property alias bar: bar
+              Component { id: entry; MenuItem { Component.onCompleted: root.made++ } }
+              Component { id: title; MenuBarItem { Component.onCompleted: root.made++ } }
+              Menu { id: menu; delegate: entry }
+              MenuBar { id: bar; delegate: title } } }
+          Loader { id: l; sourceComponent: page }
+          function letGo() { const p = l.item; l.active = false; return p }
+          function addAction() { const a = action.createObject(root); letGo().menu.addAction(a) }
+          function addSubmenu() { const m = submenu.createObject(root); letGo().menu.addMenu(m) }
+          function addToBar() { const m = submenu.createObject(root); letGo().bar.addMenu(m) }
+        }
+        """
+
+    Scenario Outline: A <what> makes none
+      When the method "<way>" of "root" is called
+      And 100 milliseconds pass
+      Then the property "made" of "root" is 0
+
+      Examples:
+        | what                 | way        |
+        | Menu given an action | addAction  |
+        | Menu given a menu    | addSubmenu |
+        | MenuBar given a menu | addToBar   |

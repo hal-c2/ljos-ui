@@ -755,6 +755,133 @@ fn what_a_handler_gives_to_an_owner_that_stays_is_not_told() {
     assert_eq!(h.get(root, "told"), Value::from(1));
 }
 
+/// A page with a component instance in it, which a handler of the page's
+/// own, heard first, can give away. It counts its end through what it was
+/// given: the names of the page it is used in go with that page, as in Qt.
+const GIVEN: &str = r#"import QtQuick
+Item {
+  id: root
+  property int going: 0
+  property int told: 0
+  component Leaf: Item {
+    id: leaf
+    property Item book
+    Component.onDestruction: leaf.book.told++
+  }
+  Component {
+    id: comp
+    Item {
+      property Item child: Leaf { book: root }
+      Component.onDestruction: root.going++
+    }
+  }
+  property var page: comp.createObject(root)
+  property Item stays: Item {}
+}
+"#;
+
+#[test]
+fn an_instance_an_on_destruction_gives_to_an_owner_that_stays_goes_on() {
+    for announced in [false, true] {
+        let h = engine();
+        let root = h.load(GIVEN);
+        let page = h.get(root, "page").as_object().unwrap();
+        let child = h.get(page, "child").as_object().unwrap();
+        let stays = h.get(root, "stays").as_object().unwrap();
+        let going = h.engine.property_index(root, "going").unwrap();
+        h.engine
+            .watch(root, going, move |e, _| {
+                e.set_owner(child, Some(stays)).unwrap();
+            })
+            .unwrap();
+        if announced {
+            h.engine.announce_destruction(page);
+        }
+        h.engine.destroy_now(page);
+        assert_eq!(h.get(root, "going"), Value::from(1), "{announced}");
+        assert!(h.engine.is_alive(child), "{announced}");
+        assert!(!h.engine.past_making(child), "{announced}");
+        assert_eq!(h.get(root, "told"), Value::from(0), "{announced}");
+        h.engine.destroy_now(stays);
+        assert_eq!(h.get(root, "told"), Value::from(1), "{announced}");
+        assert!(h.warnings().is_empty(), "{announced}");
+    }
+}
+
+#[test]
+fn what_a_destroyed_handler_gives_away_hears_only_its_own_end() {
+    let h = engine();
+    let root = h.load(GIVEN);
+    let page = h.get(root, "page").as_object().unwrap();
+    let child = h.get(page, "child").as_object().unwrap();
+    let stays = h.get(root, "stays").as_object().unwrap();
+    h.engine
+        .connect(page, SignalIndex::DESTROYED, move |e, _| {
+            e.set_owner(child, Some(stays)).unwrap();
+        })
+        .unwrap();
+    let heard = Rc::new(Cell::new(0));
+    let count = heard.clone();
+    h.engine
+        .connect(child, SignalIndex::DESTROYED, move |_, _| {
+            count.set(count.get() + 1);
+        })
+        .unwrap();
+    h.engine.destroy_now(page);
+    assert!(h.engine.is_alive(child));
+    assert!(!h.engine.past_making(child));
+    assert_eq!(heard.get(), 0);
+    h.engine.destroy_now(stays);
+    assert_eq!(heard.get(), 1);
+    // The page told it before the handler gave it away, and once is enough.
+    assert_eq!(h.get(root, "told"), Value::from(1));
+}
+
+/// What its component calls things it still finds once the tree the
+/// component is written in is gone, but nothing of another by the name of
+/// what went.
+#[test]
+fn what_is_made_for_an_owner_that_stays_outlives_the_tree_of_its_component() {
+    let h = engine();
+    let root = h.load(
+        r#"import QtQuick
+Item {
+  id: root
+  property int n: 1
+  property int told: 0
+  component Leaf: Item {
+    property int seen: root.n
+    function who() { try { return near.objectName } catch (e) { return "nobody" } }
+    Component.onDestruction: root.told++
+  }
+  Item { id: near; objectName: "far" }
+  Component {
+    id: comp
+    Item { id: near; objectName: "near"; property Component own: Component { Leaf {} } }
+  }
+  property var page: comp.createObject(root)
+  property Item stays: Item {}
+  function make() { return page.own.createObject(stays) }
+}
+"#,
+    );
+    let page = h.get(root, "page").as_object().unwrap();
+    let stays = h.get(root, "stays").as_object().unwrap();
+    let made = h.engine.invoke_by_name(root, "make", &[]).unwrap();
+    let made = made.as_object().unwrap();
+    let who = || h.engine.invoke_by_name(made, "who", &[]).unwrap();
+    assert_eq!(who(), Value::from("near"));
+    h.engine.destroy_now(page);
+    assert!(h.engine.is_alive(made));
+    assert_eq!(h.get(root, "told"), Value::from(0));
+    h.set(root, "n", Value::Int(2));
+    assert_eq!(h.num(made, "seen"), 2.0);
+    assert_eq!(who(), Value::from("nobody"));
+    h.engine.destroy_now(stays);
+    assert_eq!(h.get(root, "told"), Value::from(1));
+    assert!(h.warnings().is_empty());
+}
+
 /// A job that makes `page.own` for `root.stays`, `steps` in or done.
 fn half_made(
     h: &support::Harness,
@@ -1012,6 +1139,24 @@ fn a_job_goes_on_without_its_component_while_the_tree_stands() {
     assert_eq!(h.get(root, "made"), Value::from(3));
 }
 
+/// The tree is only told that it goes, and stands: it is over for what
+/// was made of a component in it all the same.
+#[test]
+fn a_job_without_its_component_ends_as_the_tree_is_told() {
+    let h = engine();
+    let root = h.load(LATE);
+    let page = h.get(root, "page").as_object().unwrap();
+    let stays = h.get(root, "stays").as_object().unwrap();
+    let (mut job, handle) = half_made(&h, root, page, 4);
+    let own = h.get(page, "own").as_object().unwrap();
+    h.engine.destroy_now(own);
+    h.engine.announce_destruction(page);
+    while matches!(job.step(&|| true), ljos_runtime::JobPoll::Yield) {}
+    assert_eq!(handle.result(), Some(Err(EngineError::InvalidContext)));
+    assert!(h.engine.visual_children(stays).is_empty());
+    assert_eq!(h.get(root, "made"), Value::from(0));
+}
+
 #[test]
 fn a_handler_that_makes_its_own_type_again_does_not_hold_the_engine() {
     let h = engine();
@@ -1026,6 +1171,26 @@ fn a_handler_that_makes_its_own_type_again_does_not_hold_the_engine() {
         warnings[0].contains("Component.onDestruction made objects 1000 times over"),
         "{warnings:?}"
     );
+}
+
+/// Whatever shows the warning is code as well, and may make objects.
+#[test]
+fn what_is_made_as_the_engine_gives_up_goes_with_the_rest() {
+    let h = engine();
+    let root = h.load(LATE);
+    let page = h.get(root, "page").as_object().unwrap();
+    h.engine.invoke_by_name(root, "forever", &[]).unwrap();
+    let made = Rc::new(Cell::new(None));
+    let sink = made.clone();
+    let engine = h.engine.downgrade();
+    h.engine.set_warning_handler(move |_| {
+        let e = engine.upgrade().unwrap();
+        let leaf = e.invoke_by_name(root, "leafInPage", &[]).unwrap();
+        sink.set(leaf.as_object());
+    });
+    h.engine.destroy_now(page);
+    let made = made.get().expect("the warning made an object");
+    assert!(!h.engine.is_alive(made));
 }
 
 #[test]

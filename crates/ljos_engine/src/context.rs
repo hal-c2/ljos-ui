@@ -48,21 +48,48 @@ impl core::fmt::Debug for IdSlots {
     }
 }
 
+/// The object `name` is an id of in `inst`.
+fn id_in(inst: &Instance, name: &str) -> Option<ObjectId> {
+    let ids = &inst.file.ir.component(inst.comp).ids;
+    let (_, at) = ids.iter().find(|(id, _)| id == name)?;
+    inst.objects.get(at.index()).copied()
+}
+
 impl Context {
     /// The object `name` is an id of in this context.
     pub fn id(&self, name: &str) -> Option<ObjectId> {
         if let Some(o) = self.ids.get(name) {
             return Some(*o);
         }
-        let inst = &self.slots.as_ref()?.0;
-        let (_, at) = inst
-            .file
-            .ir
-            .component(inst.comp)
-            .ids
-            .iter()
-            .find(|(id, _)| id == name)?;
-        inst.objects.get(at.index()).copied()
+        id_in(&self.slots.as_ref()?.0, name)
+    }
+
+    /// The nearest context around this one that `stands`, once the one it
+    /// was made in is gone. An object may outlive the tree its component
+    /// is written in (one made with `createObject` for an owner that
+    /// stays), and what it runs then still finds the names around that
+    /// component, as it finds those the compiler placed. `None` where one
+    /// that is gone had `name` for an id: it hides what is further out.
+    /// An instance (`Foo {}`) does not know the file it is used in, so the
+    /// names of that file end with it.
+    pub(crate) fn past_gone(
+        &self,
+        name: &str,
+        root: ContextId,
+        stands: impl Fn(ContextId) -> bool,
+    ) -> Option<ContextId> {
+        let mut around = self.slots.as_ref().and_then(|s| s.0.outer.as_ref());
+        while let Some(inst) = around {
+            if stands(inst.context) {
+                return Some(inst.context);
+            }
+            if id_in(inst, name).is_some() {
+                return None;
+            }
+            around = inst.outer.as_ref();
+        }
+        // What the host puts in scope is there for every file.
+        Some(root)
     }
 
     /// Writes the ids the slots stand for into `ids`, for what changes

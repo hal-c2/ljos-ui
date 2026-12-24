@@ -104,8 +104,6 @@ impl Signals {
         Some(c)
     }
 
-    /// Takes out the `destroyed` connections of `objects`, in their
-    /// order and then in connection order, so that each runs once.
     /// Whether one of `objects` has a handler for `destroyed`.
     pub(crate) fn any_destroyed_handler(&self, objects: &[ObjectId]) -> bool {
         objects.iter().any(|obj| {
@@ -119,6 +117,8 @@ impl Signals {
         })
     }
 
+    /// Takes out the `destroyed` connections of `objects`, in their
+    /// order and then in connection order, so that each runs once.
     pub(crate) fn take_destroyed(&mut self, objects: &[ObjectId]) -> Vec<(ObjectId, Handler)> {
         let mut out = Vec::new();
         for obj in objects {

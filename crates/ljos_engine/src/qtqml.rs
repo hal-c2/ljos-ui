@@ -19,7 +19,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use core::time::Duration;
 
-use crate::collections::FxHashMap;
+use crate::collections::{FxHashMap, FxHashSet};
 #[cfg(feature = "js")]
 use ljos_js::{JsRef, JsValue, Scope};
 use ljos_reactive::NodeState;
@@ -436,6 +436,7 @@ impl Engine {
         for n in due {
             let _ = self.untrack(|| self.inner.graph.try_get(n));
         }
+        let owners = self.inner.owners_changed.get();
         if self.inner.destruction_handlers.get() {
             self.forget_held_lists();
             let telling = |on| {
@@ -448,12 +449,43 @@ impl Engine {
             self.run_destruction_handlers(obj, outermost, removed);
             telling(false);
         }
+        // What a handler gave to an owner that stays goes on.
+        let going = (self.inner.owners_changed.get() != owners).then(|| self.going_with(obj).0);
         let mut store = self.inner.store.borrow_mut();
         for id in ids {
+            if going.as_ref().is_some_and(|g| !g.contains(&id)) {
+                continue;
+            }
             if let Some(h) = store.objects.get_mut(id) {
                 h.flags |= ObjectFlags::DESTRUCTION_TOLD;
             }
         }
+    }
+
+    /// `obj` and what it owns now, and the contexts that go with them.
+    pub(crate) fn going_with(&self, obj: ObjectId) -> (FxHashSet<ObjectId>, FxHashSet<ContextId>) {
+        let store = self.inner.store.borrow();
+        let mut objects = FxHashSet::default();
+        let mut contexts = FxHashSet::default();
+        let mut stack = vec![obj];
+        while let Some(id) = stack.pop() {
+            let Some(h) = store.objects.get(id) else {
+                continue;
+            };
+            objects.insert(id);
+            contexts.extend(h.ext.iter().flat_map(|e| e.contexts.iter().copied()));
+            stack.extend_from_slice(&h.children);
+        }
+        (objects, contexts)
+    }
+
+    /// The context `obj` is told with: its own for the root of a component
+    /// instance, else the one it is written in.
+    fn told_with(&self, obj: ObjectId) -> Option<ContextId> {
+        let store = self.inner.store.borrow();
+        let h = store.objects.get(obj)?;
+        let own = h.ext.as_ref().and_then(|e| e.contexts.first());
+        Some(own.copied().unwrap_or(h.context))
     }
 
     fn run_destruction_handlers(&self, obj: ObjectId, outermost: bool, removed: bool) {
@@ -462,6 +494,7 @@ impl Engine {
         // their owner.
         let mut told: Vec<(ContextId, ObjectId)> = Vec::new();
         let mut rooted: Vec<ContextId> = Vec::new();
+        let outside: Option<ContextId>;
         let own: Vec<ContextId> = {
             let mut store = self.inner.store.borrow_mut();
             let Some(h) = store.objects.get_mut(obj) else {
@@ -472,9 +505,9 @@ impl Engine {
             }
             h.flags |= ObjectFlags::DESTRUCTION_TOLD;
             let own = h.ext.as_ref().map_or_else(Vec::new, |e| e.contexts.clone());
-            if removed {
-                rooted.push(h.context);
-            }
+            // Goes with `obj` though something else has it.
+            outside = removed.then_some(h.context);
+            rooted.extend(outside);
             let mut stack = vec![(obj, false)];
             while let Some((id, expanded)) = stack.pop() {
                 let Some(h) = store.objects.get(id) else {
@@ -555,7 +588,27 @@ impl Engine {
                 stack.extend(f.inner.iter().map(|i| i.1));
             }
         }
+        let mut owners = self.inner.owners_changed.get();
+        let mut going = None;
         for a in order {
+            // A handler before this one may have given what it is attached
+            // to an owner that stays. An instance goes on there; what is
+            // written in a file that goes does not, as in Qt, where it is
+            // told with that file whoever owns it.
+            if self.inner.owners_changed.get() != owners {
+                owners = self.inner.owners_changed.get();
+                let mut contexts = self.going_with(obj).1;
+                contexts.extend(outside);
+                going = Some(contexts);
+            }
+            if let Some(going) = &going
+                && self
+                    .owner(a)
+                    .and_then(|o| self.told_with(o))
+                    .is_none_or(|c| !going.contains(&c))
+            {
+                continue;
+            }
             // A handler before this one may have let go of what it is
             // attached to (a Loader turned off, a model cleared), which was
             // told then, and all it owns with it.
