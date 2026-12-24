@@ -273,7 +273,9 @@ pub trait ItemModel {
         true
     }
 
-    /// The view that shows `object`, a row's object the model shares.
+    /// The view that shows `object`, a row's object the model shares, or
+    /// keeps its row in step for the one that will show it again
+    /// ([`TookFreed::Kept`]).
     fn delegate_shower(&self, engine: &Engine, object: ObjectId) -> Option<ObjectId> {
         let _ = (engine, object);
         None
@@ -966,10 +968,23 @@ pub type DelegateMade = Rc<dyn Fn(&Engine, usize, ObjectId)>;
 pub type DelegateGone = Rc<dyn Fn(&Engine, ObjectId)>;
 
 /// Told of an object the view that showed it let go of
-/// ([`ItemModel::take_freed_delegates`]), and says whether it placed it.
+/// ([`ItemModel::take_freed_delegates`]), and says what it did with it.
 /// With true nobody wants it back; with false the view that let go may, and
 /// an object that was placed before that view took it is left to it.
-pub type DelegateFreed = Rc<dyn Fn(&Engine, ObjectId, bool) -> bool>;
+pub type DelegateFreed = Rc<dyn Fn(&Engine, ObjectId, bool) -> TookFreed>;
+
+/// What a view did with an object it was offered ([`DelegateFreed`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TookFreed {
+    /// It shows it now.
+    Placed,
+    /// It leaves it to the view that let go of it and may want it back, and
+    /// keeps its row in step until then.
+    Kept,
+    /// It has nothing to do with it: it is going itself, or has no such
+    /// row. The object is offered to the next.
+    Refused,
+}
 
 /// Called with a view that was given the model or has it no more.
 pub type ViewsChanged = Rc<dyn Fn(&Engine, ObjectId)>;
@@ -1010,8 +1025,8 @@ struct Holds {
 struct Hold {
     /// One entry per hold: a view may hold an object twice.
     holders: Vec<ObjectId>,
-    /// The view that placed it, while it is there; the one that took it
-    /// over while it is [`Hold::away`].
+    /// The view that placed it, while it is there; the one that keeps its
+    /// row in step while it is [`Hold::away`] ([`TookFreed::Kept`]).
     shower: Option<ObjectId>,
     /// The view that let go of it because its row is out of sight, and
     /// will ask for it again: nobody shows it meanwhile.
@@ -1160,12 +1175,13 @@ impl Holds {
     }
 
     /// Who owns `object`: a view that takes it once freed, so that it
-    /// outlives the view showing it, else that view, else any holder.
-    fn keeper(&self, object: ObjectId) -> Option<ObjectId> {
+    /// outlives the view showing it, else that view, else any holder. A
+    /// taker on its way out would take the object with it.
+    fn keeper(&self, engine: &Engine, object: ObjectId) -> Option<ObjectId> {
         let hold = self.by_object.get(&object)?;
         hold.holders
             .iter()
-            .find(|h| self.takers.contains_key(*h))
+            .find(|h| self.takers.contains_key(*h) && !engine.is_going(**h))
             .or(hold.shower.as_ref())
             .or(hold.holders.first())
             .copied()
@@ -1187,7 +1203,7 @@ impl Holds {
 fn keep(engine: &Engine, holds: &Rc<RefCell<Holds>>, object: ObjectId) {
     let (keeper, watch) = {
         let mut h = holds.borrow_mut();
-        (h.keeper(object), h.unwatched_shower(object))
+        (h.keeper(engine, object), h.unwatched_shower(object))
     };
     if let Some(keeper) = keeper
         && engine.owner(object) != Some(keeper)
@@ -1250,8 +1266,8 @@ fn freed_by(
     freed.into_iter().map(|(_, o)| o).collect()
 }
 
-/// Gives `object`, which nobody shows, to a view that holds it and takes
-/// freed objects, when only such views hold it. `wants_back` is as for
+/// Gives `object`, which nobody shows, to the first view that holds it and
+/// takes it, when only views that take freed objects hold it. `wants_back` is as for
 /// [`ItemModel::pass_on_delegate`].
 fn pass_on(
     engine: &Engine,
@@ -1259,44 +1275,66 @@ fn pass_on(
     object: ObjectId,
     wants_back: Option<ObjectId>,
 ) {
-    let (taker, for_good) = {
-        let mut h = holds.borrow_mut();
-        if !h.prune(engine, object) {
-            return;
-        }
-        let Holds {
-            by_object, takers, ..
-        } = &mut *h;
-        // One whose row left the model is on its way out in every view.
-        let Some(hold) = by_object
-            .get_mut(&object)
-            .filter(|h| h.shower.is_none() && h.row.is_some())
-        else {
-            return;
-        };
-        hold.away = hold.away.or(wants_back);
-        // A view that holds it and takes nothing (a Repeater) keeps it out
-        // of sight, as Qt 6.12 does: only a row nobody else holds is
-        // taken.
-        if !hold.holders.iter().all(|v| takers.contains_key(v)) {
-            return;
-        }
-        let Some((holder, take)) = hold
-            .holders
-            .iter()
-            .find_map(|h| Some((*h, takers.get(h)?.clone())))
-        else {
-            return;
-        };
-        hold.shower = Some(holder);
-        (take, hold.away.is_none())
-    };
-    keep(engine, holds, object);
-    if taker(engine, object, for_good)
-        && let Some(hold) = holds.borrow_mut().by_object.get_mut(&object)
+    let mut asked: Vec<ObjectId> = Vec::new();
+    while let Some((holder, taker, for_good)) =
+        next_taker(engine, holds, object, wants_back, &asked)
     {
-        hold.away = None;
+        keep(engine, holds, object);
+        let took = taker(engine, object, for_good);
+        if let Some(hold) = holds.borrow_mut().by_object.get_mut(&object) {
+            match took {
+                TookFreed::Placed => hold.away = None,
+                TookFreed::Kept => {}
+                TookFreed::Refused if hold.shower == Some(holder) => hold.shower = None,
+                TookFreed::Refused => {}
+            }
+        }
+        if took != TookFreed::Refused {
+            return;
+        }
+        asked.push(holder);
     }
+    // Whom it was offered to last may own it, as the one that would show it.
+    if !asked.is_empty() {
+        keep(engine, holds, object);
+    }
+}
+
+/// The next view to offer `object` to, after those `asked`, and whether it
+/// is for good. It counts as the one that shows the object from here on, as
+/// it is asked about its rows while it places them: a refusal takes that
+/// back.
+fn next_taker(
+    engine: &Engine,
+    holds: &Rc<RefCell<Holds>>,
+    object: ObjectId,
+    wants_back: Option<ObjectId>,
+    asked: &[ObjectId],
+) -> Option<(ObjectId, DelegateFreed, bool)> {
+    let mut h = holds.borrow_mut();
+    if !h.prune(engine, object) {
+        return None;
+    }
+    let Holds {
+        by_object, takers, ..
+    } = &mut *h;
+    // One whose row left the model is on its way out in every view.
+    let hold = by_object
+        .get_mut(&object)
+        .filter(|h| h.shower.is_none() && h.row.is_some())?;
+    hold.away = hold.away.or(wants_back);
+    // A view that holds it and takes nothing (a Repeater) keeps it out of
+    // sight, as Qt 6.12 does: only a row nobody else holds is taken.
+    if !hold.holders.iter().all(|v| takers.contains_key(v)) {
+        return None;
+    }
+    let (holder, take) = hold
+        .holders
+        .iter()
+        .filter(|h| !asked.contains(*h))
+        .find_map(|h| Some((*h, takers.get(h)?.clone())))?;
+    hold.shower = Some(holder);
+    Some((holder, take, hold.away.is_none()))
 }
 
 impl core::fmt::Debug for DelegateRows {
