@@ -10,6 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{Engine, LogLevel, ModelChange, ObjectId, Value, ViewHost};
+use rustc_hash::FxHashMap;
 
 use super::state::{OpKind, PendingOp, SharedTargets, Targets, ViewState};
 use super::{
@@ -308,7 +309,6 @@ impl ViewHost for Host {
                             target_keys: keys.into_iter().collect(),
                             target_indexes: indexes.collect(),
                             highest: last,
-                            target_items: Vec::new(),
                             gone_runs: Vec::new(),
                             gone_items: Vec::new(),
                         });
@@ -343,7 +343,6 @@ impl ViewHost for Host {
                         target_indexes: Vec::new(),
                         // Only added rows read it.
                         highest: -1,
-                        target_items: Vec::new(),
                         gone_runs: Vec::new(),
                         gone_items: Vec::new(),
                     });
@@ -382,7 +381,6 @@ impl ViewHost for Host {
                         .collect(),
                     target_indexes: (to..to + count).map(|i| i as i32).collect(),
                     highest: (to + count) as i32 - 1,
-                    target_items: Vec::new(),
                     gone_runs: Vec::new(),
                     gone_items: Vec::new(),
                 });
@@ -437,10 +435,9 @@ impl ViewHost for Host {
 
 /// Rows `first..first + count` left the model, `gone` their delegates,
 /// numbered as the model had them just before. Rows removed since the
-/// last pass are one change to it, as in qml6: each row is numbered as
-/// the model numbers it once the rows gone before it in the model are
-/// gone, a run of rows counting on from where it starts, and the last
-/// comes first.
+/// last pass are one change to it, as in qml6. Only what is gone is noted
+/// here, once for every row of a model that goes row by row: what the
+/// transitions are told of it is worked out once ([`removal_targets`]).
 fn removed(op: &mut PendingOp, first: usize, count: usize, gone: &[(usize, ObjectId)]) {
     let (runs, items) = (&mut op.gone_runs, &mut op.gone_items);
     // The row the model numbers `row` now, as it numbered it before
@@ -477,31 +474,46 @@ fn removed(op: &mut PendingOp, first: usize, count: usize, gone: &[(usize, Objec
     if left > 0 {
         more.push((at, left));
     }
-    runs.extend(more);
-    runs.sort_unstable();
-    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(runs.len());
-    for &(start, n) in runs.iter() {
-        match merged.last_mut() {
-            Some(last) if last.0 + last.1 == start => last.1 += n,
-            _ => merged.push((start, n)),
+    for (start, n) in more {
+        if n == 0 {
+            continue;
+        }
+        let i = runs.partition_point(|run| run.0 < start);
+        let follows = i > 0 && runs[i - 1].0 + runs[i - 1].1 == start;
+        let leads = runs.get(i).is_some_and(|next| next.0 == start + n);
+        match (follows, leads) {
+            (true, true) => {
+                runs[i - 1].1 += n + runs[i].1;
+                runs.remove(i);
+            }
+            (true, false) => runs[i - 1].1 += n,
+            (false, true) => runs[i] = (start, n + runs[i].1),
+            (false, false) => runs.insert(i, (start, n)),
         }
     }
-    *runs = merged;
+}
+
+/// What the transitions of the removal `op` are told: each row is
+/// numbered as the model numbers it once the rows gone before it in the
+/// model are gone, a run of rows counting on from where it starts, and
+/// the last comes first.
+pub(crate) fn removal_targets(op: &PendingOp) -> Targets {
     // A model that loses a million rows has few of them in sight.
     let mut indexes = Vec::new();
     let mut earlier = 0;
-    for &(start, n) in runs.iter() {
+    for &(start, n) in &op.gone_runs {
         let from = start - earlier;
         indexes.extend((from..from + n).take(MAX_ADDED - indexes.len().min(MAX_ADDED)));
         earlier += n;
     }
-    op.target_indexes = indexes
-        .into_iter()
-        .rev()
-        .map(|i| i.min(i32::MAX as usize) as i32)
-        .collect();
-    items.sort_unstable_by_key(|a| std::cmp::Reverse(a.0));
-    op.target_items = items.iter().map(|(_, o)| *o).collect();
+    let mut items = op.gone_items.clone();
+    items.sort_unstable_by_key(|gone| std::cmp::Reverse(gone.0));
+    Targets {
+        indexes: (indexes.into_iter().rev())
+            .map(|i| i.min(i32::MAX as usize) as i32)
+            .collect(),
+        items: items.into_iter().map(|(_, object)| object).collect(),
+    }
 }
 
 /// Rows of another kind are about to come or go while a change of rows
@@ -605,9 +617,11 @@ fn leave(e: &Engine, view: ObjectId, st: &ViewState, object: ObjectId, index: i3
 /// The pass has taken the removal `op`, told as `targets`: each delegate
 /// that left in it is told the index the change gives its row.
 pub(crate) fn told_removal(st: &ViewState, op: &PendingOp, targets: &SharedTargets) {
+    let rows: FxHashMap<ObjectId, usize> =
+        (op.gone_items.iter()).map(|&(row, o)| (o, row)).collect();
     let mut told = Vec::new();
     st.removing.borrow_mut().retain(|&(object, _)| {
-        let Some(&(row, _)) = op.gone_items.iter().find(|g| g.1 == object) else {
+        let Some(&row) = rows.get(&object) else {
             return true;
         };
         // A run of rows counts on from where it starts, once the runs

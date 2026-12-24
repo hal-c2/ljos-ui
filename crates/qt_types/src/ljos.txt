@@ -7475,6 +7475,7 @@ module QtQml.Models
 		prop count QtQml.int named readonly
 		prop children QtQml.var named list
 		signal countChanged
+		signal childrenChanged
 		method get
 		method append
 		method insert

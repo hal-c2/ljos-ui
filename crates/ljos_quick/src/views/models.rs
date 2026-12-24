@@ -16,8 +16,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, DelegateRows, Engine, EngineError, ItemModel, LjosList, LjosObject, LjosType,
-    MetaRef, ModelChange, ObjectId, ObjectRows, QtObject, Value, ljos_impl,
+    Atom, Cx, DelegateRows, Difference, Engine, EngineError, ItemModel, LjosList, LjosObject,
+    LjosType, MetaRef, ModelChange, ObjectId, ObjectRows, QtObject, Value, ljos_impl,
 };
 
 use super::delegate_groups::{self, GroupState, count_of, index_of, strings_of};
@@ -38,7 +38,7 @@ pub struct ObjectModel {
     pub object: QtObject,
     #[ljos(notify, readonly)]
     pub count: i32,
-    #[ljos(list, append = child_append, insert = child_insert)]
+    #[ljos(notify, list, append = child_append, insert = child_insert)]
     pub children: LjosList,
     #[ljos(skip)]
     pub(crate) rows: Rc<ObjectRows>,
@@ -70,33 +70,57 @@ fn child_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
 /// [`child_append`], with `child` right before `anchor`.
 fn child_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), EngineError> {
     let rows = cx.with(|m: &ObjectModel| m.rows.clone())?;
-    let at = rows.objects().iter().position(|o| *o == anchor);
-    rows.insert(cx.engine, at.unwrap_or(rows.len()), child);
+    let at = rows.index_of(anchor).unwrap_or(rows.len());
+    rows.insert(cx.engine, at, child);
     sync(cx.engine, cx.this, &rows)
 }
 
-/// Brings `children` and `count` in step with the rows.
+/// Brings the items' `index`, `count` and `children` in step with the
+/// rows, and tells of them in that order. Only what changed since the
+/// last time is written: the rows before it are as they were.
+///
+/// As in qml6, an item that is gone is told while the model still has its
+/// old number of rows, and one whose place is another reads the new number.
 fn sync(e: &Engine, model: ObjectId, rows: &ObjectRows) -> Result<(), EngineError> {
-    let objects = rows.objects();
-    let previous = {
+    let (change, gone) = {
         let memberships = e.extension::<Memberships>();
-        memberships
-            .0
-            .borrow_mut()
-            .insert(model, objects.clone())
-            .unwrap_or_default()
+        let mut memberships = memberships.0.borrow_mut();
+        let was = memberships.entry(model).or_default();
+        let change = rows.with_objects(|now| Difference::between(was.iter().copied(), now));
+        let gone: Vec<ObjectId> = match &change {
+            Some(c) => was
+                .splice(c.at..c.at + c.gone, c.put.iter().copied())
+                .collect(),
+            None => Vec::new(),
+        };
+        (change, gone)
     };
-    let now: Vec<Value> = objects.iter().copied().map(Value::Object).collect();
-    let count = now.len() as i32;
+    let attached = MetaRef::Static(ObjectModel::static_meta());
+    for item in gone {
+        if rows.index_of(item).is_none()
+            && let Some(att) = e.existing_attached_object(item, &attached)
+        {
+            write_computed(e, att, ObjectModelAttached::INDEX.index, Value::Int(-1))?;
+        }
+    }
+    // After the handlers above: one may have changed the model again.
+    let children =
+        rows.with_objects(|now| e.list_difference(model, ObjectModel::CHILDREN.index, now));
+    let before = e.changes_so_far();
+    let batching = e.graph().batching();
     e.batch(|| {
-        e.write_internal(
-            model,
-            ObjectModel::CHILDREN.index,
-            Value::list(now),
-            ljos_engine::WriteKind::Initial,
-        )?;
-        for (index, item) in objects.iter().enumerate() {
-            let att = e.attached_object(*item, &MetaRef::Static(ObjectModel::static_meta()))?;
+        e.set_internal(model, ObjectModel::COUNT, rows.len() as i32)?;
+        if let Some(c) = &children {
+            e.list_splice(model, ObjectModel::CHILDREN.index, c)?;
+        }
+        // One batch runs its handlers in the order they were made in, the
+        // model's own before those of its items: the items are told ahead
+        // of it, each as its index is written.
+        let own = (!batching).then(|| e.own_queue(before));
+        let _lift = own.as_ref().map(|own| e.lift_batches(own));
+        for index in change.map_or(0..0, |c| c.renumbered(rows.len())) {
+            let Some(item) = rows.get(index) else { break };
+            let att = e.attached_object(item, &attached)?;
             write_computed(
                 e,
                 att,
@@ -104,14 +128,7 @@ fn sync(e: &Engine, model: ObjectId, rows: &ObjectRows) -> Result<(), EngineErro
                 Value::Int(index as i32),
             )?;
         }
-        for item in previous.into_iter().filter(|item| !objects.contains(item)) {
-            if let Some(att) =
-                e.existing_attached_object(item, &MetaRef::Static(ObjectModel::static_meta()))
-            {
-                write_computed(e, att, ObjectModelAttached::INDEX.index, Value::Int(-1))?;
-            }
-        }
-        e.set_internal(model, ObjectModel::COUNT, count)
+        Ok(())
     })
 }
 
