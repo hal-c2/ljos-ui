@@ -353,6 +353,30 @@ fn a_press_that_leaves_the_item_is_no_tap_under_any_policy() {
     }
 }
 
+/// Where a press may be let go ends just before the item's far edge, and
+/// with a margin just on the margin's. One below 0 takes nothing away.
+#[test]
+fn the_far_edge_is_off_the_item_and_in_the_margin() {
+    for policy in 0..4 {
+        for (margin, x, taps) in [
+            (0.0, 99.0, true),
+            (0.0, 100.0, false),
+            (3.0, 100.0, true),
+            (3.0, 103.0, true),
+            (3.0, 104.0, false),
+            (-3.0, 99.0, true),
+            (-3.0, 100.0, false),
+        ] {
+            let told = pressed_by_the_edge(policy, margin, &[x]);
+            assert_eq!(
+                told.iter().any(|t| t == "h:tapped"),
+                taps,
+                "policy {policy}, margin {margin}, let go at {x}: {told:?}"
+            );
+        }
+    }
+}
+
 /// The item goes from under a pointer that lies still.
 #[test]
 fn a_press_let_go_where_the_item_no_longer_is_is_no_tap() {

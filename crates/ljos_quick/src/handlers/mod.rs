@@ -510,11 +510,20 @@ fn visible(engine: &Engine, item: ObjectId) -> bool {
 
 /// Whether `item` contains the scene position `pos`, `margin` around it
 /// included.
+// Qt 6.12.1: the far edge is outside an item and inside a margin, for a
+// TapHandler, a HoverHandler and a WheelHandler.
 pub(crate) fn reaches(engine: &Engine, item: ObjectId, pos: kurbo::Point, margin: f64) -> bool {
     let p = local(engine, item, pos);
     let w = num(engine, item, Item::WIDTH.index);
     let h = num(engine, item, Item::HEIGHT.index);
-    p.x >= -margin && p.y >= -margin && p.x < w + margin && p.y < h + margin
+    let (right, bottom) = (w + margin, h + margin);
+    p.x >= -margin
+        && p.y >= -margin
+        && if margin == 0.0 {
+            p.x < right && p.y < bottom
+        } else {
+            p.x <= right && p.y <= bottom
+        }
 }
 
 /// Whether a handler is on, in an item that is on and shown.

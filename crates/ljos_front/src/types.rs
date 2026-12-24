@@ -1044,10 +1044,12 @@ impl<'p, O: TypeOracle> Types<'p, O> {
         let takes = match (&within.place, &outer) {
             (Place::Template, _) => true,
             (Place::Child, Some(kind)) => self.default_component(kind).is_some(),
-            (Place::Child, None) => within
-                .outer
-                .last()
-                .is_some_and(|name| name == "Component" || name.contains("Repeater")),
+            (Place::Child, None) => within.outer.last().is_some_and(|name| {
+                matches!(
+                    name.as_str(),
+                    "Component" | "Instantiator" | "DelegateModel" | "DelegateChoice"
+                ) || name.contains("Repeater")
+            }),
             (Place::Given(path), kind) => {
                 let property = kind.as_ref().and_then(|kind| {
                     let (first, rest) = path.split_first()?;

@@ -193,7 +193,7 @@ Item {
 #[test]
 fn qt_hsla_and_hsva_give_the_channels_qt_gives() {
     let h = engine();
-    let cases: [(&str, [u16; 4]); 22] = [
+    let cases: [(&str, [u16; 4]); 24] = [
         (
             "Qt.hsla(0.45, 0.33, 0.77, 0.2)",
             [45488, 55436, 52452, 13107],
@@ -210,6 +210,9 @@ fn qt_hsla_and_hsva_give_the_channels_qt_gives() {
         ("Qt.hsla(1.5, 2, -1, 1)", [0, 0, 0, 65535]),
         ("Qt.hsla(-0.5, 1, 0.5, 1)", [65535, 0, 0, 65535]),
         ("Qt.hsla(1, 1, 0.5, 1)", [65535, 0, 0, 65535]),
+        // A hue of -1 is a grey's, whatever the saturation (Qt 6.12.1).
+        ("Qt.hsva(-1, 0.5, 0.5, 1)", [32768, 32768, 32768, 65535]),
+        ("Qt.hsla(-1, 0.5, 0.5, 1)", [32768, 32768, 32768, 65535]),
         ("Qt.hsla(0.5, 1, 0.5)", [0, 65535, 65535, 65535]),
         // Fully saturated at half lightness is a pure colour.
         ("Qt.hsla(0, 1, 0.5, 1)", [65535, 0, 0, 65535]),

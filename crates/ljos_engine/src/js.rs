@@ -2743,6 +2743,9 @@ const PRELUDE: &str = r##"
   // Rounding the same way first gives the channels it gives.
   const to16 = (v) => Math.round(f32(f32(unit(v)) * 65535));
   const turn = (h) => (Math.round(f32(f32(unit(h)) * 36000)) % 36000) / 36000;
+  // A hue of -1, which a grey reads, is no hue: the colour is a grey
+  // whatever its saturation. Any other hue below 0 is 0.
+  const saturation = (h, s) => (num(h) === -1 ? 0 : to16(s) / 65535);
   const ch = (v) => Math.round(unit(v) * 65535);
   const overloads = (name, n) => {
     if (n > 4) throw new Error("Too many arguments");
@@ -2769,7 +2772,7 @@ const PRELUDE: &str = r##"
   const hslCh = (v) => { const n = ch(v); return n === 1 ? 0 : n; };
   function hsla(h, s, l, a) {
     overloads("hsla", arguments.length);
-    h = turn(h); s = to16(s) / 65535; l = to16(l) / 65535; a = to16(alpha(a));
+    s = saturation(h, s); h = turn(h); l = to16(l) / 65535; a = to16(alpha(a));
     if (s === 0) return hostColor(ch(l), ch(l), ch(l), a);
     const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
     const p = 2 * l - q;
@@ -2777,7 +2780,7 @@ const PRELUDE: &str = r##"
   }
   function hsva(h, s, v, a) {
     overloads("hsva", arguments.length);
-    h = turn(h) * 6; s = to16(s) / 65535; v = to16(v) / 65535; a = to16(alpha(a));
+    s = saturation(h, s); h = turn(h) * 6; v = to16(v) / 65535; a = to16(alpha(a));
     const i = Math.floor(h);
     const f = h - i;
     const p = ch(v * (1 - s));

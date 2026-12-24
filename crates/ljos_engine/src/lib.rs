@@ -295,7 +295,9 @@ pub use turns::{
     TurnInProgress, TurnMarker, TurnRecord, WATCHDOG_VARIABLE, watchdog_threshold,
 };
 pub use types::{ConvertError, Copied, LjosValue, Promised, Strings, TypeTag, Url};
-pub use value::{Color, EnumValue, Font, JsHandle, Point, Rect, Size, Unwritten, Value};
+pub use value::{
+    Color, EnumValue, Font, GivenMembers, JsHandle, Point, Rect, Size, Unwritten, Value,
+};
 pub use value_types::{
     IntPoint, Quaternion, Vector2d, Vector3d, Vector4d, general as number_to_general,
 };

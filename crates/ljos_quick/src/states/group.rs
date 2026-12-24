@@ -24,8 +24,8 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Atom, BindingLayer, Color, ConnectionId, CoveredList, Engine, ForeignMember, ForeignValue,
-    Interception, LogLevel, ObjectId, OverrideContent, OverrideId, PropIndex, RestoreMode, TypeTag,
-    Value, handler_name,
+    GivenMembers, Interception, LogLevel, ObjectId, OverrideContent, OverrideId, PropIndex,
+    RestoreMode, TypeTag, Value, handler_name,
 };
 use ljos_reactive::WriteKind;
 use ljos_render::kurbo::{Affine, Point};
@@ -496,10 +496,11 @@ enum Tell {
 fn with_members(
     engine: &Engine,
     ty: &TypeTag,
-    mut value: Value,
+    value: Value,
     members: &mut [PartMember],
     tell: Tell,
 ) -> Value {
+    let mut value = GivenMembers::new(value);
     for m in members {
         let given = match &m.value {
             ForeignValue::Value(v) => Some(v.clone()),
@@ -508,9 +509,8 @@ fn with_members(
         };
         // A member reads an array a script holds as the list it is.
         let given = given.map(|v| engine.plain(&v));
-        match given.as_ref().map(|v| value.given_member(ty, &m.name, v)) {
-            Some(Ok(with)) => {
-                value = with;
+        match given.as_ref().map(|v| value.take(ty, &m.name, v)) {
+            Some(Ok(())) => {
                 m.last = given;
                 m.refused = None;
                 continue;
@@ -523,13 +523,11 @@ fn with_members(
             }
             _ => {}
         }
-        if let Some(last) = &m.last
-            && let Some(with) = value.with_member(ty, &m.name, last)
-        {
-            value = with;
+        if let Some(last) = &m.last {
+            value.give(ty, &m.name, last);
         }
     }
-    value
+    value.into_value()
 }
 
 /// What one change of state gathers on its way.

@@ -49,6 +49,10 @@ Feature: Where a tap may be let go
       | 1      | 99  | pressed,                   | pressed,tapped 1,released, |
       | 2      | 99  | pressed,                   | pressed,tapped 1,released, |
       | 3      | 99  | pressed,                   | pressed,tapped 1,released, |
+      | 0      | 100 | pressed,released,canceled, | pressed,released,canceled, |
+      | 1      | 100 | pressed,released,canceled, | pressed,released,canceled, |
+      | 2      | 100 | pressed,                   | pressed,released,canceled, |
+      | 3      | 100 | pressed,released,canceled, | pressed,released,canceled, |
       | 0      | 101 | pressed,released,canceled, | pressed,released,canceled, |
       | 1      | 101 | pressed,released,canceled, | pressed,released,canceled, |
       | 2      | 101 | pressed,                   | pressed,released,canceled, |
@@ -83,20 +87,41 @@ Feature: Where a tap may be let go
       | 2      |
       | 3      |
 
-  Scenario Outline: The margin of the handler is part of it under policy <policy>
+  Scenario Outline: With a margin of <margin>, a press let go at <x> under policy <policy>
     When the property "policy" of "root" is set to <policy>
-    And the property "margin" of "root" is set to 5
+    And the property "margin" of "root" is set to <margin>
     And the user presses the pointer at 96, 10
-    And the user moves the pointer to 103, 10
-    And the user releases the pointer at 103, 10
-    Then the property "log" of "root" is "pressed,tapped 1,released,"
+    And the user moves the pointer to <x>, 10
+    And the user releases the pointer at <x>, 10
+    Then the property "log" of "root" is "<told>"
 
-    Examples:
-      | policy |
-      | 0      |
-      | 1      |
-      | 2      |
-      | 3      |
+    Examples: The margin is part of the handler, up to its edge and on it
+      | margin | policy | x   | told                       |
+      | 5      | 0      | 103 | pressed,tapped 1,released, |
+      | 5      | 1      | 103 | pressed,tapped 1,released, |
+      | 5      | 2      | 103 | pressed,tapped 1,released, |
+      | 5      | 3      | 103 | pressed,tapped 1,released, |
+      | 5      | 0      | 105 | pressed,tapped 1,released, |
+      | 5      | 1      | 105 | pressed,tapped 1,released, |
+      | 5      | 2      | 105 | pressed,tapped 1,released, |
+      | 5      | 3      | 105 | pressed,tapped 1,released, |
+
+  Scenario Outline: With a margin below 0, a press let go at <x> under policy <policy>
+    When the property "policy" of "root" is set to <policy>
+    And the property "margin" of "root" is set to -8
+    And the user presses the pointer at 91, 10
+    And the user moves the pointer to <x>, 10
+    And the user releases the pointer at <x>, 10
+    Then the property "log" of "root" is "<told>"
+
+    Examples: It takes nothing from where the press may be let go
+      | policy | x   | told                       |
+      | 0      | 99  | pressed,tapped 1,released, |
+      | 1      | 99  | pressed,tapped 1,released, |
+      | 2      | 99  | pressed,tapped 1,released, |
+      | 3      | 99  | pressed,tapped 1,released, |
+      | 0      | 100 | pressed,released,canceled, |
+      | 3      | 100 | pressed,released,canceled, |
 
   Scenario: A press past the margin is no tap
     When the property "margin" of "root" is set to 5

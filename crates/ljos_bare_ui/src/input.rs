@@ -818,9 +818,17 @@ fn inside(engine: &Engine, item: ObjectId, local: Point) -> bool {
 }
 
 /// Whether `local` is in `item` or no more than `margin` outside it.
+// Qt 6.12.1: the far edge is outside an item and inside a margin.
 fn within(engine: &Engine, item: ObjectId, local: Point, margin: f64) -> bool {
     let (w, h) = size(engine, item);
-    local.x >= -margin && local.y >= -margin && local.x < w + margin && local.y < h + margin
+    let (right, bottom) = (w + margin, h + margin);
+    local.x >= -margin
+        && local.y >= -margin
+        && if margin == 0.0 {
+            local.x < right && local.y < bottom
+        } else {
+            local.x <= right && local.y <= bottom
+        }
 }
 
 fn objects(v: Value) -> Vec<ObjectId> {
@@ -1013,7 +1021,9 @@ fn over_target(engine: &Engine, h: ObjectId, pos: Point) -> bool {
         .filter(|t| engine.is_alive(*t) && is_item(engine, *t))
         .is_some_and(|item| {
             let at = scene_transform(engine, item).inverse() * pos;
-            let margin = engine.read_number(h, PointerHandler::MARGIN.index);
+            // Qt 6.12.1: a margin below 0 takes nothing from where a tap may
+            // be let go.
+            let margin = engine.read_number(h, PointerHandler::MARGIN.index).max(0.0);
             within(engine, item, at, margin)
         })
 }

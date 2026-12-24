@@ -222,14 +222,16 @@ impl Color {
         self.with_hsv16(h, s, (v * 100.0 / percent).trunc())
     }
 
-    /// The hue in hundredths of a degree (0 for a grey), and the saturation
-    /// and value in 16 bits, as the colour's members have them.
-    pub fn hsv16(self) -> [f64; 3] {
+    /// The hue as a member has it (`hsvHue`, the same as `hslHue`), a turn
+    /// being 1 and a grey having -1, with the greatest and the least of the
+    /// channels.
+    fn hue(self) -> (f64, f64, f64) {
         let [r, g, b] = [self.r, self.g, self.b].map(f64::from);
         let max = r.max(g).max(b);
-        let delta = max - r.min(g).min(b);
-        let (h, s) = if delta == 0.0 {
-            (-1.0, 0.0)
+        let min = r.min(g).min(b);
+        let delta = max - min;
+        let hue = if delta == 0.0 {
+            -1.0
         } else {
             let mut h = if r == max {
                 (g - b) / delta
@@ -242,10 +244,49 @@ impl Color {
             if h < 0.0 {
                 h += 360.0;
             }
-            let h = single((round(h * 100.0) % 36000.0) / 36000.0);
-            (h, single(round(delta / max * U16) / U16))
+            single((round(h * 100.0) % 36000.0) / 36000.0)
         };
-        let v = single(max / U16);
+        (hue, max, min)
+    }
+
+    /// `hsvHue`, `hsvSaturation` and `hsvValue`: fractions in single
+    /// precision, the hue of a grey -1, and all of them 0 for a colour that
+    /// was not given. The colour a script holds has the same (`FACE` of
+    /// `ljos_js::color`).
+    pub fn hsv(self) -> [f64; 3] {
+        if !self.is_valid() {
+            return [0.0; 3];
+        }
+        let (hue, max, min) = self.hue();
+        let saturation = if max == min {
+            0.0
+        } else {
+            single(round((max - min) / max * U16) / U16)
+        };
+        [hue, saturation, single(max / U16)]
+    }
+
+    /// `hslHue`, `hslSaturation` and `hslLightness`, as [`Color::hsv`] has
+    /// the others.
+    pub fn hsl(self) -> [f64; 3] {
+        if !self.is_valid() {
+            return [0.0; 3];
+        }
+        let (hue, max, min) = self.hue();
+        let sum = max + min;
+        let saturation = if max == min {
+            0.0
+        } else {
+            let most = if sum <= U16 { sum } else { 2.0 * U16 - sum };
+            single(round((max - min) / most * U16) / U16)
+        };
+        [hue, saturation, single(round(sum / 2.0) / U16)]
+    }
+
+    /// The hue in hundredths of a degree (0 for a grey), and the saturation
+    /// and value in 16 bits, as the colour's members have them.
+    pub fn hsv16(self) -> [f64; 3] {
+        let [h, s, v] = self.hsv();
         [
             if h < 0.0 { 0.0 } else { round(h * 36000.0) },
             round(s * U16),
@@ -663,31 +704,98 @@ const HINTING_PREFERENCE: [&str; 4] = [
     "PreferFullHinting",
 ];
 
-/// `c` with one of its members in hue, saturation and value or lightness
-/// (`hsvHue`) set to `n`, the others and the alpha as they are. `None` when
-/// a colour has no such member.
-fn with_hue(c: Color, name: &str, n: f64) -> Option<Value> {
+/// The two ways a colour is given by its hue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HueModel {
+    /// `hsvHue`, `hsvSaturation`, `hsvValue`.
+    Hsv,
+    /// `hslHue`, `hslSaturation`, `hslLightness`.
+    Hsl,
+}
+
+impl HueModel {
+    /// The way the member `name` of a colour belongs to, and which of its
+    /// three it is.
+    fn of_member(name: &str) -> Option<(HueModel, usize)> {
+        Some(match name {
+            "hsvHue" => (HueModel::Hsv, 0),
+            "hsvSaturation" => (HueModel::Hsv, 1),
+            "hsvValue" => (HueModel::Hsv, 2),
+            "hslHue" => (HueModel::Hsl, 0),
+            "hslSaturation" => (HueModel::Hsl, 1),
+            "hslLightness" => (HueModel::Hsl, 2),
+            _ => return None,
+        })
+    }
+}
+
+/// The three numbers a colour was given its hue by.
+type HueParts = (HueModel, [f64; 3]);
+
+/// `c` with the number `at` of `model`'s three set to `n`, the other two and
+/// the alpha as they are: the two of `kept` where it has them, else those of
+/// the colour itself.
+fn with_hue(
+    c: Color,
+    (model, at): (HueModel, usize),
+    n: f64,
+    kept: &mut Option<HueParts>,
+) -> Value {
     use crate::incubator::tier1::{hsla, hsva};
-    let color = Value::Color(c);
-    let pick = |member: &str| match member == name {
-        true => n,
-        false => color.member(member).map_or(0.0, |v| v.to_number()),
+    let n = single(n);
+    // Qt 6.12.1: a part out of range leaves no colour, unlike in `Qt.hsva`,
+    // which bounds it. A hue of -1 is the one a grey has.
+    let no_hue = at == 0 && n == -1.0;
+    if !no_hue && !(0.0..=1.0).contains(&n) {
+        *kept = None;
+        return Value::Color(Color::INVALID);
+    }
+    let mut parts = match *kept {
+        Some((of, parts)) if of == model => parts,
+        _ => match model {
+            HueModel::Hsv => c.hsv(),
+            HueModel::Hsl => c.hsl(),
+        },
     };
-    Some(match name {
-        "hsvHue" | "hsvSaturation" | "hsvValue" => hsva(
-            pick("hsvHue"),
-            pick("hsvSaturation"),
-            pick("hsvValue"),
-            pick("a"),
-        ),
-        "hslHue" | "hslSaturation" | "hslLightness" => hsla(
-            pick("hslHue"),
-            pick("hslSaturation"),
-            pick("hslLightness"),
-            pick("a"),
-        ),
-        _ => return None,
-    })
+    parts[at] = n;
+    *kept = Some((model, parts));
+    let [hue, saturation, last] = parts;
+    let alpha = single(f64::from(c.a) / U16);
+    match model {
+        HueModel::Hsv => hsva(hue, saturation, last, alpha),
+        HueModel::Hsl => hsla(hue, saturation, last, alpha),
+    }
+}
+
+/// A value that several members are given one after the other
+/// (`color { hsvHue: 0.5; hsvSaturation: 1; hsvValue: 1 }`).
+///
+/// It is [`Value::with_member`] again and again, but for a colour's hue: a
+/// black or a grey has none, so the hue given first would be lost by the time
+/// the saturation makes it one. Here it is kept until the last is given.
+#[derive(Debug, Clone)]
+pub struct GivenMembers {
+    value: Value,
+    hue: Option<HueParts>,
+}
+
+impl GivenMembers {
+    /// `value`, of which no member has been given yet.
+    pub fn new(value: Value) -> Self {
+        GivenMembers { value, hue: None }
+    }
+
+    /// Gives the member `name` of the value type `ty`. `None`, and nothing
+    /// changed, as [`Value::with_member`] gives none.
+    pub fn give(&mut self, ty: &TypeTag, name: &str, v: &Value) -> Option<()> {
+        self.value = self.value.with_another(ty, name, v, &mut self.hue)?;
+        Some(())
+    }
+
+    /// The value with what it was given.
+    pub fn into_value(self) -> Value {
+        self.value
+    }
 }
 
 /// A key of an enum of the font value as it is assigned: its number, or its
@@ -1041,7 +1149,21 @@ impl Value {
     /// `font.pixelSize: 24` does. A value of another type starts from the
     /// type's default. `None` when `ty` has no member `name` to set
     /// ([`Value::has_member`]), or the member does not take `v`.
+    ///
+    /// Of several members given together, see [`GivenMembers`].
     pub fn with_member(&self, ty: &TypeTag, name: &str, v: &Value) -> Option<Value> {
+        self.with_another(ty, name, v, &mut None)
+    }
+
+    /// [`Value::with_member`], where `hue` is what the members given before
+    /// this one gave a colour its hue by.
+    fn with_another(
+        &self,
+        ty: &TypeTag,
+        name: &str,
+        v: &Value,
+        hue: &mut Option<HueParts>,
+    ) -> Option<Value> {
         let n = v.to_number();
         match ty {
             TypeTag::Font => {
@@ -1189,11 +1311,12 @@ impl Value {
             TypeTag::Color => {
                 let c = match self {
                     Value::Color(c) if c.is_valid() => *c,
-                    _ => Color::rgba16(0, 0, 0, u16::MAX),
+                    _ => Color::INVALID,
                 };
-                if name.starts_with("hs") {
-                    return with_hue(c, name, n);
+                if let Some(part) = HueModel::of_member(name) {
+                    return Some(with_hue(c, part, n, hue));
                 }
+                let c = Color::rgba16(c.r, c.g, c.b, c.a);
                 let w = Color::from_rgba_f(n, n, n, n).r;
                 let (r, g, b, a) = match name {
                     "r" => (w, c.g, c.b, c.a),
@@ -1202,6 +1325,9 @@ impl Value {
                     "a" => (c.r, c.g, c.b, w),
                     _ => return None,
                 };
+                if name != "a" {
+                    *hue = None;
+                }
                 Some(Value::Color(Color::rgba16(r, g, b, a)))
             }
             TypeTag::Custom(n) => {
@@ -1635,6 +1761,167 @@ impl From<ObjectId> for Value {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// What qml6 (6.12.1) makes of a colour of which one member in hue,
+    /// saturation and value or lightness is given.
+    #[test]
+    fn a_colour_given_its_hue_or_another_keeps_the_rest() {
+        let color = |argb: u32| {
+            let [a, r, g, b] = argb.to_be_bytes();
+            Color::from_rgba8(r, g, b, a)
+        };
+        for (from, member, n, to) in [
+            (0xffff_0000, "hsvHue", 0.5, "#00ffff"),
+            (0xffff_0000, "hsvSaturation", 0.5, "#ff7f7f"),
+            (0x80ff_0000, "hsvValue", 0.5, "#80800000"),
+            (0xffff_0000, "hslHue", 0.5, "#00ffff"),
+            (0xffff_0000, "hslSaturation", 0.5, "#bf4040"),
+            (0xffff_0000, "hslLightness", 0.25, "#800000"),
+            (0xff33_6699, "hsvHue", 0.1, "#997033"),
+            (0xff33_6699, "hsvHue", 1.0, "#993333"),
+            (0xff33_6699, "hsvSaturation", 0.25, "#738699"),
+            (0x8033_6699, "hsvValue", 0.9, "#804d99e6"),
+            (0xff33_6699, "hslHue", 0.1, "#997033"),
+            (0xff33_6699, "hslSaturation", 0.9, "#0a66c2"),
+            (0x8033_6699, "hslLightness", 0.7, "#808cb3d9"),
+            // A grey has no hue, and takes none by its saturation.
+            (0xff80_8080, "hsvHue", 0.5, "#808080"),
+            (0xff80_8080, "hsvSaturation", 0.5, "#808080"),
+            (0xff80_8080, "hslSaturation", 0.5, "#808080"),
+            (0xffff_ffff, "hslSaturation", 0.5, "#ffffff"),
+            (0xff00_0000, "hsvValue", 0.5, "#808080"),
+            // -1 is what a grey's hue reads, and takes the hue away.
+            (0x8033_6699, "hsvHue", -1.0, "#80999999"),
+            (0x8033_6699, "hslHue", -1.0, "#80666666"),
+        ] {
+            let given = Value::Color(color(from))
+                .with_member(&TypeTag::Color, member, &Value::Real(n))
+                .map(|v| v.to_js_string().to_string());
+            assert_eq!(given.as_deref(), Some(to), "{from:08x} {member}: {n}");
+        }
+    }
+
+    /// The setters of a colour refuse what `Qt.hsva` bounds (6.12.1).
+    #[test]
+    fn a_colour_given_a_hue_or_another_out_of_range_is_none() {
+        let c = Value::Color(Color::from_rgba8(0x33, 0x66, 0x99, 0x80));
+        for (member, n) in [
+            ("hsvHue", 1.5),
+            ("hsvHue", -0.25),
+            ("hsvHue", -2.0),
+            ("hsvHue", f64::NAN),
+            ("hsvSaturation", 1.5),
+            ("hsvSaturation", -1.0),
+            ("hsvValue", 1.000_000_1),
+            ("hslHue", -0.5),
+            ("hslSaturation", 2.0),
+            ("hslLightness", -1.0),
+        ] {
+            assert_eq!(
+                c.with_member(&TypeTag::Color, member, &Value::Real(n)),
+                Some(Value::Color(Color::INVALID)),
+                "{member}: {n}"
+            );
+        }
+    }
+
+    /// A colour given its hue before it has a saturation keeps it (qml6
+    /// 6.12.1), whatever the order.
+    #[test]
+    fn members_given_together_keep_the_hue() {
+        type Given = &'static [(&'static str, f64)];
+
+        let unset = Color::UNWRITTEN;
+        let grey = Color::from_rgba8(128, 128, 128, 255);
+        let red = Color::from_rgba8(255, 0, 0, 255);
+        let blue = Color::from_rgba8(0x33, 0x66, 0x99, 255);
+        let cases: [(Color, Given, &str); 14] = [
+            (
+                unset,
+                &[("hsvHue", 0.5), ("hsvSaturation", 1.0), ("hsvValue", 1.0)],
+                "#00ffff",
+            ),
+            (
+                unset,
+                &[("hsvValue", 1.0), ("hsvSaturation", 1.0), ("hsvHue", 0.5)],
+                "#00ffff",
+            ),
+            (
+                unset,
+                &[
+                    ("hslHue", 0.5),
+                    ("hslSaturation", 1.0),
+                    ("hslLightness", 0.5),
+                ],
+                "#00ffff",
+            ),
+            (
+                unset,
+                &[
+                    ("hsvHue", 0.5),
+                    ("a", 0.5),
+                    ("hsvSaturation", 1.0),
+                    ("hsvValue", 1.0),
+                ],
+                "#8000ffff",
+            ),
+            (unset, &[("hsvHue", 0.5), ("hsvSaturation", 1.0)], "#000000"),
+            // A colour that was not given has the hue 0, a black none.
+            (
+                unset,
+                &[("hsvSaturation", 1.0), ("hsvValue", 1.0)],
+                "#ff0000",
+            ),
+            (
+                Color::BLACK,
+                &[("hsvSaturation", 1.0), ("hsvValue", 1.0)],
+                "#ffffff",
+            ),
+            (grey, &[("hsvHue", 0.5), ("hsvSaturation", 1.0)], "#008080"),
+            (grey, &[("hsvSaturation", 1.0), ("hsvHue", 0.5)], "#008080"),
+            (grey, &[("hslHue", 0.5), ("hslSaturation", 1.0)], "#01ffff"),
+            (red, &[("hsvSaturation", 0.0), ("hsvHue", 0.5)], "#ffffff"),
+            (red, &[("hsvHue", 0.5), ("hslLightness", 0.25)], "#008080"),
+            (blue, &[("hsvHue", -1.0), ("hsvSaturation", 1.0)], "#999999"),
+            // A channel given after is one of the colour as it is then.
+            (blue, &[("hsvValue", 0.5), ("r", 1.0)], "#ff5580"),
+        ];
+        for (from, given, to) in cases {
+            let mut color = GivenMembers::new(Value::Color(from));
+            for (member, n) in given {
+                assert!(
+                    color
+                        .give(&TypeTag::Color, member, &Value::Real(*n))
+                        .is_some()
+                );
+            }
+            assert!(
+                color
+                    .give(&TypeTag::Color, "nope", &Value::Real(1.0))
+                    .is_none()
+            );
+            let given_color = color.into_value().to_js_string().to_string();
+            assert_eq!(given_color, to, "{from} {given:?}");
+        }
+    }
+
+    #[test]
+    fn a_colours_hue_and_the_others_read_as_a_script_reads_them() {
+        let blue = Color::from_rgba8(0x20, 0x40, 0x80, 255);
+        assert_eq!(
+            blue.hsv(),
+            [0.6111111044883728, 0.7499961853027344, 0.501960813999176]
+        );
+        assert_eq!(
+            blue.hsl(),
+            [0.6111111044883728, 0.6000000238418579, 0.3137255012989044]
+        );
+        let grey = Color::from_rgba8(128, 128, 128, 255);
+        assert_eq!(grey.hsv(), [-1.0, 0.0, 0.501960813999176]);
+        assert_eq!(grey.hsl(), [-1.0, 0.0, 0.501960813999176]);
+        assert_eq!(Color::INVALID.hsv(), [0.0; 3]);
+        assert_eq!(Color::INVALID.hsl(), [0.0; 3]);
+    }
 
     #[test]
     fn the_default_font_is_the_application_font() {

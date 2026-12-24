@@ -46,6 +46,10 @@ The rest is in `git log`.
   through aliases. These were warnings while the file ran, or nothing at
   all. A value type a program registers is checked by what its
   `CustomType` says: `members`, and `with` for which of them are written.
+- A file, a state or an animation that gives a colour its `hsvHue`,
+  `hsvSaturation`, `hsvValue`, `hslHue`, `hslSaturation` or `hslLightness`
+  keeps the other two, as a script does and as on Qt. One out of range
+  leaves no valid colour, where `Qt.hsva` and `Qt.hsla` bound it.
 - A tap is one only when it is let go over the item its `TapHandler` is in
   (or within the handler's `margin` of it), whatever the `gesturePolicy`.
   `DragThreshold`, the default, used to tap wherever it was let go within

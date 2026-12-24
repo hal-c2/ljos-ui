@@ -528,9 +528,13 @@ fn hue(p: f64, q: f64, mut t: f64) -> f64 {
     p
 }
 
+/// A hue of -1, which a grey reads, is no hue: the colour is a grey
+/// whatever its saturation. Any other hue below 0 is 0.
+const NO_HUE: f64 = -1.0;
+
 pub(crate) fn hsla(h: f64, s: f64, l: f64, a: f64) -> Value {
+    let s = if h == NO_HUE { 0.0 } else { to16(s) / 65535.0 };
     let h = turn(h);
-    let s = to16(s) / 65535.0;
     let l = to16(l) / 65535.0;
     let a = to16(a);
     if s == 0.0 {
@@ -555,8 +559,8 @@ pub(crate) fn hsla(h: f64, s: f64, l: f64, a: f64) -> Value {
 }
 
 pub(crate) fn hsva(h: f64, s: f64, v: f64, a: f64) -> Value {
+    let s = if h == NO_HUE { 0.0 } else { to16(s) / 65535.0 };
     let h = turn(h) * 6.0;
-    let s = to16(s) / 65535.0;
     let v = to16(v) / 65535.0;
     let a = to16(a);
     let i = h.floor();
