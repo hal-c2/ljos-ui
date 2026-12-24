@@ -38,6 +38,19 @@ The rest is in `git log`.
 - Without a window host, only the scene's own root `Window` is drawn while
   it is not shown. A hidden `Window` declared in an `Item`, or made by a
   `Loader` or a `StackView`, is no longer drawn there: show it.
+- A file that gives a member of a value (`font.pixelSize`, `area.x`)
+  something it cannot take is refused when it is read, as it was for a
+  property: a member the type does not have, a literal of another type, a
+  member that is only read (`rect.left`), and any member of a read-only
+  value (`childrenRect.width`). So is one that reaches a read-only property
+  through aliases. These were warnings while the file ran, or nothing at
+  all. A value type a program registers is checked by what its
+  `CustomType` says: `members`, and `with` for which of them are written.
+- A tap is one only when it is let go over the item its `TapHandler` is in
+  (or within the handler's `margin` of it), whatever the `gesturePolicy`.
+  `DragThreshold`, the default, used to tap wherever it was let go within
+  the drag distance. A button that is easier to hit than it looks sets a
+  `margin`.
 - `section.property`, a DelegateChooser's `role` and a ComboBox's `textRole`
   and `valueRole` read a row the same way, whatever the row is: a JavaScript
   object's own fields, a value type's members, `modelData`. Sections now

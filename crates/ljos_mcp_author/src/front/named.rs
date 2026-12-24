@@ -210,14 +210,23 @@ fn given(shape: &Shape, found: &mut impl FnMut(&[&str])) -> bool {
         found(&parts);
     };
     named(&shape.root.join("."));
-    for property in shape.properties.values() {
-        match &property.alias {
-            Some((of, _)) => named(&of.join(".")),
-            None => named(&property.type_name),
+    // What an alias leads to may be an alias too, of another object.
+    let held = || shape.held.values().flatten();
+    let on_the_way = held().flat_map(|held| held.properties.values().filter(|p| p.is_alias()));
+    for property in shape.properties.values().chain(on_the_way) {
+        let Some((id, path)) = property.alias.as_ref().and_then(|path| path.split_first()) else {
+            named(&property.type_name);
+            continue;
+        };
+        for object in shape.held.get(id).into_iter().flatten() {
+            // One the object declares itself hides its type's.
+            if let Some(own) = path.first().and_then(|name| object.properties.get(name)) {
+                named(&own.type_name);
+            }
         }
-        if let Some((through, _)) = &property.alias_through {
-            named(through);
-        }
+    }
+    for object in held() {
+        named(&object.typed.join("."));
     }
     for written in shape.functions.values().flat_map(signature) {
         match written {

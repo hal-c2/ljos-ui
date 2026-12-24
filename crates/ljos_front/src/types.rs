@@ -14,9 +14,11 @@ use std::collections::{HashMap, HashSet};
 
 use crate::{
     imports::{self, PRELUDE, Resolved},
-    oracle::{Property, TypeOracle},
+    oracle::{Property, Special, TypeOracle},
+    paths::{Walk, is_plain},
     project::{
-        AliasEnd, BoundValue, ControlsStyle, Key, Project, Shape, Source, Summary, directory, join,
+        BoundValue, ControlsStyle, Declaration, Held, Key, Place, Project, Shape, Source, Summary,
+        Within, directory, join,
     },
 };
 
@@ -93,9 +95,9 @@ impl<M> Lookup<M> {
 
 /// How many components one may be built on before it is taken to be built on
 /// itself, by whatever detour.
-const DEPTH: usize = 64;
+pub(crate) const DEPTH: usize = 64;
 /// How many aliases may lead to one another.
-const ALIASES: usize = 16;
+pub(crate) const ALIASES: usize = 16;
 
 /// The types of one file.
 #[derive(Debug)]
@@ -123,7 +125,7 @@ impl<'p, O: TypeOracle> Types<'p, O> {
         }
     }
 
-    fn of(&self, file: &'p str) -> Self {
+    pub(crate) fn of(&self, file: &'p str) -> Self {
         Self { file, ..*self }
     }
 
@@ -854,7 +856,7 @@ impl<'p, O: TypeOracle> Types<'p, O> {
     }
 
     /// What the root object of a component is, in the file it is written in.
-    fn root(&self, key: &Key, shape: &Shape) -> Option<Kind<O::Type>> {
+    pub(crate) fn root(&self, key: &Key, shape: &Shape) -> Option<Kind<O::Type>> {
         let parts: Vec<&str> = shape.root.iter().map(String::as_str).collect();
         self.of(&key.file).find(&parts).map(|found| found.kind)
     }
@@ -893,22 +895,31 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                     let Some(shape) = self.project.shape(&key) else {
                         return Lookup::Undecided;
                     };
-                    if let Some(member) = shape_member(shape, name) {
+                    if let Some(mut member) = shape_member(shape, name) {
+                        let types = self.of(&key.file);
+                        let Some(declaration) = shape.properties.get(name) else {
+                            return Lookup::Found(member);
+                        };
+                        if !declaration.is_alias() {
+                            if let Member::Property(property) = &mut member
+                                && !declaration.is_list
+                            {
+                                property.value = types.value_type(&declaration.type_name);
+                            }
+                            return Lookup::Found(member);
+                        }
                         // An alias is the property it is an alias of: a path
                         // given to `property alias source: image.source` is
                         // a path.
-                        let aliased = shape.properties.get(name).and_then(|declaration| {
-                            let (of, path) = declaration.alias.as_ref()?;
+                        let aliased = types.alias(shape, declaration).and_then(|(held, path)| {
                             let (first, rest) = path.split_first()?;
                             // One the object declares itself hides its
                             // type's of the same name.
-                            if aliases == ALIASES || declaration.alias_through.is_some() {
+                            if aliases == ALIASES || held.properties.contains_key(first) {
                                 return None;
                             }
-                            let types = self.of(&key.file);
-                            let parts: Vec<&str> = of.iter().map(String::as_str).collect();
-                            let Lookup::Found(Member::Property(mut property)) =
-                                types.member_through(&types.find(&parts)?.kind, first, aliases + 1)
+                            let Lookup::Found(Member::Property(mut property)) = types
+                                .member_through(&types.written(&held.typed)?, first, aliases + 1)
                             else {
                                 return None;
                             };
@@ -918,21 +929,16 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                             // Qt 6.11: no alias is final, whatever it reaches
                             // or says.
                             property.is_final = false;
-                            // `readonly property alias` is read-only from outside
-                            // whatever it reaches.
-                            property.is_readonly |= declaration.is_readonly;
                             Some(Member::Property(property))
                         });
-                        let member = aliased.unwrap_or_else(|| match member {
-                            Member::Property(mut property) => {
-                                property.is_readonly |=
-                                    shape.properties.get(name).is_some_and(|declaration| {
-                                        self.ends_read_only(&key, &declaration.alias_end, aliases)
-                                    });
-                                Member::Property(property)
-                            }
-                            other => other,
-                        });
+                        let mut member = aliased.unwrap_or(member);
+                        if let Member::Property(property) = &mut member {
+                            // `readonly property alias` is read-only from
+                            // outside whatever it reaches, and any other as
+                            // what it leads to is.
+                            property.is_readonly |= declaration.is_readonly
+                                || Walk::of(types).is_shut(&key, declaration, aliases);
+                        }
                         return Lookup::Found(member);
                     }
                     // What a declaration the parser dropped would have said
@@ -950,31 +956,122 @@ impl<'p, O: TypeOracle> Types<'p, O> {
         Lookup::Undecided
     }
 
-    /// Whether an alias of the component `key` ends at a property nothing may
-    /// write. A list or an object of a builtin type may be marked read-only
-    /// for being given whole, which says nothing of what is in it.
-    fn ends_read_only(&self, key: &Key, end: &AliasEnd, aliases: usize) -> bool {
-        if end.is_readonly {
+    /// The type a file writes as `parts`: of an object, or of a property.
+    pub(crate) fn written(&self, parts: &[String]) -> Option<Kind<O::Type>> {
+        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+        self.find(&parts).map(|found| found.kind)
+    }
+
+    /// The value type a property is declared with (`font`, `rect`), where a
+    /// file may give the value's members one by one (`f.pixelSize: 3`). None
+    /// for a number, a string or a `var`, which have none to give.
+    pub fn value_type(&self, type_name: &str) -> Option<O::Type> {
+        let parts: Vec<&str> = type_name.split('.').collect();
+        if !parts.last()?.starts_with(char::is_lowercase)
+            || type_name == "alias"
+            || is_plain(type_name)
+        {
+            return None;
+        }
+        let ty = match self.find(&parts).map(|found| found.kind) {
+            Some(Kind::Builtin(ty)) => ty,
+            Some(Kind::Component(_)) => return None,
+            // Every file has the value types of the language and of the
+            // geometry, whatever it imports.
+            None => ["QtQuick", "QtQml"]
+                .iter()
+                .find_map(|module| self.oracle.module_type(module, type_name))?,
+        };
+        self.oracle.is_value(ty).then_some(ty)
+    }
+
+    /// What `alias`, which a component of the file with this `shape`
+    /// declares, leads to: an object of the component, and the path of the
+    /// property there, empty where it is the object itself.
+    ///
+    /// A template has ids of its own, which an alias outside it does not
+    /// see, so of two objects with the id it is the one in none.
+    pub fn alias<'s, 'd>(
+        &self,
+        shape: &'s Shape,
+        alias: &'d Declaration,
+    ) -> Option<(&'s Held, &'d [String])> {
+        let (id, path) = alias.alias.as_ref()?.split_first()?;
+        let held = match shape.held.get(id)?.as_slice() {
+            [only] => only,
+            several => {
+                let mut own = several
+                    .iter()
+                    .filter(|held| !held.within.iter().any(|within| self.is_templated(within)));
+                // Two of its own are one too many, which is reported where
+                // they are written.
+                own.next().filter(|_| own.next().is_none())?
+            }
+        };
+        Some((held, path))
+    }
+
+    /// Whether what is written in an object of the type is a template. Only
+    /// `Component` itself is one: a type the runtime derives from it (a
+    /// `DelegateChooser`) is a component where one is expected, but what
+    /// is written in it are objects (its `DelegateChoice`s). An oracle
+    /// without QtQml's `Component` is taken at its word for every type.
+    pub(crate) fn is_template(&self, kind: &Kind<O::Type>) -> bool {
+        if !self.is_component(kind) {
+            return false;
+        }
+        let Kind::Builtin(ty) = kind else {
+            return true;
+        };
+        self.oracle
+            .module_type("QtQml", "Component")
+            .is_none_or(|component| component == *ty)
+    }
+
+    fn is_component(&self, kind: &Kind<O::Type>) -> bool {
+        self.base(kind)
+            .is_some_and(|ty| self.oracle.special(ty) == Some(Special::Component))
+    }
+
+    /// Whether the inner object is one of the outer one's templates, or in
+    /// the one the outer one is, as the file's types say. Where they are not
+    /// known their names have to do.
+    fn is_templated(&self, within: &Within) -> bool {
+        let outer = self.written(&within.outer);
+        if outer.as_ref().is_some_and(|kind| self.is_template(kind)) {
             return true;
         }
-        let Some((of, name)) = &end.of_type else {
-            return false;
+        let takes = match (&within.place, &outer) {
+            (Place::Template, _) => true,
+            (Place::Child, Some(kind)) => self.default_component(kind).is_some(),
+            (Place::Child, None) => within
+                .outer
+                .last()
+                .is_some_and(|name| name == "Component" || name.contains("Repeater")),
+            (Place::Given(path), kind) => {
+                let property = kind.as_ref().and_then(|kind| {
+                    let (first, rest) = path.split_first()?;
+                    let Member::Property(mut property) = self.member(kind, first)? else {
+                        return None;
+                    };
+                    for name in rest {
+                        property = self.oracle.property(property.value?, name)?;
+                    }
+                    Some(property)
+                });
+                match (property, path.last()) {
+                    (Some(property), _) => property.is_component,
+                    (None, Some(name)) => crate::scope::takes_component(&[name.as_str()]),
+                    (None, None) => false,
+                }
+            }
         };
-        if aliases == ALIASES {
-            return false;
-        }
-        let types = self.of(&key.file);
-        let parts: Vec<&str> = of.iter().map(String::as_str).collect();
-        let Some(found) = types.find(&parts) else {
-            return false;
-        };
-        matches!(
-            types.member_through(&found.kind, name, aliases + 1),
-            Lookup::Found(Member::Property(property))
-                if property.is_readonly
-                    && !property.is_list
-                    && property.value.is_none_or(|ty| self.oracle.is_value(ty))
-        )
+        // Where a template goes, a `Component` is the one that makes it.
+        takes
+            && match self.written(&within.inner) {
+                Some(kind) => !self.is_component(&kind),
+                None => within.inner.last().is_none_or(|name| name != "Component"),
+            }
     }
 
     /// The properties the components in the chain of `kind` declare,
@@ -995,28 +1092,6 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             kind = root;
         }
         names
-    }
-
-    /// The name of the component in the chain of `kind` that declares the
-    /// property `name`, by its file's or inline name; `None` where none does
-    /// and the property is the builtin type's the chain ends in. What a
-    /// message names, as the file that writes the property may not name it.
-    pub fn declaring_component(&self, kind: &Kind<O::Type>, name: &str) -> Option<String> {
-        let mut kind = kind.clone();
-        for _ in 0..DEPTH {
-            let Kind::Component(key) = kind else {
-                return None;
-            };
-            let shape = self.project.shape(&key)?;
-            if shape.properties.contains_key(name) {
-                return Some(match &key.inline {
-                    Some(inline) => inline.clone(),
-                    None => component_name(&key.file).to_string(),
-                });
-            }
-            kind = self.root(&key, shape)?;
-        }
-        None
     }
 
     /// Whether the chain of components the type is built on goes through one
@@ -1090,16 +1165,15 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             };
             let shape = self.project.shape(&key)?;
             if let Some(declaration) = shape.properties.get(name) {
-                let Some((of, path)) = &declaration.alias else {
+                let types = self.of(&key.file);
+                let Some((held, path)) = types.alias(shape, declaration) else {
                     return (!self.project.stands_in(&key.file)).then_some(key.file);
                 };
                 let first = path.first()?;
                 if aliases == ALIASES {
                     return None;
                 }
-                let types = self.of(&key.file);
-                let parts: Vec<&str> = of.iter().map(String::as_str).collect();
-                let target = types.find(&parts)?.kind;
+                let target = types.written(&held.typed)?;
                 return types
                     .home_through(&target, first, aliases + 1)
                     .or(Some(key.file));
@@ -1136,15 +1210,15 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                             return None;
                         }
                         let types = self.of(&key.file);
-                        let Some((of, path)) = &declaration.alias else {
+                        if !declaration.is_alias() {
                             let parts: Vec<&str> = declaration.type_name.split('.').collect();
                             return types.find(&parts).map(|found| found.kind);
-                        };
+                        }
                         if aliases == ALIASES {
                             return None;
                         }
-                        let parts: Vec<&str> = of.iter().map(String::as_str).collect();
-                        let mut target = types.find(&parts)?.kind;
+                        let (held, path) = types.alias(shape, declaration)?;
+                        let mut target = types.written(&held.typed)?;
                         for name in path {
                             target = types.property_kind_through(&target, name, aliases + 1)?;
                         }
@@ -1365,7 +1439,7 @@ fn file_found<T>(file: &str) -> Found<T> {
 pub const SHADER_TYPE: &str = "Shader";
 
 /// `Badge` of `ui/Badge.qml`: the name a file's component is used by.
-fn component_name(file: &str) -> &str {
+pub(crate) fn component_name(file: &str) -> &str {
     let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
     name.strip_suffix(".qml")
         .or_else(|| name.strip_suffix(".ljos"))
@@ -1387,7 +1461,7 @@ pub fn builtin_member<O: TypeOracle>(
     oracle.has_method(ty, name).then_some(Member::Method)
 }
 
-fn shape_member<T>(shape: &Shape, name: &str) -> Option<Member<T>> {
+pub(crate) fn shape_member<T>(shape: &Shape, name: &str) -> Option<Member<T>> {
     if let Some(declaration) = shape.properties.get(name) {
         return Some(Member::Property(Property {
             is_final: declaration.is_final,

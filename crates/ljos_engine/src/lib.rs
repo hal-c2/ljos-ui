@@ -206,7 +206,9 @@ pub use cx::Cx;
 pub use delayed_errors::BindingLayer;
 pub use delegates::{DelegateHost, Delegates, RemovalOrder};
 pub use delegates::{Made, Urgency, ViewDelegates, ViewHost};
-pub use describe::{QtNamespaceEnum, VALUE_TYPES, ValueType, qt_namespace};
+pub use describe::{
+    DescribedMember, DescribedValue, QtNamespaceEnum, VALUE_TYPES, ValueType, qt_namespace,
+};
 #[cfg(feature = "js")]
 pub use devtools::{BindingGraph, DependencyReport, EvalJson, MAX_EVAL_TIME};
 pub use engine::{

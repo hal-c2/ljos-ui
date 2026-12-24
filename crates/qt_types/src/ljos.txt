@@ -6874,6 +6874,82 @@ module QtPositioning
 	Position QtPositioning.Position
 	PositionSource QtPositioning.PositionSource
 	QtPositioning QtPositioning.QtPositioning
+	geoCircle QtPositioning.geoCircle
+	geoCoordinate QtPositioning.geoCoordinate
+	geoPath QtPositioning.geoPath
+	geoPolygon QtPositioning.geoPolygon
+	geoRectangle QtPositioning.geoRectangle
+	geoShape QtPositioning.geoShape
+	type QtPositioning.geoCoordinate geoCoordinate
+		is value
+		prop latitude QtQml.real named
+		prop longitude QtQml.real named
+		prop altitude QtQml.real named
+		prop isValid QtQml.bool named readonly
+		method distanceTo
+		method azimuthTo
+		method atDistanceAndAzimuth
+	type QtPositioning.geoRectangle geoRectangle
+		is value
+		prop type QtQml.int named readonly
+		prop isValid QtQml.bool named readonly
+		prop isEmpty QtQml.bool named readonly
+		prop center QtPositioning.geoCoordinate named
+		prop bottomLeft QtPositioning.geoCoordinate named
+		prop bottomRight QtPositioning.geoCoordinate named
+		prop topLeft QtPositioning.geoCoordinate named
+		prop topRight QtPositioning.geoCoordinate named
+		prop height QtQml.real named
+		prop width QtQml.real named
+		method contains
+		method boundingGeoRectangle
+		method translated
+		method united
+	type QtPositioning.geoCircle geoCircle
+		is value
+		prop type QtQml.int named readonly
+		prop isValid QtQml.bool named readonly
+		prop isEmpty QtQml.bool named readonly
+		prop center QtPositioning.geoCoordinate named
+		prop radius QtQml.real named
+		method contains
+		method boundingGeoRectangle
+		method translated
+	type QtPositioning.geoPath geoPath
+		is value
+		prop type QtQml.int named readonly
+		prop isValid QtQml.bool named readonly
+		prop isEmpty QtQml.bool named readonly
+		prop center QtPositioning.geoCoordinate named readonly
+		prop path QtQml.var named list
+		prop width QtQml.real named
+		method contains
+		method boundingGeoRectangle
+		method length
+		method size
+		method coordinateAt
+		method containsCoordinate
+	type QtPositioning.geoPolygon geoPolygon
+		is value
+		prop type QtQml.int named readonly
+		prop isValid QtQml.bool named readonly
+		prop isEmpty QtQml.bool named readonly
+		prop center QtPositioning.geoCoordinate named readonly
+		prop perimeter QtQml.var named list
+		method contains
+		method boundingGeoRectangle
+		method length
+		method size
+		method coordinateAt
+		method containsCoordinate
+	type QtPositioning.geoShape geoShape
+		is value
+		prop type QtQml.int named readonly
+		prop isValid QtQml.bool named readonly
+		prop isEmpty QtQml.bool named readonly
+		prop center QtPositioning.geoCoordinate named readonly
+		method contains
+		method boundingGeoRectangle
 	type QtPositioning.PluginParameter PluginParameter
 		prototype QtQml.QtObject named
 		prop name QtQml.string named
@@ -6883,7 +6959,7 @@ module QtPositioning
 		signal initialized
 	type QtPositioning.Position Position
 		prototype QtQml.QtObject named
-		prop coordinate QtQml.var named readonly
+		prop coordinate QtPositioning.geoCoordinate named readonly
 		prop latitudeValid QtQml.bool named readonly
 		prop longitudeValid QtQml.bool named readonly
 		prop altitudeValid QtQml.bool named readonly
@@ -7009,6 +7085,10 @@ module QtQml
 		prop y QtQml.real named
 		prop width QtQml.real named
 		prop height QtQml.real named
+		prop left QtQml.real named readonly
+		prop right QtQml.real named readonly
+		prop top QtQml.real named readonly
+		prop bottom QtQml.real named readonly
 	type QtQml.Qt Qt
 		is singleton
 		enum GlobalColor color0=0 color1=1 black=2 white=3 darkGray=4 gray=5 lightGray=6 red=7 green=8 blue=9 cyan=10 magenta=11 yellow=12 darkRed=13 darkGreen=14 darkBlue=15 darkCyan=16 darkMagenta=17 darkYellow=18 transparent=19
@@ -7659,6 +7739,13 @@ module QtQuick
 		prop g QtQml.real named
 		prop b QtQml.real named
 		prop a QtQml.real named
+		prop hsvHue QtQml.real named
+		prop hsvSaturation QtQml.real named
+		prop hsvValue QtQml.real named
+		prop hslHue QtQml.real named
+		prop hslSaturation QtQml.real named
+		prop hslLightness QtQml.real named
+		prop valid QtQml.bool named readonly
 	type QtQuick.font font
 		is value
 		prop family QtQml.string named
@@ -7673,8 +7760,8 @@ module QtQuick
 		prop strikeout QtQml.bool named
 		prop letterSpacing QtQml.real named
 		prop wordSpacing QtQml.real named
-		prop capitalization QtQml.int named
-		prop hintingPreference QtQml.int named
+		prop capitalization Font::Capitalization
+		prop hintingPreference Font::HintingPreference
 		prop scaleWithSystem QtQml.bool named
 		prop styleName QtQml.string named
 		prop overline QtQml.bool named
@@ -14840,6 +14927,29 @@ module QtQuick.Pdf
 	PdfSearchModel QtQuick.Pdf.PdfSearchModel
 	PdfSelection QtQuick.Pdf.PdfSelection
 	PdfStyle QtQuick/Pdf/PdfStyle.qml
+	pdfLink QtQuick.Pdf.pdfLink
+	pdfSelection QtQuick.Pdf.pdfSelection
+	type QtQuick.Pdf.pdfLink pdfLink
+		is value
+		prop valid QtQml.bool named readonly
+		prop page QtQml.int named readonly
+		prop location QtQml.point named readonly
+		prop zoom QtQml.real named readonly
+		prop url QtQml.url named readonly
+		prop contextBefore QtQml.string named readonly
+		prop contextAfter QtQml.string named readonly
+		prop rectangles QtQml.rect named list readonly
+		method toString
+		method copyToClipboard
+	type QtQuick.Pdf.pdfSelection pdfSelection
+		is value
+		prop valid QtQml.bool named readonly
+		prop bounds QtQml.var named list readonly
+		prop boundingRectangle QtQml.rect named readonly
+		prop text QtQml.string named readonly
+		prop startIndex QtQml.int named readonly
+		prop endIndex QtQml.int named readonly
+		method copyToClipboard
 	type QtQuick.Pdf.PdfBookmarkModel PdfBookmarkModel
 		prototype QtQml.QtObject named
 		prop document QtQml.QtObject named pointer

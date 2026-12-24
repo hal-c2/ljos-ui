@@ -5,7 +5,7 @@
 
 use crate::oracle;
 
-use ljos_compiler::{Diagnostic, Project, compile_file};
+use ljos_compiler::{Diagnostic, Project, Severity, compile_file};
 use oracle::Runtime;
 
 fn diagnostics(source: &str) -> Vec<String> {
@@ -144,18 +144,33 @@ Item {
     );
 }
 
-/// Whether the page `source` is, beside the file `Held.qml`, gives
-/// `name` nothing it may not have.
+/// Whether the page `source`, beside the file `Held.qml`, is refused for
+/// giving the read-only `name` a value.
 fn refuses(held: &str, source: &str, name: &str) -> bool {
+    let said = format!("Invalid property assignment: \"{name}\" is a read-only property");
+    refusals(held, source).iter().any(|d| d.starts_with(&said))
+}
+
+/// What the page `source` is refused for, beside `Held.qml`.
+fn refusals(held: &str, source: &str) -> Vec<String> {
     let mut project = Project::new(Runtime::new());
     project.add("Held", held);
+    project.add(
+        "Template",
+        "import QtQuick\nItem { default property Component made }\n",
+    );
+    project.add(
+        "Named",
+        "import QtQuick\nItem { property Component made }\n",
+    );
     project.add("Page", source);
     let compiled = compile_file(&project, "Page").expect("compiles");
-    let said = format!("Invalid property assignment: \"{name}\" is a read-only property");
     compiled
         .diagnostics
         .iter()
-        .any(|d| d.message.starts_with(&said))
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| d.message.clone())
+        .collect()
 }
 
 /// An object whose own properties stand for others', as qml6 6.12.1 takes
@@ -257,6 +272,129 @@ fn an_objects_own_property_is_read_only_as_what_it_leads_to_is() {
     assert!(!refuses("Item {}", &within("toFree: 9"), "toFree"));
 }
 
+/// Values and objects a file writes a member of, under names of its own and
+/// by aliases of every length.
+const MEMBERS: &str = r#"import QtQuick
+Item {
+    id: root
+    readonly property rect area: Qt.rect(1, 2, 3, 4)
+    readonly property font title: caption.font
+    property rect open
+    property font label
+    readonly property Text caption: Text { }
+    property alias toArea: root.area
+    property alias toAreaX: root.area.x
+    property alias toChildren: inner.childrenRect
+    property alias toChildrenX: inner.childrenRect.x
+    property alias toTitleSize: root.title.pixelSize
+    property alias toOpen: root.open
+    property alias toOpenX: root.open.x
+    property alias toOpenLeft: root.open.left
+    property alias toLabel: root.label
+    property alias toCaption: root.caption
+    property alias toCaptionSize: root.caption.font.pixelSize
+    property alias toMargins: inner.anchors.margins
+    readonly property alias shutLabel: root.label
+    readonly property alias shutInner: inner
+    Item { id: inner }
+}
+"#;
+
+/// A value is a copy, so giving its member writes the property that holds
+/// it, and that one is named. An object on the way is reached, whoever may
+/// write the property that holds it. As qml6 6.12.1 takes each.
+#[test]
+fn a_member_of_a_read_only_value_is_refused_and_one_of_a_read_only_object_is_not() {
+    for (path, name) in [
+        ("area.x", "area"),
+        ("title.pixelSize", "title"),
+        ("childrenRect.x", "childrenRect"),
+        ("open.left", "left"),
+        ("caption", "caption"),
+        ("caption.childrenRect", "childrenRect"),
+        ("caption.childrenRect.x", "childrenRect"),
+        ("toArea", "toArea"),
+        ("toArea.x", "toArea"),
+        ("toAreaX", "toAreaX"),
+        ("toChildren.x", "toChildren"),
+        ("toChildrenX", "toChildrenX"),
+        ("toTitleSize", "toTitleSize"),
+        ("toOpen.left", "left"),
+        ("toOpenLeft", "toOpenLeft"),
+        ("toCaption", "toCaption"),
+        ("toCaption.childrenRect.x", "childrenRect"),
+        ("shutLabel.pixelSize", "shutLabel"),
+        ("shutInner.childrenRect.x", "childrenRect"),
+        ("ListView.isCurrentItem", "isCurrentItem"),
+    ] {
+        for source in writes(path) {
+            assert!(refuses(MEMBERS, &source, name), "let by: {source}");
+        }
+    }
+    for path in [
+        "open.x",
+        "label.pixelSize",
+        "caption.width",
+        "caption.font.pixelSize",
+        "toOpen.x",
+        "toOpenX",
+        "toLabel.pixelSize",
+        "toCaption.width",
+        "toCaption.font.pixelSize",
+        "toCaptionSize",
+        "toMargins",
+        "shutInner.width",
+        "anchors.margins",
+    ] {
+        for source in writes(path) {
+            let found = refusals(MEMBERS, &source);
+            assert_eq!(found, Vec::<String>::new(), "{source}");
+        }
+    }
+}
+
+/// The group a value's member is written in says the same as the dots.
+#[test]
+fn a_group_writes_the_value_it_is_of() {
+    for (group, name) in [
+        ("area { x: 9 }", Some("area")),
+        (
+            "area { Behavior on x { NumberAnimation { duration: 100 } } }",
+            Some("area"),
+        ),
+        ("caption { childrenRect { x: 9 } }", Some("childrenRect")),
+        ("caption { childrenRect.x: 9 }", Some("childrenRect")),
+        ("open { left: 9 }", Some("left")),
+        ("open { x: 9 }", None),
+        ("caption { font { pixelSize: 9 } }", None),
+    ] {
+        for source in [
+            format!("Held {{ {group} }}"),
+            format!(
+                "Held {{ id: held }}\nstates: State {{ PropertyChanges {{ held {{ {group} }} }} }}"
+            ),
+        ] {
+            // Nothing is set on a property from a PropertyChanges.
+            if source.contains("PropertyChanges") && group.contains("Behavior") {
+                continue;
+            }
+            let source = format!("import QtQuick\nItem {{\n{source}\n}}\n");
+            match name {
+                Some(name) => assert!(refuses(MEMBERS, &source, name), "let by: {source}"),
+                None => assert_eq!(refusals(MEMBERS, &source), Vec::<String>::new(), "{source}"),
+            }
+        }
+    }
+}
+
+/// `onAreaChanged` hears of the property and writes nothing.
+#[test]
+fn a_handler_of_a_read_only_property_is_not_refused() {
+    let source = "import QtQuick\nItem {\nHeld {\nonAreaChanged: {}\n\
+                  caption.onWidthChanged: {}\n}\n}\n";
+    assert_eq!(refusals(MEMBERS, source), Vec::<String>::new());
+}
+
 /// The declaration of `examples/car-cockpit`'s media panel that was refused:
 /// it gives the property its value, and a Behavior would write it again.
 #[test]
@@ -310,6 +448,10 @@ fn an_alias_is_read_only_as_the_components_object_and_not_a_templates() {
         "ListView { delegate: Item { ITEM } }",
         "property Component made: ITEM",
         "property Component made: Component { ITEM }",
+        "Template { ITEM }",
+        "Template { Item { ITEM } }",
+        "Named { made: ITEM }",
+        "Named { made: Item { ITEM } }",
     ] {
         for first in [false, true] {
             for (own, inner, expected) in [

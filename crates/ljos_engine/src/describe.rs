@@ -17,6 +17,7 @@ use core::cell::RefCell;
 use crate::engine::Engine;
 use crate::meta::MetaObject;
 use crate::types::TypeTag;
+use crate::value_custom::{self, CustomValue};
 
 /// A value type, by the name QML has for it.
 #[derive(Clone, Copy, Debug)]
@@ -28,8 +29,12 @@ pub struct ValueType {
     pub module: &'static str,
     /// The members that can be written one at a time (`font.bold: true`),
     /// each with the name of its type. What [`crate::Value::with_member`]
-    /// takes.
+    /// takes. An enum is named by the type that has it, as a property's is
+    /// (`Font.Capitalization`).
     pub members: &'static [(&'static str, &'static str)],
+    /// The members a script reads and nothing writes (`rect.left`), each
+    /// with the name of its type.
+    pub readonly: &'static [(&'static str, &'static str)],
 }
 
 const fn plain(tag: fn() -> TypeTag, module: &'static str) -> ValueType {
@@ -37,6 +42,7 @@ const fn plain(tag: fn() -> TypeTag, module: &'static str) -> ValueType {
         tag,
         module,
         members: &[],
+        readonly: &[],
     }
 }
 
@@ -55,7 +61,19 @@ pub const VALUE_TYPES: &[ValueType] = &[
     ValueType {
         tag: || TypeTag::Color,
         module: QUICK,
-        members: &[("r", "real"), ("g", "real"), ("b", "real"), ("a", "real")],
+        members: &[
+            ("r", "real"),
+            ("g", "real"),
+            ("b", "real"),
+            ("a", "real"),
+            ("hsvHue", "real"),
+            ("hsvSaturation", "real"),
+            ("hsvValue", "real"),
+            ("hslHue", "real"),
+            ("hslSaturation", "real"),
+            ("hslLightness", "real"),
+        ],
+        readonly: &[("valid", "bool")],
     },
     ValueType {
         tag: || TypeTag::Font,
@@ -74,8 +92,8 @@ pub const VALUE_TYPES: &[ValueType] = &[
             ("strikeout", "bool"),
             ("letterSpacing", "real"),
             ("wordSpacing", "real"),
-            ("capitalization", "int"),
-            ("hintingPreference", "int"),
+            ("capitalization", "Font.Capitalization"),
+            ("hintingPreference", "Font.HintingPreference"),
             ("scaleWithSystem", "bool"),
             ("styleName", "string"),
             ("overline", "bool"),
@@ -86,16 +104,19 @@ pub const VALUE_TYPES: &[ValueType] = &[
             ("features", "var"),
             ("variableAxes", "var"),
         ],
+        readonly: &[],
     },
     ValueType {
         tag: || TypeTag::Point,
         module: QML,
         members: &[("x", "real"), ("y", "real")],
+        readonly: &[],
     },
     ValueType {
         tag: || TypeTag::Size,
         module: QML,
         members: &[("width", "real"), ("height", "real")],
+        readonly: &[],
     },
     ValueType {
         tag: || TypeTag::Rect,
@@ -106,21 +127,30 @@ pub const VALUE_TYPES: &[ValueType] = &[
             ("width", "real"),
             ("height", "real"),
         ],
+        readonly: &[
+            ("left", "real"),
+            ("right", "real"),
+            ("top", "real"),
+            ("bottom", "real"),
+        ],
     },
     ValueType {
         tag: || TypeTag::Vector2d,
         module: QUICK,
         members: &[("x", "real"), ("y", "real")],
+        readonly: &[],
     },
     ValueType {
         tag: || TypeTag::Vector3d,
         module: QUICK,
         members: &[("x", "real"), ("y", "real"), ("z", "real")],
+        readonly: &[],
     },
     ValueType {
         tag: || TypeTag::Vector4d,
         module: QUICK,
         members: &[("x", "real"), ("y", "real"), ("z", "real"), ("w", "real")],
+        readonly: &[],
     },
     ValueType {
         tag: || TypeTag::Quaternion,
@@ -131,8 +161,41 @@ pub const VALUE_TYPES: &[ValueType] = &[
             ("y", "real"),
             ("z", "real"),
         ],
+        readonly: &[],
     },
 ];
+
+/// A value type as a table describes it: one of [`VALUE_TYPES`], or one a
+/// module brings ([`Engine::described_values`]).
+#[derive(Clone, Debug)]
+pub struct DescribedValue {
+    pub module: String,
+    pub name: String,
+    pub members: Vec<DescribedMember>,
+    /// What a script may call on a value, for a type of a module.
+    pub methods: Vec<&'static str>,
+}
+
+/// A member of a [`DescribedValue`], with the name of its type.
+#[derive(Clone, Copy, Debug)]
+pub struct DescribedMember {
+    pub name: &'static str,
+    pub ty: &'static str,
+    /// Nothing writes it: not a file, not a script.
+    pub is_readonly: bool,
+}
+
+impl TypeTag {
+    /// The module a file imports for this type, when it is a value type
+    /// with members of its own.
+    pub fn members_module(&self) -> Option<&'static str> {
+        if let TypeTag::Custom(name) = self {
+            return Some(value_custom::find(name)?.module());
+        }
+        let value = VALUE_TYPES.iter().find(|value| (value.tag)() == *self)?;
+        (!value.members.is_empty()).then_some(value.module)
+    }
+}
 
 /// One enum of the `Qt` namespace (`Qt.AlignLeft`).
 #[derive(Clone, Debug)]
@@ -245,6 +308,58 @@ impl Engine {
             .collect()
     }
 
+    /// Every value type of this engine with its members: the built-in ones
+    /// ([`VALUE_TYPES`]) and those its modules registered
+    /// ([`Engine::register_value_type`]). This is where a table learns what
+    /// a file may give a member of a value, and what it may not.
+    pub fn described_values(&self) -> Vec<DescribedValue> {
+        let built_in = VALUE_TYPES.iter().map(|value| {
+            let of = |is_readonly: bool| {
+                move |&(name, ty): &(&'static str, &'static str)| DescribedMember {
+                    name,
+                    ty,
+                    is_readonly,
+                }
+            };
+            DescribedValue {
+                module: value.module.to_owned(),
+                name: (value.tag)().name(),
+                members: value
+                    .members
+                    .iter()
+                    .map(of(false))
+                    .chain(value.readonly.iter().map(of(true)))
+                    .collect(),
+                methods: Vec::new(),
+            }
+        });
+        let of_modules = self.value_types().into_iter().map(|ty| {
+            let value = CustomValue::default_of(ty);
+            DescribedValue {
+                module: ty.module().to_owned(),
+                name: ty.name().to_owned(),
+                members: ty
+                    .members()
+                    .iter()
+                    .filter(|member| member.shown)
+                    .map(|member| {
+                        // The type itself says what it takes: one it works
+                        // out may be written too (a rectangle's `center`),
+                        // and one it keeps may not be (a link's `page`).
+                        let now = value.member(member.name).unwrap_or_default();
+                        DescribedMember {
+                            name: member.name,
+                            ty: member.ty,
+                            is_readonly: ty.with(&value, member.name, &now).is_none(),
+                        }
+                    })
+                    .collect(),
+                methods: ty.methods().to_vec(),
+            }
+        });
+        built_in.chain(of_modules).collect()
+    }
+
     /// The library file behind the type `name` of `module`
     /// ([`Engine::register_file_type`]), when that type is written in QML.
     pub fn qml_type_file(&self, module: &str, name: &str) -> Option<String> {
@@ -263,8 +378,9 @@ mod tests {
     fn the_members_listed_are_the_ones_a_value_takes() {
         let every: Vec<&str> = VALUE_TYPES
             .iter()
-            .flat_map(|ty| ty.members.iter().map(|(name, _)| *name))
-            .chain(["nothing", "length", "left", "top", "hsvHue", "valid"])
+            .flat_map(|ty| ty.members.iter().chain(ty.readonly))
+            .map(|(name, _)| *name)
+            .chain(["nothing", "length"])
             .collect();
         for ty in VALUE_TYPES {
             let tag = (ty.tag)();
@@ -279,11 +395,23 @@ mod tests {
     }
 
     #[test]
+    fn a_member_that_is_only_read_is_shown() {
+        for ty in VALUE_TYPES {
+            let value = (ty.tag)().default_value();
+            for (name, _) in ty.readonly {
+                assert!(value.member(name).is_some(), "{name}");
+            }
+        }
+    }
+
+    /// `Font` is the type of `QtQuick` with the enums of `font`.
+    #[test]
     fn a_member_is_of_a_value_type() {
         let names: Vec<String> = VALUE_TYPES.iter().map(|ty| (ty.tag)().name()).collect();
         for ty in VALUE_TYPES {
-            for (member, of) in ty.members {
-                assert!(names.iter().any(|name| name == of), "{member}: {of}");
+            for (member, of) in ty.members.iter().chain(ty.readonly) {
+                let known = names.iter().any(|name| name == of) || of.starts_with("Font.");
+                assert!(known, "{member}: {of}");
             }
         }
     }

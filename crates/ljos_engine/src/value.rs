@@ -663,6 +663,33 @@ const HINTING_PREFERENCE: [&str; 4] = [
     "PreferFullHinting",
 ];
 
+/// `c` with one of its members in hue, saturation and value or lightness
+/// (`hsvHue`) set to `n`, the others and the alpha as they are. `None` when
+/// a colour has no such member.
+fn with_hue(c: Color, name: &str, n: f64) -> Option<Value> {
+    use crate::incubator::tier1::{hsla, hsva};
+    let color = Value::Color(c);
+    let pick = |member: &str| match member == name {
+        true => n,
+        false => color.member(member).map_or(0.0, |v| v.to_number()),
+    };
+    Some(match name {
+        "hsvHue" | "hsvSaturation" | "hsvValue" => hsva(
+            pick("hsvHue"),
+            pick("hsvSaturation"),
+            pick("hsvValue"),
+            pick("a"),
+        ),
+        "hslHue" | "hslSaturation" | "hslLightness" => hsla(
+            pick("hslHue"),
+            pick("hslSaturation"),
+            pick("hslLightness"),
+            pick("a"),
+        ),
+        _ => return None,
+    })
+}
+
 /// A key of an enum of the font value as it is assigned: its number, or its
 /// name as a string, which Qt takes too.
 fn font_key(v: &Value, names: &[&str]) -> i32 {
@@ -1164,6 +1191,9 @@ impl Value {
                     Value::Color(c) if c.is_valid() => *c,
                     _ => Color::rgba16(0, 0, 0, u16::MAX),
                 };
+                if name.starts_with("hs") {
+                    return with_hue(c, name, n);
+                }
                 let w = Color::from_rgba_f(n, n, n, n).r;
                 let (r, g, b, a) = match name {
                     "r" => (w, c.g, c.b, c.a),

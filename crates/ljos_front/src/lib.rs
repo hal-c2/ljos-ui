@@ -12,6 +12,8 @@
 //!   description of its own ([`QtTypeOracle`]), or a runtime's registry.
 //! - [`scope`]: the objects of a file, the components (contexts) they are in,
 //!   and what each object declares.
+//! - [`paths`]: what a path a file writes comes to: whether it is there, may be
+//!   written, and holds what.
 //! - [`names`]: what a free name in a script is, in QML's lookup order.
 //! - [`imports`]: what a `.ljos` file's TC39 imports lead to, what a file
 //!   exports, and the findings about both.
@@ -24,6 +26,7 @@ pub mod discover;
 pub mod imports;
 pub mod names;
 pub mod oracle;
+pub mod paths;
 pub mod project;
 pub mod scope;
 pub mod types;

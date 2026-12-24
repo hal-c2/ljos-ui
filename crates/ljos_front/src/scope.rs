@@ -22,7 +22,8 @@ use oxc_syntax::scope::ScopeFlags;
 use crate::{
     Code, Error,
     oracle::{Property, Special, TypeOracle},
-    types::{Kind, Lookup, Member as TypeMember, Origin, Types},
+    paths::{End, Missing, ReadOnly, Walk},
+    types::{ALIASES, Kind, Lookup, Member as TypeMember, Origin, Types},
 };
 
 /// The objects and contexts of one file.
@@ -72,6 +73,8 @@ pub struct Object<'a, T> {
 pub enum Declared<T> {
     Property {
         property: Property<T>,
+        /// The type it is declared with, as written.
+        type_name: String,
         member: Member,
     },
     Signal(Vec<String>),
@@ -349,6 +352,56 @@ impl<'a, T: Copy + Eq> Tree<'a, T> {
         Some((*target, path))
     }
 
+    /// The first step of `path`, written on the object at `index`, that no
+    /// file may write, if one of them is: `Behavior on area.x` writes
+    /// `area`, whose value has the `x`. An object on the way is no part of
+    /// what is written, whoever may write the property that holds it.
+    /// `own`: a property the object itself declares `readonly` counts too,
+    /// as it does for what is given it from elsewhere; its declaration
+    /// gives it its value.
+    pub fn read_only<O: TypeOracle<Type = T>>(
+        &self,
+        types: Types<'_, O>,
+        index: usize,
+        path: &[&str],
+        own: bool,
+    ) -> Option<ReadOnly> {
+        if let ([name], false) = (path, own)
+            && let Some(Declared::Property {
+                property,
+                type_name,
+                ..
+            }) = self.objects[index].declared.get(*name)
+            && property.is_readonly
+            && type_name != "alias"
+        {
+            return None;
+        }
+        Walk::in_tree(types, self).read_only(index, path)
+    }
+
+    /// The first name of `path`, written on the object at `index`, that what
+    /// is before it is known not to have.
+    pub fn missing<O: TypeOracle<Type = T>>(
+        &self,
+        types: Types<'_, O>,
+        index: usize,
+        path: &[&str],
+    ) -> Option<Missing<T>> {
+        Walk::in_tree(types, self).missing(index, path)
+    }
+
+    /// The property `path`, written on the object at `index`, gives a value
+    /// to: past any alias on the way, where that is known.
+    pub fn end<O: TypeOracle<Type = T>>(
+        &self,
+        types: Types<'_, O>,
+        index: usize,
+        path: &[&str],
+    ) -> Option<End<T>> {
+        Walk::in_tree(types, self).end(index, path)
+    }
+
     /// What a handler written on the object handles, if it is one of its own
     /// declarations.
     pub fn own(&self, index: usize, name: &str) -> Option<Own> {
@@ -423,7 +476,9 @@ impl<'a, O: TypeOracle> Analysis<'a, '_, '_, O> {
         }
         let (kind, origin) =
             found.map_or((None, None), |found| (Some(found.kind), Some(found.origin)));
-        let is_template = kind.as_ref().is_some_and(|kind| self.is_template(kind));
+        let is_template = kind
+            .as_ref()
+            .is_some_and(|kind| self.types.is_template(kind));
         let id = object_id(object);
         if let Some(id) = id
             && self.tree.id_in(context, id).is_some()
@@ -455,24 +510,6 @@ impl<'a, O: TypeOracle> Analysis<'a, '_, '_, O> {
         self.types.oracle.special(self.types.base(kind)?)
     }
 
-    /// Whether what is written in an object of `kind` is a template. Only
-    /// `Component` itself is one: a type the runtime derives from it (a
-    /// `DelegateChooser`) is a component where one is expected, but what
-    /// is written in it are objects (its `DelegateChoice`s). An oracle
-    /// without QtQml's `Component` is taken at its word for every type.
-    fn is_template(&self, kind: &Kind<O::Type>) -> bool {
-        if self.special(kind) != Some(Special::Component) {
-            return false;
-        }
-        let Kind::Builtin(ty) = kind else {
-            return true;
-        };
-        self.types
-            .oracle
-            .module_type("QtQml", "Component")
-            .is_none_or(|component| component == *ty)
-    }
-
     fn declarations(&mut self, object: &LjosObject<'a>, index: usize) {
         let id = self.tree.objects[index].id;
         let context = self.tree.objects[index].context;
@@ -488,23 +525,34 @@ impl<'a, O: TypeOracle> Analysis<'a, '_, '_, O> {
                         continue;
                     };
                     let name = declaration.name.name.as_str();
+                    let is_alias = type_name.name.as_simple() == Some("alias");
+                    let type_name_written = type_name.name.to_string();
                     let property = Property {
                         // Qt 6.11: `final property alias` is not final.
-                        is_final: declaration.is_final
-                            && type_name.name.as_simple() != Some("alias"),
+                        is_final: declaration.is_final && !is_alias,
+                        value: (!type_name.is_list)
+                            .then(|| self.types.value_type(&type_name_written))
+                            .flatten(),
                         ..Property::declared(
-                            &type_name.name.to_string(),
+                            &type_name_written,
                             type_name.is_list,
                             declaration.is_readonly,
                         )
                     };
                     let writable = self.assigned.has(name, id) && !declaration.is_readonly;
-                    let member = if type_name.name.as_simple() == Some("alias") {
+                    let member = if is_alias {
                         self.alias(declaration, index, writable)
                     } else {
                         storage(declaration, is_interface, writable)
                     };
-                    declared.insert(name, Declared::Property { property, member });
+                    declared.insert(
+                        name,
+                        Declared::Property {
+                            property,
+                            type_name: type_name_written,
+                            member,
+                        },
+                    );
                 }
                 LjosMember::Signal(signal) => {
                     declared.insert(
@@ -635,6 +683,42 @@ impl<'a, O: TypeOracle> Analysis<'a, '_, '_, O> {
                     self.tree.objects[alias.owner].declared.get_mut(alias.name)
             {
                 *own = member;
+            }
+        }
+        self.alias_values();
+    }
+
+    /// The value type each alias holds, where what it leads to holds one:
+    /// `zz.pixelSize` of an alias of a font is a member of the font. One
+    /// alias may lead to another, in any order.
+    fn alias_values(&mut self) {
+        for _ in 0..ALIASES {
+            let mut found = Vec::new();
+            for (owner, aliases) in &self.tree.aliases {
+                for (name, (target, path)) in aliases {
+                    let path: Vec<&str> = path.split('.').collect();
+                    let known = matches!(
+                        self.tree.objects[*owner].declared.get(name),
+                        Some(Declared::Property { property, .. }) if property.value.is_some()
+                    );
+                    if !known
+                        && let Some(property) = self.tree.property(self.types, *target, &path)
+                        && let Some(value) = property.value.filter(|_| !property.is_list)
+                        && self.types.oracle.is_value(value)
+                    {
+                        found.push((*owner, *name, value));
+                    }
+                }
+            }
+            if found.is_empty() {
+                return;
+            }
+            for (owner, name, value) in found {
+                if let Some(Declared::Property { property, .. }) =
+                    self.tree.objects[owner].declared.get_mut(name)
+                {
+                    property.value = Some(value);
+                }
             }
         }
     }

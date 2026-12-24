@@ -165,9 +165,10 @@ pub trait TypeOracle {
     /// Whether a name written as a member of the type that it does not
     /// have is an error where it is written, not something left for the
     /// running program to find. The oracle says so of a type it describes
-    /// in full, as Qt's table does every type whose members it lists, and
-    /// an application's native type, whose members are all registered. Qt
-    /// fails to make an object a file binds such a name on.
+    /// in full, as Qt's table does every type whose members it lists,
+    /// Ljós's own a value type, and an application's native type, whose
+    /// members are all registered. Qt fails to make an object a file binds
+    /// such a name on.
     fn members_checked(&self, _ty: Self::Type) -> bool {
         false
     }
@@ -634,12 +635,13 @@ impl TypeOracle for QtTypeOracle {
 
     fn members_checked(&self, ty: QtType) -> bool {
         // Ljós's own table describes what the runtime has, which may lack
-        // a member Qt has: a name it does not list may still be right.
-        !ty.0.is_own && self.members_known(ty)
+        // a member Qt has: a name it does not list may still be right. The
+        // members of a value type (`font`, `coordinate`) are all of them.
+        self.members_known(ty) && (!ty.0.is_own || has_value_members(ty))
     }
 
     fn members_warned(&self, ty: QtType) -> bool {
-        ty.0.is_own && self.members_known(ty)
+        self.members_known(ty) && ty.0.is_own && !has_value_members(ty)
     }
 
     fn is_unlisted(&self, ty: QtType) -> bool {
@@ -718,6 +720,11 @@ impl TypeOracle for QtTypeOracle {
     fn is_value(&self, ty: QtType) -> bool {
         ty.0.is_value
     }
+}
+
+/// Whether the type is a value with members: `font`, not `real` or `var`.
+fn has_value_members(ty: QtType) -> bool {
+    ty.0.is_value && !ty.0.properties.is_empty()
 }
 
 fn qt_property(property: &'static qt_types::Property) -> Property<QtType> {

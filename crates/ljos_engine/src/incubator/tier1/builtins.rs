@@ -528,7 +528,7 @@ fn hue(p: f64, q: f64, mut t: f64) -> f64 {
     p
 }
 
-fn hsla(h: f64, s: f64, l: f64, a: f64) -> Value {
+pub(crate) fn hsla(h: f64, s: f64, l: f64, a: f64) -> Value {
     let h = turn(h);
     let s = to16(s) / 65535.0;
     let l = to16(l) / 65535.0;
@@ -554,7 +554,7 @@ fn hsla(h: f64, s: f64, l: f64, a: f64) -> Value {
     )
 }
 
-fn hsva(h: f64, s: f64, v: f64, a: f64) -> Value {
+pub(crate) fn hsva(h: f64, s: f64, v: f64, a: f64) -> Value {
     let h = turn(h) * 6.0;
     let s = to16(s) / 65535.0;
     let v = to16(v) / 65535.0;
