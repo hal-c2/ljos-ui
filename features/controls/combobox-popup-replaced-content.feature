@@ -302,8 +302,8 @@ Feature: The rows of a popup list whose content item was replaced
           function first() { part(0).model = box.delegateModel; part(1).model = null }
           function second() { part(0).model = null; part(1).model = box.delegateModel }
           function load() { part(2).active = true }
-          function loseModel() { part(0).model = null }
-          function destroyList() { part(0).destroy() }
+          function loseModel() { part(0).model = null } function destroyList() { part(0).destroy() }
+          function loseAndClose() { loseModel(); box.popup.close() } function closeAndLose() { box.popup.close(); loseModel() }
           function unload() { part(2).active = false }
           function lend() { outside.model = box.delegateModel }
           function scroll() { outside.contentY = 60 }
@@ -376,6 +376,27 @@ Feature: The rows of a popup list whose content item was replaced
         | search | first | loseModel   |
         | search | first | destroyList |
         | search | load  | unload      |
+
+    @qt-diverges
+    Scenario Outline: The <kind> shows the rows itself at the next opening once the list went as it closed (<goes>)
+      When the method "open" of "root" is called with "<kind>"
+      And 100 milliseconds pass
+      And the method "first" of "root" is called
+      And 100 milliseconds pass
+      And the method "<goes>" of "root" is called
+      And 100 milliseconds pass
+      And the method "open" of "root" is called with "<kind>"
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "r0,r1,r2"
+      And the property "beside" of "root" is 30
+
+      Examples:
+        | kind   | goes         |
+        | combo  | loseAndClose |
+        | combo  | closeAndLose |
+        | search | loseAndClose |
+        | search | closeAndLose |
 
     @qt-parity @api-QtQuick.Controls.ComboBox.delegateModel
     Scenario Outline: A list that went from the open <kind> and is there again has the rows, and none are beside it
