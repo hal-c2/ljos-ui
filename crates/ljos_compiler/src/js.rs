@@ -971,9 +971,11 @@ impl Reader<'_, '_> {
 
     /// `on.member = v`: notes what `on` is, where a write to a value it
     /// holds could be taken back to.
-    fn written_on(&mut self, mut on: &Expression<'_>) {
-        while let Expression::ParenthesizedExpression(inner) = on {
-            on = &inner.expression;
+    fn written_on(&mut self, on: &Expression<'_>) {
+        let mut parens = Vec::new();
+        let mut on = self.unwrap(on, &mut parens);
+        while let Expression::TSTypeAssertion(asserted) = on {
+            on = self.unwrap(&asserted.expression, &mut parens);
         }
         if on.span().start < self.offset {
             return;
@@ -1417,6 +1419,29 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
             }
             _ => {}
         }
+        // `((a as T)! as U) = 1` assigns to `a` too: none of what is around
+        // it is read for its value.
+        let mut inner = it.get_expression();
+        while let Some(on) = inner {
+            self.not_values.push(on.span());
+            inner = match on {
+                Expression::ParenthesizedExpression(n) => Some(&n.expression),
+                Expression::TSAsExpression(n) => Some(&n.expression),
+                Expression::TSSatisfiesExpression(n) => Some(&n.expression),
+                Expression::TSNonNullExpression(n) => Some(&n.expression),
+                Expression::TSTypeAssertion(n) => Some(&n.expression),
+                Expression::TSInstantiationExpression(n) => Some(&n.expression),
+                Expression::StaticMemberExpression(member) if !member.optional => {
+                    self.written_on(&member.object);
+                    None
+                }
+                Expression::ComputedMemberExpression(member) if !member.optional => {
+                    self.written_on(&member.object);
+                    None
+                }
+                _ => None,
+            };
+        }
         walk::walk_simple_assignment_target(self, it);
     }
 
@@ -1838,6 +1863,44 @@ mod tests {
             made("{ (a as Item) = b as Item }"),
             "{ (a) = __ljos_as(b, Item) }"
         );
+        // However much is around it, and wherever it is assigned to.
+        for (text, js) in [
+            ("{ (a as Item as Item) = b }", "{ (a) = b }"),
+            ("{ ((a as Item) as Item) = b }", "{ ((a)) = b }"),
+            ("{ ((a) as Item) = b }", "{ ((a)) = b }"),
+            ("{ ((a as Item)!) = b }", "{ ((a)) = b }"),
+            ("{ (a! as Item) = b }", "{ (a) = b }"),
+            ("{ (a as Item satisfies Item) = b }", "{ (a) = b }"),
+            ("{ (a satisfies Item as Item) = b }", "{ (a) = b }"),
+            ("{ (<Item>(a as Item)) = b }", "{ ((a)) = b }"),
+            ("{ (<Item>a as Item) = b }", "{ (a) = b }"),
+            ("{ (o.p as Item as Item) = b }", "{ (o.p) = b }"),
+            ("{ (o[k] as Item as Item) = b }", "{ (o[k]) = b }"),
+            ("{ (a as Item as Item) += b }", "{ (a) += b }"),
+            ("{ (a as Item as Item)++ }", "{ (a)++ }"),
+            ("{ --(a as Item as Item) }", "{ --(a) }"),
+            ("{ [(a as Item as Item)] = b }", "{ [(a)] = b }"),
+            ("{ [...(a as Item as Item)] = b }", "{ [...(a)] = b }"),
+            (
+                "{ ({ k: (a as Item as Item) = c } = b) }",
+                "{ ({ k: (a) = c } = b) }",
+            ),
+            (
+                "{ for ((a as Item as Item) of b) {} }",
+                "{ for ((a) of b) {} }",
+            ),
+            // What the member is on and its key are values.
+            (
+                "{ ((a as Item).p as Item as Item) = b }",
+                "{ ((__ljos_as(a, Item)).p) = b }",
+            ),
+            (
+                "{ (o[k as Item] as Item as Item) = b }",
+                "{ (o[__ljos_as(k, Item)]) = b }",
+            ),
+        ] {
+            assert_eq!(made(text), js, "{text}");
+        }
         // The value a cast gives is not the member it was read from.
         let analysis =
             analyze_with("(o.f as T)?.()", Form::Expression, &[], &[], As::Cast).unwrap();
@@ -2013,14 +2076,11 @@ mod tests {
         );
     }
 
-    #[test]
-    fn what_a_member_is_written_on_is_noticed() {
-        let text = "{ var v, k = 0; const c = 1; \
-                    a.b.x = 1; (a.c).y += 2; a[k].x++; d.x = 3; v.x = 4; m.x = 5; \
-                    c.x = 6; f().x = 7; this.x = 8; a.Layout.row = 9; [v.y] = [1] }";
-        let analysis = analyze(text, Form::Statement, &["m".to_string()]).unwrap();
+    /// What `text` writes members on.
+    fn written_on(text: &str, args: &[String]) -> Vec<String> {
+        let analysis = analyze_with(text, Form::Statement, args, &[], As::Cast).unwrap();
         let at = |span: &Span| &text[span.start as usize..span.end as usize];
-        let found: Vec<String> = analysis
+        analysis
             .member_writes
             .iter()
             .map(|source| match source {
@@ -2037,9 +2097,16 @@ mod tests {
                 ValueSource::Free(start) => format!("free {}", &text[*start as usize..][..1]),
                 ValueSource::Local { span, name, .. } => format!("local {} {name}", at(span)),
             })
-            .collect();
+            .collect()
+    }
+
+    #[test]
+    fn what_a_member_is_written_on_is_noticed() {
+        let text = "{ var v, k = 0; const c = 1; \
+                    a.b.x = 1; (a.c).y += 2; a[k].x++; d.x = 3; v.x = 4; m.x = 5; \
+                    c.x = 6; f().x = 7; this.x = 8; a.Layout.row = 9; [v.y] = [1] }";
         assert_eq!(
-            found,
+            written_on(text, &["m".to_string()]),
             [
                 "a|.b|b",
                 "a|.c|c",
@@ -2051,6 +2118,30 @@ mod tests {
                 "local v v"
             ]
         );
+    }
+
+    #[test]
+    fn a_member_is_written_through_what_is_typescript_alone() {
+        // Around the member, and around what it is a member of.
+        for (text, on) in [
+            ("{ (a.b.x as real) = 1 }", "a|.b|b"),
+            ("{ (a.b.x as real as real)++ }", "a|.b|b"),
+            ("{ ((a.b.x)!) += 1 }", "a|.b|b"),
+            ("{ (a.b.x satisfies real) = 1 }", "a|.b|b"),
+            ("{ (<real>a.b.x) = 1 }", "a|.b|b"),
+            ("{ [(a.b[\"x\"] as real)] = [1] }", "a|.b|b"),
+            ("{ (a[k].x!) = 1 }", "a[k]1"),
+            ("{ (d.x as real) = 1 }", "free d"),
+            ("{ a.b!.x = 1 }", "a|.b|b"),
+            ("{ a[k]!.x = 1 }", "a[k]1"),
+            ("{ (a.b satisfies point).x = 1 }", "a|.b|b"),
+            ("{ (<point>a.b).x = 1 }", "a|.b|b"),
+            ("{ d!.x = 1 }", "free d"),
+        ] {
+            assert_eq!(written_on(text, &[]), [on], "{text}");
+        }
+        // What a cast gives is read from no member.
+        assert!(written_on("{ (a.b as point).x = 1 }", &[]).is_empty());
     }
 
     #[test]
