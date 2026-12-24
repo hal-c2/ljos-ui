@@ -736,11 +736,11 @@ fn present(engine: &Engine, win: ObjectId, show: Option<i32>) {
             }
         });
     });
-    // In a container the keys stay where they are.
-    if !hosted && st.container.get().is_none() {
+    if !hosted {
         match (was, show.is_some()) {
             (false, true) => shown_focus(engine, win, &st),
-            (true, false) => hidden_focus(engine, win, &st),
+            // Hidden in a container it keeps the keys, as in Qt.
+            (true, false) if st.container.get().is_none() => hidden_focus(engine, win, &st),
             _ => {}
         }
     }
@@ -852,12 +852,13 @@ fn apply_limits(engine: &Engine, win: ObjectId) {
 }
 
 /// `close()`, and what the user's close button does. Whether the window
-/// closed. A window that was never shown is not asked.
+/// closed. A window that was never shown is not asked, nor is one in a
+/// container, which has no close button and which `close()` leaves alone.
 pub(crate) fn close(engine: &Engine, win: ObjectId) -> bool {
     let Some(st) = state_of(engine, win) else {
         return false;
     };
-    if !st.surfaced.get() {
+    if !st.surfaced.get() || st.container.get().is_some() {
         return false;
     }
     let event = CloseEvent {
