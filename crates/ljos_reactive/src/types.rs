@@ -171,6 +171,11 @@ pub enum Diagnostic {
     /// A binding's new value reached the binding again through its
     /// observers. The other members of the cycle were evaluated once
     /// against that value and the binding was not run again.
+    ///
+    /// Or each run of a property's binding gave the property another, up to
+    /// [`Options::max_reruns_per_flush`] in one read: the property keeps the
+    /// value it had, and the last one runs at the next change of what the
+    /// property followed before.
     #[error("binding loop detected for {node:?} (cycle: {cycle:?})")]
     BindingLoop {
         /// The binding whose change came back to it. Of a cycle's members
@@ -243,7 +248,8 @@ pub struct Options<V> {
     /// Evaluate every binding eagerly (the `--eager` debug mode used for
     /// differential testing against Qt). Observable results must not change.
     pub eager: bool,
-    /// Per-node cap on effect re-runs within one flush (handler ping-pong).
+    /// Per-node cap on effect re-runs within one flush (handler ping-pong),
+    /// and on the bindings of a property that replace each other in one read.
     pub max_reruns_per_flush: u32,
     /// How many undelivered diagnostics are kept when no handler is set.
     pub max_retained_diagnostics: usize,

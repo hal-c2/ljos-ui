@@ -371,6 +371,194 @@ fn assignment_breaks_binding_and_qt_binding_reinstalls() {
     assert_eq!(g.base_provenance(x), Some(Provenance::Bound));
 }
 
+/// `x` gives 10, and 50 where `n` is 2, once `replace` has given it
+/// something else.
+fn replaced_at_two(
+    g: &Graph<i64>,
+    replace: impl Fn(&Graph<i64>, NodeId, NodeId) -> i64 + 'static,
+) -> (NodeId, NodeId, Rc<Cell<u32>>) {
+    let n = g.property(g.root(), 1).unwrap();
+    let x = g.property(g.root(), 0).unwrap();
+    let runs = counter();
+    let c = runs.clone();
+    g.bind(x, move |g| {
+        c.set(c.get() + 1);
+        if g.get(n) == 2 { replace(g, x, n) } else { 10 }
+    })
+    .unwrap();
+    (n, x, runs)
+}
+
+fn both_modes() -> [Graph<i64>; 2] {
+    [false, true].map(|eager| {
+        Graph::with_options(Options {
+            eager,
+            ..Options::default()
+        })
+    })
+}
+
+#[test]
+fn a_binding_put_on_by_the_one_it_replaces_is_what_the_reader_gets() {
+    for g in both_modes() {
+        let (n, x, runs) = replaced_at_two(&g, |g, x, n| {
+            g.bind(x, move |g| g.get(n) * 100).unwrap();
+            50
+        });
+        // Read alone, through others, and by an effect.
+        let next = g.binding(g.root(), 0, move |g| g.get(x) + 1).unwrap();
+        let after = g.binding(g.root(), 0, move |g| g.get(next) + 1).unwrap();
+        let seen = log();
+        let s = seen.clone();
+        g.effect(g.root(), move |g| s.borrow_mut().push(g.get(after)))
+            .unwrap();
+        for (to, is) in [(1, 10), (2, 200), (3, 300), (9, 900)] {
+            g.set(n, to);
+            assert_eq!(g.get(after), is + 2, "{to}");
+            assert_eq!(g.get(x), is, "{to}");
+        }
+        assert_eq!(*seen.borrow(), [12, 202, 302, 902]);
+        assert_eq!(runs.get(), 2);
+        assert_eq!(g.take_diagnostics(), []);
+    }
+}
+
+#[test]
+fn a_binding_that_gives_what_the_one_it_replaced_gave_goes_on_being_followed() {
+    for g in both_modes() {
+        let (n, x, _) = replaced_at_two(&g, |g, x, n| {
+            g.bind(x, move |g| g.get(n) * 5).unwrap();
+            50
+        });
+        let next = g.binding(g.root(), 0, move |g| g.get(x) + 1).unwrap();
+        for (to, is) in [(1, 11), (2, 11), (3, 16)] {
+            g.set(n, to);
+            assert_eq!(g.get(next), is, "{to}");
+        }
+    }
+}
+
+#[test]
+fn each_binding_of_a_chain_that_replace_each_other_runs_once() {
+    fn chain(g: &Graph<i64>, x: NodeId, n: NodeId, left: i64, runs: Rc<Cell<u32>>) {
+        g.bind(x, move |g| {
+            runs.set(runs.get() + 1);
+            if left > 0 {
+                chain(g, x, n, left - 1, runs.clone());
+            }
+            g.get(n) * 10 + left
+        })
+        .unwrap();
+    }
+    for g in both_modes() {
+        let n = g.property(g.root(), 2).unwrap();
+        let x = g.property(g.root(), 0).unwrap();
+        let runs = counter();
+        chain(&g, x, n, 4, runs.clone());
+        assert_eq!((g.get(x), runs.get()), (20, 5));
+        g.set(n, 3);
+        assert_eq!((g.get(x), runs.get()), (30, 6));
+        assert_eq!(g.take_diagnostics(), []);
+    }
+}
+
+#[test]
+fn bindings_that_replace_each_other_without_end_are_stopped() {
+    fn endless(g: &Graph<i64>, x: NodeId, n: NodeId, runs: Rc<Cell<u32>>) {
+        g.bind(x, move |g| {
+            runs.set(runs.get() + 1);
+            let now = g.get(n);
+            if now == 2 {
+                endless(g, x, n, runs.clone());
+            }
+            now * 10
+        })
+        .unwrap();
+    }
+    // Lazy only: eager, each runs inside the one before.
+    let g = Graph::new();
+    let n = g.property(g.root(), 1).unwrap();
+    let x = g.property(g.root(), 0).unwrap();
+    let runs = counter();
+    endless(&g, x, n, runs.clone());
+    assert_eq!(g.get(x), 10);
+    g.set(n, 2);
+    assert_eq!(g.get(x), 10, "it keeps what it had");
+    let cap = Options::<i64>::default().max_reruns_per_flush;
+    assert_eq!(runs.get(), 1 + cap);
+    assert!(matches!(
+        g.take_diagnostics()[..],
+        [Diagnostic::BindingLoop { node, .. }] if node == x
+    ));
+    assert_eq!(g.get(x), 10);
+    assert_eq!(runs.get(), 1 + cap, "a read does not start it again");
+    g.set(n, 3);
+    assert_eq!(g.get(x), 30, "a change does");
+    assert_eq!(g.take_diagnostics(), []);
+}
+
+#[test]
+fn what_a_replaced_binding_read_is_no_loop_of_the_new_one() {
+    for g in both_modes() {
+        // It read its own value before it was replaced...
+        let (n, before, _) = replaced_at_two(&g, |g, x, n| {
+            let old = g.get(x);
+            g.bind(x, move |g| g.get(n) * 100).unwrap();
+            old
+        });
+        // ...or after, which is then the new one's.
+        let (m, after, _) = replaced_at_two(&g, |g, x, n| {
+            g.bind(x, move |g| g.get(n) * 100).unwrap();
+            assert_eq!(g.get(x), 200);
+            1
+        });
+        for (to, is) in [(1, 10), (2, 200), (3, 300), (9, 900)] {
+            g.set(n, to);
+            g.set(m, to);
+            assert_eq!((g.get(before), g.get(after)), (is, is), "{to}");
+        }
+        assert_eq!(g.take_diagnostics(), []);
+    }
+}
+
+#[test]
+fn a_value_a_binding_writes_over_itself_stays() {
+    for g in both_modes() {
+        let (n, x, runs) = replaced_at_two(&g, |g, x, _| {
+            g.set(x, 70);
+            50
+        });
+        let next = g.binding(g.root(), 0, move |g| g.get(x) + 1).unwrap();
+        for (to, is) in [(1, 11), (2, 71), (3, 71)] {
+            g.set(n, to);
+            assert_eq!(g.get(next), is, "{to}");
+        }
+        assert_eq!(runs.get(), 2);
+        assert!(!g.is_bound(x));
+    }
+}
+
+#[test]
+fn a_binding_is_told_whether_it_is_the_one_running() {
+    let g = Graph::<i64>::new();
+    let x = g.property(g.root(), 0).unwrap();
+    let told = log();
+    let t = told.clone();
+    g.bind(x, move |g| {
+        let look = |g: &Graph<i64>| (g.written_is_running(x), g.is_reading(x));
+        t.borrow_mut().push(look(g));
+        t.borrow_mut().push(g.untrack(|| look(g)));
+        g.bind(x, |_| 1).unwrap();
+        t.borrow_mut().push(look(g));
+        0
+    })
+    .unwrap();
+    assert_eq!((g.written_is_running(x), g.is_reading(x)), (false, false));
+    assert_eq!(g.get(x), 1);
+    assert_eq!(*told.borrow(), [(true, true), (true, false), (false, true)]);
+    assert_eq!((g.written_is_running(x), g.is_reading(x)), (false, false));
+}
+
 #[test]
 fn animation_write_keeps_binding() {
     let g = Graph::new();

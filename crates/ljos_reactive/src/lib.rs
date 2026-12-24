@@ -82,8 +82,11 @@
 //! goes on to the next binding and ends at the bound property. A runtime
 //! that works such values out as bindings of their own marks them
 //! ([`Graph::set_placed`]): a loop that closes at one goes on to the next
-//! binding the change reaches, which runs once more and ends it. Effects that
-//! keep re-dirtying each other are capped per flush
+//! binding the change reaches, which runs once more and ends it. A binding
+//! that is given another while it runs gives nothing: the new one runs
+//! before whoever read the property goes on. Bindings that replace each
+//! other without end are stopped at the cap effects have, and reported as a
+//! loop. Effects that keep re-dirtying each other are capped per flush
 //! ([`Diagnostic::RerunLimit`]).
 //!
 //! **Frozen scopes.** An effect owned by a frozen scope is parked when its

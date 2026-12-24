@@ -182,6 +182,21 @@ impl Engine {
             }
             return self.bind_members(to, tp, members, internal, Free::First);
         }
+        if self.in_members_run(to, tp, &members) {
+            let ty = self.check_member(to, tp, &member)?;
+            self.check_given(to, tp, internal)?;
+            let v = self.plain(v);
+            // What this run has given, which may not show yet.
+            let stands = members.borrow().stands();
+            let whole = stands.unwrap_or_else(|| self.value_written_on(to, tp));
+            let whole = whole.given_member(&ty, &member, &v)?;
+            {
+                let mut m = members.borrow_mut();
+                m.end_whole(whole);
+                m.fix(&member, v);
+            }
+            return self.show_members(to, tp, &members);
+        }
         // What the change sets off waits until the others are bound again:
         // a handler may give the property something else, which stays.
         self.batch(|| {
@@ -208,13 +223,34 @@ impl Engine {
         free: Free,
     ) -> Result<(), EngineError> {
         let ty = self.check_member(to, tp, &member)?;
-        let members = self.members_bound(to, tp).unwrap_or_else(|| {
+        let give = Give::Fn(Rc::new(RefCell::new(f)));
+        let bound = self.members_bound(to, tp);
+        if let Some(members) = &bound
+            && self.in_members_run(to, tp, members)
+        {
+            self.check_given(to, tp, internal)?;
+            return self.follow_in_run(to, tp, members, &member, give);
+        }
+        let members = bound.unwrap_or_else(|| {
             let now = self.value_written_on(to, tp);
             Rc::new(RefCell::new(ValueMembers::on_value(ty, now)))
         });
-        members
-            .borrow_mut()
-            .follow(&member, Give::Fn(Rc::new(RefCell::new(f))));
+        members.borrow_mut().follow(&member, give);
         self.bind_members(to, tp, members, internal, free)
+    }
+
+    /// Whether `obj`'s `prop` may be given a member, where what is given
+    /// goes into a binding that is there already.
+    fn check_given(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        internal: bool,
+    ) -> Result<(), EngineError> {
+        if !internal && self.is_read_only(obj, prop) {
+            let name = self.describe(obj, prop).1;
+            return Err(EngineError::ReadOnly(name.to_string()));
+        }
+        Ok(())
     }
 }
