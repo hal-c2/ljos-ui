@@ -161,16 +161,14 @@ fn follows(engine: &Engine, obj: ObjectId, host: Host) -> bool {
 /// change, so the host follows it ([`ljos_quick::follow_data`]) to hear
 /// of a resource put straight into the content item.
 fn mirror_content(engine: &Engine, obj: ObjectId, host: Host) -> Result<(), EngineError> {
-    let ci = object(engine, obj, host.content_item).filter(|c| is_item(engine, *c));
-    // What the two lists have to change by, and not the lists: the content
-    // item may have thousands of children, and one of them comes.
-    let change = |from: PropIndex, tracked: bool, to: PropIndex| {
-        let read = || ci.map(|ci| engine.read(ci, from));
-        let content = if tracked {
-            read()
-        } else {
-            engine.untrack(read)
-        };
+    // What a list has to change by, and not the list: the content item may
+    // have thousands of children, and one of them comes. Worked out right
+    // before the list is changed by it, and from the content item there is
+    // then: whoever is told of a change may make another.
+    let change = |from: PropIndex, to: PropIndex| {
+        let content = object(engine, obj, host.content_item)
+            .filter(|c| is_item(engine, *c))
+            .map(|ci| engine.read(ci, from));
         let entries = match &content {
             Some(Value::List(l)) => l.as_slice(),
             _ => &[],
@@ -181,15 +179,18 @@ fn mirror_content(engine: &Engine, obj: ObjectId, host: Host) -> Result<(), Engi
             .filter(|o| engine.is_alive(*o));
         engine.list_difference(obj, to, alive)
     };
-    let children = change(Item::CHILDREN.index, true, host.content_children);
-    let data = change(Item::DATA.index, false, host.content_data);
+    let children = change(Item::CHILDREN.index, host.content_children);
     engine.untrack(|| {
-        for (prop, change) in [(host.content_children, children), (host.content_data, data)] {
-            if let Some(change) = change {
-                engine.list_splice(obj, prop, &change)?;
+        // Whoever is told of the one list finds the other changed (qml6).
+        engine.batch(|| -> Result<(), EngineError> {
+            if let Some(change) = children {
+                engine.list_splice(obj, host.content_children, &change)?;
             }
-        }
-        Ok(())
+            if let Some(change) = change(Item::DATA.index, host.content_data) {
+                engine.list_splice(obj, host.content_data, &change)?;
+            }
+            Ok(())
+        })
     })
 }
 
