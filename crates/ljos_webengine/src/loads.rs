@@ -37,6 +37,9 @@ struct Told {
     /// A load of this address was stopped, and it may be this one or another
     /// of the same address: the frame stopping says which.
     stopped: bool,
+    /// The browser is told to stop the request on its way, to be asked for
+    /// the page anew: the frame stopping once is no end of this load.
+    halted: bool,
 }
 
 /// A load the view was told ended, or was never told of, that Chromium may
@@ -195,6 +198,7 @@ impl Loads {
         if let Some(told) = &mut self.told {
             told.is_in = true;
             told.stopped = false;
+            told.halted = false;
         }
         self.gone.clear();
         out
@@ -313,6 +317,15 @@ impl Loads {
         let mut out = Vec::new();
         self.busy = busy;
         let next = self.next.take();
+        if let Some(told) = &mut self.told
+            && std::mem::take(&mut told.halted)
+            && !busy
+        {
+            // What was said of the request before may still come late, so
+            // it stays gone.
+            told.stopped = false;
+            return out;
+        }
         if busy {
             // Where to is not said here, and the frame's address is still
             // the page's before: the load is told of once it is known. A
@@ -393,6 +406,9 @@ impl Loads {
     /// The view is told to stop what it loads.
     pub(crate) fn stopping(&mut self) {
         self.stops = self.stops.wrapping_add(1);
+        if let Some(told) = &mut self.told {
+            told.halted = false;
+        }
     }
 
     /// Whether a page of the view's was ever in the frame.
@@ -428,6 +444,15 @@ impl Loads {
         self.status = None;
     }
 
+    /// [`Loads::again`], by a browser told to stop the request on its way
+    /// and then to go to the page as if for the first time.
+    pub(crate) fn anew(&mut self) {
+        self.again();
+        if let Some(told) = self.told.as_mut().filter(|t| !t.is_in) {
+            told.halted = true;
+        }
+    }
+
     fn is_gone(&self, url: &str) -> bool {
         self.gone.iter().any(|g| same_url(&g.url, url))
     }
@@ -441,6 +466,7 @@ impl Loads {
             by_view,
             is_in: false,
             stopped: false,
+            halted: false,
         };
         if let Some(old) = self.told.replace(new) {
             out.push(ended(&old.url, LoadStatus::Stopped, ERR_ABORTED));
@@ -1059,6 +1085,75 @@ mod tests {
             .step(|l| l.loading(false, ""))
             .says(&["start a", "Stopped a -3"]);
         assert!(!heard.loads.under_way());
+    }
+
+    /// The first page, whose request the browser is told to stop before it
+    /// is asked for the page anew.
+    fn asked_anew() -> Heard {
+        let mut heard = Heard::default();
+        heard.go(A).step(|l| l.loading(true, ""));
+        heard.loads.anew();
+        heard
+    }
+
+    #[test]
+    fn a_first_page_s_request_stopped_to_ask_anew_is_no_end_of_its_load() {
+        let mut heard = asked_anew();
+        heard
+            .step(|l| l.failed(A, -3, ""))
+            .step(|l| l.loading(false, ""));
+        assert!(heard.loads.waiting(), "the page is still on its way");
+        heard
+            .step(|l| l.loading(true, ""))
+            .arrives(A)
+            .says(&["start a", "Succeeded a 200"]);
+        assert!(!heard.loads.under_way());
+        // The frame stopped and started before either was said.
+        asked_anew()
+            .step(|l| l.failed(A, -3, ""))
+            .arrives(A)
+            .says(&["start a", "Succeeded a 200"]);
+        // Reloaded twice.
+        let mut heard = asked_anew();
+        heard
+            .step(|l| l.failed(A, -3, ""))
+            .step(|l| l.loading(false, ""))
+            .step(|l| l.loading(true, ""));
+        heard.loads.anew();
+        heard
+            .step(|l| l.failed(A, -3, ""))
+            .step(|l| l.loading(false, ""))
+            .step(|l| l.loading(true, ""))
+            .arrives(A)
+            .says(&["start a", "Succeeded a 200"]);
+    }
+
+    #[test]
+    fn a_first_page_asked_for_anew_still_ends_as_any_other() {
+        // The one asked for last is stopped, by the page or the network.
+        let mut heard = asked_anew();
+        heard
+            .step(|l| l.failed(A, -3, ""))
+            .step(|l| l.loading(false, ""))
+            .step(|l| l.loading(true, ""))
+            .step(|l| l.failed(A, -3, ""))
+            .step(|l| l.loading(false, ""))
+            .says(&["start a", "Stopped a -3"]);
+        assert!(!heard.loads.under_way());
+        // The view stops it before the browser says a word.
+        let mut heard = asked_anew();
+        heard.loads.stopping();
+        heard
+            .step(|l| l.failed(A, -3, ""))
+            .step(|l| l.loading(false, ""))
+            .says(&["start a", "Stopped a -3"]);
+        // The view goes elsewhere: that load's end is its own.
+        let mut heard = asked_anew();
+        heard
+            .go(B)
+            .step(|l| l.failed(B, -3, ""))
+            .step(|l| l.loading(false, ""))
+            .says(&["start a", "Stopped a -3", "start b", "Stopped b -3"]);
     }
 
     #[test]
