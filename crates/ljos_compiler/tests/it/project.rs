@@ -737,6 +737,108 @@ fn a_shader_and_declarations_that_cannot_be_read_are_said_to_be() {
     );
 }
 
+/// The type a shader is is not known without its text, so why it was not
+/// read is said first, at the import.
+#[test]
+fn a_shader_that_cannot_be_read_is_an_error_where_it_is_imported() {
+    let dir = tempfile::tempdir().unwrap();
+    write_tree(
+        dir.path(),
+        &[
+            (
+                "Main.ljos",
+                "import Ljos.Ui\nimport \"glow.frag\" as Glow\nItem { Glow { } }\n",
+            ),
+            (
+                "Old.qml",
+                "import QtQuick\nimport \"shaders/ripple.wgsl\" as Ripple\nItem { Ripple { } }\n",
+            ),
+            (
+                "ui/Card.ljos",
+                "import Ljos.Ui\nimport \"../shaders/ripple.wgsl\" as Ripple\nItem { Ripple { } }\n",
+            ),
+            // One that is read, and one that is not there.
+            (
+                "Still.ljos",
+                "import Ljos.Ui\nimport \"still.wgsl\" as Still\nItem { Still { } }\n",
+            ),
+            (
+                "still.wgsl",
+                "@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }\n",
+            ),
+            (
+                "Gone.ljos",
+                "import Ljos.Ui\nimport \"gone.frag\" as Gone\nItem { Gone { } }\n",
+            ),
+        ],
+    );
+    std::fs::create_dir(dir.path().join("shaders")).unwrap();
+    for name in ["glow.frag", "shaders/ripple.wgsl"] {
+        std::fs::write(dir.path().join(name), NOT_TEXT).unwrap();
+    }
+    let importers = [
+        ("Main.ljos", "glow.frag"),
+        ("Old.qml", "shaders/ripple.wgsl"),
+        ("ui/Card.ljos", "../shaders/ripple.wgsl"),
+    ];
+    let told = |name: &str, path: &str, of: &[ljos_compiler::Diagnostic]| {
+        let first = of.first().expect(name);
+        assert_eq!(
+            (first.code, first.message.as_str(), first.span.line),
+            (
+                Code::ScriptUnavailable,
+                format!("the shader \"{path}\" is unavailable: it is not UTF-8").as_str(),
+                2
+            ),
+            "{name}: {of:?}"
+        );
+        assert!(
+            of[1..].iter().any(|d| d.code == Code::UnknownType),
+            "{name}: {of:?}"
+        );
+    };
+    let roots = [dir.path()];
+    for files in [
+        ljos_compiler::compile_roots_to_run(&roots, Runtime::new()).unwrap(),
+        ljos_compiler::compile_roots_with(&roots, Runtime::new()).unwrap(),
+    ] {
+        let of = |name: &str| match &files.iter().find(|f| f.name() == name).expect(name).result {
+            Ok(compiled) => compiled.diagnostics.clone(),
+            Err(diagnostics) => diagnostics.clone(),
+        };
+        for (name, path) in importers {
+            told(name, path, &of(name));
+        }
+        for name in ["glow.frag", "shaders/ripple.wgsl"] {
+            let of = of(name);
+            assert_eq!(of.len(), 1, "{name}: {of:?}");
+            assert_eq!(
+                (of[0].code, of[0].message.as_str()),
+                (Code::LeftOut, "not UTF-8")
+            );
+        }
+        let codes = |name: &str| of(name).iter().map(|d| d.code).collect::<Vec<_>>();
+        let still = codes("Still.ljos");
+        assert!(!still.contains(&Code::ScriptUnavailable), "{still:?}");
+        assert!(!still.contains(&Code::UnknownType), "{still:?}");
+        let gone = codes("Gone.ljos");
+        assert!(!gone.contains(&Code::ScriptUnavailable), "{gone:?}");
+        assert!(gone.contains(&Code::UnknownType), "{gone:?}");
+    }
+
+    // One read as its files are reached says the same of each.
+    let mut on_demand = ljos_compiler::Project::open(dir.path(), Runtime::new()).unwrap();
+    for (name, path) in importers {
+        let key = name.rsplit_once('.').unwrap().0;
+        on_demand.reach(key);
+        let of = match ljos_compiler::compile_file(&on_demand, key) {
+            Ok(compiled) => compiled.diagnostics,
+            Err(diagnostics) => diagnostics,
+        };
+        told(name, path, &of);
+    }
+}
+
 #[test]
 fn a_script_that_cannot_be_read_is_said_to_be_where_a_later_directorys_is_read() {
     let top = tempfile::tempdir().unwrap();
