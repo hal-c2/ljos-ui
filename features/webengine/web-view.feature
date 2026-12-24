@@ -1484,7 +1484,10 @@ Feature: A web page in a WebEngineView
       | reloaded as it starts    | reload()                                  |
       | once the server is asked | other.url = "$SERVER/when-held/from.html" |
 
-  @api-QtWebEngine.WebEngineView.reload @api-QtWebEngine.WebEngineView.newWindowRequested
+  # Qt 6 says first that the blank page a new window starts on is loaded, a
+  # load the program never asked for, and Ljós does not: "202" there. The
+  # reload itself is the same on both.
+  @qt-diverges @api-QtWebEngine.WebEngineView.reload @api-QtWebEngine.WebEngineView.newWindowRequested
   Scenario: A window a page opened that is reloaded while its page is on its way asks for it again
     Given the web server serves the text file "opener.html":
       """
