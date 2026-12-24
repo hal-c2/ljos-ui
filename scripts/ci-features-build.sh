@@ -9,19 +9,24 @@
 # read by scripts/kept_programs.py): no file is named here, so a new one is found as it is. The
 # set on the shared runtime is laid out in <dir>/set when one of them reads it.
 #
+# With --lint, features:lint runs as soon as its program is built, before the set and the scenarios,
+# and one that fails ends the build: it takes minutes, and an error in a feature file's text would
+# otherwise be said after the hour the ledger takes. For the quick tier's features job; in the main
+# check the lint is a job of its own, so that an error there costs no shard its result.
+#
 # With --bundled, only the scenarios that run the bundle to build a program as it ships one (LTO,
 # stripped), into a <dir> an earlier run of this script built: ci.yml runs them as a step of their
 # own, with a bound of its own, after the step that builds the rest, so that neither step's bound
 # has to cover both (#1448).
 #
-#     scripts/ci-features-build.sh [--bundled] <dir> [files…]
+#     scripts/ci-features-build.sh [--bundled | --lint] <dir> [files…]
 set -euo pipefail
-usage="scripts/ci-features-build.sh [--bundled] <dir> [files…]"
-bundled=''
-if [ "${1:-}" = --bundled ]; then
-  bundled=1
-  shift
-fi
+usage="scripts/ci-features-build.sh [--bundled | --lint] <dir> [files…]"
+bundled='' lint=''
+case "${1:-}" in
+  --bundled) bundled=1; shift ;;
+  --lint) lint=1; shift ;;
+esac
 bin="${1:?$usage}"
 shift
 # Ljós's own crates at opt-level 1, where Cargo.toml leaves them at 0 for the debugger. The ledger
@@ -40,6 +45,10 @@ build() {
     --bin features-lint --example packed_log
   cp target/debug/ljos target/debug/ljos-fuzz target/debug/features-lint \
     target/debug/examples/packed_log "$bin/"
+  if [ -n "$lint" ] && ! "$bin/features-lint"; then
+    echo "::error title=features:lint::the feature files do not pass features:lint, so no scenario ran; its errors are in the log of this step"
+    exit 1
+  fi
   # The set the scenarios read and run: a program, the shared runtime and Rust's standard
   # library, built as one ships. A debug runtime builds no faster and weighs 2.5 times as much
   # in the artifact every shard downloads. It takes longer than all of the above, so it is built

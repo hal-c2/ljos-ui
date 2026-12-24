@@ -485,12 +485,15 @@ jobs:
         with:
           rust: ${{ env.QUICK }}
           typescript: "true"
-      - id: programs
-        if: env.QUICK == 'true'
-        timeout-minutes: 60
-        run: read -ra files <<< "$FILES" && scripts/ci-features-build.sh "$RUNNER_TEMP/bin" "${files[@]}"
+      # The lint runs in here, as soon as its program is built: after the scenarios, one line of a
+      # feature file failed a pull request an hour later than it could have. `features-build`'s 60
+      # min for the build and 10 for the lint, which takes about 4.
+      - if: env.QUICK == 'true'
+        timeout-minutes: 70
+        run: read -ra files <<< "$FILES" && scripts/ci-features-build.sh ${LINT:+--lint} "$RUNNER_TEMP/bin" "${files[@]}"
         env:
           FILES: ${{ matrix.shard.files }}
+          LINT: ${{ needs.changes.outputs.lint == 'true' && 'true' || '' }}
       # The programs the bundle builds as it ships them, each a fat-LTO link and its scenario, with
       # a bound of their own (#1448); nothing when no file has one.
       - if: env.QUICK == 'true'
@@ -535,10 +538,6 @@ jobs:
           LJOS_DYLIB_PROGRAMS: ${{ runner.temp }}/bin/programs
           # The quick tier has Rust, and would build what the main check's shards then miss.
           LJOS_FEATURES_NO_BUILD: "1"
-      # After the scenarios, and whatever they did: in the main check the lint is a job of its own.
-      - if: ${{ !cancelled() && steps.programs.outcome == 'success' && needs.changes.outputs.lint == 'true' }}
-        timeout-minutes: 10
-        run: '"$RUNNER_TEMP/bin/features-lint"'
       # Fail fast (the header): a `failed: <job>` check run keeps the failure, then the run is
       # cancelled and its other jobs' runners go back to the queue.
       - if: failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
