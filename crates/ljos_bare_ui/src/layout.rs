@@ -650,6 +650,11 @@ struct Cell_ {
     align: i32,
     /// A box itself: arranged right after it got its size.
     layout: bool,
+    /// Along each axis, whether the size is the child's own: the box reads
+    /// it and never writes it. What it read may be gone by the time it
+    /// arranges: a sibling grew since, and a binding on this child's size
+    /// followed it.
+    keeps: [bool; 2],
 }
 
 /// Everything arranging needs, worked out by measuring. Two equal plans
@@ -852,21 +857,27 @@ fn polish_layout(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
 /// size changed since it last gave one, leaving a binding the program put on
 /// it, as the desktop's layouts do: measuring again because the binding
 /// changed leaves its value (features/layouts/implicit-size-binding.feature).
+///
+/// Both are given before anyone hears of either: a handler of the width that
+/// lays the box out again gives its newer height after this one, never
+/// before it.
 fn show_implicit_size(e: &Engine, obj: ObjectId, hints: &[Total; 2]) -> Result<(), EngineError> {
     let pref = [hints[H].pref, hints[V].pref];
     let before = state(e, obj, |s| s.shown.replace(pref))?;
-    for (axis, p) in [
-        (H, Item::IMPLICIT_WIDTH.index),
-        (V, Item::IMPLICIT_HEIGHT.index),
-    ] {
-        let v = Value::Real(pref[axis]);
-        let same = before.is_some_and(|b| b[axis].to_bits() == pref[axis].to_bits());
-        if same || e.untrack(|| e.read(obj, p)).change_equals(&v) {
-            continue;
+    e.batch(|| {
+        for (axis, p) in [
+            (H, Item::IMPLICIT_WIDTH.index),
+            (V, Item::IMPLICIT_HEIGHT.index),
+        ] {
+            let v = Value::Real(pref[axis]);
+            let same = before.is_some_and(|b| b[axis].to_bits() == pref[axis].to_bits());
+            if same || e.untrack(|| e.read(obj, p)).change_equals(&v) {
+                continue;
+            }
+            e.write_internal(obj, p, v, WriteKind::Layout)?;
         }
-        e.write_internal(obj, p, v, WriteKind::Layout)?;
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// Writes what a box chose for a child, its place or its size. As in Qt
@@ -1149,6 +1160,7 @@ fn measure(e: &Engine, obj: ObjectId) -> Result<bool, EngineError> {
             margins: a.margins,
             align: aligned_in_cell(a.align, item_alignment),
             layout: nested,
+            keeps: [H, V].map(|axis| !follows[axis] && !managed(&a, axis)),
         });
         wants.push(Want {
             row: a.row,
@@ -1224,7 +1236,10 @@ fn measure(e: &Engine, obj: ObjectId) -> Result<bool, EngineError> {
         changed
     })?;
     show_implicit_size(e, obj, &hints)?;
-    show_own_minimum(e, obj, &hints)?;
+    // A handler of that size may have laid the box out again: its least is
+    // of what that pass measured.
+    let least = state(e, obj, |s| s.hints)?;
+    show_own_minimum(e, obj, &least)?;
     Ok(changed)
 }
 
@@ -1286,13 +1301,21 @@ fn arrange(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     let done = e.batch(|| -> Result<(), EngineError> {
         // A child that is gone takes no place in the index a transition
         // reads, as it takes none in a positioner's.
-        let live = placed.iter().filter(|(c, _)| e.is_alive(*c));
-        for (i, (c, g)) in live.enumerate() {
+        let live = (placed.iter().enumerate()).filter(|(_, (c, _))| e.is_alive(*c));
+        for (i, (cell, (c, g))) in live.enumerate() {
             let gives = given_to(e, *c)
                 .filter(|g| g.by == obj)
                 .map_or([false; 2], |g| g.at.map(|v| !v.is_nan()));
+            let keeps = (plan.cells.get(cell))
+                .filter(|cell| cell.item == *c)
+                .map_or([false; 2], |cell| cell.keeps);
             let sides = [Item::WIDTH.index, Item::HEIGHT.index];
-            for ((p, v), given) in sides.into_iter().zip(&g[2..]).zip(gives) {
+            for (((p, v), given), keeps) in sides.into_iter().zip(&g[2..]).zip(gives).zip(keeps) {
+                if keeps {
+                    // Its own size, as it was measured: written back, it
+                    // would hide what its binding gave it since.
+                    continue;
+                }
                 if given {
                     write_given_size(e, *c, p, Value::Real(*v))?;
                 } else {
@@ -1578,7 +1601,7 @@ fn line(
         }
     };
     let hints = [fixed(H), fixed(V)];
-    let changed = state(e, obj, |s| {
+    let (changed, runs) = state(e, obj, |s| {
         let changed = s.hints != hints;
         s.hints = hints;
         s.plan = None;
@@ -1591,10 +1614,19 @@ fn line(
         s.check = false;
         s.arranged = None;
         s.runs += 1;
-        changed
+        (changed, s.runs)
     })?;
     show_implicit_size(e, obj, &hints)?;
-    show_own_minimum(e, obj, &hints)?;
+    // A handler of that size may have laid the box out again: its least is
+    // of what that pass measured.
+    let least = state(e, obj, |s| s.hints)?;
+    show_own_minimum(e, obj, &least)?;
+    // A handler of the size just given may have laid the box out again,
+    // from what its children are now: that pass placed them, and placing
+    // them here from the sizes read before would undo it.
+    if state(e, obj, |s| s.runs)? != runs {
+        return Ok(changed);
+    }
     let sides = [Item::WIDTH.index, Item::HEIGHT.index];
     let mut pass = crate::positioner::begin_pass(e, obj, transitions(e, obj));
     let done = e.batch(|| -> Result<(), EngineError> {
@@ -1604,11 +1636,12 @@ fn line(
             p[main] = if rtl { room - at - s[main] } else { at } + lead[main];
             p[cross] = lead[cross];
             at += s[main] + spacing;
+            // Only a size the box gives is written: one it read is the
+            // child's own, and may have moved on since through a binding
+            // that followed what this pass wrote before it.
             for ((prop, v), given) in sides.iter().zip([s[0], s[1]]).zip(*given) {
                 if given {
                     write_given_size(e, *c, *prop, Value::Real(v))?;
-                } else {
-                    write_placed(e, *c, *prop, Value::Real(v))?;
                 }
             }
             crate::positioner::place_at(e, pass.as_mut(), *c, i, p, &|prop, v| {

@@ -1377,7 +1377,10 @@ fn measure(e: &Engine, obj: ObjectId, kind: Kind) -> Result<bool, EngineError> {
         changed
     })?;
     show_implicit_size(e, obj, &hints)?;
-    show_own_minimum(e, obj, &hints)?;
+    // A handler of that size may have laid the layout out again: its least is
+    // of what that pass measured.
+    let least = state(e, obj, |s| s.hints)?;
+    show_own_minimum(e, obj, &least)?;
     Ok(changed)
 }
 

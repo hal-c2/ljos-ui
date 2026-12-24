@@ -784,6 +784,146 @@ Item {{
     }
 }
 
+/// A `kind` of three 10 by 10 items whose `handler` runs `change` once and
+/// lays it out again, in the pass that a second child of 20 by 20 began:
+/// the places and size read in the handler, and once that pass is over.
+fn laid_out_again(kind: &str, props: &str, handler: &str, change: &str) -> [String; 2] {
+    let (e, root) = load(&format!(
+        r#"
+import Ljos.Ui
+import Ljos.Layout
+Item {{
+    id: root
+    width: 400; height: 300
+    property string seen
+    property string places: [a, b, c].map((i: Item) => `${{i.x}},${{i.y}}`).join(" ") + ` ${{box.implicitWidth}}x${{box.implicitHeight}} least ${{box.Layout.minimumWidth}}x${{box.Layout.minimumHeight}}`
+    {kind} {{
+        id: box; objectName: "box"
+        {props}
+        property bool go
+        {handler}: if (go) {{
+            go = false
+            {change}
+            forceLayout()
+            root.seen = root.places
+        }}
+        Item {{ id: a; implicitWidth: 10; implicitHeight: 10 }}
+        Item {{ id: b; objectName: "b"; implicitWidth: 10; implicitHeight: 10 }}
+        Item {{ id: c; implicitWidth: 10; implicitHeight: 10 }}
+    }}
+}}
+"#
+    ));
+    set(&e, root, "box", "go", Value::Bool(true));
+    let box_ = find(&e, root, "box");
+    e.batch(|| {
+        set(&e, root, "b", "implicitWidth", Value::Real(20.0));
+        set(&e, root, "b", "implicitHeight", Value::Real(20.0));
+        e.invoke_by_name(box_, "forceLayout", &[]).unwrap();
+    });
+    assert!(
+        !e.read_by_name(box_, "go").to_boolean(),
+        "{kind}: {handler} ran"
+    );
+    ["seen", "places"].map(|p| e.read_by_name(root, p).to_js_string().to_string())
+}
+
+/// A handler of a box's own implicit size that lays it out again has the
+/// last word: the pass that gave the size puts nothing back (#1695). The
+/// places are the desktop's and Qt's
+/// (`features/layouts/force-layout-from-size-handler.feature`).
+#[test]
+fn a_box_laid_out_again_from_its_implicit_size_handler_keeps_the_newer_places() {
+    let boxes = [
+        (
+            "Row",
+            "",
+            ["0,0 17,0 44,0 54x20", "0,0 10,0 50,0 60x20"],
+            true,
+        ),
+        (
+            "Column",
+            "",
+            ["0,0 0,17 0,44 20x54", "0,0 0,10 0,30 40x40"],
+            true,
+        ),
+        (
+            "Grid",
+            "columns: 2",
+            ["0,0 17,0 0,27 37x37", "0,0 10,0 0,20 50x30"],
+            true,
+        ),
+        // A `Flow` is no box: it has no smallest size of its own.
+        (
+            "Flow",
+            "",
+            ["0,0 17,0 44,0 54x20", "0,0 10,0 50,0 60x20"],
+            false,
+        ),
+    ];
+    for (kind, props, wants, has_least) in boxes {
+        for handler in ["onImplicitWidthChanged", "onImplicitHeightChanged"] {
+            for (change, want) in ["spacing = 7", "b.implicitWidth = 40"].iter().zip(wants) {
+                let case = format!("{kind}, {change} in {handler}");
+                let got = laid_out_again(kind, props, handler, change);
+                let size = want.rsplit(' ').next().unwrap();
+                let least = if has_least { size } else { "0x0" };
+                let want = format!("{want} least {least}");
+                assert_eq!(got[1], want, "{case}: once it is laid out");
+                assert!(
+                    got[0].starts_with(want.split(" least").next().unwrap()),
+                    "{case}: in the handler: {}",
+                    got[0]
+                );
+            }
+        }
+    }
+}
+
+/// A size a box only read is the child's own: when a handler of the box's
+/// size moved it on, the box does not write the older one back over the
+/// binding that gives it.
+#[test]
+fn a_box_writes_no_size_it_only_read() {
+    for (kind, props) in [("Row", ""), ("Column", ""), ("Grid", "columns: 2")] {
+        let (e, root) = load(&format!(
+            r#"
+import Ljos.Ui
+import Ljos.Layout
+Item {{
+    id: root
+    width: 400; height: 300
+    property real side: 10
+    {kind} {{
+        objectName: "box"
+        {props}
+        property bool go
+        onImplicitWidthChanged: if (go) root.side = 30
+        Item {{ objectName: "first"; implicitWidth: 10; implicitHeight: 10 }}
+        Item {{ objectName: "bound"; width: root.side; height: root.side }}
+    }}
+}}
+"#
+        ));
+        set(&e, root, "box", "go", Value::Bool(true));
+        let box_ = find(&e, root, "box");
+        e.batch(|| {
+            set(&e, root, "first", "implicitWidth", Value::Real(50.0));
+            e.invoke_by_name(box_, "forceLayout", &[]).unwrap();
+        });
+        expect(
+            &e,
+            root,
+            &[("bound", "width", 30.0), ("bound", "height", 30.0)],
+        );
+        set(&e, root, "box", "go", Value::Bool(false));
+        e.write_by_name(root, "side", Value::Real(12.0)).unwrap();
+        expect(&e, root, &[("bound", "width", 12.0)]);
+        let wide = if kind == "Column" { 50.0 } else { 62.0 };
+        assert_eq!(num(&e, root, "box", "implicitWidth"), wide, "{kind}");
+    }
+}
+
 /// An item cannot go inside itself: whichever way it is asked, the tree
 /// stays as it was, its `parent` says so, and a box asked to lay out goes
 /// through the tree once.
