@@ -199,11 +199,11 @@ fn property_of(
     let (aim, shown) = match attacher {
         Some((attacher, rest)) => {
             let attached = engine.attached_object(target, &attacher).ok();
-            let aim = attached.map(|attached| Named::on(engine, attached, rest));
+            let aim = attached.map(|attached| Named::on(engine, me, attached, rest));
             (aim, (target, name))
         }
         None => {
-            let aim = Named::of(engine, target, name);
+            let aim = Named::of(engine, me, target, name);
             (Some(aim), (aim.object, aim.name))
         }
     };

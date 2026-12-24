@@ -225,6 +225,13 @@ The rest is in `git log`.
   that reads the alias follows it to an object that takes the first one's
   place. While `sub` is null the alias reads `undefined`, and a write to it
   is an error.
+- A file goes on reading and writing the properties it declares when a file
+  made from it declares one of the same name: `p`, `id.p`, `this.p`,
+  `onPChanged`, and what a state, a Binding or an animation written in the
+  base file names. The derived file and everyone else have the derived one.
+  Before, adding a property to a derived file could change what its base
+  file computed. A native type that takes the name of another object's
+  property asks `Engine::property_index_for`.
 - `destroy()` throws `Invalid attempt to destroy() an indestructible
   object` for what a script does not own: the root of a file, a Loader's
   `item`, a view's delegates, `Qt.application`. Before, it destroyed them.

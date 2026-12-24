@@ -790,6 +790,11 @@ impl Made {
         meta: &'a MetaObject,
     ) -> impl Iterator<Item = (PropIndex, Location)> + 'a {
         let od = self.def();
+        // A file's root is bound by the names the file sees.
+        let level = (self.obj == 0)
+            .then(|| self.file.ir.component(ljos_ir::CompIdx(self.comp)))
+            .and_then(crate::incubator::own_names::inline)
+            .and_then(|inline| meta.level(&self.file.url, inline));
         let groups = core::iter::once((&[][..], &od.members))
             .chain(od.grouped.iter().map(|g| (&g.path[..], &g.members)));
         groups
@@ -798,7 +803,7 @@ impl Made {
             .filter(|(_, k)| self.bound & (1 << k) != 0)
             .filter_map(move |((path, pb), _)| {
                 let prop = if path.is_empty() {
-                    meta.property_index(&pb.name)
+                    meta.property_seen(level, &pb.name)
                 } else {
                     meta.property_index(&format!("{}.{}", path.join("."), pb.name))
                 }?;

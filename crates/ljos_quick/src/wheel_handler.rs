@@ -432,7 +432,7 @@ fn turn_target(
     degrees: f64,
     scene_pos: kurbo::Point,
 ) {
-    let Ok(p) = engine.property_index(target, name) else {
+    let Ok(p) = engine.property_index_for(h, target, name) else {
         engine.log(
             LogLevel::Warning,
             SCENE_CATEGORY,

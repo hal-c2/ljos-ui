@@ -7,7 +7,7 @@ use std::{
 };
 
 use common::*;
-use ljos_js::{Bytecode, BytecodeOptions, JsConfig, JsFault, JsHost, JsValue, Slice, Timing};
+use ljos_js::{Bytecode, BytecodeOptions, JsConfig, JsFault, JsHost, JsValue, Seen, Slice, Timing};
 
 fn plain() -> JsHost {
     JsHost::new(JsConfig::default()).unwrap()
@@ -4055,4 +4055,102 @@ fn a_second_wrapper_goes_by_the_name_it_was_made_for() {
         store.objects.borrow()[&1].props[&WIDTH],
         JsValue::Number(12.0)
     );
+}
+
+/// A name that is one property to one module and another to the next: each
+/// read and write goes to the one its own module sees, a module the host
+/// knows nothing of asks as whoever called it, and everything else is what
+/// the type has.
+#[test]
+fn a_shadowed_name_is_what_the_running_module_sees() {
+    let host = plain();
+    let store = Rc::new(Store::default());
+    host.set_host_objects(store.clone());
+    let mut def = type_def();
+    def.shadowed = vec!["width".into()];
+    *store.ty.borrow_mut() = Some(host.register_type(&def).unwrap());
+    store.insert(1, 10.0, 20.0);
+    let own = Seen::Property {
+        id: HEIGHT,
+        writable: true,
+    };
+    store.seen.borrow_mut().extend([
+        (("width", "base.js"), own),
+        (("width", "derived.js"), Seen::AsEveryone),
+    ]);
+    let read = "export function read(o) { return o.width; }\
+                export function keyed(o) { return o['wid' + 'th']; }\
+                export function other(o) { return o.height; }\
+                export function write(o, v) { o.width = v; return o.width; }";
+    let base = host.load_module("base.js", read).unwrap();
+    let derived = host.load_module("derived.js", read).unwrap();
+    let helper = host
+        .load_module(
+            "helper.js",
+            "export function read(o) { return o.width; } globalThis.helped = read;",
+        )
+        .unwrap();
+    let call = |m: &ljos_js::ModuleHandle, f: &str, args: &[JsValue]| {
+        host.call(m.function(f).unwrap(), args).unwrap()
+    };
+    let o = JsValue::Object(1);
+    let one = std::slice::from_ref(&o);
+    for f in ["read", "keyed"] {
+        assert_eq!(call(&base, f, one), JsValue::Number(20.0), "{f}");
+        assert_eq!(call(&derived, f, one), JsValue::Number(10.0), "{f}");
+    }
+    // Nobody runs that the host knows.
+    assert_eq!(call(&helper, "read", one), JsValue::Number(10.0));
+    assert_eq!(call(&base, "other", one), JsValue::Number(20.0));
+    let args = [o.clone(), JsValue::Number(5.0)];
+    assert_eq!(call(&base, "write", &args), JsValue::Number(5.0));
+    assert_eq!(call(&derived, "read", one), JsValue::Number(10.0));
+    assert_eq!(call(&base, "other", one), JsValue::Number(5.0));
+    // The helper reads for whoever calls it.
+    let asks = "export function ask(o) { return helped(o); }";
+    store
+        .seen
+        .borrow_mut()
+        .extend([(("width", "asks.js"), own)]);
+    let asks = host.load_module("asks.js", asks).unwrap();
+    assert_eq!(call(&asks, "ask", one), JsValue::Number(5.0));
+}
+
+/// An object wrapped as another type has that type's entries, and stays
+/// the object it is.
+#[test]
+fn an_object_wrapped_as_another_type_reads_by_its_entries() {
+    let (host, store) = host_with_store();
+    store.insert(1, 10.0, 20.0);
+    let view = host
+        .register_type(&ljos_js::TypeDef {
+            props: vec![ljos_js::PropDef {
+                name: "width".into(),
+                id: HEIGHT,
+                writable: true,
+                part: false,
+            }],
+            base: *store.ty.borrow(),
+            name: "Item".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let m = host
+        .load_module(
+            "m.js",
+            "export function read(o) { return [o.width, o.height, o.add(1, 2)].join(); }\
+             export function give(o) { return o; }",
+        )
+        .unwrap();
+    let (read, given) = host
+        .enter("view", host.config().slice, |s| {
+            let v = s.wrap_as(1, view)?;
+            Ok((
+                s.call(m.function("read").unwrap(), std::slice::from_ref(&v))?,
+                s.call(m.function("give").unwrap(), &[v])?,
+            ))
+        })
+        .unwrap();
+    assert_eq!(read, JsValue::String("20,20,3".into()));
+    assert_eq!(given, JsValue::Object(1));
 }

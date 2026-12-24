@@ -56,7 +56,7 @@ use crate::ids::ObjectId;
 use crate::incubator::value_members::Given;
 use crate::incubator::{AllocFrame, Allocation, Creation, Instance, RootSpec, Target, Template};
 use crate::loader::LoadedFile;
-use crate::meta::{MetaRef, PropertyAccess};
+use crate::meta::{MetaRef, PropName, PropertyAccess};
 use crate::object::LjosType;
 use crate::qtqml::Component;
 use crate::types::TypeTag;
@@ -677,7 +677,7 @@ impl Engine {
                     .iter()
                     .filter(|f| t.functions.contains(&f.name))
                 {
-                    self.install_function(&inst, id, f);
+                    self.install_function(&inst, t.obj, f);
                 }
             }
             // What reads a renamed property elsewhere starts again, as on a
@@ -975,7 +975,7 @@ impl Engine {
         // What a script gave the old object is the new one's to carry
         // through the next reload, now that it has a path to be found by.
         for (obj, name) in assigned {
-            if let Ok(p) = self.property_index(obj, &name) {
+            if let Some(p) = self.meta_of(obj).and_then(|m| m.prop_named(&name)) {
                 self.reload_note_assigned(obj, p);
             }
         }
@@ -1371,7 +1371,7 @@ impl Engine {
             }
             let i = m.to_old[p.index()]?;
             let takes = self
-                .in_place_list_prop(file, &comp.objects[p.index()], j, old.objects[i])
+                .in_place_list_prop(old, file, &comp.objects[p.index()], j, old.objects[i])
                 .is_ok_and(|prop| self.list_takes_insert(old.objects[i], prop));
             if !takes {
                 crate::diag::debug!(
@@ -1483,11 +1483,11 @@ impl Engine {
         let Some(p) = od.parent else { return };
         let (parent, child) = (inst.objects[p.index()], inst.objects[j]);
         if let Some(on) = &od.on {
-            self.apply_value_source(&inst.file, parent, child, on);
+            self.apply_value_source(inst, parent, child, on);
             return;
         }
         let r = self
-            .in_place_list_prop(&inst.file, &comp.objects[p.index()], j, parent)
+            .in_place_list_prop(inst, &inst.file, &comp.objects[p.index()], j, parent)
             .and_then(
                 |prop| match before.or_else(|| self.in_place_first_part(parent, prop)) {
                     Some(a) => self.list_insert(parent, prop, child, a).map(drop),
@@ -1534,13 +1534,14 @@ impl Engine {
     /// written in.
     fn in_place_list_prop(
         &self,
+        inst: &Instance,
         file: &Rc<LoadedFile>,
         def: &ObjectDef,
         j: usize,
         parent: ObjectId,
     ) -> Result<PropIndex, EngineError> {
         match place(def, j).and_then(|(name, _, _)| name) {
-            Some(name) => self.property_index(parent, name),
+            Some(name) => self.property_from(Some(inst), parent, name),
             None => self.children_default(file, &def.ty),
         }
     }
@@ -1747,7 +1748,7 @@ impl Engine {
                     && let Some((value, _)) = name.rsplit_once('.')
                     && (root && sets(ud, value)
                         || first && wholes.iter().any(|a| sets_through(ud, a, value)))
-                    && self.is_value(id, value)
+                    && self.is_value(&t.inst, id, value)
                 {
                     return Err("a user of the component sets another member of the value");
                 }
@@ -1792,13 +1793,13 @@ impl Engine {
     ) -> Option<Placed<'d>> {
         let Some((path, leaf)) = name.rsplit_once('.') else {
             return Some(Placed::Member {
-                at: self.member_target(obj, &[], name).ok()?,
+                at: self.member_target(Some(inst), obj, &[], name).ok()?,
                 members: Cow::Borrowed(&od.members),
                 leaf: name.to_owned(),
             });
         };
         if let Some(g) = od.grouped.iter().find(|g| g.path.join(".") == path) {
-            if let Some((at, _)) = self.value_target(obj, &g.path) {
+            if let Some((at, _)) = self.value_target(Some(inst), obj, &g.path) {
                 return Some(Placed::Value {
                     at,
                     on: obj,
@@ -1807,7 +1808,7 @@ impl Engine {
                 });
             }
             return Some(Placed::Member {
-                at: self.member_target(obj, &g.path, leaf).ok()?,
+                at: self.member_target(Some(inst), obj, &g.path, leaf).ok()?,
                 members: Cow::Borrowed(&g.members),
                 leaf: leaf.to_owned(),
             });
@@ -1828,7 +1829,7 @@ impl Engine {
             .into_iter()
             .find(|(p, _)| through.is_some_and(|t| p.join(".") == t))
         {
-            let (at, _) = self.value_target(att, &path)?;
+            let (at, _) = self.value_target(None, att, &path)?;
             return Some(Placed::Value {
                 at,
                 on: att,
@@ -1837,7 +1838,7 @@ impl Engine {
             });
         }
         Some(Placed::Member {
-            at: self.member_target(att, &[], rest).ok()?,
+            at: self.member_target(None, att, &[], rest).ok()?,
             // A field's name is not `rest`: that was found above.
             members: Cow::Borrowed(&a.members),
             leaf: rest.to_owned(),
@@ -1890,7 +1891,7 @@ impl Engine {
             Placed::Member { at, members, leaf } => {
                 let before = before.unwrap_or_else(|| self.members_given(at.obj, at.prop));
                 let whole = super::super::whole_binding(&od.members, &[name.into()])
-                    .filter(|_| self.beside_whole(obj, od, name).is_some());
+                    .filter(|_| self.beside_whole(inst, obj, od, name).is_some());
                 if whole.is_none() {
                     self.in_place_member(inst, &at, &members, &leaf);
                 }
@@ -1903,9 +1904,15 @@ impl Engine {
 
     /// The members `od` writes beside the whole value `name` of `obj`:
     /// `font.bold` beside `font`.
-    fn beside_whole<'d>(&self, obj: ObjectId, od: &'d ObjectDef, name: &str) -> Option<&'d Group> {
+    fn beside_whole<'d>(
+        &self,
+        inst: &Rc<Instance>,
+        obj: ObjectId,
+        od: &'d ObjectDef,
+        name: &str,
+    ) -> Option<&'d Group> {
         let g = od.grouped.iter().find(|g| g.path.join(".") == name)?;
-        self.is_value(obj, name).then_some(g)
+        self.is_value(inst, obj, name).then_some(g)
     }
 
     /// Puts the members `od` writes beside the whole value `name` on what
@@ -1920,15 +1927,17 @@ impl Engine {
         whole: Option<&PropertyBinding>,
         before: Given,
     ) {
-        if let Some(g) = self.beside_whole(obj, od, name) {
+        if let Some(g) = self.beside_whole(inst, obj, od, name) {
             self.apply_value_members(inst, obj, &g.members, &g.path, whole, Some(before));
         }
     }
 
-    /// Whether `path` from `obj` leads to a value with members (`font`).
-    fn is_value(&self, obj: ObjectId, path: &str) -> bool {
+    /// Whether `path` from `obj` leads to a value with members (`font`), as
+    /// the file of `inst` sees it.
+    fn is_value(&self, inst: &Rc<Instance>, obj: ObjectId, path: &str) -> bool {
         let path: Vec<ljos_ir::Text> = path.split('.').map(ljos_ir::Text::from).collect();
-        self.untrack(|| self.value_target(obj, &path)).is_some()
+        self.untrack(|| self.value_target(Some(inst), obj, &path))
+            .is_some()
     }
 
     /// The edit outranks what a script assigned to `t`.
@@ -2181,7 +2190,7 @@ impl Engine {
         // of it is put on it again.
         if let Some((path, leaf)) = name.rsplit_once('.') {
             let p: Vec<ljos_ir::Text> = path.split('.').map(ljos_ir::Text::from).collect();
-            if let Some((at, ty)) = self.value_target(obj, &p) {
+            if let Some((at, ty)) = self.value_target(Some(inst), obj, &p) {
                 if self.in_place_inner_sets(inst, j, path) {
                     return Err("the component an object is made from gives the value");
                 }
@@ -2206,7 +2215,7 @@ impl Engine {
                 let root = &inner.file.ir.component(inner.comp).objects[0];
                 if gives(root, name) {
                     if apply {
-                        let before = self.whole_let_go(obj, name);
+                        let before = self.whole_let_go(inst, obj, name);
                         self.in_place_set(&inner, obj, root, name);
                         self.in_place_beside(inst, obj, new, name, None, before);
                     }
@@ -2237,14 +2246,14 @@ impl Engine {
                 let att = self
                     .existing_attached_object(obj, &meta)
                     .ok_or("a member no longer given is attached")?;
-                self.member_target(att, &[], rest)
+                self.member_target(None, att, &[], rest)
             }
             None => match name.rsplit_once('.') {
                 Some((path, leaf)) => {
                     let p: Vec<ljos_ir::Text> = path.split('.').map(ljos_ir::Text::from).collect();
-                    self.member_target(obj, &p, leaf)
+                    self.member_target(Some(inst), obj, &p, leaf)
                 }
-                None => self.member_target(obj, &[], name),
+                None => self.member_target(Some(inst), obj, &[], name),
             },
         }
         .map_err(|_| "a member no longer given is not found")?;
@@ -2264,7 +2273,7 @@ impl Engine {
                 .then(|| self.untrack(|| self.read(at.obj, at.prop)).as_object())
                 .flatten()
                 .filter(|c| self.inner.reload.templates.borrow().contains(c));
-            let before = self.whole_let_go(obj, name);
+            let before = self.whole_let_go(inst, obj, name);
             self.in_place_reset_to_new(&at);
             self.in_place_beside(inst, obj, new, name, None, before);
             self.reload_forget_assigned(&at);
@@ -2277,9 +2286,9 @@ impl Engine {
 
     /// What the members of the value `name` of `obj` last gave, once the
     /// file no longer gives the whole of it.
-    fn whole_let_go(&self, obj: ObjectId, name: &str) -> Given {
+    fn whole_let_go(&self, inst: &Rc<Instance>, obj: ObjectId, name: &str) -> Given {
         let path: Vec<ljos_ir::Text> = name.split('.').map(ljos_ir::Text::from).collect();
-        let at = self.untrack(|| self.value_target(obj, &path));
+        let at = self.untrack(|| self.value_target(Some(inst), obj, &path));
         let mut before = at
             .map(|(at, _)| self.members_given(at.obj, at.prop))
             .unwrap_or_default();
@@ -2387,7 +2396,7 @@ impl Engine {
     /// Gives each moved object's new one what scripts and its state gave
     /// the old one, before the old one goes. Says which properties of the
     /// new ones a script gave.
-    fn in_place_carry(&self, grown: &[Grown]) -> Vec<(ObjectId, String)> {
+    fn in_place_carry(&self, grown: &[Grown]) -> Vec<(ObjectId, PropName)> {
         let st = &self.inner.reload;
         let mut assigned = Vec::new();
         if grown.iter().all(|g| g.carry.is_empty()) {
@@ -2409,7 +2418,7 @@ impl Engine {
                             .values
                             .iter()
                             .filter(|c| c.script)
-                            .map(|c| (to, c.name.to_string())),
+                            .map(|c| (to, c.name.clone())),
                     );
                     self.reload_give(to, taken, &Default::default(), &migrators);
                 }
@@ -2544,7 +2553,7 @@ fn is_or_under(given: &str, name: &str) -> bool {
 }
 
 /// Whether `od` gives `name` a value or a binding.
-fn gives(od: &ObjectDef, name: &str) -> bool {
+pub(super) fn gives(od: &ObjectDef, name: &str) -> bool {
     held_in(od, name).is_some_and(|(m, leaf)| {
         m.assignments.iter().any(|a| a.name == leaf) || m.bindings.iter().any(|b| b.name == leaf)
     })

@@ -593,7 +593,7 @@ impl PropNode {
                 }
                 for n in &names {
                     for name in n.to_js_string().as_str().split(',') {
-                        if let Ok(p) = engine.property_index(o, name.trim())
+                        if let Ok(p) = engine.property_index_for(anim, o, name.trim())
                             && self.movable(engine, (o, p), Some(name.trim()), &mut refused)
                         {
                             out.push((o, p));
@@ -637,7 +637,7 @@ impl PropNode {
             }
             let name = names
                 .iter()
-                .find(|n| engine.property_index(c.obj, n).ok() == Some(c.prop));
+                .find(|n| engine.property_index_for(self.anim, c.obj, n).ok() == Some(c.prop));
             let wanted = if names.is_empty() {
                 match (self.kind, type_of(engine, c.obj, c.prop)) {
                     (Kind::Number, ty) => matches!(ty, TypeTag::Int | TypeTag::Real),
@@ -661,7 +661,7 @@ impl PropNode {
         }
         for &o in objects {
             for n in &names {
-                if let Ok(p) = engine.property_index(o, n)
+                if let Ok(p) = engine.property_index_for(self.anim, o, n)
                     && !out.contains(&(o, p))
                     && self.movable(engine, (o, p), Some(n), &mut refused)
                 {

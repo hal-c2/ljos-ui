@@ -109,10 +109,29 @@ struct Dynamic {
 
 /// The component instance whose script is running: its context, and the
 /// object the bare names of its file are properties of.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Calling {
     context: ContextId,
     root: ObjectId,
+    /// What the script is code of: the component of the file, and the root
+    /// of its instance. None where only the place was found.
+    #[cfg(feature = "js")]
+    code: Option<(Rc<LoadedFile>, ljos_ir::CompIdx, ObjectId)>,
+}
+
+#[cfg(feature = "js")]
+impl Calling {
+    /// Where the script is code of the file `url`: whether `obj` is its own
+    /// root, and then the inline component it is one of, or `None` for the
+    /// file.
+    pub(crate) fn is_of(&self, url: &str, obj: ObjectId) -> Option<Option<Option<&str>>> {
+        let (file, comp, own) = self.code.as_ref().filter(|(f, ..)| *f.url == *url)?;
+        Some(
+            (*own == obj)
+                .then(|| super::own_names::inline(file.ir.component(*comp)))
+                .flatten(),
+        )
+    }
 }
 
 #[cfg(feature = "js")]
@@ -135,7 +154,9 @@ pub(crate) struct CallingGuard {
 impl Drop for CallingGuard {
     fn drop(&mut self) {
         if let Some(js) = &self.js {
-            js.calling.set(self.prev);
+            // Let go once the cell is free again: it may be the last to
+            // hold the file.
+            drop(js.calling.replace(self.prev.take()));
         }
     }
 }
@@ -167,7 +188,8 @@ impl Engine {
     #[cfg(feature = "js")]
     pub(crate) fn calling_context(&self) -> Option<ContextId> {
         let js = self.inner.js.borrow().clone()?;
-        js.calling.get().map(|c| c.context)
+        let calling = js.calling.borrow();
+        calling.as_ref().map(|c| c.context)
     }
 
     /// No script runs without a JS engine.
@@ -196,6 +218,7 @@ impl Engine {
             .replace(file.objects.first().map(|&root| Calling {
                 context: inst.context,
                 root,
+                code: (inst.objects.first()).map(|&own| (inst.file.clone(), inst.comp, own)),
             }));
         CallingGuard { js: Some(js), prev }
     }
@@ -513,10 +536,10 @@ impl Engine {
             .js
             .borrow()
             .as_ref()
-            .and_then(|js| js.calling.get())
+            .and_then(|js| js.calling.borrow().clone())
             .filter(|c| self.is_alive(c.root))
             .or_else(|| self.written_in(parent));
-        let context = self.create_context(calling.map(|c| c.context));
+        let context = self.create_context(calling.as_ref().map(|c| c.context));
         self.set_context_object(context, calling.map(|c| c.root));
         let template = Template {
             file,
@@ -567,7 +590,12 @@ impl Engine {
                 None => break,
             }
         }
-        Some(Calling { context, root: cur })
+        Some(Calling {
+            context,
+            root: cur,
+            #[cfg(feature = "js")]
+            code: None,
+        })
     }
 
     #[cfg(feature = "js")]

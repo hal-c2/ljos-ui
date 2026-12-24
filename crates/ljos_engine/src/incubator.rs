@@ -33,7 +33,7 @@ use core::cell::{Cell, RefCell};
 
 use ljos_ir::{
     Arg, Attached, Binding, CompIdx, ComponentKind, ExprId, FunctionDecl, ImportSource, Literal,
-    Members, ObjRef, ObjectFlags, ObjectValue, PropertyBinding, PropertyDecl, SourceSpan,
+    Members, ObjRef, ObjectFlags, ObjectValue, Param, PropertyBinding, PropertyDecl, SourceSpan,
     TranslationKind, TypeRef,
 };
 #[cfg(feature = "js")]
@@ -50,7 +50,7 @@ use crate::introspect::SourcePlace;
 use crate::list::ListKept;
 use crate::loader::LoadedFile;
 use crate::meta::{
-    Declared, MemberIndex, MetaBuilder, MetaRef, OBJECT_METHODS, PropertyFlags, Reset,
+    Declared, MemberIndex, MetaBuilder, MetaRef, OBJECT_METHODS, Place, PropertyFlags, Reset,
 };
 use crate::object::{AliasTo, BindingLoc, LjosType, Location};
 use crate::plan::{ArgPlan, MembersPlan, Slot};
@@ -71,6 +71,7 @@ pub(crate) mod lists_read;
 #[cfg(feature = "js")]
 pub(crate) mod named;
 pub(crate) mod outcome;
+pub(crate) mod own_names;
 pub(crate) mod reload;
 pub(crate) mod request;
 #[cfg(feature = "js")]
@@ -1096,6 +1097,12 @@ impl Engine {
                 .filter_map(|i| i.alias.as_deref())
                 .collect();
             let mut b = MetaBuilder::new(&name).base(base).declared(declared);
+            if roots {
+                b = b.place(Place {
+                    url: file.url.clone(),
+                    inline: (def.kind == ComponentKind::Inline).then(|| Atom::intern(&def.name)),
+                });
+            }
             for e in &od.enums {
                 let keys: Vec<(&str, i64)> = e.keys.iter().map(|(k, v)| (k.as_str(), *v)).collect();
                 b = b.enumeration(&e.name, &keys);
@@ -1206,6 +1213,8 @@ impl Engine {
         if roots && matches!(def.kind, ComponentKind::File) {
             self.note_library_type(file, &meta);
         }
+        #[cfg(feature = "js")]
+        self.note_shadowed(&meta);
         file.metas
             .borrow_mut()
             .insert((comp.0, obj as u32), meta.clone());
@@ -1422,12 +1431,12 @@ impl Engine {
         let mut by_way = false;
         let r = match alias.path.split_last() {
             None => self.set_alias(id, me, target, None),
-            Some((name, through)) if self.finds_its_way(target, through) => {
+            Some((name, through)) if self.finds_its_way(inst, target, through) => {
                 by_way = true;
-                self.set_alias_way((id, me), target, through, name)
+                self.set_alias_way(inst, (id, me), target, through, name)
             }
             Some((name, through)) => self
-                .place_at(target, through, name)
+                .place_at(inst, target, through, name)
                 .and_then(|to| self.set_alias_to(id, me, AliasTo::Place(to))),
         };
         if let Err(e) = r {
@@ -1467,14 +1476,14 @@ impl Engine {
             self.inner.graph.reserve_scope(scope, n as usize);
         }
         let plan_members = plan.map(|p| &p.members);
-        let waits = self.wait_for_ways(cr, i, id, &od.members, None);
+        let waits = self.wait_for_ways(cr, i, inst, id, &od.members, None);
         if let Some(pick) = waits.now(cr) {
             self.apply_members(inst, id, &od.members, &[], id, plan_members, pick);
         }
         let apply_group = |cr: &mut Creation, k: usize, g: &ljos_ir::Group, own: bool| {
             let gp = plan.and_then(|p| p.grouped.get(k));
             let whole = whole_binding(&od.members, &g.path);
-            let waits = self.wait_for_ways(cr, i, id, &g.members, Some((k, &g.path[..])));
+            let waits = self.wait_for_ways(cr, i, inst, id, &g.members, Some((k, &g.path[..])));
             let Some(pick) = waits.now(cr) else { return };
             if own || !self.apply_value_members(inst, id, &g.members, &g.path, whole, None) {
                 let gp = gp.map(|g| &g.members);
@@ -1491,8 +1500,9 @@ impl Engine {
             // finds out whether it is need not be asked each time.
             let own = plan
                 .and_then(|p| p.grouped.get(k))
-                .is_some_and(|gp| self.own_group(id, &g.path, &gp.head));
-            if !own && !od.children.is_empty() && self.to_be_made_when_reached(id, &g.path[0]) {
+                .is_some_and(|gp| self.own_group(inst, id, &g.path, &gp.head));
+            if !own && !od.children.is_empty() && self.to_be_made_when_reached(inst, id, &g.path[0])
+            {
                 after_children.push((k, g));
             } else {
                 apply_group(cr, k, g, own);
@@ -1524,8 +1534,8 @@ impl Engine {
                     let child = inst.objects[j.index()];
                     let child_def = &inst.file.ir.component(inst.comp).objects[j.index()];
                     if let Some(on) = &child_def.on {
-                        if !self.source_waits(cr, i, id, on, j.index()) {
-                            self.apply_value_source(&inst.file, id, child, on);
+                        if !self.source_waits(cr, i, inst, id, on, j.index()) {
+                            self.apply_value_source(inst, id, child, on);
                         }
                         continue;
                     }
@@ -1559,7 +1569,7 @@ impl Engine {
             apply_group(cr, k, g, false);
         }
         for f in &od.functions {
-            self.install_function(inst, id, f);
+            self.install_function(inst, obj, f);
         }
         for at in &od.attached {
             self.apply_attached(inst, id, at);
@@ -1581,7 +1591,7 @@ impl Engine {
     /// and goes to whoever registered for its kind.
     fn apply_value_source(
         &self,
-        file: &LoadedFile,
+        inst: &Instance,
         obj: ObjectId,
         source: ObjectId,
         on: &[ljos_ir::Text],
@@ -1592,8 +1602,8 @@ impl Engine {
         // Only a warning names the place.
         let at = || self.declared_at(source).unwrap_or_default();
         let target = self
-            .member_target(obj, path, name)
-            .or_else(|e| self.attached_target(file, obj, path, name).ok_or(e));
+            .member_target(Some(inst), obj, path, name)
+            .or_else(|e| self.attached_target(&inst.file, obj, path, name).ok_or(e));
         match target {
             Ok(t) => {
                 if !self.offer_value_source(source, t.obj, t.prop) {
@@ -1608,7 +1618,7 @@ impl Engine {
             }
             // `font.pixelSize`: a member of a value.
             Err(_)
-                if let Some((t, ty)) = self.value_target(obj, path)
+                if let Some((t, ty)) = self.value_target(Some(inst), obj, path)
                     && Value::shows_member(&ty, name) =>
             {
                 if !Value::has_member(&ty, name) {
@@ -1672,7 +1682,7 @@ impl Engine {
                 _ => None,
             }),
         }?;
-        self.member_target(att, rest, name).ok()
+        self.member_target(None, att, rest, name).ok()
     }
 
     /// The rows the `ListElement`s among `values` declare, as role names
@@ -1732,8 +1742,13 @@ impl Engine {
     /// Gives `id` the function `f` of `inst`'s file. A reload in place
     /// calls it again for a function it edits: a program that ran the old
     /// body in place finds the closure it was noted with gone, and calls.
-    pub(super) fn install_function(&self, inst: &Rc<Instance>, id: ObjectId, f: &FunctionDecl) {
-        let Ok(m) = self.method_index(id, &f.name) else {
+    pub(super) fn install_function(&self, inst: &Rc<Instance>, obj: usize, f: &FunctionDecl) {
+        let id = inst.objects[obj];
+        // The function this definition declares: one a type derived from it
+        // declares again keeps its body, whichever is given last.
+        let own = (self.object_meta(&inst.file, inst.comp, obj).ok())
+            .and_then(|m| m.method_index(&f.name));
+        let Some(m) = own.or_else(|| self.method_index(id, &f.name).ok()) else {
             return;
         };
         let noted = tier1::Noted::of(inst, f.expr).or_else(|| self.aot_noted(inst, f.expr));
@@ -1836,7 +1851,7 @@ impl Engine {
                 continue;
             }
             let at = slot(|p| &p.assignments, k);
-            let t = match self.planned_target(obj, path, &a.name, at) {
+            let t = match self.planned_target(inst, obj, path, &a.name, at) {
                 Ok((t, _)) => t,
                 Err(_) => {
                     if !self.keep_foreign_literal(inst, obj, path, a) {
@@ -1867,7 +1882,7 @@ impl Engine {
                 continue;
             }
             let at = slot(|p| &p.objects, k);
-            let t = match self.planned_target(obj, path, &oa.name, at) {
+            let t = match self.planned_target(inst, obj, path, &oa.name, at) {
                 Ok((t, _)) => t,
                 Err(_) => {
                     let at = self.declared_at(obj);
@@ -1931,7 +1946,7 @@ impl Engine {
             }
             if path.is_empty() {
                 self.connect_handler(inst, obj, &h.signal, h, scope);
-            } else if let Some(target) = self.object_at_path(obj, path) {
+            } else if let Some(target) = self.object_at_path(Some(inst), obj, path) {
                 // `form.button.onClicked`: the group is a property that
                 // holds an object (an alias of an id, often), and the
                 // handler is that object's, written where the group is used.
@@ -1956,7 +1971,7 @@ impl Engine {
                 continue;
             }
             let at = slot(|p| &p.bindings, k);
-            let (t, planned) = match self.planned_target(obj, path, &pb.name, at) {
+            let (t, planned) = match self.planned_target(inst, obj, path, &pb.name, at) {
                 Ok(t) => t,
                 Err(_) => {
                     let b = inst.file.ir.expr(pb.expr);
@@ -1986,7 +2001,7 @@ impl Engine {
         let field_of = |name: &str| -> Option<(Vec<ljos_ir::Text>, ljos_ir::Text)> {
             let (through, leaf) = name.rsplit_once('.')?;
             let path: Vec<ljos_ir::Text> = through.split('.').map(ljos_ir::Text::from).collect();
-            self.value_target(att, &path)?;
+            self.value_target(None, att, &path)?;
             Some((path, leaf.into()))
         };
         fn of(
@@ -2024,9 +2039,14 @@ impl Engine {
 
     /// The value-type property `path` leads to from `obj` (`font`, or
     /// `textureSize` of `layer.textureSize`), and its type.
-    fn value_target(&self, obj: ObjectId, path: &[ljos_ir::Text]) -> Option<(Target, TypeTag)> {
+    fn value_target(
+        &self,
+        from: Option<&Instance>,
+        obj: ObjectId,
+        path: &[ljos_ir::Text],
+    ) -> Option<(Target, TypeTag)> {
         let (name, through) = path.split_last()?;
-        let t = self.unalias(self.member_target(obj, through, name).ok()?);
+        let t = self.unalias(self.member_target(from, obj, through, name).ok()?);
         let ty = self.meta_of(t.obj).and_then(|mm| {
             mm.property(t.prop)
                 .filter(|p| !p.flags.contains(PropertyFlags::GROUP))
@@ -2218,6 +2238,7 @@ impl Engine {
     /// is found by index once the slot is linked. Says whether it was.
     fn planned_target(
         &self,
+        inst: &Instance,
         obj: ObjectId,
         path: &[ljos_ir::Text],
         name: &str,
@@ -2226,7 +2247,7 @@ impl Engine {
         let linked = slot.and_then(|slot| {
             self.linked(obj, slot, |m| {
                 if path.is_empty() {
-                    m.property_index(name)
+                    m.property_seen(inst.level(obj, m), name)
                 } else {
                     m.property_index(&dotted(path, name))
                 }
@@ -2234,20 +2255,24 @@ impl Engine {
         });
         match linked {
             Some(prop) => Ok((Target { obj, prop }, true)),
-            None => self.member_target(obj, path, name).map(|t| (t, false)),
+            None => self
+                .member_target(Some(inst), obj, path, name)
+                .map(|t| (t, false)),
         }
     }
 
     /// The property `path.name` of `obj`: a dotted group leaf
-    /// (`border.width`), or a property of the object a path leads to.
+    /// (`border.width`), or a property of the object a path leads to, as
+    /// the code of `from` finds it on `obj`.
     fn member_target(
         &self,
+        from: Option<&Instance>,
         obj: ObjectId,
         path: &[ljos_ir::Text],
         name: &str,
     ) -> Result<Target, EngineError> {
         if path.is_empty() {
-            return match self.property_index(obj, name) {
+            return match self.property_from(from, obj, name) {
                 Ok(prop) => Ok(Target { obj, prop }),
                 // What is attached is written with its whole path, which
                 // may lead through an object: `ScrollBar.vertical.policy`.
@@ -2255,7 +2280,7 @@ impl Engine {
                     Some((through, leaf)) => {
                         let through: Vec<ljos_ir::Text> =
                             through.split('.').map(ljos_ir::Text::from).collect();
-                        self.member_target(obj, &through, leaf)
+                        self.member_target(from, obj, &through, leaf)
                     }
                     None => Err(e),
                 },
@@ -2268,10 +2293,17 @@ impl Engine {
         }
         // `frame.color` where `frame` is an alias of `box.border`: the
         // member is the group's, on the object the alias leads to.
-        if let Some((target, group)) = self.aliased_property(obj, &path[0]) {
+        if let Some((target, held, group)) = self.aliased_property(from, obj, &path[0]) {
+            // By its name another property may be found there than the one
+            // the alias leads to.
+            if self.has_shadowed(target)
+                && let Some(held) = self.untrack(|| self.read(target, held)).as_object()
+            {
+                return self.member_target(from, held, &path[1..], name);
+            }
             let mut through = vec![ljos_ir::Text::from(&*group)];
             through.extend_from_slice(&path[1..]);
-            return self.member_target(target, &through, name);
+            return self.member_target(from, target, &through, name);
         }
         self.make_when_reached(obj, path);
         let unknown = |cur: ObjectId| EngineError::UnknownProperty {
@@ -2291,16 +2323,14 @@ impl Engine {
                 group.push('.');
             }
             group.push_str(seg);
-            let is_group = self.meta_of(cur).is_some_and(|m| {
-                m.property_index(&group)
-                    .and_then(|p| m.property(p))
-                    .is_some_and(|i| i.flags.contains(PropertyFlags::GROUP))
-            });
+            let found = self.property_from(from, cur, &group).ok();
+            let is_group =
+                found.is_some_and(|p| self.property_flags(cur, p).contains(PropertyFlags::GROUP));
             if is_group {
                 continue;
             }
-            let held = self
-                .untrack(|| self.read_by_name(cur, &group))
+            let held = found
+                .map_or(Value::Undefined, |p| self.untrack(|| self.read(cur, p)))
                 .as_object()
                 .ok_or_else(|| unknown(cur))?;
             let member = (i + 1 == path.len()).then_some(name);
@@ -2312,7 +2342,7 @@ impl Engine {
             self.make_when_reached(cur, &path[i + 1..]);
         }
         let prop = if group.is_empty() {
-            self.property_index(cur, name)?
+            self.property_from(from, cur, name)?
         } else {
             self.find_property(cur, &format!("{group}.{name}"))
                 .ok_or_else(|| unknown(cur))?
@@ -2321,16 +2351,21 @@ impl Engine {
     }
 
     /// Where the alias `name` of `obj` leads when it names a whole property
-    /// (`box.border`, `label.font`): that object and the property's name.
+    /// (`box.border`, `label.font`): that object, the property and its name.
     /// None for anything else, an alias of an object or of one member.
-    fn aliased_property(&self, obj: ObjectId, name: &str) -> Option<(ObjectId, Atom)> {
-        let prop = self.find_property(obj, name)?;
+    fn aliased_property(
+        &self,
+        from: Option<&Instance>,
+        obj: ObjectId,
+        name: &str,
+    ) -> Option<(ObjectId, PropIndex, Atom)> {
+        let prop = self.property_from(from, obj, name).ok()?;
         let t = self.unalias(Target { obj, prop });
         if (t.obj, t.prop) == (obj, prop) {
             return None;
         }
         let name = self.meta_of(t.obj)?.property(t.prop)?.name.clone();
-        Some((t.obj, name))
+        Some((t.obj, t.prop, name))
     }
 
     /// The property a whole-property alias (`frame: box.border`) leads to;
@@ -2350,7 +2385,12 @@ impl Engine {
     /// objects, and through groups to a member of theirs that holds one
     /// (`up.indicator`). None where the path ends in a group of the
     /// object's own (`border`), or a step holds no object.
-    fn object_at_path(&self, obj: ObjectId, path: &[ljos_ir::Text]) -> Option<ObjectId> {
+    fn object_at_path(
+        &self,
+        from: Option<&Instance>,
+        obj: ObjectId,
+        path: &[ljos_ir::Text],
+    ) -> Option<ObjectId> {
         self.make_when_reached(obj, path);
         let mut cur = obj;
         let mut name = String::new();
@@ -2359,7 +2399,7 @@ impl Engine {
                 name.push('.');
             }
             name.push_str(seg);
-            let p = self.find_property(cur, &name)?;
+            let p = self.property_from(from, cur, &name).ok()?;
             let group = self
                 .meta_of(cur)
                 .and_then(|m| {
@@ -2589,7 +2629,7 @@ impl Engine {
             }
             return;
         }
-        match self.signal_index(obj, signal) {
+        match self.handled_signal(inst, obj, signal) {
             Ok(s) => {
                 if let Err(e) =
                     self.connect_ordered(obj, s, Some(scope), handler, crate::signal::Order::Own)
@@ -2651,19 +2691,22 @@ impl Engine {
             return false;
         };
         if self.is_whole_group(t.obj, t.prop) {
-            return self.follow_group(t, cur, &t0.path);
+            return self.follow_group(inst, param, t, cur, &t0.path);
         }
+        // A bare name is the property of the file it is written in.
+        let mut from: &Instance = inst.reader(param);
         for name in walk {
             let Value::Object(o) = cur else { return false };
-            let Ok(p) = self.property_index(o, name) else {
+            let Ok(p) = self.property_from(Some(from), o, name) else {
                 return false;
             };
             cur = self.untrack(|| self.read(o, p));
+            from = inst;
         }
         let Value::Object(src) = cur else {
             return false;
         };
-        if !self.is_alive(src) || self.property_index(src, last).is_err() {
+        if !self.is_alive(src) || self.property_from(Some(from), src, last).is_err() {
             return false;
         }
         let Some(name) = self
@@ -2683,7 +2726,7 @@ impl Engine {
         for leaf in leaves {
             let (Ok(to), Ok(from)) = (
                 self.property_index(t.obj, &format!("{name}.{leaf}")),
-                self.property_index(src, &format!("{last}.{leaf}")),
+                self.property_from(Some(from), src, &format!("{last}.{leaf}")),
             ) else {
                 continue;
             };
@@ -2705,7 +2748,15 @@ impl Engine {
     /// `palette: a.palette`, `palette.active: a.palette.active`: a group
     /// given whole follows the source's (`whole_group.rs`). `path` is read
     /// from `cur` until what is left of it names a group there.
-    fn follow_group(&self, t: &Target, mut cur: Value, path: &[impl AsRef<str>]) -> bool {
+    fn follow_group(
+        &self,
+        inst: &Instance,
+        param: &Param,
+        t: &Target,
+        mut cur: Value,
+        path: &[impl AsRef<str>],
+    ) -> bool {
+        let mut from = inst.reader(param);
         for (i, name) in path.iter().enumerate() {
             let Value::Object(o) = cur else { return false };
             let rest = path[i..]
@@ -2713,23 +2764,26 @@ impl Engine {
                 .map(AsRef::as_ref)
                 .collect::<Vec<_>>()
                 .join(".");
-            if self.group_at_name(o, &rest) {
-                if let Err(e) = self.assign_group(t.obj, t.prop, o, &format!("{rest}."), true) {
+            if self.group_at_name(from, o, &rest) {
+                if let Err(e) =
+                    self.assign_group(Some(from), t.obj, t.prop, o, &format!("{rest}."), true)
+                {
                     self.warn(e.to_string());
                 }
                 return true;
             }
-            let Ok(p) = self.property_index(o, name.as_ref()) else {
+            let Ok(p) = self.property_from(Some(from), o, name.as_ref()) else {
                 return false;
             };
             cur = self.untrack(|| self.read(o, p));
+            from = inst;
         }
         false
     }
 
     /// Whether `obj` has a group named `name`.
-    fn group_at_name(&self, obj: ObjectId, name: &str) -> bool {
-        self.property_index(obj, name)
+    fn group_at_name(&self, from: &Instance, obj: ObjectId, name: &str) -> bool {
+        self.property_from(Some(from), obj, name)
             .is_ok_and(|p| self.group_at(obj, p).is_some())
     }
 
@@ -2945,7 +2999,10 @@ impl Engine {
         self.run_js_naming(label, what, |s| {
             let mut a: Vec<JsValue> = Vec::with_capacity(b.params.len() + args.len());
             for (k, p) in b.params.iter().enumerate() {
-                a.push(self.arg_js_at(s, inst, &p.arg, planned.get(k)));
+                a.push(match p.found_on() {
+                    Some(at) => self.named_js(s, inst, at),
+                    None => self.arg_js_at(s, inst, &p.arg, planned.get(k)),
+                });
             }
             a.extend(args.iter().map(|v| self.to_js(v)));
             let out = match s.call_with_this(f, &this, &a) {
@@ -3026,20 +3083,22 @@ impl Engine {
         planned: &[ArgPlan],
         keeps: bool,
     ) -> Option<Option<Value>> {
-        let param = &b.params.get(t0.param)?.arg;
+        let param = b.params.get(t0.param)?;
         let plan = planned.get(t0.param);
         // The name of a type kept by itself keeps the type's keys, which the
         // object it attached has not: JavaScript's wrapper has both.
         #[cfg(feature = "js")]
         if t0.path.is_empty()
-            && let Arg::Attached { ty, .. } = param
+            && let Arg::Attached { ty, .. } = &param.arg
             && self
                 .attacher(inst, ty, plan)
                 .is_some_and(|meta| named::adds_keys(&meta))
         {
             return None;
         }
-        let mut cur = self.arg_value_at(inst, param, plan)?;
+        let mut cur = self.arg_value_at(inst, &param.arg, plan)?;
+        // The instance whose file the next name is written in.
+        let mut reader = inst.reader(param);
         // The property `cur` was read from.
         let mut from = None;
         let mut i = 0;
@@ -3083,14 +3142,15 @@ impl Engine {
                 }
                 _ => return None,
             };
-            match self.linked_property(o, &t0.steps[i], name) {
+            match self.linked_property(reader, o, &t0.steps[i], name) {
                 Some(p) => {
                     if self.property_flags(o, p).contains(PropertyFlags::GROUP) {
                         let leaf = path.get(i + 1)?;
-                        let p = self.linked(o, &t0.leaves[i], |m| {
-                            m.property_index(&format!("{name}.{leaf}"))
+                        let p = self.linked_from(reader, o, &t0.leaves[i], |m, level| {
+                            m.property_seen(level, &format!("{name}.{leaf}"))
                         })?;
                         cur = self.read(o, p);
+                        reader = inst;
                         from = Some((o, p));
                         i += 2;
                         continue;
@@ -3103,11 +3163,12 @@ impl Engine {
                 }
                 None => return None,
             }
+            reader = inst;
             i += 1;
         }
         if keeps && matches!(cur, Value::List(_)) {
             if path.is_empty() {
-                from = self.arg_property(inst, param);
+                from = self.arg_property(inst, &param.arg);
             }
             if let Some(held) = from.and_then(|(o, p)| self.held_list_value(o, p)) {
                 cur = held;
@@ -3147,10 +3208,11 @@ impl Engine {
             Arg::Object(r) => Some(inst.resolve(*r).map_or(Value::Null, Value::Object)),
             Arg::Property { object, name } => {
                 let o = inst.resolve(*object)?;
-                if let Some(p) = plan.and_then(|p| self.linked_property(o, &p.prop, name)) {
+                let of = inst.named_in(object.component);
+                if let Some(p) = plan.and_then(|p| self.linked_property(of, o, &p.prop, name)) {
                     return Some(self.read(o, p));
                 }
-                match self.find_member(o, name) {
+                match self.member_from(of, o, name) {
                     Some(MemberIndex::Property(p)) => Some(self.read(o, p)),
                     Some(MemberIndex::Method(_) | MemberIndex::Signal(_)) => None,
                     None if OBJECT_METHODS.contains(&name.as_str()) => None,
@@ -3216,7 +3278,7 @@ impl Engine {
     ) -> Option<JsValue> {
         use ljos_js::rquickjs::{Function, Value as Js, function::This};
         let o = inst.resolve(object)?;
-        let signal = match self.find_member(o, name) {
+        let signal = match self.member_from(inst.named_in(object.component), o, name) {
             Some(MemberIndex::Property(_)) => return None,
             Some(MemberIndex::Signal(_)) => true,
             Some(MemberIndex::Method(_)) => false,
@@ -3255,9 +3317,10 @@ impl Engine {
             // script (list_faces.rs); the read is what a binding follows.
             Arg::Property { object, name } => {
                 // A property linked once is no method.
+                let of = inst.named_in(object.component);
                 let linked = plan.and_then(|p| {
                     let o = inst.resolve(*object)?;
-                    self.linked_property(o, &p.prop, name)
+                    self.linked_property(of, o, &p.prop, name)
                 });
                 if linked.is_none()
                     && let Some(f) = self.method_js(s, inst, *object, name)
@@ -3271,7 +3334,7 @@ impl Engine {
                 let face = matches!(v, Value::List(_))
                     .then(|| {
                         let o = inst.resolve(*object)?;
-                        let p = linked.or_else(|| self.find_property(o, name))?;
+                        let p = linked.or_else(|| self.property_from(Some(of), o, name).ok())?;
                         let js = self.inner.js.borrow().clone()?;
                         match self.script_list(o, p) {
                             Some((owner, list)) => self.list_face(s, &js, owner, list).ok(),
@@ -3337,9 +3400,7 @@ impl Engine {
                 writes: Some(object),
                 ..
             } => {
-                let target = inst
-                    .resolve(*object)
-                    .map_or(JsValue::Undefined, |o| self.to_js(&Value::Object(o)));
+                let target = self.named_js(s, inst, *object);
                 match self.context_id(inst.context, &inst.file.url, name) {
                     Some(id) => {
                         let id = self.to_js(&id);
@@ -3390,10 +3451,10 @@ impl Engine {
                 };
                 let held = |v: JsValue| JsValue::Map(vec![(name.clone(), v)]);
                 match self.context_holder(ctx, name, component.is_none()) {
-                    Some(Ok(o)) => self.to_js(&Value::Object(o)),
+                    Some(Ok(o)) => self.holder_js(s, ctx, o),
                     Some(Err(v)) => held(self.to_js(&v)),
-                    None => match fallback.and_then(|r| inst.resolve(r)) {
-                        Some(o) => self.to_js(&Value::Object(o)),
+                    None => match fallback.filter(|r| inst.resolve(*r).is_some()) {
+                        Some(r) => self.named_js(s, inst, r),
                         None if *from_core => held(core(s, name)),
                         None if has_global(s, name) => held(global(s, name)),
                         // Nothing has the name: there is nothing to assign

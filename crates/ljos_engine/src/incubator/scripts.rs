@@ -276,7 +276,7 @@ impl Engine {
     /// `__ljos_scriptScope` and what it looks names up with.
     pub(crate) fn install_script_scope(&self, js: &JsState) -> Result<(), EngineError> {
         let w = Rc::downgrade(&self.inner);
-        let find: HostFn = Rc::new(move |_scope, args| {
+        let find: HostFn = Rc::new(move |scope, args| {
             let (Some(inner), [JsValue::String(ctx), JsValue::String(name)]) = (w.upgrade(), args)
             else {
                 return Ok(JsValue::Undefined);
@@ -285,15 +285,14 @@ impl Engine {
                 return Ok(JsValue::Undefined);
             };
             let engine = Engine::from_inner(inner);
-            Ok(
-                match engine.script_holder(KeyData::from_ffi(ctx).into(), name) {
-                    Some(Ok(o)) => {
-                        JsValue::Array(vec![JsValue::Bool(true), engine.to_js(&Value::Object(o))])
-                    }
-                    Some(Err(v)) => JsValue::Array(vec![JsValue::Bool(false), engine.to_js(&v)]),
-                    None => JsValue::Undefined,
-                },
-            )
+            let ctx = KeyData::from_ffi(ctx).into();
+            Ok(match engine.script_holder(ctx, name) {
+                Some(Ok(o)) => {
+                    JsValue::Array(vec![JsValue::Bool(true), engine.holder_js(scope, ctx, o)])
+                }
+                Some(Err(v)) => JsValue::Array(vec![JsValue::Bool(false), engine.to_js(&v)]),
+                None => JsValue::Undefined,
+            })
         });
         js.host
             .set_global_function("__ljos_scriptName", find)

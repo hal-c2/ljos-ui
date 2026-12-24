@@ -1001,6 +1001,18 @@ pub struct Param {
     pub arg: Arg,
 }
 
+impl Param {
+    /// The object a name written without one was found on, where the body
+    /// reads it through this parameter. Nothing for an object the source
+    /// names itself, by its id: a file declares no id that starts so.
+    pub fn found_on(&self) -> Option<ObjRef> {
+        match self.arg {
+            Arg::Object(at) if self.name.starts_with('$') => Some(at),
+            _ => None,
+        }
+    }
+}
+
 /// What the engine passes for a parameter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Arg {

@@ -80,6 +80,10 @@ impl Engine {
             }
             (inst.clone(), *expr)
         };
+        // A direct call tells no one whose code runs.
+        if self.is_shadowed_file(&inst.file.url) {
+            return call;
+        }
         let Some(direct) = self.direct_call(s, &inst, expr) else {
             return call;
         };

@@ -42,6 +42,8 @@ PanelForm {
 }
 ```
 
+A file built on another one can declare a property under a name the other file already uses. The object then has both properties. Code in the first file keeps reading and writing its own; the second file, and everything that uses it, gets the new one. A function or a signal the second file declares again is different: it replaces the first file's, for both files.
+
 ## Inline components
 
 You can declare reusable components inside a `.ljos` file using the `component <Name>: <BaseType> { ... }` syntax. Inline components can extend built-in types or file components, declare their own properties and default aliases, and be instantiated anywhere in the file or tested with `instanceof`:

@@ -61,8 +61,10 @@ impl Tier1 {
 /// have been passed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InlineArg {
-    /// The component the function is declared in: `arg` is resolved from
-    /// that component's instance, as it is when the function is called.
+    /// The component `arg` is resolved from, and whose code reads through
+    /// it: the one the function is declared in, as it is when the function
+    /// is called, or the one further out a name written without an object
+    /// was found in ([`crate::Param::found_on`]).
     pub component: CompIdx,
     pub arg: Arg,
 }

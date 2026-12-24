@@ -14,10 +14,10 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
-use ljos_ir::{Arg, BindingKind};
+use ljos_ir::{Arg, BindingKind, CompIdx};
 use ljos_ir::{BinaryOp, Builtin, UnaryOp};
 
-use super::{Effect, Frame, Look, Obj, Prop, Sig};
+use super::{By, Effect, Frame, Look, Obj, Prop, Sig};
 use crate::aot::Stop;
 use crate::atom::Atom;
 use crate::error::EngineError;
@@ -34,7 +34,114 @@ use crate::value::Value;
 /// given up: one that calls itself goes on until JavaScript says so.
 const MAX_DEPTH: u8 = 16;
 
-impl Frame<'_> {
+/// What code reads, writes and calls members through where it is not the
+/// expression's own ([`Frame::own`], [`Frame::script`]): which property a
+/// name means depends on whose code has it.
+#[derive(Clone, Copy, Debug)]
+pub struct Own<'a, 'f> {
+    f: &'a Frame<'f>,
+    by: By,
+}
+
+impl Own<'_, '_> {
+    /// [`Frame::get`].
+    pub fn get(self, v: &Value, name: &str) -> Result<Value, Stop> {
+        self.f.get_as(self.by, v, name, false)
+    }
+
+    /// [`Frame::peek`].
+    pub fn peek(self, v: &Value, name: &str) -> Result<Value, Stop> {
+        self.f.get_as(self.by, v, name, true)
+    }
+
+    /// [`Frame::hand`].
+    pub fn hand(self, v: &Value, name: &str) -> Result<Value, Stop> {
+        let got = self.peek(v, name)?;
+        if let (Value::Object(o), Value::List(_)) = (v, &got)
+            && self.f.binding().kind == BindingKind::Function
+            && self.declared_list(*o, name)
+        {
+            self.f.handed.borrow_mut().push(got.clone());
+        }
+        Ok(got)
+    }
+
+    /// [`Frame::look`].
+    pub fn look(self, v: &Value, name: &str) -> Result<(Value, Look), Stop> {
+        let got = self.peek(v, name)?;
+        let look = match (v, &got) {
+            (Value::Object(o), Value::List(_)) if self.declared_list(*o, name) => {
+                Look(Some(self.f.writes.get()))
+            }
+            _ => Look(None),
+        };
+        Ok((got, look))
+    }
+
+    /// [`Frame::put`].
+    pub fn put(self, target: &Value, name: &str, v: Value) -> Result<(), Stop> {
+        let f = self.f;
+        let Value::Object(id) = *target else {
+            // A write to a member of a value is the script's to make, and
+            // one to `null` throws.
+            return Err(f.stop());
+        };
+        let o = Obj { id, by: self.by };
+        let p = {
+            let store = f.e.inner.store.borrow();
+            (store.objects.get(id)).and_then(|h| writable_of(&h.meta, f.level(o, &h.meta), name))
+        };
+        let p = p.ok_or_else(|| f.stop())?;
+        f.set(o, Prop(p), v)
+    }
+
+    /// [`Frame::call`].
+    pub fn call(self, recv: &Value, name: &str, args: &[Value], used: bool) -> Result<Value, Stop> {
+        match recv {
+            Value::Object(id) => {
+                let o = Obj {
+                    id: *id,
+                    by: self.by,
+                };
+                self.f.call_on(o, name, args, used)
+            }
+            _ => self.f.call(recv, name, args, used),
+        }
+    }
+
+    fn declared_list(self, id: ObjectId, name: &str) -> bool {
+        let f = self.f;
+        (f.member_property(Obj { id, by: self.by }, name))
+            .is_some_and(|p| f.e.script_list(id, p).is_some())
+    }
+}
+
+impl<'f> Frame<'f> {
+    /// What a name written without an object is read through where it was
+    /// found on the root of `component`, one outside the code's own.
+    pub fn own(&self, component: u32) -> Own<'_, 'f> {
+        Own {
+            f: self,
+            by: By::Outer(CompIdx(component)),
+        }
+    }
+
+    /// What a script's function reads through, whichever expression calls
+    /// it.
+    pub fn script(&self) -> Own<'_, 'f> {
+        Own {
+            f: self,
+            by: By::Script,
+        }
+    }
+
+    fn plain(&self) -> Own<'_, 'f> {
+        Own {
+            f: self,
+            by: By::Code,
+        }
+    }
+
     fn binding(&self) -> &ljos_ir::Binding {
         self.inst.file.ir.expr(self.expr)
     }
@@ -120,7 +227,8 @@ impl Frame<'_> {
         match arg {
             Arg::Property { object, name } => {
                 let o = self.inst.resolve(*object).ok_or(Stop::Inconclusive)?;
-                let p = (self.e.find_member(o, name))
+                let of = self.inst.named_in(object.component);
+                let p = (self.e.member_from(of, o, name))
                     .and_then(MemberIndex::property)
                     .ok_or(Stop::Inconclusive)?;
                 match self.held_read(o, p)? {
@@ -147,14 +255,14 @@ impl Frame<'_> {
 
     /// `v.name`.
     pub fn get(&self, v: &Value, name: &str) -> Result<Value, Stop> {
-        self.get_as(v, name, false)
+        self.plain().get(v, name)
     }
 
     /// `v.name` where the code only looks into what it reads: a list a QML
     /// property declares is read as a copy, which nothing there can tell
     /// from the property's own list.
     pub fn peek(&self, v: &Value, name: &str) -> Result<Value, Stop> {
-        self.get_as(v, name, true)
+        self.plain().peek(v, name)
     }
 
     /// `v.name` handed to a script module's function: read as [`peek`]
@@ -165,14 +273,7 @@ impl Frame<'_> {
     /// [`peek`]: Frame::peek
     /// [`handed_back`]: Frame::handed_back
     pub fn hand(&self, v: &Value, name: &str) -> Result<Value, Stop> {
-        let got = self.get_as(v, name, true)?;
-        if let (Value::Object(o), Value::List(_)) = (v, &got)
-            && self.binding().kind == BindingKind::Function
-            && self.declared_list(*o, name)
-        {
-            self.handed.borrow_mut().push(got.clone());
-        }
-        Ok(got)
+        self.plain().hand(v, name)
     }
 
     /// `v.name` where the code looks into what it reads while it goes on
@@ -184,14 +285,7 @@ impl Frame<'_> {
     /// [`peek`]: Frame::peek
     /// [`still`]: Frame::still
     pub fn look(&self, v: &Value, name: &str) -> Result<(Value, Look), Stop> {
-        let got = self.get_as(v, name, true)?;
-        let look = match (v, &got) {
-            (Value::Object(o), Value::List(_)) if self.declared_list(*o, name) => {
-                Look(Some(self.writes.get()))
-            }
-            _ => Look(None),
-        };
-        Ok((got, look))
+        self.plain().look(v, name)
     }
 
     /// Where code that [`look`]ed into a declared list goes on: the
@@ -207,14 +301,11 @@ impl Frame<'_> {
         }
     }
 
-    fn declared_list(&self, o: ObjectId, name: &str) -> bool {
-        (self.member_property(o, name)).is_some_and(|p| self.e.script_list(o, p).is_some())
-    }
-
     /// The property `o.name` reads.
-    fn member_property(&self, o: ObjectId, name: &str) -> Option<PropIndex> {
+    fn member_property(&self, o: Obj, name: &str) -> Option<PropIndex> {
         let store = self.e.inner.store.borrow();
-        match member_named(&store.objects.get(o)?.meta, name, None)? {
+        let meta = &store.objects.get(o.id)?.meta;
+        match member_named(meta, self.level(o, meta), name, None)? {
             Member::Read(p) | Member::Leaf(p) => Some(p),
             Member::Parent | Member::Group => None,
         }
@@ -242,15 +333,16 @@ impl Frame<'_> {
         Ok(back)
     }
 
-    fn get_as(&self, v: &Value, name: &str, peek: bool) -> Result<Value, Stop> {
+    fn get_as(&self, by: By, v: &Value, name: &str, peek: bool) -> Result<Value, Stop> {
         match v {
-            Value::Object(o) => {
-                let got = self.taken_in(self.member(*o, name, peek)?);
+            Value::Object(id) => {
+                let o = Obj { id: *id, by };
+                let got = self.taken_in(self.member(o, name, peek)?);
                 if !peek
                     && matches!(got, Value::List(_))
-                    && let Some(p) = self.member_property(*o, name)
+                    && let Some(p) = self.member_property(o, name)
                 {
-                    self.lists.note(&got, *o, p);
+                    self.lists.note(&got, *id, p);
                 }
                 Ok(got)
             }
@@ -269,7 +361,8 @@ impl Frame<'_> {
         }
     }
 
-    fn member(&self, o: ObjectId, name: &str, peek: bool) -> Result<Value, Stop> {
+    fn member(&self, obj: Obj, name: &str, peek: bool) -> Result<Value, Stop> {
+        let o = obj.id;
         // What the cross-check reads after a write it held back may not be
         // what a script would.
         if self.checking && self.held.is_some() && self.effects.get() {
@@ -278,7 +371,7 @@ impl Frame<'_> {
         let member = {
             let store = self.e.inner.store.borrow();
             match store.objects.get(o) {
-                Some(h) => member_named(&h.meta, name, None),
+                Some(h) => member_named(&h.meta, self.level(obj, &h.meta), name, None),
                 // A member of an object destroyed is undefined to a script.
                 None => return Ok(Value::Undefined),
             }
@@ -313,20 +406,7 @@ impl Frame<'_> {
 
     /// `target.name = v`.
     pub fn put(&self, target: &Value, name: &str, v: Value) -> Result<(), Stop> {
-        let Value::Object(o) = target else {
-            // A write to a member of a value is the script's to make, and
-            // one to `null` throws.
-            return Err(self.stop());
-        };
-        let p = {
-            let store = self.e.inner.store.borrow();
-            store
-                .objects
-                .get(*o)
-                .and_then(|h| writable_of(&h.meta, name))
-        };
-        let p = p.ok_or_else(|| self.stop())?;
-        self.set(Obj(*o), Prop(p), v)
+        self.plain().put(target, name, v)
     }
 
     /// `v[i]`.
@@ -450,7 +530,7 @@ impl Frame<'_> {
             Value::Object(o) => {
                 let store = self.e.inner.store.borrow();
                 let meta = &store.objects.get(*o).ok_or_else(|| self.stop())?.meta;
-                if member_named(meta, name, None).is_some()
+                if member_named(meta, None, name, None).is_some()
                     || meta.method_index(name).is_some()
                     || meta.signal_index(name).is_some()
                 {
@@ -487,7 +567,13 @@ impl Frame<'_> {
         used: bool,
     ) -> Result<Value, Stop> {
         match recv {
-            Value::Object(o) => self.call_on(*o, name, args, used),
+            Value::Object(id) => {
+                let o = Obj {
+                    id: *id,
+                    by: By::Code,
+                };
+                self.call_on(o, name, args, used)
+            }
             Value::List(items) => list_method(items, name, args).ok_or_else(|| self.stop()),
             Value::String(s) if TEXT_METHODS.contains(&name) => {
                 text_method(s.as_str(), name, args).ok_or_else(|| self.stop())
@@ -507,7 +593,8 @@ impl Frame<'_> {
         }
     }
 
-    fn call_on(&self, o: ObjectId, name: &str, args: &[Value], used: bool) -> Result<Value, Stop> {
+    fn call_on(&self, obj: Obj, name: &str, args: &[Value], used: bool) -> Result<Value, Stop> {
+        let o = obj.id;
         enum Callee {
             Signal(crate::ids::SignalIndex),
             Native(MethodIndex),
@@ -519,7 +606,7 @@ impl Frame<'_> {
                 return Err(self.stop());
             };
             let meta = &h.meta;
-            match meta.member(name) {
+            match meta.member_seen(self.level(obj, meta), name) {
                 Some(MemberIndex::Method(m)) => match meta.method(m) {
                     Some(info) if info.thunk.is_some() => Callee::Native(m),
                     Some(_) => Callee::Script(m),
@@ -540,7 +627,7 @@ impl Frame<'_> {
             }
         };
         match callee {
-            Callee::Signal(s) => self.emit(Obj(o), Sig(s), args).map(|()| Value::Undefined),
+            Callee::Signal(s) => self.emit(obj, Sig(s), args).map(|()| Value::Undefined),
             Callee::Native(m) if self.held.is_some() => {
                 if used {
                     // What it gives is not known without running it.

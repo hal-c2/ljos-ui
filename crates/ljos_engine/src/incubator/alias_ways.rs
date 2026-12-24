@@ -38,8 +38,11 @@ use crate::value::Value;
 
 /// The way an alias goes: from `object` through the properties `path`
 /// names to the member `name`. By name, as an edit of the file that
-/// declares one of them may move it.
+/// declares one of them may move it, and as the file of the alias means
+/// each: a file made from it may declare another property of the name.
 pub(crate) struct AliasWay {
+    /// The instance whose file the alias is written in.
+    inst: Rc<Instance>,
     object: ObjectId,
     path: Box<[Text]>,
     name: Text,
@@ -254,7 +257,7 @@ impl Engine {
         let mut rest = 0;
         for (i, seg) in way.path.iter().enumerate() {
             push_segment(&mut group, seg);
-            let Some(p) = self.find_property(cur, &group) else {
+            let Ok(p) = self.property_from(Some(&way.inst), cur, &group) else {
                 break;
             };
             if self.is_own_group(cur, p) {
@@ -286,7 +289,8 @@ impl Engine {
             group.clear();
             rest = i + 1;
         }
-        self.place_at(cur, &way.path[rest..], &way.name).map(Some)
+        self.place_at(&way.inst, cur, &way.path[rest..], &way.name)
+            .map(Some)
     }
 
     fn held_object(&self, obj: ObjectId, prop: PropIndex) -> Result<Held, EngineError> {
@@ -305,14 +309,16 @@ impl Engine {
     }
 
     /// The property `name` of what `through` leads to from `target`, or
-    /// the member of a value (`label.font.family`).
+    /// the member of a value (`label.font.family`), as `inst`'s file means
+    /// the names.
     pub(super) fn place_at(
         &self,
+        inst: &Instance,
         target: ObjectId,
         through: &[Text],
         name: &str,
     ) -> Result<AliasTarget, EngineError> {
-        let e = match self.member_target(target, through, name) {
+        let e = match self.member_target(Some(inst), target, through, name) {
             Ok(t) => {
                 return Ok(AliasTarget {
                     object: t.obj,
@@ -322,7 +328,7 @@ impl Engine {
             }
             Err(e) => e,
         };
-        match self.value_target(target, through) {
+        match self.value_target(Some(inst), target, through) {
             Some((t, ty)) if Value::shows_member(&ty, name) => Ok(AliasTarget {
                 object: t.obj,
                 prop: Some(t.prop),
@@ -332,15 +338,20 @@ impl Engine {
         }
     }
 
-    /// Whether an alias through `through` from `target` has to find its
-    /// way each time: a property that may come to hold another object, or
-    /// that holds none yet, is on it.
-    pub(super) fn finds_its_way(&self, target: ObjectId, through: &[Text]) -> bool {
+    /// Whether an alias of `inst`'s file through `through` from `target`
+    /// has to find its way each time: a property that may come to hold
+    /// another object, or that holds none yet, is on it.
+    pub(super) fn finds_its_way(
+        &self,
+        inst: &Instance,
+        target: ObjectId,
+        through: &[Text],
+    ) -> bool {
         let mut cur = target;
         let mut group = String::new();
         for seg in through {
             push_segment(&mut group, seg);
-            let Some(p) = self.find_property(cur, &group) else {
+            let Ok(p) = self.property_from(Some(inst), cur, &group) else {
                 return false;
             };
             if self.is_own_group(cur, p) {
@@ -397,10 +408,11 @@ impl Engine {
         false
     }
 
-    /// Lets the alias `prop` of `obj` find its way from `target` through
-    /// `through` to `name`.
+    /// Lets the alias `prop` of `obj`, written in `inst`'s file, find its
+    /// way from `target` through `through` to `name`.
     pub(super) fn set_alias_way(
         &self,
+        inst: &Rc<Instance>,
         (obj, prop): (ObjectId, PropIndex),
         target: ObjectId,
         through: &[Text],
@@ -408,6 +420,7 @@ impl Engine {
     ) -> Result<(), EngineError> {
         self.inner.ways.any.set(true);
         let way = Rc::new(AliasWay {
+            inst: inst.clone(),
             object: target,
             path: through.into(),
             name: name.clone(),
@@ -624,14 +637,14 @@ impl Engine {
 
     // ------------------------------------------------------- the creation
 
-    /// Whether the member `name` of the group `path` of `obj` is an alias
-    /// by a way, or is reached through one.
-    fn goes_by_way(&self, obj: ObjectId, path: &[Text], name: &str) -> bool {
+    /// Whether the member `name` of the group `path` of `obj`, as `inst`'s
+    /// file means them, is an alias by a way, or is reached through one.
+    fn goes_by_way(&self, inst: &Instance, obj: ObjectId, path: &[Text], name: &str) -> bool {
         let mut cur = obj;
         let mut group = String::new();
         for (i, seg) in path.iter().map(|s| &**s).chain([name]).enumerate() {
             push_segment(&mut group, seg);
-            let Some(p) = self.find_property(cur, &group) else {
+            let Ok(p) = self.property_from(Some(inst), cur, &group) else {
                 return false;
             };
             if self.alias_way(cur, p).is_some() {
@@ -660,9 +673,9 @@ impl Engine {
         false
     }
 
-    /// What of `m`, the members of the group `path` of `obj`, goes to an
-    /// alias by a way.
-    fn members_by_way(&self, obj: ObjectId, m: &Members, path: &[Text]) -> ByWay {
+    /// What of `m`, the members `inst`'s file gives the group `path` of
+    /// `obj`, goes to an alias by a way.
+    fn members_by_way(&self, inst: &Instance, obj: ObjectId, m: &Members, path: &[Text]) -> ByWay {
         fn of<'n>(names: impl Iterator<Item = &'n Text>, by: impl Fn(&str) -> bool) -> Vec<usize> {
             names
                 .enumerate()
@@ -670,17 +683,17 @@ impl Engine {
                 .map(|(k, _)| k)
                 .collect()
         }
-        let given = |name: &str| self.goes_by_way(obj, path, name);
+        let given = |name: &str| self.goes_by_way(inst, obj, path, name);
         let heard = |signal: &str| {
             if let Some((name, through)) = path.split_last()
-                && self.goes_by_way(obj, through, name)
+                && self.goes_by_way(inst, obj, through, name)
             {
                 return true;
             }
-            let Some(at) = self.object_at_path(obj, path) else {
+            let Some(at) = self.object_at_path(Some(inst), obj, path) else {
                 return false;
             };
-            let changes = self.signal_index(at, signal).ok().and_then(|s| {
+            let changes = self.handled_signal(inst, at, signal).ok().and_then(|s| {
                 let meta = self.meta_of(at)?;
                 meta.signal(s)?.notify_of
             });
@@ -694,13 +707,14 @@ impl Engine {
         }
     }
 
-    /// Of the members `m` of object `unit`, `id`, or of its `group`, what
-    /// waits for the ways; `None` where nothing does. `path` is the
-    /// group's.
+    /// Of the members `m` of object `unit`, `id` of `inst`, or of its
+    /// `group`, what waits for the ways; `None` where nothing does. `path`
+    /// is the group's.
     pub(super) fn wait_for_ways(
         &self,
         cr: &mut Creation,
         unit: usize,
+        inst: &Instance,
         id: ObjectId,
         m: &Members,
         group: Option<(usize, &[Text])>,
@@ -711,10 +725,10 @@ impl Engine {
         let path = group.map_or(&[][..], |g| g.1);
         let whole = path
             .split_last()
-            .is_some_and(|(name, through)| self.goes_by_way(id, through, name));
+            .is_some_and(|(name, through)| self.goes_by_way(inst, id, through, name));
         let by_way = match whole {
             true => ByWay::all(m),
-            false => self.members_by_way(id, m, path),
+            false => self.members_by_way(inst, id, m, path),
         };
         if by_way.is_empty() {
             return Waits::None;
@@ -731,12 +745,13 @@ impl Engine {
         }
     }
 
-    /// Leaves the value source `child` of object `unit`, `id`, for later
-    /// if it is on an alias by a way.
+    /// Leaves the value source `child` of object `unit`, `id` of `inst`,
+    /// for later if it is on an alias by a way.
     pub(super) fn source_waits(
         &self,
         cr: &mut Creation,
         unit: usize,
+        inst: &Instance,
         id: ObjectId,
         on: &[Text],
         child: usize,
@@ -744,7 +759,7 @@ impl Engine {
         let waits = !cr.ways.is_empty()
             && on
                 .split_last()
-                .is_some_and(|(name, through)| self.goes_by_way(id, through, name));
+                .is_some_and(|(name, through)| self.goes_by_way(inst, id, through, name));
         if waits {
             cr.later.push(Later::Source { unit, child });
         }
@@ -857,7 +872,7 @@ impl Engine {
             Later::Source { child, .. } => {
                 let def = &inst.file.ir.component(inst.comp).objects[*child];
                 if let Some(on) = &def.on {
-                    self.apply_value_source(&inst.file, id, inst.objects[*child], on);
+                    self.apply_value_source(inst, id, inst.objects[*child], on);
                 }
             }
             Later::Child { prop, child, .. } => {

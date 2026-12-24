@@ -738,7 +738,7 @@ impl Engine {
         whole: Option<&PropertyBinding>,
         before: Option<Given>,
     ) -> bool {
-        let Some((Target { obj, prop }, ty)) = self.value_target(on, path) else {
+        let Some((Target { obj, prop }, ty)) = self.value_target(Some(inst), on, path) else {
             return false;
         };
         let live = match whole {
@@ -935,7 +935,7 @@ impl Engine {
                     .iter()
                     .flat_map(|g| g.members.bindings.iter().map(|pb| (&g.path[..], pb)));
                 own.chain(grouped).find_map(|(path, pb)| {
-                    let t = self.unalias(self.member_target(*o, path, &pb.name).ok()?);
+                    let t = self.unalias(self.member_target(Some(inst), *o, path, &pb.name).ok()?);
                     ((t.obj, t.prop) == to).then_some(pb)
                 })
             });
