@@ -5,8 +5,8 @@
 //! window of its own even under a host. It belongs to no other window and
 //! is as large as the container, whose implicit size is the window's. It
 //! is shown while the container is: what else shows or hides it has a say
-//! for a turn. While the container's own window is hidden it stays as it
-//! was. Documentation: doc.qt.io/qt-6/qml-qtquick-windowcontainer.html;
+//! for a turn, and `close()` has none. While the container's own window is
+//! hidden it stays as it was. Documentation: doc.qt.io/qt-6/qml-qtquick-windowcontainer.html;
 //! pinned by `features/window/window-container.feature`.
 //!
 //! A container that is destroyed takes the window it shows with it, as in
@@ -34,7 +34,7 @@ use ljos_quick::{Item, set_parent_item, window_contained_changed};
 
 use super::{
     Asked, FULL_SCREEN, HIDDEN, WINDOWED, WinState, Window, WindowSystem, adopt_loose, put,
-    show_waiting, state_of, window_above,
+    show_waiting, shown_focus, state_of, window_above,
 };
 use crate::popup::is_inside;
 use crate::util::{DEPTH, check, flag, is_a, num, object, set_computed};
@@ -208,10 +208,11 @@ fn follow(e: &Engine, me: ObjectId) {
     });
 }
 
-/// Shows or hides `win`, which a container has: the keys stay where they
-/// are.
+/// Shows or hides `win`, which a container has. Without a host it takes
+/// the keyboard as it is shown, as any window does; hidden, it leaves the
+/// keys where they are.
 fn show_held(e: &Engine, win: ObjectId, st: &WinState, on: bool) {
-    st.showing.set(on);
+    let was = st.showing.replace(on);
     if on {
         st.surfaced.set(true);
     }
@@ -222,7 +223,11 @@ fn show_held(e: &Engine, win: ObjectId, st: &WinState, on: bool) {
             put(e, win, Window::VISIBILITY.index, Value::Int(visibility));
         });
     });
-    WindowSystem::of(e).notify();
+    let sys = WindowSystem::of(e);
+    if on && !was && !sys.is_hosted() {
+        shown_focus(e, win, st);
+    }
+    sys.notify();
     if on {
         show_waiting(e, win);
     }
