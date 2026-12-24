@@ -4637,6 +4637,14 @@ impl QuickScene {
                 crate::long_press::moved_away(engine, h);
             }
         }
+        // Nor is a press that leaves the item, wherever it goes next.
+        let (over, off): (Vec<ObjectId>, Vec<ObjectId>) = std::mem::take(&mut self.pointer.passive)
+            .into_iter()
+            .partition(|h| over_tap_target(engine, *h, ev.pos));
+        self.pointer.passive = over;
+        for h in off {
+            cancel_tap(engine, h, ev.pos, None);
+        }
         for h in &self.pointer.passive {
             if engine.is_alive(*h) {
                 crate::input::tap_point_moved(engine, *h, ev);
@@ -4683,8 +4691,7 @@ impl QuickScene {
             }
             Some(Grab::Tap(h)) if engine.is_alive(h) => {
                 let policy = num(engine, h, TapHandler::GESTURE_POLICY.index) as i32;
-                let inside = crate::input::tap_handler_target(engine, h)
-                    .is_some_and(|t| contains_local(engine, t, local_point(engine, t, ev.pos)));
+                let inside = over_tap_target(engine, h, ev.pos);
                 if !inside
                     && matches!(
                         policy,
@@ -4777,8 +4784,7 @@ impl QuickScene {
             }
             Some(Grab::Tap(h)) if engine.is_alive(h) => {
                 self.pointer.grab = None;
-                let inside = crate::input::tap_handler_target(engine, h)
-                    .is_some_and(|t| contains_local(engine, t, local_point(engine, t, ev.pos)));
+                let inside = over_tap_target(engine, h, ev.pos);
                 if inside {
                     self.tap(engine, h, ev);
                     tap_ungrab(
@@ -4804,7 +4810,12 @@ impl QuickScene {
         }
         for h in std::mem::take(&mut self.pointer.passive) {
             if engine.is_alive(h) {
-                self.tap(engine, h, ev);
+                // The item may have moved from under a pointer that did not.
+                if over_tap_target(engine, h, ev.pos) {
+                    self.tap(engine, h, ev);
+                } else {
+                    cancel_tap(engine, h, ev.pos, None);
+                }
                 handled = true;
             }
         }
@@ -5615,9 +5626,6 @@ fn tap_ungrab(engine: &Engine, h: ObjectId, transition: i32, at: kurbo::Point, s
     }
 }
 
-/// `let_go`: how a handler that held the point alone let go of it, told
-/// between `pressed` and `canceled` as in Qt. A handler that only watched
-/// the point lets go of it at the release.
 /// The pointer `m` held was taken from it.
 fn mouse_canceled(engine: &Engine, m: ObjectId) {
     crate::press_and_hold::ended(engine, m);
@@ -5630,6 +5638,28 @@ fn mouse_canceled(engine: &Engine, m: ObjectId) {
     crate::mouse_drag::released(engine, m);
 }
 
+/// Whether the scene position `pos` is where a press of the TapHandler `h`
+/// may be let go and be a tap: over the item the handler is in, whatever
+/// its `target`. Every gesture policy asks for that; they differ in when a
+/// press that left it is given up.
+// Qt 6.12.1: so with DragThreshold too, whose documentation speaks of the
+// distance only. A `margin` makes it the item's rectangle with that much
+// around it, for a Shape that takes points by its fill as well.
+fn over_tap_target(engine: &Engine, h: ObjectId, pos: kurbo::Point) -> bool {
+    engine.is_alive(h)
+        && crate::input::tap_handler_target(engine, h).is_some_and(|item| {
+            let margin = num(engine, h, TapHandler::MARGIN.index);
+            crate::handlers::reaches(engine, item, pos, margin)
+                && (margin > 0.0
+                    || crate::shapes::takes_pointer(engine, item, || {
+                        local_point(engine, item, pos)
+                    }))
+        })
+}
+
+/// `let_go`: how a handler that held the point alone let go of it, told
+/// between `pressed` and `canceled` as in Qt. A handler that only watched
+/// the point lets go of it at the release.
 fn cancel_tap(engine: &Engine, h: ObjectId, pos: kurbo::Point, let_go: Option<LetGo>) {
     if !engine.is_alive(h) {
         return;

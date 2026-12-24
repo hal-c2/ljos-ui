@@ -390,16 +390,15 @@ fn a_short_touch_in_a_draggable_page_taps() {
 }
 
 /// Where a finger lifts just past the chip's edge, within the drag
-/// distance: by the desktop's rules the default policy taps, the two that
-/// keep a tap within bounds do not, and `WithinBounds` and
-/// `DragWithinBounds` let go of the press as soon as the finger leaves.
+/// distance, no policy taps, and all but `ReleaseWithinBounds` let go of
+/// the press as soon as the finger leaves.
 #[test]
-fn a_tap_let_go_just_off_its_target_taps_unless_its_policy_keeps_it_within_bounds() {
-    for (policy, name, taps, held) in [
-        (0, "DragThreshold", 1.0, true),
-        (1, "WithinBounds", 0.0, false),
-        (2, "ReleaseWithinBounds", 0.0, true),
-        (3, "DragWithinBounds", 0.0, false),
+fn a_tap_let_go_just_off_its_item_is_no_tap() {
+    for (policy, name, held) in [
+        (0, "DragThreshold", false),
+        (1, "WithinBounds", false),
+        (2, "ReleaseWithinBounds", true),
+        (3, "DragWithinBounds", false),
     ] {
         let app = load(WATCH);
         app.engine
@@ -410,7 +409,74 @@ fn a_tap_let_go_just_off_its_target_taps_unless_its_policy_keeps_it_within_bound
         app.touch(Phase::Move, 83, 58);
         assert_eq!(app.read("chip", "down"), Value::Bool(held), "{name}");
         app.touch(Phase::Up, 83, 58);
+        assert_eq!(app.num("root", "presses"), 0.0, "{name}");
+        assert_eq!(app.read("chip", "down"), Value::Bool(false), "{name}");
+    }
+}
+
+/// The handler's margin is part of where a tap may be let go.
+#[test]
+fn a_tap_let_go_in_the_margin_of_its_handler_taps() {
+    for policy in 0..4 {
+        for (margin, taps) in [(5.0, 1.0), (2.0, 0.0)] {
+            let app = load(WATCH);
+            let tap = app.find("tap");
+            app.engine
+                .write_by_name(tap, "gesturePolicy", Value::Int(policy))
+                .expect("gesturePolicy");
+            app.engine
+                .write_by_name(tap, "margin", Value::Real(margin))
+                .expect("margin");
+            app.touch(Phase::Down, 76, 56);
+            app.touch(Phase::Move, 83, 58);
+            app.touch(Phase::Up, 83, 58);
+            assert_eq!(app.num("root", "presses"), taps, "{policy}, {margin}");
+        }
+    }
+}
+
+/// A finger that leaves the chip and comes back before it lifts taps only
+/// where the policy asks no more than where it lifts.
+#[test]
+fn a_finger_that_left_and_came_back_taps_only_by_where_it_lifts() {
+    for (policy, name, taps) in [
+        (0, "DragThreshold", 0.0),
+        (1, "WithinBounds", 0.0),
+        (2, "ReleaseWithinBounds", 1.0),
+        (3, "DragWithinBounds", 0.0),
+    ] {
+        let app = load(WATCH);
+        app.engine
+            .write_by_name(app.find("tap"), "gesturePolicy", Value::Int(policy))
+            .expect("gesturePolicy");
+        app.touch(Phase::Down, 76, 56);
+        app.touch(Phase::Move, 83, 58);
+        app.touch(Phase::Move, 76, 56);
+        app.touch(Phase::Up, 76, 56);
         assert_eq!(app.num("root", "presses"), taps, "{name}");
+    }
+}
+
+/// A chip that moves from under a finger that lies still is not tapped
+/// when the finger lifts, whatever the policy.
+#[test]
+fn a_finger_lifted_where_the_item_no_longer_is_is_no_tap() {
+    for (policy, name) in [
+        (0, "DragThreshold"),
+        (1, "WithinBounds"),
+        (2, "ReleaseWithinBounds"),
+        (3, "DragWithinBounds"),
+    ] {
+        let app = load(WATCH);
+        app.engine
+            .write_by_name(app.find("tap"), "gesturePolicy", Value::Int(policy))
+            .expect("gesturePolicy");
+        app.touch(Phase::Down, 30, 30);
+        app.engine
+            .write_by_name(app.find("chip"), "x", Value::Real(100.0))
+            .expect("x");
+        app.touch(Phase::Up, 30, 30);
+        assert_eq!(app.num("root", "presses"), 0.0, "{name}");
         assert_eq!(app.read("chip", "down"), Value::Bool(false), "{name}");
     }
 }
@@ -444,12 +510,17 @@ fn a_tap_for_another_device_or_held_keys_takes_no_finger() {
     assert_eq!(app.num("root", "presses"), 1.0);
 }
 
-/// A bounded tap is bounded by the item it is in, as on the desktop, not
-/// by the item it moves: with its target set to the cover beside the chip,
-/// a finger that stays on the chip keeps the press and taps.
+/// A tap is bounded by the item it is in, as on the desktop, not by the
+/// item it moves: with its target set to the cover beside the chip, a
+/// finger that stays on the chip keeps the press and taps.
 #[test]
-fn a_bounded_tap_keeps_to_the_item_it_is_in_whatever_its_target() {
-    for (policy, name) in [(1, "WithinBounds"), (3, "DragWithinBounds")] {
+fn a_tap_keeps_to_the_item_it_is_in_whatever_its_target() {
+    for (policy, name) in [
+        (0, "DragThreshold"),
+        (1, "WithinBounds"),
+        (2, "ReleaseWithinBounds"),
+        (3, "DragWithinBounds"),
+    ] {
         let app = load(WATCH);
         let tap = app.find("tap");
         app.engine
@@ -472,6 +543,7 @@ fn a_bounded_tap_keeps_to_the_item_it_is_in_whatever_its_target() {
 #[test]
 fn a_tap_with_no_target_keeps_to_the_item_it_is_in() {
     for (policy, name) in [
+        (0, "DragThreshold"),
         (1, "WithinBounds"),
         (2, "ReleaseWithinBounds"),
         (3, "DragWithinBounds"),
