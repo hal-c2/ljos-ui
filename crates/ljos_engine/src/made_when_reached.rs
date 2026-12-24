@@ -13,6 +13,7 @@ use core::cell::RefCell;
 
 use crate::engine::Engine;
 use crate::ids::ObjectId;
+use crate::incubator::Instance;
 use crate::meta::{MetaObject, PropertyFlags};
 use crate::value::Value;
 
@@ -92,11 +93,17 @@ impl Engine {
         }
     }
 
-    /// Whether what `obj`'s property `name` is to hold may still be made by
-    /// [`Engine::make_when_reached`]: it holds nothing now.
-    pub(crate) fn to_be_made_when_reached(&self, obj: ObjectId, name: &str) -> bool {
+    /// Whether what `obj`'s property `name`, as `inst`'s file means it, is
+    /// to hold may still be made by [`Engine::make_when_reached`]: it holds
+    /// nothing now.
+    pub(crate) fn to_be_made_when_reached(
+        &self,
+        inst: &Instance,
+        obj: ObjectId,
+        name: &str,
+    ) -> bool {
         self.maker(obj).is_some()
-            && self.find_property(obj, name).is_some_and(|p| {
+            && self.property_from(Some(inst), obj, name).is_ok_and(|p| {
                 !self.property_flags(obj, p).contains(PropertyFlags::GROUP)
                     && matches!(self.untrack(|| self.try_read(obj, p)), Ok(Value::Null))
             })

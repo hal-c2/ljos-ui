@@ -85,7 +85,8 @@ impl Engine {
         match arg {
             Arg::Property { object, name } => {
                 let o = inst.resolve(*object)?;
-                let p = self.find_member(o, name).and_then(MemberIndex::property)?;
+                let of = inst.named_in(object.component);
+                let p = (self.member_from(of, o, name)).and_then(MemberIndex::property)?;
                 Some((o, p))
             }
             Arg::Context {

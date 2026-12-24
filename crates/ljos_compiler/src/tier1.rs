@@ -692,7 +692,10 @@ impl<'p, 'a> Gen<'p, 'a> {
                 None => index,
                 Some((component, _)) => {
                     self.args.push(InlineArg {
-                        component: *component,
+                        // A name written without an object is the
+                        // component's it was found in, whose code sees the
+                        // members of its own file.
+                        component: param.found_on().map_or(*component, |at| at.component),
                         arg: param.arg.clone(),
                     });
                     self.top_params + self.args.len() - 1

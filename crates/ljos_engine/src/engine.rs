@@ -119,7 +119,7 @@ pub(crate) struct Inner {
     pub(crate) graph: Graph<Value>,
     pub(crate) store: RefCell<Store>,
     pub(crate) signals: RefCell<Signals>,
-    contexts: RefCell<Table<ContextId, Context>>,
+    pub(crate) contexts: RefCell<Table<ContextId, Context>>,
     root_context: ContextId,
     pub(crate) registry: RefCell<Registry>,
     /// Depth of engine-run bindings and effects on the stack; 0 inside
@@ -2638,7 +2638,7 @@ impl Engine {
         if let Value::Object(src) = v
             && self.is_whole_group(obj, prop)
         {
-            return self.assign_group(obj, prop, src, "", how == WriteKind::Initial);
+            return self.assign_group(None, obj, prop, src, "", how == WriteKind::Initial);
         }
         // An array is the script's own in a `var`, a list anywhere else
         // (script_arrays.rs).
@@ -4697,16 +4697,18 @@ impl Engine {
                 cur = self.context_around(&contexts, c, name);
                 c.context_object
             };
-            if let Some(v) = object.and_then(|o| self.context_object_property(o, name)) {
+            if let Some(v) = object.and_then(|o| self.context_object_property(id, o, name)) {
                 return Some(v);
             }
         }
         None
     }
 
-    /// The property `name` of a context object; tracked.
-    fn context_object_property(&self, obj: ObjectId, name: &str) -> Option<Value> {
-        let p = self.find_property(obj, name)?;
+    /// The property `name` of a context object of `ctx`; tracked.
+    fn context_object_property(&self, ctx: ContextId, obj: ObjectId, name: &str) -> Option<Value> {
+        let own = (self.has_shadowed(obj).then(|| self.meta_of(obj)).flatten())
+            .and_then(|m| m.property_kept(self.context_level(ctx, obj, &m), name));
+        let p = own.or_else(|| self.find_property(obj, name))?;
         self.try_read(obj, p).ok()
     }
 
@@ -4719,9 +4721,9 @@ impl Engine {
         crate::lookups::name();
         let mut cur = Some(ctx);
         let (at, found) = loop {
+            let at = cur?;
             let objects = {
                 let contexts = self.inner.contexts.borrow();
-                let at = cur?;
                 let c = contexts.get(at)?;
                 if let Some(o) = c.id(name) {
                     break (at, o);
@@ -4733,7 +4735,7 @@ impl Engine {
                 [c.root, c.context_object]
             };
             for o in objects.into_iter().flatten() {
-                if let Some(v) = self.context_object_property(o, name) {
+                if let Some(v) = self.context_object_property(at, o, name) {
                     return Some(v);
                 }
             }

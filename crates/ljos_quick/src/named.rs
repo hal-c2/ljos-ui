@@ -5,9 +5,12 @@
 
 use ljos_engine::{Engine, ObjectId, PropIndex, Value};
 
-/// A name followed through the objects on its way.
+/// A name followed through the objects on its way, as the file that gives
+/// it sees them ([`Engine::property_index_for`]).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Named<'n> {
+    /// The object the name is given in: a `Binding`, an animation.
+    writer: ObjectId,
     /// The last object the name goes through: the target, of a plain one.
     pub object: ObjectId,
     /// What is left of the name there.
@@ -18,27 +21,28 @@ pub(crate) struct Named<'n> {
 }
 
 impl<'n> Named<'n> {
-    /// `name` of `object` itself.
-    pub fn on(engine: &Engine, object: ObjectId, name: &'n str) -> Self {
+    /// `name` of `object` itself, given in `writer`.
+    pub fn on(engine: &Engine, writer: ObjectId, object: ObjectId, name: &'n str) -> Self {
         Self {
+            writer,
             object,
             name,
-            prop: engine.property_index(object, name).ok(),
+            prop: engine.property_index_for(writer, object, name).ok(),
         }
     }
 
-    /// `name` followed from `target`.
-    pub fn of(engine: &Engine, target: ObjectId, name: &'n str) -> Self {
-        let mut to = Self::on(engine, target, name);
+    /// `name` followed from `target`, given in `writer`.
+    pub fn of(engine: &Engine, writer: ObjectId, target: ObjectId, name: &'n str) -> Self {
+        let mut to = Self::on(engine, writer, target, name);
         while to.prop.is_none()
             && let Some((head, rest)) = to.name.split_once('.')
-            && let Ok(p) = engine.property_index(to.object, head)
+            && let Ok(p) = engine.property_index_for(writer, to.object, head)
             && let Some(o) = engine
                 .untrack(|| engine.read(to.object, p))
                 .as_object()
                 .filter(|o| engine.is_alive(*o))
         {
-            to = Self::on(engine, o, rest);
+            to = Self::on(engine, writer, o, rest);
         }
         to
     }
@@ -54,7 +58,9 @@ impl<'n> Named<'n> {
     /// The property that holds the value it names a member of.
     fn holder(&self, engine: &Engine) -> Option<PropIndex> {
         let (whole, member) = self.name.rsplit_once('.')?;
-        let p = engine.property_index(self.object, whole).ok()?;
+        let p = engine
+            .property_index_for(self.writer, self.object, whole)
+            .ok()?;
         let ty = engine.meta_of(self.object)?.property(p)?.ty.clone();
         Value::has_member(&ty, member).then_some(p)
     }

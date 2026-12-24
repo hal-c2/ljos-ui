@@ -51,7 +51,7 @@ pub(crate) fn forwarded_prop(engine: &Engine, id: ObjectId, prop: u32) -> (Objec
         return (new, prop);
     }
     let name = names.props.get(prop as usize);
-    match name.and_then(|n| engine.find_property(new, n.as_str())) {
+    match name.and_then(|n| engine.meta_of(new)?.prop_named(n)) {
         Some(p) => (new, p.0),
         None => (id, prop),
     }

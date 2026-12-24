@@ -437,6 +437,10 @@ struct Lookup {
     /// three, or that a script finds nothing the type declares by. Empty
     /// for nearly every type.
     mixed: FxHashMap<Atom, Option<MemberIndex>>,
+    /// The names that are a property to code of a file this type is made
+    /// from and another member to everyone else: a derived file declared
+    /// them again ([`MetaObject::shadowed`]). Empty for nearly every type.
+    shadowed: Vec<Atom>,
     /// The properties with a [`Reset::Absent`] or a
     /// [`Reset::FollowFromCreation`], and what gives each its first value.
     /// Empty for nearly every type.
@@ -476,6 +480,39 @@ pub enum Declared {
     Object,
 }
 
+/// Where a type QML declares is written: a file, and in it the inline
+/// component the type is, if it is one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Place {
+    pub(crate) url: Atom,
+    pub(crate) inline: Option<Atom>,
+}
+
+/// A property as it is found again on a type made anew by a reload: by its
+/// name, and by the file that sees it where that says which of two it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PropName {
+    pub(crate) name: Atom,
+    /// The lowest file or inline component that has the property.
+    place: Option<Place>,
+    /// Whether another file of the type had one of the name too.
+    shadowed: bool,
+}
+
+impl PropName {
+    /// Whether the two are properties of one file, or both of none.
+    pub(crate) fn same_place(&self, other: &PropName) -> bool {
+        self.place == other.place
+    }
+
+    /// Whether this is the property code of the file `url` finds by `name`
+    /// where others find another.
+    #[cfg(feature = "js")]
+    pub(crate) fn kept_in(&self, url: &str, name: &str) -> bool {
+        self.shadowed && *self.name == *name && self.place.as_ref().is_some_and(|p| *p.url == *url)
+    }
+}
+
 /// What declares a type a functional block (`#[ljos(block)]`): a palette's
 /// grouping and one line of what it does. Its contract is the type's own
 /// members, so nothing else is kept here.
@@ -496,6 +533,10 @@ pub struct MetaObject {
     pub native: Option<TypeId>,
     /// What declared the type, for a type declared in QML.
     pub declared: Option<Declared>,
+    /// The file or the inline component the type is, whose code sees its
+    /// properties whatever a type derived from it declares. Boxed: a type
+    /// not declared in QML has none.
+    place: Option<Box<Place>>,
     /// All properties, inherited first. Each is shared with the types
     /// that inherit it, so a derived type copies a pointer per inherited
     /// member rather than the member: across every registered type the
@@ -612,11 +653,154 @@ impl MetaObject {
                     }
                 }
             }
+            l.shadowed = self.find_shadowed();
             l.default = self
                 .default_property()
                 .and_then(|name| l.props.get(name).copied());
             l
         })
+    }
+
+    /// The properties of a type below this one that code of a file sees
+    /// and this type, or one between, declares a member over.
+    fn find_shadowed(&self) -> Vec<Atom> {
+        // Most types are made from no file, and need not have their bases'
+        // names looked up to say so.
+        let Some(base) = (self.base.as_ref()).filter(|b| b.chain().any(|m| m.place.is_some()))
+        else {
+            return Vec::new();
+        };
+        let mut found = base.lookup().shadowed.clone();
+        let own = (self.own_properties().iter().map(|p| &p.name))
+            .chain(self.own_signals().iter().map(|s| &s.name))
+            .chain(self.own_methods().iter().map(|m| &m.name));
+        for name in own {
+            if !OBJECT_OWN.contains(&name.as_str())
+                && base.lookup().props.contains_key(name)
+                && !found.contains(name)
+            {
+                found.push(name.clone());
+            }
+        }
+        found
+    }
+
+    /// The names code of a file this type is made from may see another
+    /// property by than everyone else does ([`MetaObject::member_seen`]).
+    pub(crate) fn shadowed(&self) -> &[Atom] {
+        &self.lookup().shadowed
+    }
+
+    /// The type a file or an inline component is, for its own code: this
+    /// type or the base of it that is written there.
+    pub(crate) fn level(&self, url: &str, inline: Option<&str>) -> Option<&MetaObject> {
+        self.chain().find(|m| {
+            m.place
+                .as_ref()
+                .is_some_and(|p| *p.url == *url && p.inline.as_deref() == inline)
+        })
+    }
+
+    /// [`MetaObject::level`] of the file `url`, for code of which no more
+    /// is known. Nothing where several of the types are written there.
+    pub(crate) fn only_level(&self, url: &str) -> Option<&MetaObject> {
+        let mut there = self
+            .chain()
+            .filter(|m| m.place.as_ref().is_some_and(|p| *p.url == *url));
+        let first = there.next()?;
+        there.next().is_none().then_some(first)
+    }
+
+    /// The files of the types this one is made from.
+    #[cfg(feature = "js")]
+    pub(crate) fn files(&self) -> impl Iterator<Item = &Atom> {
+        self.chain()
+            .filter_map(|m| m.place.as_ref())
+            .map(|p| &p.url)
+    }
+
+    /// What code written in the type `level`, a base of this one, finds by
+    /// `name` on its own object: the property that type has, which one
+    /// declared again in a type derived from it does not take the place
+    /// of, and else what everyone finds ([`MetaObject::member`]).
+    ///
+    /// Qt 6.12: properties alone keep to the file. A function or a signal
+    /// is the most derived one from everywhere.
+    pub(crate) fn member_seen(
+        &self,
+        level: Option<&MetaObject>,
+        name: &str,
+    ) -> Option<MemberIndex> {
+        self.property_kept(level, name)
+            .map(MemberIndex::Property)
+            .or_else(|| self.member(name))
+    }
+
+    /// [`MetaObject::property_index`] for code written in the type `level`,
+    /// as [`MetaObject::member_seen`].
+    pub(crate) fn property_seen(
+        &self,
+        level: Option<&MetaObject>,
+        name: &str,
+    ) -> Option<PropIndex> {
+        self.property_kept(level, name)
+            .or_else(|| self.property_index(name))
+    }
+
+    /// The signal a handler written in the type `level` as `name` is for.
+    /// `onPChanged` is of the property that code there reads as `p`.
+    pub(crate) fn handled_signal(
+        &self,
+        level: Option<&MetaObject>,
+        name: &str,
+    ) -> Option<SignalIndex> {
+        name.strip_suffix("Changed")
+            .filter(|p| self.property_kept(level, p).is_some())
+            .and(level)
+            .and_then(|l| l.signal_index(name))
+            .or_else(|| self.signal_index(name))
+    }
+
+    /// `prop`, to be found again on another type ([`MetaObject::prop_named`]).
+    pub(crate) fn prop_name(&self, prop: PropIndex) -> Option<PropName> {
+        let name = &self.property(prop)?.name;
+        Some(PropName {
+            name: name.clone(),
+            place: self.lowest_place(prop, name).cloned(),
+            shadowed: self.shadowed().contains(name),
+        })
+    }
+
+    /// The property `named` is here: the one its file has. Nothing where
+    /// the file it was declared in declares it no more and another file's
+    /// goes by the name.
+    pub(crate) fn prop_named(&self, named: &PropName) -> Option<PropIndex> {
+        let level = (named.place.as_ref()).and_then(|p| self.level(&p.url, p.inline.as_deref()));
+        let found = (level.and_then(|l| l.property_index(&named.name)))
+            .or_else(|| self.property_index(&named.name))?;
+        (!named.shadowed || self.lowest_place(found, &named.name) == named.place.as_ref())
+            .then_some(found)
+    }
+
+    fn lowest_place(&self, prop: PropIndex, name: &str) -> Option<&Place> {
+        self.chain()
+            .filter(|m| m.property_index(name) == Some(prop))
+            .filter_map(|m| m.place.as_deref())
+            .last()
+    }
+
+    /// The property `name` is to code of the type `level` where it is
+    /// another member, or none, to everyone else.
+    pub(crate) fn property_kept(
+        &self,
+        level: Option<&MetaObject>,
+        name: &str,
+    ) -> Option<PropIndex> {
+        let level = level?;
+        if !self.shadowed().iter().any(|n| n.as_str() == name) {
+            return None;
+        }
+        level.member(name)?.property()
     }
 
     /// The one of `found` that the most derived type declares, and of two
@@ -1194,6 +1378,7 @@ impl MetaBuilder {
                 base: None,
                 native: None,
                 declared: None,
+                place: None,
                 properties: Vec::new(),
                 signals: Vec::new(),
                 methods: Vec::new(),
@@ -1229,6 +1414,13 @@ impl MetaBuilder {
     #[inline(never)]
     pub fn declared(mut self, by: Declared) -> Self {
         self.meta.declared = Some(by);
+        self
+    }
+
+    /// The file or the inline component the type is.
+    #[inline(never)]
+    pub(crate) fn place(mut self, place: Place) -> Self {
+        self.meta.place = Some(Box::new(place));
         self
     }
 

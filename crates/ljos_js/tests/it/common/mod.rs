@@ -3,7 +3,7 @@
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use ljos_js::{FnId, HostError, HostObjects, HostTypeId, JsHost, JsRef, JsValue, Scope};
+use ljos_js::{FnId, HostError, HostObjects, HostTypeId, JsHost, JsRef, JsValue, Scope, Seen};
 
 #[derive(Default)]
 pub struct Obj {
@@ -38,6 +38,9 @@ pub struct Store {
     /// was asked: the name and the file that read it.
     pub attached: RefCell<HashMap<(u64, String), u64>>,
     pub attached_asked: RefCell<Vec<(String, String)>>,
+    /// What a shadowed name is to a module, by the two; nothing is asked
+    /// of another module than those named here.
+    pub seen: RefCell<HashMap<(&'static str, &'static str), Seen>>,
 }
 
 impl Store {
@@ -146,6 +149,14 @@ impl HostObjects for Store {
 
     fn type_statics<'js>(&self, _scope: &Scope<'js>, ty: u32) -> Option<JsRef> {
         self.statics.borrow().get(ty as usize).cloned()
+    }
+
+    fn seen(&self, _obj: u64, name: &str, module: &str) -> Seen {
+        self.seen
+            .borrow()
+            .get(&(name, module))
+            .copied()
+            .unwrap_or(Seen::Elsewhere)
     }
 
     fn released(&self, obj: u64) {

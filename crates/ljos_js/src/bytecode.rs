@@ -17,7 +17,9 @@ pub struct BytecodeOptions {
     /// `[native code]`). Saves about half the size.
     pub strip_source: bool,
     /// Drop line tables. Exceptions then carry no line numbers, so leave this
-    /// off unless size matters more than diagnostics.
+    /// off unless size matters more than diagnostics. The file's name goes
+    /// with them, and [`crate::HostObjects::seen`] asks by it: a module
+    /// stripped so finds what everyone does by a name declared again.
     pub strip_debug: bool,
 }
 

@@ -26,7 +26,7 @@ pub use direct::{DirectCall, DirectParam};
 
 use crate::{
     Bytecode, HostError, HostObjects, HostTypeId, JsConfig, JsFault, JsRef, JsValue, MethodDef,
-    MethodFace, PlainValue, PropDef, SignalDef, Slice, SourceMapper, SourceText, TypeDef,
+    MethodFace, PlainValue, PropDef, Seen, SignalDef, Slice, SourceMapper, SourceText, TypeDef,
     ValueKind,
     heap::{Counted, HeapCount, MallocOwners, MallocPeak, ObjectDigest, is_oom_error},
     objects::{HostWrapper, new_wrapper, register_wrapper_class, wrapper_id, wrapper_named},
@@ -1255,6 +1255,24 @@ impl<'js> Scope<'js> {
                 "object no longer exists",
             ));
         };
+        self.instantiate_as(obj, ty, release_queue, named)
+    }
+
+    /// `obj` with the entries of the type `ty` in place of those of its
+    /// own: for the script it is handed to, and not the wrapper `obj` is
+    /// everywhere else (`===` tells the two apart).
+    pub fn wrap_as(&self, obj: u64, ty: HostTypeId) -> rquickjs::Result<JsValue> {
+        let o = self.instantiate_as(obj, ty, None, None)?;
+        Ok(JsValue::Handle(self.keep(o.into_value())))
+    }
+
+    fn instantiate_as(
+        &self,
+        obj: u64,
+        ty: HostTypeId,
+        release_queue: Option<Rc<RefCell<Vec<u64>>>>,
+        named: Option<u32>,
+    ) -> rquickjs::Result<Object<'js>> {
         let proto = self
             .state
             .types
@@ -2740,6 +2758,19 @@ impl JsHost {
                 member(&m.name, m.hidden, &mut listing);
                 listing.members.push(m.name.clone());
             }
+            for name in &def.shadowed {
+                if !listing.names(name) {
+                    continue;
+                }
+                // SAFETY: a live context; the prototype has an entry by the
+                // name, which keeps the atom.
+                unsafe {
+                    let atom =
+                        rquickjs::qjs::JS_NewAtomLen(raw, name.as_ptr().cast(), name.len() as _);
+                    listing.shadowed.push(atom);
+                    rquickjs::qjs::JS_FreeAtom(raw, atom);
+                }
+            }
             if !def.plain && !def.name.is_empty() {
                 install_to_string(ctx, &proto, def.name.clone())?;
             }
@@ -3779,6 +3810,77 @@ unsafe fn raw_plain<T>(
     .flatten()
 }
 
+/// How many calls deep the script that reads a name is looked for: the
+/// engine's own functions, native ones and `eval` stand between.
+const ASKED_THROUGH: i32 = 64;
+
+/// The property `name` is, on the wrapper `this` of the object `id`, to
+/// the script that is running, where that is not what the type has by the
+/// name ([`HostObjects::seen`]).
+///
+/// # Safety
+/// A live context, `this` a wrapper and `name` an atom of the runtime.
+pub(crate) unsafe fn prop_seen(
+    raw: *mut rquickjs::qjs::JSContext,
+    this: rquickjs::qjs::JSValue,
+    id: u64,
+    name: rquickjs::qjs::JSAtom,
+) -> Option<Slot> {
+    use rquickjs::qjs;
+    // SAFETY: as the caller's.
+    unsafe {
+        raw_plain(raw, this, Some(id), |_, host, id| {
+            let name = atom_text(raw, name)?;
+            for level in 0..ASKED_THROUGH {
+                // None for a native function, and past the last call.
+                let at = qjs::JS_GetScriptOrModuleName(raw, level);
+                if at == qjs::JS_ATOM_NULL {
+                    continue;
+                }
+                let module = atom_text(raw, at);
+                qjs::JS_FreeAtom(raw, at);
+                match host.seen(id, &name, &module?) {
+                    Seen::Elsewhere => {}
+                    Seen::AsEveryone => return None,
+                    Seen::Property { id: prop, writable } => {
+                        return Some(Slot::Prop {
+                            prop,
+                            writable,
+                            part: false,
+                        });
+                    }
+                }
+            }
+            None
+        })
+    }
+}
+
+/// The text of `atom`. None when the heap has no room for it, which is not
+/// left pending: the read that follows meets it itself.
+///
+/// # Safety
+/// A live context and an atom of its runtime.
+unsafe fn atom_text(
+    raw: *mut rquickjs::qjs::JSContext,
+    atom: rquickjs::qjs::JSAtom,
+) -> Option<String> {
+    use rquickjs::qjs;
+    // SAFETY: as the caller's; the text is copied before it is freed.
+    unsafe {
+        let mut len = std::mem::MaybeUninit::uninit();
+        let text = qjs::JS_AtomToCStringLen(raw, len.as_mut_ptr(), atom);
+        if text.is_null() {
+            qjs::JS_FreeValue(raw, qjs::JS_GetException(raw));
+            return None;
+        }
+        let bytes = std::slice::from_raw_parts(text.cast::<u8>(), len.assume_init() as usize);
+        let out = String::from_utf8_lossy(bytes).into_owned();
+        qjs::JS_FreeCString(raw, text);
+        Some(out)
+    }
+}
+
 fn raw_number(n: f64) -> rquickjs::qjs::JSValue {
     use rquickjs::qjs;
     // As `Value::new_number` makes it, but for -0, which an int cannot be.
@@ -4062,7 +4164,8 @@ fn install_method<'js>(
 
 /// Keeps the method `f` on the wrapper `this` for its next read, as the
 /// property its type's slot says it is (`Slot::own_flags`). An object the
-/// script made inextensible keeps none and is asked each time.
+/// script made inextensible keeps none and is asked each time, and so is
+/// one whose name is a property to another file ([`TypeDef::shadowed`]).
 fn keep_method<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
@@ -4079,6 +4182,14 @@ fn keep_method<'js>(
         let atom = qjs::JS_NewAtomLen(raw, name.as_ptr().cast(), name.len() as _);
         if atom == qjs::JS_ATOM_NULL {
             return Err(rquickjs::Error::Exception);
+        }
+        // What a wrapper keeps is found before its type is asked, by the
+        // file to which the name is a property too.
+        if raw_state(raw)
+            .is_some_and(|st| answer::is_shadowed(st.wrapper_class, this.as_raw(), atom))
+        {
+            qjs::JS_FreeAtom(raw, atom);
+            return Ok(());
         }
         let kept = qjs::JS_DefinePropertyValue(
             raw,
@@ -4981,6 +5092,8 @@ pub(crate) struct Listing {
     engine_owned: bool,
     /// [`HostWrapper::named`], in the list of a wrapper that has one.
     pub(crate) named: Option<u32>,
+    /// [`TypeDef::shadowed`], as the atoms the prototype's entries keep.
+    pub(crate) shadowed: Vec<rquickjs::qjs::JSAtom>,
 }
 
 impl Listing {

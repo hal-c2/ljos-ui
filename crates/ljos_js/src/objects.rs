@@ -64,6 +64,22 @@ pub struct TypeDef {
     /// cause more of: one declared in QML, or made from names a script
     /// gives.
     pub engine_owned: bool,
+    /// The names that are not one member to every script: each read or
+    /// write of one asks [`HostObjects::seen`]. Those of its base are
+    /// among them.
+    pub shadowed: Vec<String>,
+}
+
+/// What a name of [`TypeDef::shadowed`] is to a script ([`HostObjects::seen`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seen {
+    /// The module is none of the program's own files: whoever called it is
+    /// who asks.
+    Elsewhere,
+    /// What the type has by the name.
+    AsEveryone,
+    /// This property, whatever the type has by the name.
+    Property { id: u32, writable: bool },
 }
 
 /// Failure of a host callback.
@@ -321,6 +337,13 @@ pub trait HostObjects {
     /// What a script reads for `obj.method`, the first time it reads it.
     fn method_face<'js>(&self, _scope: &Scope<'js>, _obj: u64, _method: u32) -> MethodFace<'js> {
         MethodFace::Call { keep: true }
+    }
+
+    /// What `name`, one of the names `obj`'s type is
+    /// [shadowed](TypeDef::shadowed) by, is to code of the module `module`.
+    /// This is called from C between a script's steps: it runs no script.
+    fn seen(&self, _obj: u64, _name: &str, _module: &str) -> Seen {
+        Seen::AsEveryone
     }
 
     /// A [`MethodFace::Direct`] method of `obj` threw out to the script

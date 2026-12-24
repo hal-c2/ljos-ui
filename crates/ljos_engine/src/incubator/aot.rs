@@ -56,13 +56,13 @@ use crate::incubator::tier1::{
     Doubles, Noted, Sink, Whole, checked_same, holds_whole, js_text, normal,
 };
 use crate::loader::LoadedFile;
-use crate::meta::{MemberIndex, MetaRef, PropertyFlags};
+use crate::meta::{MemberIndex, MetaObject, MetaRef, PropertyFlags};
 use crate::types::TypeTag;
 use crate::value::Value;
 
 mod values;
 
-pub use values::make;
+pub use values::{Own, make};
 
 /// Loop turns between two looks at the clock: a look is a system call, a
 /// turn of compiled code is a few nanoseconds.
@@ -250,7 +250,24 @@ fn cached<T: Copy>(
 
 /// An object of the file, found for the code.
 #[derive(Clone, Copy, Debug)]
-pub struct Obj(ObjectId);
+pub struct Obj {
+    id: ObjectId,
+    by: By,
+}
+
+/// Whose code names an object. A file goes on seeing the properties it
+/// declares where one derived from it declares them again.
+#[derive(Clone, Copy, Debug)]
+enum By {
+    /// The code that runs.
+    Code,
+    /// That of a component around it: the name was found there, or a
+    /// function of the component runs in place.
+    Outer(CompIdx),
+    /// A script's, which is no part of any component: it sees what everyone
+    /// does.
+    Script,
+}
 
 /// What [`Frame::look`] read: a QML property's declared list, read as a
 /// copy, with how much the code had made when it was.
@@ -396,18 +413,58 @@ impl Frame<'_> {
             object: ObjIdx(object),
         };
         match self.inst.resolve(r) {
-            Some(o) if self.e.is_alive(o) => Ok(Obj(o)),
+            Some(id) if self.e.is_alive(id) => Ok(Obj { id, by: By::Code }),
             _ => Err(self.stop()),
+        }
+    }
+
+    /// [`Frame::object`] as the component's own code sees it: for a name
+    /// written without an object and found on an outer component's root, and
+    /// for the code of an outer component's function.
+    pub fn own_object(&self, component: u32, object: u32) -> Result<Obj, Stop> {
+        let by = By::Outer(CompIdx(component));
+        Ok(Obj {
+            by,
+            ..self.object(component, object)?
+        })
+    }
+
+    /// The type the code sees `o`, of the type `meta`, as.
+    fn level<'m>(&self, o: Obj, meta: &'m MetaObject) -> Option<&'m MetaObject> {
+        self.reader(o.by)?.level(o.id, meta)
+    }
+
+    /// The instance whose code `by` is.
+    fn reader(&self, by: By) -> Option<&Instance> {
+        match by {
+            By::Code => Some(self.inst),
+            By::Outer(c) => Some(self.inst.named_in(c)),
+            By::Script => None,
+        }
+    }
+
+    /// [`cached`], for what is the same to every code: a type that
+    /// declares a base's property again shows it to some and not to
+    /// others.
+    fn looked<T: Copy>(
+        cell: &RefCell<Looks<T>>,
+        meta: &MetaRef,
+        find: impl FnOnce() -> Option<T>,
+    ) -> Option<T> {
+        if meta.shadowed().is_empty() {
+            cached(cell, meta, find)
+        } else {
+            find()
         }
     }
 
     /// The property site `site` on `o`.
     pub fn prop(&self, o: Obj, site: usize) -> Result<Prop, Stop> {
         let s = self.linked.file.props.get(site).ok_or(Stop::Fallback)?;
-        let meta = self.meta(o.0)?;
-        let found = cached(&self.linked.props[site], &meta, || {
+        let meta = self.meta(o.id)?;
+        let found = Self::looked(&self.linked.props[site], &meta, || {
             // As a script finds a member: another of the name may hide it.
-            let p = meta.member(s.name)?.property()?;
+            let p = meta.member_seen(self.level(o, &meta), s.name)?.property()?;
             let info = meta.property(p)?;
             let kind = match info.ty {
                 TypeTag::Real | TypeTag::Int => Kind::Number,
@@ -426,7 +483,7 @@ impl Frame<'_> {
     /// The signal site `site` on `o`.
     pub fn signal(&self, o: Obj, site: usize) -> Result<Sig, Stop> {
         let name = *self.linked.file.signals.get(site).ok_or(Stop::Fallback)?;
-        let meta = self.meta(o.0)?;
+        let meta = self.meta(o.id)?;
         let found = cached(&self.linked.signals[site], &meta, || {
             let Some(MemberIndex::Signal(s)) = meta.member(name) else {
                 return None;
@@ -439,7 +496,7 @@ impl Frame<'_> {
     /// That `o` still has the function the code has inlined.
     pub fn guard(&self, o: Obj, site: usize) -> Result<(), Stop> {
         let m = self.linked.file.methods.get(site).ok_or(Stop::Fallback)?;
-        if self.e.runs_inlined(self.inst, o.0, m.name, ExprId(m.expr)) {
+        if (self.e).runs_inlined((self.inst, self.reader(o.by)), o.id, m.name, ExprId(m.expr)) {
             Ok(())
         } else {
             Err(self.stop())
@@ -471,10 +528,10 @@ impl Frame<'_> {
     /// A read, tracked as the binding's dependency as any other
     /// ([`Frame::held_read`] after a held effect).
     fn read(&self, o: Obj, p: Prop) -> Result<Value, Stop> {
-        if let Some(v) = self.held_read(o.0, p.0)? {
+        if let Some(v) = self.held_read(o.id, p.0)? {
             return Ok(v);
         }
-        self.e.try_read(o.0, p.0).map_err(|_| self.stop())
+        self.e.try_read(o.id, p.0).map_err(|_| self.stop())
     }
 
     pub fn num(&self, o: Obj, p: Prop) -> Result<f64, Stop> {
@@ -533,25 +590,25 @@ impl Frame<'_> {
         let v = match v {
             // Most writes: what no text can come of in two ways.
             v if !holds_whole(&v) => v,
-            v => self.leaving(self.e.sink_of(o.0, p.0), v)?,
+            v => self.leaving(self.e.sink_of(o.id, p.0), v)?,
         };
-        let v = self.e.held_for(&self.lists, o.0, p.0, v);
+        let v = self.e.held_for(&self.lists, o.id, p.0, v);
         if let Some(held) = &self.held {
-            held.borrow_mut().push(Effect::Write(o.0, p.0, v));
+            held.borrow_mut().push(Effect::Write(o.id, p.0, v));
             self.made();
             return Ok(());
         }
-        self.e.note_written(o.0);
-        self.e.tier1_spy(o.0, p.0, &v);
+        self.e.note_written(o.id);
+        self.e.tier1_spy(o.id, p.0, &v);
         let _nested = self.e.aot_nested();
-        let plain = self.e.plain_script_write(o.0, p.0, &v);
+        let plain = self.e.plain_script_write(o.id, p.0, &v);
         if !matches!(plain, Ok(true))
-            && (plain.is_err() || self.e.write(o.0, p.0, v, WriteKind::Imperative).is_err())
+            && (plain.is_err() || self.e.write(o.id, p.0, v, WriteKind::Imperative).is_err())
         {
             return Err(self.stop());
         }
         if self.e.inner.reload.tracking.get() {
-            self.e.reload_note_assigned(o.0, p.0);
+            self.e.reload_note_assigned(o.id, p.0);
         }
         self.made();
         Ok(())
@@ -562,19 +619,19 @@ impl Frame<'_> {
         let args = &self.handed_on(args)?[..];
         let script = {
             let store = self.e.inner.store.borrow();
-            (store.objects.get(o.0)).is_some_and(|h| h.meta.signal_is_script(s.0))
+            (store.objects.get(o.id)).is_some_and(|h| h.meta.signal_is_script(s.0))
         };
         let held_args = script.then(|| self.held_args(args));
         let args = held_args.as_deref().unwrap_or(args);
         if let Some(held) = &self.held {
             held.borrow_mut()
-                .push(Effect::Emit(o.0, s.0, args.to_vec()));
+                .push(Effect::Emit(o.id, s.0, args.to_vec()));
             self.made();
             return Ok(());
         }
-        self.e.aot_spy_emit(o.0, s.0, args);
+        self.e.aot_spy_emit(o.id, s.0, args);
         let nested = self.e.aot_nested();
-        let done = self.e.emit(o.0, s.0, args);
+        let done = self.e.emit(o.id, s.0, args);
         drop(nested);
         // The handlers may have run, and that is an effect, also when
         // one of them failed.

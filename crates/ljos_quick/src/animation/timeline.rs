@@ -816,7 +816,7 @@ fn slots_of(
     let mut all = true;
     for t in &targets {
         for n in &names {
-            let named = Named::of(engine, *t, n);
+            let named = Named::of(engine, anim, *t, n);
             if named.is_read_only(engine) {
                 // Qt 6.11: what a file may not assign no animation moves
                 // either; it runs on with the rest.
@@ -941,7 +941,7 @@ fn of_changes<'a>(
         } else {
             names
                 .iter()
-                .any(|n| engine.property_index(c.obj, n).ok() == Some(c.prop))
+                .any(|n| engine.property_index_for(anim, c.obj, n).ok() == Some(c.prop))
         };
         if !wanted || slots.iter().any(|s| s.obj == c.obj && s.prop == c.prop) {
             continue;
@@ -963,7 +963,7 @@ fn of_changes<'a>(
     if outright {
         for t in &targets {
             for n in &names {
-                let Ok(p) = engine.property_index(*t, n) else {
+                let Ok(p) = engine.property_index_for(anim, *t, n) else {
                     continue;
                 };
                 if slots.iter().any(|s| s.obj == *t && s.prop == p) {

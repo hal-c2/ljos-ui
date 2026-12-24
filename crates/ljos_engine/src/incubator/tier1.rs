@@ -1358,10 +1358,11 @@ impl Engine {
 
     /// Whether the function `o` has by `name` is still `expr` of `inst`'s
     /// file, installed for the instance its parameters are resolved from:
-    /// what code with its body inlined runs on, as [`Op::Guard`] asks.
+    /// what code with its body inlined runs on, as [`Op::Guard`] asks. `by`:
+    /// the instance whose code calls it.
     pub(crate) fn runs_inlined(
         &self,
-        inst: &Instance,
+        (inst, by): (&Instance, Option<&Instance>),
         o: ObjectId,
         name: &str,
         expr: ExprId,
@@ -1371,7 +1372,8 @@ impl Engine {
             let Some(h) = store.objects.get(o) else {
                 return false;
             };
-            let Some(m) = vm::script_method_of(&h.meta, name) else {
+            let level = by.and_then(|i| i.level(o, &h.meta));
+            let Some(m) = vm::script_method_of(&h.meta, level, name) else {
                 return false;
             };
             let Some(f) = h

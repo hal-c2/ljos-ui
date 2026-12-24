@@ -296,6 +296,22 @@ fn site<T: PartialEq>(list: &mut Vec<T>, item: T) -> usize {
     }
 }
 
+/// An object of the file as a name has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Named {
+    at: ObjRef,
+    /// It is the root of a component further out, whose own code names it:
+    /// that code sees the properties of its file, where others see those a
+    /// derived file declares by their names.
+    own: bool,
+}
+
+/// Whether `at` is the root of a component around the one `binding` is in:
+/// the only object that code of the two may see differently.
+fn outer_root(binding: &Binding, at: ObjRef) -> bool {
+    at.object.0 == 0 && at.component != binding.scope.component
+}
+
 /// The type of a value in the generated code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ty {
@@ -308,7 +324,7 @@ enum Ty {
     Void,
     /// An object of the file, by where it is: only ever read from or
     /// called, never a value.
-    Obj(ObjRef),
+    Obj(Named),
     /// A name that is a type, for its enum keys.
     Type,
     /// `Clock` or `Instant` of Ljos.Core: a type, for its enum keys and
@@ -420,7 +436,7 @@ struct Gen<'p> {
     types: &'p dyn Types,
     sites: &'p mut Sites,
     /// The objects the code uses: `o<index>`.
-    objects: Vec<ObjRef>,
+    objects: Vec<Named>,
     /// Properties: the object, the site, and so `p<index>`.
     props: Vec<(usize, usize)>,
     signals: Vec<(usize, usize)>,
@@ -508,10 +524,11 @@ impl<'p> Gen<'p> {
             self.file.file, binding.span.line, binding.span.column, id.0
         );
         for (index, r) in self.objects.iter().enumerate() {
+            let find = if r.own { "own_object" } else { "object" };
             let _ = writeln!(
                 out,
-                "let o{index} = f.object({}, {})?;",
-                r.component.0, r.object.0
+                "let o{index} = f.{find}({}, {})?;",
+                r.at.component.0, r.at.object.0
             );
         }
         for (index, (object, at)) in self.props.iter().enumerate() {
@@ -601,7 +618,7 @@ impl<'p> Gen<'p> {
         format!("l{}", self.locals)
     }
 
-    fn object(&mut self, r: ObjRef) -> usize {
+    fn object(&mut self, r: Named) -> usize {
         site(&mut self.objects, r)
     }
 
@@ -860,7 +877,19 @@ impl<'p> Gen<'p> {
         let frame = self.frames.last().expect("a frame");
         if let Some(param) = frame.binding.params.iter().find(|p| p.name == name) {
             return match &param.arg {
-                Arg::Object(r) => Ok(v(String::new(), Ty::Obj(*r))),
+                Arg::Object(at) => {
+                    // The code is the expression's, or that of an outer
+                    // component's function in place of its call; a name
+                    // written without an object is of the one it was found
+                    // in.
+                    let by = (param.found_on())
+                        .map_or(frame.binding.scope.component, |found| found.component);
+                    let named = Named {
+                        at: *at,
+                        own: outer_root(self.frames[0].binding, *at) && by == at.component,
+                    };
+                    Ok(v(String::new(), Ty::Obj(named)))
+                }
                 Arg::Type(ty) => Ok(v(String::new(), Ty::of_type(ty))),
                 Arg::Singleton(_) => Err(no("singleton", name)),
                 Arg::Attached { .. } => Err(no("attached object", name)),
@@ -943,11 +972,11 @@ impl<'p> Gen<'p> {
 
     fn prop(
         &mut self,
-        r: ObjRef,
+        r: Named,
         name: &str,
         write: bool,
     ) -> Result<(String, String, Kind), Refused> {
-        let (kind, writable) = self.property_of(r, name)?;
+        let (kind, writable) = self.property_of(r.at, name)?;
         if write && !writable {
             return Err(no("write to a read-only property", name));
         }
@@ -957,7 +986,7 @@ impl<'p> Gen<'p> {
         Ok((format!("o{object}"), format!("p{index}"), kind))
     }
 
-    fn read(&mut self, r: ObjRef, name: &str) -> Result<V, Refused> {
+    fn read(&mut self, r: Named, name: &str) -> Result<V, Refused> {
         let (o, p, kind) = self.prop(r, name, false)?;
         let read = match kind {
             Kind::Number => "num",
@@ -1402,14 +1431,8 @@ impl<'p> Gen<'p> {
 
     /// `object.name(...)`: a signal of the file's, emitted, or a function
     /// of the file's, inlined.
-    fn method(
-        &mut self,
-        r: ObjRef,
-        name: &str,
-        args: &'p [Expr],
-        want: Want,
-    ) -> Result<V, Refused> {
-        let def: &'p ObjectDef = self.file.object(r);
+    fn method(&mut self, r: Named, name: &str, args: &'p [Expr], want: Want) -> Result<V, Refused> {
+        let def: &'p ObjectDef = self.file.object(r.at);
         if let Some(decl) = def.signals.iter().rev().find(|s| s.name == name) {
             if args.len() != decl.params.len() {
                 return Err(no(
@@ -1467,7 +1490,7 @@ impl<'p> Gen<'p> {
     /// check that the object still has that very function.
     fn inline(
         &mut self,
-        r: ObjRef,
+        r: Named,
         name: &str,
         callee: ExprId,
         args: &'p [Expr],
