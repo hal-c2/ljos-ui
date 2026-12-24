@@ -3196,9 +3196,10 @@ impl<V: Clone + 'static> Graph<V> {
     /// stays too, a binding going on.
     ///
     /// Under another override the same is left on the layer beneath, for
-    /// when the other goes. Over a cover or a hold the property is not the
-    /// layer's to leave anything on. Returns whether anything was left, and
-    /// where.
+    /// when the other goes; a binding given there stays whatever it would
+    /// give, since it does not run while it is covered. Over a cover or a
+    /// hold the property is not the layer's to leave anything on. Returns
+    /// whether anything was left, and where.
     pub fn let_go_override(
         &self,
         n: NodeId,
@@ -3230,7 +3231,8 @@ impl<V: Clone + 'static> Graph<V> {
             let has = match &over.content {
                 _ if on_top => node.value.as_ref(),
                 Content::Value(saved) => saved.as_ref(),
-                // It does not run while it is covered.
+                // It does not run while it is covered, and Qt too lets it
+                // stay whatever it would give.
                 Content::Binding(_) => None,
             };
             let owners = over.giver != Giver::Other
