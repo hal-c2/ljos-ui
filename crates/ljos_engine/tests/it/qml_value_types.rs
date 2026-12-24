@@ -326,18 +326,28 @@ Item {
 #[test]
 fn what_a_replaced_binding_of_a_member_gives_is_dropped() {
     let h = engine();
-    for members in ["py: root.n; px: root.next()", "px: root.next(); py: root.n"] {
-        let root = h.load(&format!(
-            r##"import QtQuick
+    for (ty, x, y) in [
+        ("point", "x", "y"),
+        ("size", "width", "height"),
+        ("rect", "x", "height"),
+        ("vector2d", "x", "y"),
+        ("vector3d", "x", "z"),
+        ("vector4d", "y", "w"),
+        ("quaternion", "x", "y"),
+        ("font", "pixelSize", "letterSpacing"),
+    ] {
+        for members in ["py: root.n; px: root.next()", "px: root.next(); py: root.n"] {
+            let root = h.load(&format!(
+                r##"import QtQuick
 Item {{
   id: root
   property int n: 1
   property var nothing
   component Spot: Item {{
     id: spot
-    property point at
-    property alias px: spot.at.x
-    property alias py: spot.at.y
+    property {ty} at
+    property alias px: spot.at.{x}
+    property alias py: spot.at.{y}
   }}
   function next() {{
     if (n !== 2) return 10
@@ -348,10 +358,128 @@ Item {{
   readonly property string is: [label.px, label.py].join()
 }}
 "##
-        ));
-        for (n, is) in [(1, "10,1"), (2, "10,2"), (3, "10,3"), (9, "30,9")] {
-            h.set(root, "n", Value::Int(n));
-            assert_eq!(h.get(root, "is").to_js_string(), is, "{members}, {n}");
+            ));
+            for (n, is) in [(1, "10,1"), (2, "10,2"), (3, "10,3"), (9, "30,9")] {
+                h.set(root, "n", Value::Int(n));
+                assert_eq!(h.get(root, "is").to_js_string(), is, "{ty}, {members}, {n}");
+            }
         }
+    }
+}
+
+/// What a member's binding gives the value while it runs stands, and its
+/// members go on following theirs. The numbers are what `qml6` gives, with
+/// how often `f` had run by then.
+#[test]
+fn a_member_binding_may_give_the_others_something_as_it_runs() {
+    let h = engine();
+    let bound = "l.b = Qt.binding(() => root.n * 5)";
+    let all_bound = "l.at = Qt.binding(() => Qt.rect(root.n, 2, 3, 4))";
+    let one = |does: &str| format!("if (n !== 2) return 10; {does}; return 50");
+    let again = "l.a = Qt.binding(() => root.f(left - 1))";
+    for (does, is) in [
+        (one(bound), "10,1,1/1 50,10,2/2 10,15,3/3 10,45,9/4"),
+        (one("l.b = 7"), "10,1,1/1 50,7,2/2 10,7,3/3 10,7,9/4"),
+        (one("l.a = 7"), "10,1,1/1 7,2,2/2 7,3,3/2 7,9,9/2"),
+        (
+            one("l.at = Qt.rect(1, 2, 3, 4)"),
+            "10,1,1/1 1,2,3/2 1,2,3/2 1,2,3/2",
+        ),
+        (one(all_bound), "10,1,1/1 2,2,3/2 3,2,3/2 9,2,3/2"),
+        (
+            format!("{bound}; return n * 10"),
+            "10,5,1/1 20,10,2/2 30,15,3/3 90,45,9/4",
+        ),
+        (
+            format!("if (n < 2) return 7; if (left) {again}; return n * 10 + left"),
+            "7,1,1/1 20,2,2/6 30,3,3/7 90,9,9/8",
+        ),
+    ] {
+        for members in ["b: root.n; a: root.f(4)", "a: root.f(4); b: root.n"] {
+            let root = h.load(&format!(
+                r##"import QtQuick
+Item {{
+  id: root
+  property int n: 1
+  property var c: ({{ runs: 0 }})
+  component Spot: Item {{
+    id: spot
+    property rect at
+    property alias a: spot.at.x
+    property alias b: spot.at.y
+    property alias w: spot.at.width
+  }}
+  function f(left) {{ c.runs++; {does} }}
+  function told(): string {{ return [l.a, l.b, l.w].join() + "/" + c.runs }}
+  Spot {{ id: l; {members}; w: root.n }}
+}}
+"##
+            ));
+            let mut all = Vec::new();
+            for n in [1, 2, 3, 9] {
+                h.set(root, "n", Value::Int(n));
+                let told = h.engine.invoke_by_name(root, "told", &[]).unwrap();
+                all.push(told.to_js_string());
+            }
+            assert_eq!(all.join(" "), is, "{does}; {members}");
+            let warnings = h.warnings();
+            assert!(warnings.is_empty(), "{does}; {members}: {warnings:?}");
+        }
+    }
+}
+
+/// A script that gives a member something reads it back at once. That is a
+/// loop, as in Qt, where what it read then changes with what it gives.
+#[test]
+fn a_member_binding_reads_back_what_it_gave_another() {
+    let h = engine();
+    for (does, is, loops) in [
+        (
+            "b = 7; c.seen = b; return 50",
+            "10,1,1,0 50,7,2,7 30,7,3,7 90,7,9,7",
+            1,
+        ),
+        (
+            "b = Qt.binding(() => n * 5); c.seen = b; return 50",
+            "10,1,1,0 50,10,2,10 30,15,3,10 90,45,9,10",
+            1,
+        ),
+        // Its own, which it then gives another binding: that one reads
+        // nothing of it.
+        (
+            "const was = a; a = Qt.binding(() => n * 100); return 50",
+            "10,1,1,0 200,2,2,0 300,3,3,0 900,9,9,0",
+            0,
+        ),
+    ] {
+        let root = h.load(&format!(
+            r##"import QtQuick
+Item {{
+  id: root
+  property int n: 1
+  property rect r
+  property alias a: root.r.x
+  property alias b: root.r.y
+  property alias w: root.r.width
+  property var c: ({{ seen: 0 }})
+  function f() {{ if (n !== 2) return n * 10; {does} }}
+  function told(): string {{ return [a, b, w, c.seen].join() }}
+  a: f()
+  b: n
+  w: n
+}}
+"##
+        ));
+        let mut all = Vec::new();
+        for n in [1, 2, 3, 9] {
+            h.set(root, "n", Value::Int(n));
+            let told = h.engine.invoke_by_name(root, "told", &[]).unwrap();
+            all.push(told.to_js_string());
+        }
+        assert_eq!(all.join(" "), is, "{does}");
+        let warnings = h.warnings();
+        let looped = warnings.iter().filter(|w| w.contains("Binding loop"));
+        assert_eq!(looped.count(), loops, "{does}: {warnings:?}");
+        assert_eq!(warnings.len(), loops, "{does}: {warnings:?}");
     }
 }

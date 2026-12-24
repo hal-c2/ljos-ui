@@ -35,6 +35,14 @@ use crate::value_custom::member_type;
 /// first swept out.
 const FIRST_SWEEP: usize = 64;
 
+/// How many bindings one run of a value may give its members before what
+/// they still give each other waits for the next.
+const MOST_GIVEN: u32 = 1000;
+
+/// How deep in each other bindings given in a run may run at once; one
+/// deeper takes its turn after the others.
+const DEEPEST: u32 = 8;
+
 /// What a member is bound to.
 #[derive(Clone)]
 pub(crate) enum Give {
@@ -80,6 +88,44 @@ struct Bound {
     last: Option<Value>,
     /// What it gave since that the member does not take, told of once.
     refused: Option<Value>,
+    /// Whether it has had its turn in the run going on.
+    ran: bool,
+}
+
+impl Bound {
+    fn turn(&mut self) -> Turn {
+        self.ran = true;
+        Turn {
+            id: self.id,
+            name: self.name.clone(),
+            give: self.give.clone(),
+        }
+    }
+}
+
+/// A [`Bound`] to run.
+struct Turn {
+    id: u32,
+    name: Atom,
+    give: Give,
+}
+
+/// The run of the binding that is going on, for what the scripts it runs do
+/// to the members.
+#[derive(Default)]
+struct Going {
+    /// It is, and its binding has not been made again since it began.
+    on: bool,
+    /// A member was given something, so the value is what they stand at.
+    edited: bool,
+    /// A member's own value changed what that member had read.
+    changes_it: bool,
+    /// What the run before said is held ([`Engine::holds_binding_warnings`]).
+    held: bool,
+    /// How many bindings members were given.
+    given: u32,
+    /// How many of them are running, each inside the one before.
+    depth: u32,
 }
 
 /// Where the member `code` is bound to is written (`file.qml:4:3`), as Qt
@@ -109,6 +155,7 @@ pub(crate) struct ValueMembers {
     bound: Vec<Bound>,
     /// The [`Bound::id`] of the next.
     next_id: u32,
+    going: Going,
 }
 
 /// What the bindings of a value last gave, for those that take their place
@@ -156,11 +203,13 @@ impl ValueMembers {
             fixed: Vec::new(),
             bound: Vec::new(),
             next_id: 0,
+            going: Going::default(),
         }
     }
 
     /// The member `name` is `v` from now on, whatever it was bound to.
     pub(crate) fn fix(&mut self, name: &str, v: Value) {
+        self.going.edited = true;
         let name = own_name(&self.ty, name);
         self.bound.retain(|b| b.name != name);
         match &mut self.start {
@@ -179,6 +228,7 @@ impl ValueMembers {
     /// The member `name` follows `give` from now on. Until that gives a
     /// value the member takes, it stays what it is.
     pub(crate) fn follow(&mut self, name: &str, give: Give) {
+        self.going.edited = true;
         let name = own_name(&self.ty, name);
         // On a value, a member given as it is is part of the value.
         let fixed = self.fixed.iter().position(|(n, _)| *n == name);
@@ -194,6 +244,7 @@ impl ValueMembers {
             give,
             last,
             refused: None,
+            ran: false,
         });
     }
 
@@ -230,17 +281,23 @@ impl ValueMembers {
             Start::Value(v) => v.clone(),
             Start::Whole(whole) => whole.last.clone()?,
         };
+        Some(self.put_on(start))
+    }
+
+    /// `v` with each member as it was last given.
+    fn put_on(&self, v: Value) -> Value {
         let bound = self.bound.iter();
         let bound = bound.filter_map(|b| Some((&b.name, b.last.as_ref()?)));
         let fixed = self.fixed.iter().map(|(name, v)| (name, v));
-        Some(fixed.chain(bound).fold(start, |on, (name, v)| {
+        fixed.chain(bound).fold(v, |on, (name, v)| {
             on.with_member(&self.ty, name, v).unwrap_or(on)
-        }))
+        })
     }
 
     /// What was bound whole is `v` from now on; the bound members stay.
     pub(crate) fn end_whole(&mut self, v: Value) {
         if matches!(self.start, Start::Whole(_)) {
+            self.going.edited = true;
             self.start = Start::Value(v);
             self.fixed.clear();
         }
@@ -295,14 +352,21 @@ impl ValueMembers {
 
     /// One run of the binding on `obj`'s `prop`, inside
     /// [`Engine::run_binding`]. Nothing is borrowed while a script runs: it
-    /// may give the property another member.
+    /// may give the property another member, which has its turn in this run.
     fn run(this: &RefCell<Self>, e: &Engine, obj: ObjectId, prop: PropIndex) -> Option<Value> {
-        let g = e.graph();
         // This run takes the place of the one before, and so does what it
         // says while that is held: what is still refused is said again.
         let held = e.holds_binding_warnings(obj, prop, BindingLayer::OWN);
         let (ty, start) = {
-            let m = this.borrow();
+            let mut m = this.borrow_mut();
+            m.going = Going {
+                on: true,
+                held,
+                ..Going::default()
+            };
+            for b in &mut m.bound {
+                b.ran = false;
+            }
             (m.ty.clone(), m.start.clone())
         };
         let mut v = match start {
@@ -315,82 +379,153 @@ impl ValueMembers {
                     .fold(w, |w, (name, v)| w.with_member(&ty, name, v).unwrap_or(w))
             }
         };
+        loop {
+            let (turn, given) = {
+                let mut m = this.borrow_mut();
+                let next = m.bound.iter_mut().find(|b| !b.ran);
+                (next.map(Bound::turn), m.going.given)
+            };
+            let Some(turn) = turn else {
+                break;
+            };
+            if given > MOST_GIVEN {
+                e.warn_binding_loop(obj, prop);
+                break;
+            }
+            v = Self::run_member(this, e, (obj, prop), &ty, turn, v);
+        }
+        let changes_it = {
+            let mut m = this.borrow_mut();
+            m.going.on = false;
+            if m.going.edited {
+                v = m.stands().unwrap_or_else(|| m.put_on(v));
+            }
+            m.going.changes_it
+        };
+        if changes_it {
+            e.graph().self_read();
+        }
+        Some(v)
+    }
+
+    /// Runs what a member is bound to. `v` with what that gave, or with what
+    /// it last gave where it gives nothing the member takes.
+    fn run_member(
+        this: &RefCell<Self>,
+        e: &Engine,
+        (obj, prop): (ObjectId, PropIndex),
+        ty: &TypeTag,
+        Turn { id, name, give }: Turn,
+        v: Value,
+    ) -> Value {
+        let mv = match &give {
+            Give::Code(code) => {
+                let (i, expr) = code.get();
+                e.eval_expr(&i, expr, &TypeTag::Var, &[])
+            }
+            Give::Fn(f) => f.try_borrow_mut().ok().and_then(|mut f| (*f)(e)),
+        };
+        // A member reads an array a script holds as the list it is.
+        let mv = mv.map(|mv| e.plain(&mv));
+        let read_it = e.graph().take_self_read();
+        // What it ran may have given this member something else: what the
+        // binding before gives is not a value of that.
+        let (stays, changes_it) = {
+            let m = this.borrow();
+            (m.bound.iter().any(|b| b.id == id), m.going.changes_it)
+        };
+        if !stays {
+            return v;
+        }
         // Qt binds each member alone: one that reads the value it is a
         // member of and gives back what it read changes nothing, so its
         // read is no loop. Here the members share one binding, whose
         // value the others change: the read is given back only where a
         // member's own value changed what it read.
-        let mut changes_it = false;
-        for at in 0.. {
-            let Some((id, name, give)) = this
-                .borrow()
-                .bound
-                .get(at)
-                .map(|b| (b.id, b.name.clone(), b.give.clone()))
-            else {
-                break;
-            };
-            let mv = match &give {
-                Give::Code(code) => {
-                    let (i, expr) = code.get();
-                    e.eval_expr(&i, expr, &TypeTag::Var, &[])
-                }
-                Give::Fn(f) => f.try_borrow_mut().ok().and_then(|mut f| (*f)(e)),
-            };
-            // A member reads an array a script holds as the list it is.
-            let mv = mv.map(|mv| e.plain(&mv));
-            if g.take_self_read()
-                && !changes_it
-                && let Some(mv) = &mv
-            {
-                // What it read: the value as it stands, not as this run
-                // is making it.
-                let was = e.untrack(|| e.read(obj, prop));
-                changes_it = was.with_member(&ty, &name, mv).is_some_and(|w| w != was);
+        if read_it
+            && !changes_it
+            && let Some(mv) = &mv
+        {
+            // What it read: the value as it stands, not as this run
+            // is making it.
+            let was = e.untrack(|| e.read(obj, prop));
+            if was.with_member(ty, &name, mv).is_some_and(|w| w != was) {
+                this.borrow_mut().going.changes_it = true;
             }
-            let mut m = this.borrow_mut();
-            // What it ran may have given this member another binding: what
-            // the one before gives is not a value of that.
-            let Some(b) = m.bound.iter_mut().find(|b| b.id == id) else {
-                continue;
-            };
-            let with = mv.as_ref().map(|mv| v.given_member(&ty, &name, mv));
-            if let Some(Ok(with)) = with {
-                v = with;
+        }
+        let mut m = this.borrow_mut();
+        let held = m.going.held;
+        let Some(b) = m.bound.iter_mut().find(|b| b.id == id) else {
+            return v;
+        };
+        let with = mv.as_ref().map(|mv| v.given_member(ty, &name, mv));
+        let why = match with {
+            Some(Ok(with)) => {
                 b.last = mv;
                 b.refused = None;
-                continue;
+                return with;
             }
-            if let Some(with) = b
-                .last
-                .as_ref()
-                .and_then(|last| v.with_member(&ty, &name, last))
-            {
-                v = with;
-            }
-            if let Some(Err(why)) = with
-                && (held || b.refused != mv)
-            {
-                b.refused = mv;
-                drop(m);
-                let place = match &give {
-                    Give::Code(code) => bound_at(code),
-                    Give::Fn(_) => e.binding_place(obj, prop),
-                };
-                let msg = match place {
-                    Some(at) => format!("{at}: {why}"),
-                    None => {
-                        let (t, p) = e.describe(obj, prop);
-                        format!("QML {t}: {why} (property \"{p}.{name}\")")
-                    }
-                };
-                e.warn(msg);
-            }
+            Some(Err(why)) if held || b.refused != mv => Some(why),
+            _ => None,
+        };
+        let last = b.last.as_ref();
+        let with = last.and_then(|last| v.with_member(ty, &name, last));
+        if let Some(why) = why {
+            b.refused = mv;
+            drop(m);
+            let place = match &give {
+                Give::Code(code) => bound_at(code),
+                Give::Fn(_) => e.binding_place(obj, prop),
+            };
+            let msg = match place {
+                Some(at) => format!("{at}: {why}"),
+                None => {
+                    let (t, p) = e.describe(obj, prop);
+                    format!("QML {t}: {why} (property \"{p}.{name}\")")
+                }
+            };
+            e.warn(msg);
         }
-        if changes_it {
+        with.unwrap_or(v)
+    }
+
+    /// [`ValueMembers::follow`], given by a script the run going on runs.
+    /// As in Qt it runs at once, so what the script reads next is what it
+    /// gave; from inside another run or deep in others it waits its turn.
+    fn follow_in_run(
+        this: &RefCell<Self>,
+        e: &Engine,
+        (obj, prop): (ObjectId, PropIndex),
+        name: &str,
+        give: Give,
+    ) {
+        let g = e.graph();
+        let reading = e
+            .node_if_any(obj, prop)
+            .is_some_and(|node| g.is_reading(node));
+        let (ty, turn, on) = {
+            let mut m = this.borrow_mut();
+            m.follow(name, give);
+            m.going.given += 1;
+            if !reading || m.going.depth >= DEEPEST || m.going.given > MOST_GIVEN {
+                return;
+            }
+            let on = m.stands();
+            let Some(turn) = m.bound.last_mut().map(Bound::turn) else {
+                return;
+            };
+            m.going.depth += 1;
+            (m.ty.clone(), turn, on)
+        };
+        let on = on.unwrap_or_else(|| e.peek(obj, prop));
+        // The member whose script this is asks after its own reads only.
+        let read_it = g.take_self_read();
+        Self::run_member(this, e, (obj, prop), &ty, turn, on);
+        if read_it {
             g.self_read();
         }
-        Some(v)
+        let mut m = this.borrow_mut();
+        m.going.depth = m.going.depth.saturating_sub(1);
     }
 }
 
@@ -418,11 +553,68 @@ impl Engine {
         if !g.written_is_bound(node) {
             return None;
         }
-        self.extension::<BoundMembers>()
+        let members = self
+            .extension::<BoundMembers>()
             .of
             .borrow()
             .get(&(obj, prop, g.written_override(node)))?
-            .upgrade()
+            .upgrade()?;
+        // Their run still holds them, but the property was bound whole in it.
+        let replaced = members.borrow().going.on && !g.written_is_running(node);
+        (!replaced).then_some(members)
+    }
+
+    /// Whether a script that the binding of `members`, those of `obj`'s
+    /// `prop`, is running now is what gives one of them something. That
+    /// binding then goes on: made again, it would run that script again,
+    /// which gives the member the same again.
+    pub(crate) fn in_members_run(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        members: &SharedMembers,
+    ) -> bool {
+        members.borrow().going.on
+            && self
+                .node_if_any(obj, prop)
+                .is_some_and(|node| self.inner.graph.written_is_running(node))
+    }
+
+    /// Binds the member `name` to `give` in a run of the binding of
+    /// `members` ([`Engine::in_members_run`]).
+    pub(crate) fn follow_in_run(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        members: &SharedMembers,
+        name: &str,
+        give: Give,
+    ) -> Result<(), EngineError> {
+        ValueMembers::follow_in_run(members, self, (obj, prop), name, give);
+        self.show_members(obj, prop, members)
+    }
+
+    /// Shows what a run of the binding of `members` has given so far, which
+    /// the script that gave it may read back. The binding stays.
+    pub(crate) fn show_members(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        members: &SharedMembers,
+    ) -> Result<(), EngineError> {
+        // What the script just ran may have bound the property whole.
+        if !self.in_members_run(obj, prop, members) {
+            return Ok(());
+        }
+        let node = self.node_if_any(obj, prop);
+        if node.is_some_and(|node| self.inner.graph.is_covered(node)) {
+            return Ok(());
+        }
+        let stands = members.borrow().stands();
+        match stands {
+            Some(v) => self.write_internal(obj, prop, v, WriteKind::Layout),
+            None => Ok(()),
+        }
     }
 
     /// [`Engine::members_bound`] for what a file gives, which is the
@@ -476,6 +668,8 @@ impl Engine {
         internal: bool,
         free: Free,
     ) -> Result<(), EngineError> {
+        // One made in a run of the same members takes the place of that run.
+        members.borrow_mut().going.on = false;
         let node = self.node_if_any(obj, prop);
         let layer = node.and_then(|n| self.inner.graph.written_override(n));
         let all = self.extension::<BoundMembers>();

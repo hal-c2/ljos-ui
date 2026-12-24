@@ -332,6 +332,16 @@ impl Flags {
         self.0 &= !f;
         was
     }
+
+    /// Drops what a run that gives the node no value noted of itself: it
+    /// is no part of what the next run finds. What came back to a node that
+    /// settles is of its cycle, and stays.
+    fn forget_run(&mut self) {
+        self.set(Self::SELF_READ, false);
+        if !self.has(Self::SETTLING) {
+            self.set(Self::CAME_BACK, false);
+        }
+    }
 }
 
 struct Node<V> {
@@ -644,23 +654,30 @@ impl<V: Clone + PartialEq + 'static> Graph<V> {
     }
 }
 
-/// Runs on every exit from a computation, including unwinding, so a
-/// panicking binding leaves the graph consistent and retryable.
+/// What [`Graph::run_once`] did.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ran {
+    /// There was nothing to run.
+    Nothing,
+    Done,
+    /// The binding was given another as it ran, which has not run yet.
+    Replaced,
+}
+
+/// Ends a computation that unwinds, so a panicking binding leaves the graph
+/// consistent and retryable. One that returns ends in [`Graph::run_once`].
 struct ComputeGuard<'g, V: Clone + 'static> {
     graph: &'g Graph<V>,
     node: NodeId,
     gen_: u32,
     compute: Option<Compute<V>>,
-    value: Option<V>,
-    ok: bool,
 }
 
 impl<V: Clone + 'static> Drop for ComputeGuard<'_, V> {
     fn drop(&mut self) {
         let compute = self.compute.take();
-        let value = self.value.take();
         self.graph
-            .finish(self.node, self.gen_, compute, value, self.ok);
+            .finish(self.node, self.gen_, compute, None, false);
     }
 }
 
@@ -3096,6 +3113,25 @@ impl<V: Clone + 'static> Graph<V> {
         matches!(p.written().content, Content::Binding(_))
     }
 
+    /// Whether the binding on the layer an imperative write or
+    /// [`Graph::bind`] goes to ([`Graph::written_override`]) is running, in
+    /// whatever runs inside its run too: false once a write or another
+    /// binding has taken its place.
+    pub fn written_is_running(&self, n: NodeId) -> bool {
+        let g = self.inner.borrow();
+        let Some(Kind::Property(p)) = g.nodes.get(n).map(|n| &n.kind) else {
+            return false;
+        };
+        matches!(p.written().content, Content::Binding(None))
+    }
+
+    /// Whether what is read now is read by `n`'s run: it is the innermost
+    /// one, and no [`Graph::untrack`] is open in it.
+    pub fn is_reading(&self, n: NodeId) -> bool {
+        let g = self.inner.borrow();
+        g.frames.last().is_some_and(|f| f.node == Some(n))
+    }
+
     /// Whether a cover ([`Graph::push_cover`]) or a hold
     /// ([`Graph::push_hold`]) is what the property shows, over the layer an
     /// imperative write goes to.
@@ -4017,11 +4053,53 @@ impl<V: Clone + 'static> Graph<V> {
     }
 
     fn recompute(&self, n: NodeId) {
+        let mut ran = self.run_once(n);
+        if ran == Ran::Nothing {
+            return;
+        }
+        // Whoever pulled the node reads it next and takes it as up to date.
+        // Qt runs a binding when it is put on, so there the new one has run
+        // by then.
+        let mut runs = 1;
+        while ran == Ran::Replaced {
+            if self.stop_replacing(n, runs) {
+                break;
+            }
+            ran = self.run_once(n);
+            runs += 1;
+        }
+        self.settle(n);
+        self.run_after(n);
+    }
+
+    /// Whether `n`'s binding was replaced by each of its last `runs` runs
+    /// and that is as often as it may be. It is then left clean, with the
+    /// sources it had, so that a later change still wakes it.
+    fn stop_replacing(&self, n: NodeId, runs: u32) -> bool {
+        let mut g = self.inner.borrow_mut();
+        let i = &mut *g;
+        if runs < i.options.max_reruns_per_flush {
+            return false;
+        }
+        if let Some(node) = i.nodes.get_mut(n) {
+            node.state = NodeState::Clean;
+            node.flags.set(Flags::QUEUED, false);
+        }
+        i.emit(Diagnostic::BindingLoop {
+            node: n,
+            cycle: vec![n],
+        });
+        true
+    }
+
+    /// One run of `n`'s closure. What its result sets off beyond marks is
+    /// [`Graph::recompute`]'s.
+    fn run_once(&self, n: NodeId) -> Ran {
         let (compute, gen_) = {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
             let Some(node) = i.nodes.get_mut(n) else {
-                return;
+                return Ran::Nothing;
             };
             let compute = match &mut node.kind {
                 Kind::Property(p) => match &mut p.top_mut().content {
@@ -4035,7 +4113,7 @@ impl<V: Clone + 'static> Graph<V> {
                 if node.state != NodeState::Computing {
                     node.state = NodeState::Clean;
                 }
-                return;
+                return Ran::Nothing;
             };
             node.state = NodeState::Computing;
             node.flags.set(Flags::PENDING, false);
@@ -4072,20 +4150,24 @@ impl<V: Clone + 'static> Graph<V> {
             node: n,
             gen_,
             compute: Some(compute),
-            value: None,
-            ok: false,
         };
-        match guard.compute.as_mut() {
-            Some(Compute::Binding(f)) => guard.value = Some(f(self)),
-            Some(Compute::Effect(f)) => f(self),
-            None => {}
-        }
-        guard.ok = true;
-        // `finish` runs here; a cycle it found is settled outside it.
-        drop(guard);
+        let value = match guard.compute.as_mut() {
+            Some(Compute::Binding(f)) => Some(f(self)),
+            Some(Compute::Effect(f)) => {
+                f(self);
+                None
+            }
+            None => None,
+        };
+        let compute = guard.compute.take();
+        // It returned: there is nothing left to unwind.
+        core::mem::forget(guard);
+        let replaced = self.finish(n, gen_, compute, value, true);
         drop(aside);
-        self.settle(n);
-        self.run_after(n);
+        match replaced {
+            true => Ran::Replaced,
+            false => Ran::Done,
+        }
     }
 
     /// Runs `f` when the node that is computing now has its value: at
@@ -4260,6 +4342,8 @@ impl<V: Clone + 'static> Graph<V> {
         }
     }
 
+    /// Ends a run of `n`, which returned if `ok` and else unwinds. Whether
+    /// the binding was given another meanwhile that is still to run.
     fn finish(
         &self,
         n: NodeId,
@@ -4267,9 +4351,10 @@ impl<V: Clone + 'static> Graph<V> {
         compute: Option<Compute<V>>,
         value: Option<V>,
         ok: bool,
-    ) {
+    ) -> bool {
         let mut leftover = None;
         let mut leftover_value = None;
+        let mut replaced = false;
         {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
@@ -4288,6 +4373,17 @@ impl<V: Clone + 'static> Graph<V> {
                 // result is obsolete and the closure is not reinstalled.
                 leftover = compute;
                 leftover_value = value;
+                if let Some(node) = i.nodes.get_mut(n) {
+                    node.flags.forget_run();
+                    // One that is held is clean, and one that ran inside
+                    // this run is too.
+                    replaced = node.state == NodeState::Dirty
+                        && matches!(
+                            &node.kind,
+                            Kind::Property(p)
+                                if matches!(p.top().content, Content::Binding(Some(_)))
+                        );
+                }
             } else {
                 let node = &mut i.nodes[n];
                 match (&mut node.kind, compute) {
@@ -4372,10 +4468,7 @@ impl<V: Clone + 'static> Graph<V> {
                     let node = &mut i.nodes[n];
                     node.flags.set(Flags::PENDING, false);
                     node.flags.set(Flags::RECHECK, false);
-                    node.flags.set(Flags::SELF_READ, false);
-                    if !node.flags.has(Flags::SETTLING) {
-                        node.flags.set(Flags::CAME_BACK, false);
-                    }
+                    node.flags.forget_run();
                     if matches!(node.kind, Kind::Effect(_) | Kind::Told { .. }) {
                         node.state = NodeState::Clean;
                     } else {
@@ -4390,6 +4483,7 @@ impl<V: Clone + 'static> Graph<V> {
         }
         drop(leftover);
         drop(leftover_value);
+        replaced
     }
 }
 
@@ -4973,6 +5067,8 @@ impl<V: Clone + 'static> Inner<V> {
         node.flags.set(Flags::HELD, false);
         node.state = NodeState::Dirty;
         node.flags.set(Flags::PENDING, false);
+        // It may run inside the run of the one it replaces.
+        node.flags.forget_run();
         if node.is_eager(all) {
             enqueue(&mut self.queues, n, node);
         }

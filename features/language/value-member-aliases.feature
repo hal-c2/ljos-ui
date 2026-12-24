@@ -218,6 +218,56 @@ Feature: An alias of a member of a value property
         """
       Then the property "is" of "root" is "10,10,serif2,10,serif3,30,serif9"
 
+    Scenario: A member another's binding gives a value keeps it
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 1
+          property string is
+          function size() {
+            if (n !== 2) return 10
+            pill.mono = "mono"
+            return 50
+          }
+          Pill { id: pill; px: root.size(); mono: "serif" + root.n }
+          Component.onCompleted: {
+            const all = [pill.px, pill.mono]
+            for (const to of [2, 3, 9]) { n = to; all.push(pill.px, pill.mono) }
+            is = all.join()
+          }
+        }
+        """
+      Then the property "is" of "root" is "10,serif1,50,mono,10,mono,10,mono"
+      And the log has no warnings
+
+    Scenario: A member another's binding binds follows the new binding
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 1
+          property string is
+          function size() {
+            if (n !== 2) return 10
+            pill.mono = Qt.binding(() => "mono" + root.n)
+            return 50
+          }
+          Pill { id: pill; px: root.size(); mono: "serif" + root.n }
+          Component.onCompleted: {
+            const all = [pill.px, pill.mono]
+            for (const to of [2, 3, 9]) { n = to; all.push(pill.px, pill.mono) }
+            is = all.join()
+          }
+        }
+        """
+      Then the property "is" of "root" is "10,serif1,50,mono2,10,mono3,10,mono9"
+      And the log has no warnings
+
     Scenario: A member whose binding fails only while the file loads is not told of
       Given the QML:
         """qml
