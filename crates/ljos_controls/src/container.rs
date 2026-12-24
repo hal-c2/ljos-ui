@@ -16,8 +16,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    ConnectionId, Cx, Engine, EngineError, LjosList, LjosObject, ObjectFlags, ObjectId, PropIndex,
-    Value, WriteKind, ljos_impl,
+    ConnectionId, Cx, Difference, Engine, EngineError, LjosList, LjosObject, ObjectFlags, ObjectId,
+    PropIndex, Value, ljos_impl,
 };
 use ljos_quick::{
     Item, ItemView, ObjectModel, Repeater, is_item, list_put_before, object_model_changed,
@@ -170,7 +170,7 @@ fn container_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), En
     if !complete {
         return Ok(());
     }
-    let at = items(e, me).iter().position(|i| *i == anchor);
+    let at = each(e, me).position(|i| i == anchor);
     take_in(e, me, child, at)?;
     changed(e, me, Change::Added)
 }
@@ -198,7 +198,7 @@ impl Container {
     fn item_at(cx: &Cx, index: Value) -> Value {
         index_arg(&index)
             .and_then(|i| usize::try_from(i).ok())
-            .and_then(|i| items(cx.engine, cx.this).get(i).copied())
+            .and_then(|i| each(cx.engine, cx.this).nth(i))
             .map_or(Value::Null, Value::Object)
     }
 
@@ -225,7 +225,7 @@ impl Container {
     #[ljos(invokable, name = "removeItem")]
     fn remove_item(cx: &Cx, item: Option<ObjectId>) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
-        let Some(at) = item.and_then(|i| items(e, me).iter().position(|x| *x == i)) else {
+        let Some(at) = item.and_then(|i| each(e, me).position(|x| x == i)) else {
             return Ok(());
         };
         if let Some(item) = take(e, me, at)? {
@@ -283,13 +283,24 @@ pub(crate) fn state_of(engine: &Engine, me: ObjectId) -> Option<Rc<ContainerStat
 
 /// The items, in order.
 pub(crate) fn items(engine: &Engine, me: ObjectId) -> Vec<ObjectId> {
-    state_of(engine, me).map_or_else(Vec::new, |s| {
-        s.items
-            .borrow()
-            .iter()
-            .copied()
-            .filter(|i| engine.is_alive(*i))
-            .collect()
+    each(engine, me).collect()
+}
+
+/// The items, in order, one after the other and without a copy of the
+/// list: what runs for every item that comes or goes uses this, or adding
+/// many costs the square of how many they are. Each step finds the list as
+/// it is by then.
+pub(crate) fn each(engine: &Engine, me: ObjectId) -> impl Iterator<Item = ObjectId> + '_ {
+    let st = state_of(engine, me);
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        loop {
+            let item = *st.as_ref()?.items.borrow().get(at)?;
+            at += 1;
+            if engine.is_alive(item) {
+                return Some(item);
+            }
+        }
     })
 }
 
@@ -300,7 +311,7 @@ pub(crate) fn current_index(engine: &Engine, me: ObjectId) -> i32 {
 }
 
 fn count(engine: &Engine, me: ObjectId) -> i32 {
-    items(engine, me).len() as i32
+    each(engine, me).count() as i32
 }
 
 /// Makes `index` the current one as the container itself does (a click on
@@ -438,7 +449,7 @@ fn take_in_repeater(e: &Engine, me: ObjectId, repeater: ObjectId) -> Result<(), 
     })?;
     e.connect_by_name(repeater, "itemRemoved", move |e, args| {
         if let Some((item, _)) = item_of(args).filter(|_| e.is_alive(me)) {
-            let at = items(e, me).iter().position(|i| *i == item);
+            let at = each(e, me).position(|i| i == item);
             if let Some(at) = at {
                 check(e, "container", take(e, me, at).map(|_| ()));
             }
@@ -462,19 +473,23 @@ fn take_in_repeater(e: &Engine, me: ObjectId, repeater: ObjectId) -> Result<(), 
 }
 
 /// Where the `index`-th item of `repeater` goes among the items: after
-/// the items of the same repeater before it.
+/// the items of the same repeater before it, or last when there are none.
 fn repeated_place(e: &Engine, me: ObjectId, repeater: ObjectId, index: usize) -> usize {
-    let made: Vec<ObjectId> = e
-        .with::<Repeater, _>(repeater, |r| r.delegates().map(|d| d.objects()))
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    let list = items(e, me);
-    let before: Vec<ObjectId> = made.into_iter().take(index).collect();
-    match list.iter().rposition(|i| before.contains(i)) {
-        Some(p) => p + 1,
-        None => list.len(),
-    }
+    let Some(st) = state_of(e, me) else {
+        return 0;
+    };
+    let items = st.items.borrow();
+    let last = e.with::<Repeater, _>(repeater, |r| {
+        let rows = r.delegates()?;
+        // Both from the end: an item that comes last finds the one before
+        // it at once.
+        items.iter().rposition(|item| {
+            (0..index)
+                .rev()
+                .any(|row| rows.object_at(row) == Some(*item))
+        })
+    });
+    last.ok().flatten().map_or(items.len(), |at| at + 1)
 }
 
 fn insert(
@@ -486,7 +501,7 @@ fn insert(
     let Some(item) = item.filter(|i| e.is_alive(*i) && is_item(e, *i)) else {
         return Ok(());
     };
-    if let Some(from) = items(e, me).iter().position(|i| *i == item) {
+    if let Some(from) = each(e, me).position(|i| i == item) {
         let to = at.unwrap_or(usize::MAX).min(count(e, me) as usize - 1);
         return move_rows(e, me, from as i64, to as i64);
     }
@@ -548,6 +563,7 @@ fn take(e: &Engine, me: ObjectId, at: usize) -> Result<Option<ObjectId>, EngineE
     e.list_remove(me, Container::CONTENT_DATA.index, item)?;
     // While the item is alive: a view lets go of its row.
     sync(e, me)?;
+    crate::swipe_view::left(e, me, item);
     if e.untrack(|| e.visual_parent(item)).is_some() {
         set_parent_item(e, item, None)?;
     }
@@ -602,12 +618,12 @@ fn sync(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
         return Ok(());
     };
     st.items.borrow_mut().retain(|i| e.is_alive(*i));
-    let want: Vec<ObjectId> = st.items.borrow().clone();
     let before = e.untrack(|| e.read(me, Container::COUNT.index)).to_number() as usize;
     st.was_empty.set(before == 0);
     if let Some(model) = st.model.get().filter(|m| e.is_alive(*m))
         && let Some(rows) = object_model_rows(e, model)
-        && rows.objects() != want
+        && let Some(change) =
+            rows.with_objects(|now| Difference::between(now, st.items.borrow().iter().copied()))
     {
         // A view moves its current row on past rows that arrive at or
         // before it. Into an empty view, though, the first row arrives
@@ -620,20 +636,7 @@ fn sync(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
             .map(|v| e.untrack(|| e.read(v, ItemView::CURRENT_INDEX.index)));
         st.syncing.set(held.is_some());
         let _done = Unset(&st.syncing);
-        for (row, object) in rows.objects().into_iter().enumerate().rev() {
-            if !want.contains(&object) {
-                rows.remove(e, row, 1);
-            }
-        }
-        for (row, object) in want.iter().enumerate() {
-            match rows.index_of(*object) {
-                Some(at) if at == row => {}
-                Some(at) => {
-                    rows.move_rows(e, at, row, 1);
-                }
-                None => rows.insert(e, row, *object),
-            }
-        }
+        rows.follow(e, &change);
         object_model_changed(e, model);
         // The container says which item is current, whatever rows the
         // view saw arrive or go before it: a repeater's items come one by
@@ -645,15 +648,15 @@ fn sync(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
             crate::util::set_derived(e, view, ItemView::CURRENT_INDEX.index, held)?;
         }
     }
-    let list: Vec<Value> = want.iter().copied().map(Value::Object).collect();
+    let children = Container::CONTENT_CHILDREN.index;
+    let count = st.items.borrow().len() as i32;
+    // `None` the second time taking an item out comes here: nothing is told
+    // twice.
+    let change = e.list_difference(me, children, st.items.borrow().iter().copied());
+    // `count` tells of it first (qml6), and either handler finds both.
     e.batch(|| {
-        e.write_internal(
-            me,
-            Container::CONTENT_CHILDREN.index,
-            Value::list(list),
-            WriteKind::Initial,
-        )?;
-        set_computed(e, me, Container::COUNT.index, Value::Int(want.len() as i32))
+        set_computed(e, me, Container::COUNT.index, Value::Int(count))?;
+        change.map_or(Ok(()), |c| e.list_splice(me, children, &c))
     })?;
     crate::tab_bar::items_changed(e, me);
     crate::swipe_view::items_changed(e, me);
@@ -770,9 +773,7 @@ pub(crate) fn register(engine: &Engine) {
 /// `currentItem` follows `currentIndex` and the items.
 fn current_changed(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     let i = current_index(e, me);
-    let item = usize::try_from(i)
-        .ok()
-        .and_then(|i| items(e, me).get(i).copied());
+    let item = usize::try_from(i).ok().and_then(|i| each(e, me).nth(i));
     set_computed(
         e,
         me,

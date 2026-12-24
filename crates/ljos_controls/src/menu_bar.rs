@@ -25,7 +25,7 @@ use ljos_engine::{
 };
 use ljos_quick::focus::{FocusReason, force_active_focus, register_focus_scope};
 use ljos_quick::keys::{KeyItem, key, register_key_item};
-use ljos_quick::{Item, KeyEvent, Modifiers, child_items, is_item, set_parent_item};
+use ljos_quick::{Item, KeyEvent, Modifiers, is_item, set_parent_item};
 
 use crate::button::{AbstractButton, held_by_pointer};
 use crate::containers::{Host, host_complete};
@@ -253,18 +253,14 @@ fn content_asked(engine: &Engine, bar: ObjectId, size: ljos_engine::PropIndex) -
 /// it asks for itself is not counted (qml6).
 fn content_size(engine: &Engine, bar: ObjectId, horizontal: bool) -> f64 {
     let _ = engine.read(bar, MenuBar::COUNT.index);
-    let items = items(engine, bar);
     if horizontal {
-        let gaps = items.len().saturating_sub(1) as f64;
-        let widths = items
-            .iter()
-            .map(|i| num(engine, *i, Item::IMPLICIT_WIDTH.index))
-            .sum::<f64>();
-        widths + gaps * num(engine, bar, Control::SPACING.index)
+        let (count, widths) = each(engine, bar).fold((0_usize, 0.0), |(n, sum), i| {
+            (n + 1, sum + num(engine, i, Item::IMPLICIT_WIDTH.index))
+        });
+        widths + count.saturating_sub(1) as f64 * num(engine, bar, Control::SPACING.index)
     } else {
-        items
-            .iter()
-            .map(|i| num(engine, *i, Item::IMPLICIT_HEIGHT.index))
+        each(engine, bar)
+            .map(|i| num(engine, i, Item::IMPLICIT_HEIGHT.index))
             .fold(0.0, f64::max)
     }
 }
@@ -338,7 +334,7 @@ fn or_null(o: Option<ObjectId>) -> Value {
 impl MenuBar {
     #[ljos(invokable, name = "itemAt")]
     fn item_at(cx: &Cx, index: Value) -> Value {
-        or_null(index_arg(&index).and_then(|i| items(cx.engine, cx.this).get(i).copied()))
+        or_null(index_arg(&index).and_then(|i| each(cx.engine, cx.this).nth(i)))
     }
 
     #[ljos(invokable, name = "addItem")]
@@ -370,7 +366,7 @@ impl MenuBar {
     fn take_item(cx: &Cx, index: Value) -> Result<Value, EngineError> {
         let (e, bar) = (cx.engine, cx.this);
         declared_first(e, bar)?;
-        let Some(item) = index_arg(&index).and_then(|i| items(e, bar).get(i).copied()) else {
+        let Some(item) = index_arg(&index).and_then(|i| each(e, bar).nth(i)) else {
             return Ok(Value::Null);
         };
         leave(e, bar, item)?;
@@ -383,7 +379,7 @@ impl MenuBar {
         let e = cx.engine;
         or_null(
             index_arg(&index)
-                .and_then(|i| items(e, cx.this).get(i).copied())
+                .and_then(|i| each(e, cx.this).nth(i))
                 .and_then(|item| menu_of(e, item)),
         )
     }
@@ -425,7 +421,7 @@ impl MenuBar {
     fn take_menu(cx: &Cx, index: Value) -> Result<Value, EngineError> {
         let (e, bar) = (cx.engine, cx.this);
         declared_first(e, bar)?;
-        let Some(item) = index_arg(&index).and_then(|i| items(e, bar).get(i).copied()) else {
+        let Some(item) = index_arg(&index).and_then(|i| each(e, bar).nth(i)) else {
             return Ok(Value::Null);
         };
         let Some(menu) = menu_of(e, item) else {
@@ -451,13 +447,23 @@ fn state_of(engine: &Engine, bar: ObjectId) -> Option<Rc<BarState>> {
 
 /// The items of a bar, in order.
 fn items(engine: &Engine, bar: ObjectId) -> Vec<ObjectId> {
-    state_of(engine, bar).map_or_else(Vec::new, |s| {
-        s.slots
-            .borrow()
-            .iter()
-            .map(|slot| slot.item)
-            .filter(|i| engine.is_alive(*i))
-            .collect()
+    each(engine, bar).collect()
+}
+
+/// The items of a bar, in order, one after the other and without a copy
+/// of the list, for what runs each time an item comes or goes. Each step
+/// finds the items as they are by then.
+fn each(engine: &Engine, bar: ObjectId) -> impl Iterator<Item = ObjectId> + '_ {
+    let st = state_of(engine, bar);
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        loop {
+            let item = st.as_ref()?.slots.borrow().get(at)?.item;
+            at += 1;
+            if engine.is_alive(item) {
+                return Some(item);
+            }
+        }
     })
 }
 
@@ -568,9 +574,7 @@ fn take_in(e: &Engine, bar: ObjectId, obj: ObjectId, at: Option<usize>) -> Resul
         return join(e, bar, obj, at, false);
     }
     if is_a::<Menu>(e, obj) {
-        let known = items(e, bar)
-            .into_iter()
-            .find(|i| menu_of(e, *i) == Some(obj));
+        let known = each(e, bar).find(|i| menu_of(e, *i) == Some(obj));
         if let Some(item) = known {
             return join(e, bar, item, at, false);
         }
@@ -666,7 +670,8 @@ fn join(
                 check(e, "menu bar", item_hovered(e, bar, item));
             })?,
             e.connect_by_name(item, "menuChanged", move |e, _| {
-                check(e, "menu bar", wire(e, bar, item));
+                let r = wire(e, bar, item).and_then(|()| sync_menus(e, bar));
+                check(e, "menu bar", r);
             })?,
         ];
     }
@@ -678,7 +683,8 @@ fn join(
     wire(e, bar, item)
 }
 
-/// Makes the menu `item` has now the one the bar opens for it.
+/// Makes the menu `item` has now the one the bar opens for it. `menus` is
+/// brought in step after it ([`sync_menus`]).
 fn wire(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), EngineError> {
     let Some(st) = state_of(e, bar) else {
         return Ok(());
@@ -723,7 +729,7 @@ fn wire(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), EngineError> {
             slot.menu = Some((menu, conns));
         }
     }
-    sync_menus(e, bar)
+    Ok(())
 }
 
 /// Takes `item` out of the bar: it is no child of it any more. None if
@@ -791,23 +797,21 @@ fn add(
     changed(e, bar)
 }
 
-/// Writes `menus` anew from the items.
+/// Brings `menus` in step with the items.
 fn sync_menus(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
-    let menus: Vec<Value> = items(e, bar)
-        .into_iter()
-        .filter_map(|i| menu_of(e, i))
-        .map(Value::Object)
-        .collect();
-    let now = e.untrack(|| e.read(bar, MenuBar::MENUS.index));
-    if matches!(&now, Value::List(l) if **l == menus) {
+    let Some(st) = state_of(e, bar) else {
         return Ok(());
-    }
-    e.write_internal(
-        bar,
-        MenuBar::MENUS.index,
-        Value::list(menus),
-        WriteKind::Imperative,
-    )
+    };
+    let change = {
+        let slots = st.slots.borrow();
+        let menus = slots
+            .iter()
+            .filter(|s| e.is_alive(s.item))
+            .filter_map(|s| s.menu.as_ref().map(|(menu, _)| *menu))
+            .filter(|m| e.is_alive(*m));
+        e.list_difference(bar, MenuBar::MENUS.index, menus)
+    };
+    change.map_or(Ok(()), |c| e.list_splice(bar, MenuBar::MENUS.index, &c))
 }
 
 /// The items of the bar changed: their number, the lists that name them
@@ -818,40 +822,60 @@ fn changed(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
     };
     st.slots.borrow_mut().retain(|s| e.is_alive(s.item));
     st.others.borrow_mut().retain(|o| e.is_alive(*o));
-    let items = items(e, bar);
-
-    // The row shows its children in their order, and a child only ever
-    // goes to the end: when the order is another, all go again.
     if let Some(ci) = e.untrack(|| object(e, bar, BAR.content_item)) {
-        let there: Vec<ObjectId> = e
-            .untrack(|| child_items(e, ci))
-            .into_iter()
-            .filter(|c| items.contains(c))
-            .collect();
-        if there != items {
-            e.batch(|| {
-                for item in &there {
-                    set_parent_item(e, *item, None)?;
-                }
-                for item in &items {
-                    e.warn_if_inside(*item, set_parent_item(e, *item, Some(ci)))?;
-                }
-                Ok::<(), EngineError>(())
-            })?;
-        }
+        put_in_order(e, bar, ci)?;
     }
 
-    let children: Vec<Value> = items.iter().copied().map(Value::Object).collect();
-    let mut data = children.clone();
-    data.extend(st.others.borrow().iter().copied().map(Value::Object));
-    for (prop, list) in [(BAR.content_children, children), (BAR.content_data, data)] {
-        let now = e.untrack(|| e.read(bar, prop));
-        if !matches!(&now, Value::List(l) if **l == list) {
-            e.write_internal(bar, prop, Value::list(list), WriteKind::Imperative)?;
+    let (count, children, data) = {
+        let (slots, others) = (st.slots.borrow(), st.others.borrow());
+        let items = slots.iter().map(|s| s.item);
+        (
+            slots.len() as i32,
+            e.list_difference(bar, BAR.content_children, items.clone()),
+            e.list_difference(bar, BAR.content_data, items.chain(others.iter().copied())),
+        )
+    };
+    // Told of in this order, and the first handler finds all of them
+    // changed (qml6).
+    e.batch(|| {
+        set_computed(e, bar, MenuBar::COUNT.index, Value::Int(count))?;
+        for (prop, change) in [(BAR.content_children, children), (BAR.content_data, data)] {
+            if let Some(change) = change {
+                e.list_splice(bar, prop, &change)?;
+            }
         }
+        sync_menus(e, bar)
+    })
+}
+
+/// Makes the items children of `ci` in their order. The row shows its
+/// children in theirs, and a child only ever goes to the end: the items
+/// from the first that is not where it belongs all go again.
+fn put_in_order(e: &Engine, bar: ObjectId, ci: ObjectId) -> Result<(), EngineError> {
+    let kept = match e.untrack(|| e.read(ci, Item::CHILDREN.index)) {
+        Value::List(l) => {
+            let mut children = l.iter().filter_map(Value::as_object);
+            each(e, bar)
+                .take_while(|item| children.any(|c| c == *item))
+                .count()
+        }
+        _ => 0,
+    };
+    let again: Vec<ObjectId> = each(e, bar).skip(kept).collect();
+    if again.is_empty() {
+        return Ok(());
     }
-    set_computed(e, bar, MenuBar::COUNT.index, Value::Int(items.len() as i32))?;
-    sync_menus(e, bar)
+    e.batch(|| {
+        for item in &again {
+            if e.untrack(|| e.visual_parent(*item)) == Some(ci) {
+                set_parent_item(e, *item, None)?;
+            }
+        }
+        for item in &again {
+            e.warn_if_inside(*item, set_parent_item(e, *item, Some(ci)))?;
+        }
+        Ok(())
+    })
 }
 
 // ------------------------------------------------------ the current item
@@ -865,7 +889,7 @@ fn set_current(e: &Engine, bar: ObjectId, item: Option<ObjectId>) {
     if item.is_some() {
         st.last.set(item);
     }
-    for i in items(e, bar) {
+    for i in each(e, bar) {
         if is_a::<MenuBarItem>(e, i) {
             let on = Value::Bool(Some(i) == item);
             let r = crate::util::set_derived(e, i, MenuBarItem::HIGHLIGHTED.index, on);
@@ -876,9 +900,7 @@ fn set_current(e: &Engine, bar: ObjectId, item: Option<ObjectId>) {
 
 /// The menu of the bar that is open, and its item.
 fn open_one(e: &Engine, bar: ObjectId) -> Option<(ObjectId, ObjectId)> {
-    items(e, bar)
-        .into_iter()
-        .find_map(|i| menu_of(e, i).filter(|m| is_open(e, *m)).map(|m| (i, m)))
+    each(e, bar).find_map(|i| menu_of(e, i).filter(|m| is_open(e, *m)).map(|m| (i, m)))
 }
 
 /// Closes a menu as the bar's own doing: its item stays what it is.

@@ -162,31 +162,31 @@ fn follows(engine: &Engine, obj: ObjectId, host: Host) -> bool {
 /// of a resource put straight into the content item.
 fn mirror_content(engine: &Engine, obj: ObjectId, host: Host) -> Result<(), EngineError> {
     let ci = object(engine, obj, host.content_item).filter(|c| is_item(engine, *c));
-    let alive = |prop: PropIndex, tracked: bool| -> Vec<Value> {
-        let Some(ci) = ci else { return Vec::new() };
-        let read = || engine.read(ci, prop);
-        let v = if tracked {
+    // What the two lists have to change by, and not the lists: the content
+    // item may have thousands of children, and one of them comes.
+    let change = |from: PropIndex, tracked: bool, to: PropIndex| {
+        let read = || ci.map(|ci| engine.read(ci, from));
+        let content = if tracked {
             read()
         } else {
             engine.untrack(read)
         };
-        match v {
-            Value::List(l) => l
-                .iter()
-                .filter(|v| v.as_object().is_some_and(|o| engine.is_alive(o)))
-                .cloned()
-                .collect(),
-            _ => Vec::new(),
-        }
+        let entries = match &content {
+            Some(Value::List(l)) => l.as_slice(),
+            _ => &[],
+        };
+        let alive = entries
+            .iter()
+            .filter_map(Value::as_object)
+            .filter(|o| engine.is_alive(*o));
+        engine.list_difference(obj, to, alive)
     };
-    let children = alive(Item::CHILDREN.index, true);
-    let data = alive(Item::DATA.index, false);
+    let children = change(Item::CHILDREN.index, true, host.content_children);
+    let data = change(Item::DATA.index, false, host.content_data);
     engine.untrack(|| {
-        for (prop, new) in [(host.content_children, children), (host.content_data, data)] {
-            let same =
-                matches!(engine.read(obj, prop), Value::List(l) if l.as_slice() == new.as_slice());
-            if !same {
-                engine.write_internal(obj, prop, Value::list(new), WriteKind::Initial)?;
+        for (prop, change) in [(host.content_children, children), (host.content_data, data)] {
+            if let Some(change) = change {
+                engine.list_splice(obj, prop, &change)?;
             }
         }
         Ok(())
@@ -371,8 +371,15 @@ pub(crate) fn content_size(engine: &Engine, obj: ObjectId, host: Host, size: Pro
     if own > 0.0 || object(engine, obj, host.content_item).is_none() {
         return own;
     }
-    match content_children(engine, obj, host).as_slice() {
-        [one] if is_item(engine, *one) => num(engine, *one, size),
+    let Value::List(children) = engine.read(obj, host.content_children) else {
+        return 0.0;
+    };
+    let mut alive = children
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|o| engine.is_alive(*o));
+    match (alive.next(), alive.next()) {
+        (Some(one), None) if is_item(engine, one) => num(engine, one, size),
         _ => 0.0,
     }
 }

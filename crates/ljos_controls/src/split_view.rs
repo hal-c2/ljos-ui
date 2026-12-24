@@ -675,14 +675,15 @@ pub(crate) fn items_changed(e: &Engine, me: ObjectId) {
     let Some(st) = state_of(e, me) else {
         return;
     };
-    let items = container::items(e, me);
-    for item in &items {
+    let mut items = 0usize;
+    for item in container::each(e, me) {
+        items += 1;
         let r = e
-            .attached_object(*item, &attacher())
+            .attached_object(item, &attacher())
             .and_then(|att| set_computed(e, att, SplitViewAttached::VIEW.index, Value::Object(me)));
         check(e, "SplitView", r);
     }
-    let want = items.len().saturating_sub(1);
+    let want = items.saturating_sub(1);
     if st.handles.borrow().len() != want {
         check(e, "SplitView", fit_handles(e, me, &st, want));
     }
