@@ -22,6 +22,7 @@ use ljos_reactive::WriteKind;
 use crate::animation::driver;
 use crate::enums::EnumTable;
 use crate::item::{init_item, is_item};
+use crate::named::Named;
 
 pub(crate) fn binding_enums() -> EnumTable {
     vec![(
@@ -173,21 +174,52 @@ pub(crate) fn aim(engine: &Engine, binding: ObjectId, target: ObjectId, prop: Pr
 }
 
 /// The object and property `name` names on `target`: one of its own,
-/// dotted for one of a group (`border.width`), or one a type attaches to
-/// it (`Accessible.name`), made on first use as QML makes it where it is
-/// written. A type's name is capitalised; a group's is not.
-fn property_of(engine: &Engine, target: ObjectId, name: &str) -> Option<(ObjectId, PropIndex)> {
-    if let Ok(p) = engine.property_index(target, name) {
-        return Some((target, p));
-    }
-    let (ty, rest) = name.split_once('.')?;
-    if !ty.starts_with(|c: char| c.is_ascii_uppercase()) {
+/// dotted for one of a group (`border.width`), one of an object it holds
+/// (`button.opacity`), or one a type attaches to it (`Accessible.name`),
+/// made on first use as QML makes it where it is written. A type's name is
+/// capitalised; a property's is not. None, with a warning, of one that is
+/// not there and one a file may not assign.
+fn property_of(
+    engine: &Engine,
+    me: ObjectId,
+    target: ObjectId,
+    name: &str,
+) -> Option<(ObjectId, PropIndex)> {
+    let attacher = name
+        .split_once('.')
+        .filter(|(ty, _)| ty.starts_with(|c: char| c.is_ascii_uppercase()))
+        .and_then(|(ty, rest)| Some((engine.lookup_type_any(ty)?, rest)));
+    let (aim, shown) = match attacher {
+        Some((attacher, rest)) => {
+            let attached = engine.attached_object(target, &attacher).ok();
+            let aim = attached.map(|attached| Named::on(engine, attached, rest));
+            (aim, (target, name))
+        }
+        None => {
+            let aim = Named::of(engine, target, name);
+            (Some(aim), (aim.object, aim.name))
+        }
+    };
+    if aim.is_some_and(|aim| aim.is_read_only(engine)) {
+        warn_once(engine, me, shown, Wrong::ReadOnly);
         return None;
     }
-    let attacher = engine.lookup_type_any(ty)?;
-    let attached = engine.attached_object(target, &attacher).ok()?;
-    let p = engine.property_index(attached, rest).ok()?;
-    Some((attached, p))
+    let Some((object, prop)) = aim.and_then(|aim| Some((aim.object, aim.prop?))) else {
+        warn_once(engine, me, (target, name), Wrong::Missing);
+        return None;
+    };
+    // A property that never changes after creation is read without a
+    // dependency, so a layer on it would go unseen, also one put there
+    // while the object is made.
+    let is_constant = engine
+        .meta_of(object)
+        .and_then(|m| m.property(prop).map(|p| p.flags))
+        .is_some_and(|f| f.contains(PropertyFlags::CONSTANT));
+    if is_constant {
+        warn_once(engine, me, shown, Wrong::ReadOnly);
+        return None;
+    }
+    Some((object, prop))
 }
 
 fn held(engine: &Engine, me: ObjectId) -> Option<(ObjectId, PropIndex, Hold)> {
@@ -207,20 +239,7 @@ fn sync(engine: &Engine, me: ObjectId) {
         .filter(|t| engine.is_alive(*t));
     let name = read(Binding::PROPERTY.index).to_js_string();
     let aim = match target {
-        Some(t) if !name.is_empty() => match property_of(engine, t, &name) {
-            // What QML cannot write a Binding does not take either: a
-            // property that never changes after creation is read without
-            // a dependency, so a layer on it would go unseen.
-            Some((o, p)) if read_only(engine, o, p) => {
-                warn_once(engine, me, t, &name, Wrong::ReadOnly);
-                None
-            }
-            Some(aim) => Some(aim),
-            None => {
-                warn_once(engine, me, t, &name, Wrong::Missing);
-                None
-            }
-        },
+        Some(t) if !name.is_empty() => property_of(engine, me, t, &name),
         _ => None,
     };
     let given = engine.with::<Binding, _>(me, |b| b.given).unwrap_or(false);
@@ -325,11 +344,10 @@ fn sync_members(engine: &Engine, me: ObjectId) {
         ..
     } in members
     {
-        let Some(t) = object.filter(|t| engine.is_alive(*t)) else {
-            continue;
-        };
-        let Ok(p) = engine.property_index(t, &name) else {
-            warn_once(engine, me, t, &name, Wrong::Missing);
+        let Some((t, p)) = object
+            .filter(|t| engine.is_alive(*t))
+            .and_then(|t| property_of(engine, me, t, &name))
+        else {
             continue;
         };
         if is_item(engine, t) {
@@ -361,17 +379,6 @@ fn sync_members(engine: &Engine, me: ObjectId) {
     let _ = engine.with_mut::<Binding, _>(me, |b| b.holds = Some(holds));
 }
 
-/// What a file may not assign ([`Engine::is_read_only`], the check a
-/// direct write and a state make), or a constant even while the object
-/// is made: a layer on it would go unseen.
-fn read_only(engine: &Engine, target: ObjectId, prop: PropIndex) -> bool {
-    engine.is_read_only(target, prop)
-        || engine
-            .meta_of(target)
-            .and_then(|m| m.property(prop).map(|p| p.flags))
-            .is_some_and(|f| f.contains(PropertyFlags::CONSTANT))
-}
-
 /// Why a Binding takes no property of its target.
 #[derive(Clone, Copy)]
 enum Wrong {
@@ -379,7 +386,7 @@ enum Wrong {
     ReadOnly,
 }
 
-fn warn_once(engine: &Engine, me: ObjectId, target: ObjectId, name: &str, wrong: Wrong) {
+fn warn_once(engine: &Engine, me: ObjectId, (object, name): (ObjectId, &str), wrong: Wrong) {
     let first = engine
         .with_mut::<Binding, _>(me, |b| !std::mem::replace(&mut b.warned, true))
         .unwrap_or(false);
@@ -387,7 +394,7 @@ fn warn_once(engine: &Engine, me: ObjectId, target: ObjectId, name: &str, wrong:
         return;
     }
     let ty = engine
-        .meta_of(target)
+        .meta_of(object)
         .map(|m| m.name.to_string())
         .unwrap_or_default();
     let at = engine.declared_at(me).unwrap_or_default();
