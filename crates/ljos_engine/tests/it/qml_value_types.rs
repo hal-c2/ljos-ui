@@ -279,9 +279,10 @@ Item {
   id: root
   property int size: 12
   property bool on: true
-  Text {
+  Item {
     id: label
     objectName: "label"
+    property font font
     font.pixelSize: root.size
     font.italic: root.on
     property alias bold: label.font.bold
