@@ -1333,24 +1333,26 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
     if over.is_none()
         && let Some(op) = st.pending.borrow_mut().take()
     {
-        let mut targets = super::state::Targets {
-            indexes: op.target_indexes.clone(),
-            items: op.target_items.clone(),
+        let removal = op.kind == super::state::OpKind::Remove;
+        let mut targets = if removal {
+            super::changes::removal_targets(&op)
+        } else {
+            super::state::Targets {
+                indexes: op.target_indexes.clone(),
+                items: items
+                    .iter()
+                    .filter(|(row, ..)| d.key_at(*row).is_some_and(|k| op.target_keys.contains(&k)))
+                    .map(|(_, o, ..)| *o)
+                    .collect(),
+            }
         };
-        if targets.items.is_empty() {
-            targets.items = items
-                .iter()
-                .filter(|(row, ..)| d.key_at(*row).is_some_and(|k| op.target_keys.contains(&k)))
-                .map(|(_, o, ..)| *o)
-                .collect();
-        }
         // Rows added are told from the first row down, whatever order they
         // came in, as qml6 tells them.
         if op.kind == super::state::OpKind::Add {
             targets.indexes.sort_unstable();
         }
         let targets = std::rc::Rc::new(targets);
-        if op.kind == super::state::OpKind::Remove {
+        if removal {
             super::changes::told_removal(st, &op, &targets);
         }
         for &(row, o, pos, size) in &items {

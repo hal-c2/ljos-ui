@@ -892,6 +892,13 @@ const PARENTS: &[(&str, &str)] = &[
   ListView { width: 10; height: 1e6; model: root.rows; delegate: Item { width: 10; height: 1 } }",
     ),
     (
+        "ListView, rows that go one by one",
+        "function grow(n) { while (m.count < n) m.append({ n: 0 }) }
+  function shrink() { while (m.count > 0) m.remove(m.count - 1) }
+  ListModel { id: m }
+  ListView { width: 10; height: 1e6; model: m; delegate: Item { width: 10; height: 1 } }",
+    ),
+    (
         "GridView",
         "property int rows: 0
   function grow(n) { rows = n }

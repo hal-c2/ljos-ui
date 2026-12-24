@@ -262,22 +262,18 @@ pub(crate) struct PendingOp {
     /// moved. Of a removal there are none left to key.
     pub target_keys: FxHashSet<RowKey>,
     /// Their indexes as `ViewTransition.targetIndexes` reads them: where
-    /// they are after an insertion or a move; of a removal, where each was
-    /// once the rows gone before it in the model were, from the last.
+    /// they are after an insertion or a move. Of a removal there are none:
+    /// the pass works them out from the rows gone.
     pub target_indexes: Vec<i32>,
     /// The greatest of `target_indexes`, or above it (-1 with none): rows
     /// added after it, as appended ones are, move none of them, and a run
     /// of appends is not a walk over all the rows added before each.
     pub highest: i32,
-    /// Their delegates, when there are any: of a removal, the ones that
-    /// are leaving; of the rest, the pass fills this in.
-    pub target_items: Vec<ObjectId>,
     /// Of a removal, the runs of rows gone (first, count), numbered as
-    /// the model had its rows before the first of them went: what the
-    /// indexes above are worked out from.
+    /// the model had its rows before the first of them went, in order and
+    /// none next to another.
     pub gone_runs: Vec<(usize, usize)>,
-    /// Of a removal, the delegates that left by the row they had then,
-    /// for the items above.
+    /// Of a removal, the delegates that left by the row they had then.
     pub gone_items: Vec<(usize, ObjectId)>,
 }
 
