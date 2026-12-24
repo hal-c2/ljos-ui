@@ -2235,24 +2235,21 @@ impl Engine {
     /// An alias is asked first and then what it stands for, hop by hop: a
     /// `readonly property alias` is read-only whatever it stands for.
     pub fn is_read_only(&self, obj: ObjectId, prop: PropIndex) -> bool {
-        self.refusing_hop(obj, prop).is_some()
-    }
-
-    /// The name of the first property QML may not give a value
-    /// ([`refuses_qml`]) on the way from `prop` through the aliases it is
-    /// to what they stand for.
-    fn refusing_hop(&self, obj: ObjectId, prop: PropIndex) -> Option<String> {
         let mut cur = (obj, prop);
         // Bounded as [`Engine::redirect`] is.
         for _ in 0..32 {
             let store = self.inner.store.borrow();
-            let h = store.objects.get(cur.0)?;
-            let p = h.meta.property(cur.1)?;
+            let Some(h) = store.objects.get(cur.0) else {
+                return false;
+            };
+            let Some(p) = h.meta.property(cur.1) else {
+                return false;
+            };
             if refuses_qml(h, p) {
-                return Some(p.name.to_string());
+                return true;
             }
             if !p.is_alias() {
-                return None;
+                return false;
             }
             match h.alias(cur.1) {
                 Some(AliasTarget {
@@ -2260,10 +2257,10 @@ impl Engine {
                     prop: Some(tp),
                     ..
                 }) => cur = (object, tp),
-                _ => return None,
+                _ => return false,
             }
         }
-        None
+        false
     }
 
     /// Drops what would make the value of `prop` ([`Self::drop_maker`]),
@@ -2333,7 +2330,9 @@ impl Engine {
             WriteLook::Alias => {
                 // What it stands for may be writable where the alias is
                 // not ([`Engine::is_read_only`]).
-                if !internal && let Some(name) = self.refusing_hop(obj, prop) {
+                if !internal && self.is_read_only(obj, prop) {
+                    // Qt 6.12.1: named as it is written, whatever refuses it.
+                    let name = self.describe(obj, prop).1.to_string();
                     return Err(EngineError::ReadOnly(name));
                 }
                 if let Some(target) = self.alias_member(obj, prop) {

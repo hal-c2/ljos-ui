@@ -29,6 +29,8 @@ struct Ty {
     readonly: Vec<&'static str>,
     /// its members are not listed in full, as a type a style writes in QML
     loose: bool,
+    /// a value that is copied (`font`), whose members are all listed
+    value: bool,
 }
 
 #[derive(Debug)]
@@ -125,6 +127,7 @@ impl Runtime {
                     p("focus", "bool"),
                     p("data", "QObject*"),
                     g("anchors", "QQuickAnchors*", "Anchors"),
+                    g("childrenRect", "QRectF", "rect"),
                     p("state", "QString"),
                     p("states", "QQuickState*"),
                     p("transformOrigin", "TransformOrigin"),
@@ -133,6 +136,7 @@ impl Runtime {
                 methods: vec!["forceActiveFocus"],
                 default: Some("data"),
                 enums: vec![("TransformOrigin", vec![("TopLeft", 0), ("Center", 4)])],
+                readonly: vec!["childrenRect"],
                 ..Ty::default()
             },
             Ty {
@@ -161,7 +165,7 @@ impl Runtime {
                 properties: vec![
                     p("text", "QString"),
                     p("color", "QColor"),
-                    g("font", "QFont", "Font"),
+                    g("font", "QFont", "font"),
                     p("horizontalAlignment", "HAlignment"),
                 ],
                 signals: vec![("linkActivated", vec!["link"])],
@@ -200,6 +204,7 @@ impl Runtime {
                     p("isCurrentItem", "bool"),
                     g("view", "QQuickListView*", "ListView"),
                 ],
+                readonly: vec!["isCurrentItem", "view"],
                 ..Ty::default()
             },
             Ty {
@@ -231,7 +236,33 @@ impl Runtime {
             },
             Ty {
                 name: "Font",
+                module: "QtQuick",
+                enums: vec![(
+                    "Capitalization",
+                    vec![("MixedCase", 0), ("AllUppercase", 1)],
+                )],
+                ..Ty::default()
+            },
+            Ty {
+                name: "rect",
+                module: "QtQml",
+                value: true,
                 properties: vec![
+                    p("x", "double"),
+                    p("y", "double"),
+                    p("width", "double"),
+                    p("height", "double"),
+                    p("left", "double"),
+                ],
+                readonly: vec!["left"],
+                ..Ty::default()
+            },
+            Ty {
+                name: "font",
+                module: "QtQuick",
+                value: true,
+                properties: vec![
+                    p("capitalization", "QFontEnums::Capitalization"),
                     p("pixelSize", "int"),
                     p("bold", "bool"),
                     // As Qt's table writes them: a map and a list of anything.
@@ -307,6 +338,29 @@ impl Runtime {
                     p("property", "QString"),
                     p("value", "QVariant"),
                     p("when", "bool"),
+                ],
+                ..Ty::default()
+            },
+            Ty {
+                name: "Behavior",
+                module: "QtQuick",
+                prototype: Some("QtObject"),
+                properties: vec![
+                    p("animation", "QQuickAbstractAnimation*"),
+                    p("enabled", "bool"),
+                ],
+                default: Some("animation"),
+                ..Ty::default()
+            },
+            Ty {
+                name: "NumberAnimation",
+                module: "QtQuick",
+                prototype: Some("QtObject"),
+                properties: vec![
+                    p("target", "QObject*"),
+                    p("property", "QString"),
+                    p("to", "double"),
+                    p("duration", "int"),
                 ],
                 ..Ty::default()
             },
@@ -408,6 +462,14 @@ impl TypeOracle for Runtime {
 
     fn members_known(&self, ty: usize) -> bool {
         !self.chain(ty).any(|ty| ty.loose)
+    }
+
+    fn members_checked(&self, ty: usize) -> bool {
+        self.types[ty].value
+    }
+
+    fn is_value(&self, ty: usize) -> bool {
+        self.types[ty].value
     }
 
     fn property(&self, ty: usize, name: &str) -> Option<Property<usize>> {

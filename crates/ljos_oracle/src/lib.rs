@@ -582,7 +582,12 @@ impl TypeOracle for EngineOracle {
                         TypeTag::Group(n) | TypeTag::Object(Some(n)) | TypeTag::List(Some(n)) => {
                             self.named(n.as_str())
                         }
-                        _ => None,
+                        // What a file may give a member of it is the
+                        // table's to say (`title.pixelSize`).
+                        ty => ty
+                            .members_module()
+                            .and_then(|uri| QtTypeOracle.module_type(uri, &ty.name()))
+                            .map(EngineType::Qt),
                     },
                 })
             }

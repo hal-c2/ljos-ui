@@ -272,3 +272,22 @@ fn a_type_of_the_program_s_is_not_qt_s_of_the_same_name() {
         )]
     );
 }
+
+/// The compiler and the front end both find a member a value does not have:
+/// one line says it, with what was meant.
+#[test]
+fn a_member_a_value_does_not_have_is_said_once() {
+    for (written, told) in [
+        ("f.pixelSiz: 3", "`pixelSiz` is not a property of `f`"),
+        ("f { pixelSiz: 3 }", "`pixelSiz` is not a property of `f`"),
+        (
+            "Text { font.pixelSiz: 3 }",
+            "`pixelSiz` is not a property of `font`",
+        ),
+    ] {
+        let main = format!("import QtQuick\nItem {{\nproperty font f\n{written}\n}}\n");
+        let found = members(&[("Main.qml", &main)], &[]);
+        let told = format!("error: {told}; did you mean `pixelSize`? [unknown-property]");
+        assert_eq!(found, [told], "{written}");
+    }
+}

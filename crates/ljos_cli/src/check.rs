@@ -893,7 +893,13 @@ fn same_member(line: &str, finding: &str) -> bool {
     };
     let named = finding.split('`').nth(1).filter(|name| !name.is_empty());
     match (place(line), place(finding), named) {
-        (Some(a), Some(b), Some(name)) => a == b && line.contains(&format!("`{name}`")),
+        // The compiler's has the name in quotes where the words are Qt's.
+        (Some(a), Some(b), Some(name)) => {
+            a == b
+                && ['`', '"']
+                    .iter()
+                    .any(|q| line.contains(&format!("{q}{name}{q}")))
+        }
         _ => false,
     }
 }

@@ -31,8 +31,8 @@ use std::{
 };
 
 use ljos_engine::{
-    Engine, EnumInfo, MetaObject, MetaRef, PropertyAccess, PropertyFlags, PropertyInfo, TypeTag,
-    VALUE_TYPES, Value, qt_namespace,
+    DescribedValue, Engine, EnumInfo, MetaObject, MetaRef, PropertyAccess, PropertyFlags,
+    PropertyInfo, TypeTag, Value, qt_namespace,
 };
 use ljos_front::{QtTypeOracle, TypeOracle};
 
@@ -137,6 +137,7 @@ impl Home {
 /// Everything the engine has registered, by module and name.
 struct Types<'a> {
     engine: &'a Engine,
+    values: Vec<DescribedValue>,
     modules: BTreeMap<String, BTreeMap<String, Registered>>,
     homes: HashMap<Id, Home>,
     by_pointer: HashMap<usize, Id>,
@@ -146,8 +147,9 @@ impl<'a> Types<'a> {
     fn new(engine: &'a Engine) -> Self {
         let mut modules: BTreeMap<String, BTreeMap<String, Registered>> = BTreeMap::new();
         let mut by_pointer = HashMap::new();
-        for value in VALUE_TYPES {
-            modules.entry(value.module.to_owned()).or_default();
+        let values = engine.described_values();
+        for value in &values {
+            modules.entry(value.module.clone()).or_default();
         }
         for module in engine.type_dump().modules {
             let types = modules.entry(module.uri.clone()).or_default();
@@ -214,6 +216,7 @@ impl<'a> Types<'a> {
         }
         Types {
             engine,
+            values,
             modules,
             homes,
             by_pointer,
@@ -322,10 +325,9 @@ impl<'a, 'c> Module<'a, 'c> {
 
         let mut exports = BTreeMap::new();
         let uri = self.uri;
-        for value in VALUE_TYPES.iter().filter(|value| value.module == uri) {
-            let name = (value.tag)().name();
-            exports.insert(name.clone(), self.class(&name));
-            self.describe_value(&name, value.members);
+        for value in all.values.iter().filter(|value| value.module == uri) {
+            exports.insert(value.name.clone(), self.class(&value.name));
+            self.describe_value(value);
         }
         if self.uri == QT_NAMESPACE.0 {
             exports.insert(QT_NAMESPACE.1.to_owned(), self.class(QT_NAMESPACE.1));
@@ -394,12 +396,21 @@ impl<'a, 'c> Module<'a, 'c> {
         class
     }
 
-    fn describe_value(&mut self, name: &str, members: &[(&str, &str)]) {
+    fn describe_value(&mut self, value: &DescribedValue) {
+        let name = &value.name;
         let _ = writeln!(self.types, "\ttype {} {name}", self.class(name));
         let _ = writeln!(self.types, "\t\tis value");
-        for (member, of) in members {
-            let of = value_named(of);
-            let _ = writeln!(self.types, "\t\tprop {member} {of} named");
+        for member in &value.members {
+            let of = if member.ty.contains('.') {
+                self.value(&TypeTag::Enum(member.ty.into()))
+            } else {
+                self.value(&TypeTag::parse(member.ty))
+            };
+            let readonly = if member.is_readonly { " readonly" } else { "" };
+            let _ = writeln!(self.types, "\t\tprop {} {of}{readonly}", member.name);
+        }
+        for method in &value.methods {
+            let _ = writeln!(self.types, "\t\tmethod {method}");
         }
     }
 
@@ -679,37 +690,36 @@ impl<'a, 'c> Module<'a, 'c> {
         match ty {
             TypeTag::Object(None) => format!("{OBJECT} named pointer"),
             TypeTag::Object(Some(name)) => format!("{} pointer", self.object(name)),
-            TypeTag::List(None) => format!("{} named list", value_named("var")),
+            TypeTag::List(None) => format!("{} named list", self.value_named("var")),
             TypeTag::List(Some(of)) => {
                 if is_object_name(of) {
                     format!("{} list pointer", self.object(of))
                 } else {
-                    format!("{} named list", value_named(of))
+                    format!("{} named list", self.value_named(of))
                 }
             }
             // An enum is named as the table names one: by its own name in
             // the type that has it, `Qt::Alignment` in another.
             TypeTag::Enum(name) | TypeTag::Flags(name) => name.replace('.', "::"),
             TypeTag::Group(name) => format!("{} pointer", self.class(name)),
-            TypeTag::Void => format!("{} named", value_named("var")),
-            _ => format!("{} named", value_named(&ty.name())),
+            TypeTag::Void => format!("{} named", self.value_named("var")),
+            _ => format!("{} named", self.value_named(&ty.name())),
         }
+    }
+
+    /// A value type as a description names it. A name the engine has no
+    /// value type for is held as anything.
+    fn value_named(&self, name: &str) -> String {
+        let values = &self.all.values;
+        let named = |name: &str| values.iter().find(|value| value.name == name);
+        let value = named(name).or_else(|| named("var")).expect("`var`");
+        format!("{}.{}", value.module, value.name)
     }
 }
 
 /// Whether a type a property names is an object's: those are capitalised.
 fn is_object_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_uppercase())
-}
-
-/// A value type as a description names it. A name the engine has no value
-/// type for is held as anything.
-fn value_named(name: &str) -> String {
-    let value = VALUE_TYPES
-        .iter()
-        .find(|value| (value.tag)().name() == name)
-        .unwrap_or(&VALUE_TYPES[0]);
-    format!("{}.{}", value.module, (value.tag)().name())
 }
 
 /// Where two texts first differ, for a failure a reader can act on.
@@ -1045,17 +1055,23 @@ fn a_value_has_the_members_the_engine_gives_it() {
         return;
     }
     let oracle = QtTypeOracle;
-    for value in VALUE_TYPES {
-        let name = (value.tag)().name();
+    for value in engine().described_values() {
+        let (module, name) = (&value.module, &value.name);
+        // A Qt installed without the add-on leaves the module to Ljós's
+        // own table, which is held to the engine all the same.
         let ty = oracle
-            .module_type(value.module, &name)
-            .unwrap_or_else(|| panic!("`{}` has no `{name}`", value.module));
-        for (member, _) in value.members {
-            let what = format!("{name}.{member}");
+            .module_type(module, name)
+            .unwrap_or_else(|| panic!("`{module}` has no `{name}`"));
+        for member in &value.members {
+            let what = format!("{name}.{}", member.name);
             // Qt's table describes Qt's values: what Ljós adds to one is
             // not in it, and is all that may be missing from it.
             let added = qt_types::has_qt_table() && ADDED_TO_QT_S_VALUES.contains(&what.as_str());
-            assert_eq!(oracle.property(ty, member).is_some(), !added, "{what}");
+            let known = oracle.property(ty, member.name);
+            assert_eq!(known.is_some(), !added, "{what}");
+            if let Some(known) = known {
+                assert_eq!(known.is_readonly, member.is_readonly, "{what}");
+            }
         }
     }
 }

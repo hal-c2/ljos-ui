@@ -700,10 +700,9 @@ impl<'a> Walker<'_, 'a> {
                     if let Some(kind) = &object.kind {
                         names.extend(self.types.component_properties(kind));
                     }
-                    let mut ty = Some(base.0);
-                    while let Some(t) = ty {
-                        names.extend(t.properties.iter().map(|p| p.name));
-                        ty = t.prototype();
+                    // Pushed: `extend` would want every name for `'static`.
+                    for name in property_names(base) {
+                        names.push(name);
                     }
                     if let Some(near) = closest(first, names) {
                         message.push_str(&format!("; did you mean `{near}`?"));
@@ -735,15 +734,9 @@ impl<'a> Walker<'_, 'a> {
                             return;
                         }
                         None => {
-                            let mut names: Vec<&str> = Vec::new();
-                            let mut ty = Some(value.0);
-                            while let Some(t) = ty {
-                                names.extend(t.properties.iter().map(|p| p.name));
-                                ty = t.prototype();
-                            }
                             let mut message =
                                 format!("`{name}` is not a property of `{}`", path[..i].join("."));
-                            if let Some(near) = closest(name, names) {
+                            if let Some(near) = closest(name, property_names(value)) {
                                 message.push_str(&format!("; did you mean `{near}`?"));
                             }
                             self.report(
@@ -816,15 +809,24 @@ impl<'a> Walker<'_, 'a> {
 }
 
 /// A name `ty` lacks is an error where Qt's table describes it, as Qt
-/// fails to load the file and the compiler stops it. Where only Ljós's own
-/// table does, which may lack what Qt has, it is a warning, as the
+/// fails to load the file and the compiler stops it, and where it is a value
+/// type, whose members Ljós's own table has all of. Where only that table
+/// describes an object, which may lack what Qt has, it is a warning, as the
 /// compiler's is.
 fn missing_severity(ty: QtType) -> Severity {
-    if ty.0.is_own {
+    if ty.0.is_own && !QtTypeOracle.members_checked(ty) {
         Severity::Warning
     } else {
         Severity::Error
     }
+}
+
+/// Every property of `ty`, its bases' too, and those of the class that
+/// extends one: Qt's table has a font's members in another class.
+fn property_names(ty: QtType) -> impl Iterator<Item = &'static str> {
+    std::iter::successors(Some(ty.0), |ty| ty.prototype())
+        .flat_map(|ty| std::iter::once(ty).chain(ty.member_extension()))
+        .flat_map(|ty| ty.properties.iter().map(|p| p.name))
 }
 
 /// `clicked` is handled by `onClicked`.

@@ -29,4 +29,5 @@ mod translator;
 mod tsc_declarations;
 mod tsc_oracle;
 mod tsc_runs;
+mod value_members;
 mod worker;

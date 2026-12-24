@@ -10,8 +10,9 @@
 use std::collections::{HashMap, HashSet};
 
 use ljos_front::{
-    Property, Special, TypeOracle,
+    Special, TypeOracle,
     names::{self, Names, Resolution, Target},
+    paths::{End, Lack},
     project::Source,
     scope::{Tree, alias_target, handled, is_group},
     types::{Found, Kind, Lookup, Member, Origin, Types},
@@ -32,9 +33,6 @@ use crate::{
     js::{self, ArgValue, Form},
     oracle::{Held, Written, is_color},
 };
-
-/// How many aliases of a file's objects may lead to one another.
-const ALIASES: usize = 16;
 
 mod check;
 pub(crate) use check::scripts_are_javascript;
@@ -550,6 +548,15 @@ impl Lines {
 /// for the file's own), its name and its keys.
 type FileEnum = (Option<String>, String, Vec<(String, i64)>);
 
+/// The enum a member holds a key of.
+struct HeldEnum<T> {
+    /// The type that has the enum.
+    ty: T,
+    name: String,
+    /// The member is an alias of the property that holds it.
+    is_aliased: bool,
+}
+
 /// Where a member's name puts it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Slot {
@@ -880,11 +887,10 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     // there, as qml6 does. One written in a group (`font {
                     // Behavior on pixelSize { } }`) names a member of the
                     // group, not the object's own property of that name.
-                    if group.is_empty()
-                        && let Some(on) = &child.on
-                        && let [name] = on.parts.as_slice()
-                    {
-                        self.refuses_read_only(owner, name, child.span, true);
+                    if let Some(on) = &child.on {
+                        let mut path = group.to_vec();
+                        path.extend(on.parts.iter().copied());
+                        self.check_set_on(owner, &path, child.span);
                     }
                     if let Some(value) = self.object_value(owner, child, "default") {
                         self.def_mut(at).children.push(value);
@@ -1153,9 +1159,11 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         self.report_missing(severity, message, span);
     }
 
-    /// Whether `path` gives a value to a read-only property a component in
-    /// the object's type declares, or a read-only value a builtin type has,
-    /// which is reported at the value, as qml6 refuses the file there.
+    /// Whether `path` gives a value to what no file may write
+    /// ([`Tree::read_only`]): a read-only property a component in the
+    /// object's type declares, a read-only value a builtin type has, or a
+    /// member of either. It is reported at the value, as qml6 refuses the
+    /// file there.
     /// Only the declaration gives such a property its value; the file that
     /// writes it may not name the type that declares it, so the message does.
     /// A list is left out: its declaration fixes the list, not what is in it.
@@ -1166,31 +1174,14 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         value: &LjosBindingValue<'_>,
         name_span: Span,
     ) -> bool {
-        let (owner, name, own) = match path {
-            // A state changes its target's properties, which says nothing
-            // of the PropertyChanges' own; one it names by `target:` is
-            // refused as the state is entered, as qml6 refuses it.
-            [_] if self.special(owner) == Some(Special::PropertyChanges) => return false,
-            [name] => (owner, name, false),
-            // `label.implicitWidth` in a PropertyChanges or a Binding, where
-            // `label` is no member of its own but an id: the id's object is
-            // given the value, and qml6 refuses the file as it would a
-            // binding written in that object. Neither lists its members in
-            // full (the lookup is undecided), so an id in sight wins unless
-            // a member of the name is found, as `member_type` reads it. On
-            // any other object the group is its own, whatever ids are in
-            // sight.
-            [id, name]
-                if self.gives_through_ids(owner)
-                    && !matches!(self.tree.lookup(self.types, owner, id), Lookup::Found(_)) =>
-            {
-                match self.object_in_sight(owner, id) {
-                    // Its own declaration already gives it its value.
-                    Some(target) => (target, name, true),
-                    None => return false,
-                }
-            }
-            _ => return false,
+        // A state changes its target's properties, which says nothing of
+        // the PropertyChanges' own; one it names by `target:` is refused as
+        // the state is entered, as qml6 refuses it.
+        if path.len() == 1 && self.special(owner) == Some(Special::PropertyChanges) {
+            return false;
+        }
+        let Some((target, path)) = self.reached(owner, path) else {
+            return false;
         };
         let at = match value {
             LjosBindingValue::Expression(e) => e.span(),
@@ -1198,90 +1189,65 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             LjosBindingValue::Object(o) => o.span,
             LjosBindingValue::Objects(_) => name_span,
         };
-        self.refuses_read_only(owner, name, at, own)
+        // An object's own declaration already gives what another object
+        // names by its id its value.
+        self.refuses_read_only(target, path, at, target != owner)
     }
 
-    /// Whether `name` is a read-only property of the object at `owner`, as
-    /// [`Self::read_only`] tells, which is then reported at `at`.
-    fn refuses_read_only(&mut self, owner: usize, name: &str, at: Span, own: bool) -> bool {
-        let Some(declarer) = self.read_only(owner, name, own, 0) else {
+    /// The object a member written `path` on `owner` is given to, and the
+    /// path there: `label.implicitWidth` in a PropertyChanges or a Binding,
+    /// where `label` is no member of its own but an id, is the
+    /// `implicitWidth` of the id's object, and qml6 refuses the file as it
+    /// would a binding written in that object. Neither lists its members in
+    /// full (the lookup is undecided), so an id in sight wins unless a
+    /// member of the name is found. On any other object the group is its
+    /// own, whatever ids are in sight. None where there is no such object.
+    fn reached<'n, 's>(&self, owner: usize, path: &'n [&'s str]) -> Option<(usize, &'n [&'s str])> {
+        match path {
+            [id, rest @ ..]
+                if !rest.is_empty()
+                    && self.gives_through_ids(owner)
+                    && !matches!(self.tree.lookup(self.types, owner, id), Lookup::Found(_)) =>
+            {
+                Some((self.object_in_sight(owner, id)?, rest))
+            }
+            _ => Some((owner, path)),
+        }
+    }
+
+    /// `Behavior on font.pixelSize`: qml6 refuses the file where there is
+    /// no such property, and where no file may write it.
+    fn check_set_on(&mut self, owner: usize, path: &[&str], span: Span) {
+        if self.stand_in_lacks(owner, path, span) {
+            return;
+        }
+        match path {
+            [_] => self.check_member(owner, path, span),
+            _ => self.check_missing(owner, path, "", span),
+        }
+        self.refuses_read_only(owner, path, span, true);
+    }
+
+    /// Whether `path`, given a value on the object at `owner`, writes what no
+    /// file may, which is then reported at `at`.
+    /// `own`: one the object declares `readonly` itself counts too, as it
+    /// does for what is set on the property (`Behavior on size`) or given
+    /// from elsewhere, which its declaration does not give it.
+    fn refuses_read_only(&mut self, owner: usize, path: &[&str], at: Span, own: bool) -> bool {
+        let Some(step) = self.tree.read_only(self.types, owner, path, own) else {
             return false;
         };
-        let span = self.span(at);
-        let message = match declarer {
+        let name = step.name;
+        let message = match step.declarer {
             Some(declarer) => format!(
                 "Invalid property assignment: \"{name}\" is a read-only property of `{declarer}`"
             ),
             None => format!("Invalid property assignment: \"{name}\" is a read-only property"),
         };
+        let span = self.span(at);
         self.diagnostics
             .push(Diagnostic::error(Code::InvalidAssignment, message, span));
         true
-    }
-
-    /// Whether `name` is a read-only property of the object at `owner`, and
-    /// then the component that declares it, where one does.
-    /// `own`: one the object declares `readonly` itself counts too, as it
-    /// does for what is set on the property (`Behavior on size`) or given
-    /// from elsewhere, which its declaration does not give it.
-    /// `aliases` is how many aliases led here: one may be of itself.
-    fn read_only(
-        &self,
-        owner: usize,
-        name: &str,
-        own: bool,
-        aliases: usize,
-    ) -> Option<Option<String>> {
-        let object = &self.tree.objects[owner];
-        if let Some(declared) = object.declared.get(name) {
-            let ljos_front::scope::Declared::Property { property, .. } = declared else {
-                return None;
-            };
-            if property.is_list {
-                return None;
-            }
-            if property.is_readonly {
-                return own.then_some(None);
-            }
-            // An alias is the property it leads to, and one of a whole
-            // object is never written.
-            let (target, path) = self.tree.alias(owner, name)?;
-            let read_only = match path.as_slice() {
-                [] => true,
-                [name] => {
-                    aliases < ALIASES && self.read_only(target, name, true, aliases + 1).is_some()
-                }
-                path => self
-                    .tree
-                    .property(self.types, target, path)
-                    .is_some_and(|property| {
-                        property.is_readonly && !property.is_list && !self.is_whole(&property)
-                    }),
-            };
-            return read_only.then_some(None);
-        }
-        let kind = object.kind.as_ref()?;
-        let Lookup::Found(Member::Property(property)) = self.types.lookup(kind, name) else {
-            return None;
-        };
-        if !property.is_readonly || property.is_list {
-            return None;
-        }
-        let declarer = self.types.declaring_component(kind, name);
-        if declarer.is_none() && self.is_whole(&property) {
-            return None;
-        }
-        Some(declarer)
-    }
-
-    /// Whether a builtin type's property holds an object. Its table marks one
-    /// read-only which Ljós gives whole (`icon: control.icon`); a read-only
-    /// value (an implicit size a text works out, a `real`) is refused as
-    /// qml6 refuses it.
-    fn is_whole(&self, property: &Property<O::Type>) -> bool {
-        property
-            .value
-            .is_some_and(|ty| !self.types.oracle.is_value(ty))
     }
 
     /// How a name `ty` lacks is reported where it is written, if it is
@@ -1338,86 +1304,69 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     }
 
     /// [`check_member`](Self::check_member) for a member of a group
-    /// (`info.label`) or of what a type attaches (`Native.flag`, or
-    /// `Module.Native.flag`): each step is looked up on the type the step
-    /// before it gives.
+    /// (`info.label`), of an object an id names where the file may say so
+    /// (`label.font.bold` in a PropertyChanges), or of what a type attaches
+    /// (`Native.flag`, or `Module.Native.flag`): each step is looked up on
+    /// what the step before it gives.
     fn check_path_member(&mut self, owner: usize, path: &[&str], span: Span) {
-        let Some(first) = path.first() else { return };
-        let (mut ty, mut at) = if first.starts_with(|c: char| c.is_ascii_uppercase()) {
-            let of = if path.len() > 2 && self.types.find(&path[..2]).is_some() {
-                2
-            } else {
-                1
-            };
-            let Some(attached) = self
-                .types
-                .find(&path[..of])
-                .and_then(|found| self.types.base(&found.kind))
-                .and_then(|ty| self.types.oracle.attached(ty))
-            else {
-                return;
-            };
-            (attached, of)
-        } else {
-            match self.tree.lookup(self.types, owner, first) {
-                Lookup::Found(Member::Property(property)) => match property.value {
-                    Some(ty) => (ty, 1),
-                    None => return,
-                },
-                _ => return,
+        let Some((target, rest)) = self.reached(owner, path) else {
+            return;
+        };
+        let id = path[..path.len() - rest.len()].join(".");
+        self.check_missing(target, rest, &id, span);
+    }
+
+    /// Reports the first name of `path` that is not there, on the object at
+    /// `owner`, which the file names by `id` where it is another.
+    fn check_missing(&mut self, owner: usize, path: &[&str], id: &str, span: Span) {
+        let Some(missing) = self.tree.missing(self.types, owner, path) else {
+            return;
+        };
+        let name = path[missing.at];
+        let under = |parts: &[&str]| {
+            let id = (!id.is_empty()).then_some(id);
+            let names: Vec<&str> = id.into_iter().chain(parts.iter().copied()).collect();
+            names.join(".")
+        };
+        let written = under(path);
+        let of = under(&path[..missing.at]);
+        let (severity, code, message) = match missing.lack {
+            Lack::Any { type_name } if matches!(type_name.as_str(), "var" | "variant") => (
+                Severity::Error,
+                Code::UnknownProperty,
+                format!(
+                    "Cannot assign to non-existent property \"{name}\" of `{of}`: a file gives a `{type_name}` whole"
+                ),
+            ),
+            Lack::Any { type_name } => (
+                Severity::Error,
+                Code::UnknownProperty,
+                format!(
+                    "Invalid grouped property access: `{of}` of `{written}` is a `{type_name}`, which has no members to give"
+                ),
+            ),
+            Lack::Member { of: ty, signal } => {
+                let Some(severity) = self.missing_member(ty) else {
+                    return;
+                };
+                let (code, message) = match signal {
+                    Some(signal) => (
+                        Code::UnknownSignal,
+                        format!("`{written}`: `{of}` has no signal `{signal}`"),
+                    ),
+                    None if self.types.oracle.is_value(ty) => (
+                        Code::UnknownProperty,
+                        format!("Cannot assign to non-existent property \"{name}\" of `{of}`"),
+                    ),
+                    None => (
+                        Code::UnknownProperty,
+                        format!("`{written}`: `{of}` has no property `{name}`"),
+                    ),
+                };
+                (severity, code, message)
             }
         };
-        while let Some(name) = path.get(at) {
-            let last = at + 1 == path.len();
-            let found = self.types.lookup(&Kind::Builtin(ty), name);
-            match found {
-                Lookup::Found(Member::Property(property)) if !last => match property.value {
-                    Some(next) => ty = next,
-                    None => return,
-                },
-                Lookup::Found(_) if last => return,
-                Lookup::Missing => {
-                    let Some(severity) = self.missing_member(ty) else {
-                        return;
-                    };
-                    if self.types.oracle.adds_member(ty, name) {
-                        return;
-                    }
-                    let signal = handled(name).filter(|_| last);
-                    if let Some(signal) = &signal {
-                        let kind = Kind::Builtin(ty);
-                        let changed = signal.strip_suffix("Changed").is_some_and(|property| {
-                            matches!(
-                                self.types.lookup(&kind, property),
-                                Lookup::Found(Member::Property(_))
-                            )
-                        });
-                        if changed
-                            || self.types.oracle.adds_member(ty, signal)
-                            || !matches!(self.types.lookup_signal(&kind, signal), Lookup::Missing)
-                        {
-                            return;
-                        }
-                    }
-                    let written = path.join(".");
-                    let of = path[..at].join(".");
-                    let message = match signal {
-                        Some(signal) => (
-                            Code::UnknownSignal,
-                            format!("`{written}`: `{of}` has no signal `{signal}`"),
-                        ),
-                        None => (
-                            Code::UnknownProperty,
-                            format!("`{written}`: `{of}` has no property `{name}`"),
-                        ),
-                    };
-                    self.report_missing(severity, message, span);
-                    return;
-                }
-                _ => return,
-            }
-            at += 1;
-        }
+        self.report_missing(severity, (code, message), span);
     }
 
     /// `Type.Key` or `Singleton.member` naming what the type does not
@@ -2284,48 +2233,36 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// Whether the property a member names holds a colour.
     fn is_color(&self, owner: usize, slot: &Slot, name: &str) -> bool {
         self.member_type(owner, slot, name)
-            .is_some_and(|(_, ty)| is_color(&ty))
+            .is_some_and(|end| is_color(&end.type_name))
     }
 
-    /// The type of the property a member names, and the built-in type whose
-    /// property it is (None for a property a QML file declares).
-    fn member_type(
-        &self,
-        owner: usize,
-        slot: &Slot,
-        name: &str,
-    ) -> Option<(Option<O::Type>, String)> {
-        let oracle = self.types.oracle;
-        let of = |ty: O::Type| Some((Some(ty), oracle.property_type(ty, name)?));
-        match slot {
-            Slot::Own => {
-                // What a PropertyChanges changes is its target's.
-                let object = self.tree.target(owner).unwrap_or(owner);
-                self.declared_type(object, name)
+    /// The property a member names, past any alias of it.
+    fn member_type(&self, owner: usize, slot: &Slot, name: &str) -> Option<End<O::Type>> {
+        // What a PropertyChanges changes is its target's.
+        let owner = match slot {
+            Slot::Own => self.tree.target(owner).unwrap_or(owner),
+            Slot::Group(_) | Slot::Attached(_) => owner,
+        };
+        let mut path: Vec<&str> = match slot {
+            Slot::Own => Vec::new(),
+            Slot::Group(parts) | Slot::Attached(parts) => {
+                parts.iter().map(String::as_str).collect()
             }
-            Slot::Group(path) => {
-                let refs: Vec<&str> = path.iter().map(String::as_str).collect();
-                match refs.as_slice() {
-                    [id] if self.id_in_sight(owner, id).is_some() => {
-                        let context = self.tree.objects[owner].context;
-                        let object = self.tree.id_in(context, id);
-                        object.and_then(|object| self.declared_type(object, name))
-                    }
-                    _ => self
-                        .tree
-                        .property(self.types, owner, &refs)
-                        .and_then(|property| of(property.value?)),
-                }
-            }
-            Slot::Attached(parts) => {
-                let refs: Vec<&str> = parts.iter().map(String::as_str).collect();
-                self.types
-                    .find(&refs)
-                    .and_then(|found| self.types.base(&found.kind))
-                    .and_then(|base| oracle.attached(base))
-                    .and_then(of)
-            }
+        };
+        path.push(name);
+        let (object, path) = self.reached(owner, &path)?;
+        if let [name] = path
+            && let Some(ty) = self.declared.get(&(object, name.to_string()))
+            && ty != "alias"
+        {
+            return Some(End {
+                of: None,
+                name: name.to_string(),
+                type_name: ty.clone(),
+                is_aliased: false,
+            });
         }
+        self.tree.end(self.types, object, path)
     }
 
     /// What the property a member names holds, where a value written for
@@ -2337,8 +2274,13 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             return None;
         }
         let oracle = self.types.oracle;
-        let (ty, type_name) = self.member_type(owner, slot, name)?;
-        let Some(ty) = ty else {
+        let End {
+            of,
+            name,
+            type_name,
+            ..
+        } = self.member_type(owner, slot, name)?;
+        let Some(ty) = of else {
             // Declared in a file: `list<T>`, a value type, or an object
             // type, which starts with a capital.
             if type_name.starts_with("list<") {
@@ -2359,7 +2301,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             };
             return Some(Held::Object(class.to_string()));
         };
-        let property = oracle.property(ty, name)?;
+        let property = oracle.property(ty, &name)?;
         if property.is_list {
             // Qt's table names a `QStringList`'s items (`QString`), Ljós's
             // the list (`list<string>`).
@@ -2372,7 +2314,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 _ => Held::List,
             });
         }
-        if oracle.holds_object(ty, name) {
+        if oracle.holds_object(ty, &name) {
             let value = property.value?;
             let class = oracle.class_name(value).unwrap_or(oracle.name(value));
             return Some(Held::Object(class.to_string()));
@@ -2382,21 +2324,52 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     /// The enum a member holds a key of, where the type table says it holds
     /// one: the type that has the enum, and the enum's name.
-    fn held_enum(&self, owner: usize, slot: &Slot, name: &str) -> Option<(O::Type, String)> {
+    fn held_enum(&self, owner: usize, slot: &Slot, name: &str) -> Option<HeldEnum<O::Type>> {
         // What a PropertyChanges is given for its target is for the state
         // to check when it is entered: Qt loads such a file.
         if matches!(slot, Slot::Own) && self.tree.target(owner).is_some() {
             return None;
         }
-        let (ty, type_name) = self.member_type(owner, slot, name)?;
-        let ty = ty?;
+        let End {
+            of,
+            type_name,
+            is_aliased,
+            ..
+        } = self.member_type(owner, slot, name)?;
+        let ty = of?;
         if self.types.oracle.has_enum(ty, &type_name) {
-            return Some((ty, type_name));
+            return Some(HeldEnum {
+                ty,
+                name: type_name,
+                is_aliased,
+            });
         }
         // `Qt::Alignment`: the `Qt` namespace has nothing but enums, and
         // the oracle finds its keys though not, by name, the enum itself.
-        let of_qt = type_name.strip_prefix("Qt::")?;
-        Some((self.qt?, of_qt.to_string()))
+        let (scope, enumeration) = type_name.split_once("::")?;
+        let ty = match scope {
+            "Qt" => self.qt?,
+            _ => self.enums_of_value(ty, enumeration)?,
+        };
+        Some(HeldEnum {
+            ty,
+            name: enumeration.to_string(),
+            is_aliased,
+        })
+    }
+
+    /// The type with the enum `name` that a member of the value type `ty`
+    /// holds: the enums of `font` are those of `Font`, whatever class a type
+    /// table says has them.
+    fn enums_of_value(&self, ty: O::Type, name: &str) -> Option<O::Type> {
+        let oracle = self.types.oracle;
+        if !oracle.is_value(ty) {
+            return None;
+        }
+        let mut letters = oracle.name(ty).chars();
+        let of: String = letters.next()?.to_uppercase().chain(letters).collect();
+        let ty = oracle.module_type(&oracle.module(ty)?, &of)?;
+        oracle.has_enum(ty, name).then_some(ty)
     }
 
     /// A plain value written for a member that holds a key of `held`: the
@@ -2404,14 +2377,19 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// `Err` for a string that names no key, and for a number, a bool or
     /// `null`: Qt takes none of them written in the source ("unknown
     /// enumeration"), though a script may give the same number.
+    /// Qt 6.12.1: through an alias of such a property it is the other way
+    /// round. No string is a key, the right one neither, and a number is
+    /// taken.
     fn plain_key(
         &self,
         expression: &Expression<'a>,
-        held: &(O::Type, String),
+        held: &HeldEnum<O::Type>,
     ) -> Result<Option<Literal>, ()> {
         let oracle = self.types.oracle;
-        let (ty, name) = held;
+        let HeldEnum { ty, name, .. } = held;
         match expression {
+            Expression::StringLiteral(_) if held.is_aliased => Err(()),
+            _ if held.is_aliased => Ok(None),
             Expression::StringLiteral(string) => {
                 let written = string.value.as_str();
                 // Flags take several keys, "LeftButton | RightButton"; an
@@ -2458,33 +2436,6 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             }
             _ => Ok(None),
         }
-    }
-
-    /// The type of a property of an object: one it declares, or one of its
-    /// type's, then with the built-in type that has it.
-    fn declared_type(&self, object: usize, name: &str) -> Option<(Option<O::Type>, String)> {
-        if let Some(ty) = self.declared.get(&(object, name.to_string())) {
-            return Some((None, ty.clone()));
-        }
-        let mut kind = self.tree.objects[object].kind.clone()?;
-        for _ in 0..64 {
-            match kind {
-                Kind::Builtin(ty) => {
-                    return Some((Some(ty), self.types.oracle.property_type(ty, name)?));
-                }
-                Kind::Component(key) => {
-                    let shape = self.project.front.shape(&key)?;
-                    if let Some(declaration) = shape.properties.get(name) {
-                        let written = &declaration.type_name;
-                        return Some((None, declared_name(written, declaration.is_list)));
-                    }
-                    let types = Types::new(&self.project.front, &self.project.oracle, &key.file);
-                    let parts: Vec<&str> = shape.root.iter().map(String::as_str).collect();
-                    kind = types.find(&parts)?.kind;
-                }
-            }
-        }
-        None
     }
 
     fn enum_value(&self, kind: &Kind<O::Type>, scope: Option<&str>, key: &str) -> Option<i64> {

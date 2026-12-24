@@ -73,6 +73,7 @@ mod vm;
 
 pub(crate) use builtins::round;
 pub(crate) use builtins::{call as builtin, check as builtin_takes};
+pub(crate) use builtins::{hsla, hsva};
 pub(crate) use ops::{binary, concat, equals, number as to_number, unary};
 pub(crate) use ops::{compare, pow, utf16_len};
 pub(crate) use vm::{

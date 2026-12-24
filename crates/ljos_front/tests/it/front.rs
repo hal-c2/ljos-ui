@@ -242,12 +242,22 @@ fn an_alias_has_the_type_of_the_components_object_and_not_of_a_templates() {
         "ListView { delegate: Timer { id: label } }",
         "Repeater { Timer { id: label } }",
         "property Component made: Timer { id: label }",
+        "Template { Timer { id: label } }",
+        "Named { made: Timer { id: label } }",
     ] {
         for (one, two) in [(own, template), (template, own)] {
             let source = format!(
                 "import QtQuick\nItem {{ {one}\n{two}\nproperty alias caption: label.text }}"
             );
-            let project = project(&[("Card", &source), ("Panel", "import QtQuick\nCard {}")]);
+            let project = project(&[
+                ("Card", &source),
+                ("Panel", "import QtQuick\nCard {}"),
+                (
+                    "Template",
+                    "import QtQuick\nItem { default property Component made }",
+                ),
+                ("Named", "import QtQuick\nItem { property Component made }"),
+            ]);
             let runtime = Runtime::new();
             let types = Types::new(&project, &runtime, "Panel");
             let card = types.find(&["Card"]).unwrap().kind;

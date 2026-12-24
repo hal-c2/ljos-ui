@@ -1276,40 +1276,41 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     let shape = front.shape(&key)?;
                     let types = Types::new(front, &self.c.project.oracle, &key.file);
                     if let Some(declaration) = shape.properties.get(name) {
-                        if declaration.alias.is_some() || declaration.type_name == "alias" {
+                        if declaration.is_alias() {
                             // The type of the object it names, as its file
                             // writes it, and the property along the path;
                             // let by where either is not found. A property
                             // that object declares itself is its own type.
-                            let through = declaration
-                                .alias_through
-                                .as_ref()
-                                .filter(|(type_name, _)| type_name != "alias");
-                            let target = declaration.alias.as_ref().and_then(|(ty, path)| {
-                                let parts: Vec<&str> = ty.iter().map(String::as_str).collect();
-                                Some((types.find(&parts)?.kind, path.as_slice()))
-                            });
                             let let_by = Own {
                                 ty: Ty::ERROR,
                                 written: None,
                                 property: true,
                                 resets: false,
                             };
+                            let Some((held, path)) = types.alias(shape, declaration) else {
+                                return Some(let_by);
+                            };
+                            let parts: Vec<&str> = held.typed.iter().map(String::as_str).collect();
+                            let Some(target) = types.find(&parts).map(|found| found.kind) else {
+                                return Some(let_by);
+                            };
+                            let through = path
+                                .first()
+                                .and_then(|first| held.properties.get(first))
+                                .filter(|through| !through.is_alias());
                             // An alias that reaches itself (`alias x:
                             // root.x`) is let by, not followed for ever.
                             let this = (key.clone(), name.to_owned());
-                            let Some((target, path)) = target else {
-                                return Some(let_by);
-                            };
                             if self.following.contains(&this) {
                                 return Some(let_by);
                             }
                             self.following.push(this);
-                            let (ty, path) = match (through, path.split_first()) {
-                                (Some((type_name, is_list)), Some((_, rest))) => {
-                                    (self.written(type_name, *is_list, &types), rest)
-                                }
-                                _ => (self.object_ty(&target), path),
+                            let (ty, path) = match through {
+                                Some(through) => (
+                                    self.written(&through.type_name, through.is_list, &types),
+                                    &path[1..],
+                                ),
+                                None => (self.object_ty(&target), path),
                             };
                             let own = Own {
                                 ty,
@@ -1677,7 +1678,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             // owner is extended with: Qt's table says `Accessible.role` is
             // a `QAccessible::Role`, whose keys are `Accessible.Button`.
             if scope != "Qt"
-                && let Some(home) = oracle.enum_home(owner, name)
+                && let Some(home) = oracle
+                    .enum_home(owner, name)
+                    .or_else(|| self.c.enums_of_value(owner, name))
             {
                 let object = self.obj(Obj::Native(home));
                 return Some(self.arena.intern(Kind::Enum {

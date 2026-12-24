@@ -198,6 +198,11 @@ pub struct Shape {
     pub enums: HashMap<String, Vec<EnumKey>>,
     /// The ids of its objects.
     pub ids: HashSet<String>,
+    /// The objects with an id its aliases lead to, on the way or in the
+    /// end, by the id. Two may have one: a template has ids of its own,
+    /// and which types make one of what is written in them takes the
+    /// file's types to tell (`Types::alias`).
+    pub held: HashMap<String, Vec<Held>>,
     /// The names its scripts use that nothing in it declares: members of the
     /// runtime's types, mostly.
     pub mentions: HashSet<String>,
@@ -454,33 +459,71 @@ pub struct Declaration {
     /// `final property`: no type deriving from the file's may declare a
     /// member of its name.
     pub is_final: bool,
-    /// What an alias is an alias of: the type of the object it names, as
-    /// written, and the property of that object, where it names one.
-    pub alias: Option<(Vec<String>, Vec<String>)>,
-    /// Where the first property along an alias's path is one the object
-    /// it names declares itself (`inner.parts` of `Item { id: inner;
-    /// property int parts }`), which its type as written does not have:
-    /// that property's type as written, and whether it is a list. The rest
-    /// of the path goes on from it.
-    pub alias_through: Option<(String, bool)>,
-    /// Where an alias ends, through the aliases its file's objects declare
-    /// on the way, as far as whether it may be written goes.
-    pub alias_end: AliasEnd,
+    /// The path an alias is given: the id of an object, and where it names
+    /// one, the property of that object (`inner.size`).
+    pub alias: Option<Vec<String>>,
     /// It is declared with a value: `property Item target: picker`. An
     /// object property of a `.ljos` file declared without one may hold
     /// none, and reads `undefined` (docs/DIALECT.md §4.23).
     pub has_value: bool,
 }
 
-/// What tells whether the property an alias ends at may be written.
-#[derive(Debug, Clone, Default)]
-pub struct AliasEnd {
-    /// An object of the file declares it `readonly`, or an alias that leads
-    /// to it; or the alias is of a whole object, which is never written.
-    pub is_readonly: bool,
-    /// It is a property of an object's type instead: that type, as written,
-    /// and the property.
-    pub of_type: Option<(Vec<String>, String)>,
+impl Declaration {
+    /// The property `property` declares, by its name; `None` for a
+    /// `required name`, which declares nothing.
+    fn of(property: &LjosPropertyDeclaration<'_>) -> Option<(String, Self)> {
+        let type_name = property.type_name.as_ref()?;
+        let declaration = Self {
+            type_name: type_name.name.to_string(),
+            is_list: type_name.is_list,
+            is_readonly: property.is_readonly,
+            // Qt 6.11: `final property alias` is not final.
+            is_final: property.is_final && type_name.name.as_simple() != Some("alias"),
+            alias: alias_path(property),
+            has_value: property.value.is_some(),
+        };
+        Some((property.name.name.to_string(), declaration))
+    }
+
+    /// `property alias`: another property, or an object, by another name.
+    pub fn is_alias(&self) -> bool {
+        self.type_name == "alias"
+    }
+}
+
+/// An object of a component that has an id.
+#[derive(Debug, Clone)]
+pub struct Held {
+    /// Its type, as written.
+    pub typed: Vec<String>,
+    /// The properties it declares itself, which hide its type's.
+    pub properties: HashMap<String, Declaration>,
+    /// The signals and functions it declares itself.
+    pub others: HashSet<String>,
+    /// The places it is in, the outermost first, where another object of
+    /// the component has its id: what tells which of them is in a template.
+    pub within: Vec<Within>,
+}
+
+/// One object written in another.
+#[derive(Debug, Clone)]
+pub struct Within {
+    /// The type of the outer one, as written.
+    pub outer: Vec<String>,
+    /// The type of the inner one, as written.
+    pub inner: Vec<String>,
+    pub place: Place,
+}
+
+/// Where in an object another one is written.
+#[derive(Debug, Clone)]
+pub enum Place {
+    /// Straight in it, as a child is.
+    Child,
+    /// As the value of the property it has by this path.
+    Given(Vec<String>),
+    /// As the value of a `Component` it declares.
+    Template,
 }
 
 impl Project {
@@ -891,7 +934,7 @@ pub fn summarize(document: &LjosDocument<'_>) -> Summary {
 
 fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
     let mut names = Names::default();
-    names.object(root, false);
+    names.object(root);
     let mut shape = Shape {
         inline: inline.map(str::to_string),
         root: root
@@ -908,6 +951,7 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
         default_component: None,
         enums: HashMap::new(),
         ids: HashSet::new(),
+        held: HashMap::new(),
         mentions: HashSet::new(),
         bound: HashSet::new(),
         written: HashMap::new(),
@@ -957,35 +1001,7 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
                 {
                     shape.default_component = Some(name.clone());
                 }
-                if let Some(type_name) = &property.type_name {
-                    let path = alias_path(property);
-                    let path = path.as_deref().and_then(|path| path.split_first());
-                    let alias = path.and_then(|(id, rest)| {
-                        Some((names.held(id)?.typed.clone(), rest.to_vec()))
-                    });
-                    let alias_through = path.and_then(|(id, rest)| {
-                        let own = names.held(id)?.properties.get(rest.first()?)?;
-                        Some((own.type_name.clone(), own.is_list))
-                    });
-                    let alias_end = path
-                        .map(|(id, rest)| names.alias_end(id, rest))
-                        .unwrap_or_default();
-                    shape.properties.insert(
-                        name,
-                        Declaration {
-                            type_name: type_name.name.to_string(),
-                            is_list: type_name.is_list,
-                            is_readonly: property.is_readonly,
-                            // Qt 6.11: `final property alias` is not final.
-                            is_final: property.is_final
-                                && type_name.name.as_simple() != Some("alias"),
-                            alias,
-                            alias_through,
-                            alias_end,
-                            has_value: property.value.is_some(),
-                        },
-                    );
-                }
+                shape.properties.extend(Declaration::of(property));
             }
             LjosMember::Signal(signal) => {
                 shape.signals.insert(
@@ -1020,6 +1036,7 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
             _ => {}
         }
     }
+    shape.held = names.held_by(&shape.properties);
     summary.shapes.push(shape);
     inline_shapes(summary, root);
 }
@@ -1070,121 +1087,122 @@ fn alias_path(property: &LjosPropertyDeclaration<'_>) -> Option<Vec<String>> {
     }
 }
 
-/// How many aliases may lead to one another: what is written wrong may be an
-/// alias of itself.
-const ALIASES: usize = 16;
-
-/// A property an object with an id declares itself.
-struct OwnProperty {
-    /// As written.
-    type_name: String,
-    is_list: bool,
-    is_readonly: bool,
-    /// The path an alias is given.
-    alias: Option<Vec<String>>,
+/// An object and where in another it is written, as [`Within`] says.
+#[derive(Clone, Copy)]
+struct Around<'d, 'a> {
+    outer: &'d LjosObject<'a>,
+    inner: &'d LjosObject<'a>,
+    place: AroundPlace<'d, 'a>,
 }
 
-/// An object with an id.
-struct Held {
-    /// Its type, as written.
-    typed: Vec<String>,
-    /// The properties it declares itself.
-    properties: HashMap<String, OwnProperty>,
+#[derive(Clone, Copy)]
+enum AroundPlace<'d, 'a> {
+    Child,
+    /// What a binding gives, in the group (`header { }`) it is written in.
+    Given(Option<&'d LjosObject<'a>>, &'d LjosBinding<'a>),
+    Template,
+}
+
+impl Around<'_, '_> {
+    fn within(&self) -> Within {
+        Within {
+            outer: owned(&self.outer.type_name.parts),
+            inner: owned(&self.inner.type_name.parts),
+            place: match self.place {
+                AroundPlace::Child => Place::Child,
+                AroundPlace::Template => Place::Template,
+                AroundPlace::Given(group, binding) => {
+                    let mut path = group.map_or_else(Vec::new, |g| owned(&g.type_name.parts));
+                    path.extend(owned(&binding.name.parts));
+                    Place::Given(path)
+                }
+            },
+        }
+    }
+}
+
+fn owned(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|part| (*part).to_string()).collect()
 }
 
 /// The ids of a component's objects and the names its scripts use. An inline
 /// component is one of its own.
 #[derive(Default)]
-struct Names {
+struct Names<'d, 'a> {
     ids: HashSet<String>,
-    /// The object each id is the id of, and whether that is in a template.
-    /// `None` where two are as likely.
-    held: HashMap<String, (bool, Option<Held>)>,
+    /// The objects each id is the id of, and what each is written in.
+    held: HashMap<&'a str, Vec<(&'d LjosObject<'a>, Vec<Around<'d, 'a>>)>>,
+    /// What the object being read is written in.
+    around: Vec<Around<'d, 'a>>,
     /// What any of its objects declares.
     declared: HashSet<String>,
     mentions: HashSet<String>,
 }
 
-/// Whether an object written inside one of the type goes to a property that
-/// takes a Component, by the name alone: no type is known here.
-fn holds_templates(type_name: &[&str]) -> bool {
-    type_name.last().is_some_and(|name| {
-        matches!(
-            *name,
-            "Component" | "Instantiator" | "DelegateModel" | "DelegateChoice"
-        ) || name.contains("Repeater")
-    })
-}
-
-impl Names {
-    /// The object an alias of the component means by `id`.
-    fn held(&self, id: &str) -> Option<&Held> {
-        self.held.get(id)?.1.as_ref()
-    }
-
-    /// Keeps the object `id` is the id of. A template has ids of its own,
-    /// which an alias outside it does not see, so one of them gives way to
-    /// the component's.
-    ///
-    /// DECISION: a component has an id once, so of two that both seem its
-    /// own, one is in a template that takes the file's types to tell (a
-    /// `default property Component` of another file). Nothing is said of
-    /// either: a wrong one refuses a file that Qt loads.
-    fn hold(&mut self, id: &str, in_template: bool, held: Held) {
-        match self.held.entry(id.to_string()) {
-            Entry::Vacant(entry) => {
-                entry.insert((in_template, Some(held)));
+impl<'d, 'a> Names<'d, 'a> {
+    /// The objects the aliases among `properties` lead to, through those of
+    /// the objects on the way.
+    fn held_by(&self, properties: &HashMap<String, Declaration>) -> HashMap<String, Vec<Held>> {
+        let ids = |properties: &HashMap<String, Declaration>| -> Vec<String> {
+            let path = |declaration: &Declaration| declaration.alias.as_ref()?.first().cloned();
+            properties.values().filter_map(path).collect()
+        };
+        let mut found = HashMap::new();
+        let mut wanted = ids(properties);
+        while let Some(id) = wanted.pop() {
+            let Some(objects) = self.held.get(id.as_str()) else {
+                continue;
+            };
+            let Entry::Vacant(entry) = found.entry(id) else {
+                continue;
+            };
+            let is_shared = objects.len() > 1;
+            let held: Vec<Held> = objects
+                .iter()
+                .map(|(object, around)| Held {
+                    typed: owned(&object.type_name.parts),
+                    properties: object
+                        .members
+                        .iter()
+                        .filter_map(|member| match member {
+                            LjosMember::Property(property) => Declaration::of(property),
+                            _ => None,
+                        })
+                        .collect(),
+                    others: object
+                        .members
+                        .iter()
+                        .filter_map(|member| match member {
+                            LjosMember::Signal(signal) => Some(signal.name.name.to_string()),
+                            LjosMember::Function(function) => {
+                                function.id.as_ref().map(|id| id.name.to_string())
+                            }
+                            _ => None,
+                        })
+                        .collect(),
+                    within: around
+                        .iter()
+                        .filter(|_| is_shared)
+                        .map(Around::within)
+                        .collect(),
+                })
+                .collect();
+            for held in &held {
+                wanted.extend(ids(&held.properties));
             }
-            Entry::Occupied(mut entry) => {
-                let had = entry.get().0;
-                if had && !in_template {
-                    entry.insert((false, Some(held)));
-                } else if had == in_template {
-                    entry.insert((had, None));
-                }
-            }
+            entry.insert(held);
         }
+        found
     }
 
-    /// Where an alias given `id` and `path` ends. A member of a value
-    /// (`font.pixelSize`) is left to the type that has it.
-    fn alias_end<'n>(&'n self, mut id: &'n String, mut path: &'n [String]) -> AliasEnd {
-        for _ in 0..ALIASES {
-            let name = match path {
-                [] => {
-                    return AliasEnd {
-                        is_readonly: true,
-                        of_type: None,
-                    };
-                }
-                [name] => name,
-                _ => break,
-            };
-            let Some(held) = self.held(id) else { break };
-            let Some(own) = held.properties.get(name) else {
-                return AliasEnd {
-                    is_readonly: false,
-                    of_type: Some((held.typed.clone(), name.clone())),
-                };
-            };
-            // A list's declaration fixes the list, not what is in it.
-            if own.is_readonly && !own.is_list {
-                return AliasEnd {
-                    is_readonly: true,
-                    of_type: None,
-                };
-            }
-            let Some(next) = own.alias.as_ref().and_then(|path| path.split_first()) else {
-                break;
-            };
-            (id, path) = next;
-        }
-        AliasEnd::default()
+    fn object(&mut self, object: &'d LjosObject<'a>) {
+        self.members(object, object);
     }
 
-    /// `in_template`: the object is in one, so its id is not the component's.
-    fn object(&mut self, object: &LjosObject<'_>, in_template: bool) {
-        let holds = holds_templates(&object.type_name.parts);
+    /// The members of `object`, which is `owner` or a group of it
+    /// (`font { }`).
+    fn members(&mut self, owner: &'d LjosObject<'a>, object: &'d LjosObject<'a>) {
+        let group = (!std::ptr::eq(owner, object)).then_some(object);
         for member in &object.members {
             match member {
                 LjosMember::Property(property) => {
@@ -1200,59 +1218,37 @@ impl Names {
                 _ => {}
             }
             match member {
-                LjosMember::Object(child) => {
-                    self.object(child, in_template || (holds && child.on.is_none()));
+                LjosMember::Object(child) if crate::scope::is_group(child) => {
+                    self.members(owner, child);
                 }
+                // What is set on a property is no child of the object.
+                LjosMember::Object(child) if child.on.is_some() => self.object(child),
+                LjosMember::Object(child) => self.within(owner, child, AroundPlace::Child),
                 LjosMember::Binding(LjosBinding {
                     name,
                     value: LjosBindingValue::Expression(Expression::Identifier(id)),
                     ..
                 }) if name.as_simple() == Some("id") => {
                     self.ids.insert(id.name.to_string());
-                    let declares = object
-                        .members
-                        .iter()
-                        .filter_map(|member| match member {
-                            LjosMember::Property(property) => {
-                                let type_name = property.type_name.as_ref()?;
-                                Some((
-                                    property.name.name.to_string(),
-                                    OwnProperty {
-                                        type_name: type_name.name.to_string(),
-                                        is_list: type_name.is_list,
-                                        is_readonly: property.is_readonly,
-                                        alias: alias_path(property),
-                                    },
-                                ))
-                            }
-                            _ => None,
-                        })
-                        .collect();
-                    let typed = object
-                        .type_name
-                        .parts
-                        .iter()
-                        .map(|part| (*part).to_string())
-                        .collect();
-                    let held = Held {
-                        typed,
-                        properties: declares,
-                    };
-                    self.hold(id.name.as_str(), in_template, held);
+                    self.held
+                        .entry(id.name.as_str())
+                        .or_default()
+                        .push((owner, self.around.clone()));
                 }
                 LjosMember::Binding(binding) => {
-                    let template = crate::scope::takes_component(&binding.name.parts);
-                    self.value(&binding.value, in_template, template);
+                    let place = AroundPlace::Given(group, binding);
+                    self.value(owner, &binding.value, Some(place));
                 }
                 LjosMember::Property(LjosPropertyDeclaration {
                     value: Some(value),
                     type_name,
                     ..
                 }) => {
-                    let template = type_name.as_ref().is_some_and(|type_name| {
+                    let is_template = type_name.as_ref().is_some_and(|type_name| {
                         type_name.name.as_simple() == Some("Component") && !type_name.is_list
                     });
-                    self.value(value, in_template, template);
+                    let place = is_template.then_some(AroundPlace::Template);
+                    self.value(owner, value, place);
                 }
                 LjosMember::Function(function) => {
                     if let Some(body) = &function.body {
@@ -1264,13 +1260,32 @@ impl Names {
         }
     }
 
-    /// `template`: what has the value takes a Component. An object made one
-    /// for it is in a template; one written as a `Component` is not, only
-    /// what is in it.
-    fn value(&mut self, value: &LjosBindingValue<'_>, in_template: bool, template: bool) {
-        let mut object = |child: &LjosObject<'_>| {
-            let made_one = template && child.type_name.parts.last() != Some(&"Component");
-            self.object(child, in_template || made_one);
+    fn within(
+        &mut self,
+        outer: &'d LjosObject<'a>,
+        inner: &'d LjosObject<'a>,
+        place: AroundPlace<'d, 'a>,
+    ) {
+        self.around.push(Around {
+            outer,
+            inner,
+            place,
+        });
+        self.object(inner);
+        self.around.pop();
+    }
+
+    /// `place`: where in `owner` the value goes, unless that is a property
+    /// it declares which holds an object.
+    fn value(
+        &mut self,
+        owner: &'d LjosObject<'a>,
+        value: &'d LjosBindingValue<'a>,
+        place: Option<AroundPlace<'d, 'a>>,
+    ) {
+        let mut object = |child: &'d LjosObject<'a>| match place {
+            Some(place) => self.within(owner, child, place),
+            None => self.object(child),
         };
         match value {
             LjosBindingValue::Object(child) => object(child),
@@ -1281,7 +1296,7 @@ impl Names {
     }
 }
 
-impl<'a> Visit<'a> for Names {
+impl<'a> Visit<'a> for Names<'_, 'a> {
     fn visit_identifier_reference(&mut self, identifier: &IdentifierReference<'a>) {
         if identifier
             .name
