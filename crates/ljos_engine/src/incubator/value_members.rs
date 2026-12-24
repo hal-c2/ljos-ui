@@ -71,6 +71,8 @@ impl Start {
 }
 
 struct Bound {
+    /// Which it is among all the property has had.
+    id: u32,
     name: Atom,
     give: Give,
     /// What it last gave that the member takes: a run that fails leaves
@@ -105,6 +107,8 @@ pub(crate) struct ValueMembers {
     // Qt 6.11: a bound member has the last word over one given as it is,
     // whichever was given later (`pixelSize: size` over `pointSize: 9`).
     bound: Vec<Bound>,
+    /// The [`Bound::id`] of the next.
+    next_id: u32,
 }
 
 /// What the bindings of a value last gave, for those that take their place
@@ -151,6 +155,7 @@ impl ValueMembers {
             start,
             fixed: Vec::new(),
             bound: Vec::new(),
+            next_id: 0,
         }
     }
 
@@ -181,7 +186,10 @@ impl ValueMembers {
         if let Some(at) = self.bound.iter().position(|b| b.name == name) {
             last = self.bound.remove(at).last.or(last);
         }
+        let id = self.next_id;
+        self.next_id = id.wrapping_add(1);
         self.bound.push(Bound {
+            id,
             name: Atom::new(name),
             give,
             last,
@@ -314,11 +322,11 @@ impl ValueMembers {
         // member's own value changed what it read.
         let mut changes_it = false;
         for at in 0.. {
-            let Some((name, give)) = this
+            let Some((id, name, give)) = this
                 .borrow()
                 .bound
                 .get(at)
-                .map(|b| (b.name.clone(), b.give.clone()))
+                .map(|b| (b.id, b.name.clone(), b.give.clone()))
             else {
                 break;
             };
@@ -341,7 +349,9 @@ impl ValueMembers {
                 changes_it = was.with_member(&ty, &name, mv).is_some_and(|w| w != was);
             }
             let mut m = this.borrow_mut();
-            let Some(b) = m.bound.get_mut(at).filter(|b| b.name == name) else {
+            // What it ran may have given this member another binding: what
+            // the one before gives is not a value of that.
+            let Some(b) = m.bound.iter_mut().find(|b| b.id == id) else {
                 continue;
             };
             let with = mv.as_ref().map(|mv| v.given_member(&ty, &name, mv));

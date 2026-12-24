@@ -193,6 +193,31 @@ Feature: An alias of a member of a value property
         """
       Then the property "is" of "root" is "24,24,30"
 
+    Scenario: What a binding gives as it is replaced is not the member's
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 1
+          property var nothing
+          property string is
+          function size() {
+            if (n !== 2) return 10
+            pill.px = Qt.binding(() => root.n < 9 ? root.nothing.x : 30)
+            return 50
+          }
+          Pill { id: pill; mono: "serif" + root.n; px: root.size() }
+          Component.onCompleted: {
+            const all = [pill.px]
+            for (const to of [2, 3, 9]) { n = to; all.push(pill.px, pill.mono) }
+            is = all.join()
+          }
+        }
+        """
+      Then the property "is" of "root" is "10,10,serif2,10,serif3,30,serif9"
+
     Scenario: A member whose binding fails only while the file loads is not told of
       Given the QML:
         """qml
