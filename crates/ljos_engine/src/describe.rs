@@ -165,6 +165,28 @@ pub const VALUE_TYPES: &[ValueType] = &[
     },
 ];
 
+fn built_in(ty: &TypeTag) -> Option<&'static ValueType> {
+    VALUE_TYPES.iter().find(|value| (value.tag)() == *ty)
+}
+
+/// The name of the type of the member `name` of the built-in value type
+/// `ty`, one a file can give it ([`ValueType::members`]).
+pub(crate) fn member_named(ty: &TypeTag, name: &str) -> Option<&'static str> {
+    let mut members = built_in(ty)?.members.iter();
+    members.find_map(|(member, of)| (*member == name).then_some(*of))
+}
+
+/// The type of the member `name` of the value type `ty`; `None` where it has
+/// none, and for one of a type that is no [`TypeTag`]: an enum of the font,
+/// or one the table calls `var`.
+pub(crate) fn member_type(ty: &TypeTag, name: &str) -> Option<TypeTag> {
+    if matches!(ty, TypeTag::Custom(_)) {
+        return value_custom::member_type(ty, name);
+    }
+    let of = member_named(ty, name)?;
+    (of != "var" && !of.starts_with("Font.")).then(|| TypeTag::parse(of))
+}
+
 /// A value type as a table describes it: one of [`VALUE_TYPES`], or one a
 /// module brings ([`Engine::described_values`]).
 #[derive(Clone, Debug)]
@@ -192,7 +214,7 @@ impl TypeTag {
         if let TypeTag::Custom(name) = self {
             return Some(value_custom::find(name)?.module());
         }
-        let value = VALUE_TYPES.iter().find(|value| (value.tag)() == *self)?;
+        let value = built_in(self)?;
         (!value.members.is_empty()).then_some(value.module)
     }
 }
@@ -386,9 +408,10 @@ mod tests {
             let tag = (ty.tag)();
             for name in &every {
                 let listed = ty.members.iter().any(|(member, _)| member == name);
-                let taken = Value::Undefined
-                    .with_member(&tag, name, &Value::Int(1))
-                    .is_some();
+                // Each takes a number but the maps of a font.
+                let taken = [Value::Int(1), Value::list(Vec::new())]
+                    .iter()
+                    .any(|v| Value::Undefined.with_member(&tag, name, v).is_some());
                 assert_eq!(listed, taken, "{}.{name}", tag.name());
             }
         }

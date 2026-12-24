@@ -638,7 +638,7 @@ impl core::error::Error for ConvertError {}
 /// What a number held as a variant gives an `int`, as qml6 converts one:
 /// rounded half away from 0, past the range of a 64-bit int the nearest
 /// one, and cut to its low 32 bits. NaN gives nothing.
-fn variant_to_int(n: f64) -> Option<i32> {
+pub(crate) fn variant_to_int(n: f64) -> Option<i32> {
     // `as` saturates a double past i64's range, and then wraps to i32.
     (!n.is_nan()).then(|| n.round() as i64 as i32)
 }
@@ -647,7 +647,7 @@ fn variant_to_int(n: f64) -> Option<i32> {
 /// half away from 0, and past the range of an int the least one, as a
 /// double cast to one is. `nan` and `inf`, signed or not, are such
 /// doubles; `infinity` and a number too great for a double are no number.
-fn string_to_int(s: &str) -> Option<i32> {
+pub(crate) fn string_to_int(s: &str) -> Option<i32> {
     let t = s.trim();
     let word = t.to_ascii_lowercase();
     if matches!(word.as_str(), "nan" | "inf" | "+inf" | "-inf") {

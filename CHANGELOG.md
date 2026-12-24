@@ -92,6 +92,12 @@ The rest is in `git log`.
   `hsvSaturation`, `hsvValue`, `hslHue`, `hslSaturation` or `hslLightness`
   keeps the other two, as a script does and as on Qt. One out of range
   leaves no valid colour, where `Qt.hsva` and `Qt.hsla` bound it.
+- A member of a font, a point or another value takes what a property of its
+  type does while a program runs: `font.pixelSize` bound to `undefined`,
+  `null`, a text that is no number, `{}` or NaN keeps the size it had, with
+  a warning, where it used to become 0; 3.6 makes it 4, not 3, and a size
+  of 0 or less is ignored. `Value::with_member` gives `None` for a value
+  the member does not take; `Engine::give_member` says why.
 - A tap is one only when it is let go over the item its `TapHandler` is in
   (or within the handler's `margin` of it), whatever the `gesturePolicy`.
   `DragThreshold`, the default, used to tap wherever it was let go within

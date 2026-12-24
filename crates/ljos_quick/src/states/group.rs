@@ -507,14 +507,16 @@ fn with_members(
             ForeignValue::Binding(f) => f(engine, &TypeTag::Var),
             ForeignValue::Handler(_) => None,
         };
-        // A member reads an array a script holds as the list it is.
-        let given = given.map(|v| engine.plain(&v));
-        match given.as_ref().map(|v| value.take(ty, &m.name, v)) {
-            Some(Ok(())) => {
+        let taken = given
+            .as_ref()
+            .map(|v| engine.give_member(&mut value, ty, &m.name, v));
+        match taken {
+            Some(Ok(true)) => {
                 m.last = given;
                 m.refused = None;
                 continue;
             }
+            Some(Ok(false)) => m.refused = None,
             Some(Err(why)) if tell == Tell::All || m.refused != given => {
                 if tell != Tell::None {
                     engine.warn(format!("{}: {why}", m.at));
@@ -524,7 +526,8 @@ fn with_members(
             _ => {}
         }
         if let Some(last) = &m.last {
-            value.give(ty, &m.name, last);
+            // It took this one before.
+            let _ = engine.give_member(&mut value, ty, &m.name, last);
         }
     }
     value.into_value()

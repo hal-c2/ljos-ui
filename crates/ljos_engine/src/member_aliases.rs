@@ -11,26 +11,37 @@
 use alloc::borrow::ToOwned;
 use alloc::format;
 use alloc::rc::Rc;
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
 use core::cell::RefCell;
 
 use crate::WriteKind;
 use crate::atom::Atom;
+use crate::describe::member_type;
 use crate::engine::{BindingFn, Engine, Free};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::incubator::value_members::{Give, ValueMembers};
+use crate::number::to_int32;
 use crate::object::AliasTarget;
 use crate::types::{ConvertError, TypeTag, describe};
 use crate::value::{GivenMembers, Value};
 
 /// Why a value of the type `ty` does not take `v` as its member `member`.
 pub(crate) fn member_refusal(ty: &TypeTag, member: &str, v: &Value) -> ConvertError {
-    let of = crate::value_custom::member_type(ty, member);
-    let of = of.as_ref().unwrap_or(ty);
-    of.coerce(v)
-        .err()
-        .unwrap_or_else(|| ConvertError::new(describe(v), of.qt_name()))
+    let of = match (ty, member) {
+        (TypeTag::Font, "capitalization") => "QQuickFontEnums::Capitalization",
+        (TypeTag::Font, "hintingPreference") => "QQuickFontEnums::HintingPreference",
+        (TypeTag::Font, "features" | "variableAxes") => "QVariantMap",
+        _ => {
+            let of = member_type(ty, member);
+            let of = of.as_ref().unwrap_or(ty);
+            return of
+                .coerce(v)
+                .err()
+                .unwrap_or_else(|| ConvertError::new(describe(v), of.qt_name()));
+        }
+    };
+    ConvertError::new(describe(v), of)
 }
 
 impl Value {
@@ -51,6 +62,43 @@ impl GivenMembers {
 }
 
 impl Engine {
+    /// `v`, which a script gave the member `name` of a value of the type
+    /// `ty`, as the member reads it: an array the script holds is the list
+    /// it is, and for a number an object is the one JavaScript makes of it.
+    pub(crate) fn plain_member(&self, ty: &TypeTag, name: &str, v: &Value) -> Value {
+        let v = self.plain(v);
+        if matches!(v, Value::Js(_))
+            && member_type(ty, name) == Some(TypeTag::Real)
+            && let Some(n) = self.js_number(&v)
+        {
+            return Value::Real(n);
+        }
+        v
+    }
+
+    /// Gives `value`, of the type `ty`, what a binding gave its member
+    /// `name`. False: the member takes it and stays what it is, which a
+    /// font does given no size. The error is what the binding is warned
+    /// when the member does not take it. `ty` has the member
+    /// ([`Value::has_member`]).
+    pub fn give_member(
+        &self,
+        value: &mut GivenMembers,
+        ty: &TypeTag,
+        name: &str,
+        given: &Value,
+    ) -> Result<bool, String> {
+        let v = self.plain_member(ty, name, given);
+        if Value::ignores_member(ty, name, &v) {
+            return Ok(false);
+        }
+        // Only a var takes a function.
+        if !self.is_callable(&v) && value.give(ty, name, &v).is_some() {
+            return Ok(true);
+        }
+        Err(self.refusal(&v, &member_refusal(ty, name, &v).into()))
+    }
+
     /// The property and member an alias of a member leads to, through any
     /// aliases before it.
     pub(crate) fn alias_member(
@@ -121,7 +169,7 @@ impl Engine {
         v: &Value,
     ) -> Result<Value, EngineError> {
         let ty = self.check_member(obj, prop, member)?;
-        let v = self.plain(v);
+        let v = self.plain_member(&ty, member, v);
         let whole = self.value_written_on(obj, prop);
         Ok(whole.given_member(&ty, member, &v)?)
     }
@@ -167,6 +215,16 @@ impl Engine {
         how: WriteKind,
         internal: bool,
     ) -> Result<(), EngineError> {
+        // Qt 6.12.1: a script's number for an int is cut, where a binding's
+        // is rounded.
+        let cut = match v {
+            Value::Real(n) if how == WriteKind::Imperative => self
+                .check_member(to, tp, &member)
+                .is_ok_and(|ty| member_type(&ty, &member) == Some(TypeTag::Int))
+                .then(|| Value::Int(to_int32(*n))),
+            _ => None,
+        };
+        let v = cut.as_ref().unwrap_or(v);
         let members = match how {
             WriteKind::Imperative => self.members_bound(to, tp),
             WriteKind::Initial => self.own_members_bound(to, tp),
@@ -176,13 +234,13 @@ impl Engine {
             let whole = self.with_member_of(to, tp, &member, v)?;
             return self.write_impl(to, tp, whole, how, internal);
         };
+        let ty = self.check_member(to, tp, &member)?;
+        let v = self.plain_member(&ty, &member, v);
         // It ends the binding of this member, not of the others. The
         // write ends the whole binding, so it is made again.
         if how == WriteKind::Initial {
             // As its object is made, when the others may not have run yet:
             // they are not read.
-            let ty = self.check_member(to, tp, &member)?;
-            let v = self.plain(v);
             Value::Undefined.given_member(&ty, &member, &v)?;
             members.borrow_mut().fix(&member, v);
             let settled = members.borrow().settled();
@@ -192,9 +250,7 @@ impl Engine {
             return self.bind_members(to, tp, members, internal, Free::First);
         }
         if self.in_members_run(to, tp, &members) {
-            let ty = self.check_member(to, tp, &member)?;
             self.check_given(to, tp, internal)?;
-            let v = self.plain(v);
             // What this run has given, which may not show yet.
             let stands = members.borrow().stands();
             let mut whole =
@@ -210,12 +266,12 @@ impl Engine {
         // What the change sets off waits until the others are bound again:
         // a handler may give the property something else, which stays.
         self.batch(|| {
-            let whole = self.with_member_of(to, tp, &member, v)?;
+            let whole = self.with_member_of(to, tp, &member, &v)?;
             self.write_impl(to, tp, whole.clone(), how, internal)?;
             {
                 let mut m = members.borrow_mut();
                 m.end_whole(whole);
-                m.fix(&member, self.plain(v));
+                m.fix(&member, v);
                 if m.settled().is_some() {
                     return Ok(());
                 }
