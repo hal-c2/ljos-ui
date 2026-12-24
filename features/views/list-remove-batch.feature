@@ -46,6 +46,9 @@ Feature: Rows removed together are one change to a view
       | 1,2 3,1     | 3,2,1 |
       | 1,1 4,1     | 4,1   |
       | 5,1 0,1     | 4,0   |
+      | 1,1 2,1 1,1 | 3,2,1 |
+      | 1,1 2,1 3,1 | 3,2,1 |
+      | 1,1 2,1 0,2 | 3,2,1,0 |
       | 2,1         | 2     |
 
   Scenario: One removed row is told its own index
