@@ -1,7 +1,7 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-stackview.html
-# Verified on Qt 6.12.1 (qml6, offscreen); the scenario marked @qt-diverges
-# says what qml6 keeps instead.
+# Verified on Qt 6.12.1 (qml6, offscreen); the scenarios marked @qt-diverges
+# say what qml6 does instead.
 
 @qt-parity
 Feature: A StackView asked to navigate while it navigates
@@ -57,7 +57,8 @@ Feature: A StackView asked to navigate while it navigates
       | clear   | removed     | push    | undefined |       |
 
   # Making a page to look at it is no navigation, so its page may navigate.
-  @api-QtQuick.Controls.StackView.get
+  # Qt crashes: it goes on with the entry the clear has freed.
+  @qt-diverges @api-QtQuick.Controls.StackView.get
   Scenario: A page loaded for a look that clears the stack is not handed out
     When the method "look" of "root" is called
     And 50 milliseconds pass
