@@ -179,7 +179,7 @@ fn layout(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     let h = num(e, me, Control::AVAILABLE_HEIGHT.index);
     e.untrack(|| {
         e.batch(|| {
-            for item in container::items(e, me) {
+            for item in container::each(e, me) {
                 let (lw, lh) = {
                     let held = st.held.borrow();
                     let Some(x) = held.get(&item) else { continue };
@@ -248,37 +248,27 @@ fn hold(
         .map(Some)
 }
 
-/// The items changed: each knows its place, new ones are sized, and what
-/// was held on the ones that left goes.
+/// The items changed: each knows its place, and new ones are sized.
 pub(crate) fn items_changed(e: &Engine, me: ObjectId) {
     let Some(st) = state_of(e, me) else {
         return;
     };
-    let items = container::items(e, me);
-    let gone: Vec<(ObjectId, Held)> = {
-        let mut held = st.held.borrow_mut();
-        let keys: Vec<ObjectId> = held.keys().copied().collect();
-        keys.into_iter()
-            .filter(|k| !items.contains(k))
-            .filter_map(|k| held.remove(&k).map(|h| (k, h)))
-            .collect()
-    };
-    for (item, held) in gone {
-        release(e, item, held);
-    }
-    for item in &items {
-        if st.held.borrow().contains_key(item) {
+    // One that was destroyed leaves nothing to give back; one that was
+    // taken out does so in [`left`].
+    st.held.borrow_mut().retain(|item, _| e.is_alive(*item));
+    for item in container::each(e, me) {
+        if st.held.borrow().contains_key(&item) {
             continue;
         }
         let r = (|| -> Result<Held, EngineError> {
             Ok(Held {
-                width: hold(e, me, *item, Item::WIDTH.index)?,
-                height: hold(e, me, *item, Item::HEIGHT.index)?,
+                width: hold(e, me, item, Item::WIDTH.index)?,
+                height: hold(e, me, item, Item::HEIGHT.index)?,
             })
         })();
         match r {
             Ok(held) => {
-                st.held.borrow_mut().insert(*item, held);
+                st.held.borrow_mut().insert(item, held);
             }
             Err(err) => check(e, "SwipeView", Err(err)),
         }
@@ -286,7 +276,11 @@ pub(crate) fn items_changed(e: &Engine, me: ObjectId) {
     current_changed(e, me);
 }
 
-fn release(e: &Engine, item: ObjectId, held: Held) {
+/// `item` left the view: what the view held on it goes.
+pub(crate) fn left(e: &Engine, me: ObjectId, item: ObjectId) {
+    let Some(held) = state_of(e, me).and_then(|st| st.held.borrow_mut().remove(&item)) else {
+        return;
+    };
     if !e.is_alive(item) {
         return;
     }
@@ -339,14 +333,13 @@ fn sync_frozen(e: &Engine, me: ObjectId) {
     }
     let cur = container::current_index(e, me);
     let moving = is_moving(e, me);
-    let items = container::items(e, me);
-    for (i, &item) in items.iter().enumerate() {
+    for (i, item) in container::each(e, me).enumerate() {
         if moving || i as i32 == cur {
             check(e, "SwipeView", e.set_frozen(item, false));
         }
     }
     if !moving {
-        for (i, item) in items.into_iter().enumerate() {
+        for (i, item) in container::each(e, me).enumerate() {
             if i as i32 != cur {
                 check(e, "SwipeView", e.set_frozen(item, true));
             }
@@ -361,13 +354,12 @@ pub(crate) fn current_changed(e: &Engine, me: ObjectId) {
     }
     let cur = container::current_index(e, me);
     let moving = is_moving(e, me);
-    let items = container::items(e, me);
-    for (i, &item) in items.iter().enumerate() {
+    for (i, item) in container::each(e, me).enumerate() {
         if moving || i as i32 == cur {
             check(e, "SwipeView", e.set_frozen(item, false));
         }
     }
-    for (i, item) in items.into_iter().enumerate() {
+    for (i, item) in container::each(e, me).enumerate() {
         let i = i as i32;
         let r = e.attached_object(item, &attacher()).and_then(|att| {
             set_computed(e, att, SwipeViewAttached::INDEX.index, Value::Int(i))?;

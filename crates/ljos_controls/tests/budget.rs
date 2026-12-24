@@ -279,8 +279,9 @@ fn a_closed_combo_box() {
 
 /// Ways to give an item inside a control `n` children and to take them out
 /// again, each with `grow(n)` and `shrink()`, and how many are there with
-/// `placed()`. None of them are the content item's own: a control mirrors
-/// those lists whole into `contentChildren` and `contentData`.
+/// `placed()`. After the first two, the children are the content item's own
+/// or the items of a container: the control names them in `contentChildren`
+/// and `contentData` too, and those lists are held to the same.
 const HOSTS: &[(&str, &str)] = &[
     (
         "Repeater in a Popup's column",
@@ -301,6 +302,93 @@ const HOSTS: &[(&str, &str)] = &[
     popup.contentItem: Flickable { id: flickable }
     Component.onCompleted: popup.open()
   }",
+    ),
+    (
+        "items made in a Page",
+        "function grow(n) { for (var i = 0; i < n; i++) c.createObject(page.contentItem) }
+  function shrink() {
+    var made = page.contentItem.children
+    while (made.length > 0) { var o = made[made.length - 1]; o.parent = null; o.destroy() }
+  }
+  function placed() { return page.contentChildren.length }
+  Component { id: c; Item { height: 1 } }
+  Page { id: page }",
+    ),
+    (
+        "items pushed into a Popup",
+        "function grow(n) { for (var i = 0; i < n; i++) popup.contentData.push(c.createObject()) }
+  function shrink() { popup.contentData.length = 0 }
+  function placed() { return popup.contentChildren.length }
+  Component { id: c; Item { height: 1 } }
+  Popup { id: popup }",
+    ),
+    (
+        "rows of a ComboBox in a Column",
+        "function grow(n) { for (var i = 0; i < n; i++) m.append({ n: i }) }
+  function shrink() { while (m.count > 0) m.remove(m.count - 1) }
+  function placed() { return column.children.length }
+  ListModel { id: m }
+  ComboBox {
+    model: m; delegate: Item { height: 1 }
+    popup.contentItem: Column { id: column }
+    Component.onCompleted: popup.open()
+  }",
+    ),
+    (
+        "Repeater in a Pane",
+        "property int rows: 0
+  function grow(n) { rows = n }
+  function shrink() { rows = 0 }
+  function placed() { return pane.contentItem.children.length - 1 }
+  Pane { id: pane; Repeater { model: root.rows; Item { height: 1 } } }",
+    ),
+    (
+        "Repeater in a Container",
+        "property int rows: 0
+  function grow(n) { rows = n }
+  function shrink() { rows = 0 }
+  function placed() { return h.count }
+  Container { id: h; contentItem: Item { } Repeater { model: root.rows; Item { height: 1 } } }",
+    ),
+    (
+        "Repeater in a TabBar",
+        "property int rows: 0
+  function grow(n) { rows = n }
+  function shrink() { rows = 0 }
+  function placed() { return h.count }
+  TabBar { id: h; Repeater { model: root.rows; TabButton { height: 1 } } }",
+    ),
+    (
+        "Repeater in a SwipeView",
+        "property int rows: 0
+  function grow(n) { rows = n }
+  function shrink() { rows = 0 }
+  function placed() { return h.count }
+  SwipeView { id: h; Repeater { model: root.rows; Item { } } }",
+    ),
+    (
+        "Repeater in a SplitView",
+        "property int rows: 0
+  function grow(n) { rows = n }
+  function shrink() { rows = 0 }
+  function placed() { return h.count }
+  SplitView { id: h; Repeater { model: root.rows; Item { } } }",
+    ),
+    (
+        "Repeater in a Menu",
+        "property int rows: 0
+  function grow(n) { rows = n }
+  function shrink() { rows = 0 }
+  function placed() { return h.count }
+  Menu { id: h; Repeater { model: root.rows; MenuItem { height: 1 } } }",
+    ),
+    (
+        "items added to a MenuBar",
+        "function grow(n) { for (var i = 0; i < n; i++) bar.addItem(c.createObject()) }
+  function shrink() { while (bar.count > 0) bar.removeItem(bar.itemAt(bar.count - 1)) }
+  function placed() { return bar.contentChildren.length }
+  Component { id: c; MenuBarItem { height: 1 } }
+  MenuBar { id: bar }",
     ),
 ];
 
@@ -350,9 +438,22 @@ fn asked_per_child(body: &str, n: i32) -> (i64, i64) {
 #[test]
 fn a_child_costs_the_same_however_many_its_parent_has() {
     let _alone = alone();
+    // The counts are per thread and an engine stays on the one that made
+    // it, so the hosts are measured side by side.
+    let measured: Vec<_> = std::thread::scope(|threads| {
+        let run = |body: &'static str| {
+            let count = move |n| threads.spawn(move || asked_per_child(body, n));
+            (count(200), count(2000))
+        };
+        let running: Vec<_> = HOSTS.iter().map(|(name, body)| (name, run(body))).collect();
+        let done = |r: std::thread::ScopedJoinHandle<'_, _>| r.join().unwrap();
+        running
+            .into_iter()
+            .map(|(name, (few, many))| (name, done(few), done(many)))
+            .collect()
+    });
     let mut wrong = Vec::new();
-    for (name, body) in HOSTS {
-        let (few, many) = (asked_per_child(body, 200), asked_per_child(body, 2000));
+    for (name, few, many) in measured {
         for (what, few, many) in [("added", few.0, many.0), ("taken out", few.1, many.1)] {
             let said = format!("{name}, {what}: {few} bytes a child of 200, {many} of 2000");
             eprintln!("{said}");

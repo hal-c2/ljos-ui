@@ -22,7 +22,7 @@ use std::rc::Rc;
 
 use ljos_a11y::Role;
 use ljos_engine::{
-    Atom, ConnectionId, Cx, Engine, EngineError, LjosObject, ObjectFlags, ObjectId,
+    Atom, ConnectionId, Cx, Difference, Engine, EngineError, LjosObject, ObjectFlags, ObjectId,
     OverrideContent, OverrideId, PropIndex, RestoreMode, Timer, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::focus::{FocusReason, force_active_focus};
@@ -244,7 +244,7 @@ fn or_null(o: Option<ObjectId>) -> Value {
 impl Menu {
     #[ljos(invokable, name = "itemAt")]
     fn item_at(cx: &Cx, index: Value) -> Value {
-        or_null(index_arg(&index).and_then(|i| items(cx.engine, cx.this).get(i).copied()))
+        or_null(index_arg(&index).and_then(|i| each(cx.engine, cx.this).nth(i)))
     }
 
     #[ljos(invokable, name = "addItem")]
@@ -303,7 +303,7 @@ impl Menu {
         let e = cx.engine;
         or_null(
             index_arg(&index)
-                .and_then(|i| items(e, cx.this).get(i).copied())
+                .and_then(|i| each(e, cx.this).nth(i))
                 .and_then(|item| sub_menu_of(e, item)),
         )
     }
@@ -333,7 +333,7 @@ impl Menu {
         let e = cx.engine;
         or_null(
             index_arg(&index)
-                .and_then(|i| items(e, cx.this).get(i).copied())
+                .and_then(|i| each(e, cx.this).nth(i))
                 .and_then(|item| action_of(e, item)),
         )
     }
@@ -393,13 +393,23 @@ fn state_of(engine: &Engine, menu: ObjectId) -> Option<Rc<MenuState>> {
 
 /// The items of a menu, in order.
 pub(crate) fn items(engine: &Engine, menu: ObjectId) -> Vec<ObjectId> {
-    state_of(engine, menu).map_or_else(Vec::new, |s| {
-        s.entries
-            .borrow()
-            .iter()
-            .map(|en| en.item)
-            .filter(|i| engine.is_alive(*i))
-            .collect()
+    each(engine, menu).collect()
+}
+
+/// The items of a menu, in order, one after the other and without a copy
+/// of the list, for what runs each time an item comes or goes. Each step
+/// finds the items as they are by then.
+fn each(engine: &Engine, menu: ObjectId) -> impl Iterator<Item = ObjectId> + '_ {
+    let st = state_of(engine, menu);
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        loop {
+            let item = st.as_ref()?.entries.borrow().get(at)?.item;
+            at += 1;
+            if engine.is_alive(item) {
+                return Some(item);
+            }
+        }
     })
 }
 
@@ -414,12 +424,15 @@ pub(crate) fn place_of_item(engine: &Engine, item: ObjectId) -> Option<(usize, u
     let menu = object(engine, item, MenuItem::MENU.index).filter(|m| is_a::<Menu>(engine, *m))?;
     // Changes whenever an item joins or leaves.
     let _ = engine.read(menu, Menu::COUNT.index);
-    let choices: Vec<ObjectId> = items(engine, menu)
-        .into_iter()
-        .filter(|i| is_a::<MenuItem>(engine, *i))
-        .collect();
-    let at = choices.iter().position(|i| *i == item)?;
-    Some((at + 1, choices.len()))
+    let mut at = None;
+    let mut choices = 0;
+    for i in each(engine, menu).filter(|i| is_a::<MenuItem>(engine, *i)) {
+        choices += 1;
+        if i == item {
+            at = Some(choices);
+        }
+    }
+    Some((at?, choices))
 }
 
 pub(crate) fn sub_menu_of(engine: &Engine, item: ObjectId) -> Option<ObjectId> {
@@ -449,7 +462,7 @@ fn current_index(engine: &Engine, menu: ObjectId) -> i32 {
 fn current_item(engine: &Engine, menu: ObjectId) -> Option<ObjectId> {
     usize::try_from(current_index(engine, menu))
         .ok()
-        .and_then(|i| items(engine, menu).get(i).copied())
+        .and_then(|i| each(engine, menu).nth(i))
 }
 
 fn set_current(engine: &Engine, menu: ObjectId, index: i32) {
@@ -533,7 +546,7 @@ fn put(cx: &Cx, child: ObjectId, anchor: Option<ObjectId>) -> Result<(), EngineE
         // The menu takes in what it makes itself.
         return Ok(());
     }
-    let at = anchor.and_then(|a| items(e, menu).iter().position(|i| *i == a));
+    let at = anchor.and_then(|a| each(e, menu).position(|i| i == a));
     take_in(e, menu, child, at, false)?;
     changed(e, menu)
 }
@@ -737,24 +750,41 @@ fn take_in_repeater(e: &Engine, menu: ObjectId, repeater: ObjectId) -> Result<()
 /// Takes in an item a repeater made, where it is among the children of
 /// what holds the rows: a repeater puts its items in order before itself.
 fn join_repeated(e: &Engine, menu: ObjectId, item: ObjectId) -> Result<(), EngineError> {
-    if !is_item(e, item) || items(e, menu).contains(&item) {
+    if !is_item(e, item) || each(e, menu).any(|i| i == item) {
         return Ok(());
     }
-    let siblings: Vec<ObjectId> = e
-        .untrack(|| e.visual_parent(item))
-        .map(
-            |parent| match e.untrack(|| e.read(parent, Item::CHILDREN.index)) {
-                Value::List(l) => l.iter().filter_map(Value::as_object).collect(),
-                _ => Vec::new(),
-            },
-        )
-        .unwrap_or_default();
-    let before: &[ObjectId] = siblings
-        .iter()
-        .position(|s| *s == item)
-        .map_or(&siblings[..], |at| &siblings[..at]);
-    let at = items(e, menu).iter().filter(|i| before.contains(i)).count();
+    let at = repeated_place(e, menu, item);
     join(e, menu, item, Some(at), None)
+}
+
+/// How many of the menu's items are before `item` among the children of
+/// what holds it.
+fn repeated_place(e: &Engine, menu: ObjectId, item: ObjectId) -> usize {
+    let siblings = e.untrack(|| {
+        e.visual_parent(item)
+            .map(|parent| e.read(parent, Item::CHILDREN.index))
+    });
+    let siblings = match &siblings {
+        Some(Value::List(l)) => l.as_slice(),
+        _ => &[],
+    };
+    let is = |s: &Value, other: ObjectId| s.as_object() == Some(other);
+    let before = siblings
+        .iter()
+        .position(|s| is(s, item))
+        .map_or(siblings, |at| &siblings[..at]);
+    // The items that are among the children before it. The two are walked
+    // together, being in the same order unless one was put in elsewhere.
+    let mut walked = 0;
+    each(e, menu)
+        .filter(|i| match before[walked..].iter().position(|s| is(s, *i)) {
+            Some(ahead) => {
+                walked += ahead + 1;
+                true
+            }
+            None => before[..walked].iter().any(|s| is(s, *i)),
+        })
+        .count()
 }
 
 /// What holds the menu's rows. None while its `contentItem` is still the
@@ -930,25 +960,12 @@ fn sync_model(e: &Engine, st: &MenuState) {
     let Some(rows) = object_model_rows(e, model) else {
         return;
     };
-    let want: Vec<ObjectId> = st.entries.borrow().iter().map(|en| en.item).collect();
-    if rows.objects() == want {
-        return;
+    let change = rows
+        .with_objects(|now| Difference::between(now, st.entries.borrow().iter().map(|en| en.item)));
+    if let Some(change) = change {
+        rows.follow(e, &change);
+        object_model_changed(e, model);
     }
-    for (row, object) in rows.objects().into_iter().enumerate().rev() {
-        if !want.contains(&object) {
-            rows.remove(e, row, 1);
-        }
-    }
-    for (row, object) in want.iter().enumerate() {
-        match rows.index_of(*object) {
-            Some(at) if at == row => {}
-            Some(at) => {
-                rows.move_rows(e, at, row, 1);
-            }
-            None => rows.insert(e, row, *object),
-        }
-    }
-    object_model_changed(e, model);
 }
 
 /// Takes `item` out of the menu: it is no child of it any more and keeps
@@ -1039,7 +1056,7 @@ fn take(
     kind: Kind,
 ) -> Result<Value, EngineError> {
     declared_first(e, menu)?;
-    let Some(item) = index.and_then(|i| items(e, menu).get(i).copied()) else {
+    let Some(item) = index.and_then(|i| each(e, menu).nth(i)) else {
         return Ok(Value::Null);
     };
     let taken = match kind {
@@ -1072,7 +1089,7 @@ fn remove_made(
         return Ok(());
     };
     declared_first(e, menu)?;
-    let found = items(e, menu).into_iter().find(|item| {
+    let found = each(e, menu).find(|item| {
         let stands_for = match kind {
             Kind::Action => action_of(e, *item),
             _ => sub_menu_of(e, *item),
@@ -1128,30 +1145,26 @@ fn layout(e: &Engine, menu: ObjectId) -> Result<(), EngineError> {
     let in_view = placed_by_view(e, ci);
     let width = num(e, ci, Item::WIDTH.index);
     e.untrack(|| hold_places(e, &st, !in_view))?;
-    type Row = (
-        ObjectId,
-        f64,
-        Option<(OverrideId, OverrideId)>,
-        Option<OverrideId>,
-    );
-    let rows: Vec<Row> = st
-        .entries
-        .borrow()
-        .iter()
-        .filter(|en| e.is_alive(en.item))
-        .map(|en| {
-            // A view reads the heights itself.
-            let height = if in_view {
-                0.0
-            } else {
-                num(e, en.item, Item::HEIGHT.index)
-            };
-            (en.item, height, en.place, en.width)
-        })
-        .collect();
-    e.untrack(|| {
-        let mut top = 0.0;
-        for (item, height, place, w) in rows {
+    // One item after the other, not a list of them all: this runs for each
+    // that comes or goes.
+    let mut top = 0.0;
+    for at in 0.. {
+        let entry = st
+            .entries
+            .borrow()
+            .get(at)
+            .map(|en| (en.item, en.place, en.width));
+        let Some((item, place, w)) = entry else { break };
+        if !e.is_alive(item) {
+            continue;
+        }
+        // A view reads the heights itself.
+        let height = if in_view {
+            0.0
+        } else {
+            num(e, item, Item::HEIGHT.index)
+        };
+        e.untrack(|| {
             let put = |prop: PropIndex, layer: OverrideId, v: f64| {
                 if e.read(item, prop).to_number() == v {
                     return Ok(());
@@ -1162,13 +1175,14 @@ fn layout(e: &Engine, menu: ObjectId) -> Result<(), EngineError> {
                 put(Item::X.index, x, 0.0)?;
                 put(Item::Y.index, y, top)?;
             }
-            if let Some(w) = w {
-                put(Item::WIDTH.index, w, width)?;
+            match w {
+                Some(w) => put(Item::WIDTH.index, w, width),
+                None => Ok(()),
             }
-            top += height;
-        }
-        Ok(())
-    })
+        })?;
+        top += height;
+    }
+    Ok(())
 }
 
 /// The menu holds where each item is exactly while it lays the column out
@@ -1206,7 +1220,7 @@ fn apply_current(e: &Engine, menu: ObjectId) {
         return;
     };
     let current = current_item(e, menu);
-    for item in items(e, menu) {
+    for item in each(e, menu) {
         if is_a::<MenuItem>(e, item) {
             let on = Value::Bool(Some(item) == current);
             let r = crate::util::set_derived(e, item, MenuItem::HIGHLIGHTED.index, on);
@@ -1226,7 +1240,7 @@ fn apply_current(e: &Engine, menu: ObjectId) {
         None => {
             // Back to the menu itself, which is what has the keyboard
             // when no item is current.
-            for item in items(e, menu) {
+            for item in each(e, menu) {
                 if e.is_alive(item) && e.untrack(|| flag(e, item, Item::FOCUS.index)) {
                     let r = e.write(
                         item,
@@ -1542,7 +1556,7 @@ pub(crate) fn key_press(e: &Engine, menu: ObjectId, ev: &KeyEvent) -> bool {
         }
         key::BACKTAB => {
             let from = if current < 0 {
-                items(e, menu).len() as i32
+                each(e, menu).count() as i32
             } else {
                 current
             };

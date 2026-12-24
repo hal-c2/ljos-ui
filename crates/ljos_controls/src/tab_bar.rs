@@ -123,13 +123,12 @@ fn attacher() -> MetaRef {
     MetaRef::Static(TabBar::static_meta())
 }
 
-/// The tab buttons of a bar, in order. Anything else declared in one
-/// stands among them at its own size: it has no part in the bar's size nor
-/// in how the bar shares its width out (qml6).
-fn tabs(engine: &Engine, bar: ObjectId) -> Vec<ObjectId> {
-    let mut items = container::items(engine, bar);
-    items.retain(|i| is_a::<TabButton>(engine, *i));
-    items
+/// The tab buttons of a bar, in order and without a copy of the list, as
+/// [`container::each`] has them. Anything else declared in one stands among
+/// them at its own size: it has no part in the bar's size nor in how the
+/// bar shares its width out (qml6).
+fn tabs(engine: &Engine, bar: ObjectId) -> impl Iterator<Item = ObjectId> + '_ {
+    container::each(engine, bar).filter(move |i| is_a::<TabButton>(engine, *i))
 }
 
 /// What the bar's tab buttons ask for together along one axis (tracked):
@@ -141,7 +140,6 @@ pub(crate) fn content_size(engine: &Engine, bar: ObjectId, horizontal: bool) -> 
     }
     let _ = engine.read(bar, Container::COUNT.index);
     let held = state_of(engine, bar)?;
-    let items = tabs(engine, bar);
     let asked = |item: ObjectId, h: bool| -> f64 {
         let ours = held.held.borrow().get(&item).is_some_and(|x| {
             if h {
@@ -164,10 +162,15 @@ pub(crate) fn content_size(engine: &Engine, bar: ObjectId, horizontal: bool) -> 
     };
     if horizontal {
         let spacing = num(engine, bar, Control::SPACING.index);
-        let gaps = items.len().saturating_sub(1) as f64 * spacing;
-        Some(items.iter().map(|i| asked(*i, true)).sum::<f64>() + gaps)
+        let (count, widths) =
+            tabs(engine, bar).fold((0_usize, 0.0), |(n, sum), i| (n + 1, sum + asked(i, true)));
+        Some(widths + count.saturating_sub(1) as f64 * spacing)
     } else {
-        Some(items.iter().map(|i| asked(*i, false)).fold(0.0, f64::max))
+        Some(
+            tabs(engine, bar)
+                .map(|i| asked(i, false))
+                .fold(0.0, f64::max),
+        )
     }
 }
 
@@ -179,22 +182,21 @@ fn layout(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
         return Ok(());
     };
     let _ = e.read(bar, Container::COUNT.index);
-    let items = tabs(e, bar);
     let available = num(e, bar, Control::AVAILABLE_WIDTH.index);
     let spacing = num(e, bar, Control::SPACING.index);
     let height = num(e, bar, Container::CONTENT_HEIGHT.index);
-    let mut free = available - items.len().saturating_sub(1) as f64 * spacing;
+    let mut free = available - tabs(e, bar).count().saturating_sub(1) as f64 * spacing;
     let mut shared = 0usize;
-    for item in &items {
+    for item in tabs(e, bar) {
         if st
             .held
             .borrow()
-            .get(item)
+            .get(&item)
             .is_some_and(|h| h.width.is_some())
         {
             shared += 1;
         } else {
-            free -= num(e, *item, Item::WIDTH.index);
+            free -= num(e, item, Item::WIDTH.index);
         }
     }
     let each = if shared > 0 {
@@ -203,7 +205,7 @@ fn layout(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
         0.0
     };
     e.untrack(|| {
-        for item in items {
+        for item in tabs(e, bar) {
             let (w, h) = {
                 let held = st.held.borrow();
                 let Some(x) = held.get(&item) else { continue };
@@ -237,7 +239,7 @@ pub(crate) fn items_changed(e: &Engine, bar: ObjectId) {
     let Some(st) = state_of(e, bar) else {
         return;
     };
-    for item in container::items(e, bar) {
+    for item in container::each(e, bar) {
         if st.held.borrow().contains_key(&item) {
             continue;
         }
@@ -291,7 +293,7 @@ pub(crate) fn left(e: &Engine, bar: ObjectId, item: ObjectId) {
 
 fn attach_all(e: &Engine, bar: ObjectId) {
     let position = e.untrack(|| num(e, bar, TabBar::POSITION.index)) as i32;
-    for (i, item) in container::items(e, bar).into_iter().enumerate() {
+    for (i, item) in container::each(e, bar).enumerate() {
         let r = e.attached_object(item, &attacher()).and_then(|att| {
             set_computed(e, att, TabBarAttached::INDEX.index, Value::Int(i as i32))?;
             set_computed(e, att, TabBarAttached::TAB_BAR.index, Value::Object(bar))?;
@@ -307,7 +309,7 @@ pub(crate) fn current_changed(e: &Engine, bar: ObjectId) {
         return;
     }
     let cur = container::current_index(e, bar);
-    for (i, item) in container::items(e, bar).into_iter().enumerate() {
+    for (i, item) in container::each(e, bar).enumerate() {
         if !is_a::<AbstractButton>(e, item) {
             continue;
         }
@@ -330,7 +332,7 @@ fn checked_changed(e: &Engine, bar: ObjectId, item: ObjectId) {
     if !e.untrack(|| flag(e, item, AbstractButton::CHECKED.index)) {
         return;
     }
-    if let Some(i) = container::items(e, bar).iter().position(|x| *x == item) {
+    if let Some(i) = container::each(e, bar).position(|x| x == item) {
         container::set_current(e, bar, i as i32);
     }
 }
