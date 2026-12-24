@@ -266,6 +266,56 @@ Item {
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 
+/// A member bound over an override's value lets go of the override as it
+/// runs. The font's own members are what is there again, though the run still
+/// holds those it was one of: a member written next leaves the others bound.
+#[test]
+fn a_member_that_lets_go_of_its_override_leaves_the_fonts_own_bound() {
+    let h = engine();
+    let root = h.load(
+        r##"import QtQuick
+Item {
+  id: root
+  property int size: 12
+  Item {
+    id: label
+    objectName: "label"
+    property font font
+    font.pixelSize: root.size
+    property alias bold: label.font.bold
+  }
+  function writeIt() { label.bold = true }
+  readonly property string is: [label.font.pixelSize, label.font.bold].join()
+}
+"##,
+    );
+    let e = &h.engine;
+    let is = || h.get(root, "is").to_js_string();
+    let label = h.find(root, "label");
+    let font = e.property_index(label, "font").unwrap();
+    let bold = e.property_index(label, "bold").unwrap();
+    let id = e
+        .push_override_to_let_go(
+            label,
+            font,
+            OverrideContent::Value(Value::Font(Font::default().into())),
+        )
+        .unwrap();
+    e.bind(label, bold, move |e| {
+        e.let_go_override(label, font, id, RestoreMode::BindingOrValue)
+            .unwrap();
+        Value::Bool(true)
+    })
+    .unwrap();
+    h.get(label, "font");
+    assert_eq!(is(), "12,false");
+    e.invoke_by_name(root, "writeIt", &[]).unwrap();
+    assert_eq!(is(), "12,true");
+    h.set(root, "size", Value::Int(24));
+    assert_eq!(is(), "24,true");
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
 /// A cover shows a font over one whose members are bound. What a script
 /// gives another member meanwhile goes on the covered font and is seen once
 /// the cover is off, and the members there go on following.

@@ -16,7 +16,7 @@ use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
 use ljos_ir::{Members, PropertyBinding, SourceSpan};
-use ljos_reactive::OverrideId;
+use ljos_reactive::{Leftover, OverrideId};
 
 use super::reload::in_place::Code;
 use super::{Instance, Target, name_place};
@@ -641,22 +641,20 @@ impl Engine {
             .unwrap_or_default()
     }
 
-    /// The override `id` let go of `at`: members bound over its value are
-    /// now on the layer `to`, if they stay. The binding that was on `to` is
-    /// gone by then, and the members only it held with it: as in Qt, what
-    /// was given over the override's value takes the place of all of them.
-    pub(crate) fn members_let_go(
-        &self,
-        at: (ObjectId, PropIndex),
-        id: OverrideId,
-        to: Option<OverrideId>,
-    ) {
+    /// The override `id` let go of `at`: members bound over its value go
+    /// where `left` says they were left. The binding that was there is gone
+    /// by then, and the members only it held with it: as in Qt, what was
+    /// given over the override's value takes the place of all of them.
+    ///
+    /// Members still alive may be gone all the same: a run of theirs that
+    /// lets go holds them until it ends.
+    pub(crate) fn members_let_go(&self, at: (ObjectId, PropIndex), id: OverrideId, left: Leftover) {
         let all = self.extension::<BoundMembers>();
         let mut of = all.of.borrow_mut();
-        if let Some(left) = of.remove(&(at.0, at.1, Some(id)))
-            && left.strong_count() > 0
+        if let Some(members) = of.remove(&(at.0, at.1, Some(id)))
+            && let Leftover::Left(to) = left
         {
-            of.insert((at.0, at.1, to), left);
+            of.insert((at.0, at.1, to), members);
         }
     }
 
