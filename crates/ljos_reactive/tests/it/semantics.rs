@@ -1189,6 +1189,60 @@ fn where_the_mode_brings_nothing_back_an_owners_content_stays() {
 }
 
 #[test]
+fn a_following_binding_an_owner_leaves_still_only_follows() {
+    let g = Graph::new();
+    let r = g.root();
+    let src = g.property(r, 1).unwrap();
+    let push = |x| {
+        let a = g
+            .push_override_to_let_go(x, OverrideValue::binding(move |g| g.get(src)))
+            .unwrap();
+        g.mark_following(x).unwrap();
+        a
+    };
+
+    // On the property itself, on top.
+    let x = g.property(r, 10).unwrap();
+    let a = push(x);
+    assert_eq!(
+        g.let_go_override(x, a, RestoreMode::None),
+        Ok(Leftover::Left(None))
+    );
+    assert!(g.is_following(x));
+    g.set(src, 2);
+    assert_eq!(g.get(x), 2);
+
+    // On another owner's, under a third override.
+    let x = g.property(r, 10).unwrap();
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(50))
+        .unwrap();
+    let b = push(x);
+    let c = g.push_override(x, OverrideValue::Value(60)).unwrap();
+    assert!(!g.is_following(x));
+    assert_eq!(
+        g.let_go_override(x, b, RestoreMode::None),
+        Ok(Leftover::Left(Some(a)))
+    );
+    g.remove_override(x, c, LET_GO).unwrap();
+    assert!(g.is_following(x));
+
+    // An author's, left where one follows, does not. Only under a cover does
+    // that one outlast the owner's push, which else ends it as a write does.
+    let x = g.binding(r, 0, move |g| g.get(src)).unwrap();
+    g.mark_following(x).unwrap();
+    let cover = g.push_cover(x, OverrideValue::Value(0)).unwrap();
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(50))
+        .unwrap();
+    g.bind(x, move |g| g.get(src) * 100).unwrap();
+    assert_eq!(g.let_go_override(x, a, LET_GO), Ok(Leftover::Left(None)));
+    g.remove_override(x, cover, LET_GO).unwrap();
+    assert_eq!(g.get(x), 200);
+    assert!(!g.is_following(x));
+}
+
+#[test]
 fn an_owner_that_lets_go_as_what_was_given_runs_brings_back_the_propertys_own() {
     let g = Graph::new();
     let r = g.root();
