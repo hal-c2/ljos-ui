@@ -916,13 +916,16 @@ fn waiting(e: &Engine, me: ObjectId) -> bool {
         .is_some_and(|s| s.pending.is_some())
 }
 
+/// Why a router that was told it is going goes nowhere.
+const LET_GO: &str = "it was let go with the tree it is in";
+
 /// Shows a location that is ready, or refuses it when its pages cannot be
 /// made.
 fn commit(e: &Engine, me: ObjectId, p: Prepared) {
     // Told that it is going, it makes no page to show there, and so does
     // not say that it went.
     if e.past_making(me) {
-        return refuse(e, me, "it was let go with the tree it is in");
+        return refuse(e, me, LET_GO);
     }
     let routers = Routers::of(e);
     // Known before anything is taken down: what is shown stays as it is.
@@ -949,7 +952,14 @@ fn commit(e: &Engine, me: ObjectId, p: Prepared) {
         (before, s.history.as_ref().is_some_and(History::can_go_back))
     };
     publish(e, me, Some(&p), can_go_back);
-    if let Err(why) = render(e, me) {
+    // What hears of the location may have let the router go: it shows no
+    // page of it then, and so is not there either.
+    let shown = if e.past_making(me) {
+        Err(LET_GO.to_string())
+    } else {
+        render(e, me)
+    };
+    if let Err(why) = shown {
         // Back where it was, unless what was made went somewhere else
         // meanwhile: that navigation is the router's now.
         let restored = {
