@@ -2019,7 +2019,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 7 errors
         """
 
-    # TypeScript: TS2322 at 3, 6, 9, 12, 15, 21 and 25; 18 is accepted, as no value is of `K1 & K2`. DECISION:
+    # TypeScript: TS2322 at 3, 6, 9, 12, 15, 21 and 24; 18 is accepted, as no value is of `K1 & K2`. DECISION:
     # what a type says of itself inside itself is not yet its own to Ljós (#1626), so 21 alone is not said.
     Scenario: An intersection of types that name themselves is worked out to its end
       Given the file "objects.ts" without its indentation:
@@ -2045,8 +2045,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         interface T1<T> { self: T1<T>; v: T }
         interface T2<T> { self: T2<T>; w: T }
         export const inner = (c: T1<number> & T2<string>): boolean => c.self.self.w
-        type R1 = { self: R1; a: number }
-        type R2 = { self: R2; b: string }
+        type R1 = { self: R1; a: number }; type R2 = { self: R2; b: string }
         type R = R1 & R2
         export const alias = (c: R): boolean => c.b
         export const count: number = 0
@@ -2059,7 +2058,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:9:44: error: this function returns a boolean; this gives it a number [ts-assign-type]
         objects.ts:12:44: error: this function returns a boolean; this gives it a number [ts-assign-type]
         objects.ts:15:44: error: this function returns a string; this gives it a boolean [ts-assign-type]
-        objects.ts:25:41: error: this function returns a boolean; this gives it a string [ts-assign-type]
+        objects.ts:24:41: error: this function returns a boolean; this gives it a string [ts-assign-type]
         2 files, 6 errors, 0 warnings
         ljos: 6 errors
         """
