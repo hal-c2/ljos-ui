@@ -304,6 +304,74 @@ fn compiled_code_that_stops_after_a_write_has_made_nothing_and_the_script_runs_i
     assert_eq!(h.get(root, "order"), Value::from(""));
 }
 
+/// A handler that emits, and writes a number as a text after it.
+const WRITES_TEXT: &str = r#"import QtQuick
+Item {
+    id: root
+    property int count: 0
+    property real r: 0
+    property string order: ""
+    signal ping(int n)
+    onRChanged: { ping(1); order = r }
+    onCountChanged: { ping(1); order = count }
+}
+"#;
+
+static WRITES_TEXT_PROPS: &[PropSite] = &[
+    PropSite {
+        name: "count",
+        kind: Kind::Number,
+        write: false,
+    },
+    PropSite {
+        name: "r",
+        kind: Kind::Number,
+        write: false,
+    },
+    PropSite {
+        name: "order",
+        kind: Kind::String,
+        write: true,
+    },
+];
+
+fn tells_then_writes(f: &Frame<'_>, from: usize) -> Result<Value, Stop> {
+    let o = f.object(0, 0)?;
+    let ping = f.signal(o, 0)?;
+    f.emit(o, ping, &[Value::Real(1.0)])?;
+    let n = f.prop(o, from)?;
+    let n = f.num(o, n)?;
+    let order = f.prop(o, 2)?;
+    f.set(o, order, Value::Real(n))?;
+    Ok(Value::Undefined)
+}
+
+// The run ahead stops at the read after the emit, so the write is first
+// seen by the run that counts, which cannot give way to the script any more.
+#[test]
+fn a_number_written_as_text_after_an_emit_is_the_text_a_script_writes() {
+    let h = engine();
+    h.engine.set_aot_check(false);
+    h.files(&[("Main", WRITES_TEXT)]);
+    register_sites(
+        &h,
+        "Main",
+        WRITES_TEXT_PROPS,
+        &[
+            (8, |f| tells_then_writes(f, 1)),
+            (9, |f| tells_then_writes(f, 0)),
+        ],
+    )
+    .unwrap();
+    let root = made(&h);
+    h.set(root, "r", Value::Real(1_000_000.0));
+    assert_eq!(h.get(root, "order"), Value::from("1e+06"));
+    h.set(root, "count", Value::Int(1_000_000));
+    assert_eq!(h.get(root, "order"), Value::from("1000000"));
+    let stats = h.engine.aot_stats();
+    assert_eq!((stats.runs, stats.fallbacks), (2, 0), "{stats:?}");
+}
+
 /// `MAIN` without what only QuickJS runs (its handlers), so that it loads
 /// with QuickJS kept off; `go()` is on line 10.
 const MAIN_WITHOUT_JS: &str = r#"import QtQuick

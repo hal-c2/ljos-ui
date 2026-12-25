@@ -85,7 +85,15 @@ pub(crate) fn font_base_changed(host: &JsHost) -> Result<(), JsFault> {
 }
 
 fn numbers(kind: ValueKind, of: &[f64]) -> JsValue {
-    JsValue::Typed(kind, of.iter().map(|n| JsValue::Number(*n)).collect())
+    JsValue::Typed(kind, of.iter().map(|n| JsValue::double(*n)).collect())
+}
+
+/// [`numbers`], for a type whose parts are ints.
+fn ints(kind: ValueKind, of: &[i32]) -> JsValue {
+    JsValue::Typed(
+        kind,
+        of.iter().map(|n| JsValue::Number(f64::from(*n))).collect(),
+    )
 }
 
 /// A map a font keeps (`features`) as JS takes it.
@@ -101,7 +109,7 @@ pub(crate) fn to_js(v: &Value) -> Option<JsValue> {
     let f = f64::from;
     Some(match v {
         Value::Point(p) => numbers(POINT, &[p.x, p.y]),
-        Value::IntPoint(p) => numbers(INT_POINT, &[f64::from(p.x), f64::from(p.y)]),
+        Value::IntPoint(p) => ints(INT_POINT, &[p.x, p.y]),
         Value::Size(s) => numbers(SIZE, &[s.width, s.height]),
         Value::Rect(r) => numbers(RECT, &[r.x, r.y, r.width, r.height]),
         Value::Vector2d(p) => numbers(VECTOR2D, &[f(p.x), f(p.y)]),
@@ -112,14 +120,14 @@ pub(crate) fn to_js(v: &Value) -> Option<JsValue> {
             FONT,
             vec![
                 JsValue::String(font.family.to_string()),
-                JsValue::Number(font.point_size),
+                JsValue::double(font.point_size),
                 JsValue::Number(f64::from(font.pixel_size)),
                 JsValue::Number(f64::from(font.weight)),
                 JsValue::Bool(font.italic),
                 JsValue::Bool(font.underline),
                 JsValue::Bool(font.strikeout),
-                JsValue::Number(font.letter_spacing),
-                JsValue::Number(font.word_spacing),
+                JsValue::double(font.letter_spacing),
+                JsValue::double(font.word_spacing),
                 JsValue::Bool(font.scale_with_system),
                 JsValue::Number(f64::from(font.capitalization)),
                 JsValue::Number(f64::from(font.hinting_preference)),
@@ -149,10 +157,7 @@ fn kept(v: Option<&JsValue>) -> Value {
 
 /// What a [`JsValue::Typed`] that came back from JS holds.
 pub(crate) fn from_js(kind: ValueKind, fields: &[JsValue]) -> Value {
-    let n = |i: usize| match fields.get(i) {
-        Some(JsValue::Number(n)) => *n,
-        _ => 0.0,
-    };
+    let n = |i: usize| fields.get(i).and_then(JsValue::as_number).unwrap_or(0.0);
     let s = |i: usize| n(i) as f32;
     let b = |i: usize| matches!(fields.get(i), Some(JsValue::Bool(true)));
     match kind {

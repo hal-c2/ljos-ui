@@ -250,6 +250,11 @@ pub struct Text {
     pub line_count: i32,
     #[ljos(notify, readonly)]
     pub truncated: bool,
+    /// The face and the size the text is set in, which need not be those
+    /// `font` asks for: `{ family, styleName, pixelSize, pointSize, italic,
+    /// weight, bold }`.
+    #[ljos(notify, readonly)]
+    pub font_info: Value,
     /// What the address of an image in the text is relative to.
     #[ljos(notify, reset = BASE_URL_RESET)]
     pub base_url: Url,
@@ -386,6 +391,7 @@ impl Default for Text {
             // Empty text is still one line.
             line_count: 1,
             truncated: false,
+            font_info: Value::Undefined,
             base_url: Url::default(),
             text_format: text_format::AUTO_TEXT,
             // Qt's default, by running qml6.
@@ -547,6 +553,19 @@ pub(crate) fn init_text(engine: &Engine, obj: ObjectId) -> Result<(), EngineErro
             e.bind(obj, p, move |e| natural_alignment(e, obj, p))
         })?;
     }
+    engine.bind_on_read(obj, Text::FONT_INFO.index, |e, obj, p| {
+        let was = RefCell::new(Value::Undefined);
+        e.bind_initial(obj, p, move |e| {
+            let now = shown_font_info(e, obj);
+            // A record equals only itself, so one that says the same is not
+            // given again: it would tell of a change there is not.
+            let mut was = was.borrow_mut();
+            if was.as_map() != now.as_map() {
+                *was = now;
+            }
+            was.clone()
+        })
+    })?;
     // Without layout mirroring the effective alignment is the alignment.
     engine.bind_on_read(
         obj,
@@ -557,6 +576,45 @@ pub(crate) fn init_text(engine: &Engine, obj: ObjectId) -> Result<(), EngineErro
             })
         },
     )
+}
+
+/// `Text.fontInfo` of `obj` (tracked): what its font resolves to, at the
+/// size `fontSizeMode` fits it to.
+fn shown_font_info(engine: &Engine, obj: ObjectId) -> Value {
+    // A font registered later can be the face a family resolves to.
+    crate::font_set::follow(engine);
+    let font = match engine.read(obj, Text::FONT.index) {
+        Value::Font(f) => f,
+        _ => Default::default(),
+    };
+    let fits = engine.read(obj, Text::FONT_SIZE_MODE.index).to_number() as i32
+        != font_size_mode::FIXED_SIZE;
+    let te = text_engine();
+    let style = match fits {
+        false => shown_text_style(engine, &font),
+        true => {
+            // Read before the text engine is held: a document's images and a
+            // binding it reads can ask that engine something.
+            // Where a `lineLaidOut` handler puts the lines changes no size.
+            let t = TextInputs::read_unplaced(engine, obj);
+            match &t.rich {
+                Some(d) => d.shown_style(&mut te.borrow_mut(), &t),
+                None => t.fitted(&mut te.borrow_mut()).into_owned(),
+            }
+        }
+    };
+    let face = te.borrow_mut().face_info(&style);
+    let fields = crate::metrics::shown_as(&font, f64::from(style.pixel_size));
+    // Qt 6.12: each read gives a new object, and what a script writes in one
+    // reaches nothing.
+    engine.copied_on_read(Value::map(
+        [
+            ("family", Value::String(Atom::from(&*face.family))),
+            ("styleName", Value::String(Atom::from(&*face.style_name))),
+        ]
+        .into_iter()
+        .chain(fields),
+    ))
 }
 
 /// `Text.fontSizeMode`.
@@ -742,8 +800,9 @@ pub struct TextInputs {
     /// What a [`SelectionScope`] has selected of the item, in the offsets
     /// of its document, and the colour behind it.
     pub selection: Option<(std::ops::Range<usize>, Color)>,
-    /// The room `fontSizeMode` fits the font to, when it does.
-    pub fit: Option<Fit>,
+    /// The room `fontSizeMode` fits the font to, when it does, which few
+    /// texts have it do.
+    pub fit: Option<Box<Fit>>,
     /// The lines as a `lineLaidOut` handler laid them out, when the text
     /// has one.
     pub(crate) placed: Option<Rc<lines::Placed>>,
@@ -1160,7 +1219,7 @@ fn read_fit(
     obj: ObjectId,
     pad: [f64; 4],
     own: &dyn Fn(bool, PropIndex) -> Option<f64>,
-) -> Option<Fit> {
+) -> Option<Box<Fit>> {
     let mode = engine.read(obj, Text::FONT_SIZE_MODE.index).to_number() as i32;
     let (across, down) = match mode {
         font_size_mode::HORIZONTAL_FIT => (true, false),
@@ -1188,11 +1247,11 @@ fn read_fit(
         let points = engine.read(obj, Text::MINIMUM_POINT_SIZE.index).to_number();
         ljos_runtime::points_to_pixels(points).round()
     };
-    Some(Fit {
+    Some(Box::new(Fit {
         width,
         height,
         smallest,
-    })
+    }))
 }
 
 /// Where the copies of the text in `styleColor` go for a `Text.style`:

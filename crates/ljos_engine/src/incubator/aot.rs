@@ -25,6 +25,7 @@
 //! dynamic list also has what the handlers of an emitted signal did). A
 //! dry run that reads after a write it held back is not compared.
 
+use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -50,7 +51,7 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{MethodIndex, ObjectId, PropIndex, SignalIndex};
 use crate::incubator::Instance;
-use crate::incubator::tier1::{Noted, checked_same, js_text, normal};
+use crate::incubator::tier1::{Noted, Sink, Whole, checked_same, holds_whole, js_text, normal};
 use crate::loader::LoadedFile;
 use crate::meta::{MemberIndex, MetaRef, PropertyFlags};
 use crate::types::TypeTag;
@@ -287,6 +288,8 @@ pub struct Frame<'a> {
     /// The held run is the cross-check's: a read after a held effect
     /// cannot be compared. Ahead of a real run, it reads what was held.
     checking: bool,
+    /// Whether a number it read was a double ([`Frame::known`]).
+    doubles: Cell<bool>,
     /// Loop turns, and when the first look at the clock was.
     turns: Cell<u32>,
     since: Cell<Option<Instant>>,
@@ -443,7 +446,7 @@ impl Frame<'_> {
     }
 
     pub fn arg_num(&self, i: usize) -> Result<f64, Stop> {
-        number(self.arg(i)?).ok_or_else(|| self.stop())
+        self.number_of(self.arg(i)?)
     }
 
     pub fn arg_bool(&self, i: usize) -> Result<bool, Stop> {
@@ -470,8 +473,24 @@ impl Frame<'_> {
     }
 
     pub fn num(&self, o: Obj, p: Prop) -> Result<f64, Stop> {
-        let v = self.read(o, p)?;
-        number(&v).ok_or_else(|| self.stop())
+        self.number_of(&self.read(o, p)?)
+    }
+
+    fn number_of(&self, v: &Value) -> Result<f64, Stop> {
+        self.note_double(v);
+        number(v).ok_or_else(|| self.stop())
+    }
+
+    /// `v` as the code works with it ([`normal`]), its number's kind noted.
+    pub(super) fn taken_in(&self, v: Value) -> Value {
+        self.note_double(&v);
+        normal(self.e, v)
+    }
+
+    fn note_double(&self, v: &Value) {
+        if matches!(v, Value::Real(_)) {
+            self.doubles.set(true);
+        }
     }
 
     pub fn bool(&self, o: Obj, p: Prop) -> Result<bool, Stop> {
@@ -488,8 +507,46 @@ impl Frame<'_> {
         }
     }
 
+    /// What a whole number of the code's is when no script can be asked:
+    /// arithmetic with a double gives a double, so one double read makes
+    /// the numbers that follow doubles.
+    fn known(&self) -> Whole {
+        match self.doubles.get() {
+            true => Whole::Double,
+            false => Whole::Int,
+        }
+    }
+
+    /// `v` as a script would hand it to `to`. One only the script can tell
+    /// ([`Sink::take`]) stops a run with its effects held. A real run is
+    /// past asking: the held one before it may have stopped at a read after
+    /// an effect, and never got this far.
+    fn leaving(&self, to: Sink, v: Value) -> Result<Value, Stop> {
+        let whole = match self.held.is_none() || self.e.without_js() {
+            true => self.known(),
+            false => Whole::Ask,
+        };
+        to.take(v, whole).ok_or_else(|| self.stop())
+    }
+
+    /// The arguments of a call or an emit, as [`Frame::leaving`] has them.
+    pub(super) fn handed_on<'v>(&self, args: &'v [Value]) -> Result<Cow<'v, [Value]>, Stop> {
+        if !args.iter().any(holds_whole) {
+            return Ok(Cow::Borrowed(args));
+        }
+        args.iter()
+            .map(|v| self.leaving(Sink::Kept, v.clone()))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Cow::Owned)
+    }
+
     /// `o.p = v`, made as a script's write is.
     pub fn set(&self, o: Obj, p: Prop, v: Value) -> Result<(), Stop> {
+        let v = match v {
+            // Most writes: what no text can come of in two ways.
+            v if !holds_whole(&v) => v,
+            v => self.leaving(self.e.sink_of(o.0, p.0), v)?,
+        };
         if let Some(held) = &self.held {
             held.borrow_mut().push(Effect::Write(o.0, p.0, v));
             self.made();
@@ -513,6 +570,7 @@ impl Frame<'_> {
 
     /// `o.s(args)`: its handlers run now.
     pub fn emit(&self, o: Obj, s: Sig, args: &[Value]) -> Result<(), Stop> {
+        let args = &self.handed_on(args)?[..];
         if let Some(held) = &self.held {
             held.borrow_mut()
                 .push(Effect::Emit(o.0, s.0, args.to_vec()));
@@ -1086,11 +1144,23 @@ impl Engine {
             handed: RefCell::default(),
             held: held.then(RefCell::default),
             checking: check,
+            doubles: Cell::new(false),
             turns: Cell::new(0),
             since: Cell::new(None),
         };
+        // What a script would hand on of the number compiled code has
+        // (tier1.rs, `Sink`); a handler gives nothing.
+        let given = |v: Value, whole: Whole| match handler {
+            true => Some(v),
+            false => Sink::of(hint).take(v, whole),
+        };
         // Always held first: what stops ahead has done nothing.
         let mut frame = new_frame(true);
+        // The run that counts, once the one ahead has shown it may go on.
+        let for_real = || {
+            let frame = new_frame(false);
+            code(&frame).and_then(|v| given(v, frame.known()).ok_or(Stop::Fallback))
+        };
         if !check {
             let ahead = code(&frame);
             let held = frame
@@ -1098,15 +1168,21 @@ impl Engine {
                 .take()
                 .is_some_and(|h| !h.into_inner().is_empty());
             let done = match ahead {
-                Ok(v) if !held => Ok(v),
+                Ok(v) if !held => {
+                    let whole = match self.without_js() {
+                        true => frame.known(),
+                        false => Whole::Ask,
+                    };
+                    given(v, whole).ok_or(Stop::Fallback)
+                }
                 // Its effects made for real, by a run of its own; one that
                 // throws makes what it made before it threw, as a script
                 // does, and throws again.
-                Ok(_) | Err(Stop::Inconclusive | Stop::Thrown) => code(&new_frame(false)),
+                Ok(_) | Err(Stop::Inconclusive | Stop::Thrown) => for_real(),
                 // A write it held fired no handler and moved no binding, so
                 // what it read after it may never change while it waits:
                 // the real run, with them made, is the one to cut off.
-                Err(Stop::Interrupted) if held => code(&new_frame(false)),
+                Err(Stop::Interrupted) if held => for_real(),
                 Err(stop) => Err(stop),
             };
             return match done {
@@ -1150,7 +1226,7 @@ impl Engine {
         // What a binding reads is what it depends on: the two runs read
         // alike, and the dynamic run's reads are the ones it keeps.
         let spy = if handler { None } else { self.spy_reads() };
-        let done = code(&frame);
+        let done = code(&frame).and_then(|v| given(v, Whole::Ask).ok_or_else(|| frame.stop()));
         let compiled_reads = spy.as_ref().map(|s| self.spied_reads(s, true));
         let held = frame
             .held
@@ -1311,7 +1387,7 @@ impl Engine {
                     .map(|(i, a)| {
                         params
                             .get(i)
-                            .and_then(|(_, t)| t.coerce(a).ok())
+                            .and_then(|(_, t)| t.coerce_argument(a).ok())
                             .unwrap_or_else(|| a.clone())
                     })
                     .collect();

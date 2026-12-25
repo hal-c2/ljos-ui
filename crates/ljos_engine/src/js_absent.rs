@@ -86,6 +86,11 @@ impl Engine {
         false
     }
 
+    /// `v`: this build has no script to read it.
+    pub fn copied_on_read(&self, v: Value) -> Value {
+        v
+    }
+
     /// Always: this build has no JS host.
     pub fn without_js(&self) -> bool {
         true

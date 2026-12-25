@@ -24,7 +24,7 @@ use ljos_text::rich::{
     Block, DocMetrics, DocParams, HAlign, InlineImage, ParseOptions, RichDoc, TextFormat, View,
     default_image_size,
 };
-use ljos_text::{TextEngine, WrapMode};
+use ljos_text::{TextEngine, TextStyle, WrapMode};
 
 use super::{Fit, Text, TextInputs, vertical_offset};
 use crate::enums::align;
@@ -125,6 +125,16 @@ impl RichHandle {
         s.keyboard = false;
     }
 
+    /// The font `t` is laid out in, at the size it was fitted to.
+    pub(crate) fn shown_style(&self, te: &mut TextEngine, t: &TextInputs) -> TextStyle {
+        let mut state = self.0.borrow_mut();
+        state.layout(te, t);
+        match state.fitted {
+            Some((_, Some(px), _)) => crate::text::sized(&t.style, px),
+            _ => t.style.clone(),
+        }
+    }
+
     /// Lays out what `t` changed and says what the document measures.
     pub(crate) fn layout(&self, te: &mut TextEngine, t: &TextInputs) -> DocMetrics {
         self.0.borrow_mut().layout(te, t)
@@ -147,7 +157,7 @@ impl RichState {
             self.fitted = None;
             return self.layout_with(te, &own);
         };
-        let key = (own.clone(), fit.clone());
+        let key = (own.clone(), Fit::clone(fit));
         let px = match &self.fitted {
             Some((k, px, _)) if *k == key => *px,
             _ => {

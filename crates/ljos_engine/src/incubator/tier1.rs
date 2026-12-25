@@ -726,6 +726,96 @@ pub(super) fn signed_zero(v: &Value) -> bool {
     }
 }
 
+/// What the place a value goes to makes of a number. Compiled code has one
+/// kind of number; a script has ints and doubles, and Qt writes the two
+/// differently as text (`1000000`, `1e+06`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sink {
+    /// It becomes text here.
+    Text,
+    /// It is kept as it is, and may become text later.
+    Kept,
+    /// It becomes something the kind of number does not matter to.
+    Other,
+}
+
+impl Sink {
+    pub(super) fn of(ty: &TypeTag) -> Self {
+        match ty {
+            TypeTag::String => Sink::Text,
+            TypeTag::Var | TypeTag::Data | TypeTag::Copied | TypeTag::Promise => Sink::Kept,
+            TypeTag::List(None) => Sink::Kept,
+            TypeTag::List(Some(item)) if item.as_str() == "var" => Sink::Kept,
+            _ => Sink::Other,
+        }
+    }
+
+    /// `v` as it leaves compiled code for this place. `None`: it holds a
+    /// whole number whose text depends on whether a script has it as an int,
+    /// which the script is to say ([`Whole::Ask`]).
+    pub(super) fn take(self, v: Value, whole: Whole) -> Option<Value> {
+        match (self, v) {
+            (Sink::Other, v) => Some(v),
+            (Sink::Text, Value::Real(n)) if !two_texts(n) => Some(Value::Real(n)),
+            (Sink::Text, v @ (Value::List(_) | Value::Map(_))) => Some(v),
+            (_, mut v) => as_script_number(&mut v, whole).then_some(v),
+        }
+    }
+}
+
+/// What a whole number of compiled code is where an int and a double are not
+/// written alike.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Whole {
+    /// The script says: it runs instead.
+    Ask,
+    /// There is no script to ask, or it is too late to.
+    Int,
+    Double,
+}
+
+/// Makes the whole numbers of `v` the ints a script has them as. False when
+/// one could be either, it shows, and the script is to say.
+fn as_script_number(v: &mut Value, whole: Whole) -> bool {
+    match v {
+        Value::Real(n) if crate::types::is_whole_int(*n) => {
+            if whole != Whole::Int && two_texts(*n) {
+                return whole == Whole::Double;
+            }
+            *v = Value::Int(*n as i32);
+            true
+        }
+        Value::List(items) if items.iter().any(holds_whole) => alloc::sync::Arc::make_mut(items)
+            .iter_mut()
+            .all(|v| as_script_number(v, whole)),
+        Value::Map(fields) if fields.iter().any(|(_, v)| holds_whole(v)) => {
+            alloc::sync::Arc::make_mut(fields)
+                .iter_mut()
+                .all(|(_, v)| as_script_number(v, whole))
+        }
+        _ => true,
+    }
+}
+
+/// Whether `v` holds a number an int could be: what [`Sink::take`] looks at.
+pub(super) fn holds_whole(v: &Value) -> bool {
+    match v {
+        Value::Real(n) => crate::types::is_whole_int(*n),
+        Value::List(items) => items.iter().any(holds_whole),
+        Value::Map(fields) => fields.iter().any(|(_, v)| holds_whole(v)),
+        _ => false,
+    }
+}
+
+/// Whether `n` is written one way as an int and another as a double. Only
+/// one with five zeros at its end can be shorter with an exponent.
+fn two_texts(n: f64) -> bool {
+    n != 0.0
+        && n % 100_000.0 == 0.0
+        && crate::types::is_whole_int(n)
+        && crate::role_text::double_text(n).contains('e')
+}
+
 /// Whether there is a JS value in `v`, itself or in a list.
 pub(super) fn has_js(v: &Value) -> bool {
     match v {
@@ -947,7 +1037,7 @@ impl Engine {
         } else {
             None
         };
-        let done = run.run();
+        let done = run.run().and_then(|d| self.leaving(d, hint, b.kind));
         let tier1_reads = spy.as_ref().map(|s| self.spied_reads(s, done.is_some()));
         let Some(done) = done else {
             if let Some(spy) = spy {
@@ -1075,6 +1165,31 @@ impl Engine {
             self.tier1_mismatch(inst, b, &done, js.as_ref(), &seen, reads.as_ref());
         }
         Some(js)
+    }
+
+    /// What a run came to, as a script would hand it on ([`Sink::take`]).
+    fn leaving(&self, done: vm::Done, hint: &TypeTag, kind: BindingKind) -> Option<vm::Done> {
+        let whole = match self.without_js() {
+            true => Whole::Int,
+            false => Whole::Ask,
+        };
+        let value = match kind {
+            // Nothing takes what a handler gives.
+            BindingKind::Handler => done.value,
+            _ => Sink::of(hint).take(done.value, whole)?,
+        };
+        let write = match done.write {
+            Some((o, p, v)) if holds_whole(&v) => Some((o, p, self.sink_of(o, p).take(v, whole)?)),
+            write => write,
+        };
+        Some(vm::Done { value, write })
+    }
+
+    /// What the property `p` of `o` makes of a number.
+    pub(super) fn sink_of(&self, o: ObjectId, p: PropIndex) -> Sink {
+        let store = self.inner.store.borrow();
+        let ty = store.objects.get(o).and_then(|h| h.meta.property(p));
+        ty.map_or(Sink::Other, |info| Sink::of(&info.ty))
     }
 
     fn tier1_mismatch(

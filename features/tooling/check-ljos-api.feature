@@ -2094,6 +2094,26 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 4 errors
         """
 
+    Scenario: What JavaScript gives every object is typed by its bare name too
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function tell(): string { return toString() + toLocaleString() }
+          function ask(): boolean { return hasOwnProperty("x") }
+          function wrong(): number { return toString() }
+          function wronger(): boolean { return hasOwnProperty(true) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:5:38: error: this function returns a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:6:63: error: `v` is a string or a number or a symbol; this gives it a boolean [ts-assign-type]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
   Rule: A file in Qt's QML is not held to it
 
     Scenario: The same script in Qt's QML has nothing to report

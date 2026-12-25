@@ -14,7 +14,15 @@ pub enum JsValue {
     Undefined,
     Null,
     Bool(bool),
+    /// A number. A whole one a script holds as an int; [`JsValue::Double`]
+    /// is the other kind.
     Number(f64),
+    /// A whole number that fits an int but is held as a double: what a
+    /// script reads of a `real` property, and what it works out from one.
+    /// JavaScript cannot tell the two apart, and Qt can: a string property
+    /// given the double 1000000 reads `1e+06`. Made with
+    /// [`JsValue::double`], which leaves every other number a `Number`.
+    Double(f64),
     String(String),
     Array(Vec<JsValue>),
     /// Handle of an Engine object. JS sees the cached wrapper for it.
@@ -43,6 +51,34 @@ pub enum JsValue {
     /// kind's order. What JS sees of it is the kind's business; a kind that
     /// keeps one object per distinct value makes equal values `===`.
     Typed(ValueKind, Vec<JsValue>),
+}
+
+impl JsValue {
+    /// The double `n`: a [`JsValue::Double`] when an int could hold it too.
+    #[inline]
+    pub fn double(n: f64) -> Self {
+        if is_int(n) {
+            JsValue::Double(n)
+        } else {
+            JsValue::Number(n)
+        }
+    }
+
+    /// The number this is, however it is held.
+    #[inline]
+    pub fn as_number(&self) -> Option<f64> {
+        match *self {
+            JsValue::Number(n) | JsValue::Double(n) => Some(n),
+            _ => None,
+        }
+    }
+}
+
+/// Whether an int holds `n` as it is: whole, 32 bits, and not `-0`.
+#[inline]
+#[allow(clippy::float_cmp)]
+pub(crate) fn is_int(n: f64) -> bool {
+    n == f64::from(n as i32) && !(n == 0.0 && n.is_sign_negative())
 }
 
 /// Names a kind of value defined with [`crate::JsHost::define_value_kind`].

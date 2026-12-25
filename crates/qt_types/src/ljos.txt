@@ -5849,6 +5849,7 @@ module Ljos.Ui
 		prop contentHeight QtQml.real named readonly
 		prop lineCount QtQml.int named readonly
 		prop truncated QtQml.bool named readonly
+		prop fontInfo QtQml.var named readonly
 		prop baseUrl QtQml.url named reset
 		prop format TextFormat was=textFormat
 		prop linkColor QtQuick.color named
@@ -5880,6 +5881,7 @@ module Ljos.Ui
 		signal contentHeightChanged
 		signal lineCountChanged
 		signal truncatedChanged
+		signal fontInfoChanged
 		signal baseUrlChanged
 		signal formatChanged
 		signal linkColorChanged
@@ -9689,6 +9691,7 @@ module QtQuick
 		prop contentHeight QtQml.real named readonly
 		prop lineCount QtQml.int named readonly
 		prop truncated QtQml.bool named readonly
+		prop fontInfo QtQml.var named readonly
 		prop baseUrl QtQml.url named reset
 		prop textFormat TextFormat
 		prop linkColor QtQuick.color named
@@ -9720,6 +9723,7 @@ module QtQuick
 		signal contentHeightChanged
 		signal lineCountChanged
 		signal truncatedChanged
+		signal fontInfoChanged
 		signal baseUrlChanged
 		signal textFormatChanged
 		signal linkColorChanged

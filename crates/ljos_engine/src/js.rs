@@ -801,7 +801,7 @@ impl HostObjects for EngineHost {
         let engine = self.engine().ok()?;
         match engine.plain_script_read(u64_to_obj(obj), PropIndex(prop))? {
             Value::Int(i) => Some(ljos_js::PlainValue::Number(f64::from(i))),
-            Value::Real(r) => Some(ljos_js::PlainValue::Number(r)),
+            Value::Real(r) => Some(ljos_js::PlainValue::Double(r)),
             Value::Bool(b) => Some(ljos_js::PlainValue::Bool(b)),
             Value::String(s) => {
                 text(&s);
@@ -819,7 +819,8 @@ impl HostObjects for EngineHost {
     ) -> Option<Result<(), HostError>> {
         let engine = self.engine().ok()?;
         let v = match value {
-            ljos_js::PlainValue::Number(n) => Value::Real(n),
+            ljos_js::PlainValue::Number(n) => crate::types::number_value(n),
+            ljos_js::PlainValue::Double(n) => Value::Real(n),
             ljos_js::PlainValue::Bool(b) => Value::Bool(b),
             ljos_js::PlainValue::Text => return None,
         };
@@ -849,7 +850,8 @@ impl HostObjects for EngineHost {
         // Nearly every write a script makes is of a number, a bool or a
         // text to a plain property, which goes straight to its node.
         let plain = match &value {
-            JsValue::Number(n) => Some(Value::Real(*n)),
+            JsValue::Number(n) => Some(crate::types::number_value(*n)),
+            JsValue::Double(n) => Some(Value::Real(*n)),
             JsValue::Bool(b) => Some(Value::Bool(*b)),
             JsValue::String(s) => Some(Value::String(s.as_str().into())),
             _ => None,
@@ -934,6 +936,7 @@ impl HostObjects for EngineHost {
         // is not what the conversion calls it.
         let from = match &value {
             JsValue::Number(n) if crate::types::is_whole_int(*n) => Some("int"),
+            JsValue::Double(_) => Some("double"),
             JsValue::Null => Some("std::nullptr_t"),
             JsValue::Object(_) => Some("QObject*"),
             JsValue::Handle(r) if scope.wrapped(r).is_some() => Some("QObject*"),
@@ -1105,13 +1108,7 @@ impl HostObjects for EngineHost {
             if engine.flags(id).is_some_and(|f| !f.intersects(may)) {
                 return Err(HostError::msg(INDESTRUCTIBLE));
             }
-            engine.destroy_later(
-                id,
-                args.first().and_then(|a| match a {
-                    JsValue::Number(n) => Some(*n),
-                    _ => None,
-                }),
-            );
+            engine.destroy_later(id, args.first().and_then(JsValue::as_number));
             return Ok(JsValue::Undefined);
         }
         // A function declared in QML gets the caller's array; a native
@@ -1530,6 +1527,17 @@ impl Engine {
         self.inner.js.borrow().is_some()
     }
 
+    /// The record `v` ([`Value::map`]), of which each script read gets an
+    /// object of its own for as long as it is held, where another record is
+    /// one object to every read. Any other value as it is.
+    pub fn copied_on_read(&self, v: Value) -> Value {
+        if let Value::Map(fields) = &v {
+            self.extension::<crate::records::Records>()
+                .copy_each_read(fields);
+        }
+        v
+    }
+
     /// Whether this engine runs as a build without the `js` feature
     /// ([`Engine::set_without_js`]).
     pub fn without_js(&self) -> bool {
@@ -1753,7 +1761,7 @@ impl Engine {
             Value::Null => JsValue::Null,
             Value::Bool(b) => JsValue::Bool(*b),
             Value::Int(i) => JsValue::Number(f64::from(*i)),
-            Value::Real(r) => JsValue::Number(*r),
+            Value::Real(r) => JsValue::double(*r),
             Value::String(s) | Value::Url(s) => JsValue::String(s.to_string()),
             Value::Color(c) => color_to_js(*c),
             Value::Point(_)
@@ -1814,7 +1822,7 @@ impl Engine {
             TypeTag::Bool => Value::Bool(match a {
                 JsValue::Undefined | JsValue::Null => false,
                 JsValue::Bool(b) => *b,
-                JsValue::Number(n) => !(*n == 0.0 || n.is_nan()),
+                JsValue::Number(n) | JsValue::Double(n) => !(*n == 0.0 || n.is_nan()),
                 JsValue::String(s) => !s.is_empty(),
                 _ => true,
             }),
@@ -1879,7 +1887,8 @@ impl Engine {
             JsValue::Undefined => Value::Undefined,
             JsValue::Null => Value::Null,
             JsValue::Bool(b) => Value::Bool(b),
-            JsValue::Number(n) => Value::Real(n),
+            JsValue::Number(n) => crate::types::number_value(n),
+            JsValue::Double(n) => Value::Real(n),
             JsValue::String(s) => Value::String(s.into()),
             JsValue::Array(items) => {
                 let inner = match ty {
@@ -1944,10 +1953,7 @@ impl Engine {
                         Value::Js(JsHandle(r))
                     };
                 }
-                let field = |k: &str| match scope.get_field(&r, k) {
-                    Ok(JsValue::Number(n)) => Some(n),
-                    _ => None,
-                };
+                let field = |k: &str| scope.get_field(&r, k).ok()?.as_number();
                 // A part the object has not keeps what the type has before
                 // it is given anything, as in qml6.
                 let num = |k: &str| field(k).unwrap_or(0.0);
@@ -2011,12 +2017,12 @@ impl Engine {
                                 .collect();
                             f.set_families(&names);
                         }
-                        if let Ok(JsValue::Number(n)) = scope.get_field(&r, "pointSize") {
+                        if let Some(n) = field("pointSize") {
                             f.point_size = n;
                         }
                         // `size` is Ljós's name for the pixel size.
                         for name in ["pixelSize", "size"] {
-                            if let Ok(JsValue::Number(n)) = scope.get_field(&r, name)
+                            if let Some(n) = field(name)
                                 && n >= 1.0
                             {
                                 f.pixel_size = n as i32;
@@ -2079,7 +2085,8 @@ impl Engine {
     /// takes it by copy ([`TypeTag::Copied`]).
     pub(crate) fn copied_to_value(&self, scope: &Scope<'_>, v: JsValue) -> Value {
         match v {
-            JsValue::Number(n) => Value::Real(n),
+            JsValue::Number(n) => crate::types::number_value(n),
+            JsValue::Double(n) => Value::Real(n),
             JsValue::Bool(b) => Value::Bool(b),
             JsValue::String(s) => Value::String(s.into()),
             JsValue::Map(fields) => Value::map(
@@ -2237,10 +2244,10 @@ impl Engine {
                 return Ok(JsValue::Undefined);
             };
             let engine = Engine::from_inner(inner);
-            let level = match args.first() {
-                Some(JsValue::Number(n)) if *n >= 3.0 => LogLevel::Critical,
-                Some(JsValue::Number(n)) if *n >= 2.0 => LogLevel::Warning,
-                Some(JsValue::Number(n)) if *n >= 1.0 => LogLevel::Info,
+            let level = match args.first().and_then(JsValue::as_number) {
+                Some(n) if n >= 3.0 => LogLevel::Critical,
+                Some(n) if n >= 2.0 => LogLevel::Warning,
+                Some(n) if n >= 1.0 => LogLevel::Info,
                 _ => LogLevel::Debug,
             };
             let text = args.get(1).map(|a| scope.display(a)).unwrap_or_default();
@@ -2291,7 +2298,7 @@ impl Engine {
         // The prelude has already brought the channels to sixteen bits.
         let color: HostFn = Rc::new(|_scope, args| {
             let ch = |i: usize| match args.get(i) {
-                Some(JsValue::Number(n)) => n.clamp(0.0, 65535.0) as u16,
+                Some(JsValue::Number(n) | JsValue::Double(n)) => n.clamp(0.0, 65535.0) as u16,
                 _ => 0,
             };
             let channels = [ch(0), ch(1), ch(2), ch(3)];

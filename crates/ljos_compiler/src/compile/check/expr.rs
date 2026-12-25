@@ -1117,7 +1117,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 if own.is_none() && property == DESTROY {
                     return self.forbidden(name, DESTROY_RULE, id.span);
                 }
-                let base = own.map_or(Ty::ERROR, |own| own.ty);
+                // What JavaScript gives every object is the scope object's
+                // by the bare name too.
+                let base = match own {
+                    Some(own) => own.ty,
+                    None => {
+                        builtins::object_member(&mut self.arena, &property).unwrap_or(Ty::ERROR)
+                    }
+                };
                 self.fact(name, None).unwrap_or(base)
             }
             Some(Target::Type(found)) => {

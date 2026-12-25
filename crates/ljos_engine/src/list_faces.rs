@@ -227,11 +227,9 @@ fn entry(e: &Engine, kind: Entry, ty: &TypeTag, from: Origin, v: &Value) -> Valu
         (Entry::String, Origin::Put) => match v {
             Value::String(_) => v.clone(),
             Value::Url(s) => Value::String(s.clone()),
-            Value::Int(_) | Value::Real(_) | Value::Enum(_) | Value::Bool(_) => {
-                Value::String(v.to_js_string())
-            }
-            // A colour's name, a font's text.
-            Value::Color(_) | Value::Font(_) => TypeTag::String
+            Value::Int(_) | Value::Enum(_) | Value::Bool(_) => Value::String(v.to_js_string()),
+            // A double the short way, a colour's name, a font's text.
+            Value::Real(_) | Value::Color(_) | Value::Font(_) => TypeTag::String
                 .coerce(v)
                 .unwrap_or(Value::String(Atom::EMPTY)),
             _ => Value::String(Atom::EMPTY),
@@ -652,10 +650,7 @@ impl Engine {
             let holes: Vec<usize> = match args.get(3) {
                 Some(JsValue::Array(at)) => at
                     .iter()
-                    .filter_map(|i| match i {
-                        JsValue::Number(n) => Some(*n as usize),
-                        _ => None,
-                    })
+                    .filter_map(|i| i.as_number().map(|n| n as usize))
                     .collect(),
                 _ => Vec::new(),
             };

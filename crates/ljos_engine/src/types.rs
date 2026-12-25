@@ -240,8 +240,22 @@ impl TypeTag {
         }
     }
 
+    /// Converts `v` for a parameter of this type, of a method or a signal.
+    /// It is [`TypeTag::coerce`], but that a number is the text JavaScript
+    /// has for it.
+    // Qt 6.11: a double is `1000000` to a string parameter and `1e+06` to a
+    // string property.
+    pub(crate) fn coerce_argument(&self, v: &Value) -> Result<Value, ConvertError> {
+        match (self, v) {
+            (TypeTag::String, Value::Real(_)) => Ok(Value::String(v.to_js_string())),
+            _ => self.coerce(v),
+        }
+    }
+
     /// Converts `v` for assignment to a property of this type. See the
     /// module docs for the rules. Object class checks are the engine's.
+    ///
+    /// [`TypeTag::coerce_argument`] is the one for a parameter.
     pub fn coerce(&self, v: &Value) -> Result<Value, ConvertError> {
         let fail = || Err(ConvertError::new(describe(v), self.qt_name()));
         if matches!(v, Value::Undefined)
@@ -300,11 +314,10 @@ impl TypeTag {
             TypeTag::String => match v {
                 Value::String(_) => v.clone(),
                 Value::Null => Value::String(Atom::EMPTY),
-                // As C++ writes a double that is no number.
-                Value::Real(n) if n.is_nan() => Value::String(Atom::intern("nan")),
-                Value::Real(n) if n.is_infinite() => {
-                    Value::String(Atom::intern(if *n > 0.0 { "inf" } else { "-inf" }))
-                }
+                // Qt 6.11: a double is written as C++ writes it, `1e+06`
+                // and `nan`, where an int is its digits and a script's own
+                // `"" + n` is JavaScript's text.
+                Value::Real(n) => Value::String(Atom::from(crate::role_text::double_text(*n))),
                 // A list is a character for each item: a number's code, a
                 // text's first character, and 0 for anything else.
                 Value::List(items) => Value::String(Atom::from(String::from_utf16_lossy(
@@ -561,7 +574,21 @@ pub(crate) fn describe(v: &Value) -> String {
 
 /// Whether a script's number is one Qt's engine holds as an int.
 pub(crate) fn is_whole_int(n: f64) -> bool {
-    n.fract() == 0.0 && n.abs() <= f64::from(i32::MAX) && !(n == 0.0 && n.is_sign_negative())
+    let held = f64::from(i32::MIN)..=f64::from(i32::MAX);
+    n.fract() == 0.0 && held.contains(&n) && !(n == 0.0 && n.is_sign_negative())
+}
+
+/// A number a script holds as an int, or one no int could hold: the first
+/// is a [`Value::Int`]. What a script holds as a double although an int
+/// could hold it comes as a double, and is a [`Value::Real`]. A
+/// string property writes the two differently ([`TypeTag::coerce`]).
+#[inline]
+pub(crate) fn number_value(n: f64) -> Value {
+    if is_whole_int(n) {
+        Value::Int(n as i32)
+    } else {
+        Value::Real(n)
+    }
 }
 
 /// A value could not be assigned to a typed property or argument.
@@ -758,8 +785,41 @@ qml_value!(copy bool, TypeTag::Bool, |s| Value::Bool(*s), Value::Bool(b) => b);
 qml_value!(copy i32, TypeTag::Int, |s| Value::Int(*s), Value::Int(i) => i);
 qml_value!(copy f64, TypeTag::Real, |s| Value::Real(*s), Value::Real(r) => r);
 qml_value!(copy f32, TypeTag::Real, |s| Value::Real(f64::from(*s)), Value::Real(r) => r as f32);
-qml_value!(Atom, TypeTag::String, |s| Value::String(s.clone()), Value::String(a) => a);
-qml_value!(String, TypeTag::String, |s| Value::String(Atom::new(s)), Value::String(a) => a.to_string());
+
+/// The text a Rust `String` or [`Atom`] is made of. A property's value is
+/// text by now, its write having coerced it; what still comes as a number is
+/// a method's argument.
+fn text_argument(v: &Value) -> Result<Atom, ConvertError> {
+    match TypeTag::String.coerce_argument(v)? {
+        Value::String(a) => Ok(a),
+        _ => unreachable!("coerce returns the tag's own variant"),
+    }
+}
+
+impl LjosValue for Atom {
+    fn type_tag() -> TypeTag {
+        TypeTag::String
+    }
+    fn to_value(&self) -> Value {
+        Value::String(self.clone())
+    }
+    fn from_value(v: &Value) -> Result<Self, ConvertError> {
+        text_argument(v)
+    }
+}
+
+impl LjosValue for String {
+    fn type_tag() -> TypeTag {
+        TypeTag::String
+    }
+    fn to_value(&self) -> Value {
+        Value::String(Atom::new(self))
+    }
+    fn from_value(v: &Value) -> Result<Self, ConvertError> {
+        text_argument(v).map(|a| a.to_string())
+    }
+}
+
 qml_value!(copy Color, TypeTag::Color, |s| Value::Color(*s), Value::Color(c) => c);
 qml_value!(Url, TypeTag::Url, |s| Value::Url(s.0.clone()), Value::Url(u) => Url(u));
 qml_value!(Point, TypeTag::Point, |s| Value::Point(Arc::new(*s)), Value::Point(p) => *p);

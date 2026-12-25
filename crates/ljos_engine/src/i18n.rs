@@ -61,7 +61,7 @@ pub(crate) struct I18nState {
 /// negative one is no count at all (the `%n` stays in the text).
 fn count(n: Option<&JsValue>) -> Option<u32> {
     match n {
-        Some(JsValue::Number(n)) => u32::try_from(crate::to_int32(*n)).ok(),
+        Some(JsValue::Number(n) | JsValue::Double(n)) => u32::try_from(crate::to_int32(*n)).ok(),
         _ => None,
     }
 }
@@ -86,10 +86,7 @@ fn locale_arg(v: Option<&JsValue>) -> Option<&str> {
 
 #[cfg(feature = "js")]
 fn number(v: Option<&JsValue>) -> f64 {
-    match v {
-        Some(JsValue::Number(n)) => *n,
-        _ => f64::NAN,
-    }
+    v.and_then(JsValue::as_number).unwrap_or(f64::NAN)
 }
 
 #[cfg(feature = "js")]
@@ -105,7 +102,7 @@ pub(crate) fn message_call(e: &Engine, a: &[JsValue]) -> String {
         .iter()
         .skip(4)
         .map(|v| match v {
-            JsValue::Number(n) => ljos_i18n::Value {
+            JsValue::Number(n) | JsValue::Double(n) => ljos_i18n::Value {
                 text: crate::number_to_string(*n),
                 number: Some(*n),
             },
@@ -539,7 +536,7 @@ impl Engine {
                 host(|e, a| {
                     let template = string(a.first());
                     let filled = match a.get(1) {
-                        Some(JsValue::Number(n)) => e.arg_number(template, *n),
+                        Some(JsValue::Number(n) | JsValue::Double(n)) => e.arg_number(template, *n),
                         other => {
                             let text = string(other);
                             ljos_i18n::arg::arg(template, text, text)
@@ -568,7 +565,7 @@ impl Engine {
                 "__ljos_argNumber",
                 host(|_, a| {
                     Ok(JsValue::String(match a.first() {
-                        Some(JsValue::Number(n)) => ljos_i18n::arg::number(*n),
+                        Some(JsValue::Number(n) | JsValue::Double(n)) => ljos_i18n::arg::number(*n),
                         _ => String::new(),
                     }))
                 }),

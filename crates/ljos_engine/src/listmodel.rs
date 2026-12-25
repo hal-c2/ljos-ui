@@ -379,16 +379,8 @@ impl ListState {
         match value {
             Value::Int(n) => Value::Real(f64::from(n)),
             Value::Enum(_) => Value::Real(value.to_number()),
-            Value::Map(ref fields) => {
-                // A script reading the row is given a copy each time.
-                #[cfg(feature = "js")]
-                engine
-                    .extension::<crate::records::Records>()
-                    .copy_each_read(fields);
-                #[cfg(not(feature = "js"))]
-                let _ = fields;
-                value
-            }
+            // A script reading the row is given a copy each time.
+            Value::Map(_) => engine.copied_on_read(value),
             Value::List(items) => {
                 let rows: Vec<Entries> = items
                     .iter()
