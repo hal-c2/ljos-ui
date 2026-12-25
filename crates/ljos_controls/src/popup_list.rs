@@ -552,20 +552,14 @@ fn list_of(k: &ListKind, engine: &Engine, owner: ObjectId) -> Option<ObjectId> {
     content_of(k, engine, owner).filter(|c| is_a::<ItemView>(engine, *c))
 }
 
-/// The views that show `delegateModel`, wherever they are.
+/// The views that show the rows of `delegateModel`, wherever they are and
+/// through whatever model hands them on (a `SortFilterProxyModel`).
 fn views_of_rows(engine: &Engine, st: &ListState) -> Vec<ObjectId> {
     let Some(rows) = st.list_rows.borrow().clone() else {
         return Vec::new();
     };
-    let mut views: Vec<ObjectId> = engine
-        .shown_models()
-        .into_iter()
-        .filter(|(view, model)| {
-            std::ptr::addr_eq(Rc::as_ptr(model), Rc::as_ptr(&rows))
-                && is_a::<ItemView>(engine, *view)
-        })
-        .map(|(view, _)| view)
-        .collect();
+    let mut views = engine.views_showing(&*rows);
+    views.retain(|view| is_a::<ItemView>(engine, *view));
     views.sort_unstable();
     views
 }
@@ -968,14 +962,22 @@ fn row_of(k: &ListKind, engine: &Engine, owner: ObjectId, delegate: ObjectId) ->
     let rows = st.list_rows.borrow().clone();
     // The view that shows the row, wherever it is. A row being made has
     // none yet: one of the popup's lists makes it.
-    let shower = rows.and_then(|r| r.delegate_shower(engine, delegate));
+    let shower = rows
+        .as_ref()
+        .and_then(|r| r.delegate_shower(engine, delegate));
     let views = shower.filter(|v| is_a::<ItemView>(engine, *v));
     let lists = list_of(k, engine, owner);
     let inner = st.inner_lists.borrow().clone();
     // Tracked: a delegate the view's pool gives another row tells that
     // row's place.
     let mut views = views.into_iter().chain(lists).chain(inner);
-    if let Some(at) = views.find_map(|v| view_row_of(engine, v, delegate)) {
+    let row_in = |view: ObjectId| {
+        let at = view_row_of(engine, view, delegate)?;
+        // A model between has them in an order of its own.
+        let own = rows.as_ref().and_then(|r| engine.row_shown(view, &**r, at));
+        Some(own.unwrap_or(at))
+    };
+    if let Some(at) = views.find_map(row_in) {
         return Some(at as i32);
     }
     let delegates = st.delegates()?;
