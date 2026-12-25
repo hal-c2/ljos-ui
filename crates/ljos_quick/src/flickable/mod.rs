@@ -132,7 +132,12 @@ pub struct Flickable {
     /// content item, anything else is a resource of the Flickable.
     #[ljos(notify, list, append = flickable_append, insert = flickable_insert)]
     pub flickable_data: LjosList,
-    #[ljos(notify, list, append = flickable_append, insert = flickable_insert)]
+    #[ljos(
+        notify,
+        list,
+        append = flickable_children_append,
+        insert = flickable_insert
+    )]
     pub flickable_children: LjosList,
     #[ljos(notify, readonly)]
     pub origin_x: f64,
@@ -673,9 +678,51 @@ fn ensure_content_item(e: &Engine, f: ObjectId) -> Result<ObjectId, EngineError>
     Ok(ci)
 }
 
-/// The append hook of `flickableData` and `flickableChildren`.
+/// The append hook of `flickableChildren`: an item that is on the content
+/// item already goes to the end, as one given to `children` does.
+fn flickable_children_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    let (e, f) = (cx.engine, cx.this);
+    let Some(ci) = content_item_of(e, f, child)? else {
+        return flickable_append(cx, child);
+    };
+    tree::append_child(e, child, ci)?;
+    // What heard of it on the way may have given it another parent.
+    if e.is_alive(child) && content_item_of(e, f, child)?.is_some() {
+        for list in [
+            Flickable::FLICKABLE_CHILDREN.index,
+            Flickable::FLICKABLE_DATA.index,
+        ] {
+            e.list_remove(f, list, child)?;
+            e.list_push(f, list, child)?;
+        }
+    }
+    Ok(())
+}
+
+/// The content item of `f`, when `child` is one of the items on it.
+fn content_item_of(
+    e: &Engine,
+    f: ObjectId,
+    child: ObjectId,
+) -> Result<Option<ObjectId>, EngineError> {
+    if !is_item(e, child) {
+        return Ok(None);
+    }
+    let on = e.with(child, |i: &Item| i.synced_parent)?;
+    let ci = e.with(f, |fl: &Flickable| fl.state.content_item.get())?;
+    Ok(ci.filter(|ci| on == Some(*ci)))
+}
+
+/// The append hook of `flickableData`, and of `flickableChildren` for what
+/// is not on the content item yet.
 fn flickable_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     let (e, f) = (cx.engine, cx.this);
+    if content_item_of(e, f, child)?.is_some()
+        && e.untrack(|| tree::list(e, f, Flickable::FLICKABLE_DATA.index))
+            .contains(&child)
+    {
+        return Ok(());
+    }
     if is_item(e, child) {
         let ci = ensure_content_item(e, f)?;
         tree::set_parent_item(e, child, Some(ci))?;

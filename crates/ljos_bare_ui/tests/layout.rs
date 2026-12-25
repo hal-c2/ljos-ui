@@ -924,6 +924,32 @@ Item {{
     }
 }
 
+/// Given to the `children` it is in, an item goes to their end; given to
+/// `data` it stays where it is.
+#[test]
+fn a_child_given_to_the_children_it_is_in_goes_last() {
+    let (e, root) = load(&forced_source("Row", r#"Item { objectName: "first" }"#));
+    let [box_, first, second] = ["box", "first", "second"].map(|n| find(&e, root, n));
+    let lists = [
+        ljos_bare_ui::Item::CHILDREN.index,
+        ljos_bare_ui::Item::DATA.index,
+    ];
+    let holds = |order: [ObjectId; 2], what: &str| {
+        let want = Value::list(order.map(Value::Object).to_vec());
+        for list in lists {
+            assert_eq!(e.read(box_, list), want, "{what}");
+        }
+        assert_eq!(e.visual_parent(first), Some(box_), "{what}");
+    };
+    holds([first, second], "declared");
+    e.list_append(box_, lists[1], first).unwrap();
+    holds([first, second], "given to data");
+    e.list_append(box_, lists[0], first).unwrap();
+    holds([second, first], "given to children");
+    e.list_append(box_, lists[0], first).unwrap();
+    holds([second, first], "the last given to children");
+}
+
 /// An item cannot go inside itself: whichever way it is asked, the tree
 /// stays as it was, its `parent` says so, and a box asked to lay out goes
 /// through the tree once.

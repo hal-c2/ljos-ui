@@ -125,10 +125,27 @@ pub(crate) fn data_changed(cx: &Cx, _: PropIndex) {
 /// leaving the parent it had. What is not an item cannot be one.
 pub(crate) fn item_children_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     if is_item(cx.engine, child) {
-        set_parent_item(cx.engine, child, Some(cx.this))
+        append_child(cx.engine, child, cx.this)
     } else {
         Ok(())
     }
+}
+
+/// Makes `child` the last child of `parent`, one it has already too.
+// Qt 6.11: such a child is without a parent on the way, which
+// `onParentChanged` hears; one given to `data` stays where it is.
+pub(crate) fn append_child(
+    engine: &Engine,
+    child: ObjectId,
+    parent: ObjectId,
+) -> Result<(), EngineError> {
+    if engine.with(child, |i: &Item| i.synced_parent)? == Some(parent) {
+        set_parent_item(engine, child, None)?;
+        if !engine.is_alive(child) || !engine.is_alive(parent) {
+            return Ok(());
+        }
+    }
+    set_parent_item(engine, child, Some(parent))
 }
 
 /// The `Item.children` insert hook: [`item_children_append`], right

@@ -999,6 +999,23 @@ impl HostObjects for EngineHost {
         Ok(())
     }
 
+    fn list_left_some_out(&self, obj: u64, prop: u32) {
+        let Ok(engine) = self.engine() else { return };
+        let (id, prop) = engine.redirect(u64_to_obj(obj), PropIndex(prop));
+        let Some(meta) = engine.meta_of(id) else {
+            return;
+        };
+        // Qt 6.11: only a list whose owner puts the items somewhere may
+        // leave some out; `states.push(null)` says nothing.
+        if meta.property(prop).is_some_and(|p| p.list_append.is_some()) {
+            engine.warn(format!(
+                "{}QML {}: List didn't append all objects",
+                engine.declared_at(id).unwrap_or_default(),
+                engine.warning_type_name(id, &meta.name)
+            ));
+        }
+    }
+
     fn list_truncate<'js>(
         &self,
         _scope: &Scope<'js>,
