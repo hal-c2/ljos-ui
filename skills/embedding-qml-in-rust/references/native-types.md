@@ -224,6 +224,10 @@ The `ljos::item` module provides the remaining hooks a custom visual item needs 
 - **Text measurement and display scale:** outside `paint`, measure text with `item::with_text_engine` and `item::text_style` (inside `paint`, the `&mut TextEngine` is passed directly). Read the window's scale factor with `item::device_pixel_ratio`.
 - **Imperative repaints and syntax highlighting:** call `item::repaint` when external state not stored in a reactive property changes, and use `item::set_highlighter` to attach a syntax highlighter to a `TextEdit`.
 
+`ljos::accessible::register_accessible_defaults::<Gauge>(engine, defaults)` says what an item of your type is to a screen reader when its author says nothing: a `Role`, and a name and a description worked out from its properties and told again when those change. What the author writes with `Accessible` wins.
+
+On the web, `ljos::accessible`, `item::with_text_engine`, `Engine::untrack`, `Engine::effect_in` and `Engine::stop_effect` are the same calls. All but `with_text_engine` need a ljos-web runtime that knows them; with an older one the defaults are not told and `effect_in` returns an error.
+
 ## Ahead-of-time compilation and `ljostypes.json`
 
 Because Cargo runs `build.rs` before compiling your crate's library or binary, a build script cannot call your crate's `register` function directly when the native types live in the same crate. Instead, your test suite exports a description of your registered native types to `ljostypes.json`, and `build.rs` compiles your `.ljos` files against that file.

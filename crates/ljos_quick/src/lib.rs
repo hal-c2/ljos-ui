@@ -195,7 +195,7 @@ pub use live_input::{
     unwatch_input, watch_input,
 };
 pub use ljos_a11y::{
-    Accent, ColorScheme, Contrast, DesktopSettings, GlassLook, HostPrefs, SettingValue,
+    Accent, ColorScheme, Contrast, DesktopSettings, GlassLook, HostPrefs, Role, SettingValue,
     SidebarSize, SystemColor, SystemPrefs,
 };
 pub use loader::Loader;

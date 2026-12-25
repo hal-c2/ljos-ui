@@ -1,6 +1,8 @@
 //! The wasm32 side. `__private` is what the macros name and nothing else
 //! should.
 
+pub mod accessible;
+mod effect;
 mod event;
 mod geometry;
 pub mod item;
@@ -17,6 +19,7 @@ pub mod deprecated;
 pub use deprecated::*;
 // rename-qml: keep-end
 
+pub use effect::NodeId;
 pub use list::{ListAppend, ListHooks, ListInsert, ListRemove, LjosList};
 pub use model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey};
 pub use store::{

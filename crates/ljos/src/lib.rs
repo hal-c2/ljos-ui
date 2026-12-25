@@ -188,6 +188,8 @@ pub mod prelude {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub mod accessible;
+#[cfg(not(target_arch = "wasm32"))]
 mod app;
 #[cfg(feature = "build")]
 #[cfg(not(target_arch = "wasm32"))]
@@ -394,7 +396,7 @@ pub use ljos_engine::module;
 #[cfg(not(target_arch = "wasm32"))]
 pub use ljos_engine::update;
 #[cfg(not(target_arch = "wasm32"))]
-pub use ljos_engine::{ComponentSource, Engine, MapSource, ObjectId, ReloadError};
+pub use ljos_engine::{ComponentSource, Engine, MapSource, NodeId, ObjectId, ReloadError};
 /// The headers the shared runtime and its module libraries export for
 /// each other (docs/research/15-runtime-modules.md §3.2): what
 /// `ljos_dylib::export_module!` writes into a module, and what the loader
@@ -682,4 +684,4 @@ pub use {ljos_engine::ReloadFault, ljos_shell::UserQml};
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub use ljos_web;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
-pub use ljos_web::{Engine, ObjectId, engine, item, module, prelude};
+pub use ljos_web::{Engine, NodeId, ObjectId, accessible, engine, item, module, prelude};

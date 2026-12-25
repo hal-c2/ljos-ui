@@ -23,6 +23,14 @@ The rest is in `git log`.
   hand has a `hit_beyond`, false for a node hit in its rectangle alone.
 - A `DropArea` takes no drag over a part of it that the `clip` of an item it
   is in cuts away, as on Qt.
+- `ljos::accessible::register_accessible_defaults::<T>` gives a native type
+  its role, name and description for an assistive technology, with no
+  dependency on `ljos_quick`. What the author says with `Accessible` wins.
+- On the web, a component crate measures text outside a paint with
+  `ljos::item::with_text_engine`, and has `Engine::untrack`,
+  `Engine::effect_in` and `Engine::stop_effect`. `untrack` of a base's
+  properties, effects and the accessible defaults need a ljos-web runtime
+  that knows them. With an older one `effect_in` returns an error.
 - The items of a hidden `Window`, and of one in a hidden or disabled
   `WindowContainer`, keep their `visible` and `enabled`, as on Qt: hiding a
   window no longer makes them read `visible: false`. An animation of an

@@ -514,8 +514,8 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
                 #prv::self_id(self.id)
             }
             #[wasm_bindgen(js_name = __ljos_bind)]
-            pub fn __bind(&self, face: #js) {
-                #prv::bind(self.id, face);
+            pub fn __bind(&self, face: #js, tools: #js) {
+                #prv::bind(self.id, face, &tools);
             }
             #[wasm_bindgen(js_name = __ljos_listen)]
             pub fn __listen(&self, listener: #prv::js_sys::Function) {

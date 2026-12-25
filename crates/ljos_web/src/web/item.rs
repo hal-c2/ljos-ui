@@ -27,6 +27,7 @@ pub use super::geometry::{
 };
 pub use super::text::{
     ElideMode, LayoutParams, Line, LineRun, TextEngine, TextLayout, TextStyle, WrapMode,
+    with_text_engine,
 };
 pub use ljos_render::{
     Border, Brush, BrushGradient, Decorations, DisplayList, DisplayListBuilder, DrawOp, FillRule,
@@ -119,6 +120,7 @@ const PAINT: u32 = 1;
 const POINTER: u32 = 2;
 const WHEEL: u32 = 4;
 const KEY: u32 = 8;
+const ACCESSIBLE: u32 = 16;
 
 type Painter = fn(&Rc<dyn ItemPaint>, &Ctx, f64, f64);
 
@@ -147,13 +149,17 @@ pub(super) fn hooks_bits(id: ObjectId) -> u32 {
     bit(h.read.is_some(), PAINT)
         | bit(h.pointer.is_some(), POINTER)
         | bit(h.wheel.is_some(), WHEEL)
+        | bit(super::accessible::has_defaults(id), ACCESSIBLE)
         | bit(h.key.is_some(), KEY)
 }
 
 fn draw(paint: &Rc<dyn ItemPaint>, ctx: &Ctx, width: f64, height: f64) {
     let mut out = DisplayListBuilder::new();
-    let mut text = TextEngine::new();
-    paint.paint(kurbo::Size::new(width, height), &mut text, &mut out);
+    let size = kurbo::Size::new(width, height);
+    if with_text_engine(|text| paint.paint(size, text, &mut out)).is_none() {
+        // Asked for from inside another's `f`, which holds the engine.
+        paint.paint(size, &mut TextEngine::new(), &mut out);
+    }
     replay(ctx, out.finish().ops());
 }
 

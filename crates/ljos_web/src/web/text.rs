@@ -1,6 +1,7 @@
 //! Text as the browser lays it out (A22): the shape of `ljos_text`'s, so a
 //! hook compiles as it is, without linking a shaper and fonts.
 
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use js_sys::Reflect;
@@ -97,6 +98,21 @@ pub struct TextLayout {
 #[derive(Debug)]
 pub struct TextEngine {
     ctx: Ctx,
+}
+
+thread_local! {
+    static SHARED: RefCell<Option<TextEngine>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` with the engine paints lay text out with, so what `f` measures
+/// is what they draw: for measuring outside `ItemPaint::paint`. As
+/// natively, `None` inside a paint, which is lent the engine as its
+/// argument, and from inside another `f`.
+pub fn with_text_engine<R>(f: impl FnOnce(&mut TextEngine) -> R) -> Option<R> {
+    SHARED.with(|shared| {
+        let mut engine = shared.try_borrow_mut().ok()?;
+        Some(f(engine.get_or_insert_with(TextEngine::new)))
+    })
 }
 
 fn number(of: &JsValue, name: &str) -> f64 {
