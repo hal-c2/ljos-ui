@@ -2094,6 +2094,40 @@ Feature: Qt's QML lowered to Ljós's API
         MultiEffect { shadowEnabled: true }
         """
 
+    # A file renamed has its new name written where another gives it. One the author is told is
+    # kept is not written for that either, so the file it names stays, name and all.
+    @ljos-only @headless
+    Scenario: A file named in one kept for its taken `.ljos` name keeps its name
+      Given the file "app/Main.qml":
+        """qml
+        import QtQuick
+        Item { property url at: "Swatch.qml" }
+        """
+      And the file "app/Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item { }
+        """
+      And the file "app/Swatch.qml":
+        """qml
+        import QtQuick
+        Rectangle { color: "red" }
+        """
+      When the author runs "ljos migrate --write app"
+      Then the command's output mentions "app/Main.qml: it is not written, as Main.ljos is in the way; app/Swatch.qml, which it names, is left as it is"
+      And the command's output mentions "2 files, 0 lowered, 1 kept"
+      And the command exits with status 2
+      And the file "app/Main.qml" is:
+        """qml
+        import QtQuick
+        Item { property url at: "Swatch.qml" }
+        """
+      And the file "app/Swatch.qml" is:
+        """qml
+        import QtQuick
+        Rectangle { color: "red" }
+        """
+
   Rule: Files are written together, or not at all
 
     # Written and not renamed, the file would be Ljós's API in a `.qml` file, which does not run
