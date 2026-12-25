@@ -8,10 +8,10 @@
 //! reads the signal every time. Three named functions a read cost half of
 //! such an emit.
 
-use rquickjs::{Exception, Object, Value, qjs};
+use rquickjs::{Exception, Function, Object, Value, qjs};
 
-use super::{HostState, Scope, SignalDef, raw_accessor, raw_entry, raw_in, raw_out};
-use crate::{JsRef, JsValue};
+use super::{HostState, JsHost, Scope, SignalDef, raw_accessor, raw_entry, raw_in, raw_out};
+use crate::{JsFault, JsRef, JsValue};
 
 /// The signal an object of the class emits: its opaque.
 struct Target {
@@ -130,15 +130,35 @@ unsafe extern "C" fn get(
     // with; the new object owns the box from here.
     unsafe {
         let signal = super::prop_id(data);
-        raw_accessor(ctx, this, |scope, _, obj| {
-            let proto = qjs::JS_GetFunctionProto(ctx);
-            let o = qjs::JS_NewObjectProtoClass(ctx, proto, scope.state.signal_class);
-            qjs::JS_FreeValue(ctx, proto);
-            if qjs::JS_IsException(o) {
-                return Err(rquickjs::Error::Exception);
-            }
-            qjs::JS_SetOpaque(o, Box::into_raw(Box::new(Target { obj, signal })).cast());
-            Ok(o)
+        raw_accessor(ctx, this, |scope, _, obj| read(scope, obj, signal))
+    }
+}
+
+/// A new object of the class for `signal` of `obj`, the caller's.
+fn read(scope: &Scope<'_>, obj: u64, signal: u32) -> rquickjs::Result<qjs::JSValue> {
+    let ctx = scope.ctx.as_raw().as_ptr();
+    // SAFETY: the context is entered; the new object owns the box.
+    unsafe {
+        let proto = qjs::JS_GetFunctionProto(ctx);
+        let o = qjs::JS_NewObjectProtoClass(ctx, proto, scope.state.signal_class);
+        qjs::JS_FreeValue(ctx, proto);
+        if qjs::JS_IsException(o) {
+            return Err(rquickjs::Error::Exception);
+        }
+        qjs::JS_SetOpaque(o, Box::into_raw(Box::new(Target { obj, signal })).cast());
+        Ok(o)
+    }
+}
+
+impl JsHost {
+    /// Gives scripts the function `name`: what reading a signal of an
+    /// object gives, by the object and the signal's id
+    /// ([`HostObjects::emit`](crate::HostObjects::emit)), for one that no
+    /// member of the object's is. `undefined` for anything but an object of
+    /// the host's.
+    pub fn set_signal_reader(&self, name: &str) -> Result<(), JsFault> {
+        self.enter("set_signal_reader", self.cfg.load_slice, |scope| {
+            scope.install_signal_reader(name)
         })
     }
 }
@@ -270,6 +290,27 @@ unsafe extern "C" fn connect(
 }
 
 impl<'js> Scope<'js> {
+    fn install_signal_reader(&self, name: &str) -> rquickjs::Result<()> {
+        let state = std::rc::Rc::downgrade(&self.state);
+        let f = Function::new(
+            self.ctx.clone(),
+            move |ctx: rquickjs::Ctx<'js>, of: Value<'js>, signal: f64| {
+                let Some(state) = state.upgrade() else {
+                    return Err(Exception::throw_message(&ctx, "JS host was dropped"));
+                };
+                let scope = Scope { ctx, state };
+                let of = scope.from_value(&of)?;
+                let Some(obj) = scope.object_of(&of) else {
+                    return Ok(Value::new_undefined(scope.ctx.clone()));
+                };
+                let read = read(&scope, obj, signal as u32)?;
+                // SAFETY: the value is new, and this one frees it.
+                Ok(unsafe { Value::from_raw(scope.ctx.clone(), read) })
+            },
+        )?;
+        self.ctx.globals().set(name, f)
+    }
+
     /// Whether two reads denote one signal, although each is a new function.
     pub fn same_signal(&self, a: &JsRef, b: &JsRef) -> bool {
         let (Ok(a), Ok(b)) = (self.restore(a), self.restore(b)) else {

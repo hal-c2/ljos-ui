@@ -20,6 +20,7 @@ use slotmap::{SlotMap, new_key_type};
 mod answer;
 mod direct;
 mod live_list;
+mod namespace;
 mod signal_fn;
 mod snapshot;
 pub use direct::{DirectCall, DirectParam};
@@ -406,6 +407,8 @@ pub(crate) struct HostState {
     /// The class of what a script reads of a signal's handler.
     handler_class: rquickjs::qjs::JSClassID,
     connect_installed: Cell<bool>,
+    /// The class of a global with constants ([`JsHost::set_namespace`]).
+    namespace_class: rquickjs::qjs::JSClassID,
     /// The functions of [`JsHost::set_global_function`], by the `magic`
     /// QuickJS calls them with.
     globals: RefCell<Vec<HostFn>>,
@@ -2156,6 +2159,10 @@ impl JsHost {
         let (signal_class, handler_class) =
             unsafe { signal_fn::register(rquickjs::qjs::JS_GetRuntime(raw.as_ptr())) }
                 .ok_or(rquickjs::Error::Allocation)?;
+        // SAFETY: as above.
+        let namespace_class =
+            unsafe { namespace::register(rquickjs::qjs::JS_GetRuntime(raw.as_ptr())) }
+                .ok_or(rquickjs::Error::Allocation)?;
         // One of the atoms QuickJS is made with, so it is never freed.
         // SAFETY: the context is alive.
         let length_atom = unsafe { rquickjs::qjs::JS_NewAtom(raw.as_ptr(), c"length".as_ptr()) };
@@ -2191,6 +2198,7 @@ impl JsHost {
             signal_class,
             handler_class,
             connect_installed: Cell::new(false),
+            namespace_class,
         });
         // SAFETY: the context is alive; the raw accessors read it back as a
         // `Weak` (raw_state), and `Drop` takes it out before the context goes.

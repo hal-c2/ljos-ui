@@ -10798,6 +10798,14 @@ static int delete_property(JSContext *ctx, JSObject *p, JSAtom atom)
     uint32_t lpr_idx;
     intptr_t h, h1;
 
+    /* Ljós: the class deletes its own names, kept on the object or not,
+       where it has a way to */
+    if (unlikely(js_class_own_flags(ctx, p, atom) >= 0)) {
+        const JSClassExoticMethods *em = ctx->rt->class_array[p->class_id].exotic;
+        if (em && em->delete_property)
+            return em->delete_property(ctx, JS_MKPTR(JS_TAG_OBJECT, p), atom);
+    }
+
  redo:
     sh = p->shape;
     h1 = hash_atom(atom, sh->prop_hash_mask);
@@ -20260,7 +20268,9 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                 if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {
                     p = JS_VALUE_GET_OBJ(obj);
                     prs = find_own_property(&pr, p, atom);
-                    if (!prs)
+                    /* Ljós: a kept value of the class's is written through
+                       the class */
+                    if (!prs || unlikely(js_class_own_flags(ctx, p, atom) >= 0))
                         goto put_field_slow_path;
                     if (likely((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE |
                                               JS_PROP_LENGTH)) == JS_PROP_WRITABLE)) {
