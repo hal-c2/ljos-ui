@@ -7,7 +7,7 @@ import Ljos.WebRtc
 
 PeerConnection {
     id: peer
-    required property PeerConnection other
+    required property Peer other
     property DataChannel channel
     property int offer: -1
     property int answer: -1

@@ -64,6 +64,31 @@ struct Place<'a> {
     /// It is a native property that `undefined` resets: it is given
     /// `undefined` as well as its type, and reads as its type after.
     resets: bool,
+    /// What reading it gives where no fact says more: what an index
+    /// signature has at a key may be missing.
+    reads: Ty,
+    /// The further index signatures the key writes into, which hold what
+    /// it is given too.
+    also: Vec<Ty>,
+}
+
+/// How a script writes a member.
+#[derive(Clone, Copy)]
+enum Writing<'b, 'a> {
+    /// `o.a = value`.
+    Value(&'b Expression<'a>),
+    /// `[o.a] = …`, `({ v: o.a } = …)`, `for (o.a of …)`: what it is given
+    /// is a part of a value.
+    Taken,
+    /// `o.a += 1`, `o.a++`: it is read too.
+    Change,
+}
+
+/// What an array's pattern takes from one place of a value.
+struct Taken {
+    ty: Ty,
+    /// It may be missing, whatever `ty` says: an array may end before it.
+    lacks: bool,
 }
 
 /// The names a key written in brackets, in a pattern or before `in` may be,
@@ -135,6 +160,45 @@ pub(super) enum Said {
     Returns,
     /// What `satisfies` names.
     Satisfies,
+}
+
+/// Whether `target` takes a value apart.
+fn is_pattern(target: &AssignmentTarget<'_>) -> bool {
+    matches!(
+        target,
+        AssignmentTarget::ArrayAssignmentTarget(_) | AssignmentTarget::ObjectAssignmentTarget(_)
+    )
+}
+
+/// The element at `at` of `value`, an array written in place, where nothing
+/// spread before it says it is another.
+fn written_element<'b, 'a>(value: &'b Expression<'a>, at: usize) -> Option<&'b Expression<'a>> {
+    let Expression::ArrayExpression(array) = value.without_parentheses() else {
+        return None;
+    };
+    let spread = array
+        .elements
+        .iter()
+        .take(at)
+        .any(|element| matches!(element, ArrayExpressionElement::SpreadElement(_)));
+    (!spread).then(|| array.elements.get(at)?.as_expression())?
+}
+
+/// The value the member `name` of `value`, an object written in place, is
+/// given last, where no spread or computed key after it may write it again.
+fn written_member<'b, 'a>(value: &'b Expression<'a>, name: &str) -> Option<&'b Expression<'a>> {
+    let Expression::ObjectExpression(object) = value.without_parentheses() else {
+        return None;
+    };
+    for property in object.properties.iter().rev() {
+        let ObjectPropertyKind::ObjectProperty(property) = property else {
+            return None;
+        };
+        if property.key.static_name()? == name {
+            return (property.kind == PropertyKind::Init).then_some(&property.value);
+        }
+    }
+    None
 }
 
 impl Said {
@@ -603,22 +667,32 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             for (p, param) in params.items.iter().zip(&list) {
                 // A `NoInfer<T>` is a `T` to the body.
                 let ty = checker.arena.open(param.ty);
+                let annotated = p.type_annotation.is_some();
                 let inner = match &p.initializer {
-                    Some(initializer) => {
+                    Some(initializer) if ty == Ty::ERROR => {
                         let given = checker.default_value(initializer, ty, Some(ty));
-                        if ty == Ty::ERROR {
-                            checker.arena.widen(given)
-                        } else {
-                            ty
-                        }
+                        checker.arena.widen(given)
                     }
+                    Some(initializer) => checker.held_default(initializer, ty, ty, &p.pattern),
                     None => ty,
                 };
-                checker.bind_pattern(&p.pattern, inner, Binding::Param);
+                if let BindingPattern::BindingIdentifier(id) = &p.pattern
+                    && inner != ty
+                    && ty != Ty::ERROR
+                {
+                    // It starts as what the default leaves, and may be
+                    // assigned all its type says.
+                    let name = id.name.as_str();
+                    let local = checker.bind(name, ty, Binding::Param);
+                    checker.push_fact(name, Some(local), inner, ty);
+                } else {
+                    checker.bind_pattern(&p.pattern, inner, Binding::Param, annotated);
+                }
             }
             if let (Some(rest), Some(elem)) = (&params.rest, rest) {
                 let all = checker.arena.array(elem, true);
-                checker.bind_pattern(&rest.rest.argument, all, Binding::Param);
+                let annotated = rest.type_annotation.is_some();
+                checker.bind_pattern(&rest.rest.argument, all, Binding::Param, annotated);
             }
             checker.fns.push(FnCtx {
                 ret: declared,
@@ -1967,15 +2041,31 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 return self.member(mutable, name);
             }
         }
-        if self.script_member(receiver, name, named) {
+        if self.refuse_lacking(receiver, (name, named), object) {
             return Ty::ERROR;
         }
+        self.member(receiver, name)
+    }
+
+    /// Whether a value of type `receiver`, written as `object`, is not
+    /// known to have the member `name`, written at `named`, which is
+    /// reported: reading one and writing one ask here.
+    fn refuse_lacking(
+        &mut self,
+        receiver: Ty,
+        (name, named): (&str, Span),
+        object: &Expression<'a>,
+    ) -> bool {
+        if self.script_member(receiver, name, named) {
+            return true;
+        }
+        let parts = self.arena.members(receiver);
         for &part in &parts {
             if let Some(index) = self.module_of(part)
                 && self.exported(index, name).0.is_none()
             {
                 self.not_exported(index, name, Space::Value, named);
-                return Ty::ERROR;
+                return true;
             }
         }
         for part in parts {
@@ -2010,10 +2100,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     Kind::Unknown | Kind::NonNullish | Kind::Null => object.span(),
                     _ => named,
                 };
-                return self.untyped(name, &fix, at);
+                self.untyped(name, &fix, at);
+                return true;
             }
         }
-        self.member(receiver, name)
+        false
     }
 
     /// What is said of a name `part` does not have. An enum has keys, not
@@ -6306,74 +6397,25 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     self.expr(&assignment.right, None);
                     return self.name(id);
                 }
-                // The further index signatures a key writes into.
-                let mut also: Vec<Ty> = Vec::new();
                 let place = match &assignment.left {
                     AssignmentTarget::AssignmentTargetIdentifier(id) => self.place_name(id),
-                    AssignmentTarget::StaticMemberExpression(m) => {
-                        let mut short = false;
-                        let outer = self.ended.take();
-                        let object = self.link(&m.object, &mut short);
-                        self.end_chain(outer);
-                        let name = m.property.name.as_str();
-                        self.renamed_write(object, name, m);
-                        if self.refuse_member(object, name, m.property.span)
-                            || self.write_member(object, name, m.property.span, m.span)
-                        {
-                            return self.expr(&assignment.right, None);
-                        }
-                        if assignment.operator == AssignmentOperator::Assign
-                            && self.worker_module_write(object, name, &assignment.right)
-                        {
-                            return self.expr(&assignment.right, None);
-                        }
-                        // A key after a dot is a string literal key, and
-                        // goes into each index signature of it, as in
-                        // brackets.
-                        let literal = self.arena.str(name);
-                        also = self.index_writes(object, literal);
-                        let key = self
-                            .root_local(&m.object)
-                            .map(|local| (self.text(m.span), local));
-                        self.place_member(object, name, key)
-                    }
-                    AssignmentTarget::ComputedMemberExpression(m) => {
-                        let object = self.expr(&m.object, None);
-                        let index = self.expr(&m.expression, None);
-                        let key = m.expression.span();
-                        if self.script_index(object, &m.expression)
-                            || self.unknown_object(object, &m.object)
-                            || self.refuse_key(object, index, key)
-                            || self.write_key(object, index, key, m.span)
-                            || self.write_index(object, index, m.object.span())
-                        {
-                            return self.expr(&assignment.right, None);
-                        }
-                        also = self.index_writes(object, index);
-                        let ty = self.index(object, index, m.span, key, &mut Reads::default());
-                        let ty = self.arena.without_undefined(ty);
-                        // Named by what is written, so the value given is
-                        // checked against what the key holds, as tsc does.
-                        Some(Place {
-                            name: self.text(m.span).to_string(),
-                            word: self.word(ty),
-                            ty,
-                            key: None,
-                            exact: None,
-                            resets: false,
-                        })
-                    }
                     // JavaScript evaluates the value before the target's
                     // defaults, so what it reads is narrowed as before them.
-                    target => {
-                        // An array written in place is a tuple to an array's
-                        // pattern, as TypeScript has it: how many elements
-                        // it has says which defaults may run.
-                        let want = matches!(target, AssignmentTarget::ArrayAssignmentTarget(_))
-                            .then(|| self.arena.tuple(Vec::new(), false));
-                        let given = self.expr(&assignment.right, want);
-                        self.pattern_writes(target, given);
+                    target @ (AssignmentTarget::ArrayAssignmentTarget(_)
+                    | AssignmentTarget::ObjectAssignmentTarget(_)) => {
+                        let want = self.pattern_want(target);
+                        let given = self.expr(&assignment.right, Some(want));
+                        self.pattern_writes(target, given, Some(&assignment.right));
                         return given;
+                    }
+                    target => {
+                        let write = match assignment.operator {
+                            AssignmentOperator::Assign => Writing::Value(&assignment.right),
+                            _ => Writing::Change,
+                        };
+                        target
+                            .as_member_expression()
+                            .and_then(|member| self.member_target(member, write))
                     }
                 };
                 let Some(place) = place else {
@@ -6385,11 +6427,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         let want = place.exact.unwrap_or(place.ty);
                         let given =
                             self.placed(target, |this| this.expr(&assignment.right, Some(want)));
-                        if let Some(exact) = place.exact
-                            && self.arena.has_undefined(given)
-                            && !self.arena.has_undefined(exact)
-                        {
-                            self.optional_exact(&place.name, assignment.left.span());
+                        if self.left_undefined(&place, given, assignment.left.span()) {
                             return given;
                         }
                         given
@@ -6433,59 +6471,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         }
                     }
                 };
-                if !place.name.is_empty() {
-                    let takes = if place.resets {
-                        self.arena.or(place.ty, Ty::UNDEFINED)
-                    } else {
-                        place.ty
-                    };
-                    let said = Said::Named(place.name.to_string());
-                    let before = self.reported();
-                    if !self.excess(&assignment.right, takes, given, &said)
-                        && !self.elaborate(&assignment.right, takes, given, &said)
-                    {
-                        // Said at the target, as TypeScript says it.
-                        self.check_assign_at(
-                            &place.name,
-                            takes,
-                            &place.word,
-                            given,
-                            assignment.right.span(),
-                            assignment.left.span(),
-                        );
-                    }
-                    // A key more than one index signature covers is written
-                    // as each of them at once; the first it fails is said,
-                    // at the target as the one above is.
-                    for value in also {
-                        if self.reported() != before {
-                            break;
-                        }
-                        let word = self.word(value);
-                        self.check_assign_at(
-                            &place.name,
-                            value,
-                            &word,
-                            given,
-                            assignment.right.span(),
-                            assignment.left.span(),
-                        );
-                    }
-                }
-                if let Some((key, local)) = place.key {
-                    // A reset is not held: the property reads as its type
-                    // again (a size as its implicit size), not undefined.
-                    let now = if place.resets && self.arena.has_undefined(given) {
-                        place.ty
-                    } else {
-                        self.narrowed(place.ty, given)
-                    };
-                    let fact = Fact {
-                        key,
-                        local,
-                        ty: now,
-                        base: place.ty,
-                    };
+                let at = assignment.left.span();
+                self.write_place(&place, given, Some(&assignment.right), true, at);
+                if let Some(fact) = self.written_fact(&place, given) {
                     self.facts.push(fact);
                     self.assigned.push(fact);
                 }
@@ -6865,41 +6853,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         self.constant_write(id);
                         self.name(id)
                     }
-                    target => match target.as_member_expression() {
-                        Some(member) => {
-                            let object = self.expr(member.object(), None);
-                            match member {
-                                MemberExpression::StaticMemberExpression(m) => {
-                                    let named = m.property.span;
-                                    let name = m.property.name.as_str();
-                                    if self.refuse_member(object, name, named)
-                                        || self.write_member(object, name, named, m.span)
-                                    {
-                                        Ty::ERROR
-                                    } else {
-                                        self.member_let(object, (name, named), &m.object)
-                                    }
-                                }
-                                MemberExpression::ComputedMemberExpression(m) => {
-                                    let index = self.expr(&m.expression, None);
-                                    let key = m.expression.span();
-                                    if self.script_index(object, &m.expression)
-                                        || self.unknown_object(object, &m.object)
-                                        || self.refuse_key(object, index, key)
-                                        || self.write_key(object, index, key, m.span)
-                                        || self.write_index(object, index, m.object.span())
-                                    {
-                                        Ty::ERROR
-                                    } else {
-                                        let mut reads = Reads::default();
-                                        self.index(object, index, m.span, key, &mut reads)
-                                    }
-                                }
-                                MemberExpression::PrivateFieldExpression(_) => Ty::ERROR,
-                            }
-                        }
-                        None => Ty::ERROR,
-                    },
+                    target => target
+                        .as_member_expression()
+                        .and_then(|member| self.member_target(member, Writing::Change))
+                        .map_or(Ty::ERROR, |place| {
+                            place
+                                .key
+                                .and_then(|(key, local)| self.fact(key, local))
+                                .unwrap_or(place.reads)
+                        }),
                 };
                 self.need_number(update.operator.as_str(), ty, update.argument.span());
                 Ty::NUMBER
@@ -7949,18 +7911,174 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             .any(|name| self.refuse_member(receiver, name, span))
     }
 
-    /// `refuse_member` for `member` of `object` where it is written to.
-    fn refuse_target(&mut self, object: Ty, member: &MemberExpression<'a>) -> bool {
+    /// The place a write to `member` goes to, its object and its key read.
+    /// Every form that writes a member asks here (`o.a = …`, `o.a += …`,
+    /// `o.a++`, a pattern, a loop's head), so that none writes what another
+    /// refuses. `None` where what refuses the write is said, or nothing is
+    /// known to hold the value to.
+    fn member_target(
+        &mut self,
+        member: &MemberExpression<'a>,
+        write: Writing<'_, 'a>,
+    ) -> Option<Place<'a>> {
         match member {
             MemberExpression::StaticMemberExpression(m) => {
-                self.refuse_member(object, m.property.name.as_str(), m.property.span)
+                let mut short = false;
+                let outer = self.ended.take();
+                let object = self.link(&m.object, &mut short);
+                self.end_chain(outer);
+                let object = self.defined(object, m.object.span());
+                let name = m.property.name.as_str();
+                let named = m.property.span;
+                self.renamed_write(object, name, m);
+                if self.refuse_member(object, name, named)
+                    || self.write_member(object, name, named, m.span)
+                {
+                    return None;
+                }
+                let value = match write {
+                    Writing::Value(value) => Some(value),
+                    Writing::Taken | Writing::Change => None,
+                };
+                if !matches!(write, Writing::Change)
+                    && self.worker_module_write(object, name, value, m.span)
+                {
+                    return None;
+                }
+                if self.refuse_lacking(object, (name, named), &m.object) {
+                    return None;
+                }
+                let key = self
+                    .root_local(&m.object)
+                    .map(|local| (self.text(m.span), local));
+                let mut place = self.place_member(object, name, key)?;
+                // A key after a dot is a string literal key, and goes into
+                // each index signature of it, as in brackets.
+                let literal = self.arena.str(name);
+                place.also = self.index_writes(object, literal);
+                Some(place)
             }
             MemberExpression::ComputedMemberExpression(m) => {
-                let key = self.expr(&m.expression, None);
-                self.refuse_key(object, key, m.expression.span())
+                let object = self.expr(&m.object, None);
+                let object = self.defined(object, m.object.span());
+                let index = self.expr(&m.expression, None);
+                let key = m.expression.span();
+                if self.script_index(object, &m.expression)
+                    || self.unknown_object(object, &m.object)
+                    || self.refuse_key(object, index, key)
+                    || self.write_key(object, index, key, m.span)
+                    || self.write_index(object, index, m.object.span())
+                {
+                    return None;
+                }
+                let also = self.index_writes(object, index);
+                let reads = self.index(object, index, m.span, key, &mut Reads::default());
+                let ty = self.arena.without_undefined(reads);
+                // Named by what is written, so the value given is checked
+                // against what the key holds, as tsc does.
+                Some(Place {
+                    name: self.text(m.span).to_string(),
+                    word: self.word(ty),
+                    ty,
+                    key: None,
+                    exact: None,
+                    resets: false,
+                    reads,
+                    also,
+                })
             }
-            MemberExpression::PrivateFieldExpression(_) => false,
+            MemberExpression::PrivateFieldExpression(m) => {
+                self.expr(&m.object, None);
+                None
+            }
         }
+    }
+
+    /// The place a pattern's `name` writes, where it is one to hold a value
+    /// to.
+    fn name_target(&mut self, id: &IdentifierReference<'a>) -> Option<Place<'a>> {
+        // What an `is` binds is written by the desugar.
+        let bound = self
+            .local(id.name.as_str())
+            .is_some_and(|local| local.binding == Binding::IsBound);
+        if self.constant_write(id) || bound || self.desugared(id.span.start) {
+            return None;
+        }
+        self.place_name(id)
+    }
+
+    /// Whether `given` leaves the optional member `place` undefined, which
+    /// is said at `at`, its target.
+    fn left_undefined(&mut self, place: &Place<'a>, given: Ty, at: Span) -> bool {
+        let Some(exact) = place.exact else {
+            return false;
+        };
+        let refused = self.arena.has_undefined(given) && !self.arena.has_undefined(exact);
+        if refused {
+            self.optional_exact(&place.name, at);
+        }
+        refused
+    }
+
+    /// Holds a value of type `given`, written to `place`, to what the place
+    /// takes, said at `at`, the target, as TypeScript says it. `value` is
+    /// the value as written, where one is; what does not fit is said within
+    /// it where it is `whole`, all that the assignment is given, and at the
+    /// target where a pattern takes it from what is.
+    fn write_place(
+        &mut self,
+        place: &Place<'a>,
+        given: Ty,
+        value: Option<&Expression<'a>>,
+        whole: bool,
+        at: Span,
+    ) {
+        if place.name.is_empty() {
+            return;
+        }
+        let takes = if place.resets {
+            self.arena.or(place.ty, Ty::UNDEFINED)
+        } else {
+            place.ty
+        };
+        let span = value.map_or(at, |value| value.span());
+        let before = self.reported();
+        let within = value.is_some_and(|value| {
+            let said = Said::Named(place.name.clone());
+            self.excess(value, takes, given, &said)
+                || (whole && self.elaborate(value, takes, given, &said))
+        });
+        if !within {
+            self.check_assign_at(&place.name, takes, &place.word, given, span, at);
+        }
+        // A key more than one index signature covers is written as each of
+        // them at once; the first it fails is said, at the target as the one
+        // above is.
+        for &value in &place.also {
+            if self.reported() != before {
+                break;
+            }
+            let word = self.word(value);
+            self.check_assign_at(&place.name, value, &word, given, span, at);
+        }
+    }
+
+    /// What is known of `place` once it is given a value of type `given`.
+    fn written_fact(&mut self, place: &Place<'a>, given: Ty) -> Option<Fact<'a>> {
+        let (key, local) = place.key?;
+        // A reset is not held: the property reads as its type again (a size
+        // as its implicit size), not undefined.
+        let ty = if place.resets && self.arena.has_undefined(given) {
+            place.ty
+        } else {
+            self.narrowed(place.ty, given)
+        };
+        Some(Fact {
+            key,
+            local,
+            ty,
+            base: place.ty,
+        })
     }
 
     /// The names a key of the type `key` may be. What reads, writes, tests
@@ -7990,6 +8108,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if let PropertyKey::StaticIdentifier(id) = key {
             return self.taken_name(ty, id.name.as_str(), span);
         }
+        let name = match key {
+            PropertyKey::StringLiteral(s) => s.value.to_string(),
+            key => format!("[{}]", self.text(key.span())),
+        };
+        if self.script_member(ty, &name, span) {
+            return Ty::ERROR;
+        }
         let Some(written) = key.as_expression() else {
             return Ty::ERROR;
         };
@@ -8004,7 +8129,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// `taken` for the member `name`, written at `span`.
     fn taken_name(&mut self, ty: Ty, name: &str, span: Span) -> Ty {
-        if self.refuse_member(ty, name, span) {
+        // Taken apart, a file with no declarations is as untyped as read by
+        // `.`: not left to the quiet read below.
+        if self.script_member(ty, name, span) || self.refuse_member(ty, name, span) {
             return Ty::ERROR;
         }
         self.quiet += 1;
@@ -8353,6 +8480,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 key: Some((name, Some(local.id))),
                 exact: None,
                 resets: false,
+                reads: local.ty,
+                also: Vec::new(),
             });
         }
         if self.module.is_some() {
@@ -8370,6 +8499,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 key: Some((name, None)),
                 exact: None,
                 resets: false,
+                reads: ty,
+                also: Vec::new(),
             });
         };
         if resolution.aimed.is_some() || !resolution.roles.is_empty() {
@@ -8390,6 +8521,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             key: Some((name, None)),
             exact: None,
             resets: own.resets,
+            reads: own.ty,
+            also: Vec::new(),
         })
     }
 
@@ -8410,25 +8543,27 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 key,
                 exact: None,
                 resets: own.resets,
+                reads: own.ty,
+                also: Vec::new(),
             });
         }
-        let ty = self.member(object, name);
+        let reads = self.member(object, name);
         let found = self
             .arena
             .kind(object)
             .shape()
             .map(|(fields, ..)| fields.iter().find(|field| field.named(name)).cloned());
         let (ty, exact) = match found {
-            Some(Some(field)) => (ty, field.optional.then_some(field.ty)),
+            Some(Some(field)) => (reads, field.optional.then_some(field.ty)),
             // What an index signature reads may be missing; what it is
             // given is its value, of every one that covers the key.
             // Not of a name `Object` has, which is that member after a dot.
             Some(None) if self.arena.object_given(name).is_none() => (
                 self.index_read(object, name)
-                    .map_or(ty, |index| index.value),
+                    .map_or(reads, |index| index.value),
                 None,
             ),
-            Some(None) | None => (ty, None),
+            Some(None) | None => (reads, None),
         };
         Some(Place {
             name: name.to_string(),
@@ -8437,6 +8572,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             key,
             exact,
             resets: false,
+            reads,
+            also: Vec::new(),
         })
     }
 
@@ -9214,67 +9351,385 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.arena.or(list, Ty::UNDEFINED)
     }
 
-    /// The names a destructuring assignment writes, `[size] = …` or
-    /// `({ held } = …)`, each held to `constant_write`, and the members it
-    /// takes from the value of type `given`, each held to `refuse_member`.
-    fn pattern_writes(&mut self, target: &AssignmentTarget<'a>, given: Ty) {
+    /// What a destructuring assignment writes, `[size] = …` or
+    /// `({ held: o.held } = …)`: each name and member is held to what a plain
+    /// assignment to it is, given its part of a value of type `given`.
+    /// `value` is that value as written, where it is.
+    fn pattern_writes(
+        &mut self,
+        target: &AssignmentTarget<'a>,
+        given: Ty,
+        value: Option<&Expression<'a>>,
+    ) {
+        let mut written = Vec::new();
+        self.pattern_walk(target, given, value, &mut written);
+        // As TypeScript has it, what a target is after the pattern is not
+        // yet known within it.
+        self.facts.extend_from_slice(&written);
+        self.assigned.append(&mut written);
+    }
+
+    /// `pattern_writes` for `target` or a pattern in it. What each place
+    /// written then holds goes into `written`.
+    fn pattern_walk(
+        &mut self,
+        target: &AssignmentTarget<'a>,
+        given: Ty,
+        value: Option<&Expression<'a>>,
+        written: &mut Vec<Fact<'a>>,
+    ) {
         match target {
-            AssignmentTarget::AssignmentTargetIdentifier(id) => {
-                self.constant_write(id);
-            }
             AssignmentTarget::ArrayAssignmentTarget(array) => {
-                let elem = self
-                    .arena
-                    .elem_of(given)
-                    .map_or(Ty::ERROR, |(elem, _)| elem);
                 for (at, element) in array.elements.iter().enumerate() {
                     let Some(element) = element else {
                         continue;
                     };
-                    // An array may end before any place, a tuple only
-                    // where its type says so.
-                    let place = match self.arena.kind(given) {
-                        Kind::Tuple(tuple) => Some(tuple.at(at)),
-                        _ => None,
-                    };
-                    let (held, lacks) = match place {
-                        Some(Some((held, lacks))) => (self.arena.union(held), lacks),
-                        Some(None) => (Ty::UNDEFINED, true),
-                        None => (elem, true),
-                    };
-                    self.pattern_writes_maybe_default(element, held, lacks);
+                    let defaulted = matches!(
+                        element,
+                        AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(_)
+                    );
+                    let part = self.element_at(given, at, element.span(), defaulted);
+                    let value = value.and_then(|value| written_element(value, at));
+                    self.pattern_part(element, part, value, written);
                 }
                 if let Some(rest) = &array.rest {
-                    self.pattern_writes(&rest.target, Ty::ERROR);
+                    let left = self.rest_from(given, array.elements.len(), false);
+                    // The array of what is left is new, so it goes where an
+                    // array written in place does.
+                    let want = self.pattern_want(&rest.target);
+                    let left = match self.takes_as(want, left, false) {
+                        true => want,
+                        false => left,
+                    };
+                    self.pattern_walk(&rest.target, left, None, written);
                 }
             }
             AssignmentTarget::ObjectAssignmentTarget(object) => {
                 for property in &object.properties {
                     match property {
                         AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(it) => {
-                            let name = it.binding.name.as_str();
-                            let field = self.taken_name(given, name, it.binding.span);
-                            self.constant_write(&it.binding);
-                            if let Some(init) = &it.init {
-                                self.default_value(init, field, None);
-                            }
+                            let id = &it.binding;
+                            let field = self.taken_name(given, id.name.as_str(), id.span);
+                            let value =
+                                value.and_then(|value| written_member(value, id.name.as_str()));
+                            let place = self.name_target(id);
+                            self.pattern_place(
+                                (place, id.span),
+                                it.init.as_ref(),
+                                field,
+                                value,
+                                written,
+                            );
                         }
                         AssignmentTargetProperty::AssignmentTargetPropertyProperty(it) => {
                             let field = self.taken(given, &it.name);
-                            self.pattern_writes_maybe_default(&it.binding, field, false);
+                            let value = it.name.static_name().and_then(|name| {
+                                value.and_then(|value| written_member(value, &name))
+                            });
+                            let part = Taken {
+                                ty: field,
+                                lacks: false,
+                            };
+                            self.pattern_part(&it.binding, part, value, written);
                         }
                     }
                 }
                 if let Some(rest) = &object.rest {
-                    self.pattern_writes(&rest.target, Ty::ERROR);
+                    let name = self.text(rest.span).to_owned();
+                    self.script_member(given, &name, rest.span);
+                    self.pattern_walk(&rest.target, Ty::ERROR, None, written);
                 }
             }
             target => {
-                if let Some(member) = target.as_member_expression() {
-                    let object = self.expr(member.object(), None);
-                    self.refuse_target(object, member);
+                let place = self.leaf_target(target);
+                self.pattern_place((place, target.span()), None, given, value, written);
+            }
+        }
+    }
+
+    /// The place `target`, a name or a member in a pattern, writes.
+    fn leaf_target(&mut self, target: &AssignmentTarget<'a>) -> Option<Place<'a>> {
+        if let AssignmentTarget::AssignmentTargetIdentifier(id) = target {
+            return self.name_target(id);
+        }
+        self.member_target(target.as_member_expression()?, Writing::Taken)
+    }
+
+    /// `pattern_walk` for a part of a pattern, which may have a default.
+    fn pattern_part(
+        &mut self,
+        target: &AssignmentTargetMaybeDefault<'a>,
+        part: Taken,
+        value: Option<&Expression<'a>>,
+        written: &mut Vec<Fact<'a>>,
+    ) {
+        let given = part.ty;
+        let AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(it) = target else {
+            if let Some(target) = target.as_assignment_target() {
+                self.pattern_walk(target, given, value, written);
+            }
+            return;
+        };
+        if !is_pattern(&it.binding) {
+            // What is written to is found before the default runs.
+            let place = self.leaf_target(&it.binding);
+            let at = it.binding.span();
+            self.pattern_place((place, at), Some(&it.init), given, value, written);
+            return;
+        }
+        // A pattern takes from what the default gives.
+        let want = self.pattern_want(&it.binding);
+        let default = self.default_value(&it.init, given, Some(want));
+        if given == Ty::UNDEFINED {
+            self.pattern_walk(&it.binding, default, Some(&it.init), written);
+            return;
+        }
+        let held = if matches!(given, Ty::ERROR | Ty::UNKNOWN) {
+            // Nothing says it is not the default's.
+            default
+        } else if part.lacks || self.arena.has_undefined(given) {
+            let held = self.arena.without_undefined(given);
+            self.arena.or(held, default)
+        } else {
+            given
+        };
+        self.pattern_walk(&it.binding, held, value, written);
+    }
+
+    /// Holds `place`, which a pattern writes at `at`, to what it is given:
+    /// a part of type `given`, written as `value` where it is, or what the
+    /// default `init` gives where that part is undefined.
+    fn pattern_place(
+        &mut self,
+        (place, at): (Option<Place<'a>>, Span),
+        init: Option<&Expression<'a>>,
+        given: Ty,
+        value: Option<&Expression<'a>>,
+        written: &mut Vec<Fact<'a>>,
+    ) {
+        let want = place.as_ref().map(|place| place.exact.unwrap_or(place.ty));
+        let default = init.map(|init| (init, self.default_value(init, given, want)));
+        let (Some(place), Some(want)) = (place, want) else {
+            return;
+        };
+        let mut holds = given;
+        if let Some((init, default)) = default {
+            let before = self.reported();
+            if self.left_undefined(&place, default, at) {
+                return;
+            }
+            self.write_place(&place, default, Some(init), false, at);
+            holds = default;
+            let given = self.arena.without_undefined(given);
+            if given != Ty::NEVER {
+                // One mismatch is said of a target.
+                if self.reported() == before {
+                    self.write_place(&place, given, value, false, at);
+                }
+                holds = self.arena.or(given, default);
+            }
+        } else {
+            if self.left_undefined(&place, given, at) {
+                return;
+            }
+            self.write_place(&place, given, value, false, at);
+            // A literal's element is read as what its target takes; on its
+            // own it says which part of that it is.
+            if given == want
+                && matches!(self.arena.kind(want), Kind::Union(_))
+                && let Some(value) = value
+            {
+                let own = self.read_quietly(value, want);
+                if self.takes(want, own) {
+                    holds = own;
                 }
             }
+        }
+        written.extend(self.written_fact(&place, holds));
+    }
+
+    /// What the pattern `target` takes, for the value given to it to be read
+    /// by: an array written in place is a tuple to an array's pattern, as
+    /// TypeScript has it, of what each target takes.
+    fn pattern_want(&mut self, target: &AssignmentTarget<'a>) -> Ty {
+        let facts = self.facts.len();
+        let assigned = self.assigned.len();
+        let reads = self.context_reads.len();
+        let locals = self.written_locals.len();
+        self.quiet += 1;
+        let want = self.target_want(target);
+        self.quiet -= 1;
+        // The targets are read again, and told of, as they are written.
+        self.facts.truncate(facts);
+        self.assigned.truncate(assigned);
+        self.context_reads.truncate(reads);
+        self.written_locals.truncate(locals);
+        want
+    }
+
+    /// `pattern_want`, read as its own walk reads: the error, which takes
+    /// anything, where nothing says what a target takes.
+    fn target_want(&mut self, target: &AssignmentTarget<'a>) -> Ty {
+        match target {
+            AssignmentTarget::ArrayAssignmentTarget(array) => {
+                let mut elems = Vec::with_capacity(array.elements.len() + 1);
+                for element in &array.elements {
+                    let place = match element {
+                        Some(AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(_)) => {
+                            Slot::Optional
+                        }
+                        _ => Slot::Required,
+                    };
+                    let ty = match element {
+                        Some(element) => self.part_want(element),
+                        None => Ty::ERROR,
+                    };
+                    elems.push(Elem { ty, place });
+                }
+                if let Some(rest) = &array.rest {
+                    let all = self.target_want(&rest.target);
+                    let ty = self.arena.elem_of(all).map_or(Ty::ERROR, |(elem, _)| elem);
+                    elems.push(Elem {
+                        ty,
+                        place: Slot::Rest,
+                    });
+                }
+                self.arena.tuple(elems, false)
+            }
+            AssignmentTarget::ObjectAssignmentTarget(object) => {
+                let mut fields: Vec<Field> = Vec::with_capacity(object.properties.len());
+                for property in &object.properties {
+                    let (name, ty) = match property {
+                        AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(it) => {
+                            let ty = self
+                                .name_target(&it.binding)
+                                .map_or(Ty::ERROR, |place| place.exact.unwrap_or(place.ty));
+                            (it.binding.name.to_string(), ty)
+                        }
+                        AssignmentTargetProperty::AssignmentTargetPropertyProperty(it) => {
+                            let Some(name) = it.name.static_name() else {
+                                continue;
+                            };
+                            let name = name.into_owned();
+                            (name, self.part_want(&it.binding))
+                        }
+                    };
+                    // A member taken twice goes into two targets, and
+                    // neither says alone what it is read as.
+                    if fields.iter().any(|field| *field.name == *name) {
+                        fields.retain(|field| *field.name != *name);
+                        continue;
+                    }
+                    if ty != Ty::ERROR {
+                        fields.push(Field {
+                            name: name.into(),
+                            ty,
+                            optional: false,
+                            readonly: false,
+                            symbol: false,
+                            numeric: false,
+                        });
+                    }
+                }
+                self.arena.intern(Kind::Record(fields.into_boxed_slice()))
+            }
+            target => self
+                .leaf_target(target)
+                .map_or(Ty::ERROR, |place| place.exact.unwrap_or(place.ty)),
+        }
+    }
+
+    /// `target_want` for a part of a pattern, which may have a default.
+    fn part_want(&mut self, part: &AssignmentTargetMaybeDefault<'a>) -> Ty {
+        let target = match part {
+            AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(it) => Some(&it.binding),
+            part => part.as_assignment_target(),
+        };
+        target.map_or(Ty::ERROR, |target| self.target_want(target))
+    }
+
+    /// What an array's pattern takes at `at` from a value of type `ty`, into
+    /// the element written at `span`. One past the end of a tuple is
+    /// reported, but where a default stands in for it (`defaulted`).
+    fn element_at(&mut self, ty: Ty, at: usize, span: Span, defaulted: bool) -> Taken {
+        let parts = self.arena.members(ty);
+        let mut held = Vec::with_capacity(parts.len());
+        let mut lacks = false;
+        for &part in &parts {
+            match self.arena.kind(part) {
+                Kind::Tuple(tuple) => match tuple.at(at) {
+                    Some((tys, may_lack)) => {
+                        held.extend(tys);
+                        if may_lack {
+                            held.push(Ty::UNDEFINED);
+                            lacks = true;
+                        }
+                    }
+                    // tsc's TS2493: what it takes is `undefined`.
+                    None => {
+                        if parts.len() == 1 && !defaulted {
+                            let shown = self.arena.display(ty, &|o| self.obj_name(o));
+                            let text = self.text(span).to_owned();
+                            self.past_end(&text, &shown, &at.to_string(), span);
+                        }
+                        held.push(Ty::UNDEFINED);
+                        lacks = true;
+                    }
+                },
+                // DECISION: an array may end before any place, and what is
+                // taken from one is not said to be undefined for it, as the
+                // element a loop goes over is not.
+                Kind::String | Kind::Str(_) | Kind::Template(_) => {
+                    held.push(Ty::STRING);
+                    lacks = true;
+                }
+                _ => {
+                    let elem = self.arena.elem_of(part);
+                    held.push(elem.map_or(Ty::ERROR, |(elem, _)| elem));
+                    lacks = true;
+                }
+            }
+        }
+        Taken {
+            ty: self.arena.union(held),
+            lacks,
+        }
+    }
+
+    /// What an array's pattern leaves of a value of type `ty` for its rest,
+    /// past `from` elements: an array of its own, `readonly` where it is one
+    /// of no known length.
+    fn rest_from(&mut self, ty: Ty, from: usize, readonly: bool) -> Ty {
+        let Kind::Tuple(tuple) = self.arena.kind(ty) else {
+            let mut elems = Vec::new();
+            for part in self.arena.members(ty) {
+                elems.push(match self.arena.kind(part) {
+                    Kind::String | Kind::Str(_) | Kind::Template(_) => Ty::STRING,
+                    _ => self.arena.elem_of(part).map_or(Ty::ERROR, |(elem, _)| elem),
+                });
+            }
+            let elem = self.arena.union(elems);
+            return self.arena.array(elem, readonly);
+        };
+        let tuple = tuple.clone();
+        let before_rest = tuple
+            .elems
+            .iter()
+            .take(from)
+            .all(|elem| elem.place != Slot::Rest);
+        // What is left after the elements named: the places past them, or
+        // any of the rest and the places after it, where the names reach
+        // past the rest's start.
+        match (before_rest, tuple.at(from)) {
+            (true, _) => {
+                let elems = tuple.elems.iter().skip(from).copied().collect();
+                self.arena.tuple(elems, false)
+            }
+            (false, Some((held, _))) => {
+                let held = self.arena.union(held);
+                self.arena.array(held, false)
+            }
+            (false, None) => self.arena.array(tuple.elem, false),
         }
     }
 
@@ -9294,6 +9749,53 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let ran = self.facts.split_off(mark);
         self.meet_branches(assigned, [ran, Vec::new()]);
         ty
+    }
+
+    /// `default_value`, held to the type written for the `place` it is
+    /// the default of, or that a parameter is wanted to have: refused at
+    /// the place's name where it does not go there, as TypeScript has it.
+    /// `want` is what it is read as. Gives what the place holds after: what
+    /// is `given`, which is `undefined` only where the default may be.
+    fn held_default(
+        &mut self,
+        init: &Expression<'a>,
+        given: Ty,
+        want: Ty,
+        place: &BindingPattern<'a>,
+    ) -> Ty {
+        let at = place.span();
+        let gives = self.placed(Some(at), |this| this.default_value(init, given, Some(want)));
+        let holds = if self.arena.has_undefined(gives) {
+            given
+        } else {
+            self.arena.without_undefined(given)
+        };
+        self.initialized(init, holds, gives, place, at);
+        holds
+    }
+
+    /// Holds `init`, read as `given`, to `written`, the type of the place
+    /// it is the first value of: refused at `at`, or where in a literal it
+    /// does not fit.
+    fn initialized(
+        &mut self,
+        init: &Expression<'a>,
+        written: Ty,
+        given: Ty,
+        place: &BindingPattern<'a>,
+        at: Span,
+    ) {
+        let name = match place {
+            BindingPattern::BindingIdentifier(id) => id.name.to_string(),
+            // A pattern has no name: what is written says which it is.
+            _ => self.text(place.span()).to_string(),
+        };
+        let said = Said::Named(name.clone());
+        if !self.excess(init, written, given, &said) && !self.elaborate(init, written, given, &said)
+        {
+            let word = self.word(written);
+            self.check_assign_at(&name, written, &word, given, init.span(), at);
+        }
     }
 
     /// Where the ways an expression may go meet, each given as the facts
@@ -9323,48 +9825,6 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             self.facts.truncate(mark);
         }
         self.facts.extend(met);
-    }
-
-    /// `pattern_writes` for a part of a pattern, which may have a default.
-    /// What it is given may be missing where `lacks`, whatever `given` says.
-    fn pattern_writes_maybe_default(
-        &mut self,
-        target: &AssignmentTargetMaybeDefault<'a>,
-        given: Ty,
-        lacks: bool,
-    ) {
-        match target {
-            AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(it) => {
-                // What is written to is found before the default runs, but
-                // a pattern takes from what the default gives.
-                let nested = matches!(
-                    it.binding,
-                    AssignmentTarget::ArrayAssignmentTarget(_)
-                        | AssignmentTarget::ObjectAssignmentTarget(_)
-                );
-                if !nested {
-                    self.pattern_writes(&it.binding, given);
-                    self.default_value(&it.init, given, None);
-                    return;
-                }
-                let default = self.default_value(&it.init, given, None);
-                let held = if matches!(given, Ty::ERROR | Ty::UNKNOWN) {
-                    // Nothing says it is not the default's.
-                    default
-                } else if lacks || self.arena.has_undefined(given) {
-                    let held = self.arena.without_undefined(given);
-                    self.arena.or(held, default)
-                } else {
-                    given
-                };
-                self.pattern_writes(&it.binding, held);
-            }
-            target => {
-                if let Some(target) = target.as_assignment_target() {
-                    self.pattern_writes(target, given);
-                }
-            }
-        }
     }
 
     /// `name = …` or `name++`, where `name` is a constant, which
@@ -10174,98 +10634,50 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 
-    /// Binds the names of `pattern` to the parts of a value of type `ty`.
-    fn bind_pattern(&mut self, pattern: &BindingPattern<'a>, ty: Ty, binding: Binding) {
+    /// Binds the names of `pattern` to the parts of a value of type `ty`,
+    /// which is the type written for the pattern where it is `annotated`.
+    fn bind_pattern(
+        &mut self,
+        pattern: &BindingPattern<'a>,
+        ty: Ty,
+        binding: Binding,
+        annotated: bool,
+    ) {
         match pattern {
             BindingPattern::BindingIdentifier(id) => {
                 self.bind(id.name.as_str(), ty, binding);
             }
             BindingPattern::ObjectPattern(object) => {
                 for property in &object.properties {
-                    // Taken apart, a file with no declarations is as untyped
-                    // as read by `.`: not left to the quiet read below.
-                    let name = match &property.key {
-                        PropertyKey::StaticIdentifier(id) => id.name.to_string(),
-                        PropertyKey::StringLiteral(s) => s.value.to_string(),
-                        key => format!("[{}]", self.text(key.span())),
-                    };
-                    if self.script_member(ty, &name, property.key.span()) {
-                        self.bind_pattern(&property.value, Ty::ERROR, binding);
-                        continue;
-                    }
                     let field = self.taken(ty, &property.key);
-                    self.bind_pattern(&property.value, field, binding);
+                    self.bind_pattern(&property.value, field, binding, annotated);
                 }
                 if let Some(rest) = &object.rest {
                     let name = self.text(rest.span).to_owned();
                     self.script_member(ty, &name, rest.span);
-                    self.bind_pattern(&rest.argument, Ty::ERROR, binding);
+                    self.bind_pattern(&rest.argument, Ty::ERROR, binding, annotated);
                 }
             }
-            BindingPattern::ArrayPattern(array)
-                if matches!(self.arena.kind(ty), Kind::Tuple(_)) =>
-            {
-                let Kind::Tuple(tuple) = self.arena.kind(ty).clone() else {
-                    unreachable!("matched above");
-                };
+            BindingPattern::ArrayPattern(array) => {
                 for (at, element) in array.elements.iter().enumerate() {
                     let Some(element) = element else {
                         continue;
                     };
-                    let elem = match tuple.at(at) {
-                        Some((held, may_lack)) => {
-                            let held = self.arena.union(held);
-                            match may_lack {
-                                true => self.arena.or(held, Ty::UNDEFINED),
-                                false => held,
-                            }
-                        }
-                        // tsc's TS2493: what it binds is `undefined`.
-                        None => {
-                            let shown = self.arena.display(ty, &|o| self.obj_name(o));
-                            let text = self.text(element.span()).to_owned();
-                            self.past_end(&text, &shown, &at.to_string(), element.span())
-                        }
-                    };
-                    self.bind_pattern(element, elem, binding);
+                    let defaulted = matches!(element, BindingPattern::AssignmentPattern(_));
+                    let part = self.element_at(ty, at, element.span(), defaulted);
+                    self.bind_pattern(element, part.ty, binding, annotated);
                 }
                 if let Some(rest) = &array.rest {
-                    let from = array.elements.len();
-                    let before_rest = tuple
-                        .elems
-                        .iter()
-                        .take(from)
-                        .all(|elem| elem.place != Slot::Rest);
-                    // What is left after the elements named: the places
-                    // past them, or any of the rest and the places after
-                    // it, where the names reach past the rest's start.
-                    let left = match (before_rest, tuple.at(from)) {
-                        (true, _) => {
-                            let elems = tuple.elems.iter().skip(from).copied().collect();
-                            self.arena.tuple(elems, false)
-                        }
-                        (false, Some((held, _))) => {
-                            let held = self.arena.union(held);
-                            self.arena.array(held, false)
-                        }
-                        (false, None) => self.arena.array(tuple.elem, false),
-                    };
-                    self.bind_pattern(&rest.argument, left, binding);
+                    let left = self.rest_from(ty, array.elements.len(), true);
+                    self.bind_pattern(&rest.argument, left, binding, annotated);
                 }
             }
-            BindingPattern::ArrayPattern(array) => {
-                let elem = match *self.arena.kind(ty) {
-                    Kind::Array { elem, .. } => elem,
-                    Kind::String | Kind::Str(_) | Kind::Template(_) => Ty::STRING,
-                    _ => Ty::ERROR,
-                };
-                for element in array.elements.iter().flatten() {
-                    self.bind_pattern(element, elem, binding);
-                }
-                if let Some(rest) = &array.rest {
-                    let all = self.arena.array(elem, true);
-                    self.bind_pattern(&rest.argument, all, binding);
-                }
+            // The type written says what the name is: the default is held to
+            // it, and adds nothing.
+            BindingPattern::AssignmentPattern(assignment) if annotated && ty != Ty::ERROR => {
+                let inner = self.arena.without_undefined(ty);
+                let inner = self.held_default(&assignment.right, ty, inner, &assignment.left);
+                self.bind_pattern(&assignment.left, inner, binding, annotated);
             }
             BindingPattern::AssignmentPattern(assignment) => {
                 let inner = self.arena.without_undefined(ty);
@@ -10281,7 +10693,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     let fallback = self.widen_unwanted(fallback, want);
                     self.arena.or(inner, fallback)
                 };
-                self.bind_pattern(&assignment.left, ty, binding);
+                self.bind_pattern(&assignment.left, ty, binding, annotated);
             }
         }
     }
@@ -10362,21 +10774,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     }
                     match written {
                         Some(written) => {
-                            let name = pattern_name(&declarator.id);
-                            let said = Said::Named(name.to_string());
-                            if !self.excess(init, written, given, &said)
-                                && !self.elaborate(init, written, given, &said)
-                            {
-                                let word = self.word(written);
-                                // Said at the name, as TypeScript says it,
-                                // but for a name the desugar wrote.
-                                let id = declarator.id.span();
-                                let at = match self.desugared(id.start) {
-                                    true => init.span(),
-                                    false => id,
-                                };
-                                self.check_assign_at(name, written, &word, given, init.span(), at);
-                            }
+                            // Said at the name, as TypeScript says it, but
+                            // for a name the desugar wrote.
+                            let at = match self.desugared(id.start) {
+                                true => init.span(),
+                                false => id,
+                            };
+                            self.initialized(init, written, given, &declarator.id, at);
                             written
                         }
                         None => {
@@ -10395,7 +10799,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                                     let fresh = self.arena.union(written);
                                     let first = self.next_local;
                                     let constant = self.constant_of(init);
-                                    self.bind_pattern(&declarator.id, given, binding);
+                                    self.bind_pattern(&declarator.id, given, binding, false);
                                     self.inferred.extend(first..self.next_local);
                                     if let Some(local) = self.local(id.name.as_str()) {
                                         self.fresh.push((local.id, fresh));
@@ -10430,7 +10834,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 _ => None,
             };
-            self.bind_pattern(&declarator.id, ty, binding);
+            self.bind_pattern(&declarator.id, ty, binding, written.is_some());
             if written.is_none() {
                 self.inferred.extend(first..self.next_local);
             }
@@ -10759,7 +11163,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         // are its body's: a `let` in it of the same name
                         // does not load.
                         if let Some(param) = &handler.param {
-                            self.bind_pattern(&param.pattern, Ty::UNKNOWN, Binding::Param);
+                            self.bind_pattern(&param.pattern, Ty::UNKNOWN, Binding::Param, false);
                         }
                         let params = self.params.replace(locals);
                         let live = self.stmts(&handler.body.body);
@@ -11010,10 +11414,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.lap(None, |checker| {
             if let ljos_syntax::js::ForStatementLeft::VariableDeclaration(declaration) = left {
                 for declarator in &declaration.declarations {
-                    checker.bind_pattern(&declarator.id, elem, binding);
+                    checker.bind_pattern(&declarator.id, elem, binding, false);
                 }
             } else if let Some(target) = left.as_assignment_target() {
-                checker.pattern_writes(target, elem);
+                checker.pattern_writes(target, elem, None);
             }
             checker.statement(body);
         });

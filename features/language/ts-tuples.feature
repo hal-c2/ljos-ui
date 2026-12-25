@@ -104,6 +104,27 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
         ljos: 4 errors
         """
 
+    # TypeScript: TS2493 at 2 and 6; 3 and 4 are accepted.
+    Scenario: A pattern that writes past the end is told as one that binds is, but for a default there
+      Given the file "objects.ts" without its indentation:
+        """ts
+        declare const pair: [number, string]
+        export function written(n: number, s: string, u: undefined): void { [n, s, u] = pair }
+        export function short(n: number, s: string): void { [n, , s = "d"] = pair }
+        const [, , past = "d"] = pair
+        export const told: string = past
+        export function taken([n, s, past]: [number, string]): undefined { return past }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:76: error: `u` is past the end: `[number, string]` has no element at index 2 [ts-index-undefined]
+        objects.ts:6:30: error: `past` is past the end: `[number, string]` has no element at index 2 [ts-index-undefined]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     # TypeScript: TS2322 at 5, 6, 7, 8, 9, 11, 13 and 14, TS7015 at 10 and 12, TS2493 at 15.
     Scenario: An array, a tuple or a string read by a string key reads the member of that name
       Given the file "objects.ts" without its indentation:
