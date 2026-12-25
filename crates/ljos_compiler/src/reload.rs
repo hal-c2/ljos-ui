@@ -896,7 +896,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         }
         let mut faults = Vec::new();
         for (key, errors) in &self.failed {
-            faults.extend(errors.iter().cloned());
+            tell(&mut faults, errors.iter().cloned());
             if let Some(seed) = self.seeds.get(key) {
                 self.compiled.insert(key.clone(), seed.clone());
                 self.reverted.insert(key.clone());
@@ -907,10 +907,10 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         // scripts, until it is saved again.
         // Found by what each file imports, not by the names its text
         // holds: a valid file of the user's is not given up for a comment.
-        faults.extend(self.broken_scripts.values().cloned());
+        tell(&mut faults, self.broken_scripts.values().cloned());
         // A file that cannot be read has no text to run: the application's
         // is used, and holds no later build.
-        faults.extend(self.unread_faults());
+        tell(&mut faults, self.unread_faults());
         self.unread.clear();
         if !self.broken_scripts.is_empty() {
             let broken = self.importing_scripts(self.broken_scripts.keys().cloned().collect());
@@ -1914,7 +1914,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             if tolerate || (self.live_failed.contains(key) && !self.dirty.contains(key)) {
                 let_be.push((key.clone(), errors));
             } else {
-                faults.extend(errors);
+                tell(&mut faults, errors);
             }
         }
         if !faults.is_empty() {
@@ -2018,6 +2018,16 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             }
         }
         out
+    }
+}
+
+/// Adds the faults `more` to `faults`, each once: a script's own fault is
+/// found again for each file that imports it.
+fn tell(faults: &mut Vec<CompileFault>, more: impl IntoIterator<Item = CompileFault>) {
+    for fault in more {
+        if !faults.contains(&fault) {
+            faults.push(fault);
+        }
     }
 }
 

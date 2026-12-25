@@ -36,7 +36,7 @@ use crate::{
 };
 
 mod check;
-pub(crate) use check::scripts_are_javascript;
+pub(crate) use check::{JavaScript, read_javascript, scripts_are_javascript};
 mod doc_comments;
 mod expressions;
 pub(crate) mod parents;
@@ -361,10 +361,10 @@ fn compile_alone<O: TypeOracle>(
     let modules = check::modules(&allocator, project, key, &parsed.document, compiler.dialect);
     if compiler.dialect {
         check::document(&mut compiler, &parsed.document, &modules);
-        check::javascript(&mut compiler, &parsed.document);
     } else if !modules.is_empty() || check::writes_worker(&parsed.document) {
         check::modules_only(&mut compiler, Some(&parsed.document), &modules);
     }
+    check::javascript(&mut compiler, &parsed.document);
     let mut compiled = compiler.finish(&parsed.document);
     compiled.file.docs = docs;
     Ok(compiled)

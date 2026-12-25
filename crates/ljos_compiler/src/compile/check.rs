@@ -41,6 +41,7 @@ mod worker;
 
 pub(super) use javascript::javascript;
 pub(super) use module::{Module, modules};
+pub(crate) use javascript::{JavaScript, read as read_javascript};
 pub(super) use worker::{writes_worker, written_modules};
 
 use std::cell::RefCell;

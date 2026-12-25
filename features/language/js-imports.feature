@@ -279,6 +279,31 @@ Feature: JavaScript files imported by name
         """
       Then loading "Broken.qml" is rejected
 
+    Scenario Outline: A script with <what> does not load, imported <how>
+      Given the file "js/typed.js":
+        """
+        function text(a<type>) { return <value> }
+        """
+      And the file "js/over.js":
+        """
+        .import "typed.js" as Typed
+        function text(a) { return Typed.text(a) }
+        """
+      And the file "Broken.qml":
+        """qml
+        import QtQuick
+        import "js/<script>" as Script
+        Item { property string text: Script.text("a") }
+        """
+      Then loading "Broken.qml" is rejected
+
+      Examples:
+        | what              | how               | script   | type     | value              |
+        | `satisfies`       | by the file       | typed.js |          | a satisfies string |
+        | a `!`             | by the file       | typed.js |          | a!                 |
+        | a type annotation | by the file       | typed.js | : string | a                  |
+        | a type annotation | by another script | over.js  | : string | a                  |
+
     Scenario: Two scripts that import each other do not load
       Given the file "js/x.js":
         """
