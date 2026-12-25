@@ -23,7 +23,7 @@ use ljos_engine::{
 use crate::containers::Page;
 use crate::popup::{self, Popup, close_policy};
 use crate::style::{BASIC, style_of};
-use crate::util::{check, flag, is_a, object, warn};
+use crate::util::{check, flag, is_a, warn};
 
 /// What a tool tip remembers that QML does not see.
 #[derive(Debug, Default)]
@@ -317,7 +317,7 @@ impl ToolTipAttached {
     fn hide(cx: &Cx) -> Result<(), EngineError> {
         let e = cx.engine;
         match e.owner(cx.this) {
-            Some(owner) => hide_for(e, owner, cx.this),
+            Some(owner) => hide_for(e, owner),
             None => Ok(()),
         }
     }
@@ -399,12 +399,40 @@ fn shared_for(e: &Engine, owner: ObjectId) -> Option<ObjectId> {
     })
 }
 
-/// The shared tool tip `att` knows of, if it is showing, or waiting to
-/// show, for `owner`.
-fn showing_for(e: &Engine, owner: ObjectId, att: ObjectId) -> Option<ObjectId> {
-    let tip = e.untrack(|| object(e, att, ToolTipAttached::TOOL_TIP.index))?;
+/// The shared tool tips, one by one: what is done with one may make
+/// another.
+fn shared_tips(e: &Engine) -> impl Iterator<Item = ObjectId> {
+    let shared = e.extension::<SharedTips>();
+    (0usize..).map_while(move |i| shared.0.borrow().get(i).map(|(_, _, tip)| *tip))
+}
+
+/// The item that a shared tool tip is showing, or waiting to show, for.
+fn shown_user(e: &Engine, tip: ObjectId) -> Option<ObjectId> {
     let st = state_of(e, tip)?;
-    (st.user.get() == Some(owner) && (is_visible(e, tip) || st.pending.get())).then_some(tip)
+    let user = st.user.get()?;
+    (st.pending.get() || is_visible(e, tip)).then_some(user)
+}
+
+/// The shared tool tip that is showing, or waiting to show, for `owner`.
+/// It goes along with an item that is put into another window, so it need
+/// not be the one the items there share.
+fn showing_for(e: &Engine, owner: ObjectId) -> Option<ObjectId> {
+    shared_tips(e).find(|tip| shown_user(e, *tip) == Some(owner))
+}
+
+/// Hides what the items beside `owner` show in another tool tip than
+/// `tip`: one that came along with an item from another window. Items that
+/// share a tool tip show one at a time.
+fn hide_beside(e: &Engine, owner: ObjectId, tip: ObjectId) -> Result<(), EngineError> {
+    let place = |o| (e.untrack(|| ljos_quick::layer_top_of(e, o)), style_of(e, o));
+    for other in shared_tips(e).filter(|t| *t != tip) {
+        if let Some(user) = shown_user(e, other)
+            && place(user) == place(owner)
+        {
+            hide_for(e, user)?;
+        }
+    }
+    Ok(())
 }
 
 fn put_visible(e: &Engine, owner: ObjectId, on: bool) {
@@ -434,12 +462,13 @@ fn show_for(
     text: Option<Atom>,
     timeout: Option<i32>,
 ) -> Result<(), EngineError> {
-    let Some(tip) = shared_for(e, owner) else {
+    let Some(tip) = showing_for(e, owner).or_else(|| shared_for(e, owner)) else {
         return Ok(());
     };
     let Some(st) = state_of(e, tip) else {
         return Ok(());
     };
+    hide_beside(e, owner, tip)?;
     let before = st.user.replace(Some(owner));
     if let Some(other) = before.filter(|b| *b != owner) {
         // The tool tip has moved on.
@@ -473,8 +502,8 @@ fn show_for(
     popup::open(e, tip)
 }
 
-fn hide_for(e: &Engine, owner: ObjectId, att: ObjectId) -> Result<(), EngineError> {
-    let Some(tip) = showing_for(e, owner, att) else {
+fn hide_for(e: &Engine, owner: ObjectId) -> Result<(), EngineError> {
+    let Some(tip) = showing_for(e, owner) else {
         return Ok(());
     };
     popup::close(e, tip)?;
@@ -488,9 +517,9 @@ fn attached_created(e: &Engine, owner: ObjectId, att: ObjectId) -> Result<(), En
         shared_for(e, owner).map_or(Value::Null, Value::Object)
     })?;
     e.watch(att, ToolTipAttached::VISIBLE.index, move |e, v| {
-        let r = match (v.to_boolean(), showing_for(e, owner, att)) {
+        let r = match (v.to_boolean(), showing_for(e, owner)) {
             (true, None) => show_for(e, owner, att, None, None),
-            (false, Some(_)) => hide_for(e, owner, att),
+            (false, Some(_)) => hide_for(e, owner),
             _ => Ok(()),
         };
         check(e, "ToolTip.visible", r);
@@ -502,7 +531,7 @@ fn attached_created(e: &Engine, owner: ObjectId, att: ObjectId) -> Result<(), En
         (ToolTipAttached::TIMEOUT.index, ToolTip::TIMEOUT.index),
     ] {
         e.watch(att, from, move |e, v| {
-            if let Some(tip) = showing_for(e, owner, att) {
+            if let Some(tip) = showing_for(e, owner) {
                 check(
                     e,
                     "ToolTip",

@@ -356,3 +356,79 @@ Feature: ToolTip
         """
       Then the property "tip.background.color" of "root" is "#ffffff"
       And the property "tip.background.border.color" of "root" is "#353637"
+
+  Rule: The shared tool tip goes along with an item that is put into another window
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Window {
+          id: root
+          objectName: "root"
+          visible: true; width: 400; height: 300
+          property var tip: null
+          property bool up: tip?.visible ?? false
+          property string text: tip?.text ?? ""
+          property string shown
+          function look() { shown = "" + a.ToolTip.visible + b.ToolTip.visible }
+          function show() { tip = a.ToolTip.toolTip; a.ToolTip.visible = true }
+          function move() { a.parent = two.contentItem }
+          function unshow() { a.ToolTip.visible = false }
+          function hush() { a.ToolTip.hide() }
+          function retext() { a.ToolTip.text = "New" }
+          function say() { a.ToolTip.show("Again") }
+          function showB() { b.ToolTip.visible = true }
+          Window { visible: true; width: 150; height: 150
+            Item { id: a; width: 40; height: 20; ToolTip.text: "About A"; ToolTip.delay: 1 } }
+          Window { id: two; visible: true; x: 200; width: 150; height: 150
+            Item { id: b; y: 60; width: 40; height: 20; ToolTip.text: "About B"; ToolTip.delay: 1 } }
+        }
+        """
+      When 100 milliseconds pass
+      And the method "show" of "root" is called
+      And 100 milliseconds pass
+      And the method "move" of "root" is called
+      And 100 milliseconds pass
+
+    @api-QtQuick.Controls.ToolTip.visible
+    Scenario: It stays shown
+      When the method "look" of "root" is called
+      Then the property "up" of "root" is true
+      And the property "shown" of "root" is "truefalse"
+
+    @api-QtQuick.Controls.ToolTip.hide
+    Scenario Outline: The item hides it with <method>()
+      When the method "<method>" of "root" is called
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "up" of "root" is false
+      And the property "shown" of "root" is "falsefalse"
+
+      Examples:
+        | method |
+        | hush   |
+        | unshow |
+
+    @api-QtQuick.Controls.ToolTip.text
+    Scenario Outline: The item changes its text with <method>()
+      When the method "<method>" of "root" is called
+      And 100 milliseconds pass
+      Then the property "text" of "root" is "<text>"
+      And the property "up" of "root" is true
+      When the method "hush" of "root" is called
+      And 100 milliseconds pass
+      Then the property "up" of "root" is false
+
+      Examples:
+        | method | text  |
+        | retext | New   |
+        | say    | Again |
+
+    @api-QtQuick.Controls.ToolTip.visible
+    Scenario: It makes way for that of an item already there
+      When the method "showB" of "root" is called
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "shown" of "root" is "falsetrue"
