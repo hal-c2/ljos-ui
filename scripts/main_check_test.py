@@ -23,9 +23,10 @@ REPORT = HERE / "main-check.sh"
 REPO = "owner/repo"
 
 # The stand-in gh. STATE is a JSON file: `refs` (name -> sha), `runs` (gh run list's
-# answer), `issues` (gh issue list's), `compare` ("a...b" -> the compare API's answer),
-# `jobs` (the jobs API's), and `ref_error`, `issues_error` and `jobs_error` (an HTTP status
-# every ref read, issue list or jobs read fails with). A
+# answer), `issues` (gh issue list's, and gh issue view's by number), `compare` ("a...b" -> the
+# compare API's answer), `jobs` (the jobs API's), `runs_at` (sha -> run id -> the jobs of a run
+# on it), and `ref_error`, `issues_error`, `view_error` and `jobs_error` (an HTTP status every
+# ref read, issue list, issue view or jobs read fails with). A
 # failure answers as gh does: the error body on stdout, `gh: ... (HTTP n)` on stderr. Every
 # call is appended to CALLS, one JSON list per line.
 GH = textwrap.dedent('''\
@@ -62,6 +63,10 @@ GH = textwrap.dedent('''\
         if "issues_error" in state:
             fail(state["issues_error"], "Server Error")
         answer(state.get("issues", []))
+    if args[:2] == ["issue", "view"]:
+        if "view_error" in state:
+            fail(state["view_error"], "Server Error")
+        answer(next({"body": "", "comments": [], **i} for i in state["issues"] if i["number"] == int(args[2])))
     if args[0] == "api":
         path = next(a for a in args[1:] if a.startswith(repo))[len(repo):]
         if "-X" in args or path == "git/refs":
@@ -78,9 +83,16 @@ GH = textwrap.dedent('''\
             if found is None:
                 fail(502, "Server Error")
             answer(found)
+        if path.startswith("actions/runs?"):
+            query = dict(q.split("=") for q in path.split("?")[1].split("&"))
+            answer({"workflow_runs": [{"id": int(n)} for n in state.get("runs_at", {}).get(query["head_sha"], {})]})
         if path.startswith("actions/runs/"):
             if "jobs_error" in state:
                 fail(state["jobs_error"], "Server Error")
+            for runs in state.get("runs_at", {}).values():
+                for n, jobs in runs.items():
+                    if path.startswith(f"actions/runs/{n}/"):
+                        answer({"jobs": jobs})
             answer({"jobs": state.get("jobs", [])})
     sys.exit(0)
 ''')
@@ -118,7 +130,7 @@ class Stand(unittest.TestCase):
         """The calls that changed something: refs written, issues and labels touched."""
         calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
         return [c for c in calls if ("-X" in c or "git/refs" in " ".join(c) or c[0] in ("issue", "label"))
-                and c[:2] != ["issue", "list"]]
+                and c[:2] not in (["issue", "list"], ["issue", "view"])]
 
 
 class Base(Stand):
@@ -170,6 +182,20 @@ class Base(Stand):
                    issues=[{"body": f"The main check fails at {self.shas[1]}", "comments": []}])
         self.assertEqual(self.base(), {"mode": "check", "base": self.shas[0]})
 
+    def test_every_open_issue_is_asked_whether_head_was_reported(self):
+        # An issue closed by mistake and opened again stands beside a newer one.
+        self.given(refs={"verified": self.shas[0]},
+                   issues=[{"body": f"The main check fails at {self.shas[1]}", "comments": []},
+                           {"body": f"The main check fails at {self.shas[2]}", "comments": []}])
+        self.assertEqual(self.base(), {"mode": "skip"})
+
+    def test_a_comment_that_only_names_head_is_no_report_of_it(self):
+        # A person says which commit has the fix; that commit is the one to check.
+        self.given(refs={"verified": self.shas[0]},
+                   issues=[{"body": f"The main check fails at {self.shas[1]}",
+                            "comments": [{"body": f"Fixed by {self.shas[2]}."}]}])
+        self.assertEqual(self.base(), {"mode": "check", "base": self.shas[0]})
+
     def test_an_issue_list_that_fails_checks_head(self):
         self.given(refs={"verified": self.shas[0]}, issues_error=502)
         out = self.run_base()
@@ -193,6 +219,22 @@ SHA = "a" * 40
 OLD = "b" * 40
 PASSED = {"changes": {"result": "success"}, "test": {"result": "success"}, "phone": {"result": "skipped"}}
 FAILED = {"changes": {"result": "success"}, "test": {"result": "failure"}, "phone": {"result": "skipped"}}
+# The nightly run's jobs that need Qt, skipped by the main check of what changed.
+NO_QT = {**PASSED, "qt-types": {"result": "skipped"}}
+QT_FAILED = {**PASSED, "qt-types": {"result": "failure"}}
+QT_PASSED = {**PASSED, "qt-types": {"result": "success"}}
+# A run that looked at nothing: every job skipped but the one that says so.
+NOTHING = {job: {"result": "success" if job == "changes" else "skipped"} for job in NO_QT}
+WAITS = "Closes once these jobs have run again and passed: "
+
+
+def waiting(number, *jobs):
+    """An open issue whose report waits for `jobs`."""
+    return {"number": number, "body": f"The main check fails at {OLD}.\n\n{WAITS}{' '.join(jobs)}\n\nCommits: ..."}
+
+
+def comment(text, login="github-actions"):
+    return {"author": {"login": login}, "body": text}
 
 
 class Report(Stand):
@@ -260,7 +302,7 @@ class Report(Stand):
         self.assertIn("[run](https://github.example/owner/repo/actions/runs/42)", body)
 
     def test_a_pass_moves_verified_forward_and_closes_the_issue(self):
-        self.given(refs={"verified": OLD}, compare={f"{OLD}...{SHA}": {"status": "ahead"}}, issues=[{"number": 9}])
+        self.given(refs={"verified": OLD}, compare={f"{OLD}...{SHA}": {"status": "ahead"}}, issues=[waiting(9, "test")])
         self.assertEqual(self.report(PASSED).returncode, 0)
         made = self.made()
         self.assertEqual(made[0], ["api", "-X", "PATCH", f"repos/{REPO}/git/refs/heads/verified", "-f", f"sha={SHA}"])
@@ -283,9 +325,119 @@ class Report(Stand):
         self.assertEqual(self.made(), [])
 
     def test_a_pass_on_verified_closes_the_issue_only(self):
-        self.given(refs={"verified": SHA}, issues=[{"number": 9}])
+        self.given(refs={"verified": SHA}, issues=[waiting(9, "test")])
         self.assertEqual(self.report(PASSED).returncode, 0)
         self.assertEqual([c[:2] for c in self.made()], [["issue", "close"]])
+
+    def ahead(self, *issues, **state):
+        self.given(refs={"verified": OLD}, compare={f"{OLD}...{SHA}": {"status": "ahead", "commits": []}},
+                   issues=list(issues), **state)
+
+    def text(self, call):
+        return call[call.index("--body" if "--body" in call else "--comment") + 1]
+
+    def waits(self, call):
+        return [line[len(WAITS):] for line in self.text(call).splitlines() if line.startswith(WAITS)]
+
+    def test_a_pass_that_skipped_the_failed_job_leaves_the_issue_open(self):
+        # #1898: qt-types-features failed in the nightly run, and the next main check, which
+        # never runs it, closed the issue. `verified` still moves: what that check looks at passed.
+        for needs in (NO_QT, NOTHING):
+            with self.subTest(needs=needs):
+                self.calls.write_text("")
+                self.ahead(waiting(9, "qt-types"))
+                out = self.report(needs)
+                self.assertEqual(out.returncode, 0)
+                self.assertEqual([c[:3] for c in self.made()], [["api", "-X", "PATCH"]])
+                self.assertIn("#9 stays open: qt-types", out.stdout)
+
+    def test_a_pass_that_ran_the_failed_job_closes_the_issue(self):
+        self.ahead(waiting(9, "qt-types"))
+        self.assertEqual(self.report(QT_PASSED).returncode, 0)
+        self.assertEqual(self.made()[-1][:3], ["issue", "close", "9"])
+
+    def test_a_pass_that_ran_one_of_two_failed_jobs_says_which_is_left(self):
+        self.ahead(waiting(9, "test", "qt-types"))
+        self.assertEqual(self.report(NO_QT).returncode, 0)
+        made = self.made()
+        self.assertEqual(made[-1][:3], ["issue", "comment", "9"])
+        self.assertEqual(self.waits(made[-1]), ["qt-types"])
+        # Its next pass reads that comment, not the body: qt-types alone closes it.
+        issue = waiting(9, "test", "qt-types")
+        issue["comments"] = [comment(self.text(made[-1]))]
+        self.calls.write_text("")
+        self.ahead(issue)
+        self.assertEqual(self.report({**QT_PASSED, "test": {"result": "skipped"}}).returncode, 0)
+        self.assertEqual(self.made()[-1][:3], ["issue", "close", "9"])
+
+    def test_an_issue_that_does_not_say_what_it_waits_for_needs_every_job(self):
+        # A report from before the line, a person's issue, or a job ci.yml has no more.
+        everything = {job: {"result": "success"} for job in NO_QT}
+        for issue in ({"number": 9}, waiting(9, "gone")):
+            with self.subTest(issue=issue):
+                self.calls.write_text("")
+                self.ahead(issue)
+                self.assertEqual(self.report(QT_PASSED).returncode, 0)
+                self.assertNotIn("close", [c[1] for c in self.made()])
+                self.calls.write_text("")
+                self.assertEqual(self.report(everything).returncode, 0)
+                self.assertEqual(self.made()[-1][:3], ["issue", "close", "9"])
+
+    def test_only_the_main_checks_own_comments_say_what_an_issue_waits_for(self):
+        issue = waiting(9, "qt-types")
+        issue["comments"] = [comment(f"{WAITS}test", login="someone")]
+        self.ahead(issue)
+        self.assertEqual(self.report(NO_QT).returncode, 0)
+        self.assertNotIn("close", [c[1] for c in self.made()])
+
+    def test_a_pass_looks_at_every_open_issue(self):
+        # One closed by mistake and opened again stands beside a newer one.
+        self.ahead(waiting(12, "test"), waiting(9, "qt-types"), waiting(7, "test"))
+        self.assertEqual(self.report(NO_QT).returncode, 0)
+        self.assertEqual([c[:3] for c in self.made()[1:]], [["issue", "close", "12"], ["issue", "close", "7"]])
+
+    def test_an_issue_that_cannot_be_read_stays_open(self):
+        self.ahead(waiting(9, "test"), view_error=502)
+        out = self.report(PASSED)
+        self.assertEqual(out.returncode, 0)
+        self.assertIn("::warning::could not read #9", out.stdout)
+        self.assertEqual([c[:3] for c in self.made()], [["api", "-X", "PATCH"]])
+
+    def test_a_report_says_which_jobs_the_issue_waits_for(self):
+        self.ahead()
+        self.assertEqual(self.report(QT_FAILED).returncode, 1)
+        self.assertEqual(self.waits(self.made()[-1]), ["qt-types"])
+
+    def test_a_second_failure_keeps_waiting_for_the_first_ones_jobs(self):
+        # `test` fails now; `qt-types`, which failed before, was not run.
+        self.ahead(waiting(9, "qt-types", "changes"))
+        self.assertEqual(self.report({**NO_QT, "test": {"result": "failure"}}).returncode, 1)
+        self.assertEqual(self.waits(self.made()[-1]), ["qt-types test"])
+
+    def test_the_range_says_when_verified_never_passed_the_failed_job(self):
+        # A check that skipped qt-types moved `verified`: the break may be older than the range.
+        ran = [{"name": "test 1/3", "conclusion": "success"}, {"name": "qt-types", "conclusion": "skipped"}]
+        self.ahead(runs_at={OLD: {"7": ran}})
+        self.assertEqual(self.report(QT_FAILED).returncode, 1)
+        self.assertIn("No main check is known to have passed qt-types at `verified`", self.text(self.made()[-1]))
+        ran[1]["conclusion"] = "success"
+        self.calls.write_text("")
+        self.ahead(runs_at={OLD: {"7": ran}})
+        self.assertEqual(self.report(QT_FAILED).returncode, 1)
+        self.assertNotIn("No main check is known", self.text(self.made()[-1]))
+
+    def test_a_failure_behind_a_verified_that_skipped_the_job_is_filed(self):
+        # The later commit's pass says nothing of a job it did not run, nor does one shard of two.
+        for ran in ([{"name": "qt-types", "conclusion": "skipped"}],
+                    [{"name": "qt-types 1/2", "conclusion": "success"}, {"name": "qt-types 2/2", "conclusion": "failure"}]):
+            with self.subTest(ran=ran):
+                self.calls.write_text("")
+                self.given(refs={"verified": OLD}, compare={f"{OLD}...{SHA}": {"status": "behind", "commits": []}},
+                           runs_at={OLD: {"7": ran}})
+                self.assertEqual(self.report(QT_FAILED).returncode, 1)
+                create = self.made()[-1]
+                self.assertEqual(create[:2], ["issue", "create"])
+                self.assertIn("No main check is known to have passed qt-types at `verified`", self.text(create))
 
     def test_a_failure_opens_an_issue_naming_jobs_and_commits(self):
         self.given(
@@ -326,7 +478,8 @@ class Report(Stand):
 
     def test_a_failure_behind_verified_files_nothing(self):
         # A later commit passed before this run ended: the failure is already fixed.
-        self.given(refs={"verified": OLD}, compare={f"{OLD}...{SHA}": {"status": "behind"}}, issues=[{"number": 9}])
+        self.given(refs={"verified": OLD}, compare={f"{OLD}...{SHA}": {"status": "behind"}}, issues=[{"number": 9}],
+                   runs_at={OLD: {"7": [{"name": "test 1/2", "conclusion": "success"}, {"name": "test 2/2", "conclusion": "success"}]}})
         out = self.report(FAILED)
         self.assertEqual(out.returncode, 1)
         self.assertIn("::warning::", out.stdout)
