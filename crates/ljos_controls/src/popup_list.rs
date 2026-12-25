@@ -95,8 +95,11 @@ pub(crate) struct ListState {
     heard: Cell<u64>,
     listened: RefCell<HashMap<ObjectId, RowConnections>>,
     /// The popup was opened: a control whose popup never is has no
-    /// delegates.
+    /// delegates, unless a view elsewhere shows them.
     opened: Cell<bool>,
+    /// A view that is not in the popup was given `delegateModel` before
+    /// that ([`offer_rows`]).
+    offered: Cell<bool>,
     /// The popup the control listens to.
     wired: RefCell<Option<(ObjectId, ConnectionId)>>,
     /// That popup's content item when the delegates were last given their
@@ -236,10 +239,10 @@ impl ListState {
     }
 
     /// The popup was not opened yet, and there are rows a view in it could
-    /// have already, as the model has what shows them before anything
-    /// opens.
+    /// have already: a view elsewhere shows them, or may, as the model has
+    /// what shows them before anything opens.
     fn lent(&self) -> bool {
-        self.brought.get() && !self.opened.get()
+        (self.offered.get() || self.brought.get()) && !self.opened.get()
     }
 
     /// `view` was given `delegateModel`, or has it no more.
@@ -389,7 +392,7 @@ fn hear_rows(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListSt
         && let Some(popup) = popup_of(k, engine, owner)
     {
         // Before a list in it is given the rows.
-        lend_rows(engine, popup, st);
+        lend_rows(k, engine, owner, popup, st);
     }
     let Some(model) = st.model().filter(|_| st.brought.get()) else {
         return;
@@ -545,12 +548,22 @@ fn popup_shown(k: &'static ListKind, engine: &Engine, owner: ObjectId) {
 }
 
 /// Keeps the lists in the popup from taking rows that are lent
-/// ([`ListState::lent`]), and lets them have the rows again.
-fn lend_rows(engine: &Engine, popup: ObjectId, st: &ListState) {
+/// ([`ListState::lent`]), and lets them have the rows again. Those that
+/// have had them since before the popup was the control's keep them for as
+/// long as no view elsewhere shows them.
+fn lend_rows(k: &ListKind, engine: &Engine, owner: ObjectId, popup: ObjectId, st: &ListState) {
     let Some(item) = popup::item_of(engine, popup) else {
         return;
     };
-    if st.lent() {
+    let theirs = || {
+        // Of any kind: a table, a path or a repeater elsewhere has them too.
+        let rows = st.shown_rows();
+        let mut views = rows.map_or_else(Vec::new, |rows| engine.views_showing(&*rows));
+        // The rows the control shows itself are in the popup.
+        views.retain(|v| *v != owner);
+        !views.is_empty() && views.iter().all(|v| is_for_popup(k, engine, owner, *v))
+    };
+    if st.lent() && (st.brought.get() || !theirs()) {
         engine.put_out_of_use(item, OutOfUse::UntilPutBack);
         // A popup given later may have a list that has them already.
         if let Some(rows) = st.shown_rows() {
@@ -631,7 +644,7 @@ fn wire_popup(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListS
     let Some(popup) = popup else {
         return;
     };
-    lend_rows(engine, popup, st);
+    lend_rows(k, engine, owner, popup, st);
     popup::set_flips(engine, popup, popup::Flips::VERTICAL);
     popup::when_shown(
         engine,
@@ -800,24 +813,12 @@ fn follow_views(
     owner: ObjectId,
     st: &Rc<ListState>,
 ) -> Result<(), EngineError> {
-    let Some(rows) = st.list_rows.borrow().clone() else {
-        return Ok(());
-    };
     let Some(scope) = engine.object_scope(owner) else {
         return Ok(());
     };
     let node = engine.graph().property(scope, Value::Int(0))?;
     st.views.set(Some(node));
     let st = Rc::downgrade(st);
-    let told = st.clone();
-    rows.listen_to_delegates(Rc::new(move |e: &Engine, news| {
-        if let DelegateNews::Views(view) = *news
-            && e.is_alive(owner)
-            && let Some(st) = told.upgrade()
-        {
-            st.view_moved(e, owner, view);
-        }
-    }));
     engine.effect_in(owner, move |e| {
         e.graph().get(node);
         let Some(st) = st.upgrade() else {
@@ -833,6 +834,57 @@ fn follow_views(
         e.untrack(|| views_changed(k, e, owner, &st));
     })?;
     Ok(())
+}
+
+/// `view` was given `delegateModel`, or has it no more, and the popup was
+/// not opened yet. The rows then have no delegate, so that a control whose
+/// popup never opens makes none, but a view elsewhere shows them at once, as
+/// on Qt 6.12. The lists in the popup get none before it opens: they take
+/// theirs then.
+fn offer_rows(
+    k: &'static ListKind,
+    engine: &Engine,
+    owner: ObjectId,
+    st: &ListState,
+    view: ObjectId,
+) {
+    let shows_them = || {
+        let rows = st.list_rows.borrow().clone();
+        rows.is_some_and(|rows| engine.views_showing(&*rows).contains(&view))
+    };
+    if !shows_them() || is_for_popup(k, engine, owner, view) {
+        return;
+    }
+    let before = st.offered.replace(true);
+    if let Some(popup) = popup_of(k, engine, owner) {
+        lend_rows(k, engine, owner, popup, st);
+    }
+    if !before {
+        resource(k, engine, owner, st);
+    }
+}
+
+/// Whether `view` is in the control's popup, or in the one its style
+/// declared and the application replaced. While they are made, a view may
+/// have its model before it, or the popup, is in its place: then what it is
+/// declared in says so.
+fn is_for_popup(k: &ListKind, engine: &Engine, owner: ObjectId, view: ObjectId) -> bool {
+    let popup = popup_of(k, engine, owner);
+    let of_popup = |o: ObjectId| {
+        Some(o) == popup
+            || is_a::<Popup>(engine, o)
+                && engine.owner(o) == Some(owner)
+                && (popup.is_none() || parts::declared_by_style(engine, o))
+    };
+    let mut at = Some(view);
+    while let Some(o) = at {
+        if of_popup(o) {
+            return true;
+        }
+        at = engine.owner(o);
+    }
+    let item = popup.and_then(|p| popup::item_of(engine, p));
+    item.is_some_and(|i| popup::is_inside(engine, view, i))
 }
 
 /// Other views may show `delegateModel` in the popup now: the control
@@ -1366,9 +1418,9 @@ fn resource(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListSta
             _ => false,
         };
         // The model counts its rows from the start, and has their delegate
-        // once the popup was opened: a control whose popup never is makes
-        // none.
-        let shown = component.filter(|_| st.opened.get());
+        // once the popup was opened or a view elsewhere shows them: a
+        // control without either makes none.
+        let shown = component.filter(|_| st.opened.get() || st.offered.get());
         engine.untrack(|| {
             // The popup's delegates let go of the rows first and take the
             // new delegate: the rows' reset would otherwise make them all
@@ -1390,7 +1442,7 @@ fn resource(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListSta
         && let Some(popup) = popup_of(k, engine, owner)
     {
         // Lent no more, now that a list in it has the model it is to show.
-        lend_rows(engine, popup, st);
+        lend_rows(k, engine, owner, popup, st);
     }
     let Some(delegates) = st.delegates() else {
         return;
@@ -1460,37 +1512,38 @@ pub(crate) fn make_delegate_model(
     let rows = drive_delegate_model(engine, model);
     engine.complete(model)?;
     if let Some(rows) = &rows {
-        // Before the delegate's bindings run, so that a row knows whose it
-        // is when it is first asked.
-        rows.on_allocated(Some(Rc::new(move |e: &Engine, _, object| {
-            if e.is_alive(owner) {
-                own_row(e, k, owner, object);
+        rows.listen_to_delegates(Rc::new(move |e: &Engine, news| {
+            let st = (k.state)(e, owner);
+            match *news {
+                // Before the delegate's bindings run, so that a row knows
+                // whose it is when it is first asked.
+                DelegateNews::Allocated(object) if e.is_alive(owner) => {
+                    own_row(e, k, owner, object);
+                }
+                DelegateNews::Made(object) if e.is_alive(owner) => {
+                    // A delegate a view uses again for another row is
+                    // listened to already.
+                    let known = |s: &ListState| s.own_places.borrow().contains_key(&object);
+                    if let Some(s) = st.filter(|s| !known(s)) {
+                        let own = own_place(e, object);
+                        s.own_places.borrow_mut().insert(object, own);
+                        listen_to_row(e, k, owner, object, false);
+                    }
+                }
+                DelegateNews::Gone(object) => {
+                    if let Some(s) = st {
+                        s.own_places.borrow_mut().remove(&object);
+                    }
+                    disown_row(e, object);
+                }
+                DelegateNews::Views(view) if e.is_alive(owner) => match st {
+                    Some(s) if s.opened.get() => s.view_moved(e, owner, view),
+                    Some(s) => offer_rows(k, e, owner, &s, view),
+                    None => {}
+                },
+                _ => {}
             }
-        })));
-        rows.on_delegates(
-            Some(Rc::new(move |e: &Engine, _, object| {
-                if !e.is_alive(owner) {
-                    return;
-                }
-                let Some(s) = (k.state)(e, owner) else {
-                    return;
-                };
-                // A delegate a view uses again for another row is listened
-                // to already.
-                let known = s.own_places.borrow().contains_key(&object);
-                if !known {
-                    let own = own_place(e, object);
-                    s.own_places.borrow_mut().insert(object, own);
-                    listen_to_row(e, k, owner, object, false);
-                }
-            })),
-            Some(Rc::new(move |e: &Engine, object| {
-                if let Some(s) = (k.state)(e, owner) {
-                    s.own_places.borrow_mut().remove(&object);
-                }
-                disown_row(e, object);
-            })),
-        );
+        }));
     }
     *st.list_rows.borrow_mut() = rows;
     st.own_model.set(Some(model));
