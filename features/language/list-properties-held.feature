@@ -8,8 +8,9 @@
 @qt-parity
 Feature: A list property a binding gives and a script hands on
   A script that adds to a list property changes what the property holds and leaves its binding
-  where it is. The list is the property's own only while a script passes it around: kept in a
-  var property, sent with a signal or assigned to another list, it is the entries it had.
+  where it is. A list of values is the property's own only while a script passes it around: kept
+  in a var property, sent with a signal or assigned to another list, it is the entries it had.
+  A list of objects kept in a var is in var-holds-a-list.feature.
 
   Scenario: push leaves the binding in place
     Given the QML:
