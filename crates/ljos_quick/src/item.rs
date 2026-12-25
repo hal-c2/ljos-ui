@@ -270,7 +270,7 @@ pub struct ItemLayer {
     pub wrap_mode: i32,
     #[ljos(notify)]
     pub texture_mirroring: i32,
-    #[ljos(notify)]
+    #[ljos(notify = "nameChanged")]
     pub sampler_name: Atom,
     #[ljos(notify)]
     pub format: i32,
@@ -280,7 +280,7 @@ pub struct ItemLayer {
     pub live: bool,
     #[ljos(notify)]
     pub effect: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify = "sizeChanged")]
     pub texture_size: ljos_engine::Size,
     #[ljos(notify)]
     pub source_rect: Rect,
@@ -353,7 +353,7 @@ pub struct Anchors {
     pub vertical_center_offset: f64,
     #[ljos(notify)]
     pub baseline_offset: f64,
-    #[ljos(notify)]
+    #[ljos(notify = "centerAlignedChanged")]
     pub align_when_centered: bool,
 }
 

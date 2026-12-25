@@ -2081,11 +2081,24 @@ impl Engine {
             }
             if path.is_empty() {
                 self.connect_handler(inst, obj, &h.signal, h, scope);
-            } else if let Some(target) = self.object_at_path(Some(inst), obj, path) {
-                // `form.button.onClicked`: the group is a property that
-                // holds an object (an alias of an id, often), and the
-                // handler is that object's, written where the group is used.
-                self.connect_handler(inst, target, &h.signal, h, scope);
+                continue;
+            }
+            // `form.button.onClicked`: the group is a property that holds an
+            // object (an alias of an id, often), and the handler is that
+            // object's, written where the group is used. A group itself
+            // (`border.onWidthChanged`) has the signal by its dotted name.
+            let place = self
+                .place_of_path(Some(inst), obj, path)
+                .and_then(|(at, group)| {
+                    if group.is_empty() {
+                        return Some((at, h.signal.to_string()));
+                    }
+                    let signal = format!("{group}.{}", h.signal);
+                    self.signal_index(at, &signal).ok()?;
+                    Some((at, signal))
+                });
+            if let Some((at, signal)) = place {
+                self.connect_handler(inst, at, &signal, h, scope);
             } else {
                 let b = inst.file.ir.expr(h.expr);
                 self.no_property(
@@ -2537,7 +2550,22 @@ impl Engine {
         obj: ObjectId,
         path: &[ljos_ir::Text],
     ) -> Option<ObjectId> {
+        let (at, group) = self.place_of_path(from, obj, path)?;
+        group.is_empty().then_some(at)
+    }
+
+    /// The object `path` leads to from `obj`, and the group of it the path
+    /// ends in, by its dotted name: `box.border` is the `border` of what
+    /// `box` holds, and so is `frame`, an alias of it. The name is empty
+    /// where the path ends in the object. None where a step holds none.
+    fn place_of_path(
+        &self,
+        from: Option<&Instance>,
+        obj: ObjectId,
+        path: &[ljos_ir::Text],
+    ) -> Option<(ObjectId, String)> {
         self.make_when_reached(obj, path);
+        let is_group = |obj, p| self.property_flags(obj, p).contains(PropertyFlags::GROUP);
         let mut cur = obj;
         let mut name = String::new();
         for (i, seg) in path.iter().enumerate() {
@@ -2546,14 +2574,13 @@ impl Engine {
             }
             name.push_str(seg);
             let p = self.property_from(from, cur, &name).ok()?;
-            let group = self
-                .meta_of(cur)
-                .and_then(|m| {
-                    m.property(p)
-                        .map(|i| i.flags.contains(PropertyFlags::GROUP))
-                })
-                .unwrap_or(false);
-            if group {
+            if is_group(cur, p) {
+                continue;
+            }
+            if let Some((target, held, aliased)) = self.aliased_property(from, cur, &name)
+                && is_group(target, held)
+            {
+                (cur, name) = (target, aliased.to_string());
                 continue;
             }
             let held = self.untrack(|| self.read(cur, p)).as_object()?;
@@ -2566,7 +2593,7 @@ impl Engine {
             name.clear();
             self.make_when_reached(cur, &path[i + 1..]);
         }
-        name.is_empty().then_some(cur)
+        Some((cur, name))
     }
 
     fn apply_literal(&self, inst: &Rc<Instance>, t: &Target, lit: &Literal, at: (u32, u32)) {

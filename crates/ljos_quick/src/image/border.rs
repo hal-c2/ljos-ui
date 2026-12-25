@@ -48,13 +48,13 @@ pub struct BorderImage {
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "BorderImageBorder", uncreatable)]
 pub struct BorderImageBorder {
-    #[ljos(notify)]
+    #[ljos(notify = "leftBorderChanged")]
     pub left: i32,
-    #[ljos(notify)]
+    #[ljos(notify = "topBorderChanged")]
     pub top: i32,
-    #[ljos(notify)]
+    #[ljos(notify = "rightBorderChanged")]
     pub right: i32,
-    #[ljos(notify)]
+    #[ljos(notify = "bottomBorderChanged")]
     pub bottom: i32,
 }
 

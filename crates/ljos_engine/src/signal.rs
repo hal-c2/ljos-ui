@@ -291,7 +291,7 @@ impl Engine {
                 .get(obj)
                 .ok_or_else(|| EngineError::dead(obj))?;
             match h.meta.signal(signal) {
-                Some(s) => s.notify_of,
+                Some(_) => h.meta.notifies(signal),
                 None if signal == SignalIndex::DESTROYED => None,
                 None => {
                     return Err(EngineError::UnknownSignal {
@@ -390,7 +390,7 @@ impl Engine {
                     None => out.push(Value::Undefined),
                 }
             }
-            (s.notify_of, out)
+            (h.meta.notifies(signal), out)
         };
         if let Some(prop) = notify_of {
             return self.notify(obj, prop);

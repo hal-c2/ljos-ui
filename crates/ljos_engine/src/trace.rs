@@ -11,9 +11,10 @@
 //! that counts as taken once somebody hears it (`Keys`) taken. While
 //! nothing is traced an emission pays one look at a flag.
 //!
-//! A leaf of a group (`border.color`) has no change signal of its own; it
-//! is watched in the graph instead. The group is a field of the object, so
-//! watching its leaves makes nothing that was not there.
+//! A leaf of a group (`border.color`) is no property the object lists, and
+//! its change signal is one of the group's; it is watched in the graph
+//! instead. The group is a field of the object, so watching its leaves
+//! makes nothing that was not there.
 //!
 //! A trace can also follow the object's bindings: each time one runs
 //! again it is told what the binding read that changed, how long it took

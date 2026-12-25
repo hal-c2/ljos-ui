@@ -203,23 +203,23 @@ const LINE_RESET: Reset = Reset::Custom {
 
 /// The `anchors` group of [`AnchorChanges`]. A line that was given
 /// anything, `undefined` included, is one the state changes: `undefined`
-/// takes the anchor off.
+/// takes the anchor off. The lines have no change signals, as in Qt.
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "AnchorChangesAnchors", uncreatable)]
 pub struct AnchorChangesAnchors {
-    #[ljos(notify, reset = LINE_RESET)]
+    #[ljos(reset = LINE_RESET)]
     pub left: Value,
-    #[ljos(notify, reset = LINE_RESET)]
+    #[ljos(reset = LINE_RESET)]
     pub right: Value,
-    #[ljos(notify, reset = LINE_RESET)]
+    #[ljos(reset = LINE_RESET)]
     pub top: Value,
-    #[ljos(notify, reset = LINE_RESET)]
+    #[ljos(reset = LINE_RESET)]
     pub bottom: Value,
-    #[ljos(notify, reset = LINE_RESET)]
+    #[ljos(reset = LINE_RESET)]
     pub horizontal_center: Value,
-    #[ljos(notify, reset = LINE_RESET)]
+    #[ljos(reset = LINE_RESET)]
     pub vertical_center: Value,
-    #[ljos(notify, reset = LINE_RESET)]
+    #[ljos(reset = LINE_RESET)]
     pub baseline: Value,
 }
 

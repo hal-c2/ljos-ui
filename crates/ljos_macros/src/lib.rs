@@ -47,7 +47,8 @@
 //! - `unseal_base`: the base's `final` properties are not final in this
 //!   type or its subtypes (a `Window` is a `Rectangle` only underneath).
 //!
-//! Field attributes: `base`, `notify` (adds `nameChanged`), `readonly`,
+//! Field attributes: `base`, `notify` (adds `nameChanged`; `notify = "signal"`
+//! where the change is reported by another name), `readonly`,
 //! `required`, `constant`, `sealed` (no subtype may declare a member of
 //! its name, QML's `final`), `group` (a grouped property; the field's type
 //! derives `LjosObject` too; with a plain `reset` it is assigned and taken

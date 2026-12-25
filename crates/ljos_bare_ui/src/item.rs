@@ -230,7 +230,7 @@ pub struct ItemLayer {
     /// 2 (the default) down, which leaves the picture as it is drawn.
     #[ljos(notify)]
     pub texture_mirroring: i32,
-    #[ljos(notify)]
+    #[ljos(notify = "nameChanged")]
     pub sampler_name: Atom,
     #[ljos(notify)]
     pub format: i32,
@@ -240,7 +240,7 @@ pub struct ItemLayer {
     pub live: bool,
     #[ljos(notify)]
     pub effect: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify = "sizeChanged")]
     pub texture_size: Size,
     #[ljos(notify)]
     pub source_rect: Rect,

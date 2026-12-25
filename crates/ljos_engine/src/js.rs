@@ -67,8 +67,8 @@ const ERROR_PLACE: &str = r#"(() => {
 /// Method id of `destroy()`.
 const DESTROY_ID: u32 = u32::MAX;
 
-/// Why `destroy()` throws, in Qt's words. The prelude's `__ljos_group` says
-/// it too.
+/// Why `destroy()` throws, in Qt's words. The prelude's `__ljos_groupKind`
+/// says it too.
 const INDESTRUCTIBLE: &str = "Invalid attempt to destroy() an indestructible object";
 
 /// A JS function connected to a signal from JS (`sig.connect(f)`), kept so
@@ -302,16 +302,28 @@ impl LineTable {
     }
 }
 
+/// A type a script has met.
+struct KnownType {
+    meta: MetaRef,
+    /// Its prototype.
+    id: HostTypeId,
+    /// Whether the prototype is named yet: a base registered for the types
+    /// made from it is named when an object of its own is first given to a
+    /// script.
+    named: bool,
+    /// What makes each group of its that a script has read
+    /// (`__ljos_groupKind`): a group is made each time it is read, and all
+    /// of it but the object is the type's.
+    groups: Vec<(PropIndex, JsRef)>,
+}
+
 /// The engine's JS state: the host, the prototypes made for each type, and
 /// connections made from JS.
 pub(crate) struct JsState {
     pub(crate) host: JsHost,
-    /// Prototype per type description; the `MetaRef` keeps the pointer the
-    /// key is made from alive.
-    /// The prototype of each type a script has met, and whether it is
-    /// named yet: a base registered for the types made from it is named
-    /// when an object of its own is first given to a script.
-    types: RefCell<crate::collections::FxHashMap<usize, (MetaRef, HostTypeId, bool)>>,
+    /// The types scripts have met, by the address of the description,
+    /// which the entry keeps alive.
+    types: RefCell<crate::collections::FxHashMap<usize, KnownType>>,
     /// The type an object is wrapped as for code that sees it as one of
     /// the types it is made from ([`JsState::seen_type`]), by the two
     /// descriptions; it goes with the first's prototype.
@@ -434,13 +446,13 @@ impl JsState {
         loop {
             let mut gone = Vec::new();
             // A description holds its base: the base goes in a later round.
-            self.types.borrow_mut().retain(|key, (meta, id, _)| {
-                let held = match meta {
+            self.types.borrow_mut().retain(|key, known| {
+                let held = match &known.meta {
                     MetaRef::Static(_) => true,
                     MetaRef::Shared(m) => Arc::strong_count(m) > 1,
                 };
                 if !held {
-                    gone.push((*key, *id));
+                    gone.push((*key, known.id));
                 }
                 held
             });
@@ -509,14 +521,14 @@ impl JsState {
     /// ([`JsState::printed`]), in the order scripts first meet its objects.
     fn prototype(&self, meta: &MetaRef, named: bool) -> Result<HostTypeId, JsFault> {
         let key = core::ptr::from_ref::<crate::meta::MetaObject>(meta) as usize;
-        let known = self.types.borrow().get(&key).map(|(_, id, n)| (*id, *n));
+        let known = self.types.borrow().get(&key).map(|k| (k.id, k.named));
         if let Some((id, was_named)) = known {
             if named && !was_named {
                 if !meta.plain_object {
                     self.host.name_type(id, &self.printed(meta))?;
                 }
                 if let Some(e) = self.types.borrow_mut().get_mut(&key) {
-                    e.2 = true;
+                    e.named = true;
                 }
             }
             return Ok(id);
@@ -536,10 +548,41 @@ impl JsState {
             def.name.clear();
         }
         let id = self.host.register_type(&def)?;
-        self.types
-            .borrow_mut()
-            .insert(key, (meta.clone(), id, named));
+        self.types.borrow_mut().insert(
+            key,
+            KnownType {
+                meta: meta.clone(),
+                id,
+                named,
+                groups: Vec::new(),
+            },
+        );
         Ok(id)
+    }
+
+    /// What makes the group at `prop` of `meta`'s objects, made with `make`
+    /// the first time.
+    fn group_kind(
+        &self,
+        meta: &MetaRef,
+        prop: PropIndex,
+        make: impl FnOnce() -> rquickjs::Result<JsValue>,
+    ) -> rquickjs::Result<JsValue> {
+        let key = core::ptr::from_ref::<crate::meta::MetaObject>(meta) as usize;
+        let known = self.types.borrow().get(&key).and_then(|k| {
+            let (_, kind) = k.groups.iter().find(|(p, _)| *p == prop)?;
+            Some(JsValue::Handle(kind.clone()))
+        });
+        if let Some(kind) = known {
+            return Ok(kind);
+        }
+        let kind = make()?;
+        if let JsValue::Handle(r) = &kind
+            && let Some(k) = self.types.borrow_mut().get_mut(&key)
+        {
+            k.groups.push((prop, r.clone()));
+        }
+        Ok(kind)
     }
 }
 
@@ -1577,35 +1620,61 @@ fn group_proxy<'js>(
     obj: ObjectId,
     name: &str,
 ) -> rquickjs::Result<JsValue> {
-    let prefix = format!("{name}.");
-    let meta = engine.meta_of(obj);
-    let mut leaves = Vec::new();
-    // A group's own type says whether Qt has a value there (`button.icon`).
-    let mut value = false;
-    for p in meta.iter().flat_map(|m| &m.properties) {
-        if let Some(leaf) = p.name.strip_prefix(prefix.as_str()) {
-            leaves.push(JsValue::String(leaf.to_owned()));
-            value |= matches!(p.access, PropertyAccess::Group { meta, .. } if meta.plain_object);
-        }
-    }
-    let at = meta.as_ref().and_then(|m| m.property_index(name));
-    let ty = at.and_then(|p| match &meta.as_ref()?.property(p)?.ty {
-        TypeTag::Group(ty) => Some(ty.clone()),
-        _ => None,
-    });
-    let class = group_class(ty.as_ref().map_or(name, |ty| ty.as_str()));
-    // An address of its own, which no two groups of an object share.
-    let address = obj_to_u64(obj) ^ (u64::from(at.map_or(0, |p| p.0)) + 1) << 48;
-    let address = if value {
-        JsValue::Undefined
-    } else {
-        JsValue::String(format!("{address:#x}"))
-    };
-    let make: rquickjs::Function = scope.globals().get("__ljos_group")?;
+    // First, as a script may meet the object's type by it.
     let wrapper = scope.wrapper(obj_to_u64(obj))?;
+    let js = engine.inner.js.borrow().clone();
+    let (Some(js), Some(meta)) = (js, engine.meta_of(obj)) else {
+        return Ok(JsValue::Undefined);
+    };
+    let Some(at) = meta.property_index(name) else {
+        return Ok(JsValue::Undefined);
+    };
+    let kind = js.group_kind(&meta, at, || group_kind(scope, &meta, at, name))?;
+    // An address of its own, which no two groups of an object share.
+    let address = obj_to_u64(obj) ^ (u64::from(at.0) + 1) << 48;
+    let kind = scope.to_value(&kind)?.get::<rquickjs::Function>()?;
+    let v: rquickjs::Value = kind.call((wrapper, format!("{address:#x}")))?;
+    scope.from_value(&v)
+}
+
+/// What makes the group `name`, at `at`, of an object of `meta`: a function
+/// of the object and the address the group prints.
+fn group_kind(
+    scope: &Scope<'_>,
+    meta: &MetaRef,
+    at: PropIndex,
+    name: &str,
+) -> rquickjs::Result<JsValue> {
+    let prefix = format!("{name}.");
+    let leaves = meta
+        .properties
+        .iter()
+        .filter_map(|p| p.name.strip_prefix(prefix.as_str()))
+        // The group's own, in the prelude: a type a file can name has one
+        // too (`Pinch`), and no object is there to keep it.
+        .filter(|leaf| *leaf != "objectName")
+        .map(|leaf| JsValue::String(leaf.to_owned()))
+        .collect();
+    // Each signal's name, and the number that reads it.
+    let signals = meta
+        .group_signals(name)
+        .flat_map(|(name, i)| {
+            [
+                JsValue::String(name.into_owned()),
+                JsValue::Number(f64::from(i.0)),
+            ]
+        })
+        .collect();
+    let class = group_class(match meta.property(at).map(|p| &p.ty) {
+        Some(TypeTag::Group(ty)) => ty.as_str(),
+        _ => name,
+    });
+    // A group's own type says whether Qt has a value there (`button.icon`).
+    let value = meta.is_value_group(name);
+    let make: rquickjs::Function = scope.globals().get("__ljos_groupKind")?;
     let leaves = scope.to_value(&JsValue::Array(leaves))?;
-    let address = scope.to_value(&address)?;
-    let v: rquickjs::Value = make.call((wrapper, prefix, leaves, class, address))?;
+    let signals = scope.to_value(&JsValue::Array(signals))?;
+    let v: rquickjs::Value = make.call((prefix, leaves, signals, class, value))?;
     scope.from_value(&v)
 }
 
@@ -2729,6 +2798,9 @@ impl Engine {
             .set_object_test("__ljos_isObject")
             .map_err(EngineError::js)?;
         js.host
+            .set_signal_reader("__ljos_signalOf")
+            .map_err(EngineError::js)?;
+        js.host
             .set_global_function("__ljos_single", single)
             .map_err(EngineError::js)?;
         js.host
@@ -3116,37 +3188,76 @@ const PRELUDE: &str = r##"
   Object.defineProperty(g, "__ljos_objects", { value: objects });
   // Asked of the set, as an object of a script's own may have any member.
   g.__ljos_isGroup = (v) => objects.has(v);
-  g.__ljos_group = function (obj, prefix, leaves, name, address) {
-    // What is no member of the group's is on an object under it, so that
+  // What reads a member of a group's, and what reads a signal, are the
+  // same functions for every type's group that has one so named. The object
+  // is the one the group read is of.
+  const readers = new Map();
+  const member = (prefix, leaf) => {
+    const path = prefix + leaf;
+    let found = readers.get(path);
+    if (found === undefined) {
+      found = {
+        get() { return this.__ljosGroupOf[path]; },
+        set(v) { this.__ljosGroupOf[path] = v; },
+        enumerable: !leaf.includes("."),
+      };
+      readers.set(path, found);
+    }
+    return found;
+  };
+  const signalOf = g.__ljos_signalOf;
+  const signalReaders = new Map();
+  const signal = (name, id) => {
+    let found = signalReaders.get(id);
+    if (found === undefined || found.of !== name) {
+      found = {
+        of: name,
+        get() { return signalOf(this.__ljosGroupOf, id); },
+        set() { throw new TypeError("Cannot assign to read-only property \"" + name + "\""); },
+        enumerable: true,
+      };
+      signalReaders.set(id, found);
+    }
+    return found;
+  };
+  const hidden = (o, key, value) => Object.defineProperty(o, key, { value });
+  // What makes a group of one type's objects, given the object and the
+  // address the group prints. `value`: it is no object but a value.
+  g.__ljos_groupKind = function (prefix, leaves, signals, name, value) {
+    // What is no member of the group's is on objects under it, so that
     // listing the group gives its members and nothing else.
-    const under = {};
-    const hidden = (key, value) => Object.defineProperty(under, key, { value });
+    const kind = {}, own = {};
     // What assigning the group elsewhere copies.
-    hidden("__ljosGroupOf", obj);
-    hidden("__ljosGroupPrefix", prefix);
-    hidden("toString", function toString() {
-      if (address === undefined) {
-        return name + "(" + Object.keys(o).map((k) => String(o[k])).join(", ") + ")";
+    hidden(kind, "__ljosGroupPrefix", prefix);
+    hidden(kind, "toString", function toString() {
+      if (value) {
+        return name + "(" + Object.keys(this).map((k) => String(this[k])).join(", ") + ")";
       }
-      const called = o.objectName;
-      return name + "(" + address + (called ? ", \"" + called + "\"" : "") + ")";
+      const called = this.objectName;
+      return name + "(" + this.__ljosGroupAddress + (called ? ", \"" + called + "\"" : "") + ")";
     });
-    const o = Object.create(under);
-    if (address !== undefined) {
-      objects.add(o);
+    if (!value) {
       // Its owner's, so no script's to destroy. A value has no such method.
-      hidden("destroy", groupStays);
-      o.objectName = "";
+      hidden(kind, "destroy", groupStays);
+      own.objectName = { value: "", writable: true, enumerable: true, configurable: true };
     }
     for (const leaf of leaves) {
       // A group's own group ("disabled.window") lists its members itself.
-      Object.defineProperty(leaf.includes(".") ? under : o, leaf, {
-        get() { return obj[prefix + leaf]; },
-        set(v) { obj[prefix + leaf] = v; },
-        enumerable: !leaf.includes("."),
-      });
+      if (leaf.includes(".")) Object.defineProperty(kind, leaf, member(prefix, leaf));
+      else own[leaf] = member(prefix, leaf);
     }
-    return o;
+    for (let i = 0; i < signals.length; i += 2) {
+      own[signals[i]] = signal(signals[i], signals[i + 1]);
+    }
+    return function (obj, address) {
+      const under = Object.create(kind);
+      hidden(under, "__ljosGroupOf", obj);
+      if (value) return Object.create(under, own);
+      hidden(under, "__ljosGroupAddress", address);
+      const o = Object.create(under, own);
+      objects.add(o);
+      return o;
+    };
   };
 
   // `other.Layout`, compiled: what the type attached to an object. For
