@@ -1,7 +1,8 @@
 //! The generated directory of a project with `.lts` modules
 //! (docs/DIALECT.md §4.21): `ljos check`, `ljos types`, `ljos migrate` and
 //! `ljos lsp` find the project's root and its `.lts` modules alike, and
-//! write `.ljos/` alike. Nothing outside `.ljos/` is written here.
+//! write `.ljos/` alike. Nothing outside `.ljos/` is written here: the
+//! `tsconfig.json` is `ljos migrate`'s to write.
 
 use std::path::{Path, PathBuf};
 
@@ -152,24 +153,16 @@ impl Lts {
         })
     }
 
-    /// Makes the root's `tsconfig.json` extend the base, as `ljos migrate`
-    /// does: what it did, one line each, or would do when `write` is false.
-    pub fn fix_tsconfig(&self, write: bool) -> anyhow::Result<Vec<String>> {
+    /// The root's `tsconfig.json` as `ljos migrate` writes it, made to
+    /// extend the base, with a line for each thing that does; None where
+    /// it does already.
+    pub fn tsconfig_fix(&self) -> anyhow::Result<Option<lts::TsconfigFix>> {
         let path = self.tsconfig();
         // One that is there but cannot be read is not one that is missing:
         // a new one written over it would lose what it has.
         let text =
             read_if_there(&path).with_context(|| format!("cannot read {}", path.display()))?;
-        let Some(fix) = lts::fix_tsconfig(text.as_deref(), "tsconfig.json") else {
-            return Ok(Vec::new());
-        };
-        if write {
-            std::fs::write(&path, &fix.text)
-                .with_context(|| format!("cannot write {}", path.display()))?;
-            Ok(fix.said)
-        } else {
-            Ok(fix.said.into_iter().map(|line| would(&line)).collect())
-        }
+        Ok(lts::fix_tsconfig(text.as_deref(), "tsconfig.json"))
     }
 }
 
@@ -183,7 +176,7 @@ fn read_if_there(path: &Path) -> std::io::Result<Option<String>> {
 }
 
 /// `wrote x` as `would write x`, and so on, for a dry run.
-fn would(line: &str) -> String {
+pub fn would(line: &str) -> String {
     for (did, will) in [
         ("wrote ", "would write "),
         ("extended ", "would extend "),
@@ -245,7 +238,7 @@ mod tests {
             root: dir.path().to_owned(),
             modules: vec![(dir.path().join("width.lts"), Some("width.lts".to_owned()))],
         };
-        let fixed = lts.fix_tsconfig(true);
+        let fixed = lts.tsconfig_fix();
         std::fs::set_permissions(&tsconfig, std::fs::Permissions::from_mode(0o600)).unwrap();
         assert!(fixed.is_err(), "{fixed:?}");
         assert_eq!(std::fs::read_to_string(&tsconfig).unwrap(), text);
