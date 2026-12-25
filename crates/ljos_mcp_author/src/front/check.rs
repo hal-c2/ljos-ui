@@ -809,12 +809,11 @@ impl<'a> Walker<'_, 'a> {
 }
 
 /// A name `ty` lacks is an error where Qt's table describes it, as Qt
-/// fails to load the file and the compiler stops it, and where it is a value
-/// type, whose members Ljós's own table has all of. Where only that table
-/// describes an object, which may lack what Qt has, it is a warning, as the
+/// fails to load the file and the compiler stops it. Where only Ljós's own
+/// table does, which may lack what Qt has, it is a warning, as the
 /// compiler's is.
 fn missing_severity(ty: QtType) -> Severity {
-    if ty.0.is_own && !QtTypeOracle.members_checked(ty) {
+    if ty.0.is_own {
         Severity::Warning
     } else {
         Severity::Error

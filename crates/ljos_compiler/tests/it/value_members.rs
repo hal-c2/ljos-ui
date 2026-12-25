@@ -1,6 +1,7 @@
 //! What a file gives the members of a value (`font.pixelSize`, `area.x`):
-//! one there is, and what it takes. A value type's members are all known, so
-//! anything else refuses the file, as qml6 6.12.1 refuses it.
+//! one there is, and what it takes. A value type's members are all known to
+//! the runtime, so anything else refuses a file that is to run, as qml6
+//! 6.12.1 refuses it.
 
 use crate::oracle;
 
@@ -43,15 +44,24 @@ fn writes(path: &str, value: &str) -> [String; 4] {
 
 /// The errors the compiler says of `source`, beside `Held.qml`.
 fn errors(source: &str) -> Vec<String> {
+    said(source, false)
+        .into_iter()
+        .filter(|(severity, _)| *severity == Severity::Error)
+        .map(|(_, message)| message)
+        .collect()
+}
+
+/// All it says, where the files are to run or are only checked.
+fn said(source: &str, only_checked: bool) -> Vec<(Severity, String)> {
     let mut project = Project::new(Runtime::new());
+    project.set_only_checked(only_checked);
     project.add("Held", HELD);
     project.add("Page", source);
     let compiled = compile_file(&project, "Page").expect("compiles");
     compiled
         .diagnostics
         .iter()
-        .filter(|d| d.severity == Severity::Error)
-        .map(|d| d.message.clone())
+        .map(|d| (d.severity, d.message.clone()))
         .collect()
 }
 
@@ -103,6 +113,47 @@ fn what_is_set_on_a_member_a_value_does_not_have_is_refused() {
             is_told(&source, "Cannot assign to non-existent property \"nope\""),
             "let by: {source}"
         );
+    }
+}
+
+/// The table may lack what Qt has, so a check does not say the file is
+/// wrong, by whichever way it names the member. A member of a number the
+/// file declares is no member with any table, nor is one of a type a member
+/// the table lists does not take.
+#[test]
+fn a_member_only_the_table_does_not_have_is_a_warning_in_a_check() {
+    let set = [
+        "Behavior on label.nope { NumberAnimation { duration: 100 } }",
+        "NumberAnimation on toLabel.nope { to: 1 }",
+    ]
+    .map(|set| format!("import QtQuick\nItem {{\nHeld {{ {set} }}\n}}\n"));
+    let unsure = [
+        "label.nope",
+        "area.nope",
+        "caption.font.nope",
+        "toLabel.nope",
+        "toCaption.font.nope",
+        "label.pixelSize.x",
+    ];
+    for source in unsure.iter().flat_map(|path| writes(path, "1")).chain(set) {
+        let found = said(&source, true);
+        assert!(
+            !found.is_empty() && found.iter().all(|(s, _)| *s == Severity::Warning),
+            "{source}: {found:?}"
+        );
+    }
+    for (path, value) in [
+        ("any.nope", "1"),
+        ("level.x", "1"),
+        ("label.pixelSize", "\"x\""),
+    ] {
+        for source in writes(path, value) {
+            let found = said(&source, true);
+            assert!(
+                found.iter().any(|(s, _)| *s == Severity::Error),
+                "{source}: {found:?}"
+            );
+        }
     }
 }
 

@@ -142,6 +142,9 @@ pub struct Project<O> {
     /// ([`set_compat`](Self::set_compat)): each file as it is written, and
     /// what the pass made of it.
     compat: Option<qml_compat::Lowering>,
+    /// The files are compiled to say what is wrong with them, not to run
+    /// ([`set_only_checked`](Self::set_only_checked)).
+    only_checked: bool,
 }
 
 /// A project's tree as a program loads it: the modules are known from the
@@ -229,7 +232,20 @@ impl<O: TypeOracle> Project<O> {
             summarising: Cell::new(false),
             tree: None,
             compat: None,
+            only_checked: false,
         }
+    }
+
+    /// Whether the files are compiled to say what is wrong with them, as
+    /// `ljos check` and an editor do, and not to run. A name only Ljós's own
+    /// table says a value has not (`font.sparkle`) is then a warning, as Qt
+    /// may have it; a program that runs has it not, and refuses the file.
+    pub fn set_only_checked(&mut self, only_checked: bool) {
+        self.only_checked = only_checked;
+    }
+
+    pub(crate) fn is_only_checked(&self) -> bool {
+        self.only_checked
     }
 
     /// The functions of the root object of the file `key` that have a

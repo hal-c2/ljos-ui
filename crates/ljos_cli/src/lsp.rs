@@ -360,6 +360,7 @@ impl<W: Write> Server<W> {
         if self.project.is_none() {
             let mut project = Project::load(&self.root, QtTypeOracle)
                 .map_err(|e| io::Error::other(format!("{e:#}")))?;
+            project.set_only_checked(true);
             self.loads += 1;
             for (uri, document) in &self.open {
                 if let Some(key) = path_of(uri).and_then(|path| key_below(&self.root, &path)) {
