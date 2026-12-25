@@ -98,10 +98,16 @@ impl<Id, T> Queue<Id, T> {
 
     /// Keeps what `keep` does of all that was not handed out yet.
     fn retain(&self, mut keep: impl FnMut(&Id, &mut T) -> bool) {
-        let mut keep = |(id, what): &mut (Id, T)| keep(id, what);
-        self.waiting.borrow_mut().retain_mut(&mut keep);
+        self.waiting
+            .borrow_mut()
+            .retain_mut(|(id, what)| keep(id, what));
+        self.retain_going(keep);
+    }
+
+    /// The same of what flushes under way have yet to hand out.
+    fn retain_going(&self, mut keep: impl FnMut(&Id, &mut T) -> bool) {
         for batch in self.going.borrow_mut().iter_mut() {
-            batch.retain_mut(&mut keep);
+            batch.retain_mut(|(id, what)| keep(id, what));
         }
     }
 }
@@ -196,15 +202,21 @@ impl<Id: Copy + PartialEq, V> Tells<Id, V> {
         f(&mut pending[at].1);
     }
 
-    /// A property changed. Told once, with where it ended.
+    /// A property changed. Told once, with where it ended, in the place its
+    /// object got with its first change.
     pub fn property(&self, id: Id, index: u32, value: V) {
-        self.pending.retain(|who, told| {
+        self.pending.retain_going(|who, told| {
             if *who == id {
                 told.properties.retain(|(k, _)| *k != index);
             }
             !(told.properties.is_empty() && told.signals.is_empty())
         });
-        self.of(id, |told| told.properties.push((index, value)));
+        self.of(id, |told| {
+            match told.properties.iter_mut().find(|(k, _)| *k == index) {
+                Some(known) => known.1 = value,
+                None => told.properties.push((index, value)),
+            }
+        });
     }
 
     pub fn signal(&self, id: Id, name: &'static str, args: V) {
@@ -468,6 +480,20 @@ mod tests {
             assert_eq!(w.heard(), [""; 0]);
         });
         assert_eq!(w.heard(), ["1#0 is 11", "1 clicked", "2#0 is 5"]);
+        w.at_rest();
+    }
+
+    #[test]
+    fn a_property_set_again_keeps_its_place() {
+        let w = World::default();
+        w.call(|| {
+            w.own(1, 0, 1);
+            w.own(2, 0, 2);
+            w.own(2, 1, 3);
+            w.own(1, 0, 4);
+            w.own(2, 0, 5);
+        });
+        assert_eq!(w.heard(), ["1#0 is 4", "2#0 is 5", "2#1 is 3"]);
         w.at_rest();
     }
 
