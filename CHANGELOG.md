@@ -59,6 +59,10 @@ The rest is in `git log`.
 - What a script gives an item's `resources` is in its `data` too, once, and
   what it takes out leaves `data`, as on Qt. An item given to `resources`
   keeps the parent it has.
+- An object that is not an item and is put in an item's `data` by a script,
+  or in what stands for it (`flickableData`, a pane's or a popup's
+  `contentData`, a 3D node's `data`), belongs to that item from then on, as
+  on Qt: it is destroyed with it. Put it in `resources` to list it only.
 - `visibility: Window.AutomaticVisibility` no longer shows a hidden
   `Window`: it leaves that to `visible`, as on Qt. A hidden window told
   `Window.Hidden` stays hidden when its `visible` is set to true; give it
