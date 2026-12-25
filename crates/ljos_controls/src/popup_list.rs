@@ -235,6 +235,13 @@ impl ListState {
         rows.map(|r| r as Rc<dyn ItemModel>)
     }
 
+    /// The popup was not opened yet, and there are rows a view in it could
+    /// have already, as the model has what shows them before anything
+    /// opens.
+    fn lent(&self) -> bool {
+        self.brought.get() && !self.opened.get()
+    }
+
     /// `view` was given `delegateModel`, or has it no more.
     fn view_moved(&self, engine: &Engine, owner: ObjectId, view: ObjectId) {
         // The control's own delegates come and go by what is found here.
@@ -377,6 +384,12 @@ fn hear_rows(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListSt
         share_none(engine, owner);
     }
     st.brought.set(brings_rows(st));
+    if st.lent()
+        && let Some(popup) = popup_of(k, engine, owner)
+    {
+        // Before a list in it is given the rows.
+        lend_rows(engine, popup, st);
+    }
     let Some(model) = st.model().filter(|_| st.brought.get()) else {
         return;
     };
@@ -530,6 +543,54 @@ fn popup_shown(k: &'static ListKind, engine: &Engine, owner: ObjectId) {
     });
 }
 
+/// Keeps the lists in the popup from taking rows that are lent
+/// ([`ListState::lent`]), and lets them have the rows again.
+fn lend_rows(engine: &Engine, popup: ObjectId, st: &ListState) {
+    let Some(item) = popup::item_of(engine, popup) else {
+        return;
+    };
+    if st.lent() {
+        engine.put_out_of_use(item, OutOfUse::UntilPutBack);
+        // A popup given later may have a list that has them already.
+        if let Some(rows) = st.shown_rows() {
+            engine.untrack(|| rows.recall_delegates(engine));
+        }
+    } else {
+        engine.put_in_use(item);
+    }
+}
+
+/// Moves the rows the control shows itself into the content item it has
+/// now, when that is no view either: they are the same rows, with what each
+/// holds. False if it shows none, or some are shown elsewhere by now.
+fn carry_rows(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListState) -> bool {
+    let Some(delegates) = st.delegates().filter(|d| d.count() > 0) else {
+        return false;
+    };
+    let shown_here = (0..delegates.count()).map(|row| delegates.object_at(row));
+    let Some(mut rows) = shown_here.collect::<Option<Vec<_>>>() else {
+        return false;
+    };
+    rows.retain(|row| is_item(engine, *row));
+    look_for_lists(k, engine, owner, st);
+    if shown_in_list(k, engine, owner, st) {
+        return false;
+    }
+    let Some(home) = rows_home(k, engine, owner) else {
+        return false;
+    };
+    let host = Host { owner, kind: k };
+    let moved = engine.batch(|| {
+        for row in &rows {
+            host.put_back(engine, home, *row)?;
+            set_parent_item(engine, *row, Some(home))?;
+        }
+        host.put_in_order(engine, home, &rows)
+    });
+    check(engine, "delegate", moved);
+    true
+}
+
 /// Listens to the popup the control has now.
 fn wire_popup(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
     let popup = popup_of(k, engine, owner);
@@ -551,7 +612,9 @@ fn wire_popup(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListS
             if let Some(content) = content {
                 engine.put_in_use(content);
             }
-            resource(k, engine, owner, st);
+            if !carry_rows(k, engine, owner, st) {
+                resource(k, engine, owner, st);
+            }
             recall(k, engine, owner, st);
         }
         return;
@@ -567,9 +630,7 @@ fn wire_popup(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListS
     let Some(popup) = popup else {
         return;
     };
-    if let Some(item) = popup::item_of(engine, popup) {
-        engine.put_in_use(item);
-    }
+    lend_rows(engine, popup, st);
     popup::set_flips(engine, popup, popup::Flips::VERTICAL);
     popup::when_shown(
         engine,
@@ -587,8 +648,10 @@ fn wire_popup(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListS
         Err(err) => check(engine, "popup", Err(err)),
     }
     // The delegates live in the content item of the popup they were made
-    // for.
-    resource(k, engine, owner, st);
+    // for, and move with it.
+    if !carry_rows(k, engine, owner, st) {
+        resource(k, engine, owner, st);
+    }
     recall(k, engine, owner, st);
 }
 
@@ -1321,6 +1384,12 @@ fn resource(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListSta
                 name_delegate_model(k, engine, owner, st);
             }
         });
+    }
+    if !st.lent()
+        && let Some(popup) = popup_of(k, engine, owner)
+    {
+        // Lent no more, now that a list in it has the model it is to show.
+        lend_rows(engine, popup, st);
     }
     let Some(delegates) = st.delegates() else {
         return;
