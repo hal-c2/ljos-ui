@@ -4683,8 +4683,12 @@ Feature: What a reload changes
 
     A member given through a name the object does not have (an alias
     since renamed, say) is told of again, as a fresh load tells of it,
-    and the rest goes on.
+    and the rest goes on. A build that has Qt's table of types knows that
+    no such name is there: it refuses the file, as Qt does, and a reload
+    leaves the application as it was.
 
+    # Ljós's own table may lack a name Qt has, so there such a file runs.
+    @no-qt-table
     Scenario: A member through an alias that is not there edited is told of again
       Given the file "Viewer.qml":
         """qml
@@ -4724,6 +4728,74 @@ Feature: What a reload changes
       And a reload happens
       Then the log has 2 warnings matching "non-existent property .current.text"
       And the property "x" of "box" is at least 40
+
+    @no-qt-table
+    Scenario: An alias renamed under a file that gives a member through it is told of
+      Given the file "Viewer.qml":
+        """qml
+        import QtQuick
+        Item {
+          property alias current: shown
+          Text { id: shown; objectName: "shown"; text: "a" }
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property int taps: 0
+          Viewer { current.text: "b" }
+        }
+        """
+      When the property "taps" of "root" is set to 3
+      And the file "Viewer.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          property alias shownNow: shown
+          Text { id: shown; objectName: "shown"; text: "a" }
+        }
+        """
+      And a reload happens
+      Then the log has 1 warnings matching "non-existent property .current.text"
+      And there is no reload error
+      And the property "text" of "shown" is "a"
+      And the property "taps" of "root" is 3
+
+    @qt-table
+    Scenario: An alias renamed under a file that gives a member through it is refused with Qt's table
+      Given the file "Viewer.qml":
+        """qml
+        import QtQuick
+        Item {
+          property alias current: shown
+          Text { id: shown; objectName: "shown"; text: "a" }
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property int taps: 0
+          Viewer { current.text: "b" }
+        }
+        """
+      When the property "taps" of "root" is set to 3
+      And the file "Viewer.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          property alias shownNow: shown
+          Text { id: shown; objectName: "shown"; text: "a" }
+        }
+        """
+      And a reload happens
+      Then the reload error is in "Scenario.qml" at line 5
+      And the reload error matches "`current.text`: `Viewer` has no property `current`"
+      And the property "text" of "shown" is "b"
+      And the property "taps" of "root" is 3
 
   Rule: A window's colours after a reload are the ones a fresh load gives
 

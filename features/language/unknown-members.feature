@@ -34,6 +34,37 @@ Feature: A name an object's type does not have
         | A misspelt property of a Rectangle's group | Rectangle { border.widht: 2 } |
         | A misspelt property of a child  | Rectangle { colr: "red" }     |
 
+    # `current` is the name an alias of the component once had. Verified on Qt 6.12.1 (qml6, offscreen).
+    @qt-table
+    Scenario Outline: <what> given through a name the component does not have stops the file
+      Given the file "Viewer.qml":
+        """qml
+        import QtQuick
+        Item {
+          property alias shownNow: shown
+          Text { id: shown }
+        }
+        """
+      And the file "Typo.qml":
+        """qml
+        import QtQuick
+        Item {
+          Viewer { <given> }
+        }
+        """
+      Then loading "Typo.qml" is rejected
+
+      Examples:
+        | what                | given                                                            |
+        | A member            | current.text: "b"                                                |
+        | A member in a group | current { text: "b" }                                            |
+        | A bound member      | current.text: 1 + 1                                              |
+        | A handler           | current.onTextChanged: {}                                        |
+        | A Behavior          | Behavior on current.x { NumberAnimation { } }                    |
+        | An animation        | NumberAnimation on current.x { to: 1 }                           |
+        | A change of a state | id: v; states: State { PropertyChanges { v.current.text: "b" } } |
+        | A Binding           | id: v; Binding { v.current.text: "b" }                           |
+
     @qt-table
     Scenario: A Loader of the file says where the name is
       Given the file "Typo.qml":
