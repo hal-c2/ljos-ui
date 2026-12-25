@@ -20,6 +20,7 @@
 
 #[cfg(not(feature = "std"))]
 use crate::float::FloatExt as _;
+use alloc::format;
 #[cfg(feature = "js")]
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -39,6 +40,8 @@ use ljos_js::{HostError, HostFn, JsRef, JsValue, Scope};
 #[cfg(feature = "js")]
 use ljos_reactive::WriteKind;
 
+use slotmap::Key;
+
 use crate::atom::Atom;
 use crate::engine::Engine;
 #[cfg(feature = "js")]
@@ -46,6 +49,7 @@ use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 #[cfg(feature = "js")]
 use crate::js::{JsState, obj_to_u64, u64_to_obj};
+use crate::log::LogLevel;
 use crate::meta::PropertyAccess;
 #[cfg(feature = "js")]
 use crate::meta::PropertyFlags;
@@ -101,7 +105,9 @@ enum Entry {
     Url,
     /// A type whose values are refused or taken as a property of it does.
     Typed,
-    /// `list<var>`, and lists of objects: the entry as it comes.
+    /// An object of the type, or `null` for anything else.
+    Object,
+    /// `list<var>`: the entry as it comes.
     Any,
 }
 
@@ -122,6 +128,14 @@ fn entry_kind(elem: &Atom) -> (Entry, TypeTag) {
         | TypeTag::Vector3d
         | TypeTag::Vector4d
         | TypeTag::Quaternion => Entry::Typed,
+        TypeTag::Object(None) => Entry::Object,
+        // A type of objects by QML's own rule for their names. What is
+        // left (`matrix4x4`, an enum written `Text.WrapMode`) names values.
+        TypeTag::Object(Some(ref name))
+            if name.starts_with(char::is_uppercase) && !name.contains('.') =>
+        {
+            Entry::Object
+        }
         _ => Entry::Any,
     };
     (kind, ty)
@@ -141,11 +155,48 @@ enum Origin {
     Put,
 }
 
+/// An entry of a list of objects of the type `ty`: the object, or `null`
+/// where it is anything else, with Qt's warning of an object of another
+/// type. `put` is what was done to the list, in the warning's words.
+fn object_entry(e: &Engine, ty: &TypeTag, put: &str, v: &Value) -> Value {
+    let Value::Object(id) = v else {
+        return Value::Null;
+    };
+    let TypeTag::Object(Some(name)) = ty else {
+        return v.clone();
+    };
+    let meta = {
+        let store = e.inner.store.borrow();
+        match store.objects.get(*id) {
+            Some(h) if !h.meta.inherits_name(name) => h.meta.clone(),
+            // One of the type, or one that is gone.
+            _ => return v.clone(),
+        }
+    };
+    let called = match e.untrack(|| e.read_by_name(*id, "objectName")) {
+        Value::String(called) if !called.is_empty() => format!(", name = \"{called}\""),
+        _ => String::new(),
+    };
+    e.log(
+        LogLevel::Warning,
+        "qt.qml.list.incompatible",
+        format!(
+            "Cannot {put} {}(0x{:x}{called}) {} a QML list of {}*",
+            e.printed_class(&meta),
+            id.data().as_ffi(),
+            if put == "append" { "to" } else { "into" },
+            e.class_named(name),
+        ),
+    );
+    Value::Null
+}
+
 /// An entry as Qt makes it for a list of the type. Nothing is refused, as
 /// a property of the type would refuse it.
 fn entry(e: &Engine, kind: Entry, ty: &TypeTag, from: Origin, v: &Value) -> Value {
     match (kind, from) {
         (Entry::Any, _) => v.clone(),
+        (Entry::Object, _) => object_entry(e, ty, "append", v),
         (Entry::Int, Origin::Array) => Value::Int(match v {
             Value::Int(i) => *i,
             v => crate::number::to_int32(v.to_number()),
@@ -206,6 +257,12 @@ fn entries_of_one(e: &Engine, kind: Entry, ty: &TypeTag, v: &Value) -> Option<Ve
     if kind == Entry::Any && !var {
         return None;
     }
+    if kind == Entry::Object {
+        return match v {
+            Value::Object(_) => Some(vec![object_entry(e, ty, "append", v)]),
+            _ => None,
+        };
+    }
     match v {
         Value::Undefined | Value::List(_) => None,
         Value::String(s) if !matches!(kind, Entry::Url | Entry::Typed) => Some(
@@ -247,6 +304,33 @@ impl Engine {
         self.list_entries(obj, prop).map(|_| (obj, prop))
     }
 
+    /// Whether `obj` is written in a `.ljos` file.
+    fn declared_in_ljos(&self, obj: ObjectId) -> bool {
+        self.inner
+            .store
+            .borrow()
+            .objects
+            .get(obj)
+            .and_then(|h| h.made.as_ref())
+            .is_some_and(|made| made.file.ir.dialect == ljos_ir::Dialect::Ljos)
+    }
+
+    /// What the entries of such a list are made into. The type itself
+    /// says so but for one name: that of an enum its object's type has,
+    /// whose keys are numbers.
+    fn list_kind(&self, obj: ObjectId, elem: &Atom) -> (Entry, TypeTag) {
+        let (kind, ty) = entry_kind(elem);
+        let of_enum = kind == Entry::Object
+            && self
+                .inner
+                .store
+                .borrow()
+                .objects
+                .get(obj)
+                .is_some_and(|h| h.meta.enumeration(elem).is_some());
+        (if of_enum { Entry::Any } else { kind }, ty)
+    }
+
     /// The entry type of the `list<T>` declared in QML that `prop` (the
     /// property itself) is.
     fn list_entries(&self, obj: ObjectId, prop: PropIndex) -> Option<Atom> {
@@ -268,7 +352,7 @@ impl Engine {
         let Some(elem) = self.list_entries(obj, prop) else {
             return v;
         };
-        let (kind, ty) = entry_kind(&elem);
+        let (kind, ty) = self.list_kind(obj, &elem);
         // Not a read: this runs inside the property's own binding too.
         let now = &self.peek(obj, prop);
         if let (Value::List(a), Value::List(b)) = (&v, now)
@@ -281,6 +365,16 @@ impl Engine {
                 .iter()
                 .map(|i| entry(self, kind, &ty, Origin::Array, i))
                 .collect(),
+            // Qt 6.11: a value that is no object, given as the whole list,
+            // is a list of `null`. A `.ljos` file refuses it, but for `null`
+            // from outside the file, which empties the list.
+            Value::Undefined | Value::Object(_) | Value::Js(_) if kind == Entry::Object => {
+                match entries_of_one(self, kind, &ty, &v) {
+                    Some(made) => made,
+                    None => return v,
+                }
+            }
+            _ if kind == Entry::Object && !self.declared_in_ljos(obj) => vec![Value::Null],
             one => match entries_of_one(self, kind, &ty, one) {
                 Some(made) => made,
                 None => return v,
@@ -335,7 +429,9 @@ impl Engine {
         let items = items.iter().map(|i| self.to_js(i)).collect();
         Some(Value::Js(crate::value::JsHandle(
             match entry_kind(&elem).0 {
-                Entry::Any => JsRef::array(items),
+                // On Qt a `var` given a list of objects is that list. Here
+                // it is a copy, an array like any other.
+                Entry::Any | Entry::Object => JsRef::array(items),
                 _ => JsRef::array_of_kind(items, &elem),
             },
         )))
@@ -356,7 +452,10 @@ impl Engine {
         }
         let make: rquickjs::Function = scope.globals().get("__ljos_list")?;
         let wrapper = scope.wrapper(obj_to_u64(obj))?;
-        let v: rquickjs::Value = make.call((wrapper, prop.0))?;
+        let objects = self
+            .list_entries(obj, prop)
+            .is_some_and(|elem| self.list_kind(obj, &elem).0 == Entry::Object);
+        let v: rquickjs::Value = make.call((wrapper, prop.0, objects))?;
         let face = scope.keep(v);
         js.lists.by_ref.borrow_mut().insert(face.id(), (obj, prop));
         js.lists.by_prop.borrow_mut().insert(
@@ -541,8 +640,12 @@ impl Engine {
             let Some(elem) = engine.list_entries(obj, prop) else {
                 return Ok(JsValue::Undefined);
             };
-            let (kind, of) = entry_kind(&elem);
+            let (kind, of) = engine.list_kind(obj, &elem);
             let ty = TypeTag::List(Some(elem));
+            let put = match args.get(5) {
+                Some(JsValue::String(put)) => put.as_str(),
+                _ => "insert",
+            };
             let given = args.get(2).cloned().unwrap_or(JsValue::Array(Vec::new()));
             // What the script put in is made of the list's type here, by
             // the rules for that; what was in the list is of it already.
@@ -564,6 +667,8 @@ impl Engine {
                         .map(|(n, i)| {
                             if !matches!(of, TypeTag::Var) && holes.binary_search(&n).is_ok() {
                                 of.default_value()
+                            } else if kind == Entry::Object {
+                                object_entry(&engine, &of, put, i)
                             } else {
                                 entry(&engine, kind, &of, Origin::Put, i)
                             }
@@ -618,6 +723,17 @@ impl Engine {
                 _ => JsValue::Array(Vec::new()),
             })
         });
+        // Whether a script may put what it is given into a list of
+        // objects: an object of any type, or `null`.
+        let takes: HostFn = Rc::new(|_scope, args| {
+            Ok(JsValue::Bool(
+                args.iter()
+                    .all(|a| matches!(a, JsValue::Object(_) | JsValue::Null)),
+            ))
+        });
+        js.host
+            .set_global_function("__ljos_listTakes", takes)
+            .map_err(EngineError::js)?;
         js.host
             .set_global_function("__ljos_listConvert", convert)
             .map_err(EngineError::js)?;
@@ -643,7 +759,7 @@ pub(crate) const LISTS: &str = r##"
 (function () {
   "use strict";
   const g = globalThis;
-  const sync = g.__ljos_listSync, store = g.__ljos_listStore;
+  const sync = g.__ljos_listSync, store = g.__ljos_listStore, takes = g.__ljos_listTakes;
   const proto = Array.prototype;
   const changing = new Set([
     "push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin",
@@ -708,7 +824,23 @@ pub(crate) const LISTS: &str = r##"
     });
     return face;
   };
-  g.__ljos_list = function (object, prop) {
+  // Qt 6.11: a list of objects takes objects and null. A function of the
+  // list that is given anything else throws before it changes the list.
+  const refuse = (value, at) => {
+    throw new TypeError(value === undefined
+      ? "Value is undefined and could not be converted to an object"
+      : `Cannot assign to read-only property "${at}"`);
+  };
+  const check = (name, t, args) => {
+    if (name === "fill") {
+      if (takes(args[0])) return;
+      const at = proto.fill.call(t.map(() => false), true, args[1], args[2]).indexOf(true);
+      if (at >= 0) refuse(args[0], at);
+    } else if (name === "push" || name === "unshift" || name === "splice") {
+      if (!takes(...(name === "splice" ? args.slice(2) : args))) throw new TypeError("Type error");
+    }
+  };
+  g.__ljos_list = function (object, prop, objects) {
     const t = [];
     const fill = (now) => {
       if (now === undefined) return;
@@ -723,7 +855,7 @@ pub(crate) const LISTS: &str = r##"
       for (let i = 0; i < t.length; i++) if (!(i in t)) at.push(i);
       return at;
     };
-    const write = (at) => fill(store(object, prop, t, holes(), at));
+    const write = (at, put) => fill(store(object, prop, t, holes(), at, put));
     const methods = new Map();
     const method = (name, f) => {
       let m = methods.get(name);
@@ -731,18 +863,21 @@ pub(crate) const LISTS: &str = r##"
         m = name === "push"
           ? function (...args) {
               read();
+              if (objects) check(name, t, args);
               let out = t.length;
               for (const arg of args) {
                 out = f.call(t, arg);
-                write();
+                write(false, "append");
               }
               return out;
             }
           : changing.has(name)
           ? function (...args) {
               read();
+              if (objects) check(name, t, args);
               let out;
-              try { out = f.apply(t, args); } finally { write(); }
+              try { out = f.apply(t, args); }
+              finally { write(false, name === "unshift" || name === "splice" ? name : "insert"); }
               return out;
             }
           : function (...args) { read(); return f.apply(t, args); };
@@ -759,15 +894,23 @@ pub(crate) const LISTS: &str = r##"
       },
       set(_, key, value) {
         read();
+        if (objects && isIndex(key) && !takes(value)) {
+          // The entry stays as it is, and the list is as long as one
+          // before it asks for.
+          if (Number(key) > t.length) { t.length = Number(key); write(true); }
+          if (value === undefined) refuse(value, key);
+          return true;
+        }
         t[key] = value;
         if (key === "length" || isIndex(key)) write(isIndex(key));
         return true;
       },
       has(_, key) { read(); return key in t; },
-      // An entry taken away is the type's zero: a list has no holes.
+      // An entry taken away is the type's zero: a list has no holes. One
+      // of a list of objects stays.
       deleteProperty(_, key) {
         read();
-        if (isIndex(key) && key in t) { t[key] = undefined; write(); }
+        if (!objects && isIndex(key) && key in t) { t[key] = undefined; write(); }
         return true;
       },
       ownKeys() { read(); return Reflect.ownKeys(t); },
