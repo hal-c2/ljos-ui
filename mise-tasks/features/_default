@@ -4,6 +4,8 @@
 #USAGE flag "--backlog" help="Run only backlog work"
 #USAGE arg "[args]..." var=#true help="features:run's arguments (-t tagexpr, -n name-regex, paths, …)"
 set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
+. "$(dirname "$0")/../_lib/env.sh"
 # The default backend is ljos (LJOS_BDD_BACKEND unset). Steps the backend does
 # not support yet report PENDING rather than passing; `features:parity` checks
 # the same scenarios against real Qt.

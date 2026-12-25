@@ -5,4 +5,6 @@
 #USAGE flag "-n --name <regex>" help="Only scenarios whose name matches"
 #USAGE arg "[globs]..." var=#true help="Paths under features/, as for features:run"
 set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
+. "$(dirname "$0")/../_lib/env.sh"
 exec "$(dirname "$0")/run" --backend ljos "$@"
