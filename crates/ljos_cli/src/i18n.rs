@@ -17,6 +17,7 @@ use ljos_compiler::i18n::extract::{Messages, messages_module, messages_qml};
 use ljos_compiler::i18n::{Extraction, extract_js, extract_qml};
 use ljos_i18n::po::{PoEntry, PoFile};
 use ljos_i18n::ts::{Extracted, TsFile, TsLocation};
+use ljos_ir::Dialect;
 
 #[derive(Subcommand)]
 pub enum I18nCommand {
@@ -266,7 +267,7 @@ impl MessageSources {
         for path in paths {
             let text = read(&path)?;
             let messages = if crate::walk::is_qml(&path) {
-                messages_qml(&text)
+                messages_qml(&text, dialect(&path))
             } else if is_catalogue(&text) {
                 // A `.ts` that is Qt Linguist's catalogue, not a module.
                 continue;
@@ -475,6 +476,11 @@ fn read(path: &Path) -> anyhow::Result<String> {
     let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     // A stray Latin-1 byte in a comment must not hide a file's texts.
     Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Which API the component file at `path` is written in.
+fn dialect(path: &Path) -> Dialect {
+    Dialect::of(&path.to_string_lossy()).unwrap_or_default()
 }
 
 fn stem(path: &Path) -> String {

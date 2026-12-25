@@ -142,6 +142,26 @@ Feature: Checking translated text
       1 files, 0 errors, 1 warnings
       """
 
+  Scenario: A catalogue that lacks a message of a file that takes t from the prelude is a warning too
+    Given the file "Main.ljos" without its indentation:
+      """ljos
+      Item {
+        property string who: "Ada"
+        property string greeting: t`Hello ${who}`
+      }
+      """
+    And the file "i18n/is.po" without its indentation:
+      """po
+      msgid "Hello {name}"
+      msgstr "Halló {name}"
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      i18n/is.po:1:1: warning: lacks 1 of the application's messages ("Hello {who}"); `ljos i18n extract` adds them [catalogue-lacks]
+      1 files, 0 errors, 1 warnings
+      """
+
   Scenario: A catalogue that does not read is a warning at its line, and the others are still checked
     Given the file "Main.ljos" without its indentation:
       """ljos

@@ -25,7 +25,7 @@ use super::{
     LjosFrontEnd, closest, diagnostic,
     facts::{Script, is_handler_name},
     last_part, lint,
-    load::Loader,
+    load::{Loader, is_ljos},
 };
 use crate::{Diagnostic, Severity, lints};
 
@@ -142,14 +142,15 @@ pub(super) fn run(
                     "io",
                     format!("cannot read the file: {why}"),
                 ));
-                loader.insert(&key, path, None);
+                loader.insert(&key, None);
                 continue;
             }
         };
         let allocator = Allocator::default();
+        let ljos = is_ljos(path);
         let parsed = ljos_syntax::parse(&allocator, &text);
         if parsed.is_ok() {
-            loader.insert(&key, path, Some(summarize(&parsed.document)));
+            loader.insert(&key, Some(summarize(&parsed.document, ljos)));
             parsed_ok.push((index, key, text));
             continue;
         }

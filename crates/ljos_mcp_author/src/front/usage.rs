@@ -58,7 +58,7 @@ use super::{
     LjosFrontEnd,
     check::{Shape, shape},
     last_part,
-    load::Loader,
+    load::{Loader, is_ljos},
 };
 use crate::{
     MemberKind,
@@ -143,14 +143,15 @@ pub(super) fn collect(front: &LjosFrontEnd) -> Usage {
             .map_or_else(|_| path.to_string_lossy(), |p| p.to_string_lossy())
             .replace('\\', "/");
         let Ok(text) = std::fs::read_to_string(&path) else {
-            loader.insert(&key, &path, None);
+            loader.insert(&key, None);
             usage.unparsed.push(shown);
             continue;
         };
         let allocator = Allocator::default();
+        let ljos = is_ljos(&path);
         let parsed = ljos_syntax::parse(&allocator, &text);
         if parsed.is_ok() {
-            loader.insert(&key, &path, Some(summarize(&parsed.document)));
+            loader.insert(&key, Some(summarize(&parsed.document, ljos)));
             parsed_ok.push((key, shown, text));
         } else {
             // What did parse still tells others what this file's type has.
@@ -173,6 +174,7 @@ pub(super) fn collect(front: &LjosFrontEnd) -> Usage {
 
 fn file(loader: &Loader<'_>, key: &str, shown: &str, source: &str, out: &mut Vec<ApiUse>) {
     let allocator = Allocator::default();
+    let ljos = is_ljos(Path::new(shown));
     let mut parsed = ljos_syntax::parse(&allocator, source);
     if !parsed.is_ok() {
         return;
@@ -181,9 +183,7 @@ fn file(loader: &Loader<'_>, key: &str, shown: &str, source: &str, out: &mut Vec
     let types = Types::new(&loader.project, &oracle, key);
     let mut errors = Vec::new();
     let mut tree = Tree::analyze(&parsed.document, types, &mut errors);
-    if !tree.named_templates.is_empty()
-        && ljos_ir::Dialect::of(shown) == Some(ljos_ir::Dialect::Ljos)
-    {
+    if !tree.named_templates.is_empty() && ljos {
         // Read as the compiler reads it: `component: Page` is a `Page`.
         let named = std::mem::take(&mut tree.named_templates);
         drop(tree);
