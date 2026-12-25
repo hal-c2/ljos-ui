@@ -132,6 +132,56 @@ Feature: An application offers its own tools and resources to agents
         }
         """
 
+    Scenario: A type the file imports by name is the schema it is
+      Given the file "notes.ts":
+        """ts
+        export type Note = { title: string; pinned?: boolean }
+        export type Kept = { id: number }
+        """
+      And the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        import { type Note, type Kept } from "./notes.ts"
+        Item {
+          id: root; objectName: "notes"
+          property string title: ""
+          McpTool {
+            name: "keep"
+            description: "Keeps a note."
+            call: (note: Note): Kept => { root.title = note.title; return { id: 1 } }
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      Then the tool "keep" takes:
+        """json
+        {
+          "type": "object",
+          "properties": {
+            "title": {"type": "string"},
+            "pinned": {"type": "boolean"}
+          },
+          "required": ["title"],
+          "additionalProperties": false
+        }
+        """
+      And the tool "keep" answers with:
+        """json
+        {
+          "type": "object",
+          "properties": {"id": {"type": "number"}},
+          "required": ["id"]
+        }
+        """
+      When the agent calls the tool "keep" with:
+        """json
+        {"title": 5}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "/title"
+      And the property "title" of "notes" is ""
+
     Scenario: A key a number index or a template index reads is held to what that index takes
       Given the QML:
         """ljos
