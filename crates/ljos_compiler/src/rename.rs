@@ -9,7 +9,10 @@
 //! script's `.import "size.ts" as Size`, a module's `import … from
 //! "./size.ts"` (or `export … from`, `export * from`), and a `qmldir`'s `Size 1.0 size.ts`.
 
-use std::path::{Path, PathBuf};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+};
 
 use ljos_front::project::{directory, join};
 use ljos_syntax::ast::LjosImportSource;
@@ -819,7 +822,7 @@ impl LtsRename {
     /// `write`, so a test can have a write fail part way, as on a full disk.
     fn apply_with(
         &self,
-        write: impl Fn(&Path, &str) -> std::io::Result<()>,
+        write: impl Fn(&Path, &mut File, &str) -> std::io::Result<()>,
     ) -> Result<(), Vec<(PathBuf, std::io::Error)>> {
         std::fs::rename(&self.module, &self.target).map_err(|e| vec![(self.module.clone(), e)])?;
         for (at, importer) in self.importers.iter().enumerate() {
@@ -838,7 +841,7 @@ impl LtsRename {
     fn put_back(
         &self,
         importers: &[Importer],
-        write: impl Fn(&Path, &str) -> std::io::Result<()>,
+        write: impl Fn(&Path, &mut File, &str) -> std::io::Result<()>,
     ) -> Vec<(PathBuf, std::io::Error)> {
         let mut failed = Vec::new();
         for importer in importers {
@@ -858,7 +861,7 @@ impl LtsRename {
 fn replace(
     path: &Path,
     text: &str,
-    write: impl Fn(&Path, &str) -> std::io::Result<()>,
+    write: impl Fn(&Path, &mut File, &str) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
     std::fs::metadata(path)?;
     Staged::with(path, text, write)?.place().map(drop)
@@ -1038,6 +1041,8 @@ fn span_of(at: usize, path: &str) -> Span {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
+
     use super::*;
 
     #[test]
@@ -1240,13 +1245,13 @@ mod tests {
         let Ok(LtsPlan::Rename(rename)) = plan_lts(project.path(), &module, text) else {
             panic!("a rename");
         };
-        // Every write of B's text empties what it writes to, then fails.
-        let full = |path: &Path, text: &str| {
-            if path.to_string_lossy().contains("B.qml") {
-                std::fs::File::create(path)?;
+        // Every write of B's text fails after its first byte.
+        let full = |path: &Path, file: &mut File, text: &str| {
+            if path.ends_with("B.qml") {
+                file.write_all(&text.as_bytes()[..1])?;
                 return Err(std::io::Error::from(std::io::ErrorKind::StorageFull));
             }
-            std::fs::write(path, text)
+            file.write_all(text.as_bytes())
         };
         let failed = rename.apply_with(full).unwrap_err();
         assert_eq!(failed[0].0, project.path().join("B.qml"));
@@ -1280,12 +1285,12 @@ mod tests {
         let Ok(LtsPlan::Rename(rename)) = plan_lts(project.path(), &module, text) else {
             panic!("a rename");
         };
-        let write_only = |path: &Path, text: &str| {
-            std::fs::write(path, text)?;
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o200))
+        let write_only = |_: &Path, file: &mut File, text: &str| {
+            file.write_all(text.as_bytes())?;
+            file.set_permissions(std::fs::Permissions::from_mode(0o200))
         };
         // One who may read anything (root) reads it anyway.
-        if rename.apply_with(write_only).is_ok() && std::fs::File::open(&pad).is_ok() {
+        if rename.apply_with(write_only).is_ok() && File::open(&pad).is_ok() {
             let now = std::fs::read_to_string(&pad).unwrap();
             assert_eq!(now, "import \"size.lts\" as Size\nItem {}\n");
             return;
