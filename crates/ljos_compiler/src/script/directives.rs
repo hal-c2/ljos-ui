@@ -203,8 +203,8 @@ fn past_space(source: &str, mut at: usize, lines: bool) -> Option<usize> {
             at += next.len_utf8();
         } else if lines && rest.starts_with("//") {
             at += rest.find(breaks).unwrap_or(rest.len());
-        } else if rest.starts_with("/*") {
-            let len = 2 + rest[2..].find("*/")? + 2;
+        } else if let Some(body) = rest.strip_prefix("/*") {
+            let len = body.find("*/")? + "/**/".len();
             if !lines && rest[..len].contains(breaks) {
                 return Some(at);
             }
