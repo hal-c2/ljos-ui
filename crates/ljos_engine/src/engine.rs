@@ -53,7 +53,7 @@ use crate::meta::{
     WriteFilter,
 };
 use crate::object::{
-    AliasTarget, FieldReads, LjosObject, LjosType, Location, ObjectFlags, ObjectHeader,
+    AliasTarget, AliasTo, FieldReads, LjosObject, LjosType, Location, ObjectFlags, ObjectHeader,
     downcast_chain, downcast_chain_mut, find_native, find_native_mut,
 };
 use crate::registry::{ModuleDef, Registry, TypeDump, Version};
@@ -224,6 +224,9 @@ pub(crate) struct Inner {
     /// How many objects [`Engine::set_frozen`] froze and did not thaw,
     /// dead ones too: none, and nothing is frozen (freeze.rs).
     pub(crate) frozen: Cell<u32>,
+    /// The aliases that go through an object a property holds
+    /// (alias_ways.rs).
+    pub(crate) ways: crate::incubator::alias_ways::Ways,
 }
 
 /// Restores the tracking depth when dropped (also on unwind).
@@ -434,6 +437,7 @@ impl Engine {
             turns: Default::default(),
             setters: RefCell::new(SmallVec::new()),
             frozen: Cell::new(0),
+            ways: Default::default(),
         });
         let weak = Rc::downgrade(&inner);
         let noted = Rc::downgrade(&inner);
@@ -2095,7 +2099,7 @@ impl Engine {
             Value(Value),
             /// Tracked, without a node: the read is kept on the object.
             Field(Value),
-            Alias(Option<AliasTarget>),
+            Alias(Option<AliasTo>),
             /// To be made first.
             Due,
         }
@@ -2145,22 +2149,23 @@ impl Engine {
                 self.keep_field_read(obj, prop);
                 v
             }
-            Got::Alias(Some(AliasTarget {
+            Got::Alias(Some(AliasTo::Place(AliasTarget {
                 object,
                 prop: Some(p),
                 member: None,
-            })) => return self.try_read(object, p),
-            Got::Alias(Some(AliasTarget {
+            }))) => return self.try_read(object, p),
+            Got::Alias(Some(AliasTo::Place(AliasTarget {
                 object,
                 prop: Some(p),
                 member: Some(m),
-            })) => {
+            }))) => {
                 let whole = self.try_read(object, p)?;
                 whole.member(&m).unwrap_or_default()
             }
-            Got::Alias(Some(AliasTarget {
+            Got::Alias(Some(AliasTo::Place(AliasTarget {
                 object, prop: None, ..
-            })) => Value::Object(object),
+            }))) => Value::Object(object),
+            Got::Alias(Some(AliasTo::Way(way))) => return self.read_way(way),
             // Not wired yet (still being created).
             Got::Alias(None) => Value::Undefined,
             // The maker goes as it runs, so this reads on once. One that
@@ -2269,35 +2274,20 @@ impl Engine {
         target: ObjectId,
         target_prop: Option<PropIndex>,
     ) -> Result<(), EngineError> {
-        self.set_alias_to(obj, prop, target, target_prop, None)
+        let to = AliasTarget {
+            object: target,
+            prop: target_prop,
+            member: None,
+        };
+        self.set_alias_to(obj, prop, AliasTo::Place(to))
     }
 
-    /// Points the alias property `prop` of `obj` at the member `member` of
-    /// `target`'s property `target_prop` (`label.font.family`).
-    pub(crate) fn set_member_alias(
+    /// Points the alias property `prop` of `obj` at `to`.
+    pub(crate) fn set_alias_to(
         &self,
         obj: ObjectId,
         prop: PropIndex,
-        target: ObjectId,
-        target_prop: PropIndex,
-        member: &str,
-    ) -> Result<(), EngineError> {
-        self.set_alias_to(
-            obj,
-            prop,
-            target,
-            Some(target_prop),
-            Some(Atom::new(member)),
-        )
-    }
-
-    fn set_alias_to(
-        &self,
-        obj: ObjectId,
-        prop: PropIndex,
-        target: ObjectId,
-        target_prop: Option<PropIndex>,
-        member: Option<Atom>,
+        to: AliasTo,
     ) -> Result<(), EngineError> {
         let mut store = self.inner.store.borrow_mut();
         let h = store
@@ -2311,20 +2301,18 @@ impl Engine {
                 expected: "an alias property".into(),
             });
         }
-        let t = AliasTarget {
-            object: target,
-            prop: target_prop,
-            member,
-        };
-        if target_prop.is_none() {
+        if let AliasTo::Place(AliasTarget {
+            object, prop: None, ..
+        }) = to
+        {
             // An alias of an object never changes; its slot holds it so a
             // change-signal connection has a node to watch.
-            let _ = store_in(h, prop, &Value::Object(target));
+            let _ = store_in(h, prop, &Value::Object(object));
         }
         let ext = h.ext_mut();
         match ext.aliases.iter_mut().find(|(p, _)| *p == prop) {
-            Some(e) => e.1 = t,
-            None => ext.aliases.push((prop, t)),
+            Some(e) => e.1 = to,
+            None => ext.aliases.push((prop, to)),
         }
         Ok(())
     }
@@ -2333,15 +2321,14 @@ impl Engine {
     /// of a whole group (`frame: box.border`): its object and its name.
     pub(crate) fn group_at(&self, obj: ObjectId, prop: PropIndex) -> Option<(ObjectId, Atom)> {
         let is_group = |info: &crate::PropertyInfo| info.flags.contains(PropertyFlags::GROUP);
-        let alias = {
+        {
             let store = self.inner.store.borrow();
-            let h = store.objects.get(obj)?;
-            let info = h.meta.property(prop)?;
+            let info = store.objects.get(obj)?.meta.property(prop)?;
             if !info.is_alias() {
                 return is_group(info).then(|| (obj, info.name.clone()));
             }
-            h.alias(prop)?
-        };
+        }
+        let alias = self.alias_target(obj, prop)?;
         if alias.prop.is_none() || alias.member.is_some() {
             return None;
         }
@@ -2362,25 +2349,31 @@ impl Engine {
             .is_some_and(|p| matches!(p.ty, TypeTag::List(_)))
     }
 
-    /// Follows aliases to the property that holds the value.
+    /// Follows aliases to the property that holds the value. One whose way
+    /// leads nowhere now ([`Engine::check_way`]) is where it ends.
     pub(crate) fn redirect(&self, obj: ObjectId, prop: PropIndex) -> (ObjectId, PropIndex) {
         let mut cur = (obj, prop);
         // Bounded: the compiler rejects alias cycles, but a bad IR must not
         // hang.
         for _ in 0..32 {
-            let store = self.inner.store.borrow();
-            let Some(h) = store.objects.get(cur.0) else {
-                return cur;
-            };
-            match h.meta.property(cur.1) {
-                Some(p) if p.is_alias() => match h.alias(cur.1) {
-                    Some(AliasTarget {
-                        object,
-                        prop: Some(tp),
-                        ..
-                    }) => cur = (object, tp),
+            // The look ends before a way is walked: that reads properties,
+            // and a binding may run.
+            let to = {
+                let store = self.inner.store.borrow();
+                let Some(h) = store.objects.get(cur.0) else {
+                    return cur;
+                };
+                match h.meta.property(cur.1) {
+                    Some(p) if p.is_alias() => h.alias(cur.1),
                     _ => return cur,
-                },
+                }
+            };
+            match to.and_then(|to| self.alias_leads_to(to)) {
+                Some(AliasTarget {
+                    object,
+                    prop: Some(tp),
+                    ..
+                }) => cur = (object, tp),
                 _ => return cur,
             }
         }
@@ -2516,20 +2509,23 @@ impl Engine {
         let mut cur = (obj, prop);
         // Bounded as [`Engine::redirect`] is.
         for _ in 0..32 {
-            let store = self.inner.store.borrow();
-            let Some(h) = store.objects.get(cur.0) else {
-                return false;
+            let to = {
+                let store = self.inner.store.borrow();
+                let Some(h) = store.objects.get(cur.0) else {
+                    return false;
+                };
+                let Some(p) = h.meta.property(cur.1) else {
+                    return false;
+                };
+                if refuses_qml(h, p) {
+                    return true;
+                }
+                if !p.is_alias() {
+                    return false;
+                }
+                h.alias(cur.1)
             };
-            let Some(p) = h.meta.property(cur.1) else {
-                return false;
-            };
-            if refuses_qml(h, p) {
-                return true;
-            }
-            if !p.is_alias() {
-                return false;
-            }
-            match h.alias(cur.1) {
+            match to.and_then(|to| self.alias_leads_to(to)) {
                 Some(AliasTarget {
                     object,
                     prop: Some(tp),
@@ -2619,6 +2615,7 @@ impl Engine {
                         .map_err(|e| self.told_of_alias(obj, prop, e));
                 }
                 let (obj, prop) = self.redirect(obj, prop);
+                self.check_way(obj, prop)?;
                 self.drop_maker_to_write(obj, prop, internal)?;
                 (obj, prop)
             }
@@ -3406,6 +3403,7 @@ impl Engine {
         prop: PropIndex,
         internal: bool,
     ) -> Result<(NodeId, TypeTag, Value), EngineError> {
+        self.check_way(obj, prop)?;
         let ty = {
             let store = self.inner.store.borrow();
             let h = store
@@ -3872,7 +3870,9 @@ impl Engine {
         content: OverrideContent,
         how: Push,
     ) -> Result<OverrideId, EngineError> {
+        let asked = (obj, prop);
         let (obj, prop) = self.redirect(obj, prop);
+        self.check_way(obj, prop)?;
         let ty = {
             let store = self.inner.store.borrow();
             let h = store
@@ -3933,6 +3933,7 @@ impl Engine {
             }
             Ok::<_, EngineError>(id)
         })?;
+        self.note_layer(asked, id, (obj, prop));
         self.tell_given(obj, prop);
         Ok(id)
     }
@@ -3945,7 +3946,7 @@ impl Engine {
         id: OverrideId,
         mode: RestoreMode,
     ) -> Result<(), EngineError> {
-        let (obj, prop) = self.redirect(obj, prop);
+        let (obj, prop) = self.layer_place(obj, prop, id);
         let node = {
             let store = self.inner.store.borrow();
             store
@@ -3979,7 +3980,7 @@ impl Engine {
         id: OverrideId,
         mode: RestoreMode,
     ) -> Result<(), EngineError> {
-        let (obj, prop) = self.redirect(obj, prop);
+        let (obj, prop) = self.layer_place(obj, prop, id);
         let n = self.ensure_node(obj, prop)?;
         let g = &self.inner.graph;
         g.batch(|| {
@@ -4152,7 +4153,7 @@ impl Engine {
         f: impl Fn(&Engine, &Value) + 'static,
     ) -> Result<NodeId, EngineError> {
         self.tell_watched(obj, prop);
-        let n = self.ensure_node(obj, prop)?;
+        let n = self.watched_node(obj, prop)?;
         let scope = self.ensure_scope(obj)?;
         let weak = Rc::downgrade(&self.inner);
         Ok(self

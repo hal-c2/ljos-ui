@@ -42,6 +42,11 @@ pub enum EngineError {
     HeldList(String),
     #[error("Invalid property assignment: \"{0}\" is a read-only property")]
     ReadOnly(String),
+    /// An alias through an object that a property holds
+    /// (`property alias open: panel.sub.open`) was given a value while
+    /// `through` holds none.
+    #[error("Cannot set \"{name}\": \"{through}\" holds no object")]
+    NothingHeld { name: String, through: String },
     /// A list its type works out ([`crate::PropertyFlags::FIXED`]) was
     /// asked to change: `0` is what Qt says it has no function for.
     #[error("List doesn't define {0} function")]

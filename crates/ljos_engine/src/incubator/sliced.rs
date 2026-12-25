@@ -251,6 +251,7 @@ impl Making {
                                         return true;
                                     }
                                 }
+                                e.apply_by_way(cr);
                                 if !props.is_empty() {
                                     let url = cr.top.as_ref().map(|t| t.file.url.clone());
                                     match e.set_initial(

@@ -276,6 +276,7 @@ impl Engine {
         item: ObjectId,
     ) -> Result<(), EngineError> {
         let (obj, prop) = self.redirect(obj, prop);
+        self.check_way(obj, prop)?;
         let hook = {
             let store = self.inner.store.borrow();
             let h = store

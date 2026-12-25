@@ -197,6 +197,14 @@ The rest is in `git log`.
   of the component around it by its id (`Binding { label.text: … }`,
   `PropertyChanges { label.text: … }`), as on Qt. What they gave it was
   dropped without a word.
+- An alias may go through an object that a property holds, as on Qt:
+  `property alias open: panel.sub.open`. It reaches the object `sub` holds,
+  whether the file that declares `sub` gives it, the file that uses the
+  component, a binding or a script. It was joined to nothing, with a
+  warning, unless the object was there before the file gave any. A binding
+  that reads the alias follows it to an object that takes the first one's
+  place. While `sub` is null the alias reads `undefined`, and a write to it
+  is an error.
 - `destroy()` throws `Invalid attempt to destroy() an indestructible
   object` for what a script does not own: the root of a file, a Loader's
   `item`, a view's delegates, `Qt.application`. Before, it destroyed them.
