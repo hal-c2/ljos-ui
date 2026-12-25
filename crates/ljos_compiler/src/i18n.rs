@@ -64,11 +64,13 @@ pub struct Extraction {
     pub syntax_errors: usize,
 }
 
-/// The translatable strings of a QML file. `stem` is its name without
-/// `.qml`: the context of `qsTr` unless the file has `pragma Translator`.
-pub fn extract_qml(source: &str, stem: &str) -> Extraction {
+/// The translatable strings of a QML file, a `.ljos` or a `.qml` one as
+/// `dialect` says. `stem` is its name without the extension: the context of
+/// `qsTr` unless the file has `pragma Translator`.
+pub fn extract_qml(source: &str, stem: &str, dialect: ljos_ir::Dialect) -> Extraction {
     let allocator = Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, source);
+    let scripts = ljos_syntax::Scripts::of(dialect == ljos_ir::Dialect::Ljos);
+    let parsed = ljos_syntax::parse_as(&allocator, source, scripts);
     let context = ljos_syntax::translator(&parsed.document).unwrap_or(stem);
     let mut finder = Finder::default();
     if !parsed.panicked {
@@ -545,7 +547,11 @@ mod tests {
     use super::*;
 
     fn qml(body: &str) -> Extraction {
-        extract_qml(&format!("import QtQuick\nItem {{\n{body}\n}}\n"), "Main")
+        extract_qml(
+            &format!("import QtQuick\nItem {{\n{body}\n}}\n"),
+            "Main",
+            ljos_ir::Dialect::Qml,
+        )
     }
 
     /// `source`, `disambiguation`, `plural` of each message.
@@ -806,16 +812,19 @@ mod tests {
         let plain = extract_qml(
             "import QtQuick\nItem { property string a: qsTr(\"A\") }",
             "Page",
+            ljos_ir::Dialect::Qml,
         );
         assert_eq!(plain.messages[0].context, "Page");
         let named = extract_qml(
             "pragma Translator: Shared\nimport QtQuick\nItem { property string a: qsTr(\"A\") }",
             "Page",
+            ljos_ir::Dialect::Qml,
         );
         assert_eq!(named.messages[0].context, "Shared");
         let quoted = extract_qml(
             "pragma Translator: \"My Page\"\nimport QtQuick\nItem { property string a: qsTr(\"A\") }",
             "Page",
+            ljos_ir::Dialect::Qml,
         );
         assert_eq!(quoted.messages[0].context, "My Page");
     }
@@ -825,6 +834,7 @@ mod tests {
         let found = extract_qml(
             "import QtQuick\nimport \"util.js\" as Util\nimport \"parts\"\nItem {}",
             "Main",
+            ljos_ir::Dialect::Qml,
         );
         assert_eq!(found.scripts, ["util.js"]);
 

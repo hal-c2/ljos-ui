@@ -1180,6 +1180,25 @@ fn a_ljos_file_sees_its_prelude() {
     );
 }
 
+#[test]
+fn a_ljos_files_scripts_are_read_as_typed() {
+    // Read as QML's, the two lines are a cast, `count() as (value)`, that a
+    // `!` cannot follow (DIALECT.md §4.24).
+    let script = "Item {\n    function count(): number { return 3 }\n    \
+                  function read(value: number): void {\n        \
+                  const as = (n: number): string | undefined => `${n} `\n        \
+                  count()\n        as(value)!.trim()\n    }\n}\n";
+    let dir = project(&[
+        ("Main.ljos", "Item {\n    Card { }\n}\n"),
+        ("Card.ljos", script),
+    ]);
+    let diagnostics = run(dir.path(), &["Card.ljos", "Main.ljos"], false);
+    assert!(
+        with_code(&diagnostics, "syntax").is_empty(),
+        "{diagnostics:?}"
+    );
+}
+
 /// The directories the project walk reads at most, the root among them.
 const SCANNED_DIRS: usize = 20_000;
 

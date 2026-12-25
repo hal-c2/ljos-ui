@@ -1119,7 +1119,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
     fn translated_in(&self, here: &Here<'r>, source: &str, w: &mut Walk) {
         let stem = here.file.key.rsplit('/').next().unwrap_or(here.file.key);
         let dialect = here.file.compiled.dialect;
-        let extraction = crate::i18n::extract_qml(source, stem);
+        let extraction = crate::i18n::extract_qml(source, stem, dialect);
         for message in &extraction.messages {
             w.text(&message.source);
             w.reach
@@ -2689,7 +2689,7 @@ fn anywhere(text: &str) -> Option<String> {
 /// name the module exports it as.
 fn imported_names(source: &str) -> HashMap<String, String> {
     let allocator = ljos_syntax::Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse_as(&allocator, source, ljos_syntax::Scripts::Typed);
     let summary = ljos_front::project::summarize(&parsed.document, true);
     summary
         .module_imports
@@ -2841,7 +2841,7 @@ fn inline_reach(file: &ReachFile<'_>, units: &HashSet<Unit>) -> Vec<InlineReach>
 /// (`import type`, `{ type Row }`) runs nothing, so it reads nothing.
 fn named_imports(file: &CompiledFile, source: &str) -> Vec<(String, String)> {
     let allocator = ljos_syntax::Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse_as(&allocator, source, ljos_syntax::Scripts::Typed);
     let mut out = Vec::new();
     for import in &parsed.document.module_imports {
         if import.type_only {
@@ -2860,7 +2860,7 @@ fn named_imports(file: &CompiledFile, source: &str) -> Vec<(String, String)> {
 /// Which inline components of a `.ljos` file are written `export`.
 fn exported_inline(source: &str) -> HashMap<String, bool> {
     let allocator = ljos_syntax::Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse_as(&allocator, source, ljos_syntax::Scripts::Typed);
     let mut out = HashMap::new();
     collect_inline(&parsed.document.root, &mut out);
     out

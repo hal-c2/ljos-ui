@@ -55,7 +55,8 @@ pub(crate) fn known<O: TypeOracle>(project: &Project<O>) -> Known {
             continue;
         };
         let allocator = oxc_allocator::Allocator::default();
-        let lowered = ljos_syntax::parse_lowered(&allocator, source);
+        let lowered =
+            ljos_syntax::parse_lowered_as(&allocator, source, project.scripts_read_as(key));
         if lowered.parsed.panicked {
             continue;
         }

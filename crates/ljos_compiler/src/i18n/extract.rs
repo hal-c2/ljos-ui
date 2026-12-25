@@ -76,7 +76,7 @@ pub fn messages_qml(source: &str, dialect: Dialect) -> Messages {
     // compiler reads them, and each message put back where the file has it.
     let ljos_syntax::Lowered {
         text, parsed, map, ..
-    } = ljos_syntax::parse_lowered(&allocator, source);
+    } = ljos_syntax::parse_lowered_as(&allocator, source, ljos_syntax::Scripts::of(ljos));
     let core = ljos_front::project::summarize(&parsed.document, ljos).sees(ljos_front::names::CORE);
     let mut scripts = Scripts {
         source: text,
@@ -562,6 +562,17 @@ mod tests {
         let named = format!("import Ljos.Core as Core\n{source}");
         assert_eq!(messages_qml(&named, Dialect::Ljos).messages.len(), 1);
         assert!(messages_qml(&named, Dialect::Qml).messages.is_empty());
+    }
+
+    #[test]
+    fn a_ljos_files_scripts_are_read_as_typed() {
+        let source = "Item {\n  function name(value) {\n    const held = value\n    as(value)!.trim()\n    return t`Open`\n  }\n  function as(value) { return value }\n}\n";
+        let found = messages_qml(source, Dialect::Ljos);
+        assert_eq!(found.syntax_errors, 0);
+        assert_eq!(keys(&found), vec![("Open".to_owned(), None, 5)]);
+        // QML's script has a cast there, which a `!` cannot follow.
+        let qml = format!("import Ljos.Core\n{source}");
+        assert!(messages_qml(&qml, Dialect::Qml).syntax_errors > 0);
     }
 
     #[test]

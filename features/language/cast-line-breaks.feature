@@ -276,6 +276,28 @@ Feature: A line of a script may start with the `as` of a cast
         is.po: 1 messages, 1 new, 0 translated, 0 obsolete
         """
 
+    # `ljos check` refuses the `!` (`ts-no-cast`), but the file reads whole, so it gives its
+    # messages. Read as QML's, the two lines are a cast that a `!` cannot follow.
+    Scenario: A typed script keeps its messages where a `!` follows a call of `as`
+      Given the file "Main.ljos":
+        """ljos
+        Item {
+          function count(): number { return 3 }
+          function read(): string {
+            const value = 4
+            const as = (n: number): string | undefined => `${n} `
+            count()
+            as(value)!.trim()
+            return t`Hello`
+          }
+        }
+        """
+      When the author runs "ljos i18n extract . -o is.po --language is"
+      Then the command prints:
+        """
+        is.po: 1 messages, 1 new, 0 translated, 0 obsolete
+        """
+
     Scenario Outline: A TypeScript module, <file>, ends the statement at the break
       Given the file "<file>":
         """ts

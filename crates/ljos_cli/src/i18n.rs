@@ -395,7 +395,7 @@ impl Sources {
         let mut scripts: Vec<PathBuf> = Vec::new();
         for path in qml {
             let text = read(&path)?;
-            let extraction = extract_qml(&text, &stem(&path));
+            let extraction = extract_qml(&text, &stem(&path), dialect(&path));
             sources.qml += 1;
             scripts.extend(sources.add(path, extraction));
         }

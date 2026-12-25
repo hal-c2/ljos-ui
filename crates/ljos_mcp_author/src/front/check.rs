@@ -148,7 +148,7 @@ pub(super) fn run(
         };
         let allocator = Allocator::default();
         let ljos = is_ljos(path);
-        let parsed = ljos_syntax::parse(&allocator, &text);
+        let parsed = ljos_syntax::parse_as(&allocator, &text, ljos_syntax::Scripts::of(ljos));
         if parsed.is_ok() {
             loader.insert(&key, Some(summarize(&parsed.document, ljos)));
             parsed_ok.push((index, key, text));
@@ -244,7 +244,8 @@ fn file(
     pending: &mut dyn FnMut(String, Diagnostic),
 ) {
     let allocator = Allocator::default();
-    let mut parsed = ljos_syntax::parse(&allocator, source);
+    let scripts = ljos_syntax::Scripts::of(is_ljos(path));
+    let mut parsed = ljos_syntax::parse_as(&allocator, source, scripts);
     if !parsed.is_ok() {
         return;
     }

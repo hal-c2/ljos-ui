@@ -517,11 +517,7 @@ impl<O: TypeOracle> Project<O> {
     /// How the scripts of the file `key` are read, but for what its `pragma
     /// Scripts` says, which the parser reads itself.
     pub(crate) fn scripts_read_as(&self, key: &str) -> ljos_syntax::Scripts {
-        if self.in_ljos_api(key) {
-            ljos_syntax::Scripts::Typed
-        } else {
-            ljos_syntax::Scripts::Qml
-        }
+        ljos_syntax::Scripts::of(self.in_ljos_api(key))
     }
 
     /// The file `key` as it is written, which [`source`](Self::source) is
