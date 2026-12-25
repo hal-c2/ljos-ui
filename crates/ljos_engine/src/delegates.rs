@@ -390,19 +390,26 @@ impl RowsView for Shared {
     /// model's to say.
     fn let_go_all(self: Rc<Self>, engine: &Engine) {
         engine.batch(|| {
-            let n = self.state.borrow().rows.len();
-            for i in 0..n {
-                let old = {
+            // By id: what is told of a row that goes may insert, remove
+            // and move others.
+            let ids: Vec<u64> = self.state.borrow().rows.iter().map(|r| r.id).collect();
+            for id in ids {
+                // It may also put the view back in use, which has asked
+                // again for the rows let go of: the view keeps the rest.
+                if engine.in_use(self.owner) {
+                    break;
+                }
+                let (i, old) = {
                     let mut st = self.state.borrow_mut();
-                    match st.rows.get(i) {
-                        Some(r) if r.object.is_some() || r.pending.is_some() => {
-                            let (old, _) = st.empty(i);
-                            st.rows[i].refused = true;
-                            old
-                        }
-                        // Empty as it is, or gone meanwhile.
-                        _ => continue,
+                    let Some(i) = st.position(id) else {
+                        continue;
+                    };
+                    if st.rows[i].object.is_none() && st.rows[i].pending.is_none() {
+                        continue;
                     }
+                    let (old, _) = st.empty(i);
+                    st.rows[i].refused = true;
+                    (i, old)
                 };
                 self.placed_changed(engine);
                 self.dispose(engine, i, old);
