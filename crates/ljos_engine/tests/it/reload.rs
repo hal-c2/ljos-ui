@@ -138,6 +138,44 @@ fn an_object_with_an_id_keeps_what_a_script_assigned() {
 }
 
 #[test]
+fn a_list_a_var_was_given_is_the_new_objects_list() {
+    let src = r#"import QtQuick
+Item {
+  objectName: "root"
+  Item {
+    id: box
+    objectName: "box"
+    property var own
+    property var native
+    property list<Item> kept: [one]
+    function hold() { own = kept; native = children }
+    function add() { kept.push(two) }
+    function told() { return own.length + " " + native.length + " " + (own[0] === one) }
+    Item { id: one }
+    Item { id: two }
+  }
+}
+"#;
+    let mut r = rig(&[("Main", src)]);
+    r.call("box", "hold");
+    assert_eq!(r.call("box", "told").to_js_string(), "1 2 true");
+    // Another property before them, so that each has a new index, and one
+    // child more.
+    r.edit(
+        "Main",
+        &src.replace(
+            "property var own\n",
+            "property int first: 1\n    property var own\n",
+        )
+        .replace("Item { id: two }", "Item { id: two }\n    Item { }"),
+    )
+    .unwrap();
+    assert_eq!(r.call("box", "told").to_js_string(), "1 3 true");
+    r.call("box", "add");
+    assert_eq!(r.call("box", "told").to_js_string(), "2 3 true");
+}
+
+#[test]
 fn another_id_is_another_object() {
     let mut r = rig(&[("Main", COUNTER)]);
     r.call("box", "tap");
