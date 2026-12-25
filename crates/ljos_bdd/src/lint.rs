@@ -18,7 +18,7 @@ const FORBIDDEN: &[&str] = &["egui", "kittest", "widget", "draw call", "crate"];
 static QT_VERSION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"Qt 6\.\d+").expect("static regex"));
 /// What two uses of one phrasing differ in: a quoted value and a number.
-/// Compiled once: every one of the ledger's steps, over 100,000, is asked.
+/// Compiled once: `shape` asks them of every distinct step text in the ledger.
 static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"]*""#).expect("static regex"));
 static NUMBER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"-?\d+(\.\d+)?").expect("static regex"));
