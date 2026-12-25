@@ -955,7 +955,7 @@ pub(crate) const PRELUDE: &str = r##"
   const LONG = 0, SHORT = 1;
   const DATE = 0, TIME = 1, BOTH = 2;
 
-  define(Qt, "locale", function locale(name) {
+  Qt.locale = function locale(name) {
     if (arguments.length > 1) throw new Error("Too many arguments");
     // Only a missing name, or undefined, is the application's locale and
     // follows it; a String object names its text, and null, a number or
@@ -990,7 +990,7 @@ pub(crate) const PRELUDE: &str = r##"
     define(o, "formatDateTime", formatIn(BOTH));
     define(o, LOCALE, name);
     return Object.freeze(o);
-  });
+  };
 
   // Locale.toString: a whole number in int's range as an int, any other
   // number as a double ('g', six digits), a date in a format of the locale
@@ -1095,9 +1095,9 @@ pub(crate) const PRELUDE: &str = r##"
     const named = NAMED[format];
     return named === undefined ? "" : write(d, "C", named[part], part);
   };
-  define(Qt, "formatDate", qtFormat(DATE));
-  define(Qt, "formatTime", qtFormat(TIME));
-  define(Qt, "formatDateTime", qtFormat(BOTH));
+  Qt.formatDate = qtFormat(DATE);
+  Qt.formatTime = qtFormat(TIME);
+  Qt.formatDateTime = qtFormat(BOTH);
 
   // Number.prototype.toLocaleString(locale, format, precision): `f` with
   // two decimals unless told otherwise. Without arguments it is `%g` in
@@ -1143,7 +1143,7 @@ pub(crate) const PRELUDE: &str = r##"
     return localeCompare(String(this), String(that), name);
   });
 
-  if (Qt.application === undefined) define(Qt, "application", {});
+  if (Qt.application === undefined) Qt.application = {};
   Object.defineProperty(Qt.application, "layoutDirection", {
     get() { return rightToLeft() ? Qt.RightToLeft : Qt.LeftToRight; },
     enumerable: true, configurable: true,

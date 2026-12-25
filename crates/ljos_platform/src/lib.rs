@@ -283,6 +283,8 @@ const INSTALL_PLATFORM: &str = r#"((os, pluginName) => {
   // the permissions' own.
   if (!("PermissionStatus" in Qt)) {
     Qt.PermissionStatus = Object.freeze({ Undetermined: 0, Granted: 1, Denied: 2 });
+    // An enum, which no list of `Qt`'s names has.
+    __ljos_unlisted("PermissionStatus");
   }
 })"#;
 

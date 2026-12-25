@@ -472,9 +472,10 @@ impl<'a, 'c> Module<'a, 'c> {
     /// object is what is asked. Numbers are enum keys and capitals enums,
     /// both written above; a leading `_` is the engine's own, and `destroy`
     /// and `toString` are every object's, which no type is said to have.
+    /// `rgb` is Ljós's alone, so it is in no listing of `Qt`'s.
     fn describe_namespace_members(&mut self) {
         const MEMBERS: &str = r#"
-            Object.getOwnPropertyNames(Qt)
+            [...Object.getOwnPropertyNames(Qt), "rgb"]
                 .filter(name => !/^([A-Z_].*|destroy|toString)$/.test(name) && typeof Qt[name] !== "number")
                 .sort()
                 .map(name => {

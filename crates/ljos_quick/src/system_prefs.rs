@@ -785,6 +785,8 @@ const INSTALL: &str = r#"(function (hints) {
     for (const key in scopes[name]) {
       if (!(key in Qt)) Qt[key] = scopes[name][key];
     }
+    // As the engine's own keys are: there, and in no list of `Qt`'s names.
+    __ljos_unlisted(name, ...Object.keys(scopes[name]));
   }
 })"#;
 
