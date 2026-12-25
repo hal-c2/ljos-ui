@@ -56,6 +56,9 @@ The rest is in `git log`.
   `states` …) throws `TypeError: Type error` and pushes nothing when an
   argument is no object, and warns `List didn't append all objects` when an
   item was there already or could not go in.
+- An item pushed to the `contentChildren` of a pane or a popup it is in goes
+  to their end, as on Qt. A window, a `ScrollView` and a `DialogButtonBox` no
+  longer list an item twice.
 - What a script gives an item's `resources` is in its `data` too, once, and
   what it takes out leaves `data`, as on Qt. An item given to `resources`
   keeps the parent it has.
