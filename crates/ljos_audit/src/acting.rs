@@ -162,20 +162,26 @@ pub(crate) fn every_item(act: &Act) -> Vec<ObjectId> {
     out
 }
 
-/// Text cursors held shown, until this is dropped: a check that panics
-/// leaves them blinking too.
-struct SteadyCursors<'a>(&'a Engine);
+/// Text cursors held shown, until this is dropped: they are then as they
+/// were, blinking or held by the audit's caller, after a check that panics
+/// too.
+struct SteadyCursors<'a> {
+    engine: &'a Engine,
+    were_held: bool,
+}
 
 impl<'a> SteadyCursors<'a> {
     fn hold(engine: &'a Engine) -> Self {
-        ljos_quick::hold_cursor_blink(engine, true);
-        Self(engine)
+        Self {
+            engine,
+            were_held: ljos_quick::hold_cursor_blink(engine, true),
+        }
     }
 }
 
 impl Drop for SteadyCursors<'_> {
     fn drop(&mut self) {
-        ljos_quick::hold_cursor_blink(self.0, false);
+        ljos_quick::hold_cursor_blink(self.engine, self.were_held);
     }
 }
 

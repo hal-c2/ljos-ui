@@ -986,10 +986,14 @@ struct Cursors {
 /// them blink again. The blink follows the engine's clock, so whoever
 /// compares two pictures of an editor (the design audit) would else see
 /// the cursor or not by how long the machine took between them.
-pub fn hold_cursor_blink(engine: &Engine, held: bool) {
+///
+/// Returns whether they were held, for whoever holds them for a while to
+/// leave them so.
+pub fn hold_cursor_blink(engine: &Engine, held: bool) -> bool {
     let cursors = engine.extension::<Cursors>();
-    if cursors.held.replace(held) == held {
-        return;
+    let was = cursors.held.replace(held);
+    if was == held {
+        return was;
     }
     // Each that still shows its cursor puts itself back on the list.
     let shown = std::mem::take(&mut *cursors.shown.borrow_mut());
@@ -998,6 +1002,7 @@ pub fn hold_cursor_blink(engine: &Engine, held: bool) {
             engine.untrack(|| sync_blink(engine, obj));
         }
     }
+    was
 }
 
 /// Notes whether `obj` shows a cursor that blinks. Returns whether it may
