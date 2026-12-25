@@ -239,6 +239,7 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
         property string plain: t`Plain`
       }
       """
+    # Two are of the Main.ljos every scenario starts with, one of Asked.ljos.
     When the author runs "ljos i18n extract . -o is.po --language is"
     Then the command prints:
       """
@@ -298,6 +299,41 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
 
       msgid "Save"
       msgstr ""
+      """
+
+  # QML takes any name for a signal's parameter. The handler's script is a function, where `in` is no name.
+  Scenario: A handler whose script does not parse keeps its translation
+    Given the file "Main.ljos":
+      """ljos
+      Item {
+        signal moved(at: int, in: string)
+        onMoved: console.log(t`Moved`)
+      }
+      """
+    And the file "is.po":
+      """po
+      msgid ""
+      msgstr ""
+      "Language: is\n"
+
+      msgid "Moved"
+      msgstr "Fært"
+      """
+    When the author runs "ljos i18n extract . -o is.po"
+    Then the command exits with status 1
+    And the command's output mentions "1 file(s) did not parse whole, so is.po may lack messages; nothing was taken out of it"
+    And the file "is.po" is:
+      """po
+      msgid ""
+      msgstr ""
+      "MIME-Version: 1.0\n"
+      "Content-Type: text/plain; charset=UTF-8\n"
+      "Content-Transfer-Encoding: 8bit\n"
+      "Language: is\n"
+      "X-Generator: ljos i18n extract\n"
+
+      msgid "Moved"
+      msgstr "Fært"
       """
 
   Scenario: The check fails where a file does not parse whole, and says which
