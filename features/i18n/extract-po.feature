@@ -301,6 +301,57 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
       msgstr ""
       """
 
+  Scenario: What a translator noted and where a message was found stay while a file does not parse whole
+    Given the file "Main.ljos":
+      """ljos
+      Item {
+        property string hello: t`Hello`
+        property string again: t`Hello` +
+      }
+      """
+    # It has moved up in this file, which can be read whole.
+    And the file "Card.ljos":
+      """ljos
+      Item {
+        property string hello: t`Hello`
+      }
+      """
+    And the file "is.po":
+      """po
+      msgid ""
+      msgstr ""
+      "Language: is\n"
+
+      #: Main.ljos:2 Main.ljos:3 Card.ljos:4
+      msgid "Hello"
+      msgstr "Halló"
+
+      # Ask Jón first
+      #~ msgid "Draft"
+      #~ msgstr ""
+      """
+    When the author runs "ljos i18n extract . -o is.po"
+    Then the command exits with status 1
+    And the command's output mentions "is.po: 1 messages, 0 new, 1 translated, 1 obsolete"
+    And the file "is.po" is:
+      """po
+      msgid ""
+      msgstr ""
+      "MIME-Version: 1.0\n"
+      "Content-Type: text/plain; charset=UTF-8\n"
+      "Content-Transfer-Encoding: 8bit\n"
+      "Language: is\n"
+      "X-Generator: ljos i18n extract\n"
+
+      #: Card.ljos:2 Main.ljos:2 Main.ljos:3
+      msgid "Hello"
+      msgstr "Halló"
+
+      # Ask Jón first
+      #~ msgid "Draft"
+      #~ msgstr ""
+      """
+
   # QML takes any name for a signal's parameter. The handler's script is a function, where `in` is no name.
   Scenario: A handler whose script does not parse keeps its translation
     Given the file "Main.ljos":
