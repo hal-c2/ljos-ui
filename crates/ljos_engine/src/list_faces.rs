@@ -724,7 +724,8 @@ impl Engine {
             })
         });
         // Whether a script may put what it is given into a list of
-        // objects: an object of any type, or `null`.
+        // objects: an object of any type, or `null`. The name of a type,
+        // which may hold the object it attaches, is neither.
         let takes: HostFn = Rc::new(|_scope, args| {
             Ok(JsValue::Bool(
                 args.iter()

@@ -31,6 +31,11 @@ Feature: A list of objects holds objects of its type
           }
         }
         """
+      And the file "Rows.qml":
+        """qml
+        import QtQuick
+        ListView { enum Side { Near } }
+        """
 
     Scenario Outline: <write>, on a list that has <start>
       Given the QML:
@@ -69,6 +74,8 @@ Feature: A list of objects holds objects of its type
         | [a]    | l.push(undefined)        | a    | TypeError: Type error                                                        | append | 0        |
         | [a]    | l.push({})               | a    | TypeError: Type error                                                        | append | 0        |
         | [a]    | l.push([b])              | a    | TypeError: Type error                                                        | append | 0        |
+        | [a]    | l.push(Rows)             | a    | TypeError: Type error                                                        | append | 0        |
+        | [a]    | l.splice(0, 1, Rows)     | a    | TypeError: Type error                                                        | append | 0        |
         | [a]    | l.push(b, 1)             | a    | TypeError: Type error                                                        | append | 0        |
         | [a]    | l.push(b, timer, 1)      | a    | TypeError: Type error                                                        | append | 0        |
         | [a]    | l.unshift(b, 1)          | a    | TypeError: Type error                                                        | append | 0        |
