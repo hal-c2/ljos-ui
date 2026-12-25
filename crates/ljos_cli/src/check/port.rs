@@ -3,10 +3,11 @@
 //!
 //! What a project uses is read by the authoring server's front end, and what
 //! Ljós has of it is answered by the same function that answers the MCP tool
-//! `api_status`, so the two agree on every name the ledger or a table has.
-//! One that none of them has is not found to that tool, which is given no
-//! file; [`verdict`] weighs it by the module the file means. Only the
-//! weighing and the report are here.
+//! `api_status`, so what the report counts missing is `unsupported` to that
+//! tool, for the same reason. The one difference is in a build without Qt's
+//! table: a name of a module Ljós builds that Ljós lacks is missing here, with
+//! that said, and not found to the tool, which is asked about slips too. Only
+//! the report is here.
 //!
 //! The ledger is not read unless `--ledger` names one: it is a seed that grows
 //! by hand, and a row in it that says a type is still in progress would flag
@@ -374,13 +375,6 @@ fn verdict(
                 Verdict::Missing(row.reason.unwrap_or_else(|| row.status.as_str().to_owned()))
             }
         },
-        // The file means a module Ljós does not build, or not all of, and no
-        // table has the name: Ljós lacks it, whatever it is called.
-        None if api::is_not_built(module) => Verdict::Missing(if api::is_built_in_part(module) {
-            format!("Ljós builds only part of `{module}`, and not this")
-        } else {
-            format!("Ljós does not build `{module}`")
-        }),
         // Qt's table would have said: a name in neither is a slip or the
         // app's own. Without it, a name Ljós lacks is all that is known.
         None if api::has_qt_table() => Verdict::Unknown(
@@ -577,6 +571,30 @@ mod tests {
             verdict(None, "QtQuick.Studio.Components.Zz", "ArcItem", None),
             Verdict::Missing("Ljós does not build `QtQuick.Studio.Components.Zz`".to_owned())
         );
+    }
+
+    /// What the table says of the type Ljós builds of such a module is not
+    /// all Qt's has.
+    #[test]
+    fn a_member_of_a_type_ljos_builds_of_an_unbuilt_module_is_weighed_as_api_status_does() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("Main.qml"),
+            "import QtQuick3D.AssetUtils\nRuntimeLoader { zzNoSuchMember: 1 }\n",
+        )
+        .unwrap();
+        let mut report = Report::default();
+        report.project(&front_end(dir.path(), None, &[]), "", None);
+        let member = Some("zzNoSuchMember");
+        let (_, item) = report
+            .items
+            .iter()
+            .find(|((_, _, m), _)| m.as_deref() == member)
+            .unwrap();
+        match api::derive("QtQuick3D.AssetUtils", "RuntimeLoader", member) {
+            Some(row) => assert_eq!(item.verdict, Verdict::Missing(row.reason.unwrap())),
+            None => assert!(matches!(item.verdict, Verdict::Unknown(_)), "{item:?}"),
+        }
     }
 
     /// Some of the module is built, so it is not said to be unbuilt where
