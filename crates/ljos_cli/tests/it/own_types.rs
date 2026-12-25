@@ -1095,10 +1095,7 @@ fn the_namespace_has_the_keys_the_engine_gives_a_script() {
     for enumeration in qt_namespace() {
         for (key, number) in &enumeration.keys {
             assert!(oracle.has_enum_key(qt, None, key), "Qt.{key}");
-            // Qt's description has the keys without their numbers.
-            if !qt_types::has_qt_table() {
-                assert_eq!(oracle.enum_value(qt, None, key), Some(*number), "Qt.{key}");
-            }
+            assert_eq!(oracle.enum_value(qt, None, key), Some(*number), "Qt.{key}");
         }
         if !enumeration.alias.is_empty() {
             assert!(oracle.enum_is_flags(qt, enumeration.name));

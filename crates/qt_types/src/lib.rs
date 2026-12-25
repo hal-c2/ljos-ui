@@ -57,9 +57,10 @@
 //! What goes into a file's IR is Ljós's own to say, whichever table is read:
 //! code compiled ahead of time is found by the IR, so one file has to have
 //! one IR in every build. That is the module a type is named by
-//! ([`Type::own_module`]), the types behind an import ([`built_names`]) and
+//! ([`Type::own_module`]), the types behind an import ([`built_names`]),
 //! what the name of each is ([`Type::is_built_singleton`],
-//! [`Type::built_attached`]).
+//! [`Type::built_attached`]) and the number of an enum's key
+//! ([`Type::enum_number`]).
 //!
 //! `LJOS_QT_TYPES=/path/to/types.txt` at build time takes Qt's table from
 //! elsewhere; `LJOS_QT_TYPES=none` builds without one on a machine that has
@@ -595,7 +596,8 @@ impl Type {
 
     /// Where Qt's table describes the type, the types that say what Ljós
     /// adds to it, nearest first: Ljós's own description of the type and
-    /// of what it inherits, each without what that inherits, and of a
+    /// of what it inherits, those Ljós names no type for (the `ItemView` a
+    /// `ListView` is) too, each without what that inherits, and of a
     /// style's part Qt's table names but does not describe, the type
     /// Ljós's file builds it on. A member one of them has and the type
     /// lacks is one the runtime adds ([`Type::adds`]), and it holds what
@@ -603,14 +605,18 @@ impl Type {
     /// a `real`), so a script that reads it is typed beside Qt's table as
     /// it is without it. Empty for a type of Ljós's own table.
     pub fn additions(&'static self) -> Vec<&'static Type> {
+        self.additions_in(table())
+    }
+
+    fn additions_in(&'static self, table: &'static Table) -> Vec<&'static Type> {
         let mut found: Vec<&'static Type> = self.added.iter().map(|ty| &**ty).collect();
-        if let Some(prototype) = self.prototype() {
-            found.extend(prototype.additions());
+        if let Some(index) = self.prototype {
+            found.extend(table.types[index].additions_in(table));
         }
         if let Some(index) = self.stands_on {
-            let base = &table().types[index];
+            let base = &table.types[index];
             found.push(base);
-            found.extend(base.additions());
+            found.extend(base.additions_in(table));
         }
         found
     }
@@ -830,26 +836,26 @@ impl Type {
 
     /// The enum key `Type.key` names: `Text.Raised`, `Qt.AlignLeft`.
     pub fn enum_value(&'static self, key: &str) -> Option<EnumValue> {
-        self.find_enum(&|ty| {
-            ty.enums.iter().find_map(|enumeration| {
-                let (key, number) = enumeration.keys.iter().find(|(known, _)| *known == key)?;
-                Some(EnumValue {
-                    enumeration,
-                    key,
-                    number: *number,
-                })
-            })
-        })
+        self.enum_value_in(table(), None, key)
     }
 
     /// The key `Type.scope.key` names: the key of the enum called `scope`
     /// (or the flags made of it), where several enums of the type have a
     /// key of that name (`NetworkInformation.TransportMedium.Unknown`).
     pub fn scoped_enum_value(&'static self, scope: &str, key: &str) -> Option<EnumValue> {
-        self.find_enum(&|ty| {
+        self.enum_value_in(table(), Some(scope), key)
+    }
+
+    fn enum_value_in(
+        &'static self,
+        table: &'static Table,
+        scope: Option<&str>,
+        key: &str,
+    ) -> Option<EnumValue> {
+        let get = |ty: &'static Type| {
             ty.enums
                 .iter()
-                .filter(|e| e.name == scope || e.alias == Some(scope))
+                .filter(|e| scope.is_none_or(|scope| e.is_called(scope)))
                 .find_map(|enumeration| {
                     let (key, number) = enumeration.keys.iter().find(|(known, _)| *known == key)?;
                     Some(EnumValue {
@@ -858,6 +864,41 @@ impl Type {
                         number: *number,
                     })
                 })
+        };
+        self.find_in(table, true, &get)
+            .or_else(|| self.additions_in(table).into_iter().find_map(get))
+    }
+
+    /// The number of the key `Type.key`, or `Type.scope.key`, names, when
+    /// Ljós has the key.
+    ///
+    /// Qt's table names an enum's keys without their numbers. The number is
+    /// then the one Ljós's own description of the type, or of what that is
+    /// built on, has for the same question, which is the answer of a build
+    /// without Qt's table. What the two call the enum is not asked where the
+    /// file does not say it: Qt has `Binding.RestoreNone` in another enum
+    /// than Ljós, and `Qt.Key_W` in one Ljós has no name for.
+    pub fn enum_number(&'static self, scope: Option<&str>, key: &str) -> Option<i64> {
+        self.enum_number_in(table(), scope, key)
+    }
+
+    fn enum_number_in(
+        &'static self,
+        table: &'static Table,
+        scope: Option<&str>,
+        key: &str,
+    ) -> Option<i64> {
+        let found = self.enum_value_in(table, scope, key)?;
+        let asked = |e: &&Enum| {
+            let names = [scope, Some(found.enumeration.name), found.enumeration.alias];
+            scope.is_none() || names.into_iter().flatten().any(|name| e.is_called(name))
+        };
+        found.number.or_else(|| {
+            self.additions_in(table).into_iter().find_map(|own| {
+                let mut enums = own.enums.iter().filter(asked);
+                let of = enums.find_map(|e| e.keys.iter().find(|(known, _)| *known == key));
+                of.and_then(|(_, number)| *number)
+            })
         })
     }
 
@@ -921,11 +962,7 @@ impl Type {
     /// a flags name made of one, that only Ljós's own description of it
     /// has.
     pub fn adds_enum(&'static self, name: &str) -> bool {
-        let declares = |ty: &Type| {
-            ty.enums
-                .iter()
-                .any(|enumeration| enumeration.name == name || enumeration.alias == Some(name))
-        };
+        let declares = |ty: &Type| ty.enums.iter().any(|e| e.is_called(name));
         self.find(true, &|ty| declares(ty).then_some(())).is_none()
             && self.additions().into_iter().any(declares)
     }
@@ -1025,6 +1062,13 @@ pub struct Enum {
     /// In the order declared, which is not their value. The number is there
     /// only when Qt's description gives it, and Qt 6's never does.
     pub keys: Vec<(&'static str, Option<i64>)>,
+}
+
+impl Enum {
+    /// Whether `name` is the enum's, or that of the flags made of it.
+    fn is_called(&self, name: &str) -> bool {
+        self.name == name || self.alias == Some(name)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1451,6 +1495,7 @@ fn read(qt: &'static str, own: &'static str) -> Table {
     for at in 0..over.types.len() {
         over.types[at].ty.own_attaches = over.attaches(&table, at);
     }
+    let bases = over.unnamed_bases();
     let (described, over_links): (Vec<Arc<Type>>, Vec<_>) = over
         .types
         .into_iter()
@@ -1496,7 +1541,9 @@ fn read(qt: &'static str, own: &'static str) -> Table {
         };
         table.types[index].is_template |= described[*own].is_template;
         let (attached, prototype) = over_links[*own];
-        add(&mut table.types[index], *own);
+        for own in std::iter::once(own).chain(&bases[*own]) {
+            add(&mut table.types[index], *own);
+        }
         if table.types[index].qml_file.is_some() && table.types[index].prototype.is_none() {
             let base = prototype.and_then(|(class, named)| {
                 if named {
@@ -1510,7 +1557,9 @@ fn read(qt: &'static str, own: &'static str) -> Table {
         // What one attaches is the same type of the other: `Accessible.`.
         let attached = attached.and_then(|class| over.classes.get(class));
         if let (Some(own), Some(to)) = (attached, table.types[index].attached) {
-            add(&mut table.types[to], *own);
+            for own in std::iter::once(own).chain(&bases[*own]) {
+                add(&mut table.types[to], *own);
+            }
         }
     }
     // A group property holds a value Qt's table names otherwise than Ljós's
@@ -1715,6 +1764,24 @@ impl PassedOver {
             }
         }
         brought
+    }
+
+    /// Of each type, the ones it is built on that no module gives a name:
+    /// `ListView` is an `ItemView`, a name Qt's table has and Ljós's does
+    /// not give. Nothing else says what `ListView` has from there, so it is
+    /// described with the type, up to one that has a name and is described
+    /// as itself.
+    fn unnamed_bases(&self) -> Vec<Vec<usize>> {
+        let named: HashSet<_> = self.exports.iter().map(|(_, _, class)| *class).collect();
+        let base = |at: &usize| {
+            let (class, _) = self.types[*at].prototype?;
+            let base = *self.classes.get(class)?;
+            (!named.contains(class)).then_some(base)
+        };
+        (0..self.types.len())
+            // The chains are short; a bound keeps a table that loops from hanging.
+            .map(|at| std::iter::successors(base(&at), base).take(64).collect())
+            .collect()
     }
 
     /// Whether the type at `at`, or one it is built on, attaches anything.

@@ -598,28 +598,10 @@ impl TypeOracle for QtTypeOracle {
     }
 
     fn enum_value(&self, ty: QtType, scope: Option<&str>, key: &str) -> Option<i64> {
-        let found = match scope {
-            Some(scope) => ty.0.scoped_enum_value(scope, key),
-            None => ty.0.enum_value(key),
-        }?;
-        // Qt's table names an enum's keys without their numbers; Ljós's own
-        // description of the same type gives them, and the runtime has
-        // them. The number is that one with either table, so that a file's
-        // IR, and the key its compiled code is matched by, is the same
-        // whichever table the build reads.
-        found.number.or_else(|| {
-            let names = [Some(found.enumeration.name), found.enumeration.alias];
-            let same = |e: &qt_types::Enum| {
-                names.contains(&Some(e.name)) || e.alias.is_some_and(|a| names.contains(&Some(a)))
-            };
-            ty.0.additions().into_iter().find_map(|own| {
-                own.enums
-                    .iter()
-                    .filter(|e| same(e))
-                    .find_map(|e| e.keys.iter().find(|(k, _)| *k == found.key))
-                    .and_then(|(_, number)| *number)
-            })
-        })
+        // Ljós's number with either table, so that a file's IR, and the key
+        // its compiled code is matched by, is the same whichever table the
+        // build reads.
+        ty.0.enum_number(scope, key)
     }
 
     fn module(&self, ty: QtType) -> Option<String> {

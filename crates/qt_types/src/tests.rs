@@ -1170,6 +1170,100 @@ fn both_tables_have_the_same_types_behind_an_import() {
     assert!(differ.is_empty(), "{}", differ.join("\n"));
 }
 
+/// The number of an enum's key is in the IR of a file that names one, and
+/// Qt's table has none: every key Ljós describes has the number it has
+/// without that table, asked with its enum's name and without (#1898). A key
+/// Qt's type lacks is none beside its table: Ljós's `Window` is an `Item`,
+/// so it alone has `Window.TopLeft`.
+#[test]
+#[cfg_attr(
+    not(qt_types_table),
+    ignore = "about Qt's own description of its types, and this build has no table of them"
+)]
+fn both_tables_have_the_same_numbers_for_the_keys_of_enums() {
+    let own = own();
+    let mut uris: Vec<_> = own.modules.keys().copied().collect();
+    uris.sort_unstable();
+    let (mut differ, mut asked) = (Vec::new(), 0);
+    for uri in uris {
+        for name in own.built_names(uri) {
+            let named = |table: &'static Table| {
+                let index = table.type_named(uri, name, &mut Vec::new())?;
+                Some(&table.types[index])
+            };
+            let (Some(here), Some(beside)) = (named(own), named(table())) else {
+                continue;
+            };
+            let chain = std::iter::successors(Some(here), |ty| Some(&own.types[ty.prototype?]));
+            for of in chain.flat_map(|ty| &ty.enums) {
+                for ((key, _), scope) in of
+                    .keys
+                    .iter()
+                    .flat_map(|key| [None, Some(of.name), of.alias].map(|scope| (key, scope)))
+                {
+                    if beside.enum_value_in(table(), scope, key).is_none() {
+                        continue;
+                    }
+                    asked += 1;
+                    let without = here.enum_number_in(own, scope, key);
+                    let with = beside.enum_number_in(table(), scope, key);
+                    if with != without {
+                        differ.push(format!(
+                            "{uri}.{name} {scope:?} {key}: {without:?}, {with:?}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(asked > 10_000, "{asked}");
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}
+
+/// Three enums whose keys' numbers Ljós's table has elsewhere than Qt's has
+/// the keys: on a base Ljós names no type for (`ItemView`), in an enum
+/// called otherwise (`RestorationMode`), and in one with no name at all.
+const QT_KEYS: &str = "\
+module QtQml
+\tBinding QQmlBind
+\tQt QtObject
+\ttype QQmlBind Binding
+\t\tenum RestorationMode RestoreNone RestoreBinding RestoreValue
+\ttype Qt
+\t\tenum Key Key_Escape
+\ttype QtObject Qt
+\t\textension Qt namespace
+\t\tis singleton uncreatable
+module QtQuick
+\timport QtQml
+\tItemView QQuickItemView
+\tListView QQuickListView
+\ttype QQuickItemView ItemView
+\t\tis uncreatable
+\t\tenum PositionMode Beginning Center End Visible Contain
+\ttype QQuickListView ListView
+\t\tprototype QQuickItemView
+";
+
+/// The same in a build that has no table of Qt's, on the lines above.
+#[test]
+fn a_key_has_ljos_s_number_beside_qt_s_table() {
+    let beside: &'static Table = Box::leak(Box::new(read(QT_KEYS, OWN)));
+    for table in [own(), beside] {
+        let number = |uri: &str, name: &str, scope: Option<&str>, key: &str| {
+            let index = table.type_named(uri, name, &mut Vec::new()).expect(name);
+            table.types[index].enum_number_in(table, scope, key)
+        };
+        assert_eq!(number("QtQuick", "ListView", None, "Contain"), Some(4));
+        let mode = Some("PositionMode");
+        assert_eq!(number("QtQuick", "ListView", mode, "End"), Some(2));
+        assert_eq!(number("QtQuick", "ListView", None, "Nowhere"), None);
+        assert_eq!(number("QtQml", "Binding", None, "RestoreValue"), Some(2));
+        let escape = number("QtQml", "Qt", None, "Key_Escape");
+        assert_eq!(escape, Some(16_777_216));
+    }
+}
+
 /// Four ways Qt's table says otherwise than Ljós's what is behind an
 /// import: a type brought by another import (`Easing`, of the builtins), an
 /// object for the keys of an enum (`Easing` again), what a type's C++ base
