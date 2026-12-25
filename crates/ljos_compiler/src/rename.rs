@@ -26,7 +26,7 @@ use crate::{
         directives::{Kind, directives},
         module,
     },
-    staged::Staged,
+    staged::{Placed, Staged},
 };
 
 /// The name the module at `key`, a `.ts` one that uses Ljós syntax, is
@@ -797,25 +797,15 @@ impl LtsRename {
     /// Each importer's new text is written beside it and put in its place
     /// only when whole, so one that cannot be written keeps its text.
     ///
+    /// Each importer is returned as it was put in its place, with what it
+    /// held kept beside it for as long as that is not dropped: undone, and
+    /// then the module given its name, the rename is undone.
+    ///
     /// # Errors
     /// Each file that could not be renamed or written, with why; the first
     /// is what failed, the rest what could not be put back.
-    pub fn apply(&self) -> Result<(), Vec<(PathBuf, std::io::Error)>> {
+    pub fn apply(&self) -> Result<Vec<Placed>, Vec<(PathBuf, std::io::Error)>> {
         self.apply_with(crate::staged::synced)
-    }
-
-    /// Undoes [`apply`](Self::apply): each importer gets its text back, and
-    /// the module its name.
-    ///
-    /// # Errors
-    /// Each file that could not be put back, with why.
-    pub fn undo(&self) -> Result<(), Vec<(PathBuf, std::io::Error)>> {
-        let failed = self.put_back(&self.importers, crate::staged::synced);
-        if failed.is_empty() {
-            Ok(())
-        } else {
-            Err(failed)
-        }
     }
 
     /// [`apply`](Self::apply), with the bytes put on disk, and synced, by
@@ -823,36 +813,28 @@ impl LtsRename {
     fn apply_with(
         &self,
         write: impl Fn(&Path, &mut File, &str) -> std::io::Result<()>,
-    ) -> Result<(), Vec<(PathBuf, std::io::Error)>> {
+    ) -> Result<Vec<Placed>, Vec<(PathBuf, std::io::Error)>> {
         std::fs::rename(&self.module, &self.target).map_err(|e| vec![(self.module.clone(), e)])?;
-        for (at, importer) in self.importers.iter().enumerate() {
-            if let Err(e) = replace(&importer.path, &importer.renamed, &write) {
-                let mut failed = vec![(self.left_at(importer).to_owned(), e)];
-                // The one that failed was not touched.
-                failed.extend(self.put_back(&self.importers[..at], &write));
-                return Err(failed);
+        let mut done: Vec<(&Importer, Placed)> = Vec::new();
+        for importer in &self.importers {
+            match replace(&importer.path, &importer.renamed, &write) {
+                Ok(placed) => done.push((importer, placed)),
+                Err(e) => {
+                    let mut failed = vec![(self.left_at(importer).to_owned(), e)];
+                    // The one that failed was not touched. What the others
+                    // held is still there, so a full disk has room for it.
+                    failed.extend(done.into_iter().filter_map(|(importer, placed)| {
+                        let e = placed.undo().err()?;
+                        Some((self.left_at(importer).to_owned(), e))
+                    }));
+                    if let Err(e) = std::fs::rename(&self.target, &self.module) {
+                        failed.push((self.target.clone(), e));
+                    }
+                    return Err(failed);
+                }
             }
         }
-        Ok(())
-    }
-
-    /// Gives each of `importers` its text back, and the module its name:
-    /// what could not be put back, with why.
-    fn put_back(
-        &self,
-        importers: &[Importer],
-        write: impl Fn(&Path, &mut File, &str) -> std::io::Result<()>,
-    ) -> Vec<(PathBuf, std::io::Error)> {
-        let mut failed = Vec::new();
-        for importer in importers {
-            if let Err(e) = replace(&importer.path, &importer.text, &write) {
-                failed.push((self.left_at(importer).to_owned(), e));
-            }
-        }
-        if let Err(e) = std::fs::rename(&self.target, &self.module) {
-            failed.push((self.target.clone(), e));
-        }
-        failed
+        Ok(done.into_iter().map(|(_, placed)| placed).collect())
     }
 }
 
@@ -862,9 +844,9 @@ fn replace(
     path: &Path,
     text: &str,
     write: impl Fn(&Path, &mut File, &str) -> std::io::Result<()>,
-) -> std::io::Result<()> {
+) -> std::io::Result<Placed> {
     std::fs::metadata(path)?;
-    Staged::with(path, text, write)?.place().map(drop)
+    Staged::with(path, text, write)?.place()
 }
 
 /// A file that may import a module: a QML file, a script, a module or a
