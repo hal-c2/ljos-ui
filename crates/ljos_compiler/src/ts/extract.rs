@@ -823,8 +823,8 @@ impl<'a> Writer<'_, 'a, '_> {
                 .collect(),
             _ => Vec::new(),
         };
-        // An item written in one that keeps its children reads that one as
-        // its `parent`, and a script still sets any Item there, as the
+        // An object written in an item that keeps its children reads that one
+        // as its `parent`, and a script still sets any Item there, as the
         // checker reads it: TypeScript's accessors may differ in type.
         // The getter is that object and an Item too: an object whose type the
         // declarations lack (one of the project's components, say) is open,
@@ -838,7 +838,12 @@ impl<'a> Writer<'_, 'a, '_> {
                         .any(|(name, ..)| name == "parent") =>
             {
                 shadowed.push(format!("{:?}", "parent"));
-                Some((*parent, format!("{native}[\"parent\"]")))
+                // A Timer's is where it was put for good.
+                let readonly = self
+                    .native_type(index)
+                    .and_then(|ty| ty.property("parent"))
+                    .is_some_and(|parent| parent.is_readonly);
+                Some((*parent, format!("{native}[\"parent\"]"), readonly))
             }
             _ => None,
         };
@@ -858,11 +863,13 @@ impl<'a> Writer<'_, 'a, '_> {
             // it has, nothing is known of it.
             self.out.line("    [member: string]: unknown;", origin);
         }
-        if let Some((parent, set)) = parent {
+        if let Some((parent, set, readonly)) = parent {
             self.out
                 .line(&format!("    get parent(): __O{parent} & {set};"), origin);
-            self.out
-                .line(&format!("    set parent(value: {set});"), origin);
+            if !readonly {
+                self.out
+                    .line(&format!("    set parent(value: {set});"), origin);
+            }
         }
         for (name, ty, readonly, at) in &declared.properties {
             let readonly = if *readonly { "readonly " } else { "" };

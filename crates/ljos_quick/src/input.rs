@@ -348,17 +348,17 @@ impl MouseArea {
     }
 
     /// The press was held for `pressAndHoldInterval`.
-    #[ljos(signal, name = "pressAndHold")]
+    #[ljos(signal, name = "pressAndHold", object = "MouseEvent")]
     fn press_and_hold(mouse: Option<ObjectId>);
-    #[ljos(signal, name = "pressed")]
+    #[ljos(signal, name = "pressed", object = "MouseEvent")]
     fn press_signal(mouse: Option<ObjectId>);
-    #[ljos(signal)]
+    #[ljos(signal, object = "MouseEvent")]
     fn released(mouse: Option<ObjectId>);
-    #[ljos(signal)]
+    #[ljos(signal, object = "MouseEvent")]
     fn clicked(mouse: Option<ObjectId>);
-    #[ljos(signal, name = "doubleClicked")]
+    #[ljos(signal, name = "doubleClicked", object = "MouseEvent")]
     fn double_clicked(mouse: Option<ObjectId>);
-    #[ljos(signal, name = "positionChanged")]
+    #[ljos(signal, name = "positionChanged", object = "MouseEvent")]
     fn position_changed(mouse: Option<ObjectId>);
     #[ljos(signal)]
     fn entered();
@@ -368,7 +368,7 @@ impl MouseArea {
     fn canceled();
     /// The wheel turned over the area. Only an area with a handler for it
     /// takes the wheel ([`crate::wheel`]).
-    #[ljos(signal)]
+    #[ljos(signal, object = "WheelEvent")]
     fn wheel(wheel: Option<ObjectId>);
 }
 

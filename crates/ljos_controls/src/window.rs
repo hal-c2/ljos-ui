@@ -336,7 +336,7 @@ pub struct CloseEvent {
 #[ljos_impl]
 impl Window {
     /// The window is asked to close, by `close()` or by its user.
-    #[ljos(signal)]
+    #[ljos(signal, object = "CloseEvent")]
     fn closing(close: Option<ObjectId>);
 
     /// A picture of the window reached the window system. None comes

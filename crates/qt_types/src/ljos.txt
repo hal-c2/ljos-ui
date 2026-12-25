@@ -5708,16 +5708,16 @@ module Ljos.Ui
 		signal preventStealingChanged
 		signal cursorShapeChanged
 		signal pressAndHoldIntervalChanged
-		signal pressAndHold mouse:QtObject
-		signal pressed mouse:QtObject
-		signal released mouse:QtObject
-		signal clicked mouse:QtObject
-		signal doubleClicked mouse:QtObject
-		signal positionChanged mouse:QtObject
+		signal pressAndHold mouse:MouseEvent
+		signal pressed mouse:MouseEvent
+		signal released mouse:MouseEvent
+		signal clicked mouse:MouseEvent
+		signal doubleClicked mouse:MouseEvent
+		signal positionChanged mouse:MouseEvent
 		signal entered
 		signal exited
 		signal canceled
-		signal wheel wheel:QtObject
+		signal wheel wheel:WheelEvent
 	type Ljos.Ui.Rectangle Rectangle
 		prototype QtQuick.Item named
 		prop fill QtQuick.color named was=color
@@ -5902,7 +5902,7 @@ module Ljos.Ui
 		signal linkActivated link:string
 		signal linkHovered link:string
 		signal contentSizeChanged
-		signal lineLaidOut line:QtObject
+		signal lineLaidOut line:TextLine
 		method forceLayout
 		method linkAt returns:string
 	type Ljos.Ui.TextFlag TextFlag
@@ -5975,7 +5975,7 @@ module Ljos.Ui
 		signal activeTimeoutChanged
 		signal blockingChanged
 		signal marginChanged
-		signal wheel event:QtObject
+		signal wheel event:WheelEvent
 	type Ljos.Ui.WindowModality WindowModality
 		is uncreatable
 		enum WindowModality NonModal=0 Modal=1 ApplicationModal=2
@@ -8079,10 +8079,10 @@ module QtQuick
 		prop drag QtQuick.DropAreaDrag pointer readonly
 		signal containsDragChanged
 		signal keysChanged
-		signal entered drag:QtObject
+		signal entered drag:DragEvent
 		signal exited
-		signal positionChanged drag:QtObject
-		signal dropped drop:QtObject
+		signal positionChanged drag:DragEvent
+		signal dropped drop:DragEvent
 		signal sourceChanged
 	type QtQuick.Easing Easing
 		prototype QtQml.QtObject named
@@ -8648,16 +8648,16 @@ module QtQuick
 		signal preventStealingChanged
 		signal cursorShapeChanged
 		signal pressAndHoldIntervalChanged
-		signal pressAndHold mouse:QtObject
-		signal pressed mouse:QtObject
-		signal released mouse:QtObject
-		signal clicked mouse:QtObject
-		signal doubleClicked mouse:QtObject
-		signal positionChanged mouse:QtObject
+		signal pressAndHold mouse:MouseEvent
+		signal pressed mouse:MouseEvent
+		signal released mouse:MouseEvent
+		signal clicked mouse:MouseEvent
+		signal doubleClicked mouse:MouseEvent
+		signal positionChanged mouse:MouseEvent
 		signal entered
 		signal exited
 		signal canceled
-		signal wheel wheel:QtObject
+		signal wheel wheel:WheelEvent
 	type QtQuick.MouseEvent MouseEvent
 		prototype QtQml.QtObject named
 		is uncreatable
@@ -8682,7 +8682,7 @@ module QtQuick
 		signal updated touchPoints:var
 		signal released touchPoints:var
 		signal canceled touchPoints:var
-		signal gestureStarted gesture:QtObject
+		signal gestureStarted gesture:GestureEvent
 		signal touchUpdated touchPoints:var
 	type QtQuick.NumberAnimation NumberAnimation
 		prototype QtQuick.PropertyAnimation named
@@ -9015,10 +9015,10 @@ module QtQuick
 	type QtQuick.PinchArea PinchArea
 		prototype QtQuick.Item named
 		prop pinch QtQuick.Pinch named pointer readonly
-		signal pinchStarted pinch:QtObject
-		signal pinchUpdated pinch:QtObject
-		signal pinchFinished pinch:QtObject
-		signal smartZoom pinch:QtObject
+		signal pinchStarted pinch:PinchEvent
+		signal pinchUpdated pinch:PinchEvent
+		signal pinchFinished pinch:PinchEvent
+		signal smartZoom pinch:PinchEvent
 	type QtQuick.PinchHandler PinchHandler
 		prototype QtQuick.PointerHandler named
 		prop minimumPointCount QtQml.int named
@@ -9753,7 +9753,7 @@ module QtQuick
 		signal linkActivated link:string
 		signal linkHovered link:string
 		signal contentSizeChanged
-		signal lineLaidOut line:QtObject
+		signal lineLaidOut line:TextLine
 		method forceLayout
 		method linkAt returns:string
 	type QtQuick.TextDocument TextDocument
@@ -10003,7 +10003,7 @@ module QtQuick
 		signal activeTimeoutChanged
 		signal blockingChanged
 		signal marginChanged
-		signal wheel event:QtObject
+		signal wheel event:WheelEvent
 	type QtQuick.Window Window
 		prototype QtQuick.Rectangle named
 		attached QtQuick.WindowAttached
@@ -10048,7 +10048,7 @@ module QtQuick
 		signal screenChanged
 		signal activeFocusItemChanged
 		signal contentItemChanged
-		signal closing close:QtObject
+		signal closing close:CloseEvent
 		signal frameSwapped
 		method update
 		method show
@@ -15575,7 +15575,7 @@ module QtQuick.Templates
 		signal checkedActionChanged
 		signal exclusiveChanged
 		signal enabledChanged
-		signal triggered action:QtObject
+		signal triggered action:Action
 		method addAction
 		method removeAction
 	type QtQuick.Templates.ApplicationWindow ApplicationWindow
@@ -16644,9 +16644,9 @@ module QtQuick.Templates
 		signal hoverEnabledChanged
 		signal focusReasonChanged
 		signal focusPolicyChanged
-		signal pressed event:QtObject
-		signal released event:QtObject
-		signal pressAndHold event:QtObject
+		signal pressed event:MouseEvent
+		signal released event:MouseEvent
+		signal pressAndHold event:MouseEvent
 	type QtQuick.Templates.TextField TextField
 		prototype QtQuick.TextInput named
 		prop implicitWidth QtQml.real named
@@ -16677,9 +16677,9 @@ module QtQuick.Templates
 		signal hoverEnabledChanged
 		signal focusReasonChanged
 		signal focusPolicyChanged
-		signal pressed event:QtObject
-		signal released event:QtObject
-		signal pressAndHold event:QtObject
+		signal pressed event:MouseEvent
+		signal released event:MouseEvent
+		signal pressAndHold event:MouseEvent
 	type QtQuick.Templates.ToolBar ToolBar
 		prototype QtQuick.Templates.Pane named
 		enum Position Header=0 Footer=1

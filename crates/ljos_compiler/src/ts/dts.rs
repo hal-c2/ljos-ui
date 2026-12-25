@@ -1613,23 +1613,45 @@ mod tests {
             api.written_type("QtObject"),
             Some(Written::Unnamed(word)) if word == "QtObject"
         ));
-        // What `PointerArea` hands a handler is QtQml's `QtObject`.
-        let area = api.named("PointerArea").expect("PointerArea");
-        let clicked = area
+        // What `WindowContainer` hands a handler is QtQml's `QtObject`.
+        let container = api.named("WindowContainer").expect("WindowContainer");
+        let changed = container
             .signals
             .iter()
-            .find(|s| s.name == "clicked")
-            .expect("clicked");
+            .find(|s| s.name == "containedWindowChanged")
+            .expect("containedWindowChanged");
         let qt = api
             .qt
             .and_then(|qt| api.name_of(qt))
             .expect("Qt is declared");
-        assert_ne!(api.parameters(clicked, area), format!("mouse: {qt}"));
+        assert_ne!(api.parameters(changed, container), format!("window: {qt}"));
         let object = qt_types::module("QtQml")
             .and_then(|m| m.type_named("QtObject"))
             .and_then(|ty| api.name_of(ty))
             .expect("QtObject is declared");
-        assert_eq!(api.parameters(clicked, area), format!("mouse: {object}"));
+        assert_eq!(
+            api.parameters(changed, container),
+            format!("window: {object}")
+        );
+    }
+
+    #[test]
+    fn a_signal_hands_a_handler_the_event_by_its_class() {
+        let api = Api::of(API).expect("Ljos.Ui");
+        for (ty, signal, handed) in [
+            ("PointerArea", "clicked", "mouse: MouseEvent"),
+            ("PointerArea", "wheel", "wheel: WheelEvent"),
+            ("DropArea", "entered", "drag: DragEvent"),
+            ("Window", "closing", "close: CloseEvent"),
+        ] {
+            let owner = api.named(ty).expect(ty);
+            let found = owner
+                .signals
+                .iter()
+                .find(|s| s.name == signal)
+                .expect(signal);
+            assert_eq!(api.parameters(found, owner), handed);
+        }
     }
 
     #[test]

@@ -120,14 +120,14 @@ impl TextField {
 #[ljos_impl]
 impl TextField {
     /// A press landed on the field; `event` is a `MouseEvent`.
-    #[ljos(signal, name = "pressed")]
+    #[ljos(signal, name = "pressed", object = "MouseEvent")]
     fn press_signal(event: Option<ObjectId>);
 
-    #[ljos(signal)]
+    #[ljos(signal, object = "MouseEvent")]
     fn released(event: Option<ObjectId>);
 
     /// The press stayed where it was for the platform's hold time.
-    #[ljos(signal, name = "pressAndHold")]
+    #[ljos(signal, name = "pressAndHold", object = "MouseEvent")]
     fn press_and_hold(event: Option<ObjectId>);
 
     #[ljos(on_complete)]
