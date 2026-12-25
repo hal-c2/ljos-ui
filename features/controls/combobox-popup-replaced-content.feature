@@ -78,6 +78,7 @@ Feature: The rows of a popup list whose content item was replaced
           function giveAndOpen(kind) { give(kind); open() }
           function openAndGive(kind) { open(); give(kind) }
           function openAndClose() { open(); c.popup.close() }
+          function closeAndGive(kind) { c.popup.close(); giveAndOpen(kind) }
           function giveBack() { put(old) }
           function append() { rows.append({ name: "d" }) }
           function rowsIn(item) { return Array.from((item.contentItem || item).children).filter(k => k.text !== undefined).sort((a, b) => a.y - b.y).map(k => k.text).join(",") }
@@ -118,6 +119,23 @@ Feature: The rows of a popup list whose content item was replaced
         | list     |
         | nested   |
         | repeated |
+
+    @qt-diverges
+    Scenario Outline: A column that replaces a column has every row after <first> and <then>
+      When the method "<first>" of "root" is called with "column"
+      And 500 milliseconds pass
+      And the method "<then>" of "root" is called with "column"
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "0,1,2"
+      And the property "kept" of "root" is ""
+
+      Examples:
+        | first       | then         |
+        | giveAndOpen | give         |
+        | openAndGive | give         |
+        | giveAndOpen | closeAndGive |
+        | give        | giveAndOpen  |
 
     @qt-diverges
     Scenario: A row that comes after a list was replaced is in the column
