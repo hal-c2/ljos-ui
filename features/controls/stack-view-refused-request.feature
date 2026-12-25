@@ -1,6 +1,6 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-stackview.html
-# Verified on Qt 6.12.1 (qml6, offscreen).
+# Verified on Qt 6.11.2 and 6.12.1 (qml6, offscreen).
 
 @qt-parity
 Feature: A StackView drops a request with something in it that is no page
