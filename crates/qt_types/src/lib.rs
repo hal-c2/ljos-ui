@@ -515,7 +515,7 @@ pub struct Type {
     /// so are the ones Qt's lists too, which are Qt's ([`Type::additions`]).
     added: Vec<Arc<Type>>,
     /// Of a type of Ljós's own table that Qt's describes ([`added`](Self::added)):
-    /// whether it, or what it is built on there, attaches anything.
+    /// whether it attaches anything there ([`Type::attached`]).
     own_attaches: bool,
     /// Of a QML file Qt's table names but does not describe (the parts of
     /// a style, `CheckIndicator`), the type Ljós's own file is built on:
@@ -632,12 +632,8 @@ impl Type {
         self.own().map_or(self.is_singleton, |own| own.is_singleton)
     }
 
-    /// What the type attaches where Ljós attaches anything by its name.
-    ///
-    /// Qt's table lists for a type what the C++ class it is built on
-    /// attaches, and Qt gives the type no such thing: `Row` is built on
-    /// `Positioner`, and `Row.isFirstItem` is undefined. Ljós's own
-    /// description has it right with either table.
+    /// What the type attaches where Ljós attaches anything by its name:
+    /// `StackLayout` attaches in Qt, and Ljós builds nothing of that.
     pub fn built_attached(&'static self) -> Option<&'static Type> {
         self.built_attached_in(table())
     }
@@ -678,16 +674,21 @@ impl Type {
     }
 
     /// The type of `Name.` on another object, for a type that attaches:
-    /// `Layout.fillWidth` is a property of `Layout`'s attached type, which is
-    /// `RowLayout`'s too.
+    /// `Layout.fillWidth` is a property of `Layout`'s attached type.
+    ///
+    /// None of it is inherited: `RowLayout` is a `Layout`, and
+    /// `RowLayout.fillWidth` is no property. A QML file attaches what the
+    /// type it is written on does, as a style's `ScrollBar` has to.
     pub fn attached(&'static self) -> Option<&'static Type> {
         self.attached_in(table())
     }
 
     fn attached_in(&'static self, table: &'static Table) -> Option<&'static Type> {
-        self.find_in(table, false, &|ty| {
-            ty.attached.map(|index| &table.types[index])
-        })
+        if let Some(index) = self.attached {
+            return Some(&table.types[index]);
+        }
+        self.qml_file?;
+        table.types[self.prototype?].attached_in(table)
     }
 
     /// Whether `Name.member` is of what the type attaches. A `PathView`
@@ -1744,7 +1745,7 @@ impl PassedOver {
             .collect()
     }
 
-    /// Whether the type at `at`, or one it is built on, attaches anything.
+    /// Whether the type at `at` attaches anything ([`Type::attached`]).
     fn attaches(&self, table: &Table, at: usize) -> bool {
         let mut at = at;
         // The chains are short; a bound keeps a table that loops from hanging.
@@ -1753,19 +1754,26 @@ impl PassedOver {
             if over.attached.is_some() {
                 return true;
             }
-            let Some((class, named)) = over.prototype else {
+            let Some((class, named)) = over.prototype.filter(|_| over.ty.qml_file.is_some()) else {
                 return false;
             };
             let Some(base) = self.classes.get(class) else {
                 // One read as it is, beside Qt's.
-                let base = if named {
+                let mut base = if named {
                     table.type_meant(class)
                 } else {
                     table.classes.get(class).copied()
                 };
-                return std::iter::successors(base, |index| table.types[*index].prototype)
-                    .take(64)
-                    .any(|index| table.types[index].attached.is_some());
+                for _ in 0..64 {
+                    let Some(ty) = base.map(|index| &table.types[index]) else {
+                        return false;
+                    };
+                    if ty.attached.is_some() || ty.qml_file.is_none() {
+                        return ty.attached.is_some();
+                    }
+                    base = ty.prototype;
+                }
+                return false;
             };
             at = *base;
         }

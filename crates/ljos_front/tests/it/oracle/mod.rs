@@ -179,6 +179,13 @@ impl Runtime {
                 required: vec!["row", "column"],
                 ..Ty::default()
             },
+            // It is built on a type that attaches, and attaches nothing itself.
+            Ty {
+                name: "TreeView",
+                module: "QtQuick",
+                prototype: Some(8),
+                ..Ty::default()
+            },
         ];
         Runtime { types }
     }
@@ -276,9 +283,8 @@ impl TypeOracle for Runtime {
     }
 
     fn attached(&self, ty: usize) -> Option<usize> {
-        self.chain(ty)
-            .find_map(|ty| ty.attached)
-            .and_then(|name| self.named(name))
+        // No type of the runtime's attaches for one built on it.
+        self.types[ty].attached.and_then(|name| self.named(name))
     }
 
     fn has_enum_key(&self, ty: usize, scope: Option<&str>, key: &str) -> bool {
