@@ -5,7 +5,7 @@
 #   https://github.com/hal-c2/ljos-ui/issues/1820
 # The Qt docs do not say what a push of an item that is a child already does, or of what is no
 # object. Every scenario was run on Qt.
-# Verified on Qt 6.12.1
+# Verified on Qt 6.11.2 and 6.12.1
 
 @qt-parity
 Feature: Pushing an item that is a child already

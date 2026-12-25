@@ -91,7 +91,13 @@ pub struct Item {
         change = crate::scene::restructured
     )]
     pub children: LjosList,
-    #[ljos(list)]
+    /// Listed in `data` too, and an item given to it gets no parent.
+    #[ljos(
+        list,
+        append = crate::tree::item_resources_append,
+        insert = crate::tree::item_resources_insert,
+        remove = crate::tree::item_resources_remove
+    )]
     pub resources: LjosList,
     #[ljos(notify, readonly, sealed)]
     pub children_rect: Rect,

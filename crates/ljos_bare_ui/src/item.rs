@@ -84,7 +84,8 @@ pub struct Item {
         remove = item_children_remove
     )]
     pub children: LjosList,
-    #[ljos(list)]
+    /// Listed in `data` too, and an item given to it gets no parent.
+    #[ljos(list, append = item_resources_append, remove = item_resources_remove)]
     pub resources: LjosList,
     #[ljos(notify)]
     pub baseline_offset: f64,
@@ -834,21 +835,45 @@ fn item_data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
         // `children` and `data` are `sync_parent`'s to keep.
         set_parent_item(e, child, Some(cx.this))
     } else {
-        e.list_push(cx.this, Item::RESOURCES.index, child)?;
-        e.list_push(cx.this, Item::DATA.index, child)
+        item_resources_append(cx, child)
     }
 }
 
-/// Taken out of `data`: an item has no parent any more, anything else is
-/// no resource.
+/// A resource is in `data` too, once in each; an item stays with the
+/// parent it has.
+fn item_resources_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    let e = cx.engine;
+    if is_resource(e, cx.this, child) {
+        return Ok(());
+    }
+    e.list_push(cx.this, Item::RESOURCES.index, child)?;
+    e.list_push(cx.this, Item::DATA.index, child)
+}
+
+fn item_resources_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    let e = cx.engine;
+    if e.list_remove(cx.this, Item::RESOURCES.index, child)? {
+        e.list_remove(cx.this, Item::DATA.index, child)?;
+    }
+    Ok(())
+}
+
+fn is_resource(e: &Engine, item: ObjectId, obj: ObjectId) -> bool {
+    match e.untrack(|| e.read(item, Item::RESOURCES.index)) {
+        Value::List(l) => l.iter().any(|v| v.as_object() == Some(obj)),
+        _ => false,
+    }
+}
+
+/// Taken out of `data`: a child has no parent any more, anything else (an
+/// item that is only among the resources too) is no resource. One that is
+/// both is in `data` twice, and is no child first, as in Quick.
 fn item_data_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     let e = cx.engine;
-    if is_item(e, child) {
+    if is_item(e, child) && e.with(child, |i: &Item| i.synced_parent)? == Some(cx.this) {
         return item_children_remove(cx, child);
     }
-    e.list_remove(cx.this, Item::RESOURCES.index, child)?;
-    e.list_remove(cx.this, Item::DATA.index, child)?;
-    Ok(())
+    item_resources_remove(cx, child)
 }
 
 /// An item given to `children` gets this one for a parent; what is not an
