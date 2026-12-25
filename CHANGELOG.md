@@ -5,6 +5,11 @@ The rest is in `git log`.
 
 ## Unreleased
 
+- A `var` given a list of objects (`property var l: root.children`) holds
+  that list, as on Qt, and no longer a copy of it: what is pushed to either
+  is in both. The same goes for a signal's argument, a property given to
+  `createObject` and `Qt.binding`. `Array.from(list)` makes a copy. A list of
+  values (`list<int>`) is copied still.
 - `ljos test` follows no link, as a run, a build and `ljos check` do not: a
   test that imports a script, a shader or a module that is a link, below the
   tests or outside them, fails with `it is a link, which the compile does
