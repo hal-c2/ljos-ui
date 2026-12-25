@@ -128,6 +128,39 @@ Feature: Checking QML with the authoring tools
         | 4   | 10   | 5      | unknown-signal   | `presed`, which `Keys` does not have; did you mean `onPressed`                |
         | 5   | 11   | 5      | unknown-property | `z` is not a property of `Drag.hotSpot`                                       |
 
+    # `View` is a type of its own that `Kit.ljos` exports: `Kit.View` is its name where the file is
+    # beside the one that writes it, and where the file is imported whole.
+    Scenario Outline: What a type another file exports attaches is looked up by its name with that file's, <how>
+      Given the file "Kit.ljos":
+        """ljos
+        import Ljos.Ui
+        export component View: ListView {}
+        """
+      And the file "<file>":
+        """
+        import <module>
+        <import>
+        Item {
+            Kit.View.delayRemove: true
+            Kit.View.nowhere: true
+        }
+        """
+      When the agent calls the tool "qml_check" with:
+        """json
+        {"paths": ["<file>"]}
+        """
+      Then the answer's "/diagnostics" has 1 entries
+      And the answer's "/diagnostics/0/file" is "<file>"
+      And the answer's "/diagnostics/0/line" is 5
+      And the answer's "/diagnostics/0/column" is 5
+      And the answer's "/diagnostics/0/code" is "unknown-property"
+      And the answer's "/diagnostics/0/message" matches "`nowhere` is not a member of what `Kit.View` attaches"
+
+      Examples:
+        | how                 | file      | module  | import                            |
+        | beside it           | Main.qml  | QtQuick | // Kit.ljos is beside this file.  |
+        | imported as a whole | Main.ljos | Ljos.Ui | import * as Kit from "./Kit.ljos" |
+
     @no-qt-table
     Scenario Outline: Read against Ljós's own table, a name what a type attaches lacks is a warning
       Given the file "Attached.qml":
