@@ -1950,6 +1950,30 @@ impl Engine {
         .then_some((t, ty))
     }
 
+    /// The object the group `id` of a keeper written in `inst` is, when it
+    /// is an id: one of the component, or the nearest one around where it
+    /// is made.
+    pub(crate) fn keeper_id(&self, inst: &Instance, id: &str) -> Option<ObjectId> {
+        let ir = &inst.file.ir;
+        let own = ir
+            .component(inst.comp)
+            .objects
+            .iter()
+            .position(|o| o.id.as_deref() == Some(id));
+        if let Some(i) = own {
+            return inst.objects.get(i).copied();
+        }
+        if ir.dialect == ljos_ir::Dialect::Ljos {
+            // What a `.ljos` file may name is in the file.
+            return match self.untrack(|| self.context_id(inst.context, inst.url(), id)) {
+                Some(Value::Object(o)) => Some(o),
+                _ => None,
+            };
+        }
+        // Qt 6.11: an id of the file that uses this one is in sight too.
+        self.resolve_id(inst.context, id)
+    }
+
     /// Hands a member `obj`'s type does not have to the type's keeper
     /// (foreign.rs). False when the type keeps none.
     fn keep_foreign(
@@ -1964,16 +1988,12 @@ impl Engine {
         let Some(keep) = self.foreign_keeper(obj) else {
             return false;
         };
-        // `box.width`: an id of the component comes before a group of
-        // whatever the keeper aims at, as the compiler reads it.
-        let defs = &inst.file.ir.component(inst.comp).objects;
-        let named = path.first().and_then(|first| {
-            defs.iter()
-                .position(|o| o.id.as_deref() == Some(first.as_str()))
-        });
-        let (object, rest) = match named {
-            Some(i) => (inst.objects.get(i).copied(), &path[1..]),
-            None => (None, path),
+        // `box.width`: `box` may be an id in sight or a group of whatever
+        // the keeper aims at.
+        let named = path.first().and_then(|id| self.keeper_id(inst, id));
+        let (object, id, rest) = match named {
+            Some(object) => (Some(object), path.first().cloned(), &path[1..]),
+            None => (None, None, path),
         };
         let name = if rest.is_empty() {
             name.to_owned()
@@ -1983,6 +2003,7 @@ impl Engine {
         let at = format!("{}:{}:{}", inst.url(), span.line, span.column);
         let member = ForeignMember {
             object,
+            id,
             name,
             attached,
             value,
