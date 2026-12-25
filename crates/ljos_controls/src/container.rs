@@ -494,12 +494,7 @@ fn take_in_repeater(e: &Engine, me: ObjectId, repeater: ObjectId) -> Result<(), 
     if let Some(ci) = e.untrack(|| object(e, me, Control::CONTENT_ITEM.index)) {
         Repeater::carry_to(e, repeater, rows::home(e, ci))?;
     }
-    let made = e
-        .with::<Repeater, _>(repeater, |r| r.delegates().map(|d| d.objects()))
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    for (index, item) in made.into_iter().enumerate() {
+    for (index, item) in rows::made_by(e, repeater) {
         let at = repeated_place(e, me, repeater, index);
         e.warn_if_inside(item, take_in(e, me, item, Some(at)))?;
     }
