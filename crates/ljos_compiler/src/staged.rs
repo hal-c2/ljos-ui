@@ -5,6 +5,7 @@
 //! or none (`ljos migrate --write`).
 
 use std::{
+    fs::{File, OpenOptions, Permissions},
     io::{Error, ErrorKind, Result},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU32, Ordering},
@@ -17,7 +18,8 @@ pub struct Staged {
     /// write through the link would have it.
     named: PathBuf,
     path: PathBuf,
-    beside: PathBuf,
+    /// The file the text is in, which this made; none once it is placed.
+    beside: Option<PathBuf>,
     /// Whether the file was there: a new one is never put over another.
     there: bool,
 }
@@ -38,10 +40,12 @@ impl Staged {
 
     /// [`new`](Self::new), with the bytes put on disk, and synced, by
     /// `write`, so a test can have a write fail part way, as on a full disk.
+    /// It is given `path` and the file staged for it, open: nothing is
+    /// opened by the staged file's name.
     pub(crate) fn with(
         path: &Path,
         text: &str,
-        write: impl Fn(&Path, &str) -> Result<()>,
+        write: impl Fn(&Path, &mut File, &str) -> Result<()>,
     ) -> Result<Self> {
         let named = path.to_owned();
         let permissions = writable(path)?;
@@ -49,16 +53,17 @@ impl Staged {
             Some(_) => std::fs::canonicalize(path)?,
             None => path.to_owned(),
         };
-        // Made first, so a write that fails takes what it wrote away.
+        let (staged, mut file) = beside(&path, |new| made(new, permissions.as_ref()))?;
+        // Before the write, so one that fails takes what it wrote away.
         let staged = Self {
             named,
-            beside: beside(&path),
-            there: permissions.is_some(),
             path,
+            beside: Some(staged),
+            there: permissions.is_some(),
         };
-        write(&staged.beside, text)?;
+        write(&staged.named, &mut file, text)?;
         if let Some(permissions) = permissions {
-            std::fs::set_permissions(&staged.beside, permissions)?;
+            file.set_permissions(permissions)?;
         }
         Ok(staged)
     }
@@ -73,18 +78,9 @@ impl Staged {
     /// # Errors
     /// It cannot be, or a file that was not there is now. The file is then
     /// as it was.
-    pub fn place(self) -> Result<Placed> {
+    pub fn place(mut self) -> Result<Placed> {
         let was = if self.there {
-            // Kept as the file itself where the disk can, which needs no
-            // room on a full one.
-            let was = beside(&self.path);
-            let kept = std::fs::hard_link(&self.path, &was)
-                .or_else(|_| std::fs::copy(&self.path, &was).map(drop));
-            if let Err(e) = kept {
-                let _ = std::fs::remove_file(&was);
-                return Err(e);
-            }
-            Some(was)
+            Some(kept(&self.path)?)
         } else if self.path.symlink_metadata().is_ok() {
             return Err(Error::from(ErrorKind::AlreadyExists));
         } else {
@@ -96,16 +92,20 @@ impl Staged {
             was,
         };
         // Dropped on a failure, `placed` takes the old file's copy away.
-        std::fs::rename(&self.beside, &self.path)?;
+        if let Some(beside) = &self.beside {
+            std::fs::rename(beside, &self.path)?;
+        }
+        self.beside = None;
         Ok(placed)
     }
 }
 
 impl Drop for Staged {
     fn drop(&mut self) {
-        // Not there once it is placed. Left behind, it would be found by
-        // the next walk.
-        let _ = std::fs::remove_file(&self.beside);
+        // Left behind, it would be found by the next walk.
+        if let Some(beside) = &self.beside {
+            let _ = std::fs::remove_file(beside);
+        }
     }
 }
 
@@ -153,7 +153,7 @@ impl Drop for Placed {
 ///
 /// # Errors
 /// The file is read-only.
-pub fn writable(path: &Path) -> Result<Option<std::fs::Permissions>> {
+pub fn writable(path: &Path) -> Result<Option<Permissions>> {
     match std::fs::metadata(path) {
         Ok(there) if there.permissions().readonly() => Err(Error::new(
             ErrorKind::PermissionDenied,
@@ -165,24 +165,73 @@ pub fn writable(path: &Path) -> Result<Option<std::fs::Permissions>> {
     }
 }
 
-/// Writes `text` to a new file at `path`, synced through the handle that
-/// wrote it: Windows syncs only through one that may write.
-pub(crate) fn synced(path: &Path, text: &str) -> Result<()> {
-    let mut file = std::fs::File::create(path)?;
-    std::io::Write::write_all(&mut file, text.as_bytes())?;
+/// Writes `text` to `file`, synced through the handle that wrote it:
+/// Windows syncs only through one that may write.
+pub(crate) fn synced(_: &Path, file: &mut File, text: &str) -> Result<()> {
+    std::io::Write::write_all(file, text.as_bytes())?;
     file.sync_all()
 }
 
-/// A name of its own beside `path`, which no walk takes for a file of the
-/// project's.
-fn beside(path: &Path) -> PathBuf {
+/// The file at `path` kept beside it under a name of its own, which is
+/// returned: as the file itself where the disk can, which needs no room on
+/// a full one, else as a copy.
+fn kept(path: &Path) -> Result<PathBuf> {
+    if let Ok((was, ())) = beside(path, |new| std::fs::hard_link(path, new)) {
+        return Ok(was);
+    }
+    let mut from = File::open(path)?;
+    let permissions = from.metadata()?.permissions();
+    let (was, mut to) = beside(path, |new| made(new, Some(&permissions)))?;
+    let copied = std::io::copy(&mut from, &mut to)
+        .and_then(|_| to.set_permissions(permissions))
+        .and_then(|()| to.sync_all());
+    if let Err(e) = copied {
+        let _ = std::fs::remove_file(&was);
+        return Err(e);
+    }
+    Ok(was)
+}
+
+/// A new file at `path`, open to write: never one that is there, nor what
+/// a link there leads to. It is for no more to read than `permissions`
+/// let, from the start.
+fn made(path: &Path, permissions: Option<&Permissions>) -> Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if let Some(permissions) = permissions {
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+        options.mode(permissions.mode() & 0o777);
+    }
+    #[cfg(not(unix))]
+    let _ = permissions;
+    options.open(path)
+}
+
+/// How many names are tried for a file beside another. A name is taken
+/// where a run that was stopped left its file, or where someone put one.
+const NAMES: u32 = 1000;
+
+/// What `make` makes at a name of its own beside `path`, which no walk
+/// takes for a file of the project's, with that name. `make` refuses a
+/// name that is taken with [`ErrorKind::AlreadyExists`], and is then given
+/// another: what is there is not this run's to write or take away.
+fn beside<T>(path: &Path, make: impl Fn(&Path) -> Result<T>) -> Result<(PathBuf, T)> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    path.with_file_name(format!(
-        ".{name}.{}.{}.ljos-staged",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ))
+    let mut tried = 0;
+    loop {
+        let new = path.with_file_name(format!(
+            ".{name}.{}.{}.ljos-staged",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        match make(&new) {
+            Ok(made) => return Ok((new, made)),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists && tried < NAMES => tried += 1,
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -230,10 +279,7 @@ mod tests {
         drop(Staged::new(&file, "new").unwrap().place().unwrap());
         assert_eq!(names(dir.path()), ["Main.qml"]);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
-        let full = |path: &Path, _: &str| {
-            std::fs::File::create(path)?;
-            Err(Error::from(ErrorKind::StorageFull))
-        };
+        let full = |_: &Path, _: &mut File, _: &str| Err(Error::from(ErrorKind::StorageFull));
         let failed = Staged::with(&file, "newer", full).unwrap_err();
         assert_eq!(failed.kind(), ErrorKind::StorageFull);
         assert_eq!(names(dir.path()), ["Main.qml"]);
@@ -251,6 +297,72 @@ mod tests {
         assert_eq!(failed.kind(), ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs");
         assert_eq!(names(dir.path()), ["Main.rows.ts"]);
+    }
+
+    /// The names tried next may be known, and links put there: what they
+    /// lead to is not written, and they are left where they are. A text and
+    /// a file kept both get a name nothing has.
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_is_taken_is_not_written_through() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, away) = (dir.path().join("app"), dir.path().join("away"));
+        std::fs::create_dir(&app).unwrap();
+        std::fs::write(&away, "someone's").unwrap();
+        let file = app.join("Main.qml");
+        std::fs::write(&file, "old").unwrap();
+        // A name is this process's, then a number counted up: the tests
+        // that run beside this one take some of these first.
+        let (first, ()) = beside(&file, |_| Ok(())).unwrap();
+        let first = first.to_string_lossy().into_owned();
+        let (head, number) = first
+            .trim_end_matches(".ljos-staged")
+            .rsplit_once('.')
+            .unwrap();
+        let number: u32 = number.parse().unwrap();
+        let taken: Vec<PathBuf> = (number + 1..number + 200)
+            .map(|n| PathBuf::from(format!("{head}.{n}.ljos-staged")))
+            .collect();
+        for link in &taken {
+            std::os::unix::fs::symlink(&away, link).unwrap();
+        }
+
+        let staged = Staged::new(&file, "new").unwrap();
+        // Those the text's own name was found past are behind the count:
+        // the file kept is to find links before it too.
+        let more: Vec<PathBuf> = (number + 200..number + 600)
+            .map(|n| PathBuf::from(format!("{head}.{n}.ljos-staged")))
+            .filter(|link| std::os::unix::fs::symlink(&away, link).is_ok())
+            .collect();
+        let placed = staged.place().unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        placed.undo().unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+
+        assert_eq!(std::fs::read_to_string(&away).unwrap(), "someone's");
+        for link in taken.iter().chain(&more) {
+            assert!(link.symlink_metadata().unwrap().is_symlink(), "{link:?}");
+        }
+        assert_eq!(names(&app).len(), 1 + taken.len() + more.len());
+    }
+
+    /// A private file's new text is private while it is written, too.
+    #[cfg(unix)]
+    #[test]
+    fn a_staged_text_is_for_no_more_to_read_than_the_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Main.qml");
+        std::fs::write(&file, "old").unwrap();
+        std::fs::set_permissions(&file, Permissions::from_mode(0o600)).unwrap();
+        let seen = |_: &Path, staged: &mut File, text: &str| {
+            assert_eq!(staged.metadata()?.permissions().mode() & 0o777, 0o600);
+            std::io::Write::write_all(staged, text.as_bytes())
+        };
+        drop(Staged::with(&file, "new", seen).unwrap().place().unwrap());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     /// A read-only file is refused, and a link is written through: the
