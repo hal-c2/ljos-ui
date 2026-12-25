@@ -26,7 +26,7 @@ use crate::{
         directives::{Kind, directives},
         module,
     },
-    staged::{Placed, Staged},
+    staged::{Placed, Staged, name_back},
 };
 
 /// The name the module at `key`, a `.ts` one that uses Ljós syntax, is
@@ -827,7 +827,7 @@ impl LtsRename {
                         let e = placed.undo().err()?;
                         Some((self.left_at(importer).to_owned(), e))
                     }));
-                    if let Err(e) = std::fs::rename(&self.target, &self.module) {
+                    if let Err(e) = name_back(&self.target, &self.module) {
                         failed.push((self.target.clone(), e));
                     }
                     return Err(failed);

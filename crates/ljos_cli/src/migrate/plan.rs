@@ -10,14 +10,15 @@
 //! whole run: the `.ts` modules it renames and the project's
 //! `tsconfig.json` first, then the texts, then the names, as a name is
 //! written in the texts that give it. If something fails even so, all of
-//! it is undone.
+//! it is undone, but for a file someone else changed in the meantime: that
+//! one is left as they have it, and named.
 //!
 //! What is not in the journal is `.ljos/`, which is generated and written
 //! only once everything is in its place, and the `--json` report.
 
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap},
     io::ErrorKind,
     path::{Path, PathBuf},
 };
@@ -25,7 +26,7 @@ use std::{
 use ljos_compiler::{
     rename::{LjosPlan, LtsRename, QtImports, plan_ljos, plan_ljos_with},
     roots::absolute,
-    staged::{Placed, Staged, writable},
+    staged::{Placed, Staged, name_back, writable},
 };
 use qml_compat::{Lowering, Outcome};
 
@@ -315,10 +316,10 @@ impl From<String> for Failed {
 #[derive(Default)]
 pub(super) struct Journal {
     did: Vec<Did>,
-    /// The files kept already, by where they are. A `qmldir` is written
-    /// again for each file it lists, and only what it held first is put
-    /// back in the end.
-    kept: HashSet<PathBuf>,
+    /// The files kept already, by where they are, each with its place in
+    /// `did`. A `qmldir` is written again for each file it lists, and only
+    /// what it held first is put back in the end.
+    kept: HashMap<PathBuf, usize>,
 }
 
 enum Did {
@@ -393,9 +394,7 @@ impl Journal {
         self.did
             .push(Did::Renamed(plan.module.clone(), plan.target.clone()));
         for placed in importers {
-            if self.keep(&placed) {
-                self.did.push(Did::Placed(placed));
-            }
+            self.keep(placed);
         }
         Ok(())
     }
@@ -407,15 +406,25 @@ impl Journal {
     pub fn place(&mut self, staged: Staged) -> Result<(), String> {
         let path = staged.named().to_owned();
         let placed = staged.place().map_err(|e| said(&path, &e))?;
-        self.keep(&placed);
-        self.did.push(Did::Placed(placed));
+        self.keep(placed);
         Ok(())
     }
 
-    /// Whether `placed` is the first text put in its file's place.
-    fn keep(&mut self, placed: &Placed) -> bool {
+    /// Notes that `placed` was put in its file's place, with the texts put
+    /// there before it, unless someone else wrote the file between them.
+    fn keep(&mut self, placed: Placed) {
         let file = placed.named();
-        (self.kept).insert(std::fs::canonicalize(file).unwrap_or_else(|_| file.to_owned()))
+        let file = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_owned());
+        let first = self.kept.get(&file).and_then(|at| self.did.get_mut(*at));
+        let placed = match first {
+            Some(Did::Placed(first)) => match first.then(placed) {
+                Ok(()) => return,
+                Err(placed) => placed,
+            },
+            _ => placed,
+        };
+        self.kept.insert(file, self.did.len());
+        self.did.push(Did::Placed(placed));
     }
 
     /// Undoes what was done, the last first: what could not be.
@@ -427,7 +436,7 @@ impl Journal {
                     let path = placed.named().to_owned();
                     failed.extend(placed.undo().err().map(|e| (path, e)));
                 }
-                Did::Renamed(was, is) => match std::fs::rename(&is, &was) {
+                Did::Renamed(was, is) => match name_back(&is, &was) {
                     // What could not be put back in it is where it is now.
                     Ok(()) => (failed.iter_mut())
                         .filter(|(path, _)| *path == is)
@@ -496,18 +505,64 @@ mod tests {
         );
     }
 
-    /// A file written again for each file it lists is kept once, as it was
+    /// What someone writes in a file between its rewrite and the undoing is
+    /// left as they have it, and named with where what it held is; the
+    /// rename and the others it rewrote are undone all the same.
+    #[test]
+    fn a_file_edited_before_the_run_is_undone_keeps_the_edit() {
+        use ljos_compiler::rename::{LtsPlan, plan_lts};
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let read = |name: &str| std::fs::read_to_string(at(name)).unwrap();
+        let module = "export const k: number = match (1) { default: 2 }\n";
+        let qml = "import \"size.ts\" as Size\nItem {}\n";
+        std::fs::write(at("size.ts"), module).unwrap();
+        for name in ["A.qml", "B.qml"] {
+            std::fs::write(at(name), qml).unwrap();
+        }
+        let plan = plan_lts(dir.path(), &at("size.ts"), module);
+        let Ok(LtsPlan::Rename(plan)) = plan else {
+            panic!("a rename");
+        };
+        let mut journal = Journal::default();
+        assert!(journal.rename(&plan).is_ok());
+        let edited = format!("{}// mine\n", read("A.qml"));
+        std::fs::write(at("A.qml"), &edited).unwrap();
+
+        let stuck = journal.undo();
+        let [line] = &stuck[..] else {
+            panic!("{stuck:?}");
+        };
+        let why = "could not be put back: it was changed since it was written";
+        let named = format!("{}: {why}; what it held is in ", at("A.qml").display());
+        let kept = line
+            .strip_prefix(&named)
+            .unwrap_or_else(|| panic!("{line}"));
+        assert_eq!(std::fs::read_to_string(kept).unwrap(), qml);
+        assert_eq!(read("A.qml"), edited);
+        assert_eq!(read("B.qml"), qml);
+        assert_eq!(read("size.ts"), module);
+        assert!(!at("size.lts").exists());
+    }
+
+    /// A `qmldir` is written again for each file it lists, and what is kept
+    /// of a run is still no more than its files held: each once, as it was
     /// first, whether its own text was put in its place before or not.
     #[test]
     fn a_file_many_renames_rewrite_is_kept_once() {
+        const FILES: usize = 100;
         let dir = tempfile::tempdir().unwrap();
         let at = |name: &str| dir.path().join(name);
-        let names = ["A", "B", "C", "D"];
-        let list = |to: &str| names.map(|n| format!("{n} 1.0 {n}.{to}\n")).concat();
+        let names: Vec<String> = (0..FILES).map(|n| format!("Part{n:03}")).collect();
+        let list = |to: &str| -> String {
+            (names.iter())
+                .map(|n| format!("{n} 1.0 {n}.{to}\n"))
+                .collect()
+        };
         std::fs::write(at("qmldir"), list("qml")).unwrap();
-        // It names itself, so what it holds follows its own name.
-        let text = "Loader { source: \"A.qml\" }\n";
-        for name in names {
+        // The first names itself, so what it holds follows its own name.
+        let text = "Loader { source: \"Part000.qml\" }\n";
+        for name in &names {
             std::fs::write(at(&format!("{name}.qml")), text).unwrap();
         }
         let files = || {
@@ -521,9 +576,9 @@ mod tests {
         let before = files();
 
         let mut journal = Journal::default();
-        let lowered = Staged::new(&at("B.qml"), &format!("// lowered\n{text}"));
+        let lowered = Staged::new(&at("Part001.qml"), &format!("// lowered\n{text}"));
         journal.place(lowered.unwrap()).unwrap();
-        for name in names {
+        for name in &names {
             let plan = plan_ljos(dir.path(), &at(&format!("{name}.qml"))).unwrap();
             let LjosPlan::Rename(plan) = plan else {
                 panic!("{name}: {plan:?}");
@@ -534,12 +589,17 @@ mod tests {
         let kept: Vec<_> = files().into_iter().filter(|f| f.starts_with('.')).collect();
         let of = |name: &str| kept.iter().filter(|f| f.starts_with(name)).count();
         assert_eq!(of(".qmldir."), 1, "{kept:?}");
-        assert_eq!(kept.len(), 1 + names.len(), "{kept:?}");
+        assert_eq!(kept.len(), 1 + FILES, "{kept:?}");
+        let held: u64 = (kept.iter())
+            .map(|f| std::fs::metadata(at(f)).unwrap().len())
+            .sum();
+        let had = list("qml").len() + FILES * text.len();
+        assert_eq!(usize::try_from(held).unwrap(), had);
 
         assert_eq!(journal.undo(), [""; 0]);
         assert_eq!(files(), before);
         assert_eq!(std::fs::read_to_string(at("qmldir")).unwrap(), list("qml"));
-        for name in names {
+        for name in &names {
             let now = std::fs::read_to_string(at(&format!("{name}.qml"))).unwrap();
             assert_eq!(now, text, "{name}");
         }
