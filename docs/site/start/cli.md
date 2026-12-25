@@ -246,6 +246,8 @@ ljos shaders --check .
 
 Finds every translatable message in a directory tree and merges them into a catalogue. A `.po` (or `.pot`) catalogue gets Ljós's `` t`…` `` messages in ICU MessageFormat; a Linguist `.ts` catalogue gets Qt's `qsTr` texts. Existing translations are kept, and a translated message that left the sources is kept as obsolete.
 
+A file that does not parse whole is named, and the command exits with a non-zero status. The messages it could read are still merged, and nothing is taken out of the catalogue or made obsolete, since a message that was not found may be in the part that did not parse.
+
 ```sh
 ljos i18n extract --output <OUTPUT> <DIR>
 ```
@@ -254,7 +256,7 @@ ljos i18n extract --output <OUTPUT> <DIR>
 
 - `-o, --output <OUTPUT>`: The catalogue to create or bring up to date: `is.po`, `app.pot` or `app_is.ts`.
 - `--language <LANGUAGE>`: The language of the translations (`is_IS`, `de`), for a new file or one that does not say. A `.po` file without one takes its name.
-- `--check`: Write nothing; fail if the file's messages differ from the sources.
+- `--check`: Write nothing; fail if the file's messages differ from the sources, or if a source did not parse whole.
 
 ### Example
 

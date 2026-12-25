@@ -384,13 +384,16 @@ impl PoFile {
 type Key = (Option<String>, String);
 
 /// The translated entry of `before`, not a message the sources still have,
-/// that `entry` is with its arguments renamed, taken out of `before` with
-/// its translation's arguments renamed the same way. Of several, the
-/// first by key, so a merge comes out the same on every run.
+/// that `entry` is with its arguments renamed, with its translation's
+/// arguments renamed the same way. It is taken out of `before`, but where
+/// not all the sources were read (`whole` is false): one that was not may
+/// still write the old message. Of several, the first by key, so a merge
+/// comes out the same on every run.
 fn renamed(
     entry: &PoEntry,
     before: &mut hashbrown::HashMap<Key, PoEntry>,
     wanted: &hashbrown::HashSet<Key>,
+    whole: bool,
 ) -> Option<PoEntry> {
     if entry.explicit_id {
         return None;
@@ -423,7 +426,11 @@ fn renamed(
         }
     }
     let (k, translation) = found?;
-    let mut old = before.remove(&k)?;
+    let mut old = if whole {
+        before.remove(&k)?
+    } else {
+        before.get(&k)?.clone()
+    };
     old.translation = translation;
     Some(old)
 }
@@ -463,6 +470,18 @@ impl PoFile {
     /// message is its text, so renaming a placeholder would otherwise
     /// leave the translation behind, unused.
     pub fn merge(&mut self, found: impl IntoIterator<Item = PoEntry>) -> PoMerge {
+        self.merge_from(found, true)
+    }
+
+    /// [`merge`](Self::merge) where a part of the sources could not be read,
+    /// so a message that was not found may still be in them: it stays as it
+    /// is, and is neither gone nor obsolete. What the file says of a message
+    /// that was found is added to, and not taken away.
+    pub fn merge_partial(&mut self, found: impl IntoIterator<Item = PoEntry>) -> PoMerge {
+        self.merge_from(found, false)
+    }
+
+    fn merge_from(&mut self, found: impl IntoIterator<Item = PoEntry>, whole: bool) -> PoMerge {
         let key = |entry: &PoEntry| (entry.context.clone(), entry.id.clone());
         let mut sources: Vec<PoEntry> = Vec::new();
         let mut at = hashbrown::HashMap::new();
@@ -517,6 +536,15 @@ impl PoFile {
             let k = key(&entry);
             match before.remove(&k) {
                 Some(old) => {
+                    if !whole {
+                        let said = core::mem::replace(&mut entry.comments, old.comments);
+                        for comment in said {
+                            if !entry.comments.contains(&comment) {
+                                entry.comments.push(comment);
+                            }
+                        }
+                        entry.default = entry.default.or(old.default);
+                    }
                     entry.translation = old.translation;
                     entry.translator_comments = old.translator_comments;
                     entry.flags = old.flags;
@@ -524,7 +552,7 @@ impl PoFile {
                         report.new += 1;
                     }
                 }
-                None => match renamed(&entry, &mut before, &wanted) {
+                None => match renamed(&entry, &mut before, &wanted, whole) {
                     Some(old) => {
                         report.renamed.push((old.id, entry.id.clone()));
                         entry.translation = old.translation;
@@ -544,6 +572,10 @@ impl PoFile {
         let mut gone: Vec<PoEntry> = before.into_values().collect();
         gone.sort_by_key(key);
         for mut entry in gone {
+            if !whole && !entry.obsolete {
+                self.entries.push(entry);
+                continue;
+            }
             if !entry.obsolete {
                 report.gone += 1;
             }
@@ -906,6 +938,48 @@ msgstr "Tvær\nlínur"
         let close = po.entries.iter().find(|e| e.id == "Close").unwrap();
         assert!(close.obsolete && close.is_fuzzy());
         assert!(po.entries.iter().all(|e| e.id != "Save"));
+    }
+
+    #[test]
+    fn merging_a_part_of_the_sources_takes_nothing_away() {
+        let mut po = PoFile::parse(IS).unwrap();
+        let before = po.clone();
+        let report = po.merge_partial([
+            found("Hello {name}", None, "Main.qml:5"),
+            found("New", None, "Main.qml:7"),
+        ]);
+        assert_eq!((report.messages, report.new, report.gone), (2, 1, 0));
+        for was in &before.entries {
+            let now = po
+                .entries
+                .iter()
+                .find(|e| e.id == was.id && e.context == was.context)
+                .unwrap();
+            assert_eq!(
+                (&now.translation, &now.comments, now.obsolete),
+                (&was.translation, &was.comments, was.obsolete),
+                "{}",
+                was.id
+            );
+        }
+        assert_eq!(po.entries.len(), before.entries.len() + 1);
+    }
+
+    #[test]
+    fn a_rename_in_a_part_of_the_sources_copies_the_translation() {
+        let mut po = file(vec![translated("Hello {name}", "Halló {name}")]);
+        let report = po.merge_partial([found("Hello {who}", None, "Main.qml:5")]);
+        assert_eq!(report.renamed.len(), 1);
+        assert_eq!(translation(&po, "Hello {who}"), "Halló {who}");
+        assert_eq!(translation(&po, "Hello {name}"), "Halló {name}");
+        // Whichever the file that did not read has, reading it loses none.
+        po.merge([found("Hello {who}", None, "Main.qml:5")]);
+        assert_eq!(translation(&po, "Hello {who}"), "Halló {who}");
+        assert!(
+            po.entries
+                .iter()
+                .any(|e| e.id == "Hello {name}" && e.obsolete)
+        );
     }
 
     #[test]

@@ -1564,6 +1564,9 @@ Ljós file says what it means.
     that is a Qt Linguist catalogue is skipped). The reading is syntactic, through `message_of`, so
     a file that does not compile yet still gives its messages. A form inside a message is part of
     it, not an entry of its own.
+  - A file that does not parse whole is named, and the command fails, with `--check` too. What was
+    read is still merged, but nothing is taken out of the catalogue and nothing made obsolete: a
+    message that was not found may be in the part that was not read.
   - Places (`#:`) are paths from the catalogue's directory, as in a `.ts` file. A message found in
     several places is one entry with every place.
   - The summary is one line: `is.po: N messages, N new, N translated, N obsolete`. A tree with

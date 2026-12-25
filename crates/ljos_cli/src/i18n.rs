@@ -23,7 +23,9 @@ use ljos_ir::Dialect;
 pub enum I18nCommand {
     /// Find every translatable message in a tree and merge them into a
     /// catalogue: a `.po` (or `.pot`) file gets Ljós's `t` messages, a
-    /// `.ts` file Qt's `qsTr` texts.
+    /// `.ts` file Qt's `qsTr` texts. Where a file does not parse whole, the
+    /// messages that were read are merged, nothing is taken out of the
+    /// catalogue, and the command fails.
     Extract(Extract),
 }
 
@@ -40,7 +42,8 @@ pub struct Extract {
     #[arg(short, long)]
     output: PathBuf,
     /// Write nothing; fail if the file's messages differ from the sources
-    /// (a text added, changed or gone). Line numbers alone do not count.
+    /// (a text added, changed or gone), or a source did not parse whole.
+    /// Line numbers alone do not count.
     #[arg(long)]
     check: bool,
     /// The language of the translations (`is_IS`, `de`), for a new file or
@@ -105,7 +108,11 @@ impl Extract {
         if let Some(language) = &self.language {
             after.language = Some(language.clone());
         }
-        let report = after.merge(&extracted);
+        let report = if sources.unread == 0 {
+            after.merge(&extracted)
+        } else {
+            after.merge_partial(&extracted)
+        };
 
         for note in &sources.notes {
             eprintln!("{note}");
@@ -152,13 +159,13 @@ impl Extract {
                 );
             }
             say(&lines);
-            return Ok(());
+            return self.checked(sources.unread);
         }
         fs::write(&self.output, after.write())
             .with_context(|| format!("writing {}", self.output.display()))?;
         lines.push(format!("Updated {}", self.output.display()));
         say(&lines);
-        Ok(())
+        self.written(sources.unread)
     }
 }
 
@@ -175,7 +182,11 @@ impl Extract {
             Err(e) => return Err(e).with_context(|| format!("reading {name}")),
         };
         let mut after = before.clone().unwrap_or_default();
-        let report = after.merge(sources.entries());
+        let report = if sources.unread == 0 {
+            after.merge(sources.entries())
+        } else {
+            after.merge_partial(sources.entries())
+        };
         let language = if template {
             // A template is what every language starts from: it has no
             // translations, and so nothing obsolete.
@@ -222,7 +233,7 @@ impl Extract {
                     report.gone
                 );
             }
-            return Ok(());
+            return self.checked(sources.unread);
         }
         fs::write(&self.output, written).with_context(|| format!("writing {name}"))?;
         let mut lines = Vec::new();
@@ -241,6 +252,31 @@ impl Extract {
             if template { 0 } else { report.obsolete },
         ));
         say(&lines);
+        self.written(sources.unread)
+    }
+
+    /// How `--check` ends on a catalogue that has everything that was found:
+    /// it is current only where every file was read whole.
+    fn checked(&self, unread: usize) -> anyhow::Result<()> {
+        if unread > 0 {
+            bail!(
+                "{} cannot be checked: {unread} file(s) did not parse whole",
+                self.output.display()
+            );
+        }
+        Ok(())
+    }
+
+    /// How a run that wrote the catalogue ends. One that could not read
+    /// every file fails, or a script that extracts would take a catalogue
+    /// that lacks messages for a full one.
+    fn written(&self, unread: usize) -> anyhow::Result<()> {
+        if unread > 0 {
+            bail!(
+                "{unread} file(s) did not parse whole, so {} may lack messages; nothing was taken out of it",
+                self.output.display()
+            );
+        }
         Ok(())
     }
 }
@@ -252,6 +288,8 @@ struct MessageSources {
     files: Vec<(String, Messages)>,
     /// `file:line: message` for every macro that says no message.
     notes: Vec<String>,
+    /// How many files did not parse whole.
+    unread: usize,
 }
 
 impl MessageSources {
@@ -263,6 +301,7 @@ impl MessageSources {
         let mut sources = Self {
             files: Vec::new(),
             notes: Vec::new(),
+            unread: 0,
         };
         for path in paths {
             let text = read(&path)?;
@@ -275,6 +314,7 @@ impl MessageSources {
                 messages_module(&path.to_string_lossy(), &text)
             };
             if messages.syntax_errors > 0 {
+                sources.unread += 1;
                 sources.notes.push(format!(
                     "{}: {} syntax error(s); messages in the parts that did not parse are missing",
                     path.display(),
@@ -380,6 +420,8 @@ struct Sources {
     notes: Vec<String>,
     qml: usize,
     js: usize,
+    /// How many files did not parse whole.
+    unread: usize,
 }
 
 impl Sources {
@@ -428,6 +470,7 @@ impl Sources {
             .map(|script| dir.join(script))
             .collect();
         if extraction.syntax_errors > 0 {
+            self.unread += 1;
             self.notes.push(format!(
                 "{}: {} syntax error(s); texts in the parts that did not parse are missing",
                 path.display(),
