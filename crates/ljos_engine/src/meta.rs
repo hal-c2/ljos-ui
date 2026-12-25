@@ -21,7 +21,7 @@
 
 #[cfg(not(feature = "std"))]
 use crate::float::FloatExt as _;
-use alloc::borrow::ToOwned;
+use alloc::borrow::{Cow, ToOwned};
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -604,6 +604,28 @@ impl fmt::Debug for MetaObject {
     }
 }
 
+/// The change signal a group's member has in the group's own type.
+fn leaf_signal(access: PropertyAccess) -> Option<&'static SignalInfo> {
+    let PropertyAccess::Group { meta, leaf, .. } = access else {
+        return None;
+    };
+    let change = meta.signals.iter().find(|s| s.notify_of == Some(leaf));
+    match change {
+        Some(s) => Some(s),
+        // A member of a group in the group (`palette.disabled.window`).
+        None => leaf_signal(meta.property(leaf)?.access),
+    }
+}
+
+/// What the type of the group a member is in calls the member.
+fn member_name(access: PropertyAccess) -> Option<&'static str> {
+    let PropertyAccess::Group { meta, leaf, .. } = access else {
+        return None;
+    };
+    let p = meta.property(leaf)?;
+    member_name(p.access).or(Some(&*p.name))
+}
+
 impl MetaObject {
     fn lookup(&self) -> &Lookup {
         self.lookup.get_or_init(|| {
@@ -905,13 +927,90 @@ impl MetaObject {
         }
     }
 
+    /// A signal by name, inherited ones included. A group's own is found
+    /// under the group's name, as its members are: `border.widthChanged`.
     pub fn signal_index(&self, name: &str) -> Option<SignalIndex> {
         crate::lookups::member();
-        self.lookup().signals.get(name).copied()
+        let found = self.lookup().signals.get(name).copied();
+        found.or_else(|| {
+            let (group, signal) = name.rsplit_once('.')?;
+            self.group_signals(group)
+                .find(|(n, _)| n == signal)
+                .map(|(_, i)| i)
+        })
     }
 
     pub fn signal(&self, i: SignalIndex) -> Option<&SignalInfo> {
-        self.signals.get(i.0 as usize).map(Arc::as_ref)
+        match i.group_member() {
+            None => self.signals.get(i.0 as usize).map(Arc::as_ref),
+            Some(p) => {
+                let p = self.property(p)?;
+                if p.flags.contains(PropertyFlags::GROUP) {
+                    let object = <crate::QtObject as crate::LjosType>::static_meta();
+                    return object.signal(object.signal_index("objectNameChanged")?);
+                }
+                leaf_signal(p.access)
+            }
+        }
+    }
+
+    /// The property a change signal reports the change of, on the object
+    /// that has the signal.
+    pub(crate) fn notifies(&self, i: SignalIndex) -> Option<PropIndex> {
+        match i.group_member() {
+            None => self.signals.get(i.0 as usize)?.notify_of,
+            // A group's `objectName` is not kept, so it never changes.
+            Some(p) => (!self.property(p)?.flags.contains(PropertyFlags::GROUP)).then_some(p),
+        }
+    }
+
+    /// The signals of the group `group`: the change of its name, then one
+    /// for each member that has one, in the members' order. Qt has a value
+    /// where some groups are (`button.icon`), and a value has none.
+    pub(crate) fn group_signals<'a>(
+        &'a self,
+        group: &'a str,
+    ) -> impl Iterator<Item = (Cow<'a, str>, SignalIndex)> + 'a {
+        let root = self
+            .property_index(group)
+            .filter(|p| {
+                self.property(*p)
+                    .is_some_and(|p| p.flags.contains(PropertyFlags::GROUP))
+            })
+            .filter(|_| !self.is_value_group(group));
+        let name = root.map(|p| (Cow::Borrowed("objectNameChanged"), SignalIndex::of_group(p)));
+        let members = self.properties.iter().enumerate();
+        let changes = members
+            .filter(move |_| root.is_some())
+            .filter_map(move |(i, p)| {
+                let member = p.name.strip_prefix(group)?.strip_prefix('.')?;
+                // A type a file can name has an object's name (`Pinch`), which
+                // its group has already.
+                if member.contains('.') || member == "objectName" {
+                    return None;
+                }
+                let signal = &*leaf_signal(p.access)?.name;
+                // Named after the member under the name it has here, which a
+                // face may have changed, unless its type names it apart.
+                let own = member_name(p.access)?;
+                let name = if signal.strip_suffix("Changed") == Some(own) {
+                    Cow::Owned(format!("{member}Changed"))
+                } else {
+                    Cow::Borrowed(signal)
+                };
+                Some((name, SignalIndex::of_group(PropIndex(i as u32))))
+            });
+        name.into_iter().chain(changes)
+    }
+
+    /// Whether the group `name` is one whose type says it is a value.
+    pub(crate) fn is_value_group(&self, name: &str) -> bool {
+        self.properties.iter().any(|p| {
+            matches!(p.access, PropertyAccess::Group { meta, .. } if meta.plain_object)
+                && p.name
+                    .strip_prefix(name)
+                    .is_some_and(|member| member.starts_with('.'))
+        })
     }
 
     /// Whether the signal was declared in QML (`signal sent(var list)`)
@@ -1756,6 +1855,18 @@ impl MetaBuilder {
         if let Some(p) = self.last_property() {
             p.holds = Some(Atom::intern(name));
             p.holds_in = module;
+        }
+        self
+    }
+
+    /// Names the change signal of the property just added, where it is not
+    /// the property's name and `Changed`.
+    #[inline(never)]
+    pub fn change_signal(mut self, name: &str) -> Self {
+        if let Some(s) = self.last_property().and_then(|p| p.notify)
+            && let Some(s) = self.meta.signals.get_mut(s.0 as usize)
+        {
+            Arc::make_mut(s).name = Atom::intern(name);
         }
         self
     }

@@ -144,6 +144,28 @@ Feature: An object's members are its own
       And the property "anchors_" of "root" is "baseline,baselineOffset,bottom,bottomMargin,centerAligned,centerIn,fill,horizontalCenter,horizontalCenterOffset,left,leftMargin,margins,objectName,right,rightMargin,top,topMargin,verticalCenter,verticalCenterOffset"
       And the property "after" of "root" is true
 
+    # Pinch is a type of its own too, whose name is one of its members.
+    Scenario: A group whose type a file can name has one name
+      Given the QML:
+        """qml
+        import QtQuick
+        PinchArea {
+          id: root
+          objectName: "root"
+          property string names: Object.keys(root.pinch).filter(n => n.startsWith("objectName")).join()
+          property string called: {
+            const group = root.pinch;
+            const before = JSON.stringify(group.objectName);
+            group.objectName = "two fingers";
+            return before + " " + group.objectName;
+          }
+          property bool hears: typeof root.pinch.targetChanged === "function"
+        }
+        """
+      Then the property "names" of "root" is "objectName,objectNameChanged"
+      And the property "called" of "root" is "\"\" two fingers"
+      And the property "hears" of "root" is true
+
     Scenario: A value type has fields and no change signals
       Given the QML:
         """qml
@@ -534,6 +556,66 @@ Feature: An object's members are its own
       When the method "change" of "root" is called
       Then the property "log" of "root" is "width 2;color #ff0000;top 7;layer;"
 
+    Scenario: A handler in the group of an object that an alias or a property holds hears it
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property string log
+          component Panel: Item {
+            property alias box: inner
+            property Rectangle held: Rectangle { }
+            Rectangle { id: inner }
+          }
+          Panel {
+            id: panel
+            box.border.onWidthChanged: root.log += "box " + box.border.width + ";"
+            box { anchors.onTopMarginChanged: root.log += "top;" }
+            held.border.onColorChanged: root.log += "held " + held.border.color + ";"
+          }
+          function change() {
+            panel.box.border.width = 4
+            panel.box.anchors.topMargin = 7
+            panel.held.border.color = "#ff0000"
+          }
+        }
+        """
+      When the method "change" of "root" is called
+      Then the property "log" of "root" is "box 4;top;held #ff0000;"
+
+    Scenario: A handler in a group that an alias stands for hears it
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property string log
+          component Panel: Item {
+            property alias frame: inner.border
+            Rectangle { id: inner }
+          }
+          Panel {
+            id: panel
+            frame.onWidthChanged: root.log += "width " + frame.width + ";"
+            frame { onColorChanged: root.log += "color " + panel.frame.color + ";" }
+          }
+          function change() {
+            panel.frame.widthChanged.connect(() => root.log += "script;")
+            panel.frame.width = 4
+            panel.frame.color = "#ff0000"
+          }
+        }
+        """
+      When the method "change" of "root" is called
+      Then the property "log" of "root" is "width 4;script;color #ff0000;"
+
+    # A group is no object of its own on Ljós (docs/ARCHITECTURE.md), so
+    # nothing that takes an object takes one: a `property QtObject` refuses
+    # it as this target does.
+    @backlog
     Scenario: A Connections with a group for its target hears it
       Given the QML:
         """qml

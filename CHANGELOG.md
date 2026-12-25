@@ -14,6 +14,17 @@ The rest is in `git log`.
   `Object.keys(Text)` is empty: a type's keys are read by their names. Only
   `Easing` and `Calendar` list theirs, as on Qt. `item[key]` gives what the type
   of that name attaches.
+- A group has the change signals of its properties, as on Qt:
+  `border.widthChanged`, `anchors.topMarginChanged`, and the handlers
+  `border.onWidthChanged` and `border { onWidthChanged: … }`. A Rust type
+  names a signal that is not the property's name and `Changed` with
+  `#[ljos(notify = "leftBorderChanged")]`.
+- `Rectangle` has `border.pixelAligned`, true unless it is given: a border is
+  drawn a whole number of the display's pixels wide, and one under half a
+  pixel is not drawn. Set it to false for the width as given.
+  `ljos_quick::RectanglePaint::paint` takes the scale of the display.
+- `Object.keys(Qt)` and `for (… in Qt)` list the members of `Qt` and not its
+  constants, as on Qt. A write to a constant does nothing.
 - A name in a file is only ever a type of what the file imports. A native
   singleton, or a type that attaches, of a module the file does not import
   was found by its bare name when the imported module had none registered in

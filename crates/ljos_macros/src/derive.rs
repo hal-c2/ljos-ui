@@ -39,6 +39,8 @@ pub(crate) struct ContainerAttrs {
 pub(crate) struct FieldAttrs {
     pub(crate) base: bool,
     pub(crate) notify: bool,
+    /// The change signal's name, where it is not the property's.
+    pub(crate) signal: Option<String>,
     pub(crate) readonly: bool,
     pub(crate) required: bool,
     pub(crate) constant: bool,
@@ -181,6 +183,9 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
                 f.base = true;
             } else if p.is_ident("notify") {
                 f.notify = true;
+                if m.input.peek(syn::Token![=]) {
+                    f.signal = Some(m.value()?.parse::<LitStr>()?.value());
+                }
             } else if p.is_ident("readonly") {
                 f.readonly = true;
             } else if p.is_ident("required") {
@@ -643,6 +648,9 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
         builder.push(quote! {
             .field(#name, #tag, #flags, #notify, #get, #set)
         });
+        if let Some(signal) = &a.signal {
+            builder.push(quote!(.change_signal(#signal)));
+        }
         if let Some(append) = &a.append {
             builder.push(quote!(.list_append(#append)));
         }
