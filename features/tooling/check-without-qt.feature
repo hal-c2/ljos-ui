@@ -195,7 +195,7 @@ Feature: Checking files on a machine that has no Qt
         """
 
     @qt-table
-    Scenario Outline: <what> that is not there is an error where Qt's table lists the members of the value
+    Scenario Outline: <what> that is not there is an error where Qt's table lists the members
       Given the file "Main.qml":
         """qml
         import QtQuick
@@ -222,9 +222,10 @@ Feature: Checking files on a machine that has no Qt
         | A part a state changes    | states: State { PropertyChanges { title.font.sparkle: 1 } } | 45     | Cannot assign to non-existent property "sparkle" of `title.font`                                                         |
         | A part of a font's number | label.pixelSize.sparkle: 1                                  | 11     | Invalid grouped property access: `label.pixelSize` of `label.pixelSize.sparkle` is a `int`, which has no members to give |
         | A member of a list        | data.sparkle: 1                                             | 11     | Invalid grouped property access: `data` of `data.sparkle` is a `list`, which has no members to give                      |
+        | A name on the way         | current.text: 1                                             | 11     | `current` is not a property of `Item`                                                                                    |
 
     @no-qt-table
-    Scenario Outline: <what> that is not there is a warning where Ljós's own table describes the value
+    Scenario Outline: <what> that is not there is a warning where only Ljós's own table says so
       Given the file "Main.qml":
         """qml
         import QtQuick
@@ -250,6 +251,7 @@ Feature: Checking files on a machine that has no Qt
         | A part a state changes    | states: State { PropertyChanges { title.font.sparkle: 1 } } | 45     | Cannot assign to non-existent property "sparkle" of `title.font` in Ljós's table of types                                                         |
         | A part of a font's number | label.pixelSize.sparkle: 1                                  | 11     | Invalid grouped property access: `label.pixelSize` of `label.pixelSize.sparkle` is a `int`, which has no members to give in Ljós's table of types |
         | A member of a list        | data.sparkle: 1                                             | 11     | Invalid grouped property access: `data` of `data.sparkle` is a `list`, which has no members to give in Ljós's table of types                      |
+        | A name on the way         | current.text: 1                                             | 11     | `current` is not a property of `Item`                                                                                                             |
 
     Scenario: A mouse area nobody named is reported as it is with Qt's types
       Given the file "Main.qml":
