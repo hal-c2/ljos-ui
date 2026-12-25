@@ -73,7 +73,8 @@ impl TsState {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TsLocation {
     pub filename: Option<String>,
-    /// As written: `"12"`, or `"+3"` in a file that keeps relative lines.
+    /// As written: `"12"`, or `"+3"` or `"-3"` in a file that keeps
+    /// relative lines.
     pub line: Option<String>,
 }
 
@@ -599,18 +600,61 @@ impl TsFile {
     /// Contexts are sorted by name; messages keep the order they have in
     /// the sources.
     pub fn merge(&mut self, extracted: &[Extracted]) -> MergeReport {
-        self.merge_from(extracted, true)
+        self.merge_from(extracted, None)
     }
 
     /// [`merge`](Self::merge) where a part of the sources could not be read,
     /// so a message that was not found may still be in them: it stays as it
     /// is and where it is, and is neither kept as obsolete nor dropped. What
     /// the file says of a message that was found is not taken away.
-    pub fn merge_partial(&mut self, extracted: &[Extracted]) -> MergeReport {
-        self.merge_from(extracted, false)
+    /// `read` names the files that were read whole, as the locations do:
+    /// only from a place in one of those is it known that a message has
+    /// gone.
+    pub fn merge_partial(&mut self, extracted: &[Extracted], read: &[String]) -> MergeReport {
+        self.spell_out_locations();
+        self.merge_from(extracted, Some(read))
     }
 
-    fn merge_from(&mut self, extracted: &[Extracted], whole: bool) -> MergeReport {
+    /// Writes out each location that is written as a step from the one
+    /// before it (`lupdate -locations relative`), so that a message between
+    /// two others can go or change its place and theirs stay right.
+    ///
+    /// They are read as Qt 6.11's tools read them, observed from outside.
+    /// Every file has one count of lines, which a relative line moves and an
+    /// absolute one does not. A location without a file is in the file named
+    /// before it in its message; the first of a message is in the file the
+    /// last message with a location began with.
+    fn spell_out_locations(&mut self) {
+        let mut began: Option<String> = None;
+        let mut counts: hashbrown::HashMap<Option<String>, i64> = hashbrown::HashMap::new();
+        for m in self.contexts.iter_mut().flat_map(|c| &mut c.messages) {
+            let mut file = began.clone();
+            for (at, location) in m.locations.iter_mut().enumerate() {
+                if location.filename.is_some() {
+                    file.clone_from(&location.filename);
+                } else {
+                    location.filename.clone_from(&file);
+                }
+                if at == 0 {
+                    began.clone_from(&file);
+                }
+                let step = location
+                    .line
+                    .as_deref()
+                    .filter(|line| line.starts_with(['+', '-']))
+                    .and_then(|line| line.parse::<i64>().ok());
+                if let Some(step) = step {
+                    let count = counts.entry(file.clone()).or_default();
+                    *count = count.saturating_add(step);
+                    location.line = Some(count.to_string());
+                }
+            }
+        }
+    }
+
+    /// `read`: the files that were read whole; `None` where all were.
+    fn merge_from(&mut self, extracted: &[Extracted], read: Option<&[String]>) -> MergeReport {
+        let whole = read.is_none();
         let forms = PluralForms::for_language(self.language.as_deref().unwrap_or_default()).count();
         let mut report = MergeReport::default();
 
@@ -690,9 +734,22 @@ impl TsFile {
                     take(false)
                 });
                 if let Some(previous) = previous {
-                    if !whole {
+                    if let Some(read) = read {
                         // The place that makes it plural, or says more of
                         // it, may be one that was not read.
+                        for location in previous.locations {
+                            let seen = location
+                                .filename
+                                .as_ref()
+                                .is_some_and(|file| read.contains(file));
+                            if !seen && !m.locations.contains(&location) {
+                                m.locations.push(location);
+                            }
+                        }
+                        if m.source.is_empty() {
+                            m.source = previous.source;
+                        }
+                        m.comment = m.comment.take().or(previous.comment);
                         m.numerus |= previous.numerus;
                         m.extra_comment = m.extra_comment.take().or(previous.extra_comment);
                         if m.extras.is_empty() {

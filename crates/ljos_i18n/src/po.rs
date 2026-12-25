@@ -470,18 +470,30 @@ impl PoFile {
     /// message is its text, so renaming a placeholder would otherwise
     /// leave the translation behind, unused.
     pub fn merge(&mut self, found: impl IntoIterator<Item = PoEntry>) -> PoMerge {
-        self.merge_from(found, true)
+        self.merge_from(found, None)
     }
 
     /// [`merge`](Self::merge) where a part of the sources could not be read,
     /// so a message that was not found may still be in them: it stays as it
     /// is, and is neither gone nor obsolete. What the file says of a message
-    /// that was found is added to, and not taken away.
-    pub fn merge_partial(&mut self, found: impl IntoIterator<Item = PoEntry>) -> PoMerge {
-        self.merge_from(found, false)
+    /// that was found is added to, and not taken away. `read` names the
+    /// files that were read whole, as the origins do: only from a place in
+    /// one of those is it known that a message has gone.
+    pub fn merge_partial(
+        &mut self,
+        found: impl IntoIterator<Item = PoEntry>,
+        read: &[String],
+    ) -> PoMerge {
+        self.merge_from(found, Some(read))
     }
 
-    fn merge_from(&mut self, found: impl IntoIterator<Item = PoEntry>, whole: bool) -> PoMerge {
+    /// `read`: the files that were read whole; `None` where all were.
+    fn merge_from(
+        &mut self,
+        found: impl IntoIterator<Item = PoEntry>,
+        read: Option<&[String]>,
+    ) -> PoMerge {
+        let whole = read.is_none();
         let key = |entry: &PoEntry| (entry.context.clone(), entry.id.clone());
         let mut sources: Vec<PoEntry> = Vec::new();
         let mut at = hashbrown::HashMap::new();
@@ -513,6 +525,8 @@ impl PoFile {
 
         let mut before: hashbrown::HashMap<_, PoEntry> = hashbrown::HashMap::new();
         let mut was_live = hashbrown::HashSet::new();
+        // Further entries of a key the file has already, which it should not.
+        let mut doubles: Vec<PoEntry> = Vec::new();
         for entry in core::mem::take(&mut self.entries) {
             let k = key(&entry);
             if !entry.obsolete {
@@ -520,10 +534,8 @@ impl PoFile {
             }
             // A live entry wins over an obsolete one of the same key.
             match before.get(&k) {
-                Some(kept) if !kept.obsolete => {}
-                _ => {
-                    before.insert(k, entry);
-                }
+                Some(kept) if !kept.obsolete => doubles.push(entry),
+                _ => doubles.extend(before.insert(k, entry)),
             }
         }
 
@@ -536,7 +548,15 @@ impl PoFile {
             let k = key(&entry);
             match before.remove(&k) {
                 Some(old) => {
-                    if !whole {
+                    if let Some(read) = read {
+                        for origin in old.origins {
+                            let file = origin.rsplit_once(':').map_or(&*origin, |(file, _)| file);
+                            if !read.iter().any(|name| name == file)
+                                && !entry.origins.contains(&origin)
+                            {
+                                entry.origins.push(origin);
+                            }
+                        }
                         let said = core::mem::replace(&mut entry.comments, old.comments);
                         for comment in said {
                             if !entry.comments.contains(&comment) {
@@ -544,6 +564,7 @@ impl PoFile {
                             }
                         }
                         entry.default = entry.default.or(old.default);
+                        entry.explicit_id |= old.explicit_id;
                     }
                     entry.translation = old.translation;
                     entry.translator_comments = old.translator_comments;
@@ -571,11 +592,15 @@ impl PoFile {
         }
         let mut gone: Vec<PoEntry> = before.into_values().collect();
         gone.sort_by_key(key);
-        for mut entry in gone {
-            if !whole && !entry.obsolete {
+        if !whole {
+            // An obsolete one too: what a translator wrote of it is only here.
+            for entry in gone.into_iter().chain(doubles) {
+                report.obsolete += usize::from(entry.obsolete);
                 self.entries.push(entry);
-                continue;
             }
+            return report;
+        }
+        for mut entry in gone {
             if !entry.obsolete {
                 report.gone += 1;
             }
@@ -944,10 +969,13 @@ msgstr "Tvær\nlínur"
     fn merging_a_part_of_the_sources_takes_nothing_away() {
         let mut po = PoFile::parse(IS).unwrap();
         let before = po.clone();
-        let report = po.merge_partial([
-            found("Hello {name}", None, "Main.qml:5"),
-            found("New", None, "Main.qml:7"),
-        ]);
+        let report = po.merge_partial(
+            [
+                found("Hello {name}", None, "Main.qml:5"),
+                found("New", None, "Main.qml:7"),
+            ],
+            &[],
+        );
         assert_eq!((report.messages, report.new, report.gone), (2, 1, 0));
         for was in &before.entries {
             let now = po
@@ -966,9 +994,59 @@ msgstr "Tvær\nlínur"
     }
 
     #[test]
+    fn a_part_of_the_sources_leaves_what_was_not_found_as_it_is() {
+        // An obsolete message with a note and no translation, one with all
+        // an entry can have, and one whose message is live again beside it.
+        let text = "msgid \"\"\nmsgstr \"\"\n\"Language: is\\n\"\n\n\
+            msgid \"Open\"\nmsgstr \"\"\n\n\
+            # Ask Jón first\n#~ msgid \"Draft\"\n#~ msgstr \"\"\n\n\
+            # Checked\n#. The menu\n#: Old.qml:3\n#, fuzzy\n#~ msgid \"Gone\"\n#~ msgstr \"Farið\"\n\n\
+            #~ msgid \"Open\"\n#~ msgstr \"Opna\"\n";
+        let mut po = PoFile::parse(text).unwrap();
+        let before = po.write(Some("is"));
+        assert!(before.contains("# Ask Jón first\n#~ msgid \"Draft\""));
+        assert!(before.contains("# Checked\n#. The menu\n#: Old.qml:3\n#, fuzzy\n#~ msgid"));
+        let read = ["Card.qml".to_owned()];
+        let report = po.merge_partial([], &read);
+        assert_eq!(po.write(Some("is")), before);
+        assert_eq!((report.gone, report.obsolete), (0, 3));
+        po.merge_partial([found("Open", None, "Card.qml:1")], &read);
+        let after = before.replacen("msgid \"Open\"", "#: Card.qml:1\nmsgid \"Open\"", 1);
+        assert_eq!(po.write(Some("is")), after);
+    }
+
+    #[test]
+    fn a_place_in_a_file_that_was_not_read_stays() {
+        let mut open = translated("Open", "Opna");
+        open.explicit_id = true;
+        open.default = Some("Open it".to_owned());
+        open.origins = ["Main.qml:4", "Card.qml:2", "Main.qml:9"]
+            .map(str::to_owned)
+            .into();
+        let mut po = file(vec![open]);
+        let read = ["Card.qml".to_owned()];
+        // It is on another line of Card.qml now.
+        for _ in 0..2 {
+            po.merge_partial(
+                [
+                    found("Open", None, "Card.qml:3"),
+                    found("Open", None, "Main.qml:4"),
+                ],
+                &read,
+            );
+            let open = &po.entries[0];
+            assert_eq!(open.origins, ["Card.qml:3", "Main.qml:4", "Main.qml:9"]);
+            assert!(open.explicit_id);
+            assert_eq!(open.default.as_deref(), Some("Open it"));
+        }
+        po.merge([found("Open", None, "Card.qml:3")]);
+        assert_eq!(po.entries[0].origins, ["Card.qml:3"]);
+    }
+
+    #[test]
     fn a_rename_in_a_part_of_the_sources_copies_the_translation() {
         let mut po = file(vec![translated("Hello {name}", "Halló {name}")]);
-        let report = po.merge_partial([found("Hello {who}", None, "Main.qml:5")]);
+        let report = po.merge_partial([found("Hello {who}", None, "Main.qml:5")], &[]);
         assert_eq!(report.renamed.len(), 1);
         assert_eq!(translation(&po, "Hello {who}"), "Halló {who}");
         assert_eq!(translation(&po, "Hello {name}"), "Halló {name}");

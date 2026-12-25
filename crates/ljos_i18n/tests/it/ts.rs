@@ -268,7 +268,10 @@ fn merging_a_part_of_the_sources_takes_nothing_away() {
     let mut file = fixture();
     // `%n file(s)` is found where it is not a plural: the place that makes
     // it one may be in the part that was not read.
-    let report = file.merge_partial(&[found("Main", "Open", 3), found("Main", "%n file(s)", 6)]);
+    let report = file.merge_partial(
+        &[found("Main", "Open", 3), found("Main", "%n file(s)", 6)],
+        &[],
+    );
     assert_eq!(
         (
             report.found,
@@ -291,12 +294,93 @@ fn merging_a_part_of_the_sources_takes_nothing_away() {
 #[test]
 fn a_new_message_of_a_part_of_the_sources_is_added() {
     let mut file = fixture();
-    let report = file.merge_partial(&[found("Main", "Brand new", 5)]);
+    let report = file.merge_partial(&[found("Main", "Brand new", 5)], &[]);
     assert_eq!((report.found, report.new, report.dropped), (1, 1, 0));
     let main = file.contexts.iter().find(|c| c.name == "Main").unwrap();
     for source in ["Brand new", "Open", "Not yet"] {
         assert!(main.messages.iter().any(|m| m.source == source), "{source}");
     }
+}
+
+/// The places of each message, as `file:line`.
+fn places(file: &TsFile) -> Vec<(&str, Vec<String>)> {
+    file.contexts
+        .iter()
+        .flat_map(|c| &c.messages)
+        .map(|m| {
+            let part = |part: &Option<String>| part.clone().unwrap_or_default();
+            let places = m.locations.iter();
+            let places = places.map(|l| format!("{}:{}", part(&l.filename), part(&l.line)));
+            (m.source.as_str(), places.collect())
+        })
+        .collect()
+}
+
+#[test]
+fn a_part_of_the_sources_leaves_the_places_it_cannot_see() {
+    // What `lconvert -locations absolute` of Qt 6.11 makes of these is the
+    // expectation below.
+    let message = |locations: &str, source: &str| {
+        format!(
+            "<message>{locations}<source>{source}</source><translation>x</translation></message>"
+        )
+    };
+    let text = format!(
+        "<TS version=\"2.1\" language=\"is\"><context><name>A</name>{}{}{}{}{}</context>\
+         <context><name>Z</name>{}</context></TS>",
+        message(
+            "<location filename=\"A.qml\" line=\"+3\"/><location filename=\"B.qml\" line=\"+6\"/>\
+             <location line=\"+2\"/><location filename=\"A.qml\" line=\"+1\"/>",
+            "one"
+        ),
+        message("<location line=\"+2\"/>", "two"),
+        message(
+            "<location filename=\"B.qml\" line=\"20\"/><location line=\"+2\"/>",
+            "three"
+        ),
+        message("", "four"),
+        message("<location line=\"-3\"/>", "five"),
+        message("<location line=\"+1\"/>", "six"),
+    );
+    let mut file = TsFile::read(&text).unwrap();
+    let read = ["A.qml".to_owned()];
+    file.merge_partial(&[], &read);
+    let spelled = |one: &[&str]| {
+        let places = |places: &[&str]| places.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>();
+        [
+            ("one", places(one)),
+            ("two", places(&["A.qml:6"])),
+            ("three", places(&["B.qml:20", "B.qml:10"])),
+            ("four", places(&[])),
+            ("five", places(&["B.qml:7"])),
+            ("six", places(&["B.qml:8"])),
+        ]
+    };
+    let before = ["A.qml:3", "B.qml:6", "B.qml:8", "A.qml:4"];
+    assert_eq!(places(&file), spelled(&before));
+
+    // A.qml has it on line 9 now; B.qml was not read whole.
+    for _ in 0..2 {
+        file.merge_partial(&[found("A", "one", 9)], &read);
+        assert_eq!(places(&file), spelled(&["A.qml:9", "B.qml:6", "B.qml:8"]));
+    }
+}
+
+#[test]
+fn a_text_found_by_id_keeps_its_source_where_only_the_id_was_read() {
+    let mut file = fixture();
+    let by_id = |file: &TsFile| {
+        let mut messages = file.contexts.iter().flat_map(|c| &c.messages);
+        let m = messages.find(|m| m.id.as_deref() == Some("app-title"));
+        m.unwrap().source.clone()
+    };
+    assert_eq!(by_id(&file), "Light");
+    let use_of_id = Extracted {
+        id: Some("app-title".to_owned()),
+        ..found("", "", 1)
+    };
+    file.merge_partial(&[use_of_id], &[]);
+    assert_eq!(by_id(&file), "Light");
 }
 
 #[test]

@@ -111,7 +111,7 @@ impl Extract {
         let report = if sources.unread == 0 {
             after.merge(&extracted)
         } else {
-            after.merge_partial(&extracted)
+            after.merge_partial(&extracted, &sources.places_read(&base))
         };
 
         for note in &sources.notes {
@@ -185,7 +185,7 @@ impl Extract {
         let report = if sources.unread == 0 {
             after.merge(sources.entries())
         } else {
-            after.merge_partial(sources.entries())
+            after.merge_partial(sources.entries(), &sources.places_read())
         };
         let language = if template {
             // A template is what every language starts from: it has no
@@ -329,18 +329,23 @@ impl MessageSources {
                     note.message
                 ));
             }
-            let place = absolute(&path)
-                .map(|path| relative(&path, base))
-                .unwrap_or(path);
-            // Catalogues are read on every platform.
-            let place = place.to_string_lossy().replace('\\', "/");
-            sources.files.push((place, messages));
+            sources.files.push((place(&path, base), messages));
         }
         Ok(sources)
     }
 
     fn found(&self) -> usize {
         self.files.iter().map(|(_, m)| m.messages.len()).sum()
+    }
+
+    /// The files that parsed whole, as [`entries`](Self::entries)
+    /// names them.
+    fn places_read(&self) -> Vec<String> {
+        self.files
+            .iter()
+            .filter(|(_, messages)| messages.syntax_errors == 0)
+            .map(|(place, _)| place.clone())
+            .collect()
     }
 
     /// One entry for each message where it is found, in the order found.
@@ -489,14 +494,20 @@ impl Sources {
         scripts
     }
 
+    /// The files that parsed whole, as [`extracted`](Self::extracted)
+    /// names them.
+    fn places_read(&self, base: &Path) -> Vec<String> {
+        self.files
+            .iter()
+            .filter(|(_, extraction)| extraction.syntax_errors == 0)
+            .map(|(path, _)| place(path, base))
+            .collect()
+    }
+
     fn extracted(&self, base: &Path) -> Vec<Extracted> {
         let mut out = Vec::new();
         for (path, extraction) in &self.files {
-            let filename = absolute(path)
-                .map(|path| relative(&path, base))
-                .unwrap_or_else(|_| path.clone());
-            // `.ts` files are read on every platform.
-            let filename = filename.to_string_lossy().replace('\\', "/");
+            let filename = place(path, base);
             out.extend(extraction.messages.iter().map(|m| Extracted {
                 context: m.context.clone(),
                 source: m.source.clone(),
@@ -513,6 +524,13 @@ impl Sources {
         }
         out
     }
+}
+
+/// How a catalogue in `base` names a source file: by its path from there,
+/// spelt the same on every platform.
+fn place(path: &Path, base: &Path) -> String {
+    let path = absolute(path).map_or_else(|_| path.to_owned(), |path| relative(&path, base));
+    path.to_string_lossy().replace('\\', "/")
 }
 
 fn read(path: &Path) -> anyhow::Result<String> {

@@ -81,10 +81,16 @@ pub fn extract_qml(source: &str, stem: &str, dialect: ljos_ir::Dialect) -> Extra
     if !parsed.panicked {
         finder.object(&parsed.document.root);
     }
-    let unread = parsed.diagnostics.iter();
-    finder
-        .events
-        .extend(unread.map(|error| (error.span.start, Event::Unread)));
+    if !parsed.diagnostics.is_empty() {
+        let root = parsed.document.root.span.start;
+        if parsed.diagnostics.iter().any(|e| e.span.start <= root) {
+            // A pragma or an import. Where it began is not known, and only
+            // what stands right before the object is the object's.
+            let at = comments_before(source, &parsed.comments, root);
+            finder.events.push((at, Event::Unread));
+        }
+        finder.unread(source, &parsed.comments);
+    }
     let scripts = parsed
         .document
         .imports
@@ -197,16 +203,69 @@ enum Event {
     Note(String),
 }
 
+/// Where the comments that stand right before `at` begin, with nothing but
+/// white space between them; `at` where there are none.
+fn comments_before(source: &str, comments: &[Comment], mut at: u32) -> u32 {
+    loop {
+        let end = source[..at as usize].trim_end().len();
+        let last = comments.iter().find(|c| c.span.end as usize == end);
+        let Some(comment) = last.filter(|c| c.span.start < at) else {
+            return at;
+        };
+        at = comment.span.start;
+    }
+}
+
 /// Walks the scripts of a file and lists, by position, the translation calls
 /// and where each binding and statement ends.
 #[derive(Default)]
 struct Finder {
     events: Vec<(u32, Event)>,
+    /// What of each object is outside its members: from its name to the
+    /// first, from each to the next, and from the last to its end.
+    gaps: Vec<(u32, u32)>,
 }
 
 impl Finder {
+    /// Marks what did not parse, which is not among the members it stands
+    /// between. The mark goes before the comments the next member has right
+    /// before it, for those are its own. Where the parser gave up says less:
+    /// it may have read into the next member first.
+    fn unread(&mut self, source: &str, comments: &[Comment]) {
+        for (from, to) in std::mem::take(&mut self.gaps) {
+            let mark = comments_before(source, comments, to);
+            let mut at = from;
+            while let Some(rest) = source.get(at as usize..mark as usize) {
+                let text = rest.trim_start_matches(|c: char| {
+                    c.is_whitespace() || matches!(c, ';' | '{' | '}')
+                });
+                if text.is_empty() {
+                    break;
+                }
+                at = mark - text.len() as u32;
+                let Some(comment) = comments.iter().find(|c| c.span.start == at) else {
+                    self.events.push((mark, Event::Unread));
+                    break;
+                };
+                at = comment.span.end;
+            }
+        }
+    }
+
     fn object(&mut self, object: &LjosObject<'_>) {
+        let mut from = object.on.as_ref().unwrap_or(&object.type_name).span.end;
         for member in &object.members {
+            let span = match member {
+                LjosMember::Object(it) => it.span,
+                LjosMember::Binding(it) => it.span,
+                LjosMember::Property(it) => it.span,
+                LjosMember::Signal(it) => it.span,
+                LjosMember::Function(it) => it.span,
+                LjosMember::InlineComponent(it) => it.span,
+                LjosMember::Enum(it) => it.span,
+            };
+            self.gaps.push((from, span.start));
+            from = span.end;
             match member {
                 LjosMember::Object(child) => self.object(child),
                 LjosMember::Binding(binding) => self.value(&binding.value, binding.span.end),
@@ -223,6 +282,7 @@ impl Finder {
                 LjosMember::Signal(_) | LjosMember::Enum(_) => {}
             }
         }
+        self.gaps.push((from, object.span.end));
     }
 
     fn value(&mut self, value: &LjosBindingValue<'_>, end: u32) {
@@ -914,5 +974,44 @@ mod tests {
             comments(&found),
             [("B", None), ("C", Some("the file menu"))]
         );
+    }
+
+    #[test]
+    fn a_comment_after_what_did_not_parse_is_the_next_texts() {
+        // The parser reads `property` as what is added to "A".
+        let found = qml(r#"
+            //: the title
+            property string a: qsTr("A") +
+            /* an ordinary one */
+            //: the B label
+            //= b-id
+            property string b: qsTr("B")
+            //: the list
+            Text {
+                width: = 3
+                //: a row of it
+                text: qsTr("C")
+            }
+            property string d: qsTr("D")
+        "#);
+        assert!(found.syntax_errors > 0);
+        assert_eq!(
+            comments(&found),
+            [
+                ("B", Some("the B label")),
+                ("C", Some("a row of it")),
+                ("D", None)
+            ]
+        );
+        assert_eq!(found.messages[0].id.as_deref(), Some("b-id"));
+    }
+
+    #[test]
+    fn a_comment_after_an_import_that_did_not_parse_is_the_next_texts() {
+        let text =
+            "//: the import\nimport = 3\n//: the title\nItem { property string a: qsTr(\"A\") }";
+        let found = extract_qml(text, "Main", ljos_ir::Dialect::Qml);
+        assert!(found.syntax_errors > 0);
+        assert_eq!(comments(&found), [("A", Some("the title"))]);
     }
 }
