@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Test what the tasks share (mise-tasks/_lib/env.sh) against stand-in tools: the Qt CI pins read from ci.yml alone, another Qt minor version found by qmake6, qtpaths or qml6 is a mismatch setup notes and exits 0 on (it fails only on what is missing, a rustc that is not mise.toml's say), paths hold under a TMPDIR with a trailing slash or a link, a linked worktree builds into its main checkout's target/ with its settings as the MCP server does, .mcp.json starts that server through mise-tasks/mcp, and NVIDIA's Vulkan driver is left out of tests only when its kernel driver is not loaded"
+#MISE description="Test what the tasks share (mise-tasks/_lib/env.sh) against stand-in tools: the Qt CI pins read from ci.yml alone, another Qt minor version found by qmake6, qtpaths or qml6 is a mismatch setup notes and exits 0 on (it fails only on what is missing, a rustc that is not mise.toml's say), paths hold under a TMPDIR with a trailing slash or a link, a linked worktree builds into its main checkout's target/ with its settings as the MCP server does, .mcp.json starts that server through mise-tasks/mcp, a task run by its path answers --help before it builds anything, and NVIDIA's Vulkan driver is left out of tests only when its kernel driver is not loaded"
 set -euo pipefail
 # What the caller's shell says is not what is tested: a workflow to read the
 # pin from, setup's flags as mise hands them over, a git repository to work in.
@@ -822,6 +822,101 @@ if out="$(RAN=0 ledger_run --input "$real/desktop" -t @desktop)"; then
   ok "features:run passes when its filters keep no scenario of the paths it was given"
 else
   bad "features:run failed when its filters kept no scenario of the paths it was given" "$out"
+fi
+
+# --- A task run by its path says what it does ----------------------------------
+
+# Under `mise run`, --help is mise's to answer. A script run by its path got
+# the word itself and handed it to cargo, which built the program to ask it.
+# Each task runs with nothing on PATH but bash, dirname and a cargo that notes
+# that it ran: one that does not answer first has nothing here to do harm with.
+helpless="$real/helpless"
+mkdir "$helpless" "$helpless/bin"
+for tool in bash dirname; do
+  ln -s "$(command -v "$tool")" "$helpless/bin/$tool"
+done
+cat >"$helpless/bin/cargo" <<EOF
+#!$(command -v bash)
+echo "cargo \$*" >>"$helpless/ran"
+EOF
+chmod +x "$helpless/bin/cargo"
+# help_of <script> <word>...: what the script says, run by its path.
+help_of() {
+  local script="$1"
+  shift
+  : >"$helpless/ran"
+  (
+    unset "${!MISE_@}"
+    cd "$real/tmp" && PATH="$helpless/bin" HOME="$real/tmp" exec "$helpless/bin/bash" "$script" "$@"
+  ) </dev/null 2>&1
+}
+silent=()
+while IFS= read -r task; do
+  name="${task#"$ljos_root/mise-tasks/"}"
+  name="${name%/_default}"
+  name="${name//\//:}"
+  for word in --help -h; do
+    status=0
+    said="$(help_of "$task" "$word")" || status=$?
+    case "$status $said" in
+      "0 $name: "*)
+        # Every argument the task declares is in it.
+        while IFS= read -r argument; do
+          argument="${argument#*\"}"
+          argument="${argument%%\"*}"
+          case "$said" in
+            *"$argument"*) ;;
+            *) silent+=("mise-tasks/${task#"$ljos_root/mise-tasks/"} $word leaves out $argument") ;;
+          esac
+        done < <(grep '^#USAGE ' "$task" || true)
+        ;;
+      *) silent+=("mise-tasks/${task#"$ljos_root/mise-tasks/"} $word: exit $status, ${said%%$'\n'*}") ;;
+    esac
+    [ ! -s "$helpless/ran" ] || silent+=("mise-tasks/${task#"$ljos_root/mise-tasks/"} $word ran $(cat "$helpless/ran")")
+  done
+done < <(find "$ljos_root/mise-tasks" -type f -perm -u+x ! -path '*/_lib/*' | sort)
+if [ ${#silent[@]} -eq 0 ]; then
+  ok "every task run by its path answers --help and -h before it runs anything"
+else
+  bad "tasks run by their path do not answer --help (source _lib/env.sh before anything else)" "${silent[@]}"
+fi
+
+# Only the first word, and only a script run by its path: `mise run compare --
+# --help` asks the program the task runs, as does a word further on.
+mkdir -p "$helpless/repo/mise-tasks/_lib"
+cp "$ljos_root/mise-tasks/_lib/env.sh" "$helpless/repo/mise-tasks/_lib/"
+cat >"$helpless/repo/mise-tasks/probe" <<'EOF'
+#!/usr/bin/env bash
+#MISE description="Probe a 2.1\" display"
+#USAGE flag "--size <n>" help="How big, 2.1\" say" default="2"
+#USAGE arg "[args]..." var=#true help="For the program"
+set -euo pipefail
+. "$(dirname "$0")/_lib/env.sh"
+echo "ran: $*"
+EOF
+said="$(help_of "$helpless/repo/mise-tasks/probe" --help)" || true
+want='probe: Probe a 2.1" display
+
+  --size <n>
+      How big, 2.1" say
+  [args]...
+      For the program'
+if [ "$said" = "$want" ]; then
+  ok "a task's help is its description and its arguments"
+else
+  bad "a task's help is not its description and its arguments" "$said"
+fi
+said="$(help_of "$helpless/repo/mise-tasks/probe" -- --help)" || true
+if [ "$said" = "ran: -- --help" ]; then
+  ok "a --help that is not the first word is the program's"
+else
+  bad "a --help that is not the first word did not reach the program" "$said"
+fi
+said="$(MISE_TASK_NAME=probe MISE_TASK_FILE="$helpless/repo/mise-tasks/probe" bash "$helpless/repo/mise-tasks/probe" --help 2>&1)" || true
+if [ "$said" = "ran: --help" ]; then
+  ok "a --help mise hands a task is the program's"
+else
+  bad "a --help mise handed a task did not reach the program" "$said"
 fi
 
 # --- Where builds go -------------------------------------------------------------

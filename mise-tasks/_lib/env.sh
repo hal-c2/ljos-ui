@@ -73,6 +73,39 @@ task_name() {
   esac
 }
 
+# What a task is and takes, from its `#MISE description` and `#USAGE` lines.
+task_help() {
+  local line said text='"(([^"\\]|\\.)*)"' escaped='\"' quote='"'
+  local argument="^#USAGE (flag|arg) $text.* help=$text"
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^'#MISE description='$text ]]; then
+      said="${BASH_REMATCH[1]}"
+      printf '%s: %s\n\n' "$(task_name)" "${said//"$escaped"/$quote}"
+    elif [[ "$line" =~ $argument ]]; then
+      said="${BASH_REMATCH[4]}"
+      printf '  %s\n      %s\n' "${BASH_REMATCH[2]}" "${said//"$escaped"/$quote}"
+    fi
+  done <"$1"
+}
+
+# `mise run <task> --help` is mise's to answer. A task run by its path
+# (`mise-tasks/features/lint --help`) gets the word itself, and most hand it to
+# cargo, which builds a program to ask it. So it is answered here, where every
+# task passes before it does anything. Under mise a --help is one written after
+# `--`, for the program the task runs.
+case "$0" in
+  mise-tasks/* | */mise-tasks/*)
+    case "${1:-}" in
+      --help | -h)
+        if ! own_task; then
+          task_help "$0"
+          exit 0
+        fi
+        ;;
+    esac
+    ;;
+esac
+
 # A path a person typed, absolute from where they typed it (asked_in). It
 # need not exist yet.
 from_asked() {
