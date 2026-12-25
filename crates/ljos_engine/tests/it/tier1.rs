@@ -82,10 +82,35 @@ struct World {
 #[derive(Debug, Clone, PartialEq)]
 struct Seen {
     /// `Debug` of the value: it tells `-0` from `0` and a number from the
-    /// string that prints the same.
+    /// string that prints the same, and an int from a double where the two
+    /// are written differently ([`alike`]).
     value: String,
     deps: Vec<NodeId>,
     warnings: Vec<String>,
+}
+
+/// `v` with each whole number the double it equals, but for those a string
+/// property writes one way as an int and another as a double (`1e+06`).
+/// Tier 1 hands on every other one as an int, and what it was shows nowhere.
+fn alike(v: Value) -> Value {
+    // `1e6` here is `1e+06` there.
+    let shorter = |n: i32| format!("{n:e}").len() + 2 < n.to_string().len();
+    match v {
+        Value::Int(n) if !shorter(n) => Value::Real(f64::from(n)),
+        Value::List(items) => {
+            Value::List(items.iter().cloned().map(alike).collect::<Vec<_>>().into())
+        }
+        Value::Map(fields) => {
+            let fields = fields.iter().cloned();
+            Value::Map(
+                fields
+                    .map(|(k, v)| (k, alike(v)))
+                    .collect::<Vec<_>>()
+                    .into(),
+            )
+        }
+        v => v,
+    }
 }
 
 impl World {
@@ -192,7 +217,7 @@ impl World {
         let node = self.node(obj, prop);
         self.h.log();
         e.graph().refresh(node).expect("the property is alive");
-        let value = format!("{:?}", self.h.get(obj, prop));
+        let value = format!("{:?}", alike(self.h.get(obj, prop)));
         let mut deps = e.graph().sources(node);
         deps.sort();
         Seen {
@@ -1306,8 +1331,8 @@ fn the_cross_check_reports_a_difference_and_uses_tier_2() {
             && warning.contains("Math.max($scope.i, 1) + 1"),
         "{warning}"
     );
-    assert!(warning.contains("tier 1 gave 8.0"), "{warning}");
-    assert!(warning.contains("tier 2 gave 42.0"), "{warning}");
+    assert!(warning.contains("tier 1 gave 8i"), "{warning}");
+    assert!(warning.contains("tier 2 gave 42i"), "{warning}");
 
     // Unchecked, tier 1 is believed.
     e.set_tier1_check(false);

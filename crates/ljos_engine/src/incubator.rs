@@ -2370,7 +2370,7 @@ impl Engine {
             Literal::Undefined => Value::Undefined,
             Literal::Null => Value::Null,
             Literal::Bool(b) => Value::Bool(*b),
-            Literal::Number(n) => Value::Real(*n),
+            Literal::Number(n) => crate::types::number_value(*n),
             Literal::String(s) => Value::String(Atom::new(s)),
             Literal::Color(s) => {
                 Color::parse(s).map_or_else(|| Value::String(Atom::new(s)), Value::Color)

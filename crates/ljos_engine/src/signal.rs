@@ -383,7 +383,7 @@ impl Engine {
             for (i, (_, ty)) in s.params.iter().enumerate() {
                 match out.get_mut(i) {
                     Some(v) => {
-                        if let Ok(c) = ty.coerce(v) {
+                        if let Ok(c) = ty.coerce_argument(v) {
                             *v = c;
                         }
                     }

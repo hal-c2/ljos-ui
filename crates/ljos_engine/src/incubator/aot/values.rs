@@ -22,8 +22,8 @@ use crate::atom::Atom;
 use crate::error::EngineError;
 use crate::ids::{MethodIndex, ObjectId};
 use crate::incubator::tier1::{
-    Member, binary, builtin, builtin_takes, element, equals, field, member_named, normal,
-    record_field, resolve_arg, signed_zero, unary, writable_of,
+    Member, binary, builtin, builtin_takes, element, equals, field, member_named, record_field,
+    resolve_arg, signed_zero, unary, writable_of,
 };
 use crate::meta::MemberIndex;
 use crate::value::Value;
@@ -53,7 +53,7 @@ impl Frame<'_> {
             return Ok(v);
         }
         resolve_arg(self.e, self.inst, &p.arg, function)
-            .map(|v| normal(self.e, v))
+            .map(|v| self.taken_in(v))
             .ok_or_else(|| self.stop())
     }
 
@@ -73,7 +73,7 @@ impl Frame<'_> {
                     Some(Value::List(_)) if function && self.e.script_list(o, p).is_some() => {
                         Err(Stop::Inconclusive)
                     }
-                    Some(v) => Ok(Some(normal(self.e, v))),
+                    Some(v) => Ok(Some(self.taken_in(v))),
                     None => Ok(None),
                 }
             }
@@ -87,7 +87,7 @@ impl Frame<'_> {
     pub fn argv(&self, i: usize) -> Value {
         self.args
             .get(i)
-            .map_or(Value::Undefined, |v| normal(self.e, v.clone()))
+            .map_or(Value::Undefined, |v| self.taken_in(v.clone()))
     }
 
     /// `v.name`.
@@ -187,12 +187,12 @@ impl Frame<'_> {
 
     fn get_as(&self, v: &Value, name: &str, peek: bool) -> Result<Value, Stop> {
         match v {
-            Value::Object(o) => Ok(normal(self.e, self.member(*o, name, peek)?)),
+            Value::Object(o) => Ok(self.taken_in(self.member(*o, name, peek)?)),
             // A field of a record is what the code put there, or what was
             // made normal as the record was read from a property.
             Value::Map(fields) => record_field(fields, name).ok_or_else(|| self.stop()),
             other => field(other, name)
-                .map(|v| normal(self.e, v))
+                .map(|v| self.taken_in(v))
                 .ok_or_else(|| self.stop()),
         }
     }
@@ -446,6 +446,15 @@ impl Frame<'_> {
                 _ => return Err(self.stop()),
             }
         };
+        // A signal's are looked at as it is emitted.
+        let handed;
+        let args = match callee {
+            Callee::Signal(_) => args,
+            _ => {
+                handed = self.handed_on(args)?;
+                &handed[..]
+            }
+        };
         match callee {
             Callee::Signal(s) => self.emit(Obj(o), Sig(s), args).map(|()| Value::Undefined),
             Callee::Native(m) if self.held.is_some() => {
@@ -498,7 +507,7 @@ impl Frame<'_> {
         match done {
             Ok(v) if !thrown => {
                 self.made();
-                Ok(normal(self.e, v))
+                Ok(self.taken_in(v))
             }
             _ => {
                 self.made();
@@ -538,6 +547,8 @@ impl Frame<'_> {
             handed: RefCell::default(),
             held: held.map(RefCell::new),
             checking: self.checking,
+            // What it is given and gives back is this run's numbers.
+            doubles: Cell::new(self.doubles.get()),
             // One clock for the whole run: a function's loops spend its time.
             turns: Cell::new(self.turns.get()),
             since: Cell::new(self.since.get()),
@@ -545,6 +556,7 @@ impl Frame<'_> {
         let done = code(&inner);
         self.turns.set(inner.turns.get());
         self.since.set(inner.since.get());
+        self.doubles.set(inner.doubles.get());
         if let (Some(mine), Some(theirs)) = (&self.held, inner.held) {
             *mine.borrow_mut() = theirs.into_inner();
         }

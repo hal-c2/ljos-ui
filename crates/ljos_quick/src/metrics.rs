@@ -347,26 +347,43 @@ impl FontInfo {
         engine.bind_initial(me, Self::FIXED_PITCH.index, move |e| {
             Value::Bool(face(e).fixed_pitch)
         })?;
-        // Qt sets a size at a whole pixel and tells the points of that.
-        let pixels =
-            move |e: &Engine| f64::from(read_style(e, me, Self::FONT.index).pixel_size).round();
-        engine.bind_initial(me, Self::PIXEL_SIZE.index, move |e| {
-            Value::Int(pixels(e) as i32)
-        })?;
-        engine.bind_initial(me, Self::POINT_SIZE.index, move |e| {
-            Value::Real(ljos_runtime::pixels_to_points(pixels(e)))
-        })?;
         let font = move |e: &Engine| match e.read(me, Self::FONT.index) {
             Value::Font(f) => f,
             _ => Default::default(),
         };
-        engine.bind_initial(me, Self::ITALIC.index, move |e| Value::Bool(font(e).italic))?;
+        let pixels = move |e: &Engine| f64::from(read_style(e, me, Self::FONT.index).pixel_size);
+        for (i, p) in [
+            Self::PIXEL_SIZE.index,
+            Self::POINT_SIZE.index,
+            Self::ITALIC.index,
+            Self::WEIGHT.index,
+            Self::BOLD.index,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            engine.bind_initial(me, p, move |e| shown_as(&font(e), pixels(e))[i].1.clone())?;
+        }
         engine.bind_initial(me, Self::STYLE.index, move |e| {
             Value::Int(i32::from(font(e).italic))
         })?;
-        let weight = move |e: &Engine| font(e).weight.clamp(1, 1000);
-        engine.bind_initial(me, Self::WEIGHT.index, move |e| Value::Int(weight(e)))?;
-        engine.bind_initial(me, Self::BOLD.index, move |e| Value::Bool(weight(e) > 400))?;
         Ok(())
     }
+}
+
+/// What a font info tells of `font` set at `pixels`, but for the face.
+pub(crate) fn shown_as(font: &Font, pixels: f64) -> [(&'static str, Value); 5] {
+    // Qt sets a size at a whole pixel and tells the points of that.
+    let pixels = pixels.round();
+    let weight = font.weight.clamp(1, 1000);
+    [
+        ("pixelSize", Value::Int(pixels as i32)),
+        (
+            "pointSize",
+            Value::Real(ljos_runtime::pixels_to_points(pixels)),
+        ),
+        ("italic", Value::Bool(font.italic)),
+        ("weight", Value::Int(weight)),
+        ("bold", Value::Bool(weight > 400)),
+    ]
 }

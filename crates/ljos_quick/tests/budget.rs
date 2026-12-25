@@ -406,6 +406,8 @@ fn ten_listview_delegates() {
     // which keeps 3.7 kB less here.
     // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
     // bytes, in both copies a text keeps of its inputs (16 bytes a text).
+    // `Text.fontInfo` is 16 bytes a text. The room `fontSizeMode` fits a text
+    // to is boxed, as few texts have it: 32 bytes less in each copy.
     // An object keeps the nodes its properties have, not a place for one
     // for every property (#1585): 25 kB less here, and with a written-over
     // property's first layer in one allocation, 20 fewer.
@@ -426,7 +428,7 @@ fn ten_listview_delegates() {
                 atoms: 0,
             },
             allocations: 1198,
-            bytes: 126936,
+            bytes: 126536,
         }
     );
 }
@@ -469,6 +471,8 @@ fn ten_wrapped_listview_delegates() {
     // 23.2 kB kept a delegate.
     // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
     // bytes, in both copies a text keeps of its inputs (16 bytes a text).
+    // `Text.fontInfo` is 16 bytes a text. The room `fontSizeMode` fits a text
+    // to is boxed, as few texts have it: 32 bytes less in each copy.
     // An object keeps the nodes its properties have, not a place for one
     // for every property (#1585): 23.5 kB less here.
     assert_eq!(
@@ -488,7 +492,7 @@ fn ten_wrapped_listview_delegates() {
                 atoms: 0,
             },
             allocations: 1251,
-            bytes: 185169,
+            bytes: 184769,
         }
     );
 }
@@ -531,6 +535,8 @@ fn ten_plain_items() {
     // (128 bytes).
     // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
     // bytes, in both copies a text keeps of its inputs (16 bytes a text).
+    // `Text.fontInfo` is 16 bytes a text. The room `fontSizeMode` fits a text
+    // to is boxed, as few texts have it: 32 bytes less in each copy.
     // An object keeps the nodes its properties have, not a place for one
     // for every property (#1585): 12.6 kB less here.
     assert_eq!(
@@ -550,7 +556,7 @@ fn ten_plain_items() {
                 atoms: 0,
             },
             allocations: 665,
-            bytes: 107752,
+            bytes: 107272,
         }
     );
 }
@@ -575,6 +581,8 @@ fn ten_plain_items_torn_down() {
     // ones use.
     // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
     // bytes, in both copies a text keeps of its inputs (16 bytes a text).
+    // `Text.fontInfo` is 16 bytes a text. The room `fontSizeMode` fits a text
+    // to is boxed, as few texts have it: 32 bytes less in each copy.
     assert_eq!(
         plain_teardown(),
         Teardown {
@@ -582,7 +590,7 @@ fn ten_plain_items_torn_down() {
             scopes: 20,
             nodes: 30,
             allocations: 53,
-            freed: 54894,
+            freed: 54414,
         }
     );
 }
@@ -645,6 +653,8 @@ fn bytes_a_thousand_instances_keep() {
     // is mostly the graph's nodes, the objects and the text's runs.
     // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
     // bytes, in both copies a text keeps of its inputs (16 bytes a text).
+    // `Text.fontInfo` is 16 bytes a text. The room `fontSizeMode` fits a text
+    // to is boxed, as few texts have it: 32 bytes less in each copy.
     // An object keeps the nodes its properties have, where it kept a place
     // for one for every property, 8 bytes each (21.2, 23.3 and 11.2 kB
     // before, #1585). An item's own anchor lines hold the item alone, 28
@@ -654,9 +664,9 @@ fn bytes_a_thousand_instances_keep() {
     assert_eq!(
         kept,
         Kept {
-            one_line: 18567,
-            wrapped: 20807,
-            plain: 9831,
+            one_line: 18527,
+            wrapped: 20767,
+            plain: 9783,
         }
     );
 }

@@ -113,7 +113,10 @@ impl HostError {
 /// pass: one QuickJS holds with no reference, or a text.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PlainValue {
+    /// As [`crate::JsValue::Number`].
     Number(f64),
+    /// As [`crate::JsValue::Double`].
+    Double(f64),
     Bool(bool),
     /// A text, which `get_plain` gave to the reader it was handed. Never
     /// written with `set_plain`.

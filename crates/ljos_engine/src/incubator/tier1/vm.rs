@@ -291,6 +291,8 @@ impl Run<'_> {
             // What a script is given for an object that is gone is not
             // decided here.
             Value::Object(o) if !self.e.is_alive(o) => None,
+            // One kind of number here.
+            Value::Int(n) => Some(Value::Real(f64::from(n))),
             v => Some(v),
         }
     }

@@ -1307,6 +1307,8 @@ impl<'js> Scope<'js> {
                 Value::new_float(ctx.clone(), *n)
             }
             JsValue::Number(n) => Value::new_number(ctx.clone(), *n),
+            // SAFETY: a number of no context's, which holds no reference.
+            JsValue::Double(n) => unsafe { Value::from_raw(ctx.clone(), raw_double(*n)) },
             JsValue::String(s) => rquickjs::String::from_str(ctx.clone(), s)?.into_value(),
             JsValue::Array(items) => {
                 let arr = Array::new(ctx.clone())?;
@@ -1408,8 +1410,9 @@ impl<'js> Scope<'js> {
         };
         let mut recent = face.recent.borrow_mut();
         // A number by its bits: `-0` is not `0` to a kind that keeps it.
-        let same = |a: &JsValue, b: &JsValue| match (a, b) {
-            (JsValue::Number(x), JsValue::Number(y)) => x.to_bits() == y.to_bits(),
+        // How it is held makes no other value of it.
+        let same = |a: &JsValue, b: &JsValue| match (a.as_number(), b.as_number()) {
+            (Some(x), Some(y)) => x.to_bits() == y.to_bits(),
             _ => a == b,
         };
         let Some(at) = recent.iter().position(|(_, f)| {
@@ -1675,8 +1678,11 @@ impl<'js> Scope<'js> {
             return Err(Exception::throw_type(&self.ctx, "value nested too deeply"));
         }
         // Told by the tag alone, before `type_of` asks an object what it is.
-        if let Some(n) = v.as_number() {
-            return Ok(JsValue::Number(n));
+        if let Some(n) = v.as_float() {
+            return Ok(JsValue::double(n));
+        }
+        if let Some(n) = v.as_int() {
+            return Ok(JsValue::Number(f64::from(n)));
         }
         if let Some(b) = v.as_bool() {
             return Ok(JsValue::Bool(b));
@@ -1690,7 +1696,8 @@ impl<'js> Scope<'js> {
             Type::Uninitialized | Type::Undefined => JsValue::Undefined,
             Type::Null => JsValue::Null,
             Type::Bool => JsValue::Bool(v.as_bool().unwrap_or(false)),
-            Type::Int | Type::Float => JsValue::Number(v.as_number().unwrap_or(f64::NAN)),
+            Type::Int => JsValue::Number(v.as_number().unwrap_or(f64::NAN)),
+            Type::Float => JsValue::double(v.as_number().unwrap_or(f64::NAN)),
             Type::String => JsValue::String(v.as_string().expect("string").to_string()?),
             Type::Array => {
                 let arr = v.as_array().expect("array");
@@ -3645,6 +3652,7 @@ unsafe fn prop_get(
             host.get_plain(id, prop, &mut made)
         }) {
             Some(PlainValue::Number(n)) => return raw_number(n),
+            Some(PlainValue::Double(n)) => return raw_double(n),
             Some(PlainValue::Bool(b)) => return raw_bool(b),
             // An exception when there was no room for it.
             Some(PlainValue::Text) => return text,
@@ -3694,6 +3702,7 @@ unsafe fn prop_set(
     unsafe {
         let plain = match raw_in(value) {
             Some(JsValue::Number(n)) => Some(PlainValue::Number(n)),
+            Some(JsValue::Double(n)) => Some(PlainValue::Double(n)),
             Some(JsValue::Bool(b)) => Some(PlainValue::Bool(b)),
             _ => None,
         };
@@ -3762,15 +3771,20 @@ unsafe fn raw_plain<T>(
     .flatten()
 }
 
-#[allow(clippy::float_cmp)]
 fn raw_number(n: f64) -> rquickjs::qjs::JSValue {
     use rquickjs::qjs;
     // As `Value::new_number` makes it, but for -0, which an int cannot be.
-    if n == f64::from(n as i32) && !(n == 0.0 && n.is_sign_negative()) {
+    if crate::value::is_int(n) {
         qjs::JS_MKVAL(qjs::JS_TAG_INT, n as i32)
     } else {
         qjs::JS_NewFloat64(n)
     }
+}
+
+/// The double `n`, also when an int could hold it: `JS_NewFloat64` makes an
+/// int of that one ([`JsValue::Double`]).
+fn raw_double(n: f64) -> rquickjs::qjs::JSValue {
+    rquickjs::qjs::__JS_NewFloat64(n)
 }
 
 fn raw_bool(b: bool) -> rquickjs::qjs::JSValue {
@@ -3790,6 +3804,7 @@ fn raw_out(scope: &Scope<'_>, v: &JsValue) -> rquickjs::Result<rquickjs::qjs::JS
         JsValue::Null => qjs::JS_NULL,
         JsValue::Bool(b) => raw_bool(b),
         JsValue::Number(n) => raw_number(n),
+        JsValue::Double(n) => raw_double(n),
         _ => scope.to_raw(v)?,
     })
 }
@@ -3801,7 +3816,7 @@ fn raw_in(v: rquickjs::qjs::JSValue) -> Option<JsValue> {
     unsafe {
         match qjs::JS_VALUE_GET_NORM_TAG(v) {
             qjs::JS_TAG_INT => Some(JsValue::Number(f64::from(qjs::JS_VALUE_GET_INT(v)))),
-            qjs::JS_TAG_FLOAT64 => Some(JsValue::Number(qjs::JS_VALUE_GET_FLOAT64(v))),
+            qjs::JS_TAG_FLOAT64 => Some(JsValue::double(qjs::JS_VALUE_GET_FLOAT64(v))),
             qjs::JS_TAG_BOOL => Some(JsValue::Bool(qjs::JS_VALUE_GET_BOOL(v))),
             _ => None,
         }

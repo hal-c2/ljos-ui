@@ -137,7 +137,8 @@ impl Engine {
             JsValue::Undefined => Value::Undefined,
             JsValue::Null => Value::Null,
             JsValue::Bool(b) => Value::Bool(b),
-            JsValue::Number(n) => Value::Real(n),
+            JsValue::Number(n) => crate::types::number_value(n),
+            JsValue::Double(n) => Value::Real(n),
             JsValue::String(s) => Value::String(s.into()),
             JsValue::Array(items) => {
                 Value::list(items.into_iter().map(|i| self.unscripted(i)).collect())

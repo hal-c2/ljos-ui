@@ -394,11 +394,7 @@ fn value_of(engine: &Engine, combo: ObjectId, row: usize) -> Value {
         return Value::Undefined;
     }
     let role = engine.untrack(|| engine.get(combo, ComboBox::VALUE_ROLE).unwrap_or_default());
-    if role.is_empty() {
-        model.model_data(engine, row).unwrap_or_default()
-    } else {
-        engine.row_role(&*model, row, role.as_str())
-    }
+    engine.row_value(&*model, row, role.as_str())
 }
 
 /// `==` as far as a value of a row goes: numbers, strings and booleans

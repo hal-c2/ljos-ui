@@ -273,8 +273,8 @@ impl Engine {
                 return Ok::<_, HostError>(JsValue::Undefined);
             };
             // The prelude checked the resolution.
-            let r = match args.first() {
-                Some(JsValue::Number(r)) if (0.0..RESOLUTIONS as f64).contains(r) => *r as usize,
+            let r = match args.first().and_then(JsValue::as_number) {
+                Some(r) if (0.0..RESOLUTIONS as f64).contains(&r) => r as usize,
                 _ => return Ok(JsValue::Undefined),
             };
             Ok(JsValue::Number(Engine::from_inner(inner).clock_now(r)))
@@ -284,10 +284,10 @@ impl Engine {
             let Some(inner) = weak.upgrade() else {
                 return Ok::<_, HostError>(JsValue::Undefined);
             };
-            let ms = match args.first() {
-                Some(JsValue::Number(ms)) => *ms,
-                _ => f64::NAN,
-            };
+            let ms = args
+                .first()
+                .and_then(JsValue::as_number)
+                .unwrap_or(f64::NAN);
             let t = Engine::from_inner(inner).local_time(ms);
             Ok(JsValue::Array(vec![
                 JsValue::Number(t.year),

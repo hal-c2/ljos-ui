@@ -2862,6 +2862,37 @@ fn listing_a_wrapper_gives_its_members_and_reads_none() {
     assert_eq!((store.gets.get(), JsHost::accessor_calls()), before);
 }
 
+/// A whole number the host holds as a double stays one in a script, comes
+/// back as one, and is an index all the same.
+#[test]
+fn a_whole_double_crosses_as_one_and_indexes_an_array() {
+    let (host, _store) = host_with_store();
+    let m = host
+        .load_module(
+            "double.js",
+            "export function same(n) { return n; }\n\
+             export function at(n) { const a = [5, 6, 7]; a[n] = a[n] + 1;\n\
+               const o = { 2: 'two' }; return [a.length, a[2], o[n], n === 2, n in a].join(); }",
+        )
+        .unwrap();
+    let two = JsValue::double(2.0);
+    assert_eq!(two, JsValue::Double(2.0));
+    assert_eq!(
+        host.call(m.function("same").unwrap(), std::slice::from_ref(&two))
+            .unwrap(),
+        two
+    );
+    assert_eq!(
+        host.call(m.function("same").unwrap(), &[JsValue::Number(2.0)])
+            .unwrap(),
+        JsValue::Number(2.0)
+    );
+    assert_eq!(
+        host.call(m.function("at").unwrap(), &[two]).unwrap(),
+        JsValue::String("3,8,two,true,true".into())
+    );
+}
+
 #[test]
 fn a_method_of_a_property_name_hides_the_property() {
     let host = JsHost::new(ljos_js::JsConfig::default()).unwrap();
